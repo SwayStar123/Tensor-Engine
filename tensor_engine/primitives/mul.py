@@ -12,6 +12,7 @@ from .base import Primitive
 
 class Mul(Primitive):
     kind = "mul"
+    elementwise = True
     layout_preserving = True
     equivariant = True
 

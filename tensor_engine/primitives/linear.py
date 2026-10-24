@@ -53,6 +53,9 @@ class Linear(Primitive):
                 return (*layout[:feature_start], *op.output.dims)
         return None
 
+    def local_along(self, op, dim):
+        return dim not in summed_side(op)
+
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ((TESTED_USE_NONCANCELLATION,)

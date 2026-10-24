@@ -22,9 +22,9 @@ Theory (claims in `claims/routing.py`):
   selecting the member (claims.ROUTED_EFFECTIVE_POSITIONS); the scores' gradient is c <g, v_e - u> / S over the value
   coordinates (CLT at init, aligned in training) on the selected members (claims.SPARSE_RMS over the N members).
 
-The builder marks the upstream broadcast `grouped` ops whose outputs carry ``over`` with their ``active`` count k
-(walking upstream through the ops whose outputs carry the ``over`` dim: derived from dims, never names), which their
-backward sum over the members reads.
+`refresh_routed_support` marks the matrix parameters whose output gradient the route supports on its selected members
+(derived from the dims, the consumers and each primitive's `local_along`, never names) with the count k, which their
+backward sum over the members and their sign-update P_eff read.
 """
 from __future__ import annotations
 
@@ -64,9 +64,11 @@ BALANCED_EXPOSURE = Stated(
     "balanced exposure",
     "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
     "quantile balancing enforces it): the values' gradient RMS over the members then gives each member's gradient "
-    "with exposure k / N, and a member's parameter gradient sums over 1 + Binomial(P - 1, k / N) of the P independent "
-    "positions (claims.ROUTED_EFFECTIVE_POSITIONS). Unbalanced routing gives members different exposures (each its own "
-    "lr / eps requirement), not modelled.")
+    "with exposure k / N. Selections at different positions are independent given the router (as the P_eff positions "
+    "are), so a member's parameter gradient sums over 1 + Binomial(P - 1, k / N) of them "
+    "(claims.ROUTED_EFFECTIVE_POSITIONS); routers that specialise by sequence or domain correlate the selections and "
+    "raise that count. Unbalanced routing gives members different exposures (each its own lr / eps requirement), not "
+    "modelled.")
 
 
 class Route(Primitive):
@@ -122,10 +124,11 @@ class Route(Primitive):
         if support_base > over.base_size:
             raise ValueError(f"route {name}: reference k = {support_base} exceeds {over} = {over.base_size}")
         exposure = Exposure(k - over.size, Fraction(support_base, over.base_size))
-        mark_active(values, over, k, exposure)
-        mark_active(scores, over, k, exposure)
-        return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
+        out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
+                        normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
+                        exposure_scale=exposure.scale, exposure_constant=exposure.constant)
+        refresh_routed_support(graph)
+        return out
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -269,28 +272,44 @@ class Route(Primitive):
 
 
 
-def mark_active(t: Tensor, over: Dim, k: Mono, exposure: Exposure) -> None:
-    """Mark the ops upstream of ``t`` whose outputs carry ``over`` and that sum their output gradient over it in their
-    backward (a matrix parameter: a broadcast `grouped` member sum, a linear map's fan-out) with ``support_over`` =
-    over and ``support`` = k:
-    their output gradient is supported on the k selected of the ``over`` members. Walks upstream through the ops whose
-    outputs carry the ``over`` dim (from the dims only)."""
-    seen, stack = set(), [t]
-    while stack:
-        t = stack.pop()
-        if id(t) in seen or t.producer is None or over not in t.dims:
-            continue
-        seen.add(id(t))
-        op = t.producer
-        if op.param is not None and op.param.is_matrix:
-            if (op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k
-                    or op.attrs.get("exposure_scale", exposure.scale) != exposure.scale
-                    or op.attrs.get("exposure_constant", exposure.constant) != exposure.constant):
-                raise ValueError(f"{op.output.name} is routed twice with different supports")
-            op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
-            op.attrs["exposure_scale"] = exposure.scale
-            op.attrs["exposure_constant"] = exposure.constant
-        stack.extend(op.inputs)
+ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+
+
+def refresh_routed_support(graph: Graph) -> None:
+    """Mark each matrix parameter whose output gradient a route supports on its selected members with ``support_over``
+    = the route's group, ``support`` = k and the route's exposure, from the whole graph (`solve.derive` re-runs it,
+    so a consumer added after the route counts). A tensor's gradient is supported iff it carries the group and every
+    consumer is the route, or an op local along the group (`Primitive.local_along`) whose output gradient is
+    supported; another consumer (a readout of the scores, an auxiliary loss) or a member-mixing op makes it dense."""
+    from . import of
+    routes = [op for op in graph.ops if op.kind == Route.kind]
+    groups = {op.inputs[0].dims[0] for op in routes}
+    for op in graph.ops:
+        if op.kind != Route.kind and op.attrs.get("support_over") in groups:
+            for attr in ROUTED_ATTRS:
+                op.attrs.pop(attr, None)
+    consumers: dict[int, list] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(id(t), []).append(op)
+    losses = {id(t) for t in graph.loss_inputs}
+    for route in routes:
+        over, marks = route.inputs[0].dims[0], (route.attrs["top"], route.attrs["exposure_scale"],
+                                                 route.attrs["exposure_constant"])
+        supported = set()
+        for op in reversed(graph.ops):
+            t = op.output
+            users = consumers.get(id(t), [])
+            if over not in t.dims or id(t) in losses or not users or not all(
+                    user is route or (id(user.output) in supported and of(user).local_along(user, over))
+                    for user in users):
+                continue
+            supported.add(id(t))
+            if op.param is not None and op.param.is_matrix:
+                previous = tuple(op.attrs.get(attr) for attr in ROUTED_ATTRS[1:])
+                if op.attrs.get("support_over", over) != over or previous not in ((None,) * 3, marks):
+                    raise ValueError(f"{op.output.name} is routed twice with different supports")
+                op.attrs.update(zip(ROUTED_ATTRS, (over, *marks)))     # Mono attrs: `Graph.along` maps them
 
 
 def members_sum(weights, values):

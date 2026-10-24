@@ -148,9 +148,10 @@ class TrainingScale:
     mean_noise_ratio: float | None = None
 
     @classmethod
-    def weak_force(cls) -> "TrainingScale":
-        """The execution convention sigma fixed, A ~ sigma D^-1/2, with noise dominant at the base point."""
-        return cls(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
+    def weak_force(cls, *axes: str) -> "TrainingScale":
+        """The execution convention sigma fixed, A ~ sigma D^-1/2, with noise dominant at the base point of batch,
+        tokens and ``axes`` (the scaling axes a parameter's exposure moves its effective batch along)."""
+        return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
                    mean_noise_ratio=0.5)
 
     def __post_init__(self):

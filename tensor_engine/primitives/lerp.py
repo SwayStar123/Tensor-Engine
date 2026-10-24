@@ -14,6 +14,7 @@ from .base import Primitive
 
 class Lerp(Primitive):
     kind = "lerp"
+    elementwise = True
     layout_preserving = True
     affine = True
     sums_operands = True

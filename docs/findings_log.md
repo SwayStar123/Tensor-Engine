@@ -5,14 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
-A routed member's parameter gradient sums over the positions selecting it. With the engine's independent positions
-(the P_eff premise of `sign_update_coherence`), per-position selection and balanced exposure, the count is
-1 + Binomial(P - 1, k/N) (`routed_effective_positions`: Lean mean and variance); spread routing weights keep the
-selected summands within constant factors, so P_eff = Theta(1 + P k/N), exponent max(0, p + k - n), for every routed
-parameter, values and router alike, however the weights depend on the router input. Measured on the executed route
-(sigmoid scores of the positions' own inputs, normalised weights, SiLU value and score paths; N = 64, k = 2,
-P = 4-1024): 1/kappa^2 matches the uniform-weight value within 15%, is flat while P k/N < 1 and grows like
-1 + (P - 1) k/N beyond. Supersedes the next entry: its uniform-weight premise only fixes constants.
+A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections
+independent across positions (both stated), the count is 1 + Binomial(P - 1, k/N) (`routed_effective_positions`: Lean
+mean and variance); spread routing weights keep the selected summands within constant factors, so P_eff =
+Theta(1 + P k/N), exponent max(0, p + k - n), for every routed parameter whose gradient path keeps the selection
+(values and router alike), with router-dependent weights. Measured on the executed route (sigmoid scores of the
+positions' own inputs, normalised weights, SiLU value and score paths, d = 64, k = 2): router-dependent and uniform
+weights give the same slopes within error; along P (N = 64, P = 2-8, P k/N < 1) about 0.05-0.09 (count 0.12, graph P
+1); along N (P = 1024, N = 16-64) -0.94 to -0.97 (count -0.98, graph P 0). Top-k selection shifts the selected inputs
+along the router direction by O(sqrt(log N)), a log factor in the constant (strong at d = 8). Supersedes the next
+entry: its uniform-weight premise only fixes constants.
 
 ## 2026-10-22 — Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet
 

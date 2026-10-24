@@ -544,6 +544,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - Muon along granularity: the experts' changes (gate, glu, W_down) and the routed output measure 0.3-1.0 below the
       engine's exponent 0 (same on master; not the rank regime);
+    - Adam's EMAs when P k/N < 1: a member gets no gradient on most steps, and the zeros in v inflate m / sqrt(v) on the
+      steps that select it; neither the per-step routed count nor the exposure clock models this;
     - frontend lowering for frozen-table hash, Quantile Balancing and aux-free bias routing selection and state;
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;

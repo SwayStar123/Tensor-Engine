@@ -46,6 +46,7 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    elementwise = True
     layout_preserving = True
 
     claims = ("DROPOUT_FORWARD", "DROPOUT_NOISE")

@@ -248,7 +248,7 @@ def _cached_engine(key, gauge):
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
     rules = parameterize(
-        derivation, ADAM, gauge_object, training=TrainingScale.weak_force()
+        derivation, ADAM, gauge_object, training=TrainingScale.weak_force(*axes)
     )
     for name, rule in rules.items():
         for coefficient in (

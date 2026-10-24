@@ -15,6 +15,7 @@ from .base import Primitive, RegimeRead
 
 class Act(Primitive):
     kind = "act"
+    elementwise = True
     equivariant = True
     unit_constant = True
 

@@ -65,7 +65,7 @@ from ..capture import Law
 from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
-    from ..graph import Op, Tensor
+    from ..graph import Dim, Op, Tensor
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -124,6 +124,7 @@ class Primitive:
     built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
     layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
+    elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -132,6 +133,11 @@ class Primitive:
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
         return None
+
+    def local_along(self, op: Op, dim: Dim) -> bool:
+        """Whether each output coordinate along ``dim`` reads only the inputs' coordinates at the same index of ``dim``,
+        so a gradient supported on some of its coordinates keeps that support (`route.refresh_routed_support`)."""
+        return self.elementwise
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Operand reads declared by this primitive variant."""

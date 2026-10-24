@@ -63,6 +63,7 @@ import highspy
 import numpy as np
 
 from . import copies, primitives, rules
+from .primitives.route import refresh_routed_support
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
@@ -1520,6 +1521,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             init: dict[str, Mono | str] | None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`)."""
+    refresh_routed_support(graph)
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     pretrained = {}             # the frozen weights' pretraining derivations, which no share changes: derived once

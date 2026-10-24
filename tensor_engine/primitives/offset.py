@@ -13,6 +13,7 @@ from .base import Primitive
 
 class Offset(Primitive):
     kind = "offset"
+    elementwise = True
     layout_preserving = True
     equivariant = True
     affine = True

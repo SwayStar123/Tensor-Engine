@@ -11,6 +11,7 @@ from .base import SHIFTS, Primitive, mix, passes
 
 class Add(Primitive):
     kind = "add"
+    elementwise = True
     layout_preserving = True
     equivariant = True
     affine = True

@@ -117,6 +117,9 @@ class Norm(Primitive):
             return Law.UNKNOWN
         return laws[0]
 
+    def local_along(self, op, dim):
+        return dim not in op.attrs["over"]
+
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
         return [passes(out) | {SCALE}] + [passes(out)] * (op.param is not None)
