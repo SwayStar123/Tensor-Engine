@@ -252,7 +252,7 @@ primitive or transform with its own proved claim area:
 Experts are a scaling axis. Each expert's data exposure k/N enters through the route's sparse gradient, so its
 Adam ε scales as (k/N)^½ with no MoE rule of its own. The replicas (`experiments/models/`) derive under Adam, Muon,
 DUAL, HyperP and the published optimizer assignments, with only the routers' known degenerate reads under orthogonalised
-updates (findings 2026-10-12).
+updates (findings 2026-10-14, "Router nondegeneracy is not coordinatewise").
 
 The derived rules disagree with the published recipes in several places, recorded and not tuned. One example:
 update-RMS-matched Muon with a single lr does not transfer across width on its own. The comparisons are in

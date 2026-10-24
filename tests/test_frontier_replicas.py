@@ -119,7 +119,7 @@ CASES = cases()
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
-# not settle: findings 2026-10-12): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
+# not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
 # which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"), ("kimi_k3_residual", "muon"),
                      ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),

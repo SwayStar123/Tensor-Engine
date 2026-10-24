@@ -185,10 +185,10 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
 
 
 @pytest.mark.slow
-def test_dual_on_a_sphere_has_a_calibrated_lr_free_null():
-    """Sphere(DUAL) puts the spectral and lookup (columns) matrices on spheres. On pure-noise gradients the anytime
-    optimizer's first confinement statistic is 1 within its null's spread (it does not fire), with the columns kind's
-    correlation map measured from its stateless step (`Dual.null_map_sampler`)."""
+def test_dual_on_a_sphere_does_not_fire_on_pure_noise():
+    """Sphere(DUAL) puts the spectral and lookup (columns) matrices on spheres. The lr-free optimizer's null for the
+    lookup uses the map measured from its stateless step (`Dual.null_map_sampler`), and on pure-noise gradients (one
+    seed: a sanity check, not a calibration) its first confinement statistic is 1 within 3 null spreads."""
     optimizer = Sphere(DUAL)
     graph = M.mlp()
     d = derive_for(graph, optimizer)
@@ -197,7 +197,9 @@ def test_dual_on_a_sphere_has_a_calibrated_lr_free_null():
     lr_free = EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=optimizer), lr_free=True, anytime=True)
     spheres = {g["transform"].kind: g for g in lr_free.param_groups if g["sphere"]}
     assert set(spheres) == {"columns", "spectral"}
+    shapes = [key[:3] for _, key, *_ in lr_free.null_models]
     (lookup,) = spheres["columns"]["params"]
+    assert (spheres["columns"]["transform"], *lookup.shape) in shapes
     assert isinstance(null_correlation_map(spheres["columns"]["transform"], *lookup.shape), SampledMap)
     torch.manual_seed(5)
     while not lr_free.checks and lr_free.t < 2000:
@@ -239,31 +241,32 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 
 
-# (case, axis, check prefix) -> a measured deviation of the case's own sizes, still required to fire
-DUAL_EXPECTED = {
-    ("grouped", "groups", "delta   W_o "): "the 4-16 head crossover of W_o's output change (findings 2026-10-23)",
-}
+# (case, axis) -> (quantity, name, measured band): a deviation of the case's own sizes, required to stay in its band
+DUAL_EXPECTED = {("grouped", "groups"): ("delta", "W_o", (-0.40, -0.15))}    # 4-16 head crossover (findings 2026-10-23)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
-    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL, but for the listed
-    deviations, which must still be observed."""
+    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's tolerance and
+    explained deviations), but for the listed deviation, which must still be measured in its band."""
     case = conformance_cases()[kind]
+    known = {key for key, _ in case.expected}
     for axis in case.axes:
-        known = [prefix for (name, on, prefix) in DUAL_EXPECTED if (name, on) == (kind, axis)]
-        off = case.run(axis, DUAL)
-        assert all(any(check.startswith(p) for check in off) for p in known), (axis, off)
-        assert [check for check in off if not any(check.startswith(p) for p in known)] == []
+        checks = conformance(case.graph(), DUAL, axis, **dict(case.kwargs))
+        quantity, name, (low, high) = DUAL_EXPECTED.get((kind, axis), (None, None, (None, None)))
+        listed = [c for c in checks if (c.quantity, c.name) == (quantity, name)]
+        assert all(low < c.measured < high for c in listed) and len(listed) == (quantity is not None), listed
+        assert [str(c) for c in checks if c.exceeds(case.tol) and c not in listed and (c.quantity, c.name) not in known
+                and (axis, c.quantity, c.name) not in known] == []
 
 
 @pytest.mark.slow
 def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     """The listed grouped deviation is a crossover: from 64 to 256 heads W_o's output change has the engine's exponent
-    (0) within the case's tolerance."""
+    (0) within 0.1 (measured +0.01, -0.04)."""
     case = conformance_cases()["grouped"]
     kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
     (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
-    assert not check.exceeds(case.tol), check
+    assert not check.exceeds(0.1), check

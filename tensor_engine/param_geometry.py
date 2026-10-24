@@ -60,7 +60,7 @@ class ParamNorm:
 
 
 # runs of roles (after a stack's members) -> (kind, flipped, whether the first run is the view's rows); a lookup's in
-# axes already read as diag. A single vector (one run) is viewed as one row, (1, its size), as every vector parameter is.
+# axes already read as diag. A single vector (one run) is viewed as one row, (1, its size), as every 1-d parameter is.
 _LAYOUTS = {(): ("sign", False, False), ("diag",): ("sign", False, False),
             ("out",): ("columns", True, False), ("out", "diag"): ("columns", False, True),
             ("diag", "out"): ("columns", True, True),
