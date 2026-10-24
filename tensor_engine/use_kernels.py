@@ -153,6 +153,15 @@ def finite_width(s: Uses, n: float) -> Uses:
     return Uses(s.within, s.across_matrix, spread, (1.0 + s.across_matrix ** 2) / n + s.spread_across_matrix)
 
 
+def _variance(trace: float, k: int, name: str) -> float:
+    """A trace of two use covariances, a variance (>= 0) of order K for unit-diagonal structures: a structural zero
+    (sum-zero signals on a constant input, a key bias) rounds to either side of 0 at 1e-15 K, so below 1e-9 K it is exactly
+    0; a clearly negative one is refused (not covariances)."""
+    if trace < -1e-9 * k:
+        raise ValueError(f"negative variance {name} = {trace:g}: the use structures are not covariances")
+    return 0.0 if trace <= 1e-9 * k else float(trace)
+
+
 def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
               gamma: Uses | None = None) -> Coherence:
     """The coherence of the uses with input structure ``s`` and backward-signal structure ``g`` (``batch`` sequences).
@@ -172,16 +181,10 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     k = batch * t
     m = g if mixing is None else mixing
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
-    effective = (bg @ bs).trace()
-    # a variance, tr(Gamma S) >= 0, of order K for unit-diagonal structures: a structural zero (sum-zero signals on a constant
-    # input, a key bias) rounds to either side of 0 at 1e-15 K, so below 1e-9 K it is exactly 0
-    if effective < -1e-9 * k:
-        raise ValueError(f"negative gradient variance tr(Gamma S) = {effective:g}: the use structures are not covariances")
-    if effective <= 1e-9 * k:
-        effective = 0.0
+    effective = _variance((bg @ bs).trace(), k, "tr(Gamma S)")
     sm = bs @ bm
     yy, ysy_extra = _spread_terms(s, m, g, batch)
-    tr_sm = sm.trace()
+    tr_sm = _variance(sm.trace(), k, "tr(S M)")
     tr_smsm = (sm @ sm).trace() + yy
     ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
     sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
@@ -191,7 +194,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     if gamma is not None:
         bk = Block.of(gamma, batch)
         template = bs @ bk
-        tr_t = template.trace()
+        tr_t = _variance(template.trace(), k, "tr(S Gamma)")
         _, kernel_extra = _spread_terms(s, m, gamma, batch)
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
