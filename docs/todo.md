@@ -790,9 +790,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         sign for vectors. Execute steepest descent under that norm in `EngineOptimizer`, with engine-derived per-group
         scales in place of Modula's mass and sensitivity. Any architecture, no per-layer choice.
       - *Lipschitz certificates* (`lipschitz`, done). Open:
-        - per-head norms: slot-wide RMS costs sqrt(heads) in contract / attend / delta_rule / route;
-        - vacuous global constants: a norm's 1/sqrt(eps), Sinkhorn's 4^iters (a bound under a stated input-RMS floor,
-          or a contraction argument, needs more than the bound algebra's sums, products, min and max);
+        - transformers' certificates grow with the number of heads (worst-case inputs concentrate in one head,
+          `findings_log.md` 2026-10-24); a typical-input certificate would need a stated alignment premise;
+        - Sinkhorn's 4^iters (a contraction argument needs more than the bound algebra's sums, products, min and max);
         - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
           norms; no finite bound: top-k routing and key masks;
         - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.

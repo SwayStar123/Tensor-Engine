@@ -519,6 +519,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
 - [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
 - [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)

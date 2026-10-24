@@ -739,3 +739,33 @@ def test_rules_reading_trailing_features_refuse_another_layout():
         assert not tensors[t.name].size.bounded
         assert any("trailing" in r or "feature axes" in r for r in tensors[t.name].size.reasons), t.name
     assert tensors["y"].size.bounded
+
+
+@pytest.mark.parametrize("act", ["tanh", "relu"])
+def test_mup_stiefel_certificates_do_not_grow_with_width(act):
+    """Under the engine's Adam rules with every matrix on a Stiefel manifold, every certified constant of an MLP is read
+    off the radii (`projected_norms`), which the init sets: the derived init makes each layer's RMS -> RMS norm
+    width-independent, so from width 32 to 256 the input- and weight-Lipschitz constants move by less than 15% (the
+    Gaussian init's Frobenius norm concentrates)."""
+    from tensor_engine import Assignment, EngineOptimizer, Stiefel, derive_for
+    from tensor_engine.param_geometry import is_matrix, is_vector
+    from tensor_engine.torch_model import param_groups
+
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, Stiefel())], "stiefel")
+    graph = models.mlp(depth=3, act=act, biases=False)
+    d = derive_for(graph, optimizer)
+    rules = parameterize(d, optimizer)
+    constants = []
+    for ratio in (4, 8, 16, 32):
+        torch.manual_seed(0)
+        model = GraphModel(graph, d, rules, Shape({n: 8 for n in graph.dims}, {"width": float(ratio)}, {})).double()
+        opt = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=optimizer))
+        for p in model.parameters():
+            p.grad = torch.zeros_like(p)
+        opt.step()                                     # records each matrix's radius
+        certificate = L.certify(model, SEQ)
+        values = L.projected_norms(certificate, model, opt) | {"|x|": 1.0}
+        ((_, out),) = certificate.outputs.items()
+        constants.append([b.evaluate(values) for b in out.sources.values()])
+    for per_width in zip(*constants):
+        assert max(per_width) / min(per_width) < 1.15

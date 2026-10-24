@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-24 — Lipschitz certificates under the derived rules
+
+`lipschitz.certify` on CPU graph models (seed 0, two blocks, base width 8):
+
+- MLP (tanh, 3 layers), Adam rules, every matrix on a `Stiefel` manifold: every certified input- and weight-Lipschitz
+  constant is read off the radii and tends to 1 with width (0.68-0.86 at 8, within 0.99-1.03 at 256; regression
+  test `test_mup_stiefel_certificates_do_not_grow_with_width`). The derived init makes each layer's RMS -> RMS norm
+  width-independent, the Modula "well-normed" condition, here derived rather than chosen.
+- Pre-norm MLP stack, Gaussian init: 7e12 (one block) without a premise (each norm's global constant is 1/sqrt(eps)); 50-900,
+  flat in width 8-128, with the normalisers' input-RMS floors measured on the batch (`measured_floors`).
+- GPT (heads grow with width, fixed head size): 1e6 at width 8, growing about 5x per width doubling. Not a looseness of
+  the rules: an input aligned with one head's rows concentrates the stream's energy in that head, so a head's
+  scores can reach Theta(width) given only the weights' operator norms. Typical-input transfer does not see this.
+
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
