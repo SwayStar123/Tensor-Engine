@@ -104,6 +104,7 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     return somes (← claim.exponent [("g", g)])
   if kind == "reshape" then
     let inputSize ← nth op.inputSizes 0 "inputs[0]"
+    if !op.outputSize.le inputSize then throw "the scatter backward needs an injective selection"
     return somes (← RESHAPE_BACKWARD_SCATTER.exponent
       [("g", g), ("output_size", op.outputSize), ("input_size", inputSize)])
   if kind == "stream" || kind == "rope" then return [some g]

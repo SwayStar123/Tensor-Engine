@@ -46,6 +46,9 @@ class Concat(Primitive):
             raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
 
+    def local_along(self, op, dim):
+        return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
+
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
         return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)

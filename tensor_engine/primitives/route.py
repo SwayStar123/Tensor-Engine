@@ -309,16 +309,25 @@ def refresh_routed_support(graph: Graph) -> None:
             index = user.inputs.index(t)
             if of(user).backward_zero(user, [False] * len(user.inputs), None if user.param is None else False)[0][index]:
                 return True                         # no gradient reaches ``t`` through ``user``
+            if id(user.output) not in supported:
+                return False
             local = of(user).local_along(user, over)
             if local is None:
                 raise ValueError(f"{user.output.name}: {user.kind} does not declare whether it keeps route "
                                  f"{route.output.name}'s selection along {over} (`Primitive.local_along`)")
-            return local and id(user.output) in supported
+            return local
 
+        upstream, stack = set(), list(route.inputs)
+        while stack:                                # only the route's ancestors can be supported
+            t = stack.pop()
+            if t.producer is not None and id(t) not in upstream:
+                upstream.add(id(t))
+                stack.extend(t.producer.inputs)
         for op in reversed(graph.ops):
             t = op.output
             users = consumers.get(id(t), [])
-            if over not in t.dims or id(t) in losses or not users or not all(keeps(user, t) for user in users):
+            if (id(t) not in upstream or over not in t.dims or id(t) in losses or not users
+                    or not all(keeps(user, t) for user in users)):
                 continue
             supported.add(id(t))
             if op.param is not None and over in op.param.shape:

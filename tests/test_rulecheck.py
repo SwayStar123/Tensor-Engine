@@ -212,6 +212,11 @@ _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/linear.py", "_positions", "if", '"action_positions" in op.attrs', "true"):
+        ("a declared override no builder sets; the attribute-witness pairs check the Python and Lean answers for it "
+         "(rulecheck_differential_shared, `action_positions`)"),
+    ("tensor_engine/primitives/reshape.py", "Reshape.backward", "if",
+     "any(out.get(axis) > inp.get(axis) for axis in out.axes | inp.axes)", "true"): _ERROR,
     ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
         _MIX_FIXED_SUM,

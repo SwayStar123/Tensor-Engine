@@ -108,27 +108,31 @@ def _frontend_graph(name):
     return trace(builders[name], examples[name], (32, 64), layouts[name]).graph
 
 
-def cases(include_frontend: bool = True):
-    """Yield ``(stable label, graph, optimizer)`` for every advertised scan case."""
+def cases(include_frontend: bool):
+    """Yield ``(stable label, graph builder, optimizer)`` for every advertised scan case."""
     for model, build in MODEL_ZOO.items():
-        graph = build()
+        build = cache(build)            # one graph for the optimizers
         for optimizer, descriptor in OPTIMIZERS.items():
-            yield f"model_zoo/{model}/{optimizer}", graph, descriptor
+            yield f"model_zoo/{model}/{optimizer}", build, descriptor
 
     # A geometry includes its stream and optimizer; the gauge does not alter enforcement.
     for geometry, preset in PRESETS.items():
-        yield f"geometry/{geometry}", M.deep_transformer(stream=preset.stream), preset.optimizer
+        yield f"geometry/{geometry}", lambda stream=preset.stream: M.deep_transformer(stream=stream), preset.optimizer
 
     if include_frontend:
         for model in ("cnn", "gpt", "llama", "mlp"):
-            graph = _frontend_graph(model)
             for optimizer, descriptor in OPTIMIZERS.items():
-                yield f"frontend/{model}/{optimizer}", graph, descriptor
+                yield f"frontend/{model}/{optimizer}", lambda model=model: _frontend_graph(model), descriptor
 
 
 def _derive_case(case):
-    label, graph, optimizer = case
-    return label, _outcome(derive_for(graph, optimizer))
+    label, build, optimizer = case
+    return label, _outcome(derive_for(build(), optimizer))
+
+
+def _derive_label(label):
+    # traced graphs hold closures, so a worker rebuilds its case instead of receiving a pickled graph
+    return _derive_case(next(case for case in cases(label.startswith("frontend/")) if case[0] == label))
 
 
 def scan(include_frontend: bool = True, jobs: int = 1) -> dict[str, dict]:
@@ -137,7 +141,7 @@ def scan(include_frontend: bool = True, jobs: int = 1) -> dict[str, dict]:
     if jobs == 1:
         return dict(map(_derive_case, selected))
     with ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-        return dict(pool.map(_derive_case, selected))
+        return dict(pool.map(_derive_label, [label for label, _, _ in selected]))
 
 
 def main():

@@ -72,6 +72,9 @@ class Reshape(Primitive):
         return RESHAPE_BACKWARD_SCATTER.exponent(
             g=g, output_size=op.output.size, input_size=op.inputs[0].size)
 
+    def local_along(self, op, dim):
+        return dim in op.inputs[0].dims and dim in op.output.dims      # regroups entries around a kept axis
+
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 

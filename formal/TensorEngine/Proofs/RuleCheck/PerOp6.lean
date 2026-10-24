@@ -136,7 +136,11 @@ theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (xin : E
     (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (ratio N * qg N)) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have nr : Nonneg ratio := count_nonneg hratio
-  simp [backward, hk, hin, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER] at h
+  by_cases hle : op.outputSize.le xin = true
+  swap
+  · simp [backward, hk, hin, hle, nth, need] at h
+    cases h
+  simp [backward, hk, hin, hle, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hratio) hg nr h0) K hid
     (nonneg_mul nr h0)) ?_⟩
