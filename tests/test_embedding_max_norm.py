@@ -13,7 +13,7 @@ from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
 from tensor_engine import frontend
 from tensor_engine.codegen import generate
 from tensor_engine.exponents import Mono
-from tensor_engine.frontend import FrontendError, _build_check_graph, _module_state_preserved, trace
+from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.graph import Graph, Param
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.rules import ParamScales
@@ -165,7 +165,9 @@ def test_a_head_viewing_the_table_before_its_renormalisation_passes_the_full_che
     assert "constrained parameter 'embed.weight' after the forward pass" in compared
 
 
-def test_tracing_does_not_renormalise_the_callers_module():
+@pytest.mark.parametrize("probe", [False, True])
+def test_tracing_does_not_renormalise_the_callers_module(probe):
+    """Neither the recording runs nor the probe's runs keep the in-place renormalisation."""
     torch.manual_seed(1)
     built = []
 
@@ -179,8 +181,11 @@ def test_tracing_does_not_renormalise_the_callers_module():
         snapshot.append(model.embed.weight.detach().clone())
         return (TOKENS,)
 
-    trace(build, example, (4, 8), {"tokens": "BT"})
-    assert torch.equal(built[0].embed.weight.detach(), snapshot[0])
+    loss = (lambda out: out.square().mean()) if probe else None
+    traced = trace(build, example, (4, 8), {"tokens": "BT"}, probe_loss=loss)
+    assert all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
+    assert len(snapshot) == 2
+    assert any("probed_effective_positions" in op.attrs for op in traced.graph.ops) is probe
 
 
 @pytest.mark.parametrize("norm_type", [1.0, 2.0, 3.5, float("inf")])
@@ -200,20 +205,34 @@ def test_renorm_columns_matches_torch_embedding_renorm(norm_type, multiplier):
     assert torch.equal(stored.t()[~columns], table[~columns])
 
 
-def test_module_state_is_restored_when_the_run_raises():
-    """Parameters, buffers and gradients return to the caller's state on the exception path too."""
-    model = nn.Sequential(nn.Linear(3, 3), nn.BatchNorm1d(3))
-    model[0].weight.grad = torch.ones(3, 3)
-    expected = copy.deepcopy(model.state_dict())
-    with pytest.raises(RuntimeError, match="boom"):
-        with _module_state_preserved([model]):
-            model.train()
-            model(torch.randn(5, 3)).sum().backward()
-            model[0].weight.data.mul_(7)
-            raise RuntimeError("boom")
-    assert all(torch.equal(v, expected[k]) for k, v in model.state_dict().items())
-    assert torch.equal(model[0].weight.grad, torch.ones(3, 3))
-    assert model[0].bias.grad is None
+class FailsAfterTheLookup(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(7, width, max_norm=0.5)
+
+    def forward(self, tokens):
+        return self.embed(tokens) @ torch.ones(3, 3)        # a shape error after the in-place renormalisation
+
+
+def test_the_callers_table_is_restored_when_the_recording_run_raises():
+    torch.manual_seed(0)
+    built = []
+
+    def build(width):
+        built.append(FailsAfterTheLookup(width))
+        return built[-1]
+
+    snapshot = []
+
+    def example(model):
+        snapshot.append(model.embed.weight.detach().clone())
+        return (TOKENS,)
+
+    with pytest.raises(FrontendError, match="failed"):
+        trace(build, example, (4, 8), {"tokens": "BT"})
+    assert snapshot and all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
+    clipped = torch.embedding_renorm_(snapshot[0].clone(), TOKENS.flatten(), 0.5, 2.0)
+    assert not torch.equal(clipped, snapshot[0])          # the failed run did clip the table before raising
 
 
 def test_a_norm_ball_needs_a_column_lookup():

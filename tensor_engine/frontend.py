@@ -250,13 +250,33 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
 
 
 class _Recorder(fx.Interpreter):
-    """Runs a traced module and keeps every node's output."""
+    """Runs a traced module and keeps every node's output, and (until `restore`) each table an embedding lookup with
+    ``max_norm`` renormalises in place as it was before the run."""
 
     def __init__(self, gm):
         super().__init__(gm)
         self.values: dict[str, Any] = {}
+        self.tables: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+
+    def renormalised_table(self, n) -> torch.Tensor | None:
+        """The table node ``n``'s lookup with ``max_norm`` renormalises in place (None: no such lookup)."""
+        if n.op == "call_module":
+            module = self.module.get_submodule(n.target)
+            return module.weight if isinstance(module, nn.Embedding) and module.max_norm is not None else None
+        if n.op == "call_function" and n.target is F.embedding:
+            args, kwargs = self.fetch_args_kwargs_from_env(n)
+            arguments = inspect.signature(F.embedding).bind(*args, **kwargs).arguments
+            return arguments["weight"] if arguments.get("max_norm") is not None else None
+        return None
+
+    def restore(self) -> None:
+        for table, saved in self.tables.values():
+            table.data.copy_(saved)       # .data: no version bump, so views recorded during the run stay usable
 
     def run_node(self, n):
+        table = self.renormalised_table(n)
+        if table is not None and id(table) not in self.tables:
+            self.tables[id(table)] = (table, table.detach().clone())
         if n.target is F.scaled_dot_product_attention:
             args, kwargs = self.fetch_args_kwargs_from_env(n)
             enable_gqa = kwargs.get("enable_gqa", args[7] if len(args) > 7 else False)
@@ -540,19 +560,17 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 amounts = pad if isinstance(pad, (tuple, list)) else (pad,)
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
-    records = []
-    with _module_state_preserved(models):     # one model per example, so restoring after the loop equals between runs
-        for gm, inputs in zip(gms, examples):
-            rec = _Recorder(gm)
+    recorders = [_Recorder(gm) for gm in gms]
+    with _tables_restored(recorders):        # one model per example, so restoring after the loop equals between runs
+        for rec, inputs in zip(recorders, examples):
             with torch.no_grad():
                 rec.run(*inputs)
-            records.append(rec.values)
+    records = [rec.values for rec in recorders]
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
-        with _module_state_preserved(models):
-            _probe_effective_positions(builder, examples, probe_loss)
+        _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
         if prefix not in stack_members:
             members = dict.fromkeys(name[len(prefix) + 1:].split(".")[0]
@@ -581,17 +599,14 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
 
 @contextlib.contextmanager
-def _module_state_preserved(models: list[nn.Module]):
-    """Run the modules without keeping their forward-time mutations: parameters (``max_norm``'s in-place
-    renormalisation), buffers (running statistics) and gradients; the graph check starts from the caller's state."""
-    tensors = [t for model in models for t in (*model.parameters(), *model.buffers())]
-    saved = [(t, t.detach().clone(), None if t.grad is None else t.grad.clone()) for t in tensors]
+def _tables_restored(recorders: list[_Recorder]):
+    """Runs the recorders without keeping ``max_norm``'s in-place renormalisation of the caller's tables: the builder
+    reads their init and the graph check starts from unclipped rows."""
     try:
         yield
     finally:
-        for t, value, grad in saved:
-            t.data.copy_(value)          # .data: no version bump, so views recorded during the run stay usable
-            t.grad = grad
+        for recorder in recorders:
+            recorder.restore()
 
 
 def _probe_effective_positions(builder, examples, loss_fn) -> None:
@@ -610,19 +625,19 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             if op.output.name not in builder.traced.linear_nodes:
                 raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing traced activation rule")
 
-    measured = []
-    for gm, inputs in zip(builder.gms, examples):
-        recorder = _Recorder(gm)
-        with torch.enable_grad():
-            output = recorder.run(*inputs)
-            for value in recorder.values.values():
-                if isinstance(value, torch.Tensor) and value.requires_grad:
-                    value.retain_grad()
-            loss = loss_fn(output)
-            if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
-                raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
-            loss.backward()
-        measured.append((gm, recorder.values))
+    recorders = [_Recorder(gm) for gm in builder.gms]
+    with _tables_restored(recorders):
+        for recorder, inputs in zip(recorders, examples):
+            with torch.enable_grad():
+                output = recorder.run(*inputs)
+                for value in recorder.values.values():
+                    if isinstance(value, torch.Tensor) and value.requires_grad:
+                        value.retain_grad()
+                loss = loss_fn(output)
+                if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
+                    raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
+                loss.backward()
+    measured = [(gm, recorder.values) for gm, recorder in zip(builder.gms, recorders)]
 
     for name, uses in linear_uses.items():
         joint_forward, joint_backward, joint_energy = [], [], []

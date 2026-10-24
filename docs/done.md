@@ -1,8 +1,9 @@
 # Done
 - **P0.10.3 embedding `max_norm` as a column norm ball (2026-10-23).** `Param.ball` (`norm_ball.NormBall`) is executed
-  exactly by `GraphModel` (torch's in-place renorm of the looked-up rows; tracing leaves the caller's module untouched).
-  `derive` reports a binding ball, a ball on a weight manifold, or a sup-norm ball over a growing length as not derived;
-  else it states the ball inactive or clipping at most an O(1) factor.
+  exactly by `GraphModel` (torch's in-place renorm of the looked-up rows; tracing restores the tables it renormalised).
+  `derive` reports a binding ball or a sup-norm ball over a growing length as not derived, else states the ball
+  inactive or clipping at most an O(1) factor; `derive_for` also reports a ball on a weight manifold. A gauge
+  multiplier on a balled table rejects.
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.
