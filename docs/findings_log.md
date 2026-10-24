@@ -20,11 +20,10 @@ T = 8 i.i.d. 7.6 / 3.1 / 8.1%, skewed 10.6 / 3.6 / 7.1% (29% with gamma = 0); un
 5.4 / 4.0 / 5.5%; lookup 7.4 / 8.0 / 11.4%; second layer 19 / 16 / 18%. Open: W_q's between-sequence part at the skewed
 law (0.10 at width 8, 0.024 at 32, 0.003 at 128: the keys and values share each position's input, so for fixed weights dq
 has a mean along the shared loss gradient); W_v on correlated operands (lookup between-sequence 0.23, second layer 18%);
-W_q's RMS 15-20% low on independent operands (T = 4, 8). W_v at T = 4 i.i.d. (7.9%) decomposes (independent review's
-decomposition, not re-measured here) into the executed dO
-covariance through the transport (~1.5 points), score-scale mixing (executed score kurtosis 7.0 against the engine's 3: a
-random-weights Monte Carlo reproduces the executed row energies 0.781 / 0.675 / 0.615 against 0.831 / 0.747 / 0.692,
-~0.6 points) and ~5 points unexplained (independent rows, P independent of g).
+W_q's and W_v's RMS fall with T (W_q 0.85 / 0.80 / 0.77, W_v 0.90 / 0.85 / 0.79 at T = 4 / 8 / 16; unmasked T = 8 W_q
+0.76), W_k's does not (1.01 / 0.98 / 0.96). The query side's cross-row term gamma is resolved executed (paired, T = 8
+skewed: 0.29 without against 0.11 with it; T = 16: 0.40 against 0.20); at T = 16 the skewed law degrades (W_q within 20%,
+W_v within 14%, W_v between 1.36 against a 1.06 budget).
 
 ## 2026-10-23 — The query gradient's position covariance is the score rows' second moments
 
@@ -51,8 +50,8 @@ query-axis loss kernel W_q carries, 53% and 83% (cross-row part 0.35 within and 
 Square causal attention, T = 4, batch 4, width 8, a skewed target law (a shared loss gradient), 600 executed passes of the
 shipped model (`validate.measure_signals`, jackknife errors; `tests/step_constants_cases.py`). The key gradient
 Sum_t dS_ts q_t has, for independent query rows, the covariance of the rows' sum-zero blocks over their visible keys
-(then `softmax.softmax_source_uses`, now `ScoreRows.source`), with no between-sequence part: within 4% of the executed matrix (Frobenius norm), and the
-step's coherence R = 3.66 against 3.70 +- 0.06 from the executed covariance. Carrying W_q's query-axis kernel instead (the
+(then `softmax.softmax_source_uses`, now `ScoreRows.source`), with no between-sequence part: within 4% of the executed
+matrix (Frobenius norm), and the step's coherence R = 3.66 against 3.70 +- 0.06 from the executed covariance. Carrying W_q's query-axis kernel instead (the
 earlier rule) gives R = 2.47 and a matrix off by 100%. The value gradient P^T Lambda P matches within 8% at the skewed law
 and 10% +- 3% at the i.i.d. law (including its between-sequence matrix); its step coherence is 6-7% below the executed
 reference (Gram from the i.i.d. law, kernel from the data law) at both laws (3.70 against 3.97 +- 0.06 skewed, 3.56 against

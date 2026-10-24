@@ -656,9 +656,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        position-varying query. Square attention (findings 2026-10-24): the query side on correlated operands needs the
        law of the realised position correlations the keys share with the score gradient (E[R o (Pi R Pi)]; lookups and
        sharp attention repeat positions); W_q's between-sequence part at a skewed law is a 1/width term not modelled;
-       W_v is 11-18% off on correlated operands and 8% at T = 4 (~5 points unexplained after the dO transport and the
-       score kurtosis: executed 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but
-       which also changes every forward attention moment); W_q's RMS is 15-20% low on independent operands; the key
+       W_v is 11-18% off on correlated operands and 8% at T = 4 (hypothesis, from an independent review, not re-measured
+       here: ~1.5 points from the executed dO covariance through the transport, ~0.6 from score-scale mixing, executed
+       score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but which also
+       changes every forward attention moment; ~5 points unexplained); W_q's and W_v's RMS fall with T (0.85 / 0.80 /
+       0.77 and 0.90 / 0.85 / 0.79 at T = 4 / 8 / 16; pinned); T = 16 at a skewed law is untested (degrades); the key
        side's same-row term beta Pi V Pi is exact only at uniform weights or exchangeable values (16% at score RMS 3);
        `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
        of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,

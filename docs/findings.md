@@ -184,7 +184,9 @@ A fixed sliding-window attention mask scales by the number of unmasked keys per 
 fixed masks without a derivable visibility law reject. First-step constants of unequal-length and windowed attention
 reject. In square attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key
 gradients' position covariances are the softmax score rows' second moments (stated row law), not the query-axis loss
-kernel; on correlated operands (lookups, a second layer) the query side and W_v are open.
+kernel. Open: correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a
+skewed law, a 1/width term (0.10 at width 8); T = 16 degrades (skewed: W_q within 20%, W_v within 14% and between-sequence 1.3x its budget;
+untested) and the query and value RMS fall with T.
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths.
 

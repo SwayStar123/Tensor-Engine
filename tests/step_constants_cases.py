@@ -18,6 +18,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives import softmax as softmax_module
 from tensor_engine.primitives.softmax import ScoreRows, build_score_rows
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -308,7 +309,8 @@ ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
 # The approximation budget of the signal-covariance model (independent Gaussian score rows; the self-attended score q_t . k_t
 # is not exchangeable with the others), relative to each measured matrix: an explicit budget, as the MLP gain tests' 15%,
-# not a derived bound. Measured at 1800 seeds: see `SIGNAL_CASES`.
+# not a derived bound. Measured at 1800 seeds: findings 2026-10-24. With three jackknife standard errors added (W_q and W_k's
+# within-sequence SE is 3-9% of the matrix's norm) the effective within budget is 20-35% for them, 13-17% for W_v.
 SIGNAL_MODEL_ERROR = 0.10
 SIGNAL_SEEDS = 1800
 
@@ -335,13 +337,15 @@ def _attention_graph(mask="causal", lookup=False, layers=1):
 SIGNAL_CASES = {
     "T4": ({}, ATTENTION_BASE, 4),
     "T8": ({}, ATTENTION_BASE, 8),
+    "T16": ({}, ATTENTION_BASE, 16),
     "unmasked": ({"mask": "none"}, ATTENTION_BASE, 4),
     "head32": ({}, {**ATTENTION_BASE, "head": 32}, 4),
     "lookup": ({"lookup": True}, {**ATTENTION_BASE, "vocab": 4}, 4),
     "two_layer": ({"layers": 2}, ATTENTION_BASE, 4),
     "T4_w32": ({}, {**ATTENTION_BASE, "width": 32, "head": 32}, 4),
 }
-# The approximation budget of the per-entry gradient mean square: an explicit budget, as the GPT gain test's 20%.
+# The approximation budget of the per-entry gradient mean square: an explicit budget above the shipped T = 4 values (W_q 0.85,
+# the furthest), not derived; the trend with T (W_q 0.85 / 0.80 / 0.77, W_v 0.90 / 0.85 / 0.79 at T = 4 / 8 / 16) is open.
 RMS_MODEL_ERROR = 0.20
 
 
@@ -462,9 +466,26 @@ def test_signal_rms_matches_the_executed_backward_signals(case, name):
     """The per-entry mean square of the gradient at each projection's output (optimizer-independent) against the executed
     one, within `RMS_MODEL_ERROR` plus three standard errors: independent operands, repeated tokens, and a second attention
     layer's correlated operands."""
+    ratio, error = _rms_ratio(case, name)
+    assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, ratio
+
+
+def _rms_ratio(case, name):
+    """The engine's per-entry gradient mean square at ``name``'s output over the executed one, and its standard error."""
     executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case)[0]])
     ratio = _predict_case(case).backward[name][-1] / executed.mean()
-    assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * ratio * executed.std() / np.sqrt(len(executed)) / executed.mean(), ratio
+    return ratio, ratio * executed.std() / np.sqrt(len(executed)) / executed.mean()
+
+
+@pytest.mark.slow
+def test_signal_rms_falls_with_the_sequence_length_for_queries_and_values():
+    """Pins an open gap: at T = 8 W_q's and W_v's per-entry mean square is low by more than three standard errors (0.80,
+    0.85; 0.85, 0.90 at T = 4; 0.77, 0.79 at T = 16), W_k's is not (todo P0.10.3)."""
+    for name in ("W_q", "W_v"):
+        ratio, error = _rms_ratio("T8", name)
+        assert 1 - ratio > 3 * error, (name, ratio, error)
+    ratio, error = _rms_ratio("T8", "W_k")
+    assert abs(ratio - 1) <= 3 * error, ratio
 
 
 SCORE_ROWS_SOURCE = ScoreRows.source        # the shipped laws, for mutants built on them
@@ -594,14 +615,12 @@ def _without_cross_rows(*args):
      SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), None, "T4"),
-    ("W_q", "softmax", "build_score_rows", _without_cross_rows, SKEWED_TARGETS, "T8"),
 ], ids=["value-identity-transport-skewed", "value-identity-transport-iid", "value-no-between-sequence",
-        "key-plain-sum-zero-skewed", "key-plain-sum-zero-iid", "query-no-cross-rows-T8-skewed"])
+        "key-plain-sum-zero-skewed", "key-plain-sum-zero-iid"])
 def test_signal_kernel_mutants_fail_the_executed_comparison(monkeypatch, name, module, function, mutant, data, case):
     """Mutants of the rules: the value transport with identity weights (no P^T . P) or without its between-sequence part,
-    the key covariance as one sum-zero block over all keys (-1 / (T - 1) off the diagonal, ignoring the visible-key
-    counts), and the query side without its cross-row term (gamma = 0: at T = 8 and the skewed law it is 29% off, 11% with
-    it)."""
+    and the key covariance as one sum-zero block over all keys (-1 / (T - 1) off the diagonal, ignoring the visible-key
+    counts)."""
     import importlib
     target = importlib.import_module(f"tensor_engine.primitives.{module}")
     *owners, attribute = function.split(".")
@@ -614,9 +633,55 @@ def test_signal_kernel_mutants_fail_the_executed_comparison(monkeypatch, name, m
                                  _query_parts(data) if name == "W_q" else ("within", "across"))
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("case", ["T8", "T16"])
+def test_the_query_sides_cross_row_term_is_resolved_executed(monkeypatch, case):
+    """Paired: at the skewed law the query side without its cross-row term (gamma = 0) is further from the executed
+    within-sequence covariance than the shipped rule by more than three jackknife standard errors (T = 8: 29% against
+    11%; T = 16: 40% against 20%)."""
+    shipped = _predict_case(case, SKEWED_TARGETS).params[("W_q", 0)].law.delta.uses.within
+    monkeypatch.setattr(softmax_module, "build_score_rows", _without_cross_rows)
+    mutant = _predict_case(case, SKEWED_TARGETS).params[("W_q", 0)].law.delta.uses.within
+    excess, error = _executed_signal_kernels("W_q", SKEWED_TARGETS, case=case)(
+        lambda within, across: np.linalg.norm(mutant - within) - np.linalg.norm(shipped - within))
+    assert excess > 3 * error, (excess, error)
+
+
 def _plain_sum_zero(t):
     from tensor_engine.use_kernels import equicorrelated
     return equicorrelated(t, -1.0 / (t - 1))
+
+
+def test_weights_read_by_two_attends_keep_the_values_key_covariance(monkeypatch):
+    """Softmax weights read by two attends (a 4-token lookup: the values' key covariance has 0.25 off the diagonal): the
+    merged weight gradient keeps that covariance (energy-weighted, like ``uses``), so the key side's rows read it as with
+    one attend; a merge where only some paths carry one is refused."""
+    from tensor_engine.step_constants import Stat, _total
+
+    def graph(twice):
+        g = Graph()
+        width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+        x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb")
+        q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
+        probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
+        out = g.attend(probs, v, "attended")
+        if twice:
+            out = g.add(out, g.attend(probs, g.linear(x, head, "W_v2"), "attended2"), "sum")
+        g.loss(g.linear(out, classes, "W_out"))
+        return g
+    seen = []
+
+    def spy(rows, weights):
+        seen.append(rows.values)
+        return SCORE_ROWS_SOURCE(rows, weights)
+    monkeypatch.setattr(ScoreRows, "source", spy)
+    for twice in (False, True):
+        predict(graph(twice), ADAM, {**ATTENTION_BASE, "vocab": 4}, {}, 4, 4)
+    np.testing.assert_allclose(seen[-1], seen[0], atol=1e-12)
+    assert seen[0][0, 1] == pytest.approx(0.25)
+    key = np.eye(3)
+    with pytest.raises(ValueError, match="some carry a key_uses"):
+        _total([Stat(1.0, key_uses=key), Stat(1.0)])
 
 
 def test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure():
@@ -773,7 +838,7 @@ def test_merged_gradients_preserve_and_validate_the_position_extent():
     kernel = Uses(np.eye(5), 0.0)
     with_kernel = Stat(1.0, uses=kernel, positions=5, loss_kernel=kernel)
     np.testing.assert_array_equal(_total([with_kernel, with_kernel]).loss_kernel.within, np.eye(5))
-    with pytest.raises(ValueError, match="some carry a loss kernel"):
+    with pytest.raises(ValueError, match="some carry a loss_kernel"):
         _total([with_kernel, source])
 
 

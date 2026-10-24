@@ -114,7 +114,8 @@ class Stat:
     # A score gradient's: the second moments of its rows (`softmax.ScoreRows`), which carry its query-axis ``uses``, ``gram``
     # and ``loss_kernel`` to the operands' gradients on the query and the source axis
     score_rows: ScoreRows | None = field(default=None, compare=False, repr=False)
-    # a (query, key) tensor's gradient: its covariance over the key axis (unit mean diagonal; None: independent keys)
+    # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
+    # ``uses`` (None: no key-axis covariance carried)
     key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     @property
@@ -1152,19 +1153,20 @@ def _total(parts: list[Stat]) -> Stat:
     if all(p.uses is not None for p in active_parts):
         uses = Uses(sum(wi * p.uses.within for wi, p in zip(w, active_parts)),
                     sum(wi * p.uses.across_matrix for wi, p in zip(w, active_parts)))
-    carried = [p.loss_kernel is not None for p in active_parts]
-    if any(carried) and not all(carried):
-        raise ValueError("merged gradient paths: some carry a loss kernel and some do not")
-    loss_kernel = None
-    if all(carried):
-        loss_kernel = Uses(sum(wi * p.loss_kernel.within for wi, p in zip(w, active_parts)),
-                           sum(wi * p.loss_kernel.across_matrix for wi, p in zip(w, active_parts)))
+    def merged(field: str, combine):
+        carried = [getattr(p, field) is not None for p in active_parts]
+        if any(carried) and not all(carried):
+            raise ValueError(f"merged gradient paths: some carry a {field} and some do not")
+        return combine([getattr(p, field) for p in active_parts]) if all(carried) else None
+    loss_kernel = merged("loss_kernel", lambda ks: Uses(sum(wi * k.within for wi, k in zip(w, ks)),
+                                                        sum(wi * k.across_matrix for wi, k in zip(w, ks))))
+    key_uses = merged("key_uses", lambda vs: sum(wi * v for wi, v in zip(w, vs)))
     return Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                 sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                     for wi, p in zip(w, active_parts)), uses,
                 sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                 sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
-                loss_kernel=loss_kernel)
+                loss_kernel=loss_kernel, key_uses=key_uses)
 
 
 def _input_stat(t, sc) -> Stat:
