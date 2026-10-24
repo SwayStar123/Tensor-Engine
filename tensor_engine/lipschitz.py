@@ -19,8 +19,9 @@ magnitude and its Lipschitz constant in every graph input and every parameter. C
 expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so evaluating them at upper bounds
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
 returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
-for the model's mode (in training, dropout's 1/(1 - p)). Global constants can be vacuous: a normalisation's is
-1/sqrt(eps), attained near a zero input.
+for the model's mode (in training, dropout's 1/(1 - p)). A normalisation's global constant is 1/sqrt(eps), attained
+near a zero input; a premise symbol per normaliser, a floor on its input RMS (`normaliser`, `measured_floors`),
+replaces it.
 """
 from __future__ import annotations
 
