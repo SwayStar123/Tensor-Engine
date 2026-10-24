@@ -1096,9 +1096,11 @@ def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int
     an LP (witnesses are steered toward early rows); the final exact witness proves every removal, and an exact point
     of the kept rows without r proves each kept row needed."""
     m = len(exact_rows)
+    reduced = [({i: c for i, c in form.items() if i not in pins}, adjusted((form, bound), pins))
+               for form, bound in exact_rows]          # the pins substituted once
 
     def support(subset: list[int]) -> set[int] | None:
-        found = farkas_support([exact_rows[i] for i in subset], n, pins, [float(i + 1) for i in subset])
+        found = farkas_support([reduced[i] for i in subset], n, pins, [float(i + 1) for i in subset])
         return None if found is None else {subset[k] for k in found}
 
     kept = list(range(m))

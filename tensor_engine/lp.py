@@ -199,9 +199,7 @@ class FeasibleRows(ValueError):
 def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
                    cost: Sequence[float]) -> list[int] | None:
     """Float support of a Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates (None when they are
-    feasible); among witnesses, one minimising ``cost``."""
-    from scipy.optimize import linprog
-
+    feasible); among witnesses, one minimising ``cost``. HiGHS directly: `linprog`'s overhead dominated small LPs."""
     free = {i: k for k, i in enumerate(i for i in range(n) if i not in fixed)}
     data, rows_at, columns = [], [], []
     for r, (form, bound) in enumerate(rows):
@@ -215,13 +213,23 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
             data.append(float(rest))
             rows_at.append(len(free))
             columns.append(r)
-    matrix = _sparse().csr_matrix((data, (rows_at, columns)), shape=(len(free) + 1, len(rows)))
-    result = linprog(list(cost), A_eq=matrix, b_eq=[0.0] * len(free) + [-1.0], bounds=(0, None), method="highs")
-    if result.status == 2:      # the Farkas system is infeasible exactly when the rows are feasible
+    matrix = _sparse().csc_matrix((data, (rows_at, columns)), shape=(len(free) + 1, len(rows)))
+    lp = highspy.HighsLp()
+    lp.num_col_, lp.num_row_ = len(rows), len(free) + 1
+    lp.col_cost_ = np.array(cost, dtype=float)
+    lp.col_lower_, lp.col_upper_ = np.zeros(len(rows)), np.full(len(rows), highspy.kHighsInf)
+    lp.row_lower_ = lp.row_upper_ = np.concatenate([np.zeros(len(free)), [-1.0]])
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = matrix.indptr, matrix.indices, matrix.data
+    model = highspy.Highs()
+    model.setOptionValue("output_flag", False)
+    model.passModel(lp)
+    status = highs_status(model)
+    if status == highspy.HighsModelStatus.kInfeasible:      # exactly when the rows are feasible
         return None
-    if not result.success:
+    if status != highspy.HighsModelStatus.kOptimal:
         raise ValueError("could not construct an infeasibility witness")
-    return [r for r, value in enumerate(result.x) if value > 0]     # nonbasic entries are exact zeros
+    return [r for r, value in enumerate(model.getSolution().col_value) if value > 0]     # nonbasic: exact zeros
 
 
 def infeasibility_witness(rows: Sequence[Row], n: int,
