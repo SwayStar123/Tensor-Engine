@@ -544,6 +544,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - Muon along granularity: the experts' changes (gate, glu, W_down) and the routed output measure 0.3-1.0 below the
       engine's exponent 0 (same on master; not the rank regime);
+    - routed counts not derived (rejected): values read by two routes over one group (a union of selections), nested
+      routes over different groups, a growing conv window between a member's weight and its route;
     - Adam's EMAs when P k/N < 1: a member gets no gradient on most steps, and the zeros in v inflate m / sqrt(v) on the
       steps that select it; neither the per-step routed count nor the exposure clock models this;
     - a routed graph whose scores also feed a dense readout fails multi-axis derivation (same on master):

@@ -3,7 +3,9 @@
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
   reads it (`supportOver`). Routed support needs every consumer and op on the path to keep the selection
-  (`Primitive.local_along`), checked at derivation. Measured on the executed route with router-dependent weights.
+  (`Primitive.local_along`, per input; position-mixing ops densify), checked at derivation; a union of two routes'
+  selections is rejected. Routed rules state the coherence step. Measured on the executed route with router-dependent
+  weights (3 seeds).
 
 - **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
   stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject

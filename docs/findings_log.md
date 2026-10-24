@@ -10,11 +10,11 @@ independent across positions (both stated), the count is 1 + Binomial(P - 1, k/N
 mean and variance); spread routing weights keep the selected summands within constant factors, so P_eff =
 Theta(1 + P k/N), exponent max(0, p + k - n), for every routed parameter whose gradient path keeps the selection
 (values and router alike), with router-dependent weights. Measured on the executed route (sigmoid scores of the
-positions' own inputs, normalised weights, SiLU value and score paths, d = 64, k = 2): router-dependent and uniform
-weights give the same slopes within error; along P (N = 64, P = 2-8, P k/N < 1) about 0.05-0.09 (count 0.12, graph P
-1); along N (P = 1024, N = 16-64) -0.94 to -0.97 (count -0.98, graph P 0). Top-k selection shifts the selected inputs
-along the router direction by O(sqrt(log N)), a log factor in the constant (strong at d = 8). Supersedes the next
-entry: its uniform-weight premise only fixes constants.
+positions' own inputs, normalised weights, SiLU value and score paths, d = 64, k = 2; 3 seeds): router-dependent and
+uniform weights on the same selection give the same slopes within error; along P (N = 64, P = 2-8, P k/N < 1)
+0.05-0.09 (count 0.12, graph P 1); along N (P = 1024, N = 16-64) -0.93 to -0.97 (count -0.98, graph P 0). The small gap
+to the count's slope is shared by uniform weights, so it is not the weights; the input-dependent selection or finite
+size may explain it (open). Supersedes the next entry: its uniform-weight premise only fixes constants.
 
 ## 2026-10-22 — Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet
 
