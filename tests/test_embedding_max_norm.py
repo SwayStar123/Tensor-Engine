@@ -17,6 +17,7 @@ from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.graph import Graph, Param
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.rules import ParamScales
+from tensor_engine.solve import evaluate
 from tensor_engine.norm_ball import NormBall, ball_effects
 
 TOKENS = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 2]])      # rows 4..6 are never looked up
@@ -521,6 +522,9 @@ def _coupled_mlp(ball):
 
 
 def test_a_norm_ball_is_a_report_that_leaves_the_returned_coupled_rules_unchanged():
+    """A regression pin, not a demonstration of the flip it guards against: that needs a balled table whose own rule is
+    coupled, and none was found (a lookup's update is pinned by its own output's change: mu = 1 under Adam, SGD, Lion
+    and Muon, tied or not, over vocabulary or positions)."""
     plain, balled = derive_for(_coupled_mlp(None), ADAM), derive_for(_coupled_mlp(NormBall(1.0)), ADAM)
     assert set(balled.coupled) == set(plain.coupled) == {"mu[W_h]", "mu[W_out]"}
     assert balled.joint_optimality_unchecked == plain.joint_optimality_unchecked == []
@@ -531,6 +535,15 @@ def test_a_norm_ball_is_a_report_that_leaves_the_returned_coupled_rules_unchange
     (issue,) = _ball_issues(balled)
     assert "W_in" in issue and "binds along width" in issue
     assert [i for i in balled.issues if i != issue] == plain.issues
+
+
+def test_evaluating_a_hand_written_parameterization_reports_a_binding_ball():
+    torch.manual_seed(0)
+    graph = _trace(max_norm=0.5)[0].graph
+    derived = derive(graph)
+    evaluated = evaluate(graph, derived.scales, derived.assumptions, derived.factors)
+    (issue,) = _ball_issues(evaluated)
+    assert "binds along width" in issue and _ball_issues(derived) == [issue]
 
 
 def test_a_fixed_width_table_clips_at_most_a_constant_and_leaves_every_coefficient_unchanged():

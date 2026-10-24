@@ -1256,9 +1256,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     evaluator_token = _gradient_evaluators.set({})
     try:
         derivation = _derive(graph, assumptions, init_independent_of, init)
-        ball_issues, ball_stated = ball_effects(graph, derivation.scales)    # a report on the final rules only
-        derivation.issues.extend(ball_issues)
-        derivation.stated += tuple(ball_stated)
+        _report_balls(graph, derivation)
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -2111,7 +2109,16 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     """
     derivation = _evaluated(graph, scales, assumptions, factors)
     derivation.issues.extend(derivation.degenerate_issues())
+    _report_balls(graph, derivation)
     return derivation
+
+
+def _report_balls(graph: Graph, derivation: Derivation) -> None:
+    """Adds the norm balls' issues and stated (`norm_ball.ball_effects`) to a returned derivation: a report on its final
+    scales, never read by the solver's own evaluations."""
+    issues, stated = ball_effects(graph, derivation.scales)
+    derivation.issues.extend(issues)
+    derivation.stated += tuple(stated)
 
 
 def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
