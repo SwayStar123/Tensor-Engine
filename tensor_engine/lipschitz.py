@@ -69,7 +69,7 @@ class Bound:
         for node in _postorder(self):
             args = [out[id(a)] for a in node.args]
             out[id(node)] = {"const": lambda: node.value, "symbol": lambda: float(values[node.name]),
-                             "sum": lambda: math.fsum(args), "product": lambda: math.prod(args),
+                             "sum": lambda: math.fsum(args), "product": lambda: 0.0 if 0.0 in args else math.prod(args),
                              "min": lambda: min(args), "max": lambda: max(args), "unbounded": lambda: math.inf}[node.kind]()
         return out[id(self)]
 
@@ -302,6 +302,21 @@ def op_bound(op, xs: list, weight, ctx) -> OpBound:
     return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
 
 
+FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower bound on a normaliser's input RMS
+
+
+def normaliser(op, eps: float) -> Bound:
+    """The RMS -> RMS Lipschitz constant of x -> x / sqrt(ms(x) + eps) over a normalised group: 1 / sqrt(eps), attained
+    near 0, or r (1 + eps r^2) between inputs of RMS at least 1/r, with r the premise symbol ``1/rms|<op output>``.
+    The premise: write f(x) = h(|x|) x / |x|, h(s) = s / sqrt(s^2 / n + eps); for |x| <= |y|, |f(x) - f(y)| <=
+    h(|x|) |x/|x| - y/|y|| + |h(|y|) - h(|x|)| <= (h(|x|) / |x| + sup h') |x - y|, both terms at most the two factors
+    of r (1 + eps r^2) (as l2 norms of the group, or with sum in place of mean)."""
+    r = symbol(FLOOR + op.output.name)
+    floor = r * (1 + eps * r * r) if eps > 0 else r
+    return least(const(1 / math.sqrt(eps)) if eps > 0 else unbounded(f"{op.kind} {op.output.name}: eps = 0: x / |x| "
+                                                                     "is not Lipschitz at 0"), floor)
+
+
 def weight_symbol(key: str, op) -> str:
     """The symbol of a parameter as one op uses it (a tied parameter's uses may measure it in different norms)."""
     return f"{key}|{op.output.name}"
@@ -326,7 +341,6 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
     bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
     position-index inputs have l1 norm 1."""
-    from .primitives import of
     ctx = replace(model.ctx, seq_len=seq_len)
     given = dict(inputs or {})
     states, weights = {}, {}
@@ -378,11 +392,13 @@ def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
 
 
 def weight_norms(certificate: Certificate, model) -> dict[str, float]:
-    """Every weight symbol the outputs' bounds read, measured at the model's current parameters as the ops use them."""
+    """Every weight symbol the outputs' bounds read, measured at the model's current parameters as the ops use them,
+    and every premise symbol (`normaliser`) at inf, i.e. no premise: set ``1/rms|<op>`` to 1/rho to state that the
+    op's normalised inputs have RMS at least rho at both points compared."""
     from .primitives import of
     ctx = model.ctx
     used = set().union(*(b.symbols() for m in certificate.outputs.values() for b in (m.size, *m.sources.values())))
-    out = {}
+    out = {name: math.inf for name in used if name.startswith(FLOOR)}
     for name, (key, op) in certificate.weights.items():
         if name not in used:
             continue
@@ -403,7 +419,7 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
     ctx = model.ctx
     groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
     norms = weight_norms(certificate, model)
-    for name in norms:
+    for name in (n for n in norms if n in certificate.weights):
         key, op = certificate.weights[name]
         p = model.params[key]
         group, state = groups.get(id(p)), optimizer.state.get(p)
@@ -429,3 +445,28 @@ def _spectral_radius(group, state, side: int) -> float:
     if group.get("constraint") == "stiefel":
         return float(radius) / math.sqrt(side)
     return float(radius.pow(2).sum().sqrt())      # the Frobenius norm (a row sphere: of its row radii)
+
+
+def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[str, float]:
+    """The premise symbols (`normaliser`) at the smallest normalised-group RMS each op meets on ``inputs`` (as
+    `GraphModel.forward` takes them), over its layers: the premise then holds between these inputs, not beyond them."""
+    import torch
+
+    from .primitives import of
+    wanted = {s for m in certificate.outputs.values() for b in (m.size, *m.sources.values()) for s in b.symbols()
+              if s.startswith(FLOOR)}
+    smallest = dict.fromkeys(wanted, math.inf)
+    values = {t: inputs[t.name] for t in model.graph.tensors.values() if t.producer is None}
+
+    def run(op, layer):
+        name = FLOOR + op.output.name
+        if name in wanted:
+            w = None if op.param is None else model.params[model._key(op, layer)] * model.use_multiplier(op)
+            rms = of(op).normalised_rms(op, [values[t] for t in op.inputs], w, model.ctx)
+            smallest[name] = min(smallest[name], rms.min().item())
+        model._run(op, values, layer, None)
+
+    with torch.no_grad():
+        model(None, inputs=inputs)                     # sets the runtime extents `_run` reads
+        model._walk(run, values)
+    return {name: 1 / rms if rms > 0 else math.inf for name, rms in smallest.items()}

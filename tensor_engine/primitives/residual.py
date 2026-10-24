@@ -7,8 +7,6 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-import math
-
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..capture import Law, factor_scale, join, join_scaled, leading_indices, renormalized
@@ -16,7 +14,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import OpBound, const, normaliser
 from .base import POSITION, Primitive, mix, passes
 
 
@@ -209,12 +207,16 @@ class Residual(Primitive):
         k = abs(ctx.factor(op))
         if not _normalized(op):
             return OpBound(("rms", "rms"), (const(1.0), const(k)), x + k * b)
-        # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`): its Jacobian is at most
-        # 1 / sqrt(eps) in RMS, and its output has RMS at most 1
+        # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
+        # whose output has RMS at most 1
         from ..torch_ops import NORMALIZED_EPS
-        renorm = 1 / math.sqrt(NORMALIZED_EPS)
+        renorm = normaliser(op, NORMALIZED_EPS)
         return OpBound(("rms", "rms"), ((1 + k * weight) * renorm, k * weight * renorm), const(1.0),
                        weight=k * (x + b) * renorm)
+
+    def normalised_rms(self, op, xs, w, ctx):
+        x, b = xs
+        return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
 
     def weight_norm(self, op, w, ctx):
         return w.abs().max().item()        # the step multiplies entrywise

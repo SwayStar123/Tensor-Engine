@@ -37,7 +37,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound
+from ..lipschitz import OpBound, normaliser
 from .base import Primitive, base_std
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
@@ -187,15 +187,20 @@ class DepthRead(Primitive):
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
-        # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Jacobian at
-        # most 1 / sqrt(eps) in RMS, so |dz_s| <= sqrt(N) (|dw| + |w| RMS(dv_s) / sqrt(eps)) (l2 norm of w); with a
+        # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz
+        # `lipschitz.normaliser` in RMS, so |dz_s| <= sqrt(N) (|dw| + |w| RMS(dv_s) normaliser) (l2 norm of w); with a
         # fixed, h moves by at most each source's RMS change; a logit change moves it by Cov_a(dz, v), at most
         # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest
         n = math.sqrt(ctx.numel(op.output.dims))
         size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
-        lip = 1 + size * weight * (n / math.sqrt(KEY_EPS))
+        lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
         return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
                        also={"max": sum((x.size_in("max") for x in xs[1:]), xs[0].size_in("max"))})
+
+    def normalised_rms(self, op, xs, w, ctx):
+        import torch
+        values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
+        return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
 
     def weight_norm(self, op, w, ctx):
         return w.pow(2).sum().sqrt().item()        # l2 norm of the pseudo-query

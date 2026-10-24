@@ -98,12 +98,13 @@ def test_every_primitive_states_a_rule():
     assert not missing, f"primitives without a Lipschitz rule: {missing}"
 
 
-def build(graph, base=None, base_depth=None, seed: int = 0):
-    """A float64 `GraphModel` at its base shape (every dim 6 unless given, one block per stream), derived under Adam."""
+def build(graph, base=None, blocks: int = 1, seed: int = 0):
+    """A float64 `GraphModel` at its base shape (every dim 6 unless given, ``blocks`` blocks per stream), derived under
+    Adam."""
     d = derive(graph)
     streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
     shape = Shape({name: 6 for name in graph.dims} | dict(base or {}), {axis: 1.0 for axis in graph.scaling_axes},
-                  {s: 1 for s in streams} | dict(base_depth or {}))
+                  dict.fromkeys(streams, blocks))
     torch.manual_seed(seed)
     return GraphModel(graph, d, parameterize(d, ADAM), shape).double()
 
@@ -458,7 +459,6 @@ UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
-    "norm_without_eps": {"norm bare: eps = 0: x / |x| is not Lipschitz at 0"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: batch statistics couple the slots, whose count is not in the "
                           "shape"},
     "traced_grouped_convolution": {
@@ -560,12 +560,17 @@ COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None),
             ("prenorm_stack", models.prenorm_mlp_stack, None), ("gpt", models.gpt, HEADS)]
 
 
+def _larger(a: dict, b: dict) -> dict:
+    return a | {k: max(v, a.get(k, v)) for k, v in b.items()}
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("name, graph, base", COMPOSED, ids=[c[0] for c in COMPOSED])
 def test_composed_certificate_holds(name, graph, base):
     """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
-    and adversarially searched points (inputs perturbed; weights perturbed, the bound read at the larger norms)."""
-    model = build(graph(), base)
+    points (inputs perturbed; weights perturbed, the bound read at the larger norms), under the normalisers' premise
+    measured at both points (`lipschitz.measured_floors`)."""
+    model = build(graph(), base, blocks=3)
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)
@@ -577,6 +582,8 @@ def test_composed_certificate_holds(name, graph, base):
         scale = 10.0 ** (-3 + trial / 2)
         moved = {k: v + scale * torch.randn_like(v) if k in dense else v for k, v in inputs.items()}
         radii = {f"|{k}|": max(L.measure(inputs[k], "rms", 1), L.measure(moved[k], "rms", 1)) for k in dense}
+        floors = _larger(L.measured_floors(certificate, model, inputs), L.measured_floors(certificate, model, moved))
+        radii |= floors
         y, y2 = _logits(model, inputs), _logits(model, moved)
         allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms | radii)
                       * L.measure(inputs[k] - moved[k], "rms", 1) for k in dense)
@@ -591,12 +598,13 @@ def test_composed_certificate_holds(name, graph, base):
             saved = p.detach().clone()
             with torch.no_grad():
                 p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
-            moved_norms = L.weight_norms(certificate, model)
+            moved_norms = L.weight_norms(certificate, model) | _larger(
+                floors, L.measured_floors(certificate, model, inputs))
             delta = (p.detach().double() - saved) * model.use_multiplier(op)
             change = L.measure(_logits(model, inputs) - y, "rms", 1)
             with torch.no_grad():
                 p.copy_(saved)
-            at = {k: max(norms[k], moved_norms[k]) for k in norms} | radii
+            at = _larger(norms | radii, moved_norms)
             lip = sum(c.evaluate(at) * of(certificate.weights[s][1]).weight_norm(certificate.weights[s][1], delta,
                                                                                   model.ctx)
                       for s, c in certificate.weight_lipschitz(name_out).items() if certificate.weights[s][0] == key)

@@ -465,6 +465,11 @@ class Primitive:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64)."""
         raise NotImplementedError(f"{self.kind} has no parameter")
 
+    def normalised_rms(self, op: Op, xs: list, w, ctx):
+        """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
+        parameter as used (torch), what its premise symbol bounds from below (`lipschitz.measured_floors`)."""
+        raise NotImplementedError(f"{self.kind} normalises nothing")
+
     def lipschitz_layouts(self, op: Op) -> bool:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""

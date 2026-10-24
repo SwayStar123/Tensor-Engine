@@ -76,7 +76,14 @@ class OpCheck:
         if w is not None:
             values["w"] = max(of(self.op).weight_norm(self.op, w.detach(), self.ctx),
                               of(self.op).weight_norm(self.op, w2.detach(), self.ctx))
-        return L.op_bound(self.op, operands, None if w is None else L.symbol("w"), self.ctx), values
+        bound = L.op_bound(self.op, operands, None if w is None else L.symbol("w"), self.ctx)
+        constants = (*bound.inputs, bound.size, *bound.also.values(), *(() if bound.weight is None else (bound.weight,)))
+        for name in {s for c in constants for s in c.symbols() if s.startswith(L.FLOOR)}:
+            # the premise at both points: the smaller normalised-group RMS either meets
+            rms = min(of(self.op).normalised_rms(self.op, [x.detach() for x in p], q, self.ctx).min().item()
+                      for p, q in ((xs, w), (xs2, w2)))
+            values[name] = 1 / rms if rms > 0 else math.inf
+        return bound, values
 
     def unbounded(self) -> frozenset[str]:
         """The reasons the op's own rule, at the sizes of its executed inputs, returns an unbounded constant."""
