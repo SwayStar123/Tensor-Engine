@@ -720,8 +720,9 @@ def test_a_sum_zero_gradient_on_a_constant_input_has_exactly_zero_variance():
 
     t = 7
     signals = Uses(equicorrelated(t, -1.0 / (t - 1)), 0.0)
-    assert coherence(Uses(np.ones((t, t)), 1.0), signals, 3).effective_uses == 0.0
-    with pytest.raises(ValueError, match="negative gradient variance"):
+    zero = coherence(Uses(np.ones((t, t)), 1.0), signals, 3, gamma=signals)
+    assert zero.effective_uses == 0.0 and zero.mixed_uses == 1.0 and zero.shared == 1.0     # every trace snapped alike
+    with pytest.raises(ValueError, match="negative variance"):
         coherence(Uses(np.ones((t, t)), 1.0), Uses(-np.eye(t), 0.0), 3)
 
 

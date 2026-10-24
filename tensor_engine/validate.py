@@ -629,7 +629,7 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
     from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis each, of
     its recorded extent at the shape (`Context.input_extents`), else ``T``."""
     from .torch_ops import ENCODINGS
-    graph, shape, ctx = model.graph, model.shape, replace(model.ctx, seq_len=T)
+    graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
         enc = ENCODINGS[t.encoding]
