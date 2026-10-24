@@ -522,12 +522,14 @@ def test_clamped_l2_limit_rejects_a_norm_that_does_not_grow(over_width, zero_ini
         model.train(TOKENS, TARGETS, 1)
 
 
-def test_tp_limit_rejects_a_norm_over_executed_axes():
+@pytest.mark.parametrize("kind", ["l2", "rms", "layer"])
+def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
+    """A norm over the batch and positions (BatchNorm's statistics, or an l2 over them)."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W_in")
-    over = Reduction.of((Count(Mono.of(batch=1), "batch"),), "nrm", ((0,), 3))
-    g.loss(g.linear(g.norm(h, "nrm", gain=False, kind="l2", over=over), g.dim("out"), "W_out"))
+    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
+    g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"))
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
     with pytest.raises(NotImplementedError, match="reduces executed axes"):

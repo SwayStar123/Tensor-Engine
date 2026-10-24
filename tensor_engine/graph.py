@@ -16,6 +16,7 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Union
@@ -42,8 +43,36 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 
 
 # an exact count at a shape (`torch_ops.Context.position_count`): None (the sequence length), an int, "batch", or a
-# tuple expression over graph-input axes ("input", name, axis)
+# tuple expression over graph-input axes ("input", name, axis) (`count_value`)
 CountExpr = Union[None, int, str, tuple]
+
+
+def count_value(expr: CountExpr, leaf) -> int:
+    """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
+    ``("input", name, axis)``, of None (the sequence length) and of "batch"."""
+    if isinstance(expr, int):
+        return expr
+    if not isinstance(expr, tuple) or expr[0] == "input":
+        return leaf(expr)
+    kind, *args = expr
+    if kind == "slice":
+        start, stop, step = (None if arg is None else count_value(arg, leaf) for arg in args[1:])
+        return len(range(count_value(args[0], leaf))[slice(start, stop, step)])
+    values = [count_value(arg, leaf) for arg in args]
+    if kind == "add":
+        return sum(values)
+    if kind == "mul":
+        return math.prod(values)
+    if kind == "floordiv":
+        return values[0] // values[1]
+    if kind == "conv":
+        source, kernel, stride, padding, dilation = values
+        return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
+    if kind == "pool":
+        source, kernel, stride, padding, dilation, ceil_mode = values
+        output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1
+        return output - 1 if ceil_mode and (output - 1) * stride >= source + padding else output
+    raise ValueError(f"unknown count expression {expr!r}")
 
 
 @dataclass(frozen=True)
@@ -61,12 +90,22 @@ class Reduction:
     axes: tuple[int, ...] | None = None
 
     @staticmethod
-    def of(extents: tuple[Dim | Count, ...], name: str,
+    def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
            executed: tuple[tuple[int, ...], int] | None = None) -> "Reduction":
-        """A checked reduction; ``executed``: the (axes, rank) of the executed tensor holding the extents, one distinct
-        axis per extent (None: the extents are the trailing feature dims)."""
+        """A checked reduction: every count evaluable from ``graph``'s recorded input extents; ``executed``: the
+        (axes, rank) of the executed tensor holding the extents, one distinct axis per extent (None: the extents are
+        the trailing feature dims)."""
         if any(not isinstance(extent, (Dim, Count)) for extent in extents):
             raise ValueError(f"{name}: reduction extents {extents} are neither feature dims nor counts")
+
+        def base(expr):
+            if isinstance(expr, tuple) and expr[1:] not in graph.position_extents:
+                raise ValueError(f"{name}: position count requires concrete extent for input {expr[1]!r} axis "
+                                 f"{expr[2]}")
+            return graph.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1
+        for extent in extents:
+            if isinstance(extent, Count):
+                count_value(extent.expr, base)
         if executed is None:
             if any(not isinstance(extent, Dim) for extent in extents):
                 raise ValueError(f"{name}: a reduction over the trailing dims reduces feature dims only")
@@ -417,9 +456,12 @@ class Graph:
 
     @property
     def scaling_axes(self) -> set[str]:
-        """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes) grows with."""
+        """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input
+        extents) grows with."""
         scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
-                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono))]
+                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono)),
+                  *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
+                  *(scale for _, scale in self.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}
 
     @property

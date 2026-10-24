@@ -49,7 +49,7 @@ class Norm(Primitive):
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
-            over = Reduction.of(graph._suffix(x, over), f"norm {name}")
+            over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
         p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {"clamp": True} if clamp else {}
         if default_eps:
@@ -238,32 +238,30 @@ class Norm(Primitive):
         if clamp and (lead is None or lead + Fraction(power, 2) <= 0):
             raise NotImplementedError(f"{name}: the TP limit of a clamped l2 norm whose clamp may bind (the norm is "
                                       "Theta(1) or smaller: not smooth at its threshold)")
-        eps = 0.0 if clamp else None
 
         def normalise(a):
-            return _normalise(op, a, None, model.ctx, eps)
+            return _normalise(op, a, None, model.ctx, 0.0 if clamp else None)
         if op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
                                shift=Fraction(-power, 2))
-        else:       # its exact input gradient (`Tape.smooth`'s radial)
+        else:       # its exact input gradient (`Tape.smooth`'s radial; none for a clamp, which needs lead > 0)
             dims = tuple(range(len(axes) - len(over), len(axes)))
             out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=(lambda a: radial_share(op, a, model.ctx, eps), dims))
+                               radial=None if clamp else (lambda a: radial_share(op, a, model.ctx), dims))
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
 
-def radial_share(op, x, ctx, eps=None):
-    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x));
-    ``eps``: instead of the op's."""
+def radial_share(op, x, ctx):
+    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
     dims = tuple(range(x.dim() - len(op.attrs["over"].extents), x.dim()))
     kind = op.attrs.get("norm_kind", "rms")
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
-    eps = _eps(op, ctx) if eps is None else eps
+    eps = _eps(op, ctx)
     return eps / (ms + eps)
 
 

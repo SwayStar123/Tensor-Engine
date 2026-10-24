@@ -6,7 +6,7 @@ import math
 from .. import rules
 from ..capture import Law
 from ..claims import RESHAPE_FORWARD
-from ..graph import Dim, Graph, Tensor, total_size
+from ..graph import Dim, Graph, Tensor, count_value, total_size
 from .base import POSITION, Primitive, passes
 
 
@@ -89,36 +89,13 @@ class Reshape(Primitive):
             return xs[0].permute(op.attrs["order"])
         if "physical_shape" in op.attrs:
             def runtime_extent(value):
-                if isinstance(value, Dim):
-                    return ctx.size(value)
                 if not isinstance(value, tuple):
-                    return value
-                if value[0] == "input":
-                    return ctx.runtime_size(value[1], value[2])
-                operands = [runtime_extent(operand) for operand in value[1:]]
-                if value[0] == "mul":
-                    return math.prod(operands)
-                if value[0] == "floordiv":
-                    return operands[0] // operands[1]
-                if value[0] == "add":
-                    return sum(operands)
-                if value[0] == "conv":
-                    source, kernel, stride, padding, dilation = operands
-                    return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
-                if value[0] == "pool":
-                    source, kernel, stride, padding, dilation, ceil_mode = operands
-                    numerator = source + 2 * padding - dilation * (kernel - 1) - 1
-                    output = (numerator + (stride - 1 if ceil_mode else 0)) // stride + 1
-                    if ceil_mode and (output - 1) * stride >= source + padding:
-                        output -= 1
-                    return output
-                if value[0] == "slice":
-                    source, start, stop, step = operands
-                    return len(range(*slice(start, stop, step).indices(source)))
-                raise ValueError(f"{op.output.name}: unknown runtime extent expression {value[0]!r}")
+                    raise ValueError(f"{op.output.name}: no runtime extent for {value!r}")
+                return ctx.runtime_size(value[1], value[2])
 
-            shape = [-1 if value == "infer" else ctx.size(value) if isinstance(value, Dim)
-                     else runtime_extent(value) for value in op.attrs["physical_shape"]]
+            shape = [-1 if value == "infer" else value if value == "batch" else ctx.size(value)
+                     if isinstance(value, Dim) else count_value(value, runtime_extent)
+                     for value in op.attrs["physical_shape"]]
             if "batch" in shape:
                 batch = shape.index("batch")
                 shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]

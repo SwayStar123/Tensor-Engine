@@ -63,7 +63,7 @@ def _reduce(graph, layout, axes, executed=None):
     a feature `Dim`), executed at those axes unless ``executed`` says otherwise."""
     extents = tuple(Count(Mono.of(batch=1), "batch") if layout[axis] == "batch" else
                     Count(graph.seq) if layout[axis] == graph.seq else layout[axis] for axis in axes)
-    return Reduction.of(extents, "norm", (axes if executed is None else executed, len(layout)))
+    return Reduction.of(graph, extents, "norm", (axes if executed is None else executed, len(layout)))
 
 
 def _layout(graph, x):
@@ -91,9 +91,9 @@ def test_inconsistent_reductions_are_rejected():
         with pytest.raises(ValueError, match=f"norm: executed axes.*{message}"):
             _reduce(graph, layout, axes, executed)
     with pytest.raises(ValueError, match="norm: reduction extents.*neither feature dims nor counts"):
-        Reduction.of((3,), "norm", ((1,), 3))
+        Reduction.of(graph, (3,), "norm", ((1,), 3))
     with pytest.raises(ValueError, match="norm: a reduction over the trailing dims reduces feature dims only"):
-        Reduction.of((Count(Mono.of(tokens=1)),), "norm")
+        Reduction.of(graph, (Count(Mono.of(tokens=1)),), "norm")
     with pytest.raises(ValueError, match="norm clamped: a clamped epsilon is defined for l2 norms only"):
         graph.norm(x, "clamped", gain=False, kind="rms", clamp=True)
 
@@ -119,14 +119,28 @@ def test_position_reduction_counts_of_each_position_axis_are_evaluated():
     assert ys[1].producer.attrs["over"].size == Mono.of(width=1)
 
 
-def test_position_count_without_a_known_input_extent_is_rejected():
+def test_position_count_without_a_known_input_extent_or_ratio_is_rejected():
     graph = Graph(seq=Mono.of(tokens=1))
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     layout = ("batch", Count(Mono.of(tokens=1), ("input", "missing", 1)), *x.dims)
-    graph.norm(x, "unknown", gain=False, kind="l2", over=_reduce(graph, layout, (1,)))
+    with pytest.raises(ValueError, match="norm: position count requires concrete extent for input 'missing' axis 1"):
+        _reduce(graph, layout, (1,))
+    graph.position_extents[("missing", 1)] = (3, Mono.of(tokens=1))
+    graph.norm(x, "known", gain=False, kind="l2", over=_reduce(graph, layout, (1,)))
     engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
-    with pytest.raises(ValueError, match="concrete extent for input 'missing' axis 1"):
+    with pytest.raises(ValueError, match="'missing' axis 1: its count needs the ratio of axis 'tokens'"):
         engine.predicted_rms(3)
+
+
+def test_a_channel_axis_is_a_layer_norm_over_every_other_axis():
+    from tensor_engine import torch_ops
+
+    x = torch.randn(4, 3, 5, dtype=torch.float64)
+    torch.testing.assert_close(torch_ops.norm(x, (0, 2), kind="layer", eps=1e-5, channel_axis=1),
+                               F.batch_norm(x, None, None, training=True, eps=1e-5))
+    for kind, dims in (("rms", (0, 2)), ("layer", (0,))):
+        with pytest.raises(ValueError, match="a channel axis is a layer norm's over every other axis"):
+            torch_ops.norm(x, dims, kind=kind, channel_axis=1)
 
 
 def test_reduction_counts_follow_a_scaled_graph():

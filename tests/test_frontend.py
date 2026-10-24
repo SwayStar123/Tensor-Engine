@@ -22,6 +22,7 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
+from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
 from tensor_engine.primitives.grouped import grouped_linear
 
@@ -2191,6 +2192,56 @@ def test_normalize_rejects_what_it_cannot_state():
                   {"x": "BTF"}, axes={"position": (4, 8)})
 
 
+def test_traced_counts_are_the_engine_batch_axis_and_executed_conv_pool_extents():
+    """A batch count scales like the engine's batch axis whatever the traced batch sizes; a position count after a
+    strided conv and a pool evaluates, at a non-base ratio, to the extent the GraphModel executes."""
+    class Projected(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(3, width)
+
+        def forward(self, x):
+            return F.normalize(self.fc(x), dim=0)
+
+    traced = trace(Projected, lambda m: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=True)
+    assert next(op for op in traced.graph.ops if op.kind == "norm").attrs["over"].size == Mono.of(batch=1)
+
+    class ConvPoolNorm(nn.Module):       # a pool needs a fixed position count, so it runs at a width ratio
+        def __init__(self, width=4, spatial=8, pool=False):
+            super().__init__()
+            self.spatial = spatial
+            self.conv = nn.Conv2d(3, width, 3, stride=2, padding=1)
+            self.pool = nn.MaxPool2d(2) if pool else nn.Identity()
+            self.norm = nn.BatchNorm2d(width)
+
+        def forward(self, x):
+            return self.norm(self.pool(self.conv(x)))
+
+    from tensor_engine.torch_model import GraphModel, Shape
+    for pool, axes, scale, height, counts in ((False, {"spatial": (8, 16)}, {"spatial": 32}, 32, [16, 6]),
+                                              (True, {"width": (4, 8)}, {"width": 16}, 8, [2, 3])):
+        traced = trace(lambda width=4, spatial=8: ConvPoolNorm(width, spatial, pool),
+                       lambda m: (torch.randn(2, 3, m.spatial, 12),), None, {"x": "BCHW"}, axes=axes, check=True)
+        derivation = derive_for(traced.graph, ADAM)
+        model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                           Shape(traced.base_sizes, traced.ratios(scale), {}))
+        norm = next(op for op in traced.graph.ops if op.kind == "norm")
+        assert norm.attrs["over"].extents[1].expr[0] == ("pool" if pool else "conv")
+        _, values = model(None, inputs={"x": torch.randn(2, 3, height, 12)}, record=True)
+        assert [model.ctx.position_count(extent.expr) for extent in norm.attrs["over"].extents[1:]] == counts
+        assert list(values[norm.inputs[0].name][0].shape[2:]) == counts
+
+
+def test_step_constant_input_positions_follow_the_ratios():
+    from tensor_engine.graph import Graph
+    from tensor_engine.step_constants import StepContext, _input_positions
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    graph.position_extents[("x", 1)] = (4, Mono.of(position=1))
+    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3)) == 8
+
+
 def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only():
     class Convolution(nn.Module):
         def __init__(self, spatial=2):
@@ -2253,7 +2304,7 @@ def test_batch_norms_reduce_every_executed_axis_but_the_channel():
         traced = trace(build, lambda _: (torch.randn(*shape),), (8, 16), {"x": layout}, check=True)
         norm = next(op for op in traced.graph.ops if op.kind == "norm")
         assert norm.attrs["over"].axes == axes
-        assert [extent.expr for extent in norm.attrs["over"].extents][0] == "batch"
+        assert norm.attrs["over"].extents[0] == Count(Mono.of(batch=1), "batch")
         derivation = derive_for(traced.graph, ADAM)
         model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                            Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))

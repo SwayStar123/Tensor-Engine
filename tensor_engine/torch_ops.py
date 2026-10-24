@@ -19,7 +19,7 @@ import torch.nn.functional as F
 
 from .activations import torch_functions
 from .exponents import Mono
-from .graph import CountExpr, Dim, Op
+from .graph import CountExpr, Dim, Op, count_value
 from .primitives.base import Moments
 
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
@@ -193,14 +193,16 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
 
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
          kind: str = "rms", clamp: bool = False, channel_axis: int | None = None) -> torch.Tensor:
-    """Normalise over ``dims``, optionally times a gain (along ``channel_axis``, else the trailing dims): "rms"
-    (RMSNorm, entries of size 1), "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the
-    l2 norm is clamped below at ``eps`` (``F.normalize``) instead of ``eps`` added to its square."""
+    """Normalise over ``dims``, optionally times a gain along the trailing dims: "rms" (RMSNorm, entries of size 1),
+    "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the l2 norm is clamped below at
+    ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: BatchNorm, a layer norm over
+    every other axis with its gain along that one."""
     dims = tuple(sorted(axis % x.dim() for axis in dims))
-    channel = None if channel_axis is None else channel_axis % x.dim()
-    if kind == "layer" and channel is not None and dims == tuple(k for k in range(x.dim()) if k != channel):
-        out = F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps)     # torch's BatchNorm kernel
-        return out.movedim(1, channel)
+    if channel_axis is not None:            # BatchNorm: torch's own kernel
+        channel = channel_axis % x.dim()
+        if kind != "layer" or dims != tuple(k for k in range(x.dim()) if k != channel):
+            raise ValueError(f"a channel axis is a layer norm's over every other axis, not a {kind} norm over {dims}")
+        return F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps).movedim(1, channel)
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
@@ -210,13 +212,7 @@ def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = Non
             out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
     else:
         out = x * torch.rsqrt(x.pow(2).mean(dims, keepdim=True) + eps)
-    if gain is None:
-        return out
-    if channel is not None:
-        shape = [1] * x.dim()
-        shape[channel] = gain.numel()
-        gain = gain.reshape(shape)
-    return out * gain
+    return out if gain is None else out * gain
 
 
 def gain(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
@@ -308,33 +304,26 @@ class Context:
 
     def position_count(self, expr: CountExpr) -> int:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent
-        scaled to the current ratios (an extent of no power-law scale is known at the base shape only)."""
-        if expr is None or expr == "batch":
-            count = self.seq_len if expr is None else self.batch
-            if count is None:
-                raise ValueError(f"a count of the {'positions' if expr is None else 'batch'} needs its size")
-            return count
-        if isinstance(expr, int):
-            return expr
-        kind, *args = expr
-        if kind == "input":
-            if (args[0], args[1]) not in self.position_extents:
-                raise ValueError(f"position count requires concrete extent for input {args[0]!r} axis {args[1]}")
-            base, scale = self.position_extents[args[0], args[1]]
-            if scale is None and any(ratio != 1 for ratio in self.ratios.values()):
-                raise ValueError(f"input {args[0]!r} axis {args[1]}: its traced extents are not a power law of the "
-                                 "scaling axes, so its count is known at the base shape only")
-            return base if scale is None else round(base * scale.value(self.ratios))
-        if kind == "slice":
-            return len(range(self.position_count(args[0]))[slice(*args[1:])])
-        values = [self.position_count(arg) for arg in args]
-        if kind == "add":
-            return sum(values)
-        if kind == "mul":
-            return math.prod(values)
-        if kind == "floordiv":
-            return values[0] // values[1]
-        raise ValueError(f"unknown position-count expression {expr!r}")
+        scaled to the current ratios (as `Shape.size`; an extent of no power-law scale is known at the base only)."""
+        def leaf(expr):
+            if expr is None or expr == "batch":
+                count = self.seq_len if expr is None else self.batch
+                if count is None:
+                    raise ValueError(f"a count of the {'positions' if expr is None else 'batch'} needs its size")
+                return count
+            if expr[1:] not in self.position_extents:
+                raise ValueError(f"position count requires concrete extent for input {expr[1]!r} axis {expr[2]}")
+            base, scale = self.position_extents[expr[1:]]
+            if scale is None:
+                if any(ratio != 1 for ratio in self.ratios.values()):
+                    raise ValueError(f"input {expr[1]!r} axis {expr[2]}: its traced extents are not a power law of "
+                                     "the scaling axes, so its count is known at the base shape only")
+                return base
+            missing = sorted(set(scale.axes) - set(self.ratios))
+            if missing:
+                raise ValueError(f"input {expr[1]!r} axis {expr[2]}: its count needs the ratio of axis {missing[0]!r}")
+            return max(1, round(base * scale.value(self.ratios)))
+        return count_value(expr, leaf)
 
     def numeric(self, op: Op, attribute: str) -> float:
         return op.attrs[attribute] if self.constant is None else self.constant(op, attribute)

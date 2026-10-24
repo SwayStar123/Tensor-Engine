@@ -81,6 +81,7 @@ from .exponents import ONE, Mono
 from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
+from .sde import B
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -2004,8 +2005,8 @@ class _Builder:
                 channel = (x.physical_axes or x.storage_axes).index("feat")    # in executor order
                 # every axis but the channel: pairing equal roles in order leaves the reduced set unchanged
                 reduced = [k for k, axis in enumerate(x.axes) if axis.role != "feat"]
-                over = Reduction.of(tuple(self.count(n, x, k) for k in reduced), path,
-                                    (tuple(self.executed_axes(x)[k] for k in reduced), len(x.axes))) \
+                over = Reduction.of(self.g, tuple(self.count(n, x, k) for k in reduced), path,
+                                    (tuple(self.executed_axes(n, x)[k] for k in reduced), len(x.axes))) \
                     if uses_batch_statistics else None
             else:
                 count = len(mod.normalized_shape)
@@ -2881,22 +2882,24 @@ class _Builder:
         if x.physical_axes is None and tuple(roles) != x.storage_axes:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
-        return x, Reduction.of((extent,), n.name, ((self.executed_axes(x)[dim],), len(roles)))
+        return x, Reduction.of(self.g, (extent,), n.name, ((self.executed_axes(n, x)[dim],), len(roles)))
 
     def count(self, n, x: Value, k: int) -> Count:
         """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""
         axis, sizes = x.axes[k], self.sizes(n.args[0], k)
         if axis.role == "batch":
-            return Count(self.factor(*sizes), "batch")
+            return Count(B, "batch")        # the engine's batch axis (`sde.B`), whatever the traced batch sizes
         if axis.runtime_position is None and len(set(sizes)) != 1:
             raise FrontendError(f"{n.name}: a reduction over a position axis of unknown count")
         return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
 
     @staticmethod
-    def executed_axes(x: Value) -> list[int]:
+    def executed_axes(n, x: Value) -> list[int]:
         """Where each of ``x``'s axes is executed, pairing equal roles in order (a layout keeps the axes of one role in
         order: permuting them executes the permutation)."""
         stored, roles = list(x.physical_axes or x.storage_axes), [axis.role for axis in x.axes]
+        if sorted(stored) != sorted(roles):
+            raise FrontendError(f"{n.name}: the executed layout {stored} does not hold the axes {roles}")
         return [[i for i, r in enumerate(stored) if r == role][roles[:k].count(role)] for k, role in enumerate(roles)]
 
     def materialize_layout(self, n, x: Value, source, *, force: bool = False, suffix: str = "") -> Value:
