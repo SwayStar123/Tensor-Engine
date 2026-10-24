@@ -11,6 +11,7 @@ from unittest import mock
 from .. import solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var
+from ..lp import _solve_exact, exact_dual as lp_exact_dual
 from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, search_check, verify as verify_certificate
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Solver"
@@ -82,39 +83,6 @@ def capture(run) -> list[LexSolve]:
         call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
         call.loss, call.reads, call.parameter_reads = loss, reads, parameter_reads
     return list(seen.values())
-
-
-# ----- exact linear algebra --------------------------------------------------------------------------
-
-def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns: list[int]) -> dict | None:
-    """A solution of the linear equations (sparse rows over ``unknowns``), free unknowns set to 0; None if
-    inconsistent. Gauss-Jordan elimination in Fractions."""
-    col = {u: i for i, u in enumerate(unknowns)}
-    m = [[Fraction(0)] * (len(unknowns) + 1) for _ in equations]
-    for r, (form, rhs) in enumerate(equations):
-        for u, a in form.items():
-            m[r][col[u]] += a
-        m[r][-1] = rhs
-    pivots, r = [], 0
-    for c in range(len(unknowns)):
-        p = next((i for i in range(r, len(m)) if m[i][c] != 0), None)
-        if p is None:
-            continue
-        m[r], m[p] = m[p], m[r]
-        inv = 1 / m[r][c]
-        m[r] = [v * inv for v in m[r]]
-        for i in range(len(m)):
-            if i != r and m[i][c] != 0:
-                f = m[i][c]
-                m[i] = [a - f * b for a, b in zip(m[i], m[r])]
-        pivots.append(c)
-        r += 1
-    if any(row[-1] != 0 and not any(row[:-1]) for row in m):
-        return None
-    out = {u: Fraction(0) for u in unknowns}
-    for i, c in enumerate(pivots):
-        out[unknowns[c]] = m[i][-1]
-    return out
 
 
 def _rational(x: float) -> Fraction:
@@ -237,24 +205,13 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
 
 def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction], form: dict[int, Fraction],
                extra: list[Row] = ()) -> dict[int, Fraction] | None:
-    """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) such that sum_r y_r form_r - ``form`` vanishes
-    off the fixed variables: they bound the form over the rows with the fixed variables fixed. HiGHS's multipliers,
-    rationalised and, if rounding broke the identity, repaired by an exact solve on their support. None: the form is
-    unbounded above (or the rows infeasible)."""
-    rows = poly.rows + list(extra)
+    """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) bounding ``form`` over the rows with the fixed
+    variables fixed: HiGHS's, made exact by `lp.exact_dual`. None: the form is unbounded above (or the rows
+    infeasible)."""
     result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)
     if not result.optimal:
         return None
-    y = {r: _rational(m) for r, m in enumerate(result.dual) if m > TOL}
-    if _residual_of(rows, y, fixed, form) == {} and all(v >= 0 for v in y.values()):
-        return y
-    support = sorted(y)
-    equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, form.get(i, Fraction(0)))
-                 for i in range(poly.n) if i not in fixed]
-    sol = _solve_exact(equations, support)
-    if sol is None or any(v < 0 for v in sol.values()):
-        raise ValueError(f"could not repair the dual multipliers of {form}")
-    return {r: v for r, v in sol.items() if v != 0}
+    return lp_exact_dual(poly.rows + list(extra), fixed, form, result.dual)
 
 
 def _dual(rows, n, fixed: dict[int, Fraction], target: int) -> dict[int, Fraction]:

@@ -10,7 +10,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import farkas_support, infeasibility_witness
+from tensor_engine.lp import exact_dual, farkas_support, infeasibility_witness
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -672,3 +672,10 @@ def test_a_tiny_farkas_multiplier_is_kept():
     rows = _rows([({A: 1}, -1), ({A: -10**9}, 0), ({B: 1}, 3)])
     with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 0; row 1$"):
         solve._solve_axis(rows, [A, B], [B], "width", {})
+
+
+def test_exact_dual_of_a_dependent_support_is_basic():
+    """-x <= 0 and 1001 x <= 1001 bound x with y = (1/2, 3/2002) (not 1000-rationalisable); the exact solve on both rows
+    sets y_1 = 0 and y_0 = -1, so the dual is solved on a basic support: y = (0, 1/1001)."""
+    rows = [({0: F(-1)}, F(0)), ({0: F(1001)}, F(1001))]
+    assert exact_dual(rows, (), {0: F(1)}, [0.5, 1.5 / 1001]) == {1: F(1, 1001)}

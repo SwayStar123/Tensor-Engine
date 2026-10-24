@@ -1214,7 +1214,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                               model.modelStatusToString(status))
         solved = model.getSolution()
         try:
-            dual = exact_dual(exact_rows, len(variables), set(fixed_indices), i,
+            dual = exact_dual(exact_rows, fixed_indices, {i: Fraction(1)},
                               np.maximum(-np.array(solved.row_dual), 0.0))
         except ValueError as error:
             raise CertificateValidationError(f"[{axis}] exact dual of stage {v}: {error}") from error

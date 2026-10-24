@@ -193,7 +193,7 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
                 return InfeasibleCertificate(ParameterRegion(positive=(_affine_scale(-1, contradiction),)), witness)
             return _unbounded_certificate(family, stage, parameter, fixed, duals)
         point = rational_point(rows, fixed, result.x)
-        duals.append(exact_dual(rows, n, set(fixed), target, result.dual[:len(rows)]))
+        duals.append(exact_dual(rows, fixed, {target: Fraction(1)}, result.dual[:len(rows)]))
         fixed[target] = point[target]
     if point is None:
         result = polyhedron.maximize({}, fixed)

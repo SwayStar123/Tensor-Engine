@@ -1,7 +1,7 @@
 """HiGHS linear programs with exact rational certificate reconstruction and verification."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -125,9 +125,10 @@ def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fra
     return result
 
 
-def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
+def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Fraction],
                multipliers: Sequence[float]) -> dict[int, Fraction]:
-    """Exact multipliers y >= 0 with sum_r y_r form_r = e_target off the fixed coordinates, from a HiGHS dual: the
+    """Exact multipliers y >= 0 with sum_r y_r form_r = ``form`` off the fixed coordinates (they bound ``form`` over
+    the rows), from a HiGHS dual: the
     rationalised dual, else the exact solution on its support, else on the support of a basic solution over the rows
     the dual uses (a degenerate dual's support is dependent, and its exact solve can go negative)."""
     dual = {r: Fraction(float(value)).limit_denominator(DENOMINATOR)
@@ -135,16 +136,17 @@ def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
 
     def residual(candidate):
         combined = combination(rows, candidate)
-        combined[target] = combined.get(target, Fraction(0)) - 1
+        for i, coefficient in form.items():
+            combined[i] = combined.get(i, Fraction(0)) - coefficient
         return {i: value for i, value in combined.items() if i not in fixed and value}
 
     if not residual(dual) and all(value >= 0 for value in dual.values()):
         return dual
     used = [r for r, value in enumerate(multipliers) if value > 0]
-    free = sorted({i for r in used for i in rows[r][0] if i not in fixed} | {target})
+    free = sorted({i for r in used for i in rows[r][0]} - set(fixed) | {i for i in form if i not in fixed})
 
     def solved_on(support):
-        equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(int(i == target)))
+        equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, form.get(i, Fraction(0)))
                      for i in free]
         return _solve_exact(equations, support)
 
@@ -155,7 +157,7 @@ def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
         entries = [(float(c), column[i], k) for k, r in enumerate(used) for i, c in rows[r][0].items() if i in column]
         data, at, by = zip(*entries) if entries else ((), (), ())
         matrix = _sparse().csr_matrix((data, (at, by)), shape=(len(free), len(used)))
-        result = linprog(np.zeros(len(used)), A_eq=matrix, b_eq=[float(i == target) for i in free],
+        result = linprog(np.zeros(len(used)), A_eq=matrix, b_eq=[float(form.get(i, 0)) for i in free],
                          bounds=(0, None), method="highs-ds")
         if not result.success:
             raise ValueError("could not repair dual multipliers: no basic dual on their support")
