@@ -395,6 +395,28 @@ def test_a_non_dyadic_norm_type_uses_its_exact_rational():
     assert NormBall(1.0, 1.1).exponent == Fraction(10, 11)
 
 
+def _coupled_mlp(ball):
+    """A looked-up table feeding an MLP over positions, whose hidden and output rules are coupled (sampled)."""
+    graph = Graph(positions=Mono.of(positions=1))
+    hidden = graph.dim("hidden", width=1)
+    table = graph.linear(graph.input("ids", graph.dim("vocab")), hidden, "W_in")
+    if ball is not None:
+        graph.limit_columns(table, ball)
+    value = graph.act(graph.linear(graph.act(table, "relu"), hidden, "W_h"), "relu")
+    graph.loss(graph.linear(value, graph.dim("out"), "W_out"))
+    return graph
+
+
+def test_a_norm_ball_is_a_report_that_leaves_the_returned_coupled_rules_unchanged():
+    plain, balled = derive_for(_coupled_mlp(None), ADAM), derive_for(_coupled_mlp(NormBall(1.0)), ADAM)
+    assert set(balled.coupled) == set(plain.coupled) == {"mu[W_h]", "mu[W_out]"}
+    assert balled.joint_optimality_unchecked == plain.joint_optimality_unchecked == []
+    assert {n: (r.sigma, r.mu) for n, r in balled.params.items()} == {n: (r.sigma, r.mu) for n, r in plain.params.items()}
+    (issue,) = _ball_issues(balled)
+    assert "W_in" in issue and "binds along width" in issue
+    assert [i for i in balled.issues if i != issue] == plain.issues
+
+
 def test_a_fixed_width_table_clips_at_most_a_constant_and_leaves_every_coefficient_unchanged():
     def trace_fixed(max_norm):
         return trace(lambda width: Table(width, dim=5, max_norm=max_norm), lambda _m: (TOKENS,), (4, 8),

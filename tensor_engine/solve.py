@@ -1256,6 +1256,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     evaluator_token = _gradient_evaluators.set({})
     try:
         derivation = _derive(graph, assumptions, init_independent_of, init)
+        ball_issues, ball_stated = ball_effects(graph, derivation.scales)    # a report on the final rules only
+        derivation.issues.extend(ball_issues)
+        derivation.stated += tuple(ball_stated)
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -2300,8 +2303,6 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         if value is not None:    # None: nothing changes the stream (e.g. all of it frozen)
             ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
-    ball_issues, ball_stated = ball_effects(graph, scales)
-    ctx.issues.extend(ball_issues)
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -2335,8 +2336,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
-                      stated=_stated(graph, assumptions) + tuple(ball_stated) + _tied_stated(graph, assumptions)
-                             + _copy_stated(assumptions),
+                      stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
