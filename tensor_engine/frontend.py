@@ -392,6 +392,20 @@ class Traced:
             plan.append((name, kind, value * scale))
         return plan
 
+    def check_multiplier(self, name: str, value: float) -> None:
+        """Raise for a non-unit multiplier on a parameter the module must read as stored: a pretrained checkpoint, a
+        value-changing parameter map, or a norm ball (torch's ``max_norm`` would renormalise the scaled temporary, not
+        the stored table)."""
+        engine_name = self.engine_name(name)
+        graph_param = self.graph.params.get(engine_name)
+        if graph_param is not None and graph_param.pretrained:
+            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+        if engine_name in self.constant_parameter_maps:
+            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+        if graph_param is not None and graph_param.ball is not None:
+            raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got {value}: "
+                             "torch would renormalise the scaled temporary, not the stored table")
+
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
@@ -412,15 +426,10 @@ class Traced:
         registrations = []
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
             original = original_parameter_name(name)
-            engine_name = self.engine_name(name)
-            value = rules[engine_name].multiplier.value(ratios)
-            graph_param = self.graph.params.get(engine_name)
-            if graph_param is not None and graph_param.pretrained and value != 1:
-                raise ValueError(f"{original}: pretrained checkpoint parameters require a unit multiplier, got {value}")
-            if engine_name in self.constant_parameter_maps and value != 1:
-                raise ValueError(f"{original}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+            value = rules[self.engine_name(name)].multiplier.value(ratios)
             if value == 1:
                 continue
+            self.check_multiplier(original, value)
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
