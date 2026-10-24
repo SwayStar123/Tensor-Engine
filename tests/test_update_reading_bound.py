@@ -18,13 +18,12 @@ FANS = (ONE, n, n + n, Mono.of(width=1, depth=1))
 @pytest.mark.parametrize("fi, fo", list(itertools.product(FANS, FANS)), ids=str)
 def test_aligned_gain_bounds_every_structure(fi, fo):
     """An update of entry RMS 1 acts on an RMS-1 input with gain at most fan_in (Cauchy-Schwarz through the Frobenius
-    norm): `rules.update_gains`' aligned reading, the default, is at least every other structure's on every ray."""
+    norm): `rules.update_gains`' aligned reading, the default, is at least every structure's (each `Structure` and two
+    coherences, at every P_eff and rank cap) on every ray."""
     (aligned,) = update_gains(fi, fo, Structure.ALIGNED)
-    others = [update_gains(fi, fo, Structure.SIGN, positions=p) for p in FANS]
-    others += [update_gains(fi, fo, Structure.FLAT, rank=r) for r in (None, *FANS)]
-    others += [update_gains(fi, fo, how) for how in (Structure.INDEPENDENT, "1/2", "1/4")]
-    for gain in (g for terms in others for g in terms):
-        assert ONE.le(aligned - gain), (gain, aligned)
+    for how, positions, rank in itertools.product((*Structure, "1/2", "1/4"), FANS, (None, *FANS)):
+        for gain in update_gains(fi, fo, how, positions=positions, rank=rank):
+            assert ONE.le(aligned - gain), (how, positions, rank, gain, aligned)
 
 
 def _mlp(positions: Mono) -> Graph:
@@ -36,13 +35,17 @@ def _mlp(positions: Mono) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("positions, slope", [(ONE, 0.0), (n, 0.5)], ids=["default", "misdeclared"])
-def test_a_misdeclared_effective_position_count_oversizes_the_step(positions, slope):
-    """Adam on rank-one steps (one position per step: P_eff = 1). Read with the default (P_eff fixed), the hidden
-    layer's per-step output change is width-independent; declaring P_eff ~ width (`Graph(positions=...)`, the sign
-    reading under `derive_for`) gives rates whose step grows like n^1/2 (finite widths reach ~0.4)."""
+@pytest.mark.parametrize("declared, executed, check", [
+    (ONE, ONE, lambda slope: abs(slope) < 0.1),
+    (n, ONE, lambda slope: slope > 0.3),
+    (ONE, n, lambda slope: slope < -0.1)], ids=["default", "misdeclared", "unaligned"])
+def test_only_a_misdeclared_structure_oversizes_the_step(declared, executed, check):
+    """Adam's hidden-layer step as width grows 16x. Rank-one steps (P_eff = 1) read with the default are
+    width-independent. Read with a declared P_eff ~ width (`Graph(positions=...)`, the sign reading under `derive_for`),
+    they grow like n^1/2 (finite widths reach ~0.4): too large. Steps whose positions do grow with width, read with
+    the default, shrink: the default under-learns where its alignment fails, it does not oversize."""
     ratios = (1, 4, 16)
-    _, _, data = measure(_mlp(positions), ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1, seq=1,
-                         seeds=3)
+    _, _, data = measure(_mlp(declared), ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
+                         seq=1 if executed == ONE else 4, positions=executed, seeds=3)
     change = [data[r][("delta", "a2")] for r in ratios]
-    assert math.log(change[-1] / change[0]) / math.log(16) == pytest.approx(slope, abs=0.12)
+    assert check(math.log(change[-1] / change[0]) / math.log(16)), change

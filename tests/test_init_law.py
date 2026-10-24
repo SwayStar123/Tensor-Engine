@@ -1,25 +1,19 @@
-"""Init laws (`init_law`): orthogonal init leaves every derived exponent in place and changes only O(1) constants,
-the operator norm's above all. The unit-scaling constants under both laws: `tests/test_constants.py`; the generated
-file's orthogonal init: `tests/test_codegen.py`."""
+"""Init laws (`init_law`): the orthogonal draw on every stored layout and the library path. The exponents under both
+laws: `tests/test_conformance.py`; the unit-scaling constants: `tests/test_constants.py`; the first-step constants:
+`tests/step_constants_cases.py`; the generated file: `tests/test_codegen.py`."""
 import math
 
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, derive, parameterize, trace, validate
+from tensor_engine import ADAM, Graph, derive, parameterize, trace, validate
 from tensor_engine.init_law import orthogonal_
-from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.base import base_std
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import conformance, expected_quantities, measured
-
-TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-
-
-def off(checks, tol, expected=()):
-    return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
+from tensor_engine.validate import expected_quantities, measured
+from tests.test_conformance import off
 
 
 @pytest.mark.parametrize("members, rows, cols", [(1, 64, 16), (1, 16, 64), (1, 32, 32), (3, 24, 8)])
@@ -66,7 +60,7 @@ def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
     traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
     rules = parameterize(derive(traced.graph), ADAM)
     model = Convolutions(32, dtype)
-    traced.init_(model, rules, {"width": 32}, "orthogonal")
+    traced.init_(model, rules, {"width": 32}, init_law="orthogonal")
     plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 32}, "orthogonal")}
     for name, p in model.named_parameters():
         std, members, rows = plan[name]
@@ -74,12 +68,20 @@ def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
         _assert_orthogonal(p, members, rows, std, 1e-5 if dtype == torch.float32 else 5e-3)
 
 
+def test_traced_orthogonal_init_refuses_a_model_built_at_another_scale():
+    """The matrix view is read at ``scale``; a model of another width would be viewed wrongly, so it is refused."""
+    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    with pytest.raises(ValueError, match="is not its shape at scale"):
+        traced.init_(Convolutions(32), rules, {"width": 64}, init_law="orthogonal")
+
+
 def test_traced_init_draws_a_transposed_embedding_orthogonal():
     """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
     rules = parameterize(derive(traced.graph), ADAM)
     model = GPT(256, tied=True)
-    traced.init_(model, rules, {"width": 256}, "orthogonal")
+    traced.init_(model, rules, {"width": 256}, init_law="orthogonal")
     for name, p in model.named_parameters():
         if p.dim() == 2:
             _assert_orthogonal(p, 1, p.shape[0])
@@ -108,10 +110,10 @@ def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw(
 
 
 def test_operator_norm_constant_is_what_changes():
-    """The O(1) constants the rules' operator-norm reads drop, at fan-in m > fan-out p: ||W||_op / (std sqrt(max)) and
-    |W W^T dy| / (std^2 m |dy|) (a change built through W^T). Exactly 1 under orthogonal init; 1 + sqrt(p / m) and
-    sqrt((m + p + 1) / m) under Gaussian init (Bai-Yin, approached from below as size^-2/3; the transpose-reuse
-    second moment). Same order, so the exponents agree."""
+    """The two laws' operator-norm constants at fan-in m > fan-out p (random-matrix facts about the draw, not an engine
+    reading: the rules keep only their order): ||W||_op / (std sqrt(max)) and |W W^T dy| / (std^2 m |dy|) (a change
+    built through W^T) are exactly 1 under orthogonal init, 1 + sqrt(p / m) and sqrt((m + p + 1) / m) under Gaussian
+    init (Bai-Yin, approached from below as size^-2/3; the Wishart second moment)."""
     torch.manual_seed(0)
     p, m = 512, 2048
     gaussian = torch.randn(p, m, dtype=torch.float64)
@@ -130,24 +132,6 @@ def test_operator_norm_constant_is_what_changes():
     assert built(gaussian) == pytest.approx(math.sqrt((m + p + 1) / m), rel=0.02)
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mlp_exponents_hold_under_orthogonal_init(opt):
-    """`test_conformance.test_mlp_width`'s check, executed with orthogonal matrices."""
-    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4, init_law="orthogonal")
-    assert measured(checks) == expected_quantities(mlp())
-    assert off(checks, 0.15) == []
-
-
-def test_transformer_exponents_hold_under_orthogonal_init():
-    """`test_conformance.test_transformer_width`'s Adam check (the same explained deviation), orthogonal init."""
-    checks = conformance(deep_transformer(modern=True), ADAM, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init",
-                         init_law="orthogonal")
-    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    assert off(checks, 0.3, expected={("delta", "unembed")}) == []
-
-
 class MLP(nn.Module):
     """The README's library-workflow model."""
     def __init__(self, width):
@@ -161,7 +145,7 @@ class MLP(nn.Module):
 
 
 def test_traced_module_exponents_hold_under_orthogonal_init():
-    """The library path: `Traced.init_(law="orthogonal")` on the user's own module, checked by `module_conformance`
+    """The library path: `Traced.init_(init_law="orthogonal")` on the user's own module, checked by `module_conformance`
     as the README checks the Gaussian init."""
     def example(model):
         return (torch.randn(2, 8),)

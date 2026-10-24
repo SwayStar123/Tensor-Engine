@@ -19,7 +19,9 @@ the default, with the plain derived exponents as an expert mode? Not as a global
   `UpdateActions`). A declared weaker coherence oversizes if false: under `derive_for(graph, ADAM)`,
   `Graph(positions=width)` moves the README MLP's hidden Adam rate from n^-1 to n^-1/2 (readout init n^-1 to n^-3/4).
   Measured on rank-one steps (3 seeds, width 64 to 1024), the hidden layer's step then grows as n^0.41 where the
-  default's is flat (`tests/test_update_reading_bound.py`, which also checks the bound over `rules.update_gains`).
+  default's is flat; where the default's alignment fails instead (positions growing with width), its step shrinks as
+  n^-0.22: under-learning, not oversizing (`tests/test_update_reading_bound.py`, which also checks the bound over
+  every structure of `rules.update_gains`).
 - Other defaults can fail in the oversizing direction, and normalising does not help them, since a per-layer
   operator-norm bound does not control downstream amplification: spread attention (sharp heads, sinks), depth
   coherence (propagated changes read independently over untied blocks), GIA and vanishing Z-dot, momentum
@@ -27,7 +29,8 @@ the default, with the plain derived exponents as an expert mode? Not as a global
 - Where normalising helps: SGD, a linear transform whose rate rests on the stated gradient scale, which a normalised
   step removes; and declared or unknown update structures, where it keeps the per-step upper bound and gives a high-rank
   update a Theta(1) action on generic inputs. Its lower bound still needs the input to overlap the update's row space.
-- Against P0.10 it is not a coefficient: a stock optimizer cannot apply it.
+- Against P0.10 it is not a coefficient: `EngineOptimizer` could execute it, but a stock optimizer given the exported
+  rules could not.
 
 So a normalised step is justified per transform (SGD, declared structures), not as the global default; it belongs
 with the duality-based optimizer (todo 10).
@@ -42,8 +45,11 @@ the unit-scaling constants hold asymptotically (their Gaussian pre-activation la
 an orthogonal W x). The O(1) constants that do: the operator norm's (1 instead of 1 + sqrt(min / max)), the coherent
 action on a change built through W^T (1 instead of sqrt((m + p + 1) / m) at fan-in m > fan-out p), and the forward RMS's
 spread. The init claims assume independent Gaussian entries, which orthogonal entries are not, so the equivalence is
-tested (`tests/test_init_law.py`, `test_constants.py`, `test_codegen.py`), not proved. A fused stored matrix (one QKV)
-is one orthogonal draw; its slices are not orthogonal.
+tested (exponents along width and depth, unit-scaling and first-step constants, every stored layout), not proved; the
+first-step constants state that they read orthogonal maps as Gaussian. The guarantee is per stored matrix: a slice of a
+fused one (one QKV, each head's block) is not orthogonal, its operator norm bounded only by the stored matrix's,
+sqrt(rows / slice rows) times the slice's ideal (sqrt(3) for a QKV third); a one-hot lookup's relevant norm, the largest
+column, is not made exact either.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

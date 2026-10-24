@@ -355,15 +355,14 @@ class Traced:
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-              law: InitLaw | str = InitLaw.GAUSSIAN) -> None:
-        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``law``
-        (`init_law`).
+              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> None:
+        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``init_law``.
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, scale, law):
+        for name, kind, value in self.init_plan(model, rules, scale, init_law):
             p = params[name]
             if kind == "zero":
                 p.zero_()
@@ -375,10 +374,10 @@ class Traced:
                 p.normal_(0.0, value)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-                  law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`init_law.orthogonal_`)."""
-        law = InitLaw(law)
+        ones carry (std, members, rows) (`init_law.orthogonal_`), read at ``scale``, which the model must be built at."""
+        law = InitLaw(init_law)
         required = self._axes(rules, ("init_std",))
         if law == InitLaw.ORTHOGONAL:
             required |= self._member_axes() | {axis for param in self.graph.params.values() for dim in param.shape
@@ -390,7 +389,7 @@ class Traced:
             return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
 
         plan = []
-        for stored_name, _ in model.named_parameters():
+        for stored_name, p in model.named_parameters():
             name = original_parameter_name(stored_name)
             graph_param = self.graph.params.get(self.engine_name(name))
             if graph_param is not None and graph_param.pretrained:
@@ -406,7 +405,9 @@ class Traced:
             scaled = value * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 engine = self.engine_name(name)
-                view = member_shapes.get(engine) or matrices(self.graph.params[engine], numel, engine in self.transposed)
+                if numel(graph_param.shape) != p.numel():
+                    raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
+                view = member_shapes.get(engine) or matrices(graph_param, numel, engine in self.transposed)
                 plan.append((name, "orthogonal", (scaled, *view)))
             else:
                 plan.append((name, kind, scaled))

@@ -56,6 +56,7 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
+from .init_law import InitLaw
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
@@ -806,10 +807,11 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
+    init_law: InitLaw = InitLaw.GAUSSIAN
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        """The structural inputs the constants were computed under (the data's laws)."""
+        """The structural inputs the constants were computed under (the data's laws, the init law)."""
         def summary(value, correlation=False):
             if value is None or np.ndim(value) == 0:
                 return str(value)
@@ -831,7 +833,11 @@ class StepConstants:
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        return self.data.statements() + inputs + probes
+        orthogonal = (Stated("orthogonal init read as Gaussian", "the init matrices are orthogonal (`init_law`); their "
+                             "first-step laws are the Gaussian maps', the large-width limit of both laws, so finite-width "
+                             "constants differ at O(1) (`tests/step_constants_cases.py`)"),) \
+            if self.init_law == InitLaw.ORTHOGONAL else ()
+        return self.data.statements() + inputs + probes + orthogonal
 
     @property
     def uses(self) -> float:
@@ -1032,7 +1038,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
-                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
+                         probe is not None, theory, overridden_inputs=frozenset(input_stats),
+                         init_law=model.ctx.init_law)
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,

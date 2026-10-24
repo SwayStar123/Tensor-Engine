@@ -432,7 +432,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 marker_ratios = traced.ratios(scale)
                 set_multiplier_values({name: d.factors[name].value(marker_ratios)
                                        for name in traced.multiplier_names})
-                traced.init_(model, rules, scale, law=init_law)
+                traced.init_(model, rules, scale, init_law=init_law)
                 traced.apply_multipliers(model, rules, scale, d.factors)
                 inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                 model.eval()
@@ -692,18 +692,18 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
                        eta: float = 1e-6, data=None, derivation: Derivation | None = None,
-                       init_independent_of=("depth",)) -> StepMeasure:
+                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`, `EngineOptimizer`), in
     float64 with the loss summed over positions and averaged over the batch (as `measure`). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name -> engine parameter names, whose
     function-space steps are measured (one group stepped at a time). ``eta``: the base lr of the measured steps, small
-    enough that the loss is linear in it (the gains are then its first-order coefficients)."""
+    enough that the loss is linear in it (the gains are then its first-order coefficients). ``init_law``: as `measure`'s."""
     from .parameterize import parameterize
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     rules = parameterize(d, optimizer)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, shape).double()
+    model = GraphModel(graph, d, rules, shape, init_law=init_law).double()
     T = seq
     inputs = _draw_inputs(graph, shape, batch, T, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
