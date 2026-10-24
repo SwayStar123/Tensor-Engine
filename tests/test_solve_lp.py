@@ -1,4 +1,5 @@
 """The LP loop of `solve._solve_axis` (sparse matrix, `scipy.optimize.milp`) and its per-`derive` memo."""
+import pickle
 import random
 import traceback
 from fractions import Fraction
@@ -527,15 +528,41 @@ def _broken_witness(monkeypatch):
 
 
 def test_conflict_is_computed_only_when_read(monkeypatch):
-    """A pruned branch pays nothing for its witness; `reason` raises where a missing witness is read."""
+    """A pruned branch pays nothing for its witness; the first read of `reason` raises a missing witness, and later
+    reads return the same failure text."""
     rows = _broken_witness(monkeypatch)
     for order in ([A], []):
         with pytest.raises(solve.Infeasible) as raised:
             solve._solve_axis(rows, [A], order, "width", {})
         with pytest.raises(solve.CertificateValidationError, match="no witness exists: could not construct"):
             raised.value.reason
-        with pytest.raises(solve.CertificateValidationError, match="no witness exists"):
-            solve._conflict(raised.value)
+        failed = raised.value.reason
+        assert failed.endswith("are infeasible (conflict witness failed: [width] HiGHS Infeasible: stability "
+                               "constraints reported infeasible but no witness exists: could not construct an "
+                               "infeasibility witness)")
+        assert raised.value.reason == failed
+        assert solve._conflict(raised.value) == f"the stated desiderata conflict with stability ({failed})"
+
+
+def test_infeasible_pickles_with_its_conflict():
+    rows = _rows([({A: 1}, -1), ({A: -1}, -1), ({B: 1}, 5)])
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A, B], [A], "width", {})
+    copy = pickle.loads(pickle.dumps(raised.value))
+    assert type(copy) is solve.Infeasible
+    assert str(copy) == str(raised.value)
+    assert str(copy).startswith("[width] no stable parameterization exists")
+    assert copy.reason == raised.value.reason
+    assert copy.reason.endswith("; conflicting rows: row 0; row 1")
+
+
+def test_infeasible_with_a_failed_witness_pickles_its_failure_text(monkeypatch):
+    rows = _broken_witness(monkeypatch)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    copy = pickle.loads(pickle.dumps(raised.value))
+    assert str(copy) == str(raised.value)
+    assert "(conflict witness failed: " in copy.reason
 
 
 def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):

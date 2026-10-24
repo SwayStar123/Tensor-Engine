@@ -97,17 +97,27 @@ class Infeasible(DerivationError):
 
     @property
     def reason(self) -> str:
+        """Raises a failed witness's CertificateValidationError once; later reads return its fallback text."""
         if self._conflict is not None:
-            self._reason += f"; conflicting rows: {self._conflict()}"
-            self._conflict = None
+            conflict, self._conflict = self._conflict, None
+            try:
+                self._reason += f"; conflicting rows: {conflict()}"
+            except CertificateValidationError as error:
+                self._reason += f" (conflict witness failed: {error})"
+                raise
         return self._reason
 
-    def __str__(self) -> str:
+    def _text(self) -> str:
         try:
-            reason = self.reason
-        except CertificateValidationError as error:      # `str` must not fail: tracebacks and logs would hide it
-            reason = f"{self._reason} (conflict witness failed: {error})"
-        return reason if self._axis is None else f"[{self._axis}] {reason}"
+            return self.reason
+        except CertificateValidationError:      # `str` must not fail: tracebacks and logs would hide it
+            return self._reason
+
+    def __str__(self) -> str:
+        return self._text() if self._axis is None else f"[{self._axis}] {self._text()}"
+
+    def __reduce__(self):
+        return type(self), (self._text(), self._axis)
 
 
 class Unbounded(DerivationError):
@@ -1885,8 +1895,9 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w), stability)
         except (Infeasible, Unbounded) as error:
-            failed.setdefault(frozenset(a for a, x in w.items() if x),
-                              f"{ray_label(w)} ({_reason(error)})")
+            key = frozenset(a for a, x in w.items() if x)
+            if key not in failed:
+                failed[key] = f"{ray_label(w)} ({_reason(error)})"
             return None
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
