@@ -222,13 +222,13 @@ def test_transforms_without_a_first_step_say_why():
 @pytest.mark.parametrize("batch", [1, 8])
 @pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
 def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law):
-    """Under orthogonal init the Gaussian maps' laws are read as its large-width limit, and stated so."""
+    """Under orthogonal init, with its own Jacobian anisotropy (`haar_inv_width`), stated."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
     ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
-    assert ("orthogonal init read as Gaussian" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
+    assert ("orthogonal init maps" in {s.name for s in sc.stated}) == (init_law == "orthogonal")
 
 
 def test_gains_are_positive_and_finite_at_two_widths():

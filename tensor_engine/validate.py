@@ -649,17 +649,17 @@ def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
 
 def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
-                    init_independent_of=("depth",)):
+                    init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`, float64, the
     loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the second-moment matrix
     of its feature vectors over the batch's uses (activations, and loss gradients with respect to them), for the tensors with
-    at most as many features as the batch has uses."""
+    at most as many features as the batch has uses. ``init_law``: as `measure`'s."""
     from .assumptions import SpectralProbe
     from .parameterize import parameterize
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape).double()
+    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     inputs = _draw_inputs(graph, shape, batch, seq, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs

@@ -51,7 +51,7 @@ What they imply for the `model_zoo` graphs (derived, not looked up):
   for the aligned input of rule 3, so its output starts at n^-½ and grows in training. Under Adam, hidden and readout
   rates scale as n^-1 and the input layer's as 1 (μP); under Muon with its own update structure
   (`derive_for(graph, MUON)`) the hidden rate is width-independent. Orthogonal
-  init (`InitLaw.ORTHOGONAL`) changes no exponent: it makes each stored matrix's operator norm exactly std·√max(fans),
+  init (`InitLaw.ORTHOGONAL`) changes no exponent: it makes each member matrix's operator norm exactly std·√max(fans),
   where a Gaussian's is up to twice that (not a slice of a fused QKV matrix).
 - **Depth.** Each residual branch is multiplied by L^-1 (CompleteP's α = 1). Adam's block rates are then
   depth-independent and its ε scales as L^-1.

@@ -7,8 +7,10 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive, parameterize, trace, validate
+from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, trace, validate
 from tensor_engine.init_law import orthogonal_
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.step_constants import haar_inv_width, step_constants
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.base import base_std
 from tensor_engine.torch_model import GraphModel, Shape
@@ -68,12 +70,13 @@ def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
         _assert_orthogonal(p, members, rows, std, 1e-5 if dtype == torch.float32 else 5e-3)
 
 
-def test_traced_orthogonal_init_refuses_a_model_built_at_another_scale():
-    """The matrix view is read at ``scale``; a model of another width would be viewed wrongly, so it is refused."""
+def test_traced_init_refuses_a_model_built_at_another_scale():
+    """Stds and the matrix view are read at ``scale``; a model of another width is refused under either law."""
     traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
     rules = parameterize(derive(traced.graph), ADAM)
-    with pytest.raises(ValueError, match="is not its shape at scale"):
-        traced.init_(Convolutions(32), rules, {"width": 64}, init_law="orthogonal")
+    for law in ("gaussian", "orthogonal"):
+        with pytest.raises(ValueError, match="is not its shape at scale"):
+            traced.init_(Convolutions(32), rules, {"width": 64}, init_law=law)
 
 
 def test_traced_init_draws_a_transposed_embedding_orthogonal():
@@ -109,27 +112,37 @@ def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw(
         assert torch.equal(gaussian.params[f"{name}__0"].detach(), expected), name
 
 
-def test_operator_norm_constant_is_what_changes():
-    """The two laws' operator-norm constants at fan-in m > fan-out p (random-matrix facts about the draw, not an engine
-    reading: the rules keep only their order): ||W||_op / (std sqrt(max)) and |W W^T dy| / (std^2 m |dy|) (a change
-    built through W^T) are exactly 1 under orthogonal init, 1 + sqrt(p / m) and sqrt((m + p + 1) / m) under Gaussian
-    init (Bai-Yin, approached from below as size^-2/3; the Wishart second moment)."""
+@pytest.mark.parametrize("classes, rows, cols", [(16, 48, 12), (16, 12, 48), (10, 30, 30)])
+def test_haar_inv_width_is_the_ratio_of_expectations(classes, rows, cols):
+    """`step_constants.haar_inv_width`: an orthogonal map W (rows x cols, fan-in cols) after a fixed anisotropic Jacobian J
+    to V logits takes V tr(H^2) / tr(H)^2, H = J W W^T J^T, to 1 + (V + 1) w' (unchanged when fan-in >= fan-out)."""
     torch.manual_seed(0)
-    p, m = 512, 2048
-    gaussian = torch.randn(p, m, dtype=torch.float64)
-    orthogonal = orthogonal_(torch.empty(p, m, dtype=torch.float64), 1.0, 1, p)
-    dy = torch.randn(p, 64, dtype=torch.float64)
+    jacobian = torch.randn(classes, rows, dtype=torch.float64) * torch.linspace(0.2, 2.0, rows, dtype=torch.float64)
+    gram = jacobian @ jacobian.T
+    w = ((classes * torch.trace(gram @ gram) / torch.trace(gram) ** 2).item() - 1) / (classes + 1)
+    draws = orthogonal_(torch.empty(4000, rows, cols, dtype=torch.float64), 1.0, 4000, rows)
+    h = jacobian @ draws @ draws.transpose(1, 2) @ jacobian.T
+    tr_h, tr_h2 = torch.diagonal(h, dim1=1, dim2=2).sum(-1), (h * h).sum((1, 2))
+    measured = classes * tr_h2.mean().item() / tr_h.mean().item() ** 2
+    predicted = 1 + (classes + 1) * haar_inv_width(w, cols, rows)
+    assert measured == pytest.approx(predicted, rel=5 * (tr_h2.std() / tr_h2.mean()).item() / 4000 ** 0.5 + 1e-9)
 
-    def operator(w):
-        return torch.linalg.matrix_norm(w, 2).item() / math.sqrt(m)
 
-    def built(w):
-        return (w @ w.T @ dy).norm().item() / (m * dy.norm().item())
-
-    assert operator(orthogonal) == pytest.approx(1, rel=1e-10)
-    assert operator(gaussian) == pytest.approx(1 + math.sqrt(p / m), rel=0.02)
-    assert built(orthogonal) == pytest.approx(1, rel=1e-10)
-    assert built(gaussian) == pytest.approx(math.sqrt((m + p + 1) / m), rel=0.02)
+@pytest.mark.parametrize("hidden", [32, 256])
+def test_first_step_constants_read_the_orthogonal_readout_anisotropy(hidden):
+    """A parameter just below a readout of fan-in d to V logits: logit moment 1 + (V + 1) / d under Gaussian init
+    (`readout_coherence`), 1 + (V + 1) haar_inv_width(0, d, V) under orthogonal init, exactly 1 when d >= V."""
+    graph = mlp(depth=2)
+    d = derive_for(graph, ADAM)
+    shape = Shape({"in": 32, "hidden": hidden, "out": 64}, {"width": 1.0}, {})
+    moments = {}
+    for law in ("gaussian", "orthogonal"):
+        model = GraphModel(graph, d, parameterize(d, ADAM), shape, init_law=law)
+        out = step_constants(model, ADAM, batch=4)
+        moments[law] = {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"]
+    assert moments["gaussian"] == pytest.approx(1 + 65 / hidden)
+    assert moments["orthogonal"] == pytest.approx(1 + 65 * haar_inv_width(0.0, hidden, 64))
+    assert (moments["orthogonal"] == 1.0) == (hidden >= 64)
 
 
 class MLP(nn.Module):

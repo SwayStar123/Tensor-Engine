@@ -192,7 +192,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
-    ``init_law`` is `Traced.init_`'s ``law``.
+    ``init_law``: as `Traced.init_`'s.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")

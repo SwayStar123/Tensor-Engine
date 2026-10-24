@@ -1,5 +1,6 @@
-"""The default update reading is the worst case (findings 2026-10-23 "A normalised-update default buys maximality, not
-safety"): the aligned gain bounds every structure's, and only a declared weaker coherence can oversize a step."""
+"""The default update reading is the per-step worst case (findings 2026-10-23 "A normalised-update default buys
+maximality, not safety"): the aligned gain bounds every structure's, and of the update readings only a declared weaker
+coherence oversizes a step."""
 import itertools
 import math
 
@@ -35,17 +36,20 @@ def _mlp(positions: Mono) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("declared, executed, check", [
-    (ONE, ONE, lambda slope: abs(slope) < 0.1),
-    (n, ONE, lambda slope: slope > 0.3),
-    (ONE, n, lambda slope: slope < -0.1)], ids=["default", "misdeclared", "unaligned"])
-def test_only_a_misdeclared_structure_oversizes_the_step(declared, executed, check):
-    """Adam's hidden-layer step as width grows 16x. Rank-one steps (P_eff = 1) read with the default are
-    width-independent. Read with a declared P_eff ~ width (`Graph(positions=...)`, the sign reading under `derive_for`),
-    they grow like n^1/2 (finite widths reach ~0.4): too large. Steps whose positions do grow with width, read with
-    the default, shrink: the default under-learns where its alignment fails, it does not oversize."""
+def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
+    """Adam's hidden-layer step as width grows 16x, on the same seeds. Rank-one steps (P_eff = 1) read with the default
+    are width-independent (within seed noise, slopes -0.1 to 0.07 over ten seed sets). Read with a declared P_eff ~ width
+    (`Graph(positions=...)`, the sign reading under `derive_for`) they grow like n^1/2: too large. Steps whose positions do
+    grow with width, read with the default, shrink: where the default's alignment fails it under-learns. The paired
+    differences are stable (0.42 to 0.43 for the misdeclared one over the ten seed sets)."""
     ratios = (1, 4, 16)
-    _, _, data = measure(_mlp(declared), ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
-                         seq=1 if executed == ONE else 4, positions=executed, seeds=3)
-    change = [data[r][("delta", "a2")] for r in ratios]
-    assert check(math.log(change[-1] / change[0]) / math.log(16)), change
+
+    def slope(declared, executed):
+        _, _, data = measure(_mlp(declared), ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
+                             seq=1 if executed == ONE else 4, positions=executed, seeds=3)
+        return math.log(data[16][("delta", "a2")] / data[1][("delta", "a2")]) / math.log(16)
+
+    default, misdeclared, unaligned = slope(ONE, ONE), slope(n, ONE), slope(ONE, n)
+    assert abs(default) < 0.15
+    assert misdeclared - default > 0.3
+    assert default - unaligned > 0.1

@@ -333,7 +333,7 @@ def model(preset: str, unit_constants: bool, init_law: str = "gaussian"):
                       unit=geometry.unit, seq_len=63 if unit_constants else None, init_law=init_law)
 
 
-# The init-RMS pass and the unit-scaling constants read second moments only, which orthogonal init shares (`init_law`)
+# Under orthogonal init the Gaussian pre-activation law of these constants is its large-width limit (`init_law`)
 @pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
 def test_init_rms_pass_predicts_a_modern_transformer(init_law):
     m = model("mup", False, init_law)

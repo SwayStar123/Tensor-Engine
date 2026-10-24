@@ -376,12 +376,12 @@ class Traced:
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
-        ones carry (std, members, rows) (`init_law.orthogonal_`), read at ``scale``, which the model must be built at."""
+        ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
-        required = self._axes(rules, ("init_std",))
+        required = self._axes(rules, ("init_std",)) | {axis for param in self.graph.params.values()
+                                                       for dim in param.shape for axis in dim.size.axes}
         if law == InitLaw.ORTHOGONAL:
-            required |= self._member_axes() | {axis for param in self.graph.params.values() for dim in param.shape
-                                               for axis in dim.size.axes}
+            required |= self._member_axes()
         ratios = self.ratios(scale, required)
         member_shapes = self._member_shapes(ratios)
 
@@ -403,10 +403,10 @@ class Traced:
                 plan.append((name, "zero", 0.0))
                 continue
             scaled = value * rule.init_std.value(ratios)
+            if kind == "normal" and numel(graph_param.shape) != p.numel():
+                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 engine = self.engine_name(name)
-                if numel(graph_param.shape) != p.numel():
-                    raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
                 view = member_shapes.get(engine) or matrices(graph_param, numel, engine in self.transposed)
                 plan.append((name, "orthogonal", (scaled, *view)))
             else:

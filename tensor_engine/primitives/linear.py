@@ -256,6 +256,7 @@ class Linear(Primitive):
     # ----- the infinite-width limit --------------------------------------------------------------------------------
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from ..init_law import InitLaw
         from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mixed_gaussian
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
@@ -269,7 +270,9 @@ class Linear(Primitive):
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
-            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in),)
+            orthogonal = ctx.init_law == InitLaw.ORTHOGONAL
+            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
+                                                             rows if orthogonal else None),)
 
         def gradient(g):
             uses = sc.uses(op, x)

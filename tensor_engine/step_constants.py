@@ -127,12 +127,16 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
-def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
+def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, fan_out: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
-    input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`)."""
+    input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`);
+    with ``fan_out``, the map is an orthogonal init matrix (`haar_inv_width`)."""
     out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
-    return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
+    if fan_in is None:
+        return out
+    w = wishart_inv_width(g.inv_width, fan_in) if fan_out is None else haar_inv_width(g.inv_width, fan_in, fan_out)
+    return replace(out, inv_width=w)
 
 
 def wishart_inv_width(w: float, fan_in: float) -> float:
@@ -140,6 +144,20 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     to V logits at normalised second moment V tr(H^2) / tr(H)^2 = 1 + (V + 1) w, a Gaussian map of fan-in n gives
     1 + (V + 1) w' with w' = w (1 + 1/n) + 1/n."""
     return READOUT_COHERENCE.formula(w, fan_in)
+
+
+def haar_inv_width(w: float, fan_in: float, fan_out: float) -> float:
+    """`wishart_inv_width` for an orthogonal init map (`init_law`) of fan-in n and fan-out p. For n >= p, W W^T is a
+    multiple of the identity and adds nothing. For n < p it is p times a Haar rank-n projection P, whose second moments
+    E P_ij P_kl = a d_ij d_kl + b (d_ik d_jl + d_il d_jk), b = n (p - n) / (p (p - 1) (p + 2)), are fixed by
+    tr P = tr P^2 = n. They give V tr(H'^2) / tr(H')^2 = c (1 + (V + 1) w) + (p / n)^2 b V with c = p / n - p^3 b / n^2,
+    so w' = c w + (p - n) p / (n (p - 1) (p + 2)), dropping a relative 2 / (p (V + 1)). A ratio of expectations, as
+    the Gaussian recursion; not proved (Haar moments), checked by simulation (`tests/test_init_law.py`)."""
+    n, p = fan_in, fan_out
+    if n >= p:
+        return w
+    b = n * (p - n) / (p * (p - 1) * (p + 2))
+    return (p / n - p ** 3 * b / n ** 2) * w + (p - n) * p / (n * (p - 1) * (p + 2))
 
 
 def logit_moment(stat: Stat, classes: int) -> float:
@@ -833,9 +851,9 @@ class StepConstants:
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        orthogonal = (Stated("orthogonal init read as Gaussian", "the init matrices are orthogonal (`init_law`); their "
-                             "first-step laws are the Gaussian maps', the large-width limit of both laws, so finite-width "
-                             "constants differ at O(1) (`tests/step_constants_cases.py`)"),) \
+        orthogonal = (Stated("orthogonal init maps", "the init matrices are orthogonal (`init_law`): their Jacobians' "
+                             "anisotropy follows `haar_inv_width` (Haar moments, checked by simulation, not proved); the "
+                             "maps' outputs are read as Gaussian, their marginal as fan-in grows"),) \
             if self.init_law == InitLaw.ORTHOGONAL else ()
         return self.data.statements() + inputs + probes + orthogonal
 

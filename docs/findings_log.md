@@ -17,10 +17,10 @@ the default, with the plain derived exponents as an expert mode? Not as a global
 - Per step and layer the plain default is already the worst case. The aligned reading is the largest action an update
   of a given entry RMS has (Cauchy-Schwarz), and Muon's step is already normalised (operator norm <= 1.21,
   `UpdateActions`). A declared weaker coherence oversizes if false: under `derive_for(graph, ADAM)`,
-  `Graph(positions=width)` moves the README MLP's hidden Adam rate from n^-1 to n^-1/2 (readout init n^-1 to n^-3/4).
-  Measured on rank-one steps (3 seeds, width 64 to 1024), the hidden layer's step then grows as n^0.41 where the
-  default's is flat; where the default's alignment fails instead (positions growing with width), its step shrinks as
-  n^-0.22: under-learning, not oversizing (`tests/test_update_reading_bound.py`, which also checks the bound over
+  `Graph(positions=width)` moves a relu MLP's hidden Adam rate from n^-1 to n^-1/2 (readout init n^-1 to n^-3/4).
+  Measured on rank-one steps (ten 3-seed sets, width 64 to 1024), the hidden layer's step then grows as n^0.32 to
+  n^0.49, 0.42 to 0.43 above the default's on the same seeds (flat within -0.1 to 0.07); where the default's alignment
+  fails instead (positions growing with width), its step shrinks (n^-0.25 to n^-0.14): under-learning, not oversizing (`tests/test_update_reading_bound.py`, which also checks the bound over
   every structure of `rules.update_gains`).
 - Other defaults can fail in the oversizing direction, and normalising does not help them, since a per-layer
   operator-norm bound does not control downstream amplification: spread attention (sharp heads, sinks), depth
@@ -45,11 +45,14 @@ the unit-scaling constants hold asymptotically (their Gaussian pre-activation la
 an orthogonal W x). The O(1) constants that do: the operator norm's (1 instead of 1 + sqrt(min / max)), the coherent
 action on a change built through W^T (1 instead of sqrt((m + p + 1) / m) at fan-in m > fan-out p), and the forward RMS's
 spread. The init claims assume independent Gaussian entries, which orthogonal entries are not, so the equivalence is
-tested (exponents along width and depth, unit-scaling and first-step constants, every stored layout), not proved; the
-first-step constants state that they read orthogonal maps as Gaussian. The guarantee is per stored matrix: a slice of a
-fused one (one QKV, each head's block) is not orthogonal, its operator norm bounded only by the stored matrix's,
-sqrt(rows / slice rows) times the slice's ideal (sqrt(3) for a QKV third); a one-hot lookup's relevant norm, the largest
-column, is not made exact either.
+tested (exponents along width and depth, unit-scaling and first-step constants, every stored layout), not proved; one
+engine constant does change with the law and is derived for it: the first-step constants' Jacobian anisotropy behind a
+readout (`readout_coherence`'s Wishart recursion w' = w (1 + 1/n) + 1/n), which a semi-orthogonal map of fan-in n >=
+fan-out leaves unchanged and a taller one moves by Haar-projection moments (`step_constants.haar_inv_width`, matching
+simulation and the realised Jacobian: logit moment 8.00 against Gaussian 9.02 for 512 logits behind width 64; stated,
+not proved). The guarantee is per member matrix: a slice of a fused one (one QKV, each head's block) is not orthogonal,
+its operator norm bounded only by the stored matrix's, sqrt(rows / slice rows) times the slice's ideal (sqrt(3) for a
+QKV third); a one-hot lookup's relevant norm, the largest column, is not made exact either.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
