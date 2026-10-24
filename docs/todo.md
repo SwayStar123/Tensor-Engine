@@ -678,9 +678,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        growing-axis selection (needs sparse backward rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
-       nn.Embedding's N(0,1) init with a fixed radius binds at any growing width, so this is the common case) and in the
-       Tensor Programs limit, and MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention
-       masks still need a stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
+       Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
+       Programs limit, and MultiheadAttention averaged returned weights.
+       `F.linear(x, W.t())` with `check=False` reads the layout view as the stored weight and builds a silently wrong
+       graph (`F.embedding` rejects layout views). Runtime key-padding and other runtime attention masks still need a
+       stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended

@@ -2507,12 +2507,16 @@ class _Builder:
             if weight.parameter_map is not None and max_norm[0] is not None:
                 raise FrontendError(f"{n1.name}: F.embedding max_norm renormalises the stored weight in place; "
                                     "a parameter map makes it a temporary")
-            vocab = self.dim(*(self.params[i][weight.param].shape[0] for i in range(len(self.params))))
+            stored = [params[weight.param] for params in self.params]
+            recorded = self.literal(n1, 1, "weight")
+            if any((r.shape, r.stride()) != (w.shape, w.stride()) for r, w in zip(recorded, stored)):
+                raise FrontendError(f"{n1.name}: F.embedding weight must be the stored parameter, not a layout view "
+                                    "(a transpose or reshape) of it")
+            vocab = self.dim(*(w.shape[0] for w in stored))
             encoded = self.g.input(n1.name + "_ids", vocab, encoding=ids.encoding)
             self.traced.integer_inputs[encoded.name] = n1.args[0].name
             out = self.dim(*self.sizes(n1, -1))
-            y = self.param_linear(encoded, out, weight.param, self.params[0][weight.param], n1.name,
-                                  transpose_storage=True)
+            y = self.param_linear(encoded, out, weight.param, stored[0], n1.name, transpose_storage=True)
             self.parameter_use(y, weight)
             embedding = {}
             if padding_idx[0] is not None:

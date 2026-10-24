@@ -495,6 +495,28 @@ def test_a_norm_ball_rejects_a_transposed_lookup():
         graph.limit_columns(transposed, NormBall(1.0))
 
 
+class ViewedTable(nn.Module):
+    """``F.embedding`` reading a layout view of the stored table: (width, 7) transposed, (7, 7) transposed (square), or
+    a flat (7 * width) reshaped."""
+
+    def __init__(self, width, view):
+        super().__init__()
+        self.view = view
+        shape = {"transpose": (width, 7), "square transpose": (7, 7), "reshape": (7 * width,)}[view]
+        self.weight = nn.Parameter(torch.randn(shape))
+        self.head = nn.Linear(7 if view == "square transpose" else width, width, bias=False)
+
+    def forward(self, tokens):
+        table = self.weight.reshape(7, -1) if self.view == "reshape" else self.weight.t()
+        return self.head(F.embedding(tokens, table))
+
+
+@pytest.mark.parametrize("view", ["transpose", "square transpose", "reshape"])
+def test_f_embedding_of_a_layout_view_rejects_even_without_the_check(view):
+    with pytest.raises(FrontendError, match="must be the stored parameter, not a layout view"):
+        trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, check=False)
+
+
 def test_a_norm_ball_on_a_parameter_map_rejects():
     class Mapped(nn.Module):
         def __init__(self, width):
