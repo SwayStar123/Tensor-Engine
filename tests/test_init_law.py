@@ -83,11 +83,12 @@ def test_traced_init_draws_a_transposed_embedding_orthogonal():
     """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
     rules = parameterize(derive(traced.graph), ADAM)
-    model = GPT(256, tied=True)
-    traced.init_(model, rules, {"width": 256}, init_law="orthogonal")
+    model = GPT(64, tied=True)
+    traced.init_(model, rules, {"width": 64}, init_law="orthogonal")
+    plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 64}, "orthogonal")}
     for name, p in model.named_parameters():
         if p.dim() == 2:
-            _assert_orthogonal(p, 1, p.shape[0])
+            _assert_orthogonal(p, 1, p.shape[0], plan[name][0])
 
 
 def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw():
@@ -112,20 +113,21 @@ def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw(
         assert torch.equal(gaussian.params[f"{name}__0"].detach(), expected), name
 
 
-@pytest.mark.parametrize("classes, rows, cols", [(16, 48, 12), (16, 12, 48), (10, 30, 30)])
-def test_haar_inv_width_is_the_ratio_of_expectations(classes, rows, cols):
-    """`step_constants.haar_inv_width`: an orthogonal map W (rows x cols, fan-in cols) after a fixed anisotropic Jacobian J
-    to V logits takes V tr(H^2) / tr(H)^2, H = J W W^T J^T, to 1 + (V + 1) w' (unchanged when fan-in >= fan-out)."""
+@pytest.mark.parametrize("classes, rows, cols, draws", [(16, 48, 12, 4000), (16, 12, 48, 4), (10, 30, 30, 4)])
+def test_haar_inv_width_is_the_ratio_of_expectations(classes, rows, cols, draws):
+    """`step_constants.haar_inv_width`: an orthogonal W (rows x cols, fan-in cols) after a fixed anisotropic Jacobian J
+    to V logits takes V tr(H^2) / tr(H)^2, H = J W W^T J^T, to 1 + (V + 1) w' (exactly unchanged when fan-in >=
+    fan-out, so a few draws suffice there)."""
     torch.manual_seed(0)
     jacobian = torch.randn(classes, rows, dtype=torch.float64) * torch.linspace(0.2, 2.0, rows, dtype=torch.float64)
     gram = jacobian @ jacobian.T
     w = ((classes * torch.trace(gram @ gram) / torch.trace(gram) ** 2).item() - 1) / (classes + 1)
-    draws = orthogonal_(torch.empty(4000, rows, cols, dtype=torch.float64), 1.0, 4000, rows)
-    h = jacobian @ draws @ draws.transpose(1, 2) @ jacobian.T
+    maps = orthogonal_(torch.empty(draws, rows, cols, dtype=torch.float64), 1.0, draws, rows)
+    h = jacobian @ maps @ maps.transpose(1, 2) @ jacobian.T
     tr_h, tr_h2 = torch.diagonal(h, dim1=1, dim2=2).sum(-1), (h * h).sum((1, 2))
     measured = classes * tr_h2.mean().item() / tr_h.mean().item() ** 2
     predicted = 1 + (classes + 1) * haar_inv_width(w, cols, rows)
-    assert measured == pytest.approx(predicted, rel=5 * (tr_h2.std() / tr_h2.mean()).item() / 4000 ** 0.5 + 1e-9)
+    assert measured == pytest.approx(predicted, rel=5 * (tr_h2.std() / tr_h2.mean()).item() / draws ** 0.5 + 1e-9)
 
 
 @pytest.mark.parametrize("hidden", [32, 256])

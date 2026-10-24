@@ -148,14 +148,11 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
 
 
 def haar_inv_width(w: float, fan_in: float, fan_out: float) -> float:
-    """`wishart_inv_width` for an orthogonal init map (`init_law`) of fan-in n and fan-out p. For n >= p, W W^T is a
-    multiple of the identity and adds nothing. For n < p it is p times a Haar rank-n projection P, whose second moments
-    E P_ij P_kl = a d_ij d_kl + b (d_ik d_jl + d_il d_jk), b = n (p - n) / (p (p - 1) (p + 2)), are fixed by
-    tr P = tr P^2 = n. They give V tr(H'^2) / tr(H')^2 = c (1 + (V + 1) w) + (p / n)^2 b V with c = p / n - p^3 b / n^2,
-    so w' = c w + (p - n) p / (n (p - 1) (p + 2)), the added constant without its relative 2 / (p (V + 1)). A ratio of
-    expectations of the bare map, within `readout_coherence`'s approximations (elementwise modulations between maps,
-    which make even a square orthogonal map add anisotropy, are not counted); not proved (Haar moments), checked by
-    simulation and on the executed model (`tests/test_init_law.py`)."""
+    """`wishart_inv_width` for an orthogonal init map (`init_law`) of fan-in n, fan-out p: unchanged for n >= p (W W^T
+    is a multiple of the identity), else, from a Haar rank-n projection's second moments with b = n (p - n) / (p (p - 1)
+    (p + 2)), w' = (p / n - p^3 b / n^2) w + (p - n) p / (n (p - 1) (p + 2)) (dropping a relative 2 / (p (V + 1)) of the
+    added constant). The bare map's ratio of expectations, within `readout_coherence`'s approximations; not proved,
+    checked by simulation and on the executed model (`tests/test_init_law.py`)."""
     n, p = fan_in, fan_out
     if n >= p:
         return w
@@ -855,8 +852,8 @@ class StepConstants:
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         orthogonal = (Stated("orthogonal init maps", "the init matrices are orthogonal (`init_law`): their Jacobians' "
-                             "anisotropy follows `haar_inv_width` (Haar moments, checked by simulation, not proved); the "
-                             "maps' outputs are read as Gaussian, their marginal as fan-in grows"),) \
+                             "anisotropy follows `haar_inv_width` (Haar moments, tested, not proved); their outputs "
+                             "are read as Gaussian, their marginal as max(fan-in, fan-out) grows"),) \
             if self.init_law == InitLaw.ORTHOGONAL else ()
         return self.data.statements() + inputs + probes + orthogonal
 

@@ -37,11 +37,12 @@ def _mlp(positions: Mono) -> Graph:
 
 
 def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
-    """Adam's hidden-layer step as width grows 16x, on the same seeds. Rank-one steps (P_eff = 1) read with the default
-    are width-independent (within seed noise, slopes -0.1 to 0.07 over ten seed sets). Read with a declared P_eff ~ width
-    (`Graph(positions=...)`, the sign reading under `derive_for`) they grow like n^1/2: too large. Steps whose positions do
-    grow with width, read with the default, shrink: where the default's alignment fails it under-learns. The paired
-    differences over the ten seed sets: misdeclared 0.42 to 0.43 above the default, unaligned 0.11 to 0.30 below it."""
+    """Adam's per-step change of the hidden activation as width grows 16x, on the same seeds. Rank-one steps (P_eff = 1)
+    read with the default are width-independent (within seed noise, slopes -0.1 to 0.07 over ten seed sets). Read with a
+    declared P_eff ~ width (`Graph(positions=...)`, the sign reading under `derive_for`) they grow like n^1/2: too
+    large. Steps whose positions do grow with width, read with the default, shrink: where the default's alignment fails
+    it under-learns. The paired differences over the ten seed sets: misdeclared 0.42 to 0.43 above the default,
+    unaligned 0.11 to 0.30 below it."""
     ratios = (1, 4, 16)
 
     def slope(declared, executed):

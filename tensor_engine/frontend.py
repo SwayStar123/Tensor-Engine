@@ -386,14 +386,15 @@ class Traced:
         plan = []
         for stored_name, p in model.named_parameters():
             name = original_parameter_name(stored_name)
-            graph_param = self.graph.params.get(self.engine_name(name))
+            engine = self.engine_name(name)
+            graph_param = self.graph.params.get(engine)
             if graph_param is not None and graph_param.pretrained:
                 continue
-            kind, value = self.base_init[self.engine_name(name)]
+            kind, value = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
-            rule = rules[self.engine_name(name)]
+            rule = rules[engine]
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
@@ -401,7 +402,6 @@ class Traced:
             if kind == "normal" and numel(graph_param.shape) != p.numel():
                 raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
-                engine = self.engine_name(name)
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
             else:
                 plan.append((name, kind, scaled))

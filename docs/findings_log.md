@@ -18,10 +18,11 @@ the default, with the plain derived exponents as an expert mode? Not as a global
   of a given entry RMS has (Cauchy-Schwarz), and Muon's step is already normalised (operator norm <= 1.21,
   `UpdateActions`). A declared weaker coherence oversizes if false: under `derive_for(graph, ADAM)`,
   `Graph(positions=width)` moves a relu MLP's hidden Adam rate from n^-1 to n^-1/2 (readout init n^-1 to n^-3/4).
-  Measured on rank-one steps (ten 3-seed sets, width 64 to 1024), the hidden layer's step then grows as n^0.32 to
-  n^0.49, 0.42 to 0.43 above the default's on the same seeds (flat within -0.1 to 0.07); where the default's alignment
-  fails instead (positions growing with width), its step shrinks (n^-0.25 to n^-0.14): under-learning, not oversizing (`tests/test_update_reading_bound.py`, which also checks the bound over
-  every structure of `rules.update_gains`).
+  Measured on rank-one steps (ten 3-seed sets, width 64 to 1024), the hidden activation's per-step change then grows as
+  n^0.32 to n^0.49, 0.42 to 0.43 above the default's on the same seeds (flat within -0.1 to 0.07); where the default's
+  alignment fails instead (positions growing with width), its step shrinks (n^-0.25 to n^-0.14): under-learning, not
+  oversizing (`tests/test_update_reading_bound.py`, which also checks the bound over every structure of
+  `rules.update_gains`).
 - Other defaults can fail in the oversizing direction, and normalising does not help them, since a per-layer
   operator-norm bound does not control downstream amplification: spread attention (sharp heads, sinks), depth
   coherence (propagated changes read independently over untied blocks), GIA and vanishing Z-dot, momentum
@@ -40,15 +41,16 @@ with the duality-based optimizer (todo 10).
 `InitLaw.ORTHOGONAL` draws each member matrix as Haar semi-orthogonal times std sqrt(max(rows, cols)). The rules read an
 init matrix's second moments, equal under both laws by rotation invariance, and its operator norm's order (exactly std
 sqrt(max), against a Gaussian's std (sqrt(rows) + sqrt(cols))), so no exponent changes; the unit-scaling constants'
-Gaussian pre-activation law is the large-fan-out limit of both. O(1) constants that change: the operator norm's (1
-instead of up to 2), and one the engine computes, the first-step constants' Jacobian anisotropy behind a map
-(`readout_coherence`'s Wishart recursion), which an orthogonal map leaves unchanged for fan-in >= fan-out and otherwise
-moves by Haar-projection moments (`step_constants.haar_inv_width`). On the executed model the realised anisotropy
-differs between the laws as predicted (512 logits behind width 64: 0.84 to 1.17 over seed sets against 1.02), though
-each law's own value is about twice the prediction (activation-derivative spread, not counted by either). Orthogonal
-entries are dependent, so none of this is proved; it is tested (exponents along width and depth, unit-scaling and
-first-step constants, every stored layout). Per member matrix only: a slice of a fused matrix (one QKV) is not
-orthogonal (its operator norm up to sqrt(3) times its ideal), nor is a lookup's largest column fixed.
+Gaussian pre-activation law is exact under Gaussian init and the marginal of an orthogonal W x as max(fan-in, fan-out)
+grows. O(1) constants that change: the operator norm's (1 instead of up to 2), and one the engine computes, the
+first-step constants' Jacobian anisotropy behind a map (`readout_coherence`'s Wishart recursion), which an orthogonal
+map leaves unchanged for fan-in >= fan-out and otherwise moves by Haar-projection moments
+(`step_constants.haar_inv_width`). On the executed model the realised anisotropy differs between the laws as predicted
+(512 logits behind width 64: 0.84 to 1.17 over seed sets against 1.02), though each law's own value is about twice the
+prediction (activation-derivative spread, not counted by either). Orthogonal entries are dependent, so none of this is
+proved; it is tested (exponents along width and depth, unit-scaling and first-step constants, every stored layout). Per
+member matrix only: a slice of a fused matrix (one QKV) is not orthogonal (its operator norm up to sqrt(3) times its
+ideal), nor is a lookup's largest column fixed.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

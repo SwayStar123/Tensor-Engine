@@ -1,8 +1,8 @@
 """Init laws: how a random parameter's entries are drawn at its rule's entry std.
 
 ``GAUSSIAN``: i.i.d. N(0, std^2), the law the engine's init claims are proved for.
-``ORTHOGONAL`` (Modula's Linear / Conv init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a vector is
-one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
+``ORTHOGONAL`` (Modula's Linear / Conv init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a
+vector is one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
 std sqrt(max(rows, cols)). No derived exponent changes; why, and which constants do: findings 2026-10-23 "Orthogonal
 init changes constants, not exponents" (tested, not proved).
 """
@@ -20,7 +20,8 @@ class InitLaw(Choice):
 
 def matrices(param, numel: Callable, transposed: bool = False) -> tuple[int, int]:
     """A stored parameter as (members, rows): storage flattens `Param.shape` (group + out + in) in order, so a member is
-    numel(group) and its rows numel(out); stored transposed (in + out), the rows are its fan-in. ``numel`` sizes dims."""
+    numel(group) and its rows numel(out); stored transposed (in + out), the rows are its fan-in. ``numel`` sizes
+    dims."""
     if not transposed:
         return numel(param.group_dims), numel(param.out_dims)
     if param.group_dims:

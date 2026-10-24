@@ -154,7 +154,8 @@ axes raise. Pass non-architecture base values when tracing, for example `scale_b
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
 Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the
-same for both laws (`tests/test_init_law.py`).
+same for both laws (`tests/test_init_law.py`). Pass the same `init_law` to `validate.module_conformance` and
+`codegen.generate`.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained

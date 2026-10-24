@@ -1,7 +1,7 @@
 # Done
 - **Modula follow-ups (2026-10-23).** `InitLaw.ORTHOGONAL` in `Traced.init_`, codegen and `GraphModel`: no exponent
-  changes, only the operator-norm constant (tested, not proved); README "Scaling rules in plain language"; a
-  normalised-update global default rejected (findings 2026-10-23).
+  changes; the operator-norm constant and the first-step readout anisotropy (`haar_inv_width`) do (tested, not proved);
+  README "Scaling rules in plain language"; a normalised-update global default rejected (findings 2026-10-23).
 
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
