@@ -193,12 +193,11 @@ class Contract(Primitive):
                 sc.state(INDEPENDENT_ROWS)
                 return (passed(g, b, query_independent, sizes[0]),
                         replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
-            # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments against the other operand's
-            # position covariance (keys K, queries Q); no between-sequence part
+            # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
+            # side against the queries' position covariance Q); no between-sequence part
             sc.state(rows.stated)
-            k, q = sc.uses_of(b).within, sc.uses_of(a).within
-            return (through_rows(g, b, lambda lam: rows.query(lam, k), sizes[0]),
-                    through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
+            q = sc.uses_of(a).within
+            return (through_rows(g, b, rows.query, sizes[0]), through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
         return StepRule(backward, positions=queries)
 
     def limit(self, op, model, xs, layer, name):

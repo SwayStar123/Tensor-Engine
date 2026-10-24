@@ -3,17 +3,38 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open
+
+Executed per-entry RMS of the projections' gradients (`test_signal_rms_matches_the_executed_backward_signals`, engine over
+executed, width 8, T = 4, 600 passes) contradicted the correlated-operand factors: with keys and values from one correlated
+input (a second attention layer), the query side through their mean correlations, tr(Pi V Pi K), is 0.31 (3x low), and
+the key side without V 1.6x high. Mechanism: the key gradient Sum_t dS_ts q_t needs only E[dS dS^T], so V enters exactly
+as D = c Pi V Pi (exact at uniform weights or exchangeable V; at score RMS 3 and a non-exchangeable V the same-row term is
+16% off in its off-diagonal part, a Monte Carlo); the query gradient Sum_s dS_ts k_s multiplies dS by keys that share
+each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of the realised position correlations R
+(repeated positions, as lookups and sharp attention make, add coherently), which V and K do not fix. Shipped: V on the key
+side, independent keys and values on the query side (`SCORE_ROWS`). RMS now (W_q / W_k / W_v): dense 0.85 / 1.01 / 0.90,
+lookup 1.09 / 1.03 / 0.97, second layer 1.11 / 0.92 / 1.07 (1800 passes). Normalised covariances at 1800 passes (relative
+Frobenius error of the within-sequence matrix, W_q / W_k / W_v): T = 4 i.i.d. 4.6 / 2.4 / 7.9%, skewed 4.8 / 4.3 / 6.1%;
+T = 8 i.i.d. 7.6 / 3.1 / 8.1%, skewed 10.6 / 3.6 / 7.1% (29% with gamma = 0); unmasked 6.5 / 3.7 / 4.0%; head 32
+5.4 / 4.0 / 5.5%; lookup 7.4 / 8.0 / 11.4%; second layer 19 / 16 / 18%. Open: W_q's between-sequence part at the skewed
+law (0.10 at width 8, 0.024 at 32, 0.003 at 128: the keys and values share each position's input, so for fixed weights dq
+has a mean along the shared loss gradient); W_v on correlated operands (lookup between-sequence 0.23, second layer 18%);
+W_q's RMS 15-20% low on independent operands (T = 4, 8). W_v at T = 4 i.i.d. (7.9%) decomposes (independent review's
+decomposition, not re-measured here) into the executed dO
+covariance through the transport (~1.5 points), score-scale mixing (executed score kurtosis 7.0 against the engine's 3: a
+random-weights Monte Carlo reproduces the executed row energies 0.781 / 0.675 / 0.615 against 0.831 / 0.747 / 0.692,
+~0.6 points) and ~5 points unexplained (independent rows, P independent of g).
+
 ## 2026-10-23 — The query gradient's position covariance is the score rows' second moments
 
-Setting of the next two entries. With dS_t = P_t (dP_t - <P_t, dP_t>), dP_ts = dO_t . v_s, rows independent and
+Setting: the next two (older) entries. With dS_t = P_t (dP_t - <P_t, dP_t>), dP_ts = dO_t . v_s, rows independent and
 exchangeable over their visible keys, Lambda the dO row correlation and Pi_t the centring projector on row t's keys:
-E[dS_t dS_t'^T] = (1 - rho_v) Lambda_tt' D_tt', D_tt = beta_t Pi_t (beta = row energy / (n - 1)), D_tt' =
-gamma_t gamma_t' Pi_t Pi_t' (gamma = (1 - E Sum p^2) / (n - 1)); so Cov(dq_t, dq_t') = Lambda_tt' tr(D_tt' K) and
-Cov(dk_s, dk_s') = Sum_tt' Lambda_tt' Q_tt' D_tt'[s, s'], with no between-sequence part (`softmax.ScoreRows`, stated
-`SCORE_ROWS`; a Monte Carlo of the shipped softmax backward agrees within 3%). The recorded diagonal growth is the row
-energy at this point's score RMS (about 3, sharp rows); at uniform weights it would fall ((n - 1) / n^2). W_q's kernels
-are now 7-9% off (were 53-83%), R = 3.25 against 3.26-3.30 (was 2.88); W_k is unchanged. The residual includes the
-self-attended score, which is not exchangeable with the others.
+E[dS_t dS_t'^T] = Lambda_tt' D_tt', D_tt = beta_t Pi_t (beta = row energy / (n - 1)), D_tt' = gamma_t gamma_t' Pi_t Pi_t'
+(gamma = (1 - E Sum p^2) / (n - 1)) for independent keys and values (`softmax.ScoreRows`; a Monte Carlo of the softmax
+backward under this law checks the algebra, not executed attention). The recorded diagonal growth is the row energy at
+this point's score RMS (about 3, sharp rows); at uniform weights it would fall ((n - 1) / n^2). W_q's kernels are now
+7-9% off (were 53-83%), R = 3.25 against 3.26-3.30 (was 2.88); W_k is unchanged. Correlated operands: entry above.
 
 ## 2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row
 
@@ -30,7 +51,7 @@ query-axis loss kernel W_q carries, 53% and 83% (cross-row part 0.35 within and 
 Square causal attention, T = 4, batch 4, width 8, a skewed target law (a shared loss gradient), 600 executed passes of the
 shipped model (`validate.measure_signals`, jackknife errors; `tests/step_constants_cases.py`). The key gradient
 Sum_t dS_ts q_t has, for independent query rows, the covariance of the rows' sum-zero blocks over their visible keys
-(`softmax.softmax_source_uses`), with no between-sequence part: within 4% of the executed matrix (Frobenius norm), and the
+(then `softmax.softmax_source_uses`, now `ScoreRows.source`), with no between-sequence part: within 4% of the executed matrix (Frobenius norm), and the
 step's coherence R = 3.66 against 3.70 +- 0.06 from the executed covariance. Carrying W_q's query-axis kernel instead (the
 earlier rule) gives R = 2.47 and a matrix off by 100%. The value gradient P^T Lambda P matches within 8% at the skewed law
 and 10% +- 3% at the i.i.d. law (including its between-sequence matrix); its step coherence is 6-7% below the executed

@@ -1,7 +1,8 @@
 # Done
 - **P0.10.3 query-side score rows (2026-10-23).** A score contraction's query and key gradients take their position
-  covariance from the softmax rows' second moments (`softmax.ScoreRows`; findings 2026-10-23); the first-step rule states
-  its assumptions (`StepContext.state`, `StepConstants.stated`).
+  covariance from the softmax rows' second moments (`softmax.ScoreRows`, the key side through the values' covariance;
+  findings 2026-10-23, 2026-10-24), checked executed for covariance and RMS; rules state what they applied
+  (`StepContext.state`).
 - **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
   sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention
   and position selection, merged by energy; a gradient without one is refused). The key gradient's covariance is the

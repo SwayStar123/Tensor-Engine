@@ -9,7 +9,7 @@ The Lean theorems are exact for the Gaussian models; these tests check, in float
   * the softmax backward map's second moment against torch autograd.
 """
 from tensor_engine.primitives.softmax import causal_softmax
-from tensor_engine.primitives.softmax import softmax_backward_energy, softmax_forward_energy
+from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2
 
 import math
 from fractions import Fraction
@@ -224,17 +224,17 @@ def test_softmax_backward_second_moment_against_autograd():
 def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
     # exact cases: one key, uniform weights (sigma^2 (K - 1) / K^2, matching softmax_derivative in expectation)
-    assert softmax_backward_energy(1, 0.7, formula) == 0.0
+    assert build_score_rows(1, 0.7, formula) is None                     # one key: no score gradient
     assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
-    assert softmax_backward_energy(8, 0.0, formula, mask="none") == pytest.approx(7 / 64)
+    assert build_score_rows(8, 0.0, formula, "none").energy == pytest.approx(7 / 64)
     # averaged over Gaussian scores: against an independent draw
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    assert softmax_backward_energy(8, 1.0, formula, mask="none") == pytest.approx(
+    assert build_score_rows(8, 1.0, formula, "none").energy == pytest.approx(
         float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
-    assert softmax_forward_energy(8, 1.0, mask="none") == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
-    assert softmax_forward_energy(1, 0.7) == 1.0
+    assert mean_sum_p2(8, 1.0) == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
+    assert mean_sum_p2(1, 0.7) == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package
     from tensor_engine.primitives import softmax as softmax_module

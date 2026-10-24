@@ -122,21 +122,20 @@ class Attend(Primitive):
         overlap = attend_overlap(t, score_rms, mask) if t > 1 else 0.0
         out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across)
 
-        value_across = float(np.diag(sc.uses_of(xs[1]).across_matrix).mean())
-        varying = varying_value_energy(sc.uses_of(xs[1]))
+        value_uses = sc.uses_of(xs[1])
+        value_across = float(np.diag(value_uses.across_matrix).mean())
 
         def backward(g):
             # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the loss kernel;
-            # dprobs_ts = g_t . v_s keeps g's correlation over the query rows (and the values' between sequences, which
-            # `softmax.ScoreRows` does not read); its energy is the part that varies along the keys, the only part the
-            # softmax's centring passes (its sole consumer)
+            # dprobs_ts = g_t . v_s has g's correlation over the query rows (times the values' between sequences) and the
+            # values' over the keys (`softmax.ScoreRows` reads both)
             if g.loss_kernel is None:
                 raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to transport")
             gu = sc.uses_of(g)
             rows = Uses(gu.within, gu.across_matrix * value_across)
             dprobs = replace(
-                mixed_gaussian(g, d * g.rms ** 2 * ms_v * varying, t * sc.ctx.numel(probs.dims)),
-                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap)
+                mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)),
+                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
             raw = attend_value_covariance(t, score_rms, gu.within, mask)
             scale = float(np.diag(raw).mean())
             values = Uses(raw / max(scale, 1e-12),
@@ -148,12 +147,6 @@ class Attend(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
-
-
-def varying_value_energy(values) -> float:
-    """The fraction of dP_ts = dO_t . v_s's energy that varies along the keys for values exchangeable over positions:
-    1 - rho_v (their common part is constant along a row; `softmax.SCORE_ROWS`)."""
-    return 1.0 - values.mean
 
 
 def attend(p, v):

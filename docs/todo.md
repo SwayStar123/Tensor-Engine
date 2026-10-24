@@ -650,9 +650,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        appended key/value attention reject (`require_square_first_step`): they need the cross-position between-sequence
        covariance of the k/v projections' gradients and the source-axis Jacobian transport, followed by executed
        calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
-       position-varying query. Square attention: W_v's kernel is 10% off at the i.i.d. law and its step coherence 6-7%
-       low (unexplained); `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured
-       first-step gains of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,
+       position-varying query. Square attention (findings 2026-10-24): the query side on correlated operands needs the
+       law of the realised position correlations the keys share with the score gradient (E[R o (Pi R Pi)]; lookups and
+       sharp attention repeat positions); W_q's between-sequence part at a skewed law is a 1/width term not modelled;
+       W_v is 11-18% off on correlated operands and 8% at T = 4 (~5 points unexplained after the dO transport and the
+       score kurtosis: executed 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but
+       which also changes every forward attention moment); W_q's RMS is 15-20% low on independent operands; the key
+       side's same-row term beta Pi V Pi is exact only at uniform weights or exchangeable values (16% at score RMS 3);
+       `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
+       of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,
        T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need
        several draws or a larger K;
        position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),

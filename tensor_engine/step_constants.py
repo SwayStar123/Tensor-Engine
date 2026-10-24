@@ -85,7 +85,8 @@ class Stat:
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only),
     mean absolute value and kurtosis (fourth moment over squared second moment). Array-valued fields take no part in
     equality or repr (numpy equality is elementwise). A score gradient's row structure (``score_rows``) is
-    dropped by every rule that changes its entries (`mixed_gaussian`, `product_stat`, act, dropout)."""
+    dropped by every rule that changes its entries (`mixed_gaussian`, `product_stat`, act, dropout, position maps), and a
+    pairwise gradient's ``key_uses`` by `mixed_gaussian`, which every pairwise rule's output passes through."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
@@ -114,6 +115,8 @@ class Stat:
     # A score gradient's: the second moments of its rows (`softmax.ScoreRows`), which carry its query-axis ``uses``, ``gram``
     # and ``loss_kernel`` to the operands' gradients on the query and the source axis
     score_rows: ScoreRows | None = field(default=None, compare=False, repr=False)
+    # a (query, key) tensor's gradient: its covariance over the key axis (unit mean diagonal; None: independent keys)
+    key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -142,7 +145,7 @@ def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`)."""
-    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None)
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None, key_uses=None)
     return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
 
 
