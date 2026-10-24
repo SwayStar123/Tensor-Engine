@@ -89,6 +89,8 @@ class Reshape(Primitive):
             return xs[0].permute(op.attrs["order"])
         if "physical_shape" in op.attrs:
             def runtime_extent(value):
+                if isinstance(value, Dim):
+                    return ctx.size(value)
                 if not isinstance(value, tuple):
                     raise ValueError(f"{op.output.name}: no runtime extent for {value!r}")
                 return ctx.runtime_size(value[1], value[2])
