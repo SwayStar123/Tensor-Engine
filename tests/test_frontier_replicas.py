@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as torch_f
 import torch.nn as nn
 
-from tensor_engine import ADAM, Exposure, Graph, Mono, TrainingScale, derive_for, export_rules
+from tensor_engine import ADAM, Exposure, Graph, Mono, TrainingScale, Undetermined, derive_for, export_rules
 from tensor_engine.exponents import ray_label
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
@@ -95,7 +95,10 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use():
         unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
                         training, exposure=Exposure())
         assert rule.eps - plain[name].eps == unit.eps + (Mono.of(experts="1/2") if name in routed_names else Mono()), name
-        assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
+        if name in routed_names:    # the route declares no selection law: Adam's routed P_eff, hence lr, is open
+            assert isinstance(rule.lr, Undetermined) and isinstance(plain[name].lr, Undetermined), name
+        else:
+            assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D): degree 0 under B,D -> B+e, D+e
 
 
 def test_deepseek_v41_topk_changes_the_exported_exposure_constant():

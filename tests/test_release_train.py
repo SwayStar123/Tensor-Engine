@@ -110,6 +110,10 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
         tmp_path, f"step-{arch}-{arm}", arch, arm,
         log2_lr=-4, tokens=4 * 8 * 128,
     )
+    if (arch, arm) == ("deepseek", "engine"):   # its routes declare no selection law: routed Adam lr is open (todo)
+        with pytest.raises(RuntimeError, match=r"moe\.body\.router\.weight: lr is undetermined"):
+            build(cfg)
+        return
     initial = construct(cfg, indexer_loss=arch == "deepseek")
     initialize(cfg, initial)
     shards = Shards(tmp_path / "data", "train")
@@ -175,9 +179,10 @@ def test_resume_is_bit_exact(tmp_path, monkeypatch, arch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=64)
     common = {"tokens": 4 * 8 * 128}
-    _, full_path = _tiny_config(tmp_path, f"full-{arch}", arch, **common)
+    arm = "mup" if arch == "deepseek" else "engine"    # the DeepSeek engine arm is blocked (routed Adam lr, todo)
+    _, full_path = _tiny_config(tmp_path, f"full-{arch}", arch, arm, **common)
     stopped, stopped_path = _tiny_config(
-        tmp_path, f"resumed-{arch}", arch, stop_at_step=2, **common
+        tmp_path, f"resumed-{arch}", arch, arm, stop_at_step=2, **common
     )
     assert train_main(full_path) == 0
     assert train_main(stopped_path) == 3

@@ -132,10 +132,11 @@ def test_degree_zero_input_does_not_create_a_false_repeated_input_dependency(mon
 def test_degree_zero_input_does_not_reach_smooth_vjp():
     dependency = ("other", True)
     graph = Graph()
-    tape = Tape(Layout(graph, {}, 1))
-    a = Node(Series.of(torch.tensor([2.0], dtype=torch.float64)), (), (1,), "a")
-    b = Node(Series.of(torch.tensor([3.0], dtype=torch.float64), dependencies={dependency}), (), (1,), "b")
-    out = tape.smooth(lambda x, ignored: x, [a, b], [1, 0], (), active=[True, False])
+    d = graph.dim("d")
+    tape = Tape(Layout(graph, {"d": 1}, 1))
+    a = Node(Series.of(torch.tensor([2.0], dtype=torch.float64)), (d,), (1,), "a")
+    b = Node(Series.of(torch.tensor([3.0], dtype=torch.float64), dependencies={dependency}), (d,), (1,), "b")
+    out = tape.smooth(lambda x, ignored: x, [a, b], [1, 0], (d,), active=[True, False])
     tape.backward([(out, Series.of(torch.ones(1, dtype=torch.float64)))])
     assert dependency not in a.grad.terms[Fraction(0)].dependencies
 
@@ -148,9 +149,10 @@ def test_degree_zero_normalizer_keeps_active_dependency_forward_and_backward():
     assert dependency in normalized.terms[Fraction(0)].dependencies
 
     graph = Graph()
-    tape = Tape(Layout(graph, {}, 1))
-    x = Node(value, (), (2,), "x")
-    out = tape.smooth(lambda a: a / a.norm(), [x], [0], ())
+    d = graph.dim("d")
+    tape = Tape(Layout(graph, {"d": 2}, 1))
+    x = Node(value, (d,), (2,), "x")
+    out = tape.smooth(lambda a: a / a.norm(), [x], [0], (d,))
     tape.backward([(out, Series.of(torch.tensor([1.0, 0.0], dtype=torch.float64)))])
     assert dependency in x.grad.terms[Fraction(0)].dependencies
     torch.testing.assert_close(x.grad.coef(0), torch.tensor([0.128, -0.096], dtype=torch.float64))

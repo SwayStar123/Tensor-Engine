@@ -133,7 +133,7 @@ def run(family: str, depth: int, p0: float, lr: float, seed: int, epochs: int) -
             idx = perm[i:i + BATCH]
             for g, b in zip(opt.param_groups, base):
                 g["lr"] = b * min(1.0, (step + 1) / WARMUP)
-            loss = loss_fn(model(None, inputs={"x": xt[idx][:, None, :]})[0], yt[idx])
+            loss = loss_fn(model(None, inputs={"x": xt[idx][:, None, :]})[0], yt[idx][:, None])
             if not torch.isfinite(loss):
                 return {"family": family, "depth": depth, "p0": p0, "lr": lr, "seed": seed, "diverged": True,
                         "val_loss": float("inf"), "test_loss": float("inf"), "val_acc": 0.0, "test_acc": 0.0,

@@ -544,7 +544,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - derive score- and value-gradient sign-coherence laws for the shipped `moe_block` (its routing weights depend on the
       router input, so the declared iid law does not apply) and validate them across `P`, `k`, `N`, including
-      `P k/N < 1`; until then its Adam lr and weight decay are undetermined (eps is not);
+      `P k/N < 1`; until then its Adam lr and weight decay are undetermined (eps is not), so the release DeepSeek
+      engine arm and `experiments/frontier_transfer.py` (every replica routes) refuse to build their groups;
     - declare the routed laws from the frontend (traced routes cannot yet), and add a Lean rule-model field for the
       routed sign-coherence law (the differential gate skips it until then);
     - Muon along granularity: the experts' changes (gate, glu, W_down) and the routed output measure 0.3-1.0 below the

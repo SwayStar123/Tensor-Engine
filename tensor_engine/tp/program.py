@@ -340,7 +340,7 @@ class LimitModel:
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
             return matrix
         parameter_map = op.attrs.get("parameter_map")
-        if parameter_map is not None:       # stored as the executor stores it; `param` maps it to the logical dims
+        if parameter_map is not None and parameter_map.storage_shape:   # stored as the executor stores it (`param`)
             axes = tuple(parameter_map.storage_shape)
             shape = tuple(self.layout.vsize(d) for d in axes)
         if init is None:
@@ -451,8 +451,18 @@ class LimitModel:
             raise NotImplementedError(f"parameter map on grown parameter {op.param.name!r}")
         fn = parameter_map.apply
         degree, odd = symmetry(fn, value.shape, self.dtype)
-        return self.tape.smooth(fn, [value], [degree], tuple(op.param.shape), odd=odd,
+        return self.tape.smooth(fn, [value], [degree], self._mapped_axes(op, value.axes), odd=odd,
                                 name=f"{op.param.name}.map")
+
+    @staticmethod
+    def _mapped_axes(op: Op, stored: tuple) -> tuple:
+        """The axes of a mapped parameter: each output axis's storage axis (`ParameterMap.axes`)."""
+        parameter_map = op.attrs["parameter_map"]
+        if not parameter_map.storage_shape:
+            return stored
+        if None in parameter_map.axes:
+            raise NotImplementedError(f"parameter map of {op.param.name!r} merges storage axes")
+        return tuple(stored[axis] for axis in parameter_map.axes)
 
     def _param_key(self, op: Op, layer: int) -> str:
         """Depth ties reuse both the weight and its accumulated gradient/update state."""
