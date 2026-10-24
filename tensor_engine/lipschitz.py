@@ -326,10 +326,27 @@ def weight_symbol(key: str, op) -> str:
 @dataclass(frozen=True)
 class Certificate:
     """``outputs``: each loss input (by tensor name) in "rms"; ``tensors``: every tensor's state (a block tensor's at
-    the last layer); ``weights``: symbol -> (parameter key, op) of every parameter use, for `weight_norms`."""
+    the last layer); ``weights``: symbol -> (parameter key, op, layer) of every parameter use, for `weight_norms`."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
+
+    @property
+    def premises(self) -> dict[str, str]:
+        """Every premise symbol the outputs' bounds read (`normaliser`), with what it states."""
+        names = {s for m in self.outputs.values() for b in (m.size, *m.sources.values()) for s in b.symbols()
+                 if s.startswith(FLOOR)}
+        return {s: f"every group {s[len(FLOOR):]} normalises has RMS at least 1/{s} at both points compared"
+                for s in sorted(names)}
+
+    def explain(self, bound: Bound, values: Mapping[str, float]) -> list[str]:
+        """Why ``bound`` is infinite at ``values``: its reasons if it is unbounded, else the premises left at inf."""
+        if not bound.bounded:
+            return sorted(bound.reasons)
+        if bound.evaluate(values) < math.inf:
+            return []
+        return [f"premise {s} not stated: {self.premises[s]}" for s in sorted(bound.symbols())
+                if s.startswith(FLOOR) and values[s] == math.inf]
 
     def input_lipschitz(self, output: str) -> dict[str, Bound]:
         return {k[len("input:"):]: v for k, v in self.outputs[output].sources.items() if k.startswith("input:")}
@@ -361,7 +378,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
         weight = None
         if op.param is not None:
             name = weight_symbol(model._key(op, layer), op)
-            weights[name] = (model._key(op, layer), op)
+            weights[name] = (model._key(op, layer), op, layer)
             weight = symbol(name)
         layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))     # fixed tables are per layer
         bound = op_bound(op, operands, weight, layer_ctx)
@@ -394,19 +411,17 @@ def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
 
 def weight_norms(certificate: Certificate, model) -> dict[str, float]:
     """Every weight symbol the outputs' bounds read, measured at the model's current parameters as the ops use them,
-    and every premise symbol (`normaliser`) at inf, i.e. no premise: set ``1/rms|<op>`` to 1/rho to state that the
-    op's normalised inputs have RMS at least rho at both points compared."""
+    and every premise symbol (`Certificate.premises`) at inf, i.e. none stated (`Certificate.explain` names them where
+    a bound is then infinite): set ``1/rms|<op>`` to 1/rho to state that the op's normalised groups have RMS at least
+    rho at both points compared."""
     from .primitives import of
     ctx = model.ctx
     used = set().union(*(b.symbols() for m in certificate.outputs.values() for b in (m.size, *m.sources.values())))
-    out = {name: math.inf for name in used if name.startswith(FLOOR)}
-    for name, (key, op) in certificate.weights.items():
+    out = dict.fromkeys(certificate.premises, math.inf)
+    for name, (key, op, layer) in certificate.weights.items():
         if name not in used:
             continue
-        w = model.params[key].detach().double() * model.use_multiplier(op)
-        if "parameter_map" in op.attrs:
-            w = op.attrs["parameter_map"].apply(w)
-        out[name] = of(op).weight_norm(op, w, ctx)
+        out[name] = of(op).weight_norm(op, model.used_parameter(op, layer).detach().double(), ctx)
     return out
 
 
@@ -421,7 +436,7 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
     groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
     norms = weight_norms(certificate, model)
     for name in (n for n in norms if n in certificate.weights):
-        key, op = certificate.weights[name]
+        key, op, _ = certificate.weights[name]
         p = model.params[key]
         group, state = groups.get(id(p)), optimizer.state.get(p)
         if group is None and p.requires_grad:
@@ -454,15 +469,14 @@ def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[st
     import torch
 
     from .primitives import of
-    wanted = {s for m in certificate.outputs.values() for b in (m.size, *m.sources.values()) for s in b.symbols()
-              if s.startswith(FLOOR)}
+    wanted = set(certificate.premises)
     smallest = dict.fromkeys(wanted, math.inf)
     values = {t: inputs[t.name] for t in model.graph.tensors.values() if t.producer is None}
 
     def run(op, layer):
         name = FLOOR + op.output.name
         if name in wanted:
-            w = None if op.param is None else model.params[model._key(op, layer)] * model.use_multiplier(op)
+            w = None if op.param is None else model.used_parameter(op, layer)
             rms = of(op).normalised_rms(op, [values[t] for t in op.inputs], w, model.ctx)
             smallest[name] = min(smallest[name], rms.min().item())
         model._run(op, values, layer, None)

@@ -52,10 +52,7 @@ class OpCheck:
         self.model, self.op, self.cert = model, op, certificate
         self.ctx = replace(model.ctx, seq_len=seq_len, buffer=lambda name: model.fixed_buffer(name, 0))
         self.x0 = [values[t.name].detach().double() for t in op.inputs]
-        self.w0 = None
-        if op.param is not None:
-            w = model.params[model._key(op, 0)].detach().double() * model.use_multiplier(op)
-            self.w0 = op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
+        self.w0 = None if op.param is None else model.used_parameter(op, 0).detach().double()
         self.states = [certificate.tensors[t.name] for t in op.inputs]
 
     def run(self, xs, w):

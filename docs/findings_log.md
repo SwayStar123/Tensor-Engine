@@ -5,17 +5,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-24 — Lipschitz certificates under the derived rules
 
-`lipschitz.certify` on CPU graph models (seed 0, two blocks, base width 8):
+`lipschitz.certify` on CPU graph models:
 
-- MLP (tanh, 3 layers), Adam rules, every matrix on a `Stiefel` manifold: every certified input- and weight-Lipschitz
-  constant is read off the radii and tends to 1 with width (0.68-0.86 at 8, within 0.99-1.03 at 256; regression
-  test `test_mup_stiefel_certificates_do_not_grow_with_width`). The derived init makes each layer's RMS -> RMS norm
-  width-independent, the Modula "well-normed" condition, here derived rather than chosen.
-- Pre-norm MLP stack, Gaussian init: 7e12 (one block) without a premise (each norm's global constant is 1/sqrt(eps)); 50-900,
-  flat in width 8-128, with the normalisers' input-RMS floors measured on the batch (`measured_floors`).
-- GPT (heads grow with width, fixed head size): 1e6 at width 8, growing about 5x per width doubling. Not a looseness of
-  the rules: an input aligned with one head's rows concentrates the stream's energy in that head, so a head's
-  scores can reach Theta(width) given only the weights' operator norms. Typical-input transfer does not see this.
+- A 3-layer MLP under the engine's Adam rules, with every matrix on a `Stiefel` manifold: every certified input- and
+  weight-Lipschitz constant is read off the radii (`projected_norms`) and moves by less than 15% from width 32 to 256
+  (`test_mup_stiefel_certificates_do_not_grow_with_width`, one seed). The derived init makes each layer's RMS -> RMS
+  norm width-independent, Modula's "well-normed" condition, here derived rather than chosen.
+- Pre-norm models: without a premise a norm contributes its global constant 1/sqrt(eps) (1e6 at eps = 1e-12), so
+  certificates are vacuous; with the normalisers' input-RMS floors measured on a batch (`measured_floors`) they are
+  finite (one-seed probes, not a regression test).
+- With heads growing with width at a fixed head size, attention's certified constants grow with width even at fixed
+  weight norms: an input in one head's row space puts all of the queries' energy in that head, so its scores can
+  reach Theta(width) given only operator norms. Typical-input transfer does not see this worst case.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

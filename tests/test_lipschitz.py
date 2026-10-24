@@ -591,23 +591,26 @@ def test_composed_certificate_holds(name, graph, base):
             worst = max(worst, L.measure(y - y2, "rms", 1) / allowed)
         assert L.measure(y, "rms", 1) <= out.size.evaluate(norms | radii) * TOL
         # one weight at a time: the change is at most its certified constant times the weight's change
-        for symbol, (key, op) in certificate.weights.items():
+        for symbol, (key, _, _) in certificate.weights.items():
             if symbol not in norms:
                 continue
             p = model.params[key]
+            uses = {s: use for s, use in certificate.weights.items() if use[0] == key}
+            before = {s: model.used_parameter(op, layer).detach().double() for s, (_, op, layer) in uses.items()}
             saved = p.detach().clone()
             with torch.no_grad():
                 p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
             moved_norms = L.weight_norms(certificate, model) | _larger(
                 floors, L.measured_floors(certificate, model, inputs))
-            delta = (p.detach().double() - saved) * model.use_multiplier(op)
+            deltas = {s: model.used_parameter(op, layer).detach().double() - before[s] for s, (_, op, layer) in
+                      uses.items()}
             change = L.measure(_logits(model, inputs) - y, "rms", 1)
             with torch.no_grad():
                 p.copy_(saved)
             at = _larger(norms | radii, moved_norms)
-            lip = sum(c.evaluate(at) * of(certificate.weights[s][1]).weight_norm(certificate.weights[s][1], delta,
-                                                                                  model.ctx)
-                      for s, c in certificate.weight_lipschitz(name_out).items() if certificate.weights[s][0] == key)
+            lipschitz = certificate.weight_lipschitz(name_out)
+            lip = sum(lipschitz[s].evaluate(at) * of(op).weight_norm(op, deltas[s], model.ctx)
+                      for s, (_, op, _) in uses.items() if s in lipschitz)
             assert change <= lip * TOL + 1e-12, (symbol, change, lip)
     assert worst <= TOL
 
@@ -769,3 +772,18 @@ def test_mup_stiefel_certificates_do_not_grow_with_width(act):
         constants.append([b.evaluate(values) for b in out.sources.values()])
     for per_width in zip(*constants):
         assert max(per_width) / min(per_width) < 1.15
+
+
+def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
+    """eps = 0: the certificate is infinite until the premise is stated, and says which premise; at the floors measured
+    on a batch it is finite."""
+    model = build(norm_without_eps())
+    certificate = L.certify(model, SEQ)
+    ((_, out),) = certificate.outputs.items()
+    (source, bound), *_ = out.sources.items()
+    values = L.weight_norms(certificate, model) | {s: 1.0 for s in bound.symbols() if s.startswith("|")}
+    assert bound.evaluate(values) == math.inf
+    (why,) = certificate.explain(bound, values)
+    assert why.startswith("premise 1/rms|") and "normalises has RMS at least" in why
+    floors = L.measured_floors(certificate, model, _draw_inputs(model.graph, model.shape, 2, SEQ))
+    assert math.isfinite(bound.evaluate(values | floors)) and certificate.explain(bound, values | floors) == []
