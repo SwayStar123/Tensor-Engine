@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from .assumptions import Structure
 from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise,
-                       MemoryClass, Orthogonal, Transform, _frobenius, _spectral_entry)
+                       MemoryClass, Orthogonal, Transform, _frobenius, _linear_map, _spectral_entry)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -129,11 +129,16 @@ class Dual(Transform):
         self._executed()
         import torch
 
-        from .newton_schulz import orthogonalise
         if "m" not in state:
             state["m"] = torch.zeros_like(g)
         state["m"].mul_(self.momentum).add_(g)
-        u = g + self.momentum * state["m"]
+        return self.direction(g + self.momentum * state["m"], eps)
+
+    def direction(self, u, eps: float = 1e-7):
+        """The unit-norm step of the momentum-filtered gradient ``u`` (stateless)."""
+        import torch
+
+        from .newton_schulz import orthogonalise
         rows, cols = u.shape
         if self.kind == "sign":
             return torch.sign(u)
@@ -151,15 +156,17 @@ class Dual(Transform):
         return self._orthogonal.momentum_filter(betas)
 
     def correlation_map(self, rows, cols):
+        self._executed()
         if self.kind == "sign":
             return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact
-        if self.kind != "spectral":
-            raise NotImplementedError(f"transform {self}: no pure-noise correlation map of a {self.kind} block")
-        return self._orthogonal.correlation_map(rows, cols)
+        if self.kind == "spectral":
+            return self._orthogonal.correlation_map(rows, cols)
+        # normalised Gaussian vectors keep their correlation up to O(1 / length): the sampler measures the rest
+        return _linear_map(rows, cols)
 
     def null_map_sampler(self):
-        # the walk takes unit steps, so the block's scale sqrt(fan_out / fan_in) is invisible: Muon's sampler
-        return self._orthogonal.null_map_sampler() if self.kind == "spectral" else None
+        """The step's stateless form, measured per shape by the confinement null where the map above is approximate."""
+        return None if self.kind == "sign" else self.direction
 
 
 DUAL = Chain(Dual(), "dual")

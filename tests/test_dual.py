@@ -1,8 +1,10 @@
 """Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
+import dataclasses
+
 import pytest
 import torch
 
-from tensor_engine import MUON, Mono, derive_for, parameterize
+from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
 from tensor_engine.calculus import executed_transforms
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
@@ -180,6 +182,27 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
             torch.testing.assert_close(step.reshape(rows, -1), expected)
 
 
+@pytest.mark.slow
+def test_dual_on_a_sphere_trains_lr_free():
+    """Sphere(DUAL) puts the spectral and lookup matrices on spheres: the anytime lr-free optimizer derives every sphere
+    group's pure-noise walk (the columns kind's map measured from its stateless step) and takes its steps."""
+    optimizer = Sphere(DUAL)
+    graph = M.mlp()
+    d = derive_for(graph, optimizer)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"in": 16, "hidden": 32, "out": 8},
+                                                                   {"width": 1.0}, {}))
+    lr_free = EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=optimizer), lr_free=True, anytime=True)
+    assert {(g["transform"].kind, g["sphere"]) for g in lr_free.param_groups} == {
+        ("columns", True), ("spectral", True), ("columns", False)}
+    torch.manual_seed(5)
+    before = [p.detach().clone() for p in model.parameters()]
+    for _ in range(3):
+        for p in model.parameters():
+            p.grad = torch.randn_like(p)
+        lr_free.step()
+    assert all(not torch.equal(b, p) for b, p in zip(before, model.parameters()))
+
+
 def _unit_step(groups):
     """Each group's single parameter: its update per unit lr after one momentum-free step on a random gradient."""
     torch.manual_seed(3)
@@ -211,25 +234,19 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 
 
-# (case, axis, check prefix) -> why the deviation is known; its cause is open (docs/todo.md)
-DUAL_EXPECTED = {
-    ("grouped", "groups", "delta   W_o "): (
-        "W_o's output change decays with the number of heads under Muon too (-0.15, inside the case's tolerance); DUAL's "
-        "extra decay (-0.26) comes from the embedding's unit-RMS-column step: Muon everywhere but that step reads "
-        "-0.23 (q_act -0.11 vs -0.05), so it enters through the change propagated into the per-head group "
-        "(docs/findings.md, 2026-10-23)"),
-}
+# (case, axis) -> ratios past a finite-size crossover. Grouped's heads axis at the case's 4-16 heads: W_o's output change
+# decays (-0.26 per doubling, Muon -0.15) and flattens past 16 heads (-0.09, -0.10, +0.01, -0.04 up to 256; Muon
+# -0.06 ... -0.03), the engine's exponent 0 (findings 2026-10-23)
+ASYMPTOTIC_RATIOS = {("grouped", "groups"): (16, 32, 64)}
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
-    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL, but for the listed
-    deviations (`DUAL_EXPECTED`)."""
+    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL."""
     case = conformance_cases()[kind]
     for axis in case.axes:
-        known = [prefix for (name, on, prefix) in DUAL_EXPECTED if (name, on) == (kind, axis)]
-        off = case.run(axis, DUAL)
-        assert all(any(check.startswith(p) for check in off) for p in known), (axis, off)     # still observed
-        assert [check for check in off if not any(check.startswith(p) for p in known)] == []
+        ratios = ASYMPTOTIC_RATIOS.get((kind, axis))
+        on = case if ratios is None else dataclasses.replace(case, kwargs=(*case.kwargs, ("ratios", ratios)))
+        assert on.run(axis, DUAL) == []
