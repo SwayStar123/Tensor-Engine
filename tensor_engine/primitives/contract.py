@@ -25,6 +25,9 @@ class Contract(Primitive):
 
     builders = ("contract",)
 
+    def local_along(self, op, dim):
+        return dim not in op.attrs["over"]
+
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered
         return bilinear_centered(self, op, xs, g, p, factor, a, sym)

@@ -546,6 +546,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       engine's exponent 0 (same on master; not the rank regime);
     - Adam's EMAs when P k/N < 1: a member gets no gradient on most steps, and the zeros in v inflate m / sqrt(v) on the
       steps that select it; neither the per-step routed count nor the exposure clock models this;
+    - a routed graph whose scores also feed a dense readout fails multi-axis derivation (same on master):
+      `CertificateValidationError ... sampled rule mu[router], mu[readout]: certified ray does not reproduce the full
+      returned rule vector` (graph in `tests/test_routing.py::_router_with`, derived on all axes); single rays derive;
     - frontend lowering for frozen-table hash, Quantile Balancing and aux-free bias routing selection and state;
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;

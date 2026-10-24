@@ -22,6 +22,7 @@ from tensor_engine import (
     parameterize,
     trace,
 )
+from tensor_engine.sde import parameter_exposures
 from tensor_engine.validate import module_conformance
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
@@ -248,7 +249,9 @@ def _cached_engine(key, gauge):
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
     rules = parameterize(
-        derivation, ADAM, gauge_object, training=TrainingScale.weak_force(*axes)
+        derivation, ADAM, gauge_object,
+        training=TrainingScale.weak_force(*sorted({axis for exposure in parameter_exposures(traced.graph).values()
+                                                   for axis in exposure.scale.axes})),
     )
     for name, rule in rules.items():
         for coefficient in (

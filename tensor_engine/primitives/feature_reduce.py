@@ -36,6 +36,9 @@ class FeatureReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
 
+    def local_along(self, op, dim):
+        return dim not in op.attrs["over"]
+
     def output_layout(self, op):
         layout = op.inputs[0].physical_layout
         if layout is None:

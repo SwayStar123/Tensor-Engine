@@ -130,6 +130,9 @@ class Route(Primitive):
         refresh_routed_support(graph)
         return out
 
+    def local_along(self, op, dim):
+        return dim != op.inputs[0].dims[0]          # sums over its group's members
+
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN
@@ -276,11 +279,12 @@ ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant"
 
 
 def refresh_routed_support(graph: Graph) -> None:
-    """Mark each matrix parameter whose output gradient a route supports on its selected members with ``support_over``
-    = the route's group, ``support`` = k and the route's exposure, from the whole graph (`solve.derive` re-runs it,
-    so a consumer added after the route counts). A tensor's gradient is supported iff it carries the group and every
-    consumer is the route, or an op local along the group (`Primitive.local_along`) whose output gradient is
-    supported; another consumer (a readout of the scores, an auxiliary loss) or a member-mixing op makes it dense."""
+    """Mark each member parameter (the route's group among its dims) whose output gradient a route supports on its
+    selected members with ``support_over`` = the group, ``support`` = k and the route's exposure, from the whole graph
+    (`solve.derive` re-runs it, so a consumer added after the route counts). A tensor's gradient is supported iff it
+    carries the group and every consumer is the route, passes it no gradient (`Primitive.backward_zero`), or is local
+    along the group (`Primitive.local_along`) with a supported output gradient; another consumer (a readout of the
+    scores, an auxiliary loss) or a member-mixing op makes it dense."""
     from . import of
     routes = [op for op in graph.ops if op.kind == Route.kind]
     groups = {op.inputs[0].dims[0] for op in routes}
@@ -297,15 +301,27 @@ def refresh_routed_support(graph: Graph) -> None:
         over, marks = route.inputs[0].dims[0], (route.attrs["top"], route.attrs["exposure_scale"],
                                                  route.attrs["exposure_constant"])
         supported = set()
+
+        def keeps(user, t):
+            """Whether ``user`` keeps ``t``'s gradient on the route's selection."""
+            if user is route:
+                return True
+            index = user.inputs.index(t)
+            if of(user).backward_zero(user, [False] * len(user.inputs), None if user.param is None else False)[0][index]:
+                return True                         # no gradient reaches ``t`` through ``user``
+            local = of(user).local_along(user, over)
+            if local is None:
+                raise ValueError(f"{user.output.name}: {user.kind} does not declare whether it keeps route "
+                                 f"{route.output.name}'s selection along {over} (`Primitive.local_along`)")
+            return local and id(user.output) in supported
+
         for op in reversed(graph.ops):
             t = op.output
             users = consumers.get(id(t), [])
-            if over not in t.dims or id(t) in losses or not users or not all(
-                    user is route or (id(user.output) in supported and of(user).local_along(user, over))
-                    for user in users):
+            if over not in t.dims or id(t) in losses or not users or not all(keeps(user, t) for user in users):
                 continue
             supported.add(id(t))
-            if op.param is not None and op.param.is_matrix:
+            if op.param is not None and over in op.param.shape:
                 previous = tuple(op.attrs.get(attr) for attr in ROUTED_ATTRS[1:])
                 if op.attrs.get("support_over", over) != over or previous not in ((None,) * 3, marks):
                     raise ValueError(f"{op.output.name} is routed twice with different supports")

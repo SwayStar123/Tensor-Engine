@@ -380,6 +380,33 @@ def test_router_support_needs_every_consumer_and_op_to_keep_the_selection(extra)
     assert _positions(expert) == Mono() and rules_by_param["expert"].exposure != Exposure()   # routed count 1
 
 
+def test_member_vectors_and_detached_reads_keep_routed_support():
+    """A member's bias is routed like its matrix (its gradient sums over the positions selecting the member); a
+    detached read of the scores passes them no gradient, so the router stays routed."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(x, experts, d, "expert")
+    values = g.bias(values, "expert_bias", values.dims)
+    routed = g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"))
+    graph = g.along({"positions": 1, "experts": 1, "top": 0})
+    derive_for(graph, ADAM)
+    for name in ("router", "expert", "expert_bias"):
+        assert _op_of(graph, name).attrs["support_over"] is graph.dims["experts"], name
+
+
+def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
+    """Whether an op keeps the selection is a primitive rule; an undeclared one fails loudly rather than reading as
+    dense."""
+    from tensor_engine.primitives.act import Act
+    monkeypatch.setattr(Act, "elementwise", False)
+    with pytest.raises(ValueError, match="does not declare whether it keeps route routed's selection"):
+        _minimal_routed_positions()
+
+
 def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
     """Graph P_eff = t gave lr t^-1/2; routed P_eff = 1 gives the maximal-update lr t^-1."""
     graph = _minimal_routed_positions().along({"width": 1, "positions": 1, "experts": 2, "top": 0})

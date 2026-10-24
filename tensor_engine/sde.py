@@ -149,8 +149,9 @@ class TrainingScale:
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":
-        """The execution convention sigma fixed, A ~ sigma D^-1/2, with noise dominant at the base point of batch,
-        tokens and ``axes`` (the scaling axes a parameter's exposure moves its effective batch along)."""
+        """The execution convention sigma fixed, A ~ sigma D^-1/2, with noise dominant at the base point (a convention
+        asserted there, not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves its effective
+        batch along (`parameter_exposures`)."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
                    mean_noise_ratio=0.5)
 

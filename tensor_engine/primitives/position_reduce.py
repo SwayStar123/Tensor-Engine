@@ -30,6 +30,9 @@ class PositionReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
+    def local_along(self, op, dim):
+        return True       # reduces positions, not a dim
+
     def output_layout(self, op):
         layout = list(op.inputs[0].physical_layout)
         axes = sorted((axis % len(layout) for axis in op.attrs["reduce_axes"]), reverse=True)
