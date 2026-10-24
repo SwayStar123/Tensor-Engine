@@ -122,7 +122,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
 - [Growing-axis selection requires sparse backward rules](findings_log.md#2026-10-10--growing-axis-selection-requires-sparse-backward-rules)
 - [Constant folding must inspect keyword dependencies](findings_log.md#2026-10-10--constant-folding-must-inspect-keyword-dependencies)
-- [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules)
+- [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules) (superseded: norms carry batch / position counts, `docs/done.md` 2026-10-24)
 - [Cross-build selectors and batch-position feature axes](findings_log.md#2026-10-10--cross-build-selectors-and-batch-position-feature-axes)
 - [The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved](findings_log.md#2026-10-10--the-engine-fixes-decay-horizon-equivalence-to-final-loss-optimal-decay-is-unproved)
 - [HDEPTH shared-control correction](findings_log.md#2026-10-10--hdepth-shared-control-correction)

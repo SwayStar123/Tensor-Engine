@@ -1,7 +1,8 @@
 # Done
 - **P0.10.1 physical-axis L2 reductions (2026-10-24).** A norm's `over` is one `Reduction`: its feature dims, or batch /
   position `Count`s at executed axes (BatchNorm, `F.normalize` over any axis). The graph records each traced input
-  extent with its scale, so a count follows the run's shape (`Context.position_count`, `Graph.along`).
+  extent with its scale, so a count follows the run's shape (`Context.position_count`, `Graph.along`); one evaluator
+  (`graph.count_value`) serves executed reshapes and predicted counts.
   `F.normalize(eps)` clamps at eps; its TP limit drops the clamp where the norm's dominant term grows past eps (a row
   whose leading coefficient vanishes could still clamp) and rejects otherwise.
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
