@@ -8,6 +8,7 @@ import torch
 
 from tensor_engine import newton_schulz, walk
 from tensor_engine import sampled_map
+from tensor_engine.dual import Dual
 from tensor_engine.torch_optim import momentum_walk, orthogonalise
 from tensor_engine.torch_precond import transform_named
 
@@ -74,6 +75,21 @@ CASES = [
 @pytest.mark.parametrize("direction,shape,per,side", CASES)
 def test_derived_walk_matches_simulation(direction, shape, per, side):
     g = group(direction, per, side)
+    simulated = simulate(shape, g, WINDOWS)
+    derived = walk.noise_walk(*shape, g, WINDOWS)
+    for w in WINDOWS:
+        assert derived[w] == pytest.approx(simulated[w], rel=0.025), w
+
+
+# a resolved DUAL step (no bare by-name variant: `dual.Dual`): a lookup's columns, a row block, flipped columns, a matrix
+DUAL_CASES = [(Dual(kind="columns"), (64, 16)), (Dual(kind="rows"), (16, 64)),
+              (Dual(kind="columns", flipped=True), (16, 64)), (Dual(kind="spectral"), (64, 64))]
+
+
+@pytest.mark.parametrize("transform,shape", DUAL_CASES, ids=lambda v: getattr(v, "kind", str(v)))
+def test_derived_dual_walk_matches_simulation(transform, shape):
+    """The columns / rows kinds' stated linear map is corrected by the map measured from their stateless step."""
+    g = dict(transform=transform, sphere=True, per="matrix", step="normalized", side="in")
     simulated = simulate(shape, g, WINDOWS)
     derived = walk.noise_walk(*shape, g, WINDOWS)
     for w in WINDOWS:

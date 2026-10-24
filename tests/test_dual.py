@@ -1,5 +1,5 @@
 """Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
-import dataclasses
+import math
 
 import pytest
 import torch
@@ -12,9 +12,11 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.sampled_map import SampledMap, null_correlation_map
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import conformance
 from tests import references as ref
 
 n = Mono.of(width=1)
@@ -183,24 +185,27 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
 
 
 @pytest.mark.slow
-def test_dual_on_a_sphere_trains_lr_free():
-    """Sphere(DUAL) puts the spectral and lookup matrices on spheres: the anytime lr-free optimizer derives every sphere
-    group's pure-noise walk (the columns kind's map measured from its stateless step) and takes its steps."""
+def test_dual_on_a_sphere_has_a_calibrated_lr_free_null():
+    """Sphere(DUAL) puts the spectral and lookup (columns) matrices on spheres. On pure-noise gradients the anytime
+    optimizer's first confinement statistic is 1 within its null's spread (it does not fire), with the columns kind's
+    correlation map measured from its stateless step (`Dual.null_map_sampler`)."""
     optimizer = Sphere(DUAL)
     graph = M.mlp()
     d = derive_for(graph, optimizer)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"in": 16, "hidden": 32, "out": 8},
                                                                    {"width": 1.0}, {}))
     lr_free = EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=optimizer), lr_free=True, anytime=True)
-    assert {(g["transform"].kind, g["sphere"]) for g in lr_free.param_groups} == {
-        ("columns", True), ("spectral", True), ("columns", False)}
+    spheres = {g["transform"].kind: g for g in lr_free.param_groups if g["sphere"]}
+    assert set(spheres) == {"columns", "spectral"}
+    (lookup,) = spheres["columns"]["params"]
+    assert isinstance(null_correlation_map(spheres["columns"]["transform"], *lookup.shape), SampledMap)
     torch.manual_seed(5)
-    before = [p.detach().clone() for p in model.parameters()]
-    for _ in range(3):
+    while not lr_free.checks and lr_free.t < 2000:
         for p in model.parameters():
             p.grad = torch.randn_like(p)
         lr_free.step()
-    assert all(not torch.equal(b, p) for b, p in zip(before, model.parameters()))
+    (_, statistic, spread), = lr_free.checks
+    assert abs(statistic - 1) < 3 * math.hypot(spread, lr_free.confinement_floor()) and lr_free.t0 is None
 
 
 def _unit_step(groups):
@@ -234,19 +239,31 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 
 
-# (case, axis) -> ratios past a finite-size crossover. Grouped's heads axis at the case's 4-16 heads: W_o's output change
-# decays (-0.26 per doubling, Muon -0.15) and flattens past 16 heads (-0.09, -0.10, +0.01, -0.04 up to 256; Muon
-# -0.06 ... -0.03), the engine's exponent 0 (findings 2026-10-23)
-ASYMPTOTIC_RATIOS = {("grouped", "groups"): (16, 32, 64)}
+# (case, axis, check prefix) -> a measured deviation of the case's own sizes, still required to fire
+DUAL_EXPECTED = {
+    ("grouped", "groups", "delta   W_o "): "the 4-16 head crossover of W_o's output change (findings 2026-10-23)",
+}
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
-    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL."""
+    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL, but for the listed
+    deviations, which must still be observed."""
     case = conformance_cases()[kind]
     for axis in case.axes:
-        ratios = ASYMPTOTIC_RATIOS.get((kind, axis))
-        on = case if ratios is None else dataclasses.replace(case, kwargs=(*case.kwargs, ("ratios", ratios)))
-        assert on.run(axis, DUAL) == []
+        known = [prefix for (name, on, prefix) in DUAL_EXPECTED if (name, on) == (kind, axis)]
+        off = case.run(axis, DUAL)
+        assert all(any(check.startswith(p) for check in off) for p in known), (axis, off)
+        assert [check for check in off if not any(check.startswith(p) for p in known)] == []
+
+
+@pytest.mark.slow
+def test_grouped_heads_crossover_settles_to_the_engines_exponent():
+    """The listed grouped deviation is a crossover: from 64 to 256 heads W_o's output change has the engine's exponent
+    (0) within the case's tolerance."""
+    case = conformance_cases()["grouped"]
+    kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
+    (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
+    assert not check.exceeds(case.tol), check

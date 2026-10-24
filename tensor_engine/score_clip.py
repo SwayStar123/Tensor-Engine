@@ -243,5 +243,5 @@ def _new_radius(optimizer, p) -> None:
     if not state or "radius" not in state:
         return
     group = next(g for g in optimizer.param_groups if any(q is p for q in g["params"]))
-    rows = p.shape[:group["out_ndim"]].numel()
+    rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
     state["radius"] = optimizer._norms(p.view(rows, -1), group["per"], group["side"]).clone()

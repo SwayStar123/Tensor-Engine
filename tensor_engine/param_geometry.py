@@ -59,11 +59,13 @@ class ParamNorm:
     flipped: bool = False
 
 
-# runs of roles (after a stack's members) -> (kind, flipped); a lookup's in axes already read as diag
-_LAYOUTS = {(): ("sign", False), ("diag",): ("sign", False),
-            ("out",): ("columns", False), ("out", "diag"): ("columns", False), ("diag", "out"): ("columns", True),
-            ("in",): ("rows", True), ("diag", "in"): ("rows", False), ("in", "diag"): ("rows", True),
-            ("out", "in"): ("spectral", False), ("in", "out"): ("spectral", True)}
+# runs of roles (after a stack's members) -> (kind, flipped, whether the first run is the view's rows); a lookup's in
+# axes already read as diag. A single vector (one run) is viewed as one row, (1, its size), as every vector parameter is.
+_LAYOUTS = {(): ("sign", False, False), ("diag",): ("sign", False, False),
+            ("out",): ("columns", True, False), ("out", "diag"): ("columns", False, True),
+            ("diag", "out"): ("columns", True, True),
+            ("in",): ("rows", False, False), ("diag", "in"): ("rows", False, True), ("in", "diag"): ("rows", True, True),
+            ("out", "in"): ("spectral", False, True), ("in", "out"): ("spectral", True, True)}
 _REASONS = {"spectral": "{names} map RMS[{fan_in}] to RMS[{fan_out}] through it: the RMS→RMS operator norm "
                          "sqrt(fan_in / fan_out) ||W||_op",
             "columns": "{names} write its RMS[{fan_out}] columns{lookup}: the largest column's RMS "
@@ -103,14 +105,14 @@ def _param_norm(param: Param, uses: list[tuple]) -> ParamNorm:
     layout = _LAYOUTS.get(tuple(role for role, _ in runs))
     if roles[:members] != ("diag",) * members or layout is None:
         return ParamNorm(None, f"{names} apply its stored axes as {roles}: no executed layout of that block")
-    kind, flipped = layout
+    kind, flipped, first_rows = layout
 
     def size(role):
         return total_size(tuple(d for d, r in zip(dims, rest) if r == role))
     fan_in, fan_out = (ONE, ONE) if kind == "sign" else (size("in"), size("out"))
     lookup = ", one per one-hot index read" if input_norm == "ℓ1" else " with no input side"
     reason = f"{kind}: " + _REASONS[kind].format(names=names, fan_in=fan_in, fan_out=fan_out, lookup=lookup)
-    return ParamNorm(kind, reason, fan_in, fan_out, runs[0][1] if runs else 0, flipped)
+    return ParamNorm(kind, reason, fan_in, fan_out, runs[0][1] if first_rows else 0, flipped)
 
 
 @dataclass(frozen=True)

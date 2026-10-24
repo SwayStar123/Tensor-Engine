@@ -165,7 +165,8 @@ class Dual(Transform):
         return _linear_map(rows, cols)
 
     def null_map_sampler(self):
-        """The step's stateless form, measured per shape by the confinement null where the map above is approximate."""
+        """The step's stateless form, measured per shape by the confinement null where the map above is approximate
+        (its default eps negligible against pure-noise vector norms, as for Muon's)."""
         return None if self.kind == "sign" else self.direction
 
 

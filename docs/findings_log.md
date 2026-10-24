@@ -11,10 +11,11 @@ already carries the sqrt(fan_out / fan_in) Muon's lr holds, so the lr's exponent
 duration, stated alignment). This matches Modula's GPT (per-atom targets width- and depth-independent, branch 1/(2L));
 Modula's plain MLP gives each layer 1/L (masses split a fixed budget), a Modula choice the engine does not share
 (`tests/references.py`). CPU conformance under DUAL holds on the transformer and the depth_read, shortconv, pool, sink
-and grouped cases. Grouped W_o along the heads axis is in a finite-size crossover at the case's 4-16 heads (-0.28,
--0.25 per doubling; Muon -0.17, -0.13); its slope flattens past 16 heads (-0.09, -0.10, +0.01, -0.04 up to 256, Muon
-alike) to the engine's 0, so the test measures that axis from 64 heads. The crossover is steeper under DUAL through
-the embedding's unit-RMS-column step (Muon with only that step swapped: -0.23).
+and grouped cases, but for grouped W_o along the heads axis at the case's 4-16 heads: its output change falls by
+-0.26 per doubling of heads (Muon -0.15, inside the tolerance) and flattens to the engine's 0 past 16 heads (-0.09,
+-0.10, +0.01, -0.04 up to 256; Muon alike). Not positions per step (the same at 32 and 512 per step). DUAL's steeper
+crossover enters through the embedding's unit-RMS-column step (Muon with only that step swapped: -0.23). Its cause is
+open.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

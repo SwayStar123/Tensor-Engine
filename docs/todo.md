@@ -788,7 +788,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
         max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias
         with sliced uses is refused (each slice is its own block). Width transfer of one base lr under DUAL is
-        validated only by CPU conformance; a GPU lr sweep is not packaged.
+        validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
+        unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
+        dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
       - *Lipschitz certificates.* Per-primitive sensitivity bounds composed over the graph give input- and
         weight-Lipschitz constants under the derived norms. They are exact under projected weights, and a stated
         function of the weight norms otherwise. The composition is Lean-checked.
