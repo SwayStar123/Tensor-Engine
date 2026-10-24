@@ -31,8 +31,6 @@ class PositionReduce(Primitive):
     assumes = (INDEPENDENT_POSITIONS,)
 
     def output_layout(self, op):
-        if op.inputs[0].physical_layout is None:
-            return None
         layout = list(op.inputs[0].physical_layout)
         axes = sorted((axis % len(layout) for axis in op.attrs["reduce_axes"]), reverse=True)
         for axis in axes:
