@@ -203,3 +203,25 @@ def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):
     comparison = experiment.compare_width_limit(record, seeds=2)
     assert calls == [(16, 0.05, 0), (16, 0.05, 1), (32, 0.05, 0), (32, 0.05, 1)]
     assert comparison[0] == pytest.approx({"depth": 16, "measured": 0.15, "tp_mean": 0.15, "tp_sd": 0.1 * 2 ** 0.5 / 2})
+
+
+def test_movement_slope_recursion_has_its_depth_limit_and_half_power_correction():
+    limit = experiment.movement_slope_depth_limit()
+    h = 1e-3
+    coefficient = (experiment.movement_slope_depth_limit(h) - experiment.movement_slope_depth_limit(-h)) / (2 * h)
+    assert limit == pytest.approx(2.41112, abs=1e-5)
+    assert coefficient == pytest.approx(3.17665, abs=1e-4)
+    remainders = []
+    for depth in (2048, 4096):
+        s = depth ** -0.5
+        remainders.append((experiment.movement_slope_recursion(depth)[-1] - limit - coefficient * s) / s ** 2)
+    assert 2.5 < remainders[0] < 3.3
+    assert remainders[1] == pytest.approx(remainders[0], abs=0.1)
+
+
+def test_movement_slope_recursion_matches_the_shipped_path():
+    """Two seeds at n=1024, small lr; seed sd is about 6% at L=4, and dropping the Z-dot terms lowers L=4 by 57%."""
+    predicted = experiment.movement_slope_recursion(4)
+    measured = np.mean([experiment.movement_profile(1024, 4, seed, 0.005) for seed in range(2)], axis=0)
+    assert measured[0] == 0
+    assert measured[1:] == pytest.approx(predicted[1:], rel=0.12)

@@ -154,6 +154,79 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
     return trace.movement_rms(("res", depth - 1), 0, 1)
 
 
+def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarray:
+    """Shipped alpha-half path: RMS change of every stream state h_0..h_L after one step, per unit base lr."""
+    model, x, groups, _ = build_case(n, depth, seed, "alpha_half", base_lr)
+    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    objective, recorded = _forward(model, x, record=True)
+    old = [state.detach().clone() for state in _states(recorded)]
+    optimizer.zero_grad()
+    objective.backward()
+    optimizer.step()
+    with torch.no_grad():
+        _, recorded = _forward(model, x, record=True)
+        return np.array([_ms(new - state) ** 0.5 / base_lr for new, state in zip(_states(recorded), old)])
+
+
+def _abs_product_moment(q):
+    """E|X||Y| for standard jointly Gaussian X, Y with correlation q."""
+    return (2 / np.pi) * (np.sqrt(1 - q * q) + q * np.arcsin(q))
+
+
+_SIGN_SOURCE = 3 / np.sqrt(np.pi) * np.sqrt(2 / np.pi)   # E[G (1/sqrt(pi) + |Z - H|) sign G'] / E[G G']
+
+
+def movement_slope_recursion(depth: int) -> np.ndarray:
+    """Width-limit d RMS(h_k change) / d base_lr after the first (sign) Adam step, k = 0..L, for the alpha-half arm.
+
+    Exact first-order Gaussian (Z-dot) calculus of the derivation in docs/research/hdepth_one_step.md, O(L^2).
+    """
+    s = depth ** -0.5
+    rho = np.sqrt((1 - s) ** 2 + s ** 2)
+    a, b = (1 - s) / rho, s / rho
+    k = np.arange(depth)
+    gamma = -k * 4 * np.sqrt(2) * s ** 3 / (np.pi * rho ** 2) - np.sqrt(2) * s / np.pi
+    beta, eps = b * gamma, s ** 2 / rho
+    coherent = fresh = 0.0
+    variance = np.zeros(depth + 1)
+    for i in range(depth):
+        noise = variance[i] + 2 * gamma[i] ** 2 + (2 / np.pi - 4 / np.pi ** 2) * s ** 2
+        fresh = a * a * fresh + b * b * noise
+        lag = i - k[:i]
+        r = a ** lag
+        abs_dz = 2 * _abs_product_moment((r - a ** (lag - 1) * b) / 2)
+        cross = (beta[:i] * beta[i] * r - (beta[:i] + beta[i]) * eps * _SIGN_SOURCE * r
+                 + eps ** 2 * (5 / np.pi + abs_dz) * (2 / np.pi) * np.arcsin(r))
+        own = beta[i] ** 2 - 2 * beta[i] * eps * _SIGN_SOURCE + eps ** 2 * (5 / np.pi + 2)
+        coherent = a * a * coherent + 2 * a * (a ** (lag - 1)) @ cross + own
+        variance[i + 1] = fresh + coherent
+    return np.sqrt(variance)
+
+
+def movement_slope_depth_limit(s: float = 0.0, nodes: int = 64) -> float:
+    """Depth-continuum d m / d base_lr of ``movement_slope_recursion`` with its coefficients expanded to first order
+    in s = L^-1/2: s = 0 gives m_inf, the s-derivative at 0 the L^-1/2 coefficient."""
+    x, weights = np.polynomial.legendre.leggauss(nodes)
+    x, weights = (x + 1) / 2, weights / 2
+    decay = 0.5 + s
+
+    def source(u):
+        return -(np.sqrt(2) / np.pi) * (1 + s) * (1 + 4 * u * (1 + 2 * s))
+
+    def coherent(t):
+        u = t * x[:, None]
+        w = u * x[None, :]
+        r = np.exp(-(u - w) * decay)
+        kernel = (source(u) * source(w) * r - (source(u) + source(w)) * (1 + s) * _SIGN_SOURCE * r
+                  + (1 + s) ** 2 * (5 / np.pi + 2 * _abs_product_moment(r * (1 - s) / 2))
+                  * (2 / np.pi) * np.arcsin(r))
+        integrand = np.exp(-(2 * t - u - w) * decay) * kernel * t * t * x[:, None]
+        return 2 * weights @ integrand @ weights
+
+    coherent_profile = np.array([coherent(t) for t in x])
+    return float(np.sqrt(coherent(1.0) + (1 + 2 * s) * weights @ coherent_profile))
+
+
 def compare_width_limit(result, seeds: int = 3):
     """TP width-limit movement (mean, sd over calculator seeds) at each depth of a measurement record, at its own lr."""
     comparison = []
