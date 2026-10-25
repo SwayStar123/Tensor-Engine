@@ -8,7 +8,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Net
 import TensorEngine.Proofs.MuonBatch.RowsProg
 import TensorEngine.Proofs.Programs.Restrict
-import TensorEngine.Proofs.Programs.Fibers
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false

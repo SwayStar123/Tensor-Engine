@@ -5,7 +5,6 @@
    (`tanh_weighted_out_limit`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.BatchLimit.TanhLogistic
-import TensorEngine.Proofs.Programs.Fibers
 import TensorEngine.Proofs.Programs.Restrict
 
 open Finset MeasureTheory Filter Topology

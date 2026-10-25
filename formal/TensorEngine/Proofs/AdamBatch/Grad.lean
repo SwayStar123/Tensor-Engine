@@ -7,8 +7,11 @@
    (`sGradV_hasDerivAt`, `sGradW_hasDerivAt`, `sGradU_hasDerivAt`, copies of `GenX.netGradV_hasDerivAt` etc.).
    Batch (`gradV_hasDerivAt`, `gradW_hasDerivAt`, `gradU_hasDerivAt`): the derivatives of the batch-mean loss
    (1/B) Σ_b ℓ_b(f(x_b)) are the batch means `gradV`, `gradW`, `gradU` used by the executed Adam step (`step`). -/
-import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.AdamBatch.Exec
+import Mathlib.Analysis.Calculus.Deriv.Add
+import Mathlib.Analysis.Calculus.Deriv.Comp
+import Mathlib.Analysis.Calculus.Deriv.Mul
+import Mathlib.Analysis.InnerProductSpace.Basic
+import TensorEngine.Proofs.AdamBatch.Net
 
 open Finset
 
@@ -18,7 +21,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamBatch
 
-open GenX
 
 section SGrad
 

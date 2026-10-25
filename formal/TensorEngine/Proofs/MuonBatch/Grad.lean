@@ -2,8 +2,8 @@
    derivatives of ℓ ∘ f through the executed forward ops (`Ops.linear`), for act differentiable with derivative act'
    and ℓ differentiable with derivative ℓ' (the per-sample theorems are `BatchLimit.netGrad*_hasDerivAt`). -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.MuonBatch.Exec
 import TensorEngine.Proofs.BatchLimit.Grad
+import TensorEngine.Proofs.MuonBatch.Net
 
 set_option linter.deprecated false
 

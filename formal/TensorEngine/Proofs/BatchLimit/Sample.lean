@@ -6,7 +6,6 @@
    a batch-mean of per-sample gradients over an expanded batch is the distinct batch's with aggregated loss
    derivatives (`meanGrad*_agg`). -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Ops
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Fibers
 

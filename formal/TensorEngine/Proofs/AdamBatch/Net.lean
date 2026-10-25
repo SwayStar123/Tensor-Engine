@@ -10,7 +10,6 @@
    (`gradV`, `gradW`, `gradU`) are the averages of these over b < B (`Grad.lean`: they are the coordinate
    derivatives of L through the executed ops). -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Ops
 import TensorEngine.Proofs.BatchLimit.Sample
 
 open Finset
