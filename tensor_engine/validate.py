@@ -473,7 +473,8 @@ def _recorded_values(recorder, name, position):
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
-                    ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device, init_law):
+                    ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device,
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Measure one scaling axis on fresh instances of the user's module."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
