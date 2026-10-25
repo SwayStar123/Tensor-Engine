@@ -69,6 +69,12 @@ class StopGradient(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def constants(self, op, step):
+        return step.constants[0]
+
+    def demand(self, op, step, out):
+        return [step.none(0)], None         # detached
+
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
         return True                    # entrywise

@@ -10,6 +10,7 @@ from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, no_rule
 from .base import Primitive
+from .dependence import pointwise
 
 
 class Offset(Primitive):
@@ -75,6 +76,13 @@ class Offset(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})
+
+    def constants(self, op, step):
+        c = step.constants[0]
+        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

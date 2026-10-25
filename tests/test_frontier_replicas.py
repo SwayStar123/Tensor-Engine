@@ -842,3 +842,26 @@ def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
         response.append(connection.base_res.grad.abs().max().item())
     assert response[0] > 1e-8 and all(later < 1e-2 * earlier for earlier, later in zip(response, response[1:]))
     assert response[-1] > 1e-18
+
+
+@pytest.mark.parametrize("model", sorted(REPLICAS))
+def test_liveness_matches_the_replica_modules_gradients(model):
+    """For the language-model loss alone (the module's output), the parameters liveness finds dead (at the trace's base
+    sizes, one block per stack) are exactly those of the replica's own module with a zero gradient at a generic point:
+    DeepSeek's indexers (they only select keys; their own objective, `keymask.objective`, is another loss) and K3's
+    first query of block 0 (a softmax over one source)."""
+    from tensor_engine.liveness import executed, liveness
+    t, rep = traced(model), REPLICAS[model]
+    engine, inputs = executed(t.graph, t.base_sizes, depth=1)
+    live = liveness(engine, inputs=inputs, roots={t.graph.return_inputs[0].name: True})
+    torch.manual_seed(0)
+    net = rep.build(**{axis: values[0] for axis, values in rep.trace_axes.items()})
+    with torch.no_grad():
+        for p in net.parameters():
+            p.add_(0.02 * torch.randn_like(p))                  # off any special (zero, unit) init
+    y = net(torch.randint(0, 256, (2, rep.seq)))
+    (y * torch.randn_like(y)).sum().backward()
+    top = max(p.grad.abs().max() for p in net.parameters() if p.grad is not None)
+    zero = {name for name, p in net.named_parameters()
+            if p.grad is None or p.grad.abs().max() <= (1e-6 * top if f"{t.engine_name(name)}__0" in live.invariant else 0)}
+    assert {t.engine_name(name) for name in zero} == {key.rsplit("__", 1)[0] for key in live.dead}

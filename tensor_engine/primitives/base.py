@@ -375,6 +375,19 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
+    # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
+    def constants(self, op: Op, step):
+        """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
+        where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative)."""
+        return None
+
+    def demand(self, op: Op, step, out) -> tuple[list, Any]:
+        """Which entries of each input (bool tensors of their executed shapes) and of the parameter (of its stored
+        shape; None without one) some demanded entry of the output (``out``, a bool tensor of its executed shape)
+        depends on at a generic point (`dependence.Step`: shapes, attributes and the inputs' structural constants,
+        never values)."""
+        raise NotImplementedError(f"liveness: no demand rule for op kind {self.kind!r}")
+
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default

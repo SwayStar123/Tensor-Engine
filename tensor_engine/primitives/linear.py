@@ -39,6 +39,13 @@ ROUTED_SIGN_COHERENCE = Stated(
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
     "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
 
+def spatial(op, ctx) -> dict:
+    """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
+    attrs = op.attrs.get("spatial")
+    if attrs is None:
+        raise NotImplementedError(f"{op.kind} convolution {op.output.name}: spatial attributes were not recorded")
+    return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
+
 
 class Linear(Primitive):
     kind = "linear"
@@ -288,15 +295,41 @@ class Linear(Primitive):
         # a column's l2 norm is at most the spectral norm
         return 1 / math.sqrt(rows) if _selects(op) else math.sqrt(cols / rows)
 
+    def constants(self, op, step):
+        if op.attrs.get("kernel") is not None:
+            from .dependence import convolution_constants
+            return convolution_constants(step, **spatial(op, step.ctx))
+        import torch
+        cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
+        silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
+        silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
+        return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
+
+    def demand(self, op, step, out):
+        from .dependence import convolution, einsum
+        if op.attrs.get("kernel") is not None:
+            x, w = convolution(step, out, **spatial(op, step.ctx))
+            return [x], w.reshape(step.w_shape)
+        # y = W x within each position (``transpose``: W^T x): every output reads every input feature, and W's
+        # entry (o, i) is read where a demanded output o meets an input feature i that is not an exact zero
+        n_out, n_in = len(op.param.out_dims), len(op.param.in_dims)
+        transpose = bool(op.attrs.get("transpose"))
+        rows, cols = (n_in, n_out) if transpose else (n_out, n_in)      # the output's and the input's feature dims
+        y, x = out.flatten(-rows), step.nonzero(0).flatten(-cols)
+        read = y.any(-1, keepdim=True).expand(x.shape).reshape(step.shapes[0])
+        w = einsum("...i,...o->oi", x, y) if transpose else einsum("...o,...i->oi", y, x)
+        padding = op.attrs.get("embedding", {}).get("padding_idx")
+        if padding is not None:             # the padding entry's gradient is zeroed (`torch_ops.embedding`)
+            w[:, padding] = False
+        return [read], (w.T if transpose else w).reshape(step.w_shape)
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         transpose = op.attrs.get("execution_transpose", op.attrs.get("transpose"))
         if op.attrs.get("kernel") is not None:
-            spatial = op.attrs.get("spatial")
-            if spatial is None:
-                raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
+            attrs = spatial(op, ctx)
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
         if "embedding" in op.attrs:
             return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(transpose),
                                        **op.attrs.get("embedding", {}))

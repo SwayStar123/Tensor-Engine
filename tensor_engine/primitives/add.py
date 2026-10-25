@@ -8,6 +8,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from .base import SHIFTS, Primitive, mix, passes
+from .dependence import pointwise
 
 
 class Add(Primitive):
@@ -70,6 +71,12 @@ class Add(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         norm = xs[0].norm if xs[0].norm == xs[1].norm and xs[0].norm != "l1" else "rms"     # the triangle inequality
         return OpBound((norm, norm), (const(1.0), const(1.0)), xs[0].size_in(norm) + xs[1].size_in(norm), norm, keys=xs[0].keys)
+
+    def constants(self, op, step):
+        return step.constants[0] + step.constants[1]
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None
 
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]

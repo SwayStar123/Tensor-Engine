@@ -148,6 +148,14 @@ class FeatureReduce(Primitive):
         k = c * math.sqrt(m * ctx.numel(op.inputs[0].dims) / ctx.numel(op.output.dims))
         return OpBound(("rms",), (const(k),), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
 
+    def constants(self, op, step):
+        from .dependence import reduced_constants
+        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
+
+    def demand(self, op, step, out):
+        from .dependence import reduction
+        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
+
     def run(self, op, xs, w, ctx):
         fn = getattr(xs[0], op.attrs["operation"])
         return fn(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])

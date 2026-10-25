@@ -28,7 +28,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from .base import Primitive, RegimeRead, finite_keys
-from .softmax import MASKS, softmax_keys
+from .softmax import MASKS, readable, softmax_keys
 
 
 class SinkSoftmax(Primitive):
@@ -137,6 +137,17 @@ class SinkSoftmax(Primitive):
 
     def weight_norm(self, op, w, ctx):
         return w.abs().max().item()
+
+    def constants(self, op, step):
+        from .dependence import softmax_constants
+        return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
+
+    def demand(self, op, step, out):
+        # the sink logit (one per lead index) in the denominator keeps a lone readable key from being a constant 1
+        from .dependence import reduce_to, softmax_rows
+        finite = readable(op.attrs["mask"], step.constants[0])
+        rows = (out & finite).any(2)
+        return [softmax_rows(out, finite, 2, sink=True)], reduce_to(rows, step.w_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

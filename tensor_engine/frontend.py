@@ -299,6 +299,7 @@ class Traced:
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
+    unused: tuple[str, ...] = ()                 # module parameters the traced forward never reads
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -573,6 +574,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if not stack_members[prefix]:
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
+    builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
+                                  if builder.result.engine_name(name) not in builder.g.params)
     stack_bases = {axis: 1 for axis in stacks.values()}
     extra_bases = dict(scale_bases or {})
     overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))

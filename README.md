@@ -207,6 +207,24 @@ Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when compo
 `axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
 Frozen parameters use `requires_grad=False`; `pretrained=...` declares a frozen base trained previously.
 
+### Architecture lint
+
+`lint(model, optimizer)` (a `Graph` or a `Traced`) ranks what the engine derives into findings, each with the
+affected parameters, the structural reason, the scaling and the design change that removes it:
+
+```python
+from tensor_engine import lint
+
+for finding in lint(traced, ADAM):
+    print(finding)   # e.g. [dead] txt.weight: never reaches the loss (all of it): reshape 'getitem'@0 reads only ...
+```
+
+Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
+exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
+checked against autograd), and a traced module's parameters its forward never reads; stated desiderata that stability
+makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+tensors that do not learn; undetermined coefficients.
+
 ### Geometry and lr-free training
 
 Geometry is three independent choices (`geometry.py`):

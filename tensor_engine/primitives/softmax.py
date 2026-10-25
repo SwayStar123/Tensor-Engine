@@ -103,6 +103,14 @@ class Softmax(Primitive):
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=finite_keys(op, ctx, ctx.seq_len),
                        also={"max": const(1.0)})
 
+    def constants(self, op, step):
+        from .dependence import softmax_constants
+        return softmax_constants(readable(_mask(op), step.constants[0]), 2)
+
+    def demand(self, op, step, out):
+        from .dependence import softmax_rows
+        return [softmax_rows(out, readable(_mask(op), step.constants[0]), 2)], None
+
     def run(self, op, xs, w, ctx):
         return softmax(xs[0], _mask(op))
 
@@ -231,3 +239,17 @@ def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="ca
             return float(row_energy(np.full(keys, 1.0 / keys)))
         return float(row_energy(softmax_draws(keys, score_rms)).mean())
     return _row_mean(row, seq_len, mask, key_count)
+
+
+def readable(mask: str, constants):
+    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
+    ``constants``, under the causal mask (key <= query) or none."""
+    import torch
+    if mask not in ("causal", "none"):
+        raise ValueError(f"unknown softmax mask {mask!r}")
+    finite = constants != float("-inf")
+    if mask == "none":
+        return finite
+    queries, keys = constants.shape[1:3]
+    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
+    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))

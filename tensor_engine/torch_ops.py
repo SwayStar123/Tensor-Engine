@@ -264,9 +264,7 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = Fals
     T, d = x.shape[1], x.shape[-1]
     if isinstance(d, int) and d % 2:
         raise ValueError(f"rope: rotary feature dimension must be even, got {d}")
-    inv = base ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
-    positions = torch.arange(T, device=x.device, dtype=x.dtype) * position_scale
-    angles = positions[:, None] * inv[None]      # (T, d/2)
+    angles = rope_angles(T, d, base, position_scale, x.dtype, x.device)
     cos, sin = angles.cos(), angles.sin()
     shape = (1, T) + (1,) * lead + (d // 2,)
     cos, sin = cos.view(shape), sin.view(shape)
@@ -274,6 +272,13 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0, inverse: bool = Fals
     if inverse:
         return torch.cat([x1 * cos + x2 * sin, -x1 * sin + x2 * cos], dim=-1)
     return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+def rope_angles(T: int, d: int, base: float = 10000.0, position_scale: float = 1, dtype=torch.float64,
+                device=None) -> torch.Tensor:
+    """The rotation angle of each position and feature pair (i, i + d/2), (T, d/2)."""
+    inv = base ** (-torch.arange(0, d, 2, device=device, dtype=dtype) / d)
+    return (torch.arange(T, device=device, dtype=dtype) * position_scale)[:, None] * inv[None]
 
 
 # ===== what the executor shares across primitives =======================================================

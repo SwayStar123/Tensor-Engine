@@ -5,6 +5,7 @@ from .. import provenance, rules
 from ..exponents import ONE
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from .base import Primitive, passes
+from .dependence import Gather
 
 
 def _inserts_constant(transform) -> bool:
@@ -12,7 +13,7 @@ def _inserts_constant(transform) -> bool:
     return transform[0] == "pad" and transform[2] not in (None, 0) and any(amount > 0 for amount in transform[1])
 
 
-class SpatialTransform(Primitive):
+class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     tp_layout_transform = True
     affine = True

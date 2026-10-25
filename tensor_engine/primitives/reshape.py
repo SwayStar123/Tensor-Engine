@@ -11,9 +11,10 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, total_size
 from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
 from .base import POSITION, Primitive, passes
+from .dependence import Gather
 
 
-class Reshape(Primitive):
+class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
 

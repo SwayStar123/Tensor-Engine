@@ -126,6 +126,18 @@ class Attend(Primitive):
         return OpBound(("keys_l1", "rms"), (values, math.sqrt(heads) * mass), mass * values,
                        also={"max": mass * v.size_in("max")})
 
+    def constants(self, op, step):
+        import torch
+        p, v = _factors(step)
+        return torch.where((p & v).any(2), float("nan"), 0.0).to(torch.float64)
+
+    def demand(self, op, step, out):
+        # out = sum over keys of p v: a weight is read where its value is not an exact zero and v.v. (a masked key's
+        # weight is exactly zero)
+        from .dependence import summed_product
+        dp, dv = summed_product(out, *_factors(step), (2,))
+        return [dp.reshape(step.shapes[0]), dv.squeeze(1)], None
+
     def run(self, op, xs, w, ctx):
         return attend(*xs)
 
@@ -177,6 +189,12 @@ class Attend(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
+
+
+def _factors(step):
+    """The nonzero masks of the weights and values laid out as `attend` multiplies them."""
+    p, v = step.nonzero(0), step.nonzero(1)
+    return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 
 def attend(p, v):

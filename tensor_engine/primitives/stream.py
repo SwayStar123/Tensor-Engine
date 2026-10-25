@@ -6,6 +6,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from .base import Primitive, forward_homogeneous
+from .dependence import pointwise
 
 
 class Stream(Primitive):
@@ -70,6 +71,12 @@ class Stream(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0])
+
+    def constants(self, op, step):
+        return step.constants[0]
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None
 
     def run(self, op, xs, w, ctx):
         return xs[0]

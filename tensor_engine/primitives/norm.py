@@ -16,6 +16,22 @@ from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
 
+def _statistic_axes(op, shape) -> tuple[int, ...]:
+    """The executed axes one statistic of the norm is computed over (`torch_ops.norm`)."""
+    n = len(shape)
+    over = tuple(range(n - len(op.attrs["over"]), n))
+    if op.attrs.get("stats") != "batch_positions":
+        return over
+    features = over if op.attrs.get("channel_axis") is None else (op.attrs["channel_axis"] % n,)
+    return tuple(a for a in range(n) if a not in features)
+
+
+def _centred_single(op, shape) -> bool:
+    """A layer norm over one entry: x - mean(x) is the constant 0."""
+    import math
+    return op.attrs.get("norm_kind") == "layer" and math.prod(shape[a] for a in _statistic_axes(op, shape)) == 1
+
+
 def _eps(op, ctx):
     if op.attrs.get("default_eps"):
         import torch
@@ -165,6 +181,28 @@ class Norm(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
+
+    def constants(self, op, step):
+        import torch
+        zero = _statistic_axes(op, step.shapes[0])
+        zero = (step.constants[0] == 0).all(zero, keepdim=True) | _centred_single(op, step.shapes[0])
+        return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
+
+    def demand(self, op, step, out):
+        from .dependence import reduce_to
+        axes = _statistic_axes(op, step.shapes[0])
+        # each entry moves its statistic, which the whole group reads (a centred single entry is the constant 0)
+        read = out.any(axes, keepdim=True) & (not _centred_single(op, step.shapes[0]))
+        x = [read.expand(out.shape).clone()]
+        if op.param is None:
+            return x, None
+        gain = out & read & ~(step.constants[0] == 0).all(axes, keepdim=True)
+        if op.attrs.get("stats") == "batch_positions" and op.attrs.get("channel_axis") is not None:
+            channel = op.attrs["channel_axis"] % out.dim()
+            gain = gain.movedim(channel, -1).reshape(-1, out.shape[channel]).any(0).reshape(step.w_shape)
+        else:
+            gain = reduce_to(gain, step.w_shape)
+        return x, gain
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

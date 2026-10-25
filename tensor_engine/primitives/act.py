@@ -12,6 +12,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from .base import Primitive, RegimeRead
+from .dependence import pointwise
 
 
 class Act(Primitive):
@@ -140,6 +141,13 @@ class Act(Primitive):
         return OpBound((norm,), (const(act.lipschitz),), size(norm), norm, also={"max": size("max")})
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def constants(self, op, step):
+        c = step.constants[0]
+        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.act(xs[0], op.attrs["fn"])

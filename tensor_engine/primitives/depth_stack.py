@@ -25,6 +25,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from .base import Primitive, forward_homogeneous
+from .dependence import Gather
 
 
 def stack_start(t: Tensor):
@@ -37,7 +38,7 @@ def stack_depth(t: Tensor) -> Mono:
     return stack_start(t).attrs["depth"]
 
 
-class DepthStack(Primitive):
+class DepthStack(Gather, Primitive):
     kind = "depth_stack"
     affine = True
     first_step_excluded = (

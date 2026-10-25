@@ -9,6 +9,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from .base import Primitive
+from .dependence import pointwise
 
 
 class Mul(Primitive):
@@ -97,6 +98,13 @@ class Mul(Primitive):
         a, b = xs
         size = least(a.size_in("rms") * b.size_in("max"), a.size_in("max") * b.size_in("rms"))
         return OpBound(("rms", "rms"), (b.size_in("max"), a.size_in("max")), size)
+
+    def constants(self, op, step):
+        a, b = step.constants
+        return (a * b).where((a != 0) & (b != 0), 0.0)
+
+    def demand(self, op, step, out):
+        return pointwise(step, out, product=(0, 1)), None
 
     def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]

@@ -10,6 +10,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
+from .dependence import param_copies, pointwise
 
 
 class Bias(Primitive):
@@ -134,6 +135,10 @@ class Bias(Primitive):
             lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
             w = w[lo:hi]
         return w.pow(2).mean().sqrt().item()
+
+    def demand(self, op, step, out):
+        import torch
+        return pointwise(step, out), param_copies(step, out, [torch.zeros(step.shapes[0], dtype=torch.float64)])
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

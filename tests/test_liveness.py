@@ -1,0 +1,396 @@
+"""Index-level liveness (`liveness`) against autograd, on every executed axis and every parameter entry.
+
+At a generic point (every parameter and input standard normal, a random linear functional of a random subset of the
+roots' entries) an entry is predicted demanded iff its gradient is nonzero, and a parameter entry predicted live iff
+its gradient is. Predicted-dead entries must have an exactly zero gradient, except parameters the loss is invariant
+to (a cancellation, so rounding leaves ~1e-16 of the largest gradient). Where an op selects by value (relu's active
+set, a max's winner, a top-k), one point only bounds the prediction; the union of the nonzero gradients over several
+points must then equal it."""
+import os
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
+
+import pytest
+import torch
+
+from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph
+from tensor_engine.liveness import executed, liveness
+from tensor_engine.model_zoo import models
+from tensor_engine.primitives import KINDS, conformance_cases
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
+BATCH, SEQ = 2, 5
+CANCELLED = 1e-12       # relative to the largest parameter gradient: an invariance's rounding residue
+
+
+def built(graph, seed: int, sizes=None, seq: int = SEQ, batch: int = BATCH, depth: int = 2):
+    """The executed model at its engine init (and that init, and a batch of inputs to take shapes from)."""
+    torch.manual_seed(seed)
+    model, inputs = executed(graph, sizes, depth=depth, batch=batch, seq=seq)
+    model.eval()            # dropout's mask is random, not structural: its rule reads every entry as kept
+    return model, {k: p.detach().clone() for k, p in model.params.items()}, inputs
+
+
+def at_point(model, init, inputs, seed: int):
+    """Move ``model`` to the generic point of ``seed`` and draw its inputs: each parameter drawn around its init's mean
+    at its init's spread (0.5 for a constant init: off any special point), halved, so no softmax saturates to an exact
+    0 / 1 in float64 (a rounding zero, not a structural one)."""
+    gen = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for key, p in model.params.items():
+            base = init[key]
+            spread = base.std().item() * 2 ** 0.5 if base.numel() > 1 and base.std() > 0 else 0.5
+            p.copy_((base.mean() + spread * torch.randn(p.shape, generator=gen, dtype=p.dtype)) * 0.5)
+    return {name: torch.randn(x.shape, generator=gen, dtype=x.dtype) for name, x in inputs.items()}
+
+
+def generic_model(graph, seed: int, **kwargs):
+    model, init, inputs = built(graph, seed, **kwargs)
+    return model, at_point(model, init, inputs, seed)
+
+
+def random_roots(model, inputs, seed: int):
+    """Each loss / returned tensor demanded at a random nonempty subset of its finite entries."""
+    model.tape = []
+    with torch.no_grad():
+        model(None, inputs=inputs)
+    tape, model.tape = model.tape, None
+    gen = torch.Generator().manual_seed(seed)
+    roots = {}
+    for t in {t for t in (*model.graph.loss_inputs, *model.graph.return_inputs) if t.producer is not None}:
+        out = [out for op, _, _, out in tape if op.output is t][-1]
+        finite = torch.isfinite(out)
+        mask = (torch.rand(out.shape, generator=gen) < 0.5) & finite
+        mask.view(-1)[torch.multinomial(finite.view(-1).double(), 1, generator=gen)] = True
+        roots[t.name] = mask
+    return roots
+
+
+def autograd_support(model, inputs, roots, seed: int):
+    """Per (tensor, layer) and per parameter copy: the entries with a nonzero gradient of a random functional of the
+    roots' demanded entries, and per parameter copy its largest |gradient|."""
+    inputs = {name: x.clone().requires_grad_() for name, x in inputs.items()}
+    model.zero_grad(set_to_none=True)
+    model.tape = []
+    model(None, inputs=inputs)
+    tape, model.tape = model.tape, None
+    for _, _, _, out in tape:
+        if out.requires_grad:
+            out.retain_grad()
+    gen = torch.Generator().manual_seed(seed)
+    loss = 0
+    for name, mask in roots.items():
+        for out in (out for op, _, _, out in tape if op.output.name == name):      # every instance (each layer's)
+            weights = torch.randn(out.shape, generator=gen, dtype=out.dtype)
+            loss = loss + (out.nan_to_num(neginf=0.0) * weights * mask).sum()   # 0 * -inf of an undemanded masked score
+    loss.backward()
+    support = {}
+    for op, layer, xs, out in tape:
+        if not out.requires_grad or any(out is x for x in xs):
+            continue                # a constant, or its input itself (identity): no gradient of its own to observe
+        nonzero = torch.zeros(out.shape, dtype=torch.bool) if out.grad is None else out.grad != 0
+        key = (op.output.name, layer)
+        support[key] = nonzero if key not in support else support[key] | nonzero
+    grads = {k: torch.zeros_like(p) if p.grad is None else p.grad for k, p in model.params.items() if p.requires_grad}
+    return support, grads
+
+
+def check(graph, seed: int = 0, exact: bool = True, points: int = 96, **kwargs):
+    """Predicted-dead entries have zero gradient; predicted-live ones a nonzero one (``exact``: at one generic point;
+    otherwise at some of ``points`` generic points)."""
+    model, init, template = built(graph, seed, **kwargs)
+    inputs = at_point(model, init, template, seed)
+    roots = random_roots(model, inputs, seed)
+    live = liveness(model, inputs=inputs, roots=roots)
+    support, grads = autograd_support(model, inputs, roots, seed)
+    top = max(g.abs().max() for g in grads.values())
+    nonzero = {k: g != 0 for k, g in grads.items()}
+    for key, grad in grads.items():
+        if key in live.invariant:
+            assert grad.abs().max() <= CANCELLED * top, (key, grad.abs().max(), top)
+            nonzero[key] = torch.zeros_like(nonzero[key])
+    for other in range(1, 1 if exact else points):
+        more, grads = autograd_support(model, at_point(model, init, template, seed + 100 * other), roots,
+                                       seed + 100 * other)
+        support = {k: m | more[k] for k, m in support.items()}
+        nonzero = {k: m if k in live.invariant else m | (grads[k] != 0) for k, m in nonzero.items()}
+    for key, grad in support.items():
+        predicted = live.tensors[key]
+        assert torch.equal(predicted, grad), (key, (predicted & ~grad).sum(), (grad & ~predicted).sum())
+    for key, grad in nonzero.items():
+        predicted = live.params[key]
+        assert torch.equal(predicted, grad), (key, (predicted & ~grad).sum(), (grad & ~predicted).sum(),
+                                              live.reasons.get(key))
+    return live
+
+
+def kinds(graph, **kwargs) -> set[str]:
+    model, inputs = generic_model(graph, 0, **kwargs)
+    model.tape = []
+    with torch.no_grad():
+        model(None, inputs=inputs)
+    tape, model.tape = model.tape, None
+    return {op.kind for op, *_ in tape}
+
+
+def dense(g, width="d"):
+    """A dense input read out of a linear map: the position features (batch, positions, ``width``)."""
+    d = g.dim(width, width=1)
+    return g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), d
+
+
+def positions_graph():
+    """Position slices (one stepped, one a feature range) and a concatenation of unequal parts along positions."""
+    g = Graph()
+    h, d = dense(g)
+    half = g.dim("half", width=1)
+    stepped = g.slice(h, (d,), "stepped", position_index=(1, slice(0, None, 2)))
+    front = g.slice(h, (half,), "front", select={0: (0.0, 0.5)})
+    pooled = g.pool(h, g.linear(h, d, "W_z"), g.dim("block"), "pooled")
+    both = g.concat([stepped, pooled, g.linear(front, d, "W_back")], (d,), "both", along="positions")
+    g.loss(g.linear(both, g.dim("out"), "W_out"))
+    return g
+
+
+def features_graph():
+    """A concatenation along features, a feature slice and a first-position readout."""
+    g = Graph()
+    h, d = dense(g)
+    wide, half = g.dim("wide", width=1), g.dim("half", width=1)
+    cat = g.concat([g.linear(h, d, "W_a"), g.act(g.linear(h, d, "W_b"), "gelu")], (wide,), "cat")
+    back = g.slice(cat, (half,), "back", select={0: (0.5, 1.0)})
+    g.loss(g.linear(g.slice(back, (half,), "first", position_index=(1, 0)), g.dim("out"), "W_out"))
+    return g
+
+
+def batch_graph():
+    """Two branches concatenated along the batch (a recorded physical axis) and along a spatial axis."""
+    g = Graph()
+    h, d = dense(g)
+    a, b = g.linear(h, d, "W_a"), g.linear(h, d, "W_b")
+    stacked = g.concat([a, b], (d,), "stacked", along="positions", physical_axis=0)
+    tiles = []
+    for name, branch in (("a", a), ("b", b)):
+        tile = g.reshape(branch, branch.dims, f"tile_{name}")
+        tile.producer.attrs.update(physical_shape=("batch", d, 2, 2), source_batch_axis=0)
+        tiles.append(tile)
+    side = g.concat(tiles, (d,), "side", along="positions", physical_axis=3)
+    tokens = g.reshape(side, (d,), "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 8, d), source_batch_axis=0)
+    out = g.dim("out")
+    g.loss(g.linear(stacked, out, "W_s"))
+    g.loss(g.linear(tokens, out, "W_t"))
+    return g
+
+
+def grouped_query_graph(sink: bool = False):
+    """Grouped-query attention (shared key / value heads expanded to the query heads) with rotary queries and keys,
+    over a causal window of two keys (unit-norm queries and keys keep the softmax away from saturation)."""
+    g = Graph()
+    h, d = dense(g)
+    heads, kv, hd = g.dim("heads", width=1), g.dim("kv", width=1), g.dim("head_dim")
+    unit = dict(over=(hd,), kind="l2", gain=False)
+    q = g.rope(g.norm(g.linear(h, (heads, hd), "W_q"), "q_unit", **unit), "q_rot", hd)
+    k = g.expand(g.rope(g.norm(g.linear(h, (kv, hd), "W_k"), "k_unit", **unit), "k_rot", hd), (heads, hd), "k_all")
+    v = g.expand(g.linear(h, (kv, hd), "W_v"), (heads, hd), "v_all")
+    scores = g.keymask(g.contract(q, k, over=hd, name="scores"), "recent", "window", count=2)
+    probs = g.sink_softmax(scores, "probs", mask="none") if sink else g.softmax(scores, "probs", mask="none")
+    g.loss(g.linear(g.reshape(g.attend(probs, v, "attended"), (d,), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+def window_blocks_graph():
+    """A joint softmax over a window of raw keys and the compressed keys of complete earlier blocks."""
+    g = Graph()
+    h, d = dense(g)
+    heads, hd, block = g.dim("heads", width=1), g.dim("head_dim"), g.dim("block")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
+    pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z"), block, "pooled", overlap=True, out=(heads, g.dim("half")))
+    pooled = g.concat([pooled, pooled], (heads, hd), "pooled_full")
+    near = g.keymask(g.contract(q, kv, over=hd, name="near_scores"), "near", "window", count=3)
+    far = g.keymask(g.contract(q, pooled, over=hd, name="far_scores"), "far", "blocks", block=block)
+    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
+    values = g.concat([kv, pooled], (heads, hd), "values", along="positions")
+    g.loss(g.linear(g.reshape(g.attend(probs, values, "attended"), (d,), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+def masked_scores_graph():
+    """Window- and block-masked scores read directly by the loss (the masked entries are constants)."""
+    g = Graph()
+    h, d = dense(g)
+    hd, block = g.dim("head_dim", width=1), g.dim("block")
+    q, k = g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k")
+    pooled = g.pool(k, g.linear(h, hd, "W_z"), block, "pooled")
+    g.loss(g.keymask(g.contract(q, k, over=hd, name="scores"), "window", "window", count=2))
+    g.loss(g.keymask(g.contract(q, pooled, over=hd, name="far_scores"), "blocks", "blocks", block=block))
+    return g
+
+
+def delta_graph(erase: bool, decay: str | None, beta: bool):
+    """The scan with or without the erasure, a per-channel or per-head decay and a write strength."""
+    g = Graph()
+    h, d = dense(g)
+    heads, dk, hv = g.dim("heads"), g.dim("dk", width=1), g.dim("hv", width=1)
+    q, k, v = (g.linear(h, (heads, dk), f"W_{c}") for c in "qkv")
+    decay_dims = {"channel": (heads, dk), "head": (heads,)}.get(decay)
+    gates = {"decay": None if decay is None else g.act(g.linear(h, decay_dims, "W_decay"), "sigmoid", "decay"),
+             "beta": g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if beta else None}
+    o = g.delta_rule(q, k, v, gates["decay"], gates["beta"], "o", erase=erase)
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+def conv_graph(groups: int = 1, padding_mode: str = "zeros", zero_rows: bool = False):
+    """A strided, dilated 2x2 convolution (grouped, or with a non-zero padding mode) of a 3x3 image of channels,
+    average-pooled and read out per pixel; ``zero_rows``: the image's first two rows are exact zeros."""
+    g = Graph()
+    h, width = dense(g)
+    if zero_rows:
+        h = g.concat([g.zero(g.slice(h, h.dims, "top", position_index=(1, slice(0, 6))), "blank"),
+                      g.slice(h, h.dims, "bottom", position_index=(1, slice(6, 9)))], h.dims, "rows", along="positions")
+    image = g.reshape(h, h.dims, "image")
+    image.producer.attrs.update(physical_shape=("batch", width, 3, 3), source_batch_axis=0)
+    kernel, out = g.dim("kernel"), g.dim("channels", width=1)
+    y = g.conv(image, out, kernel, "conv")
+    y.producer.attrs["spatial"] = {"kernel_size": (2, 2), "padding": (1, 1), "stride": (1, 2), "dilation": (2, 1),
+                                   "groups": groups, "padding_mode": padding_mode, "pre_padding": (1, 1, 1, 1)}
+    y.producer.attrs["parameter_shape"] = [4, 4 // groups, 4]           # (channels, width / groups, kernel) at size 4
+    grid = g.reshape(y, y.dims, "grid")
+    grid.producer.attrs.update(physical_shape=("batch", out, 3, 2), source_batch_axis=0)
+    pooled = g.spatial_pool(grid, "pooled", {"kind": "avg", "kernel_size": 2, "stride": 1}, input_sizes=(2, 4, 3, 2))
+    tokens = g.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 2, out), source_batch_axis=0)
+    g.loss(g.linear(tokens, g.dim("classes"), "W_out"))
+    return g
+
+
+def embedding_graph():
+    """A lookup with a padding index and its tied transpose readout."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    e = g.linear(g.input("tokens", vocab), d, "table")
+    e.producer.attrs["embedding"] = {"padding_idx": 0}
+    g.loss(g.linear(g.act(e, "gelu", name="act"), vocab, "readout", shared="table", scale=None, free_axes=("width",)))
+    return g
+
+
+def elementwise_graph():
+    """The elementwise ops with and without parameters: gains (one per head), biases, offsets, lerp, products,
+    scales, a normalised residual, a layer norm over one head's features, and a zero branch."""
+    g = Graph()
+    h, d = dense(g)
+    heads, hd = g.dim("heads", width=1), g.dim("head_dim")
+    x = g.linear(h, (heads, hd), "W_x")
+    gated = g.mul(g.gain(x, "gain", (heads,)), g.act(g.linear(h, (heads, hd), "W_gate"), "silu"), "gated")
+    shifted = g.offset(g.bias(gated, "bias"), "shifted", value=1.0)
+    mixed = g.lerp(shifted, g.norm(x, "ln", over=(hd,), kind="layer"), "lerp", "lerp_w", dims=(hd,))
+    flat = g.reshape(g.scale(mixed, None, "scaled"), (d,), "flat")
+    stream = g.stream(h, "stream", Mono.of(depth=1))
+    stream = g.residual(stream, g.add(flat, g.zero(flat, "nothing"), "branch"), "res", normalized="step")
+    g.loss(g.linear(g.dropout(stream, name="drop"), g.dim("out"), "W_out"))
+    return g
+
+
+def same_operands_graph():
+    """lerp and a normalised residual of a tensor with itself: the weight multiplies x - x, an exact zero."""
+    g = Graph()
+    h, d = dense(g)
+    stream = g.residual(g.stream(h, "stream", Mono.of(depth=1)), h, "res", normalized="step")
+    g.loss(g.linear(g.lerp(stream, stream, "lerp", "lerp_w", dims=(d,)), g.dim("out"), "W_out"))
+    return g
+
+
+def block_loss_graph():
+    """A residual stream whose block feeds an auxiliary loss of its own (as a selector's objective): a loss at every
+    layer, so every layer's auxiliary head is live."""
+    g = Graph()
+    h, d = dense(g)
+    stream = g.stream(h, "stream", Mono.of(depth=1))
+    branch = g.act(g.linear(g.norm(stream, "ln"), d, "W_branch"), "gelu", "branch")
+    g.loss(g.linear(branch, g.dim("aux"), "W_aux"))
+    g.loss(g.linear(g.residual(stream, g.linear(branch, d, "W_back"), "res"), g.dim("out"), "W_out"))
+    return g
+
+
+def unrouted_graph():
+    """Routing over four experts whose last score is the constant zero: that expert's weight is zero."""
+    g = Graph()
+    h, d = dense(g)
+    live, one, experts, top = g.dim("live"), g.dim("one"), g.dim("experts"), g.dim("top")
+    scores = g.concat([g.act(g.linear(h, live, "W_router"), "sigmoid"),
+                       g.zero(g.linear(h, one, "W_dummy"), "silent")], (experts,), "scores")
+    values = g.grouped(h, experts, d, "W_experts")
+    g.loss(g.linear(g.route(scores, values, experts, top, "routed"), g.dim("out"), "W_out"))
+    return g
+
+
+def case(kind):
+    built = conformance_cases()[kind]
+    options = dict(built.kwargs)
+    return built.graph, {"sizes": options["base"], "seq": options.get("seq", SEQ), "batch": options.get("batch", BATCH)}
+
+
+INEXACT = {"keymask", "spatial_pool", "route", "unrouted",            # a top-k, a max: selections by value
+           "stop_gradient", "hyper_residual", "mlp_relu"}               # these use relu: its active set
+GRAPHS = {      # name -> (graph builder, generic_model kwargs)
+    **{f"case_{kind}": case(kind) for kind in conformance_cases()},
+    "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
+    "mlp_relu": (models.mlp, {}),
+    "transformer": (models.transformer, {"sizes": {"d_model": 16}}),
+    "gpt": (models.gpt, {"sizes": {"ctx": SEQ, "d_model": 16}}),
+    "attention_block": (models.attention_block, {"sizes": {"d_model": 16}}),
+    "dropout_attention": (models.dropout_attention, {"sizes": {"d_model": 16}}),
+    "positions": (positions_graph, {"sizes": {"half": 2, "block": 2}}),
+    "features": (features_graph, {"sizes": {"wide": 8, "half": 4}}),
+    "batch_concat": (batch_graph, {"seq": 4}),
+    "grouped_query": (grouped_query_graph, {"sizes": {"d": 16, "kv": 2}}),
+    "grouped_query_sink": (lambda: grouped_query_graph(True), {"sizes": {"d": 16, "kv": 2}}),
+    "window_blocks": (window_blocks_graph, {"sizes": {"d": 16, "block": 2, "half": 2}}),
+    "masked_scores": (masked_scores_graph, {"sizes": {"block": 2}}),
+    "delta_plain": (lambda: delta_graph(False, None, False), {"sizes": {"hv": 16}}),
+    "delta_head_decay": (lambda: delta_graph(True, "head", False), {"sizes": {"hv": 16}}),
+    "delta_gated": (lambda: delta_graph(False, "channel", True), {"sizes": {"hv": 16}}),
+    "conv": (conv_graph, {"seq": 9}),
+    "conv_grouped": (lambda: conv_graph(groups=2), {"seq": 9}),
+    "conv_reflect": (lambda: conv_graph(padding_mode="reflect"), {"seq": 9}),
+    "embedding": (embedding_graph, {}),
+    "elementwise": (elementwise_graph, {"sizes": {"d": 16}}),
+    "same_operands": (same_operands_graph, {}),
+    "block_loss": (block_loss_graph, {}),
+    "unrouted": (unrouted_graph, {"sizes": {"live": 3, "one": 1, "experts": 4, "top": 2}}),
+}
+
+
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_demand_matches_autograd(name, seed):
+    build, kwargs = GRAPHS[name]
+    check(build(), seed, name.removeprefix("case_") not in INEXACT, **kwargs)
+
+
+def test_every_kind_checked():
+    """Every primitive's rule runs in some checked graph."""
+    seen = set().union(*(kinds(build(), **kwargs) for build, kwargs in GRAPHS.values()))
+    assert seen == KINDS, sorted(KINDS - seen)
+
+
+def test_loss_reads_masked_scores():
+    """A loss reading every entry of masked scores (the default roots) demands only the visible ones upstream."""
+    model, inputs = generic_model(masked_scores_graph(), 0, sizes={"block": 2})
+    live = liveness(model, inputs=inputs)
+    q, k = torch.arange(SEQ)[:, None], torch.arange(SEQ)[None]
+    window = ((k <= q) & (q - k < 2)).expand(BATCH, SEQ, SEQ)
+    blocks = (torch.arange(SEQ // 2)[None] < q // 2).expand(BATCH, SEQ, SEQ // 2)
+    for name, expected in (("scores", window), ("far_scores", blocks)):
+        assert torch.equal(live.tensors[(name, 0)], expected), name
+
+
+def test_unrouted_expert_dead():
+    """An expert whose score is the constant zero is never weighted: its member of the grouped weight is dead."""
+    model, inputs = generic_model(unrouted_graph(), 0, sizes={"live": 3, "one": 1, "experts": 4, "top": 2})
+    live = liveness(model, inputs=inputs)
+    assert live.dead_slices("W_experts__0") == {"experts": [3]}
+    assert "W_dummy__0" in live.dead

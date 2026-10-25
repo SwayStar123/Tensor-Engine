@@ -793,6 +793,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Real architectures are held-out checks, run unchanged after the analysis is built: MMDiT's last joint block
         (text queries dead, text keys and values live), CLS / pooled readouts, causal last-position readouts, register
         tokens, unrouted experts.
+      - Done for every primitive (part 1, `liveness.py`, `lint.py`). Open: gathers' index maps are evaluated by
+        running the op on integer labels (exact for a copy and checked by a permuted relabelling, but not a declared
+        rule; a declared map would duplicate each op's executor); deadness is checked at one executed size; a
+        hand-built graph needs `sizes=` consistent with its reshapes (the graph holds growth, not base sizes);
+        cancellations beyond `onset.invariant_params` and identical operands are not seen (e.g. a doubly stochastic
+        mixing of identical streams); the frontend refuses runtime position extents (`x[:, t.shape[1]:]`) and
+        constant-zero padding (`torch.zeros`, `F.pad` on features).
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - a normalised-update default: rejected as a global default (findings 2026-10-23 "A normalised-update default

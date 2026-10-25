@@ -7,6 +7,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from .base import POSITION, Primitive, mapped_parameter, passes
+from .dependence import param_copies, pointwise
 
 
 def aligned(op, w):
@@ -91,6 +92,14 @@ class Gain(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w is deterministic at init
+
+    def constants(self, op, step):
+        return step.constants[0].where(step.constants[0] == 0, float("nan"))
+
+    def demand(self, op, step, out):
+        import torch
+        ones = torch.ones(step.shapes[0], dtype=torch.float64)
+        return pointwise(step, out), param_copies(step, out, [ones], guard=step.nonzero(0))
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

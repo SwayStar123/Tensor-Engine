@@ -11,6 +11,7 @@ from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from .base import Primitive
+from .dependence import param_copies, pointwise
 
 
 class Lerp(Primitive):
@@ -99,6 +100,17 @@ class Lerp(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
+
+    def constants(self, op, step):
+        a, b = step.constants
+        return a.where((a == 0) & (b == 0), float("nan"))
+
+    def demand(self, op, step, out):
+        import torch
+        zeros, ones = (torch.full(s, v, dtype=torch.float64) for s, v in zip(step.shapes, (0.0, 1.0)))
+        moved = step.constants[1] - step.constants[0] != 0          # the weight multiplies b - a
+        moved &= not step.same(0, 1)
+        return pointwise(step, out), param_copies(step, out, [zeros, ones], guard=moved)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

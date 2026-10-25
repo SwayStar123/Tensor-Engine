@@ -11,9 +11,10 @@ from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
 from .base import SHIFTS, Primitive, passes, visible_keys
+from .dependence import Gather
 
 
-class Concat(Primitive):
+class Concat(Gather, Primitive):
     kind = "concat"
     affine = True
     joins_operands = True

@@ -26,6 +26,9 @@
 - **Modula follow-ups (2026-10-23).** `InitLaw.ORTHOGONAL` in `Traced.init_`, codegen and `GraphModel`: no exponent
   changes; the operator-norm constant and the first-step readout anisotropy (`haar_inv_width`) do (tested, not proved);
   README "Scaling rules in plain language"; a normalised-update global default rejected (findings 2026-10-23).
+- **Architecture lint, part 1 (2026-10-23).** `liveness` per primitive over every executed axis and parameter entry,
+  checked exactly against autograd (per rule, random graphs, held-out MMDiT / CLS / causal / registers / masked
+  expert); `lint()` ranks dead parameters, conflicts, vanishing reads, lazy tensors and undetermined coefficients.
 
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their

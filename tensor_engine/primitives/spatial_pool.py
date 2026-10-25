@@ -64,6 +64,26 @@ def _max_pool_unique_winners(value, config, adaptive):
     return (runner_up != maxima.flatten(2)).reshape_as(maxima)
 
 
+def _pool(kind, value, config):
+    import torch.nn.functional as F
+
+    functions = {"adaptive_avg": F.adaptive_avg_pool2d, "adaptive_max": F.adaptive_max_pool2d,
+                 "avg": F.avg_pool2d, "max": F.max_pool2d}
+    return functions[kind](value, **config)
+
+
+def _windows(op, shape, out_shape):
+    """Which input index each output index's window covers, along each of the two spatial axes."""
+    from .dependence import windows
+    config = op.attrs["spatial_pool"]
+    adaptive = config["kind"].startswith("adaptive")
+    kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
+                                 (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
+    stride = _pair(config.get("stride") or kernel)
+    return tuple(windows(shape[i - 2], out_shape[i - 2], kernel[i], stride[i], padding[i], dilation[i], adaptive).any(1)
+                 for i in range(2))
+
+
 class SpatialPool(Reshape):
     kind = "spatial_pool"
     tp_layout_transform = True
@@ -125,14 +145,22 @@ class SpatialPool(Reshape):
         override = config.get("divisor_override")
         return scaled(x, window / override if override else 1.0)
 
-    def run(self, op, xs, w, ctx):
-        import torch.nn.functional as F
+    def constants(self, op, step):
+        # an exact zero where every entry of the window is (not a gather: `Reshape.constants`)
+        from .dependence import einsum, zero_unless
+        a, b = _windows(op, step.shapes[0], step.out_shape)
+        return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
 
+    def demand(self, op, step, out):
+        # each output reads its window along each of the two spatial axes (a max's winner is value dependent: any entry
+        # of its window may be it)
+        from .dependence import einsum
+        a, b = _windows(op, step.shapes[0], out.shape)
+        return [einsum("...pq,pi,qj->...ij", out, a, b)], None
+
+    def run(self, op, xs, w, ctx):
         config = dict(op.attrs["spatial_pool"])
-        kind = config.pop("kind")
-        functions = {"adaptive_avg": F.adaptive_avg_pool2d, "adaptive_max": F.adaptive_max_pool2d,
-                     "avg": F.avg_pool2d, "max": F.max_pool2d}
-        return functions[kind](xs[0], **config)
+        return _pool(config.pop("kind"), xs[0], config)
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: spatial pooling moment statistics are not implemented")

@@ -11,9 +11,10 @@ from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from .base import Primitive
+from .dependence import Gather
 
 
-class Expand(Primitive):
+class Expand(Gather, Primitive):
     kind = "expand"
     equivariant = True
     affine = True

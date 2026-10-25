@@ -20,10 +20,11 @@ from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from .base import Primitive
+from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
 
 
-class DepthPush(Primitive):
+class DepthPush(Gather, Primitive):
     kind = "depth_push"
     affine = True
     first_step_excluded = (

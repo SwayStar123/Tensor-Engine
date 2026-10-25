@@ -188,6 +188,25 @@ class DepthRead(Primitive):
             return out
         return provenance.par_generic(*xs)
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        return zero_unless((source_values(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
+
+    def demand(self, op, step, out):
+        # h = sum_s alpha_s v_s, alpha = softmax_s(w . RMSNorm(v_s)) over the sources (the stack's entries, then the
+        # partial sum): every source's features are read through its key (a norm over them) and its value
+        import torch
+        from .dependence import copies, gather_demand, softmax_rows
+        index, _ = copies(lambda xs: source_values(*xs), step.shapes)
+        nonzero = source_values(*step.constants) != 0
+        spread = [1] * (nonzero.dim() - 3)
+        keyed = nonzero.flatten(3).any(-1)                      # (batch, positions, sources): a key not exactly zero
+        row = out.flatten(2).any(-1)[..., None].expand(keyed.shape)
+        logits = softmax_rows(row, torch.ones_like(keyed), 2, read=keyed) & keyed
+        read = out.unsqueeze(2).expand(nonzero.shape) | logits.reshape(*logits.shape, *spread)
+        query = (logits.reshape(*logits.shape, *spread) & nonzero).flatten(0, 2).any(0)
+        return gather_demand(index, read, step.shapes), query
+
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz
@@ -296,12 +315,18 @@ def mix_sources(alpha, values):
     return (alpha.reshape(*alpha.shape, *([1] * (values.dim() - alpha.dim()))) * values).sum(2)
 
 
+def source_values(stack, partial=None):
+    """The sources a read mixes, (batch, positions, sources, *features): the stack's entries, then the partial sum."""
+    import torch
+    return stack if partial is None else torch.cat([stack, partial.unsqueeze(2)], dim=2)
+
+
 def depth_read(stack, query, partial=None, eps: float = KEY_EPS):
     """sum_s softmax_s(query . RMSNorm(v_s)) v_s over the entries v_s of ``stack`` (batch, positions, entries,
     *features) and, if given, ``partial`` (batch, positions, *features) as one more source; ``query`` has the features'
     shape. The torch-level function a model calls; the frontend traces it to a depth_read op."""
     import torch
-    values = stack if partial is None else torch.cat([stack, partial.unsqueeze(2)], dim=2)
+    values = source_values(stack, partial)
     features = tuple(range(3, values.dim()))
     keys = source_keys(values, features, eps)
     logits = (keys * query).sum(features)                       # (batch, positions, sources)

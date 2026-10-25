@@ -54,6 +54,13 @@ class Zero(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0], 0.0)                     # a constant output
 
+    def constants(self, op, step):
+        import torch
+        return torch.zeros(step.out_shape, dtype=torch.float64)
+
+    def demand(self, op, step, out):
+        return [step.none(0)], None
+
     def run(self, op, xs, w, ctx):
         return xs[0].new_zeros(xs[0].shape)
 
