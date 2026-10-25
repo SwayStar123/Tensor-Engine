@@ -66,14 +66,16 @@ def compared(monkeypatch):
 
 
 def _engine_table_around_forward(traced, module, multiplier=1.0):
-    """The engine's stored table (vocab x width) before and after one forward pass, at the effective multiplier."""
+    """The engine's stored table (vocab x width: the module's layout, read through a transpose map) before and after one
+    forward pass, at the effective multiplier."""
     ratios = {**traced.ratios({"width": 4}), "scale": multiplier}
     engine, _ = _build_check_graph(traced, copy.deepcopy(module).double(), ratios)
     key = engine.key("embed.weight", 0)
     engine.rules["embed.weight"] = dataclasses.replace(engine.rules["embed.weight"], multiplier=Mono.of(scale=1))
     before = engine.params[key].detach().clone()
     engine(TOKENS)
-    return before.t(), engine.params[key].detach().t()
+    assert before.shape == (7, 4)
+    return before, engine.params[key].detach()
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -669,10 +671,18 @@ class ViewedTable(nn.Module):
         return self.head(F.embedding(tokens, table))
 
 
-@pytest.mark.parametrize("view", ["transpose", "square transpose", "reshape"])
-def test_f_embedding_of_a_layout_view_rejects_even_without_the_check(view):
-    with pytest.raises(FrontendError, match="must be the stored parameter, not a layout view"):
-        trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, check=False)
+@pytest.mark.parametrize("view", ["transpose", "square transpose"])
+def test_f_embedding_of_a_transposed_table_is_a_parameter_view(view):
+    """A transposed table is a recorded parameter view (P0.10.1), so the lookup reads the stored parameter through its
+    map and passes the default graph check."""
+    traced = trace(lambda width: ViewedTable(width, view), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    (lookup,) = [op for op in traced.graph.ops if op.param is not None and op.param.name == "weight"]
+    assert lookup.attrs["parameter_map"].source_shape == {"transpose": (4, 7), "square transpose": (7, 7)}[view]
+
+
+def test_f_embedding_of_a_flattened_table_rejects_even_without_the_check():
+    with pytest.raises(FrontendError, match="parameter view of 'weight' does not preserve its matrix axes"):
+        trace(lambda width: ViewedTable(width, "reshape"), lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, check=False)
 
 
 def test_a_norm_ball_on_a_parameter_map_rejects():

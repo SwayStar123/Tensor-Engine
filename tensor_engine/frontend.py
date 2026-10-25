@@ -791,6 +791,12 @@ def _concrete_stack_members(traced: Traced, gm: fx.GraphModule) -> dict[str, tup
     return {prefix: tuple(members) for prefix, members in order.items()}
 
 
+def _raw_storage(engine, name: str) -> bool:
+    """Whether the engine stores parameter ``name`` in the module's own layout (a use reads it through a parameter map)."""
+    return any(op.param is not None and op.param.name == name and op.attrs.get("raw_parameter_view")
+               for op in engine.graph.ops)
+
+
 def _load_check_parameters(traced: Traced, model: nn.Module, engine,
                            members: Mapping[str, tuple[str, ...]] | None = None) -> dict[str, torch.Tensor]:
     """Copy module leaves into their engine copies, including repeated and aliased parameters."""
@@ -812,8 +818,7 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
             for name in candidates:
                 value = parameters[name]
                 layout = traced.parameter_layouts.get(engine_name)
-                if any(op.param is not None and op.param.name == engine_name
-                       and op.attrs.get("raw_parameter_view") for op in engine.graph.ops):
+                if _raw_storage(engine, engine_name):
                     pass
                 elif layout == "table":
                     value = value.reshape(-1, value.shape[-1]).t()
@@ -1078,7 +1083,8 @@ def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
         if engine_name not in balled:
             continue
         stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))].detach()
-        stored = stored.t() if {name, engine_name} & traced.transposed else stored.reshape_as(parameter)
+        transposed = {name, engine_name} & traced.transposed and not _raw_storage(engine, engine_name)
+        stored = stored.t() if transposed else stored.reshape_as(parameter)
         _compare_check_tensor(parameter.detach(), stored, f"constrained parameter {name!r} after the forward pass",
                               max(1.0, float(parameter.detach().abs().max())))
 
@@ -2930,12 +2936,6 @@ class _Builder:
             if weight.parameter_map is not None and max_norm[0] is not None:
                 raise FrontendError(f"{n1.name}: F.embedding max_norm renormalises the stored weight in place; "
                                     "a parameter map makes it a temporary")
-            if weight.parameter_map is None:
-                stored = [params[weight.param] for params in self.params]
-                recorded = self.literal(n1, 1, "weight")
-                if any((r.shape, r.stride()) != (w.shape, w.stride()) for r, w in zip(recorded, stored)):
-                    raise FrontendError(f"{n1.name}: F.embedding weight must be the stored parameter or a recorded "
-                                        "parameter view, not an unrecorded layout view (a transpose or reshape) of it")
             result = self.parameter_embedding(n1, ids, n1.args[0], weight)
             embedding = {}
             if padding_idx[0] is not None:
