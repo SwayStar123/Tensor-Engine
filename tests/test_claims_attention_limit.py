@@ -761,22 +761,37 @@ def gram_entry_mirror(eta, y, family, *args):  # keep in sync with `Chain.gramEn
 
 def test_rowmap_oracle_matches_gram_entry_mirror():
     """Every `GramQuery` family of `Chain.gramEntry` (mirrored in Python) equals the Gram of the oracle's limit row map,
-    for S = 2 and S = 3, including targets whose first entries vanish (`attention_step2_limit_general` has no pivot
-    hypothesis: the rank-one family of step-0 transposed uses pivots at the first nonzero c_p)."""
+    for S = 2 and S = 3, including targets whose leading entries vanish and the zero target (`attention_step2_limit_general`
+    has no pivot hypothesis: the rank-one family of step-0 transposed uses pivots at the first nonzero c_p, if any)."""
     from experiments.attn_rowmap_oracle import run
     families = ("emb", "rd", "qq", "kk", "vv", "qk", "rf0", "b0v", "rf1", "f0f1", "b1v", "b1b0")
-    for eta, y in ((0.37, (0.8, -0.55)), (1.0, (0.7, -0.4)), (0.5, (0.0, 0.9)), (0.5, (1.0, 1.0, 1.0)),
-                   (0.37, (0.0, 0.0, -0.6)), (1.0, (0.3, -0.8, 0.5))):
+
+    def mismatches(mirror, eta, y):
         S = len(y)
         prog, _, z, _, _ = run(S=S, d=S, eta=eta, y=y)
+        bad = []
         for family in families:
             for p in range(S):
                 for q in range(S):
-                    (a, b), expected = gram_entry_mirror(eta, y, family, p, q)
-                    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - expected) < 1e-12, (eta, y, family, p, q)
-    # the oracle can disagree: a perturbed mirror entry is caught
-    (a, b), expected = gram_entry_mirror(1.0, (0.3, -0.8, 0.5), "b1b0", 2, 1)
-    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - (expected + 1e-3)) > 1e-4
+                    (a, b), expected = mirror(eta, y, family, p, q)
+                    if abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - expected) > 1e-12:
+                        bad.append((family, p, q))
+        return bad
+
+    for eta, y in ((0.37, (0.8, -0.55)), (1.0, (0.7, -0.4)), (0.5, (0.0, 0.9)), (0.5, (1.0, 1.0, 1.0)),
+                   (0.37, (0.0, 0.0, -0.6)), (1.0, (0.3, -0.8, 0.5)), (0.5, (0.0, 0.0, 0.0))):
+        assert mismatches(gram_entry_mirror, eta, y) == [], (eta, y)
+
+    # the check can fail: a mirror with the wrong step-1 coefficient (-2 eta M c instead of -3 eta M c) is caught
+    def wrong_mirror(eta, y, family, p, q):
+        tags, value = gram_entry_mirror(eta, y, family, p, q)
+        if family == "b1b0":
+            S = len(y)
+            pe = np.array([[1.0 / (i + 1) if j <= i else 0.0 for j in range(S)] for i in range(S)])
+            f1 = -2 * eta * sum(-y[r] * (pe @ pe.T)[r, p] for r in range(S))
+            value = -y[q] * (f1 - y[p])
+        return tags, value
+    assert mismatches(wrong_mirror, 1.0, (0.3, -0.8, 0.5))
 
 
 def test_rowmap_oracle_step2_witness_at_position_two():
@@ -801,6 +816,16 @@ def test_round6_claims_say_what_they_do_not_prove():
     for needle in ("y_0 != 0", "converges in probability", "no finite-width rate"):
         assert needle in ATTENTION_STEP2_LIMIT.statement, needle
     assert "attnMomStar" in ATTENTION_STEP2_LIMIT.lean_identity and "-3 / 16" in ATTENTION_STEP2_LIMIT.lean_identity
+    # the general-S claim: any target (no pivot), the executed score, and a witness at position 2
+    assert ATTENTION_STEP2_LIMIT_GENERAL in attention_limit.CLAIMS
+    general = " ".join(ATTENTION_STEP2_LIMIT_GENERAL.lean_identity.split())
+    assert general.startswith("(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ e")       # no hypothesis on y before the table
+    assert "≠ 0 →" not in general.split("(∀ p q : Fin S, η ≠ 0")[0]             # the only premises are the nonzero ones
+    for needle in ("Programs.AttnNet.nSc", "Programs.AttnNet.exSt", "Programs.CvP", "3 ≤ S", "⟨2, hS⟩", "= 1 / 12",
+                   "(1 / 12))"):
+        assert needle in general, needle
+    for needle in ("no pivot hypothesis", "converges in probability", "no finite-width rate"):
+        assert needle in ATTENTION_STEP2_LIMIT_GENERAL.statement, needle
     assert "does not extend" in ATTENTION_ADAM_FIRST_STEP.statement
     for c in (ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP):
         assert c.terms == () and c.lean_identity.strip()

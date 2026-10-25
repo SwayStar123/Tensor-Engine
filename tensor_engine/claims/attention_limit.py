@@ -178,14 +178,11 @@ ATTENTION_T_STEPS_LIMIT = Claim(
                "(the gradient of the loss w.r.t. P_tpq) each converge in probability, to the limit moments m*_(fm t p), "
                "m*_(sc t p q), the causal softmax of the limit scores, and m*_(dp t p q) respectively "
                "(`attnMomStar`). Proof: `attention_t_steps_executed` (they ARE program moments at every width) and "
-               "`attention_limit`; (3) by continuity of the 2-Lipschitz softmax. Numerically (Monte Carlo of the limit "
-               "row map, tests/test_claims_attention_limit.py::test_feature_learning_in_attention; NOT proved) the "
-               "limit scores are still 0 after one SGD step and nonzero after two (numerical; Monte Carlo of the limit "
-               "confirmed against the executed width 512 / 2048 program in test_limit_numeric_after_training; the "
-               "step-2 value has an exact closed form by the limit calculus, `attention_step2_closed_form`, whose "
-               "algebra is checked in Lean; for every S with d = S orthonormal tokens, T = 2 and the squared loss it IS "
-               "derived from `attnMomStar` in Lean: `attention_step2_limit_general`): the "
-               "first-step loss gradient at the attention probabilities dP_0 = ⟨gA_0, V_0⟩_n is a contraction of "
+               "`attention_limit`; (3) by continuity of the 2-Lipschitz softmax. The limit scores are still 0 after one SGD "
+               "step and, for d = S orthonormal tokens and the squared loss, nonzero after two "
+               "(`attention_step2_limit_general`; for other inputs numerical only, "
+               "tests/test_claims_attention_limit.py::test_feature_learning_in_attention): the "
+"first-step loss gradient at the attention probabilities dP_0 = ⟨gA_0, V_0⟩_n is a contraction of "
                "independent Gaussians (limit 0). So the engine's maximal-update envelope for W_Q / W_K is not attained "
                "at step 1, because this alignment coefficient dP_0 vanishes (feature learning in attention is delayed "
                "by one step); W_V / W_O attain theirs at step 0. Not covered: S → ∞, trained embeddings (frozen here), Adam, several heads."),
@@ -293,15 +290,11 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
                "`Step2G.score2` = 6 eta^2 c_1p P_pq (g_q - <g, P_p>); (3) the EXECUTED step-2 score nSc converges in "
                "probability to `Step2G.score2`; (4) the limit score is nonzero when eta, c_1p, P_pq and g_q - <g, P_p> "
                "are; witness at a position >= 2 for every S >= 3 (eta = 1/2, y = e_0): attnMomStar of score_2(2, 1) = "
-               "1/12 and the executed score converges in probability to 1/12. How it is derived (no finite-width "
-               "computation, no fitted constant): `attnMomStar` of a tag is the bilinear form of its two forms against "
-               "the limit Gram table (`RowEval`); the table is evaluated from the limit row map (`MCalc.zG_decomp`) "
-               "family by family (`Chol`): W_Q, W_K, W_V are orthonormal families; the step-0 forward uses of W_O have "
-               "Cholesky factor P (positive diagonal 1/(p+1)) and the values as directions; the step-0 transposed uses "
-               "of W_O form a rank-one family c_p rd whose Cholesky column is the first index where c is nonzero (none if "
-               "c = 0), so no pivot hypothesis is needed (the S = 2 proof assumed y_0 != 0); the step-1 uses read these "
-               "(`Gram3`). Limits: a statement about the limit in probability (no finite-width rate); the first two SGD "
-               "steps; exactly orthonormal limit token Gram (d = S); a single head; frozen embeddings; SGD."),
+               "1/12 and the executed score converges in probability to 1/12. Proof: the table is evaluated from the "
+               "limit row map family by family (`Chol`, `Gram2`, `Gram3`); the step-0 transposed uses of W_O are a "
+               "rank-one family pivoting at the first nonzero c_p, so no pivot hypothesis is needed. Limits: limit in "
+               "probability (no finite-width rate); two SGD steps; exactly orthonormal tokens (d = S); one head; frozen "
+               "embeddings; SGD."),
     terms=(),
     lean_identity="""
 (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ),
@@ -342,18 +335,13 @@ ATTENTION_STEP2_LIMIT = Claim(
     used_by=("the second-step scores of the muP attention limit for two positions in explicit closed form "
              "(tests/test_claims_attention_limit.py::test_step2_closed_form, experiments/attn_step2.py, "
              "experiments/attn_step2_gap.py)"),
-    statement=("The S = 2 corollary of `attention_step2_limit_general` in the closed forms of `Step2`. Setting: S = d = "
-               "T = 2 (two positions, two input dimensions, two SGD steps), orthonormal frozen tokens (x = identity), "
-               "squared loss dl p f = f - y p, any target y. THEOREM ABOUT THE LIMIT OBJECT: the limit moments "
-               "`attnMomStar` are (1) the step-2 scores `Step2.score2` = -2 eta dS_1(p, q): score_2(1, 0) = (3 eta^2/2) "
-               "y_0 [(1 - 3 eta/2) y_1 - (3 eta/2) y_0], score_2(1, 1) = -score_2(1, 0), score_2(0, .) = 0; (2) the "
-               "step-1 outputs f_1p = `Step2.f1` (= -3 eta (M c_0)_p); (3) the step-1 attention derivatives dP_1(p, q) = "
-               "`Step2.dP1` (= -3 eta c_1p g_q); (4) the EXECUTED step-2 score nSc after two SGD steps converges in "
-               "probability to `Step2.score2`; (5) the limit score is nonzero when eta != 0, y_0 != 0 and "
-               "(1 - 3 eta/2) y_1 != (3 eta/2) y_0 (witness eta = 1/2, y = (1, 1): attnMomStar = -3/16). Derivation: "
-               "`attention_step2_limit_general` and `Step2G.score2_two` (and its f_1, dP_1 analogues). Limits: as there "
-               "(limit in probability, no finite-width rate: the measured bias of the mean executed score is about "
-               "3.1/n at eta = 1, experiments/attn_step2_gap.py; a single head; SGD)."),
+    statement=("The S = 2 corollary of `attention_step2_limit_general` (S = d = T = 2, orthonormal frozen tokens, "
+               "squared loss, any target; Gram table: see the general claim), in the closed forms of `Step2`: the limit "
+               "moments `attnMomStar` are score_2 = `Step2.score2` (score_2(1, 0) = (3 eta^2/2) y_0 [(1 - 3 eta/2) y_1 - "
+               "(3 eta/2) y_0], score_2(1, 1) = -score_2(1, 0), score_2(0, .) = 0), f_1 = `Step2.f1`, dP_1 = `Step2.dP1`; "
+               "the EXECUTED step-2 score converges in probability to `Step2.score2` (no finite-width rate); the limit "
+               "score is nonzero when eta != 0, y_0 != 0 and (1 - 3 eta/2) y_1 != (3 eta/2) y_0 (witness eta = 1/2, "
+               "y = (1, 1): -3/16)."),
     terms=(),
     lean_identity="""
 ∀ (η : ℝ) (y : Fin 2 → ℝ),
@@ -384,8 +372,7 @@ ATTENTION_STEP2_GENERAL_CLOSED_FORM = Claim(
     statement=("For the orthonormal-token, squared-loss, uniform-attention calculus, the general-S step-2 score "
                "`Step2G.score2` has the displayed factorisation, agrees with `Step2.score2` at S=2, and has "
                "a nonzero (1, 0) score for every S≥2 when the target is supported at position 0 (the S = 2 witness "
-               "embedded). That it is the limit moment `attnMomStar`, the executed limit and a witness at position 2 are "
-               "`attention_step2_limit_general`."),
+               "embedded). Consumed by `attention_step2_limit_general`."),
     terms=(),
     lean_identity="""
 (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S),
