@@ -386,7 +386,6 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Elementwise(power=2).assumes == adam
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Grafted(Elementwise(), Orthogonal()).assumes == (*adam, ADAM_EPS_ABOVE_NOISE, *orthogonal)
-    assert ATTAINED_STEP_MAGNITUDE in Rotated().assumes and ATTAINED_STEP_MAGNITUDE in Rotated(rank="full").assumes
     assert ATTAINED_STEP_MAGNITUDE not in Kronecker().assumes + Orthogonal().assumes   # open: the note's section 5
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
@@ -533,8 +532,9 @@ def test_assumptions_follow_the_rank_regime():
     assert Orthogonal(rank="one").assumes == common
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
-    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
-    assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()
+    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, ATTAINED_STEP_MAGNITUDE)
+    assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF, ATTAINED_STEP_MAGNITUDE)
+    assert Rotated(spread=Fraction(1, 2)).assumes == (ATTAINED_STEP_MAGNITUDE,)
 
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()])

@@ -1,7 +1,7 @@
 /- The attained-size (lower-bound) side of the Adam update size that `calculus.Elementwise.execute` uses to set lr
    (u = m̂/(√v̂ + ε)), under the stated step-magnitude condition: step-1 magnitude (`adam_first_step_magnitude`),
-   `v̂ ≤ G²` (`adam_second_moment_le`), bias-corrected momentum as a convex step (`adam_momentum_hat_step`) and the
-   later-step pairing under the cone and persistence conditions (`adam_late_pairing`). -/
+   `v̂ ≤ G²` (`adam_second_moment_le`), bias-corrected momentum as a convex step (`adam_momentum_hat_step` and its
+   weights) and the later-step pairing under the cone and persistence conditions (`adam_late_pairing`). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -92,7 +92,8 @@ theorem adam_late_pairing {n : ℕ} (g mprev G D : Fin n → ℝ) (ε a b θ κ 
           have hj' := (mem_filter.1 hj).2
           rw [le_div_iff₀ (hD j), ← sq_abs (g j), sq]
           have := mul_le_mul_of_nonneg_left (hDG j) hκ
-          nlinarith [abs_nonneg (g j), mul_le_mul_of_nonneg_left (hj'.trans' (mul_le_mul_of_nonneg_left (hDG j) hκ)) (abs_nonneg (g j))]
+          nlinarith [abs_nonneg (g j),
+            mul_le_mul_of_nonneg_left (hj'.trans' (mul_le_mul_of_nonneg_left (hDG j) hκ)) (abs_nonneg (g j))]
       _ ≤ _ := sum_le_sum_of_subset_of_nonneg (filter_subset _ _)
           (fun j _ _ => div_nonneg (sq_nonneg _) (hD j).le)
   have hS : 0 ≤ ∑ j, g j ^ 2 / D j := sum_nonneg fun j _ => div_nonneg (sq_nonneg _) (hD j).le
@@ -106,23 +107,31 @@ theorem adam_late_pairing {n : ℕ} (g mprev G D : Fin n → ℝ) (ε a b θ κ 
       _ ≤ _ := hfilt
   nlinarith
 
-/-- Bias-corrected momentum is the convex step m̂ₜ₊₁ = a g + b m̂ₜ, with a + b = 1 and a ≥ 1 - β₁. -/
+/-- Bias-corrected momentum is the step `m̂ₖ₊₁ = a g + b m̂ₖ` with the explicit weights `a`, `b`. -/
 theorem adam_momentum_hat_step (β₁ : ℝ) (h0 : 0 ≤ β₁) (h1 : β₁ < 1) (m g : ℕ → ℝ) (hm0 : m 0 = 0)
     (hm : ∀ s, m (s + 1) = β₁ * m s + (1 - β₁) * g (s + 1)) (k : ℕ) :
-    ∃ a b : ℝ, a = (1 - β₁) / (1 - β₁ ^ (k + 1)) ∧ b = β₁ * (1 - β₁ ^ k) / (1 - β₁ ^ (k + 1)) ∧
-      a + b = 1 ∧ 1 - β₁ ≤ a ∧
-      m (k + 1) / (1 - β₁ ^ (k + 1)) = a * g (k + 1) + b * (m k / (1 - β₁ ^ k)) := by
+    m (k + 1) / (1 - β₁ ^ (k + 1)) = (1 - β₁) / (1 - β₁ ^ (k + 1)) * g (k + 1) +
+      β₁ * (1 - β₁ ^ k) / (1 - β₁ ^ (k + 1)) * (m k / (1 - β₁ ^ k)) := by
+  have hp : 0 < 1 - β₁ ^ (k + 1) := sub_pos.2 (pow_lt_one₀ h0 h1 (by omega))
+  rcases Nat.eq_zero_or_pos k with rfl | hk
+  · simp only [hm0, hm, zero_add, pow_zero, sub_self, mul_zero, zero_div, pow_one, mul_zero]
+    ring
+  · have hq : 1 - β₁ ^ k ≠ 0 := (sub_pos.2 (pow_lt_one₀ h0 h1 hk.ne')).ne'
+    rw [hm k]
+    field_simp
+    ring
+
+/-- The two weights of `adam_momentum_hat_step` sum to 1. -/
+theorem adam_momentum_hat_weights_sum (β₁ : ℝ) (h0 : 0 ≤ β₁) (h1 : β₁ < 1) (k : ℕ) :
+    (1 - β₁) / (1 - β₁ ^ (k + 1)) + β₁ * (1 - β₁ ^ k) / (1 - β₁ ^ (k + 1)) = 1 := by
+  have hp : 0 < 1 - β₁ ^ (k + 1) := sub_pos.2 (pow_lt_one₀ h0 h1 (by omega))
+  field_simp
+  ring
+
+/-- The weight of the new gradient in `adam_momentum_hat_step` is at least `1 - β₁`. -/
+theorem adam_momentum_hat_weight_ge (β₁ : ℝ) (h0 : 0 ≤ β₁) (h1 : β₁ < 1) (k : ℕ) :
+    1 - β₁ ≤ (1 - β₁) / (1 - β₁ ^ (k + 1)) := by
   have hp : 0 < 1 - β₁ ^ (k + 1) := sub_pos.2 (pow_lt_one₀ h0 h1 (by omega))
   have hp' : 0 ≤ β₁ ^ (k + 1) := pow_nonneg h0 _
-  refine ⟨_, _, rfl, rfl, ?_, ?_, ?_⟩
-  · field_simp
-    ring
-  · rw [le_div_iff₀ hp]
-    nlinarith [sub_pos.2 h1]
-  · rcases Nat.eq_zero_or_pos k with rfl | hk
-    · simp only [hm0, hm, zero_add, pow_zero, sub_self, mul_zero, zero_div, pow_one, mul_zero]
-      ring
-    · have hq : 1 - β₁ ^ k ≠ 0 := (sub_pos.2 (pow_lt_one₀ h0 h1 hk.ne')).ne'
-      rw [hm k]
-      field_simp
-      ring
+  rw [le_div_iff₀ hp]
+  nlinarith [sub_pos.2 h1]

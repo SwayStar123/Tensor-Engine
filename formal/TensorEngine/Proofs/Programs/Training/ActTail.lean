@@ -1,11 +1,8 @@
-/- Tail regularity of the shipped activations (ReLU, SiLU, exact GELU) used by the Adam every-step movement theorem:
-   φ continuous, φ(z)/z → 1 and φ' → 1 at +∞, φ' continuous on (0, ∞), φ strictly increasing on (0, ∞). It verifies
-   the engine's assumption that Adam hidden-layer features keep moving at every step (feature learning) for these
-   activations, with the forward/derivative pairs `adamU` is run with (`Ops.relu`/`reluVjp 1`, `Ops.silu`/`siluVjp 1`,
-   `Ops.gelu`/`geluD`). -/
+/- Tail regularity of ReLU, SiLU and exact GELU (continuity, `φ(z)/z → 1`, `φ' → 1`, monotone on `(0, ∞)`) with their
+   shipped derivatives, used by `adam_moving_event`. -/
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import TensorEngine.Proofs.Gelu.Pointwise
-import TensorEngine.Proofs.ActLower.Compose
+import TensorEngine.Proofs.ActLower.Pointwise
 
 open Filter Topology
 
@@ -22,7 +19,7 @@ structure TailAct (φ φ' : ℝ → ℝ) : Prop where
   mono : StrictMonoOn φ (Set.Ioi 0)
 
 /-- `z e^{-z²/2} → 0` at +∞. -/
-lemma tendsto_mul_exp_neg_sq_div_two : Tendsto (fun z : ℝ => z * Real.exp (-z ^ 2 / 2)) atTop (𝓝 0) := by
+private lemma tendsto_mul_exp_neg_sq_div_two : Tendsto (fun z : ℝ => z * Real.exp (-z ^ 2 / 2)) atTop (𝓝 0) := by
   have h := by simpa using Real.tendsto_pow_mul_exp_neg_atTop_nhds_zero 1
   refine squeeze_zero' ?_ ?_ h
   · filter_upwards [eventually_ge_atTop (0 : ℝ)] with z hz
