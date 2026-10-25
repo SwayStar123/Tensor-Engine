@@ -122,7 +122,7 @@ def test_depth_coherence_recorded_reference_table_consistency():
     engine["multiplier"] = d.factors["res_attn"]
     assert engine["multiplier"] == d.factors["res_mlp"] == Mono.of(depth=-1)
     for (paper, quantity), claim in DEPTH_COHERENCE_CLAIMS.items():
-        if claim is not None and ("DEPTH_COHERENCE_CLAIMS", paper, quantity) not in KNOWN_DISAGREEMENTS:
+        if ("DEPTH_COHERENCE_CLAIMS", paper, quantity) not in KNOWN_DISAGREEMENTS:
             assert engine[quantity] == claim, (paper, quantity)
     disagreeing = {paper for _, paper, _ in (k for k in KNOWN_DISAGREEMENTS if k[0] == "DEPTH_COHERENCE_CLAIMS")}
     assert all(DEPTH_COHERENCE_CLAIMS[(p, "multiplier")] == Mono.of(depth="-1/2") for p in disagreeing)

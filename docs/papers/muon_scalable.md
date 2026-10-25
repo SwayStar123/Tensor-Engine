@@ -168,4 +168,14 @@ def calc_gate_scaling_factor(num_experts: int, topk: int, iter_times: int):
 
 - `docs/research/frontier_kimi_k3.md:112` cites "[MS] Eq. 4, Lemma 1" for the RMS-matching step `W <- W - eta (0.2 * sqrt(max(A,B)) * NS(M) + lambda W)` and states "every matrix has update RMS ~ 0.2 = AdamW's typical RMS". The rule matches [2:79-81] (the paper's fourth numbered display; `\notag` on the first display's other lines at [2:9, 2:11] makes the counting consistent). No mismatch. The note's claim that the paper's lemma gives RMS $1/\sqrt{\max(A,B)}$ matches [2:56].
 - `docs/research/preconditioned_transfer.md:134` writes "Muon-Kimi (0.2·√max(d_in,d_out) RMS matching)"; matches the paper's rule. The note's claim that it fails to transfer is another paper's (precond_transfer) finding and is not in this paper.
-- `tests/references.py` does not record this paper's rule (it has `MUON_SPECTRAL` from Bernstein/Scion at line 38, a different parameterization). No mismatch to report; note that this paper's $0.2\sqrt{\max(A,B)}$ rule differs from the spectral rule $\sqrt{\text{fan\_out}/\text{fan\_in}}$ in `tests/references.py:37-39` for non-square matrices (the paper's factor depends on $\max(A,B)$, not on the ratio).
+- `tests/references.py` records the hidden-matrix factor as `MOONLIGHT_MUON` ($n^{1/2}$ at fixed $\eta$), a `KNOWN_DISAGREEMENTS` entry against the engine's $n^0$: the rule matches AdamW's update RMS at one shared $\eta$ and claims no width transfer. Note also that this paper's $0.2\sqrt{\max(A,B)}$ rule differs from the spectral rule $\sqrt{\text{fan\_out}/\text{fan\_in}}$ in `tests/references.py:37-39` for non-square matrices (the paper's factor depends on $\max(A,B)$, not on the ratio).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`muon_scalable/2-analysis.tex`:
+
+```tex
+\mathbf{W}_t = \mathbf{W}_{t-1} - \eta_t (0.2\cdot\mathbf{O}_t\cdot\sqrt{\max(A,B)} + \lambda \mathbf{W}_{t-1}) % [2:80]
+```

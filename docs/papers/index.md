@@ -76,6 +76,9 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
 | scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
 | muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |
+| lion | 2302.06675v4 | Symbolic Discovery of Optimization Algorithms (Lion) |
+| adafactor | 1804.04235v1 | Adafactor: Adaptive Learning Rates with Sublinear Memory Cost |
+| shampoo | 1802.09568v2 | Shampoo: Preconditioned Stochastic Tensor Optimization |
 | soap | 2409.11321v2 | SOAP: Improving and Stabilizing Shampoo using Adam |
 | second_order_mup | 2312.12226v2 | On the Parameterization of Second-Order Optimization Effective Towards the Infinite Width |
 | precond_transfer | 2512.05620v2 | Hyperparameter Transfer Enables Consistent Gains of Matrix-Preconditioned Optimizers Across Scales |
@@ -91,6 +94,8 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 |---|---|---|
 | streamingllm | 2309.17453v4 | Efficient Streaming Language Models with Attention Sinks |
 | gpt_oss | 2508.10925v1 | gpt-oss-120b & gpt-oss-20b Model Card |
+| hyper_connections | 2409.19606v3 | Hyper-Connections |
+| mhc | 2512.24880v2 | mHC: Manifold-Constrained Hyper-Connections |
 
 ## Batch size, duration and weight decay
 

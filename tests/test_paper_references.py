@@ -52,6 +52,34 @@ def _group(tokens):
     return group[:-1]
 
 
+def _arguments(tokens):
+    """Remove the next `(a, b, ...)` or `\\left\\{a, b, ...\\right\\}` argument list and return its entries."""
+    while tokens[0] == r"\left":
+        tokens.pop(0)
+    closer = {"(": ")", r"\{": r"\}"}[tokens.pop(0)]
+    entries, depth = [[]], 0
+    while True:
+        token = tokens.pop(0)
+        if token == r"\right":
+            continue
+        if depth == 0 and token == closer:
+            return entries
+        depth += (token in ("(", "{", r"\{")) - (token in (")", "}", r"\}"))
+        if depth == 0 and token == ",":
+            entries.append([])
+        else:
+            entries[-1].append(token)
+
+
+def _extreme(scales, largest):
+    """The largest (or smallest) of `scales` on every axis at once; scales not ordered that way are an error."""
+    sign = 1 if largest else -1
+    for candidate in scales:
+        if all(sign * p >= 0 for other in scales for _, p in (candidate - other).powers):
+            return candidate
+    raise ValueError(f"the scales {scales} have no {'largest' if largest else 'smallest'}")
+
+
 def _exponent(tokens, symbols):
     """The signed sum of the numbers (`1/2`, `0.527`) and bound symbols (`\\alpha`) in a script."""
     total, sign = Fraction(0), 1
@@ -85,13 +113,17 @@ def _scale(tokens, symbols):
         if token == "/":
             sign = -1
             continue
-        if token in (r"\frac", r"\nicefrac"):
+        if token in (r"\frac", r"\nicefrac", r"\tfrac", r"\dfrac"):
             value = _scale(_group(tokens), symbols) - _scale(_group(tokens), symbols)
         elif token == r"\sqrt":
             value = _scale(_group(tokens), symbols) / 2
+        elif token in (r"\min", r"\max"):
+            value = _extreme([_scale(entry, symbols) for entry in _arguments(tokens)], token == r"\max")
         elif token == "{":
             tokens.insert(0, token)
             value = _scale(_group(tokens), symbols)
+        elif token in symbols and isinstance(symbols[token], Mono):
+            value = symbols[token]
         elif token in symbols and not isinstance(symbols[token], Fraction):
             value = Mono() if symbols[token] is None else Mono.of(**{symbols[token]: 1})
         elif _NUMBER.fullmatch(token):
@@ -101,10 +133,8 @@ def _scale(tokens, symbols):
         while tokens and tokens[0] in ("_", "^"):
             script = tokens.pop(0)
             argument = _group(tokens)
-            if script == "^":
-                power = _exponent(argument, symbols)
-                if value.powers:  # a power of a constant is a constant
-                    value = value * power
+            if script == "^" and value.powers:  # a power of a constant is a constant, whatever the exponent
+                value = value * _exponent(argument, symbols)
         total += value * sign
         sign = 1
     return total
@@ -141,71 +171,57 @@ def _parse_exponents(source, root):
     if source.term is not None:
         if text.count(source.term) != 1:
             raise ValueError(f"term {source.term!r} is not unique in {text!r}")
-        text = source.term
+        text = source.term.rpartition("=")[2]  # a term `lhs=rhs` states the value rhs
     symbols = {**_SYMBOLS, **dict(source.bind)}
     exponents = _scale(_tokens(_MACRO.sub(lambda match: _MACROS[match.group()] + " ", text), symbols), symbols)
     return exponents / 2 if source.variance else exponents
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# The fields without a Source; moving a field in or out of this set must be a deliberate edit of both lists.
-EXPECTED_UNSOURCED = frozenset(
-    [("TP5_TABLE3", (role, "init_std")) for role in ("input", "bias")]
-    + [("MUON_SPECTRAL", (role, "muon_lr")) for role in ("input", "hidden", "output")]
-    + [("COMPLETE_D_P_TRANSFORMER", ("q_norm0", quantity)) for quantity in ("adam_lr", "adam_eps")]
-    + [("POWER_LINES_ADAMW", field) for field in ("timescale_tpp", "weight_decay_at_fixed_n_b_eta")]
-    + [(regime, "multiplier") for regime in ("MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III")]
-    + [("DEPTH_COHERENCE_CLAIMS", (paper, kind))
-       for paper in ("COMPLETEP", "DEPTH_MUP", "BORDELON", "YAO_NFD") for kind in ("own", "prop")]
-    + [("DEPTH_COHERENCE_CLAIMS", ("COMPLETE_D_P", kind)) for kind in ("own", "prop", "multiplier")]
-    + [("ATTENTION_LOGIT_SCALE", "MULTIHEAD_LIMITS")]
-    + [("ATTENTION_LOGIT_SCALE_HEADS", paper) for paper in ("TP5", "DIT_MUP")]
-)
-SOURCED_FIELDS = 163  # the count docs/todo.md states
+SOURCED_FIELDS = 202  # the count docs/todo.md states
 
 
-def _check_coverage(records, evidence, unsourced):
-    """Every record field has a Source or a stated reason for none, and the unsourced ones are the expected set."""
-    assert evidence.keys() <= records.keys() and unsourced.keys() <= records.keys()
+def _check_coverage(records, evidence):
+    """Every record field has a Source or a Quote, and nothing else does."""
+    assert evidence.keys() == records.keys(), "records and evidence name different records"
     for name, claims in records.items():
-        sourced, reasons = evidence.get(name, {}), unsourced.get(name, {})
-        assert not sourced.keys() & reasons.keys(), f"{name}: fields both sourced and unsourced"
-        assert sourced.keys() | reasons.keys() == claims.keys(), f"{name}: fields neither sourced nor unsourced"
-        assert all(isinstance(source, ref.Source) for source in sourced.values()), f"{name}: sourced field without a Source"
-        assert all(isinstance(reason, str) and reason for reason in reasons.values()), f"{name}: empty reason"
-    assert {(name, field) for name, reasons in unsourced.items() for field in reasons} == EXPECTED_UNSOURCED, (
-        "the unsourced fields differ from EXPECTED_UNSOURCED")
-    assert sum(len(sources) for sources in evidence.values()) == SOURCED_FIELDS
+        assert evidence[name].keys() == claims.keys(), f"{name}: fields without evidence or evidence without a field"
+        for field, item in evidence[name].items():
+            assert isinstance(item, ref.Source) or isinstance(item, ref.Quote) and isinstance(claims[field], str), (
+                f"{name}/{field}: evidence is neither a Source nor a Quote of a categorical claim")
+    assert sum(len(items) for items in evidence.values()) == SOURCED_FIELDS
 
 
 def _check_source(root, label, source, claim):
+    if isinstance(source, ref.Quote):
+        assert source.text in _excerpt(root, source), f"{label}: quoted text is not in its excerpt"
+        return
     assert _parse_exponents(source, root) == claim, f"{label}: source value differs from the recorded claim"
 
 
-def test_every_record_field_is_sourced_or_expected_unsourced():
-    _check_coverage(ref.PAPER_CLAIM_RECORDS, ref.PAPER_CLAIM_EVIDENCE, ref.UNSOURCED_PAPER_CLAIMS)
+def test_every_record_field_has_evidence():
+    _check_coverage(ref.PAPER_CLAIM_RECORDS, ref.PAPER_CLAIM_EVIDENCE)
 
 
-def test_sourced_fields_match_their_tex_excerpts():
+def test_evidence_matches_its_tex_excerpts():
     for name, sources in ref.PAPER_CLAIM_EVIDENCE.items():
         for field, source in sources.items():
             _check_source(ROOT, f"{name}/{field}", source, ref.PAPER_CLAIM_RECORDS[name][field])
 
 
-def test_coverage_check_fails_when_a_sourced_field_loses_its_evidence():
+def test_coverage_check_fails_when_a_field_loses_its_evidence():
     evidence = {name: dict(sources) for name, sources in ref.PAPER_CLAIM_EVIDENCE.items()}
-    unsourced = {name: dict(reasons) for name, reasons in ref.UNSOURCED_PAPER_CLAIMS.items()}
     removed = evidence["COMPLETE_D_P_SCHEDULE"].pop("eps")
-    with pytest.raises(AssertionError, match="neither sourced nor unsourced"):
-        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, unsourced)
-    unsourced["COMPLETE_D_P_SCHEDULE"] = {"eps": "not checked"}
-    with pytest.raises(AssertionError, match="differ from EXPECTED_UNSOURCED"):
-        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, unsourced)
+    with pytest.raises(AssertionError, match="fields without evidence"):
+        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence)
     evidence["COMPLETE_D_P_SCHEDULE"]["eps"] = None
-    with pytest.raises(AssertionError, match="without a Source"):
-        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, ref.UNSOURCED_PAPER_CLAIMS)
+    with pytest.raises(AssertionError, match="neither a Source nor a Quote"):
+        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence)
+    evidence["COMPLETE_D_P_SCHEDULE"]["eps"] = ref.Quote(removed.file, removed.lines, "eps")
+    with pytest.raises(AssertionError, match="neither a Source nor a Quote"):
+        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence)
     evidence["COMPLETE_D_P_SCHEDULE"]["eps"] = removed
-    _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, ref.UNSOURCED_PAPER_CLAIMS)
+    _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence)
 
 
 def _with_changed_excerpt(tmp_path, source, old, new):
@@ -247,6 +263,23 @@ def test_parser_rejects_undefined_symbols_and_unbound_alpha(tmp_path):
     with pytest.raises(ValueError, match="not a number"):
         parse(r"$m_L^{\alpha-1}$")
     assert parse("$M^{-1}L^{-1}$", bind=(("M", "width"), ("L", None))) == Mono.of(width=-1)
+
+
+def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
+    def parse(text, **kwargs):
+        (tmp_path / "f.md").write_text(f"{text} % [t:1]\n", encoding="utf-8")
+        return _parse_exponents(ref.Source("f.md", "t:1", **kwargs), tmp_path)
+
+    width, depth = (("A", "width"),), (("B", "depth"),)
+    assert parse(r"$\max(1,\sqrt{A})$", bind=width) == Mono.of(width="1/2")
+    assert parse(r"\min \left\{ 1, A \right\}", bind=width) == Mono()
+    with pytest.raises(ValueError, match="have no largest"):
+        parse(r"$\max(A,B)$", bind=width + depth)
+    assert parse(r"T^{-0.5}", bind=(("T", Mono.of(tokens=1, parameters=-1)),)) == Mono.of(tokens="-1/2", parameters="1/2")
+    assert parse(r"$x_{a}=1/\sqrt{A}$", term=r"x_{a}=1/\sqrt{A}", bind=width) == Mono.of(width="-1/2")
+    assert parse(r"$q^\top$", bind=(("q", None),)) == Mono()  # a power of a constant is a constant
+    with pytest.raises(ValueError, match="not a number"):
+        parse(r"$A^\top$", bind=width)
 
 
 class ContentCitation(NamedTuple):

@@ -59,7 +59,12 @@ deepseek_v4 2606.19348v1
 deepseek_v41_flash 2609.19969v1
 streamingllm 2309.17453v4
 gpt_oss 2508.10925v1
+mhc 2512.24880v2
 kimi_k2 2507.20534v1
 kimi_k3 2607.24653v1
 attnres 2603.15031v1
 mccandlish 1812.06162v1
+lion 2302.06675v4
+adafactor 1804.04235v1
+shampoo 1802.09568v2
+hyper_connections 2409.19606v3

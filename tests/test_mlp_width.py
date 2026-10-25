@@ -64,6 +64,18 @@ def test_muon_spectral():
     compare("MUON_SPECTRAL", ref.MUON_SPECTRAL)
 
 
+def test_moonlight_muon():
+    compare("MOONLIGHT_MUON", ref.MOONLIGHT_MUON)
+
+
+def test_spectral_parametrization():
+    compare("SPECTRAL_PZN", ref.SPECTRAL_PZN)
+
+
+def test_modula_linear():
+    compare("MODULA_LINEAR", ref.MODULA_LINEAR)
+
+
 def test_rules_independent_of_depth_count():
     a = parameterize(derive(mlp(depth=2)), ADAM)
     b = parameterize(derive(mlp(depth=5)), ADAM)
