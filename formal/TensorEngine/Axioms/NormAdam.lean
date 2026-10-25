@@ -6,8 +6,11 @@ import TensorEngine.Proofs.NormAdam
 
 namespace TensorEngine
 
-#print axioms norm_mlp_adam_backward_row_identity_holds
-#print axioms norm_mlp_adam_input_gradient_row_identity_holds
+#print axioms norm_mlp_adam_t_steps_executed_identity_holds
+#print axioms norm_mlp_adam_outer_consistent_identity_holds
+#print axioms norm_mlp_adam_t_steps_limit_identity_holds
+#print axioms norm_mlp_adam_pivots_identity_holds
+#print axioms norm_mlp_adam_tanh_logistic_identity_holds
 #print axioms norm_mlp_adam_moments_executed_identity_holds
 #print axioms norm_mlp_adam_parameters_executed_identity_holds
 #print axioms norm_mlp_adam_gradient_factorization_identity_holds

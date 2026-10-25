@@ -23,6 +23,17 @@ structure Cfg where
   εNorm : ℝ
   γ : ℝ
 
+/-- The Adam part of the configuration (ε = the Adam epsilon), in the form of `AdamMlp.Cfg`. -/
+def Cfg.adam (c : Cfg) : AdamMlp.Cfg := ⟨c.act, c.dact, c.dl, c.η, c.β₁, c.β₂, c.εAdam⟩
+
+@[simp] lemma Cfg.adam_act (c : Cfg) : c.adam.act = c.act := rfl
+@[simp] lemma Cfg.adam_dact (c : Cfg) : c.adam.dact = c.dact := rfl
+@[simp] lemma Cfg.adam_dl (c : Cfg) : c.adam.dl = c.dl := rfl
+@[simp] lemma Cfg.adam_η (c : Cfg) : c.adam.η = c.η := rfl
+@[simp] lemma Cfg.adam_β₁ (c : Cfg) : c.adam.β₁ = c.β₁ := rfl
+@[simp] lemma Cfg.adam_β₂ (c : Cfg) : c.adam.β₂ = c.β₂ := rfl
+@[simp] lemma Cfg.adam_ε (c : Cfg) : c.adam.ε = c.εAdam := rfl
+
 abbrev Net := AdamMlp.Net
 
 variable (c : Cfg) {n : ℕ}

@@ -115,7 +115,7 @@ ADAM_OUTER_CONSISTENT = Claim(
              "non-vacuity of its hypotheses on Fs, Gs"),
     statement=("For every configuration with act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0 "
                "(`AdamMlp.Reg`), and every T, the pair of limit outer functions (`Fstar`, `Gstar`, defined by "
-               "recursion over the events, `outerRec`) is Lipschitz (`OuterPL`) and CONSISTENT (`Consistent`): "
+               "recursion over the events, `recPair`) is Lipschitz (`OuterPL`) and CONSISTENT (`Consistent`): "
                "Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t] and Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] (`Outer.outerLim` of the "
                "Adam outer forms QF, QG, Uf_t(p) = Σ_(s<t) adS(p_0..p_s)), where (X1_r, Δ_r) = (x1_r, δh2_r) of the "
                "limit row (`uStar`, `zStar`) of the ideal program built from the same pair: the NETSOR⊤+ program "

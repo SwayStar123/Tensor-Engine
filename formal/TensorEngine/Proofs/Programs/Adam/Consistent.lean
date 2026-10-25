@@ -5,10 +5,11 @@
    `zStar ξ` and limit rows `PhiF t ξ`, `PhiG t ξ`. The pair is CONSISTENT when Fs t, Gs t are the limits of the
    outer averages under this limit law: Fs t a = E QF(a, PhiF t) and Gs t b = E QG(b, PhiG t) (`Outer.outerLim`,
    `Fform`, `Gform`). A consistent pair with Lipschitz components exists (`exists_consistent`): Fs t and Gs t are
-   defined by recursion over the events (`outerRec`), each from the limit of the program whose earlier outer
+   defined by recursion over the events (`OuterRec.recPair`), each from the limit of the program whose earlier outer
    functions are already defined, using that the limit of the instructions an event reads depends only on the
    earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
+import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 
 open MeasureTheory Finset
@@ -230,124 +231,36 @@ lemma Gform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t) L 0 := by
 
 end Reg
 
-/-! ### Construction by recursion over the events -/
+/-! ### Construction by recursion over the events (`OuterRec`) -/
 
 section Construct
 
 variable (c : Cfg) (T : ℕ)
 
-/-- Extend a history by zeros. -/
-def extV {t : ℕ} (a : Fin t → ℝ) : ℕ → ℝ := fun r => if h : r < t then a ⟨r, h⟩ else 0
+lemma Fform_causal (t : ℕ) (F G F' G' : OuterFns) (hF : ∀ t' < t, F t' = F' t') (hG : ∀ t' < t, G t' = G' t') :
+    Fform c T F G t = Fform c T F' G' t := by
+  unfold Fform
+  rw [PhiF_agree T t ⟨fun t' h => hF t' (by omega), fun t' h => hG t' (by omega)⟩]
 
-/-- Read a pair from a sequence O of outer functions (index 2t: Fs t, index 2t + 1: Gs t). -/
-def pairF (O : ℕ → (ℕ → ℝ) → ℝ) : OuterFns := fun t a => O (2 * t) (extV a)
-def pairG (O : ℕ → (ℕ → ℝ) → ℝ) : OuterFns := fun t b => O (2 * t + 1) (extV b)
-
-/-- The recursion: entry q from the limit of the program whose entries below q are already defined. -/
-def outerRec (q : ℕ) (h : ℕ → ℝ) : ℝ :=
-  if q % 2 = 0 then
-    Fform c T (pairF fun q' => if hq : q' < q then outerRec q' else fun _ => 0)
-      (pairG fun q' => if hq : q' < q then outerRec q' else fun _ => 0) (q / 2) (fun r => h r)
-  else
-    Gform c T (pairF fun q' => if hq : q' < q then outerRec q' else fun _ => 0)
-      (pairG fun q' => if hq : q' < q then outerRec q' else fun _ => 0) (q / 2) (fun r => h r)
-termination_by q
-decreasing_by all_goals exact hq
-
-/-- The truncation of the recursion below q. -/
-def trunc (q : ℕ) : ℕ → (ℕ → ℝ) → ℝ := fun q' => if q' < q then outerRec c T q' else fun _ => 0
+lemma Gform_causal (t : ℕ) (F G F' G' : OuterFns) (hF : ∀ t' ≤ t, F t' = F' t') (hG : ∀ t' < t, G t' = G' t') :
+    Gform c T F G t = Gform c T F' G' t := by
+  unfold Gform
+  rw [PhiG_agree T t ⟨fun t' h => hF t' (by omega), fun t' h => hG t' (by omega)⟩]
 
 /-- The constructed pair. -/
-def Fstar : OuterFns := pairF (outerRec c T)
-def Gstar : OuterFns := pairG (outerRec c T)
-
-lemma outerRec_eq (q : ℕ) (h : ℕ → ℝ) :
-    outerRec c T q h = if q % 2 = 0 then
-      Fform c T (pairF (trunc c T q)) (pairG (trunc c T q)) (q / 2) (fun r => h r)
-    else Gform c T (pairF (trunc c T q)) (pairG (trunc c T q)) (q / 2) (fun r => h r) := by
-  rw [outerRec]
-  simp only [dite_eq_ite]
-  rfl
-
-lemma extV_apply {t : ℕ} (a : Fin t → ℝ) : (fun r : Fin t => extV a r) = a := by
-  funext r; unfold extV; rw [dif_pos r.isLt]
-
-lemma Fstar_eq (t : ℕ) : Fstar c T t = Fform c T (pairF (trunc c T (2 * t))) (pairG (trunc c T (2 * t))) t := by
-  funext a
-  show outerRec c T (2 * t) (extV a) = _
-  rw [outerRec_eq, if_pos (by omega), show 2 * t / 2 = t by omega, extV_apply]
-
-lemma Gstar_eq (t : ℕ) :
-    Gstar c T t = Gform c T (pairF (trunc c T (2 * t + 1))) (pairG (trunc c T (2 * t + 1))) t := by
-  funext b
-  show outerRec c T (2 * t + 1) (extV b) = _
-  rw [outerRec_eq, if_neg (by omega), show (2 * t + 1) / 2 = t by omega, extV_apply]
-
-lemma pairF_trunc (q t : ℕ) : pairF (trunc c T q) t = if 2 * t < q then Fstar c T t else fun _ => 0 := by
-  funext a
-  unfold pairF trunc
-  split_ifs <;> rfl
-
-lemma pairG_trunc (q t : ℕ) : pairG (trunc c T q) t = if 2 * t + 1 < q then Gstar c T t else fun _ => 0 := by
-  funext b
-  unfold pairG trunc
-  split_ifs <;> rfl
-
-lemma agree_F (t : ℕ) : PairAgree (3 * t) (pairF (trunc c T (2 * t))) (pairG (trunc c T (2 * t)))
-    (Fstar c T) (Gstar c T) :=
-  ⟨fun t' ht => by rw [pairF_trunc, if_pos (by omega)], fun t' ht => by rw [pairG_trunc, if_pos (by omega)]⟩
-
-lemma agree_G (t : ℕ) : PairAgree (3 * t + 2) (pairF (trunc c T (2 * t + 1))) (pairG (trunc c T (2 * t + 1)))
-    (Fstar c T) (Gstar c T) :=
-  ⟨fun t' ht => by rw [pairF_trunc, if_pos (by omega)], fun t' ht => by rw [pairG_trunc, if_pos (by omega)]⟩
+def Fstar : OuterFns := recF (Fform c T) (Gform c T)
+def Gstar : OuterFns := recG (Fform c T) (Gform c T)
 
 /-- **The constructed pair is consistent.** -/
-theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) := by
-  refine ⟨fun t a => ?_, fun t b => ?_⟩
-  · rw [Fstar_eq]
-    unfold Fform
-    rw [PhiF_agree T t (agree_F c T t)]
-  · rw [Gstar_eq]
-    unfold Gform
-    rw [PhiG_agree T t (agree_G c T t)]
+theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) :=
+  have h := rec_consistent (Fform c T) (Gform c T) (Fform_causal c T) (Gform_causal c T)
+  ⟨fun t a => congrFun (h.1 t) a, fun t b => congrFun (h.2 t) b⟩
 
 variable {c}
 
-lemma zero_pl {t : ℕ} : ∃ L, PseudoLipschitz (fun _ : Fin t → ℝ => (0 : ℝ)) L 0 := ⟨0, fun u u' => by simp⟩
-
 /-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : Reg c) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
-  have key : ∀ t, (∃ L, PseudoLipschitz (Fstar c T t) L 0) ∧ (∃ L, PseudoLipschitz (Gstar c T t) L 0) := by
-    intro t
-    induction t using Nat.strong_induction_on with
-    | _ t ih =>
-    have hF : OuterPL (pairF (trunc c T (2 * t))) := fun t' => by
-      rw [pairF_trunc]
-      split_ifs with h
-      · exact (ih t' (by omega)).1
-      · exact zero_pl
-    have hG : OuterPL (pairG (trunc c T (2 * t))) := fun t' => by
-      rw [pairG_trunc]
-      split_ifs with h
-      · exact (ih t' (by omega)).2
-      · exact zero_pl
-    have hFt : ∃ L, PseudoLipschitz (Fstar c T t) L 0 := by
-      rw [Fstar_eq]; exact Fform_pl hc T hF hG t
-    refine ⟨hFt, ?_⟩
-    have hF' : OuterPL (pairF (trunc c T (2 * t + 1))) := fun t' => by
-      rw [pairF_trunc]
-      split_ifs with h
-      · rcases (show t' < t ∨ t' = t by omega) with h' | rfl
-        · exact (ih t' h').1
-        · exact hFt
-      · exact zero_pl
-    have hG' : OuterPL (pairG (trunc c T (2 * t + 1))) := fun t' => by
-      rw [pairG_trunc]
-      split_ifs with h
-      · exact (ih t' (by omega)).2
-      · exact zero_pl
-    rw [Gstar_eq]; exact Gform_pl hc T hF' hG' t
-  exact ⟨fun t => (key t).1, fun t => (key t).2⟩
+theorem outerPL_star (hc : Reg c) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
+  rec_outerPL _ _ (fun _ _ hF hG => Fform_pl hc T hF hG) (fun _ _ hF hG => Gform_pl hc T hF hG)
 
 /-- **A consistent pair of Lipschitz limit outer functions exists.** -/
 theorem exists_consistent (hc : Reg c) : ∃ Fs Gs, OuterPL Fs ∧ OuterPL Gs ∧ Consistent c T Fs Gs :=

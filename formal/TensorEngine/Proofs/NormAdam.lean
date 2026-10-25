@@ -1,17 +1,47 @@
+/- Proofs of the generated claim statements of area NormAdam (`TensorEngine/Generated/NormAdam.lean`, generated from
+   `tensor_engine/claims/norm_adam.py`). One `<claim>_identity_holds` per claim.
+
+   The lemmas (`Proofs/NormAdam/`): `Defs` / `Run` / `Moments` / `Observables` (the executed Adam run of the
+   normalised network), `Construction` (the executed and ideal programs), `Congr` (causality), `Backward` / `Exec`
+   (the run IS the executed program), `IdealPL` / `Outer` / `Consistent` (the limit outer functions), `IdealProg` /
+   `CloseBase` / `CloseInd` (executed vs ideal), `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from
+   nonzero pivots, discharged), `Tanh` (tanh with the logistic loss). -/
 import TensorEngine.Generated.NormAdam
-import TensorEngine.Proofs.NormAdam.Backward
+import TensorEngine.Proofs.NormAdam.Tanh
 
 namespace TensorEngine
 
-theorem norm_mlp_adam_backward_row_identity_holds : norm_mlp_adam_backward_row_identity := by
-  intro c n T t Ws S hA hμ hDx hτ i
-  exact Programs.NormAdamExec.netDAN_eq_dA S hA hμ hDx hτ i
+open Programs.NormAdamExec in
+theorem norm_mlp_adam_t_steps_executed_identity_holds : norm_mlp_adam_t_steps_executed_identity := by
+  intro c T n Ws
+  refine ⟨fun k hk i => aA_col c T Ws hk i, fun i t _ => ⟨aZ_mu c T Ws i t, aZ_fwd c T Ws i t, aZ_out c T Ws i t,
+    fun _ => ⟨aZ_bwd c T Ws i t, aZ_tau c T Ws i t⟩⟩, fun t ht => ?_⟩
+  exact run_identity (c := c) (T := T) (Ws := Ws) ht
 
+theorem norm_mlp_adam_outer_consistent_identity_holds : norm_mlp_adam_outer_consistent_identity := by
+  intro c T hc
+  exact ⟨(Programs.NormAdamExec.outerPL_star T hc).1, (Programs.NormAdamExec.outerPL_star T hc).2,
+    Programs.NormAdamExec.consistent_star c T⟩
 
-theorem norm_mlp_adam_input_gradient_row_identity_holds :
-    norm_mlp_adam_input_gradient_row_identity := by
-  intro c n T t Ws S hH hA hμ hDx hτ i
-  exact Programs.NormAdamExec.netGradUN_zero_eq S hH hA hμ hDx hτ i
+open Programs.NormAdamExec in
+theorem norm_mlp_adam_t_steps_limit_identity_holds : norm_mlp_adam_t_steps_limit_identity := by
+  intro c T hc hP
+  have hRS := rankStable_of_pivots hc T (outerPL_star T hc).1 (outerPL_star T hc).2 hP
+  exact ⟨fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
+    fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
+
+theorem norm_mlp_adam_pivots_identity_holds : norm_mlp_adam_pivots_identity := by
+  intro c T hc hη hγ hinj hd hd2 hdl hb0 hb1
+  exact Programs.NormAdamExec.allPivots_star hc T hη hγ hinj hd hd2 hdl hb0 hb1
+
+open Programs.NormAdamExec in
+theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic_identity := by
+  intro η β₁ β₂ εA εN γ T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
+  have hc : Reg c := reg_tanhCfg hb2 hb2' hεA hεN
+  have hRS := rankStable_tanhCfg T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact ⟨hc, allPivots_tanhCfg T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
+    fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
+    fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
 
 theorem norm_mlp_adam_moments_executed_identity_holds : norm_mlp_adam_moments_executed_identity := by
   intro c n S₀ h₀ t
