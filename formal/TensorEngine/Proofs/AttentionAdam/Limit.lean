@@ -5,9 +5,11 @@
    stay vanishing at finite width), the executed outputs f_tp and scores ⟨Q_tp, K_tq⟩_n after t ≤ T steps, and the
    executed attendBackP ⟨gA_tp, V_tq⟩_n for t < T, converge in probability to their expectations over the limit
    rows (`out_limit`, `score_limit`, `backP_limit`), and the attention weights to the causal softmax of the limit
-   scores (`attn_limit`). The executed quantities are the program's moments by `t_steps_executed`. -/
+   scores (`attn_limit`). The executed quantities are the program's moments by `t_steps_executed`. `RankStableG`
+   follows from nonzero limit pivots of the W_O uses (`rankStable_of_pivots`; `limits_of_pivots`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
+import TensorEngine.Proofs.AttentionAdam.Rank
 
 open MeasureTheory Finset
 
@@ -81,5 +83,30 @@ theorem attn_limit {t : ℕ} (ht : t ≤ T) (p q : Fin S) :
   rw [Pi.sub_apply, Real.norm_eq_abs]
   exact single_le_sum (f := fun k => |nSc (exRun c T Ws t).weights (Htok c T Ws) p k - momLim c T (.sc t p k)|)
     (fun _ _ => abs_nonneg _) (mem_univ k)
+
+end TensorEngine.Programs.AttentionAdam.Prog
+
+namespace TensorEngine.Programs.AttentionAdam.Prog
+
+open GenX InProb AttnNet Ops
+
+variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
+
+/-- **The attention Adam limit under nonzero W_O pivots**: outputs, scores and attention weights after t ≤ T steps
+    and attendBackP for t < T converge in probability to their limits. -/
+theorem limits_of_pivots (hc : Reg c)
+    (hP : ∀ u < K S d T, IsWO S d u →
+      cholRec (cls (aMat S d T) (aTr S d)) (GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u
+        (GenX.thetaStarG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T))
+          (K S d T) u)) u u ≠ 0) (t : ℕ) (ht : t ≤ T) :
+    (∀ p, ToConst (fun _ Ws => nF (exRun c T Ws t).weights (Htok c T Ws) p) (momLim c T (.fm t p))) ∧
+    (∀ p q, ToConst (fun _ Ws => nSc (exRun c T Ws t).weights (Htok c T Ws) p q) (momLim c T (.sc t p q))) ∧
+    (∀ p q, ToConst (fun _ Ws => nP (exRun c T Ws t).weights (Htok c T Ws) p q)
+      (causalSoftmaxRow p (fun k => momLim c T (.sc t p k)) q)) ∧
+    (t < T → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c T Ws t).weights (Htok c T Ws) p q)
+      (momLim c T (.dp t p q))) := by
+  have hRS := rankStable_of_pivots hc T (outerPL_star T hc) hP
+  exact ⟨fun p => out_limit hc hRS ht p, fun p q => score_limit hc hRS ht p q,
+    fun p q => attn_limit hc hRS ht p q, fun h p q => backP_limit hc hRS h p q⟩
 
 end TensorEngine.Programs.AttentionAdam.Prog

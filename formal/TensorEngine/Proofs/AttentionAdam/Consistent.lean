@@ -8,7 +8,8 @@
    its slot (`outerRec`), each from the limit of the program whose earlier outer functions are already defined
    (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Mirrors `AdamMlp.Consistent`. -/
 import TensorEngine.Proofs.AttentionAdam.OuterForms
-import TensorEngine.Proofs.Programs.Adam.Consistent
+import TensorEngine.Proofs.Programs.Adam.OuterDefs
+import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 
 open MeasureTheory Finset
 

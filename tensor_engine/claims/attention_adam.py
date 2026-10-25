@@ -4,9 +4,8 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "AttentionAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.OuterRegular",
-                "TensorEngine.Proofs.AttentionAdam.Bridge",
-                "TensorEngine.Proofs.AttentionAdam.Consistent")
+LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge",
+                "TensorEngine.Proofs.AttentionAdam.Limit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ATTENTION_ADAM_RANK_S_OUTER = Claim(
@@ -201,7 +200,56 @@ ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
 """,
 )
 
+ATTENTION_ADAM_T_STEPS_LIMIT = Claim(
+    name="attention_adam_t_steps_limit",
+    used_by=("the width limit of softmax attention along T muP Adam steps (Tensor Programs IVb): outputs, scores, "
+             "attention weights and the attendBackP moments converge; conditional on the W_O pivots"),
+    statement=("Probabilistic, width n → ∞ with S, d, T fixed. The network, run and program of "
+               "`attention_adam_t_steps_executed`, with the program's arrays iid N(0, 1) (`Programs.matsLaw`). "
+               "Hypotheses: `Prog.Reg` (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0) and NONZERO LIMIT PIVOTS of the "
+               "W_O uses (`Prog.IsWO`: the forward uses on A_tp and the transposed uses on v_t; the Cholesky pivot "
+               "`cholRec` of the limit Gram of the ideal program built from the consistent family `Prog.Ostar` of "
+               "`attention_adam_outer_consistent`: A_tp is not in the L² span of the earlier forward inputs of W_O, "
+               "v_t not in that of the earlier v_r). The W_Q, W_K, W_V uses need no pivot condition (their inputs H_p "
+               "do not read the moments, `Prog.rankStable_of_pivots`), so dependent token inputs x_p are allowed. "
+               "Then for every t ≤ T the executed outputs f_tp = `AttnNet.nF`, scores `AttnNet.nSc` and attention "
+               "weights `AttnNet.nP` after t executed Adam steps, and for t < T the executed attendBackP "
+               "`AttnNet.bPm`, converge in probability (`InProb.ToConst`) to `Prog.momLim` (the expectation of the "
+               "moment's summand over the limit rows of the ideal program) and to the causal softmax of the limit "
+               "scores. Proof: the executed program is close to the ideal one at every index (`Prog.good_all`: "
+               "outer events by `InProb.close_outer` and `Outer.outer_lln` with the consistency of `Prog.Ostar`, "
+               "moments as averages of products of close rows, scalars of moments by Lipschitz maps "
+               "(`InProb.SCl`), G-vars by `Stab.gvars_msClose'`), and the ideal moments obey the LLN "
+               "(`InProb.lln_mom`). NOT proved: that the pivot hypothesis holds for some nondegenerate configuration "
+               "with T ≥ 1 (the nonzero-pivot witness is open); S → ∞; several heads; a trained embedding."),
+    terms=(),
+    lean_identity="""
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
+  (∀ u < Programs.AttentionAdam.Prog.K S d T, Programs.AttentionAdam.Prog.IsWO S d u →
+    Programs.cholRec (Programs.cls (Programs.AttentionAdam.Prog.aMat S d T) (Programs.AttentionAdam.Prog.aTr S d))
+      (Programs.GenX.gramG (Programs.AttentionAdam.Prog.aMat S d T) (Programs.AttentionAdam.Prog.aTr S d)
+        (fun _ => 1) (Programs.AttentionAdam.Prog.idealPhi c (Programs.AttentionAdam.Prog.Ostar c T)) u
+        (Programs.GenX.thetaStarG (Programs.AttentionAdam.Prog.aMat S d T) (Programs.AttentionAdam.Prog.aTr S d)
+          (fun _ => 1) (Programs.AttentionAdam.Prog.idealPhi c (Programs.AttentionAdam.Prog.Ostar c T))
+          (Programs.AttentionAdam.Prog.idealPsi c (Programs.AttentionAdam.Prog.Ostar c T))
+          (Programs.AttentionAdam.Prog.K S d T) u)) u u ≠ 0) →
+  ∀ t ≤ T,
+    (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p)
+      (Programs.AttentionAdam.Prog.momLim c T (.fm t p))) ∧
+    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.sc t p q))) ∧
+    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c T (.sc t p k)) q)) ∧
+    (t < T → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
+""",
+)
+
 CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
           ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-          ATTENTION_ADAM_OUTER_CONSISTENT)
+          ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT)

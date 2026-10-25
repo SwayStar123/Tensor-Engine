@@ -1,6 +1,5 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
-import TensorEngine.Proofs.AttentionAdam.Exec
 
 namespace TensorEngine
 
@@ -35,5 +34,9 @@ theorem attention_adam_t_steps_executed_identity_holds : attention_adam_t_steps_
 theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_consistent_identity := by
   intro S d c T hc
   exact ⟨Programs.AttentionAdam.Prog.outerPL_star T hc, Programs.AttentionAdam.Prog.consistent_star c T⟩
+
+theorem attention_adam_t_steps_limit_identity_holds : attention_adam_t_steps_limit_identity := by
+  intro S d c T hc hP t ht
+  exact Programs.AttentionAdam.Prog.limits_of_pivots hc hP t ht
 
 end TensorEngine

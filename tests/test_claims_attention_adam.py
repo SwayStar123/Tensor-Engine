@@ -12,11 +12,12 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import (AREAS, ATTENTION_ADAM_MATRIX_INVARIANT,
+from tensor_engine.claims import (AREAS, ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_OUTER_CONSISTENT,
                                   ATTENTION_ADAM_RANK_S_OUTER,
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                                   ATTENTION_ADAM_RUN_EXECUTED,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED,
+                                  ATTENTION_ADAM_T_STEPS_LIMIT,
                                   ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -31,8 +32,14 @@ ETA, EPS0, BETAS = 0.5, 0.3, (0.9, 0.99)
 def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
-                  ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED):
+                  ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT):
         assert claim in AREAS["AttentionAdam"].CLAIMS
+
+
+def test_limit_claim_names_its_open_witness():
+    assert "pivot" in ATTENTION_ADAM_T_STEPS_LIMIT.statement
+    assert "witness is open" in ATTENTION_ADAM_T_STEPS_LIMIT.statement
 
 
 def _program(H, W, v0, y, T):

@@ -4,7 +4,6 @@
    large numbers for vectors of ideal row quantities (`ideal_rows_lln`, from `InProb.lln_mom`). Mirrors
    `AdamMlp.IdealProg`. -/
 import TensorEngine.Proofs.AttentionAdam.Consistent
-import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory Finset

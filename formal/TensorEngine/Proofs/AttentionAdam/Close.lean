@@ -5,6 +5,7 @@
    `bdd4_iq`, `toConst_mI` for every `GenPL` q). The moment events of both programs are averages of their summands
    (`mE`, `mI`, `aZ_mom`, `idZ_mom'`), and the scalars built from them (attention weights `PE`, score signals `dSE`,
    outputs) are close random scalars (`InProb.SCl`) once the moments are. -/
+import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.AttentionAdam.IdealExec
 import TensorEngine.Proofs.AttentionAdam.ScalarClose
 import TensorEngine.Proofs.Programs.Adam.CloseBase
