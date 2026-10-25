@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-25 — The tied head's qk-norm init gradient has an r^0 Stein term through the final norm
+
+The tied model's `k_norm` step-1 slope (r^-0.35 +- 0.06, untied -0.49) is pre-asymptotic, not damping. Per head h the
+gain's init gradient X_h has a mean: the downstream gradient depends on the head's own stream contribution
+beta W_o,h o_h, and RMSNorm's curvature turns the radial part of its cotangent u into an isotropic Hessian term
+-(y.u) sqrt(n)/|h|^2. A linear consumer of y gives y.u = logits . dL/dlogits, Theta(|y||u|) when that contraction is
+init-coherent (the tied head: |cos(y, u)| = 0.41 at r = 1..64, untied 0.3 r^-1/2). So E X_h is Theta(1) of its sd
+(about 0.1 sd here) and the sum over n heads has an r^0 part; with an untied head (u a CLT sum) it is r^-1/2 smaller.
+Measured (`experiments/tied_knorm.py`, 10 seeds, 4 at r = 256): coherent part flat over r = 64..256 (per-layer mean
+square 2.5e-4), incoherent falling like r^-1, crossover r ~ 60; the untied head and the tied head without ln_f (nulls
+at the same operating point) give a coherent part consistent with 0. The two-term series predicts slopes -0.42 over
+r = 1..64 and -0.32 over 16..64 (measured -0.41 / -0.35), and -0.16 at r = 64..256. Depth (r = 64, 6 seeds, L = 2..16):
+the coherent / incoherent ratio falls about like L^-2, one more branch multiplier, as derived. The TP limit agrees once
+it resolves the mean: at virtual 128-256 every qk-norm gain has an r^0 init term (layer coefficients 0.021 / 0.014,
+finite 0.019 / 0.012) and the tied verdicts are all agree; virtual 64 dropped it for three of the four exactly equal
+q/k gradients. Engine: the training-scale rules (r^0) are right; the INIT reading (`training_only` broadcast means) is
+not, so `damping` still calls these gains damped (todo item 5).
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections
