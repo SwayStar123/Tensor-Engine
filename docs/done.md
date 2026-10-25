@@ -1,4 +1,10 @@
 # Done
+- **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
+  (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
+  Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and
+  Lipschitz rules, orthogonal init covers raw stored tables, `lint` reports head collapse as a diagnostic, and
+  `Stiefel` / `SpectralBall` compose with DUAL (tested).
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

@@ -1085,7 +1085,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     loss_ms = raw / batch ** 2
     # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
-    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw, logits, sc.uses_of(logits))
+    positions = seq_len if logits.positions is None else logits.positions      # the loss reads every logit position
+    seed = _loss_stat(classes, loss_ms, batch, positions, data.targets, classes * raw, logits, sc.uses_of(logits))
     sc.loss_energy = classes * raw
 
     def sweep(seed_stat: Stat) -> list[Stat]:
@@ -1106,7 +1107,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid = _loss_stat(classes, loss_ms, batch, seq_len, None, classes * raw)
+    iid = _loss_stat(classes, loss_ms, batch, positions, None, classes * raw)
     grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}

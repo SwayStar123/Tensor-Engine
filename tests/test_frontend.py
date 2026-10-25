@@ -137,26 +137,24 @@ def test_feature_selection_first_step_is_rejected(operation):
 
 
 @pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
-def test_position_index_first_step_is_rejected_whatever_the_index_table(positions):
-    from tensor_engine.step_constants import step_constants
-    from tensor_engine.torch_model import GraphModel, Shape
+def test_position_index_first_step_matches_the_executed_step(positions):
+    """A traced position selection read out directly (repeated indices accumulate): the loss reads the selected
+    positions, and both maps' first-step gains match the executed step within 15% + 3 SE (the same model without the
+    selection is 13% off on the readout at this width)."""
+    from tests.step_constants_cases import check, measure, predict
 
     class Selection(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.output = nn.Linear(width, 3, bias=False)
+            self.inp, self.output = nn.Linear(6, width, bias=False), nn.Linear(width, 3, bias=False)
 
         def forward(self, x):
-            return self.output(x[:, positions, :])
+            return self.output(torch.tanh(self.inp(x))[:, positions, :])
 
-    traced = trace(Selection, lambda m: (torch.ones(2, 4, m.output.in_features),),
-                   (8, 16), {"x": "BTF"})
-    derivation = derive_for(traced.graph, ADAM)
+    traced = trace(Selection, lambda m: (torch.ones(2, 4, 6),), (8, 16), {"x": "BTF"})
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(base, traced.ratios({"width": 8}), {}))
-    with pytest.raises(NotImplementedError, match=r"getitem.*selection.*joint gradient moments"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
+    sc = predict(traced.graph, ADAM, base, {}, 4, 4)
+    check(sc, measure(traced.graph, ADAM, base, {}, 4, 4, 200), {"inp.weight", "output.weight"}, 0.15)
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split"])
