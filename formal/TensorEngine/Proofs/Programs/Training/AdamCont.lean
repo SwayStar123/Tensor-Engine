@@ -35,11 +35,10 @@ theorem rsA_continuousAt {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} (B : �
       continuousAt_const⟩
   | succ t ih =>
     obtain ⟨hu', hm, hN, hv, hmv, hNv⟩ := ih fun s hs => hφ' s (Nat.lt_succ_of_lt hs)
-    set S := fun r => rsA φ φ' η ε β₁ β₂ B ξs t θ r with hS
+    set S := fun r => rsA φ φ' η ε β₁ β₂ B ξs t θ r
     set gu : (Fin (d + 1) → ℝ) → Fin d → ℝ := fun r j => (∑ b ∈ range B,
-      θ (t * B + b) * ((S r).v * φ' (hu (S r).u (ξs b))) * (ξs b j * (1 / Real.sqrt d))) / B with hgu
+      θ (t * B + b) * ((S r).v * φ' (hu (S r).u (ξs b))) * (ξs b j * (1 / Real.sqrt d))) / B
     set gv : (Fin (d + 1) → ℝ) → ℝ := fun r => (∑ b ∈ range B, θ (t * B + b) * φ (hu (S r).u (ξs b))) / B
-      with hgv
     have hhu : ∀ b, ContinuousAt (fun r => hu (S r).u (ξs b)) r₀ := fun b =>
       (hu_continuous (ξs b)).continuousAt.comp (continuousAt_pi.2 hu')
     have hgu' : ∀ j, ContinuousAt (fun r => gu r j) r₀ := fun j =>

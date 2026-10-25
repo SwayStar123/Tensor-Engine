@@ -1,5 +1,5 @@
-/- Bounded Adam drift of the scalar row (`B = d = 1`) for `adam_moving_event`: the bias-corrected step is at most `adamC`
-   independently of the gradients, so the pre-activation and readout drift by at most `η Σ adamC`. -/
+/- Bounded Adam drift of the scalar row (`B = d = 1`), used by `adam_moving_event`: the bias-corrected step is at most
+   `adamC` whatever the gradients, so the pre-activation and readout drift by at most `η Σ adamC`. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.Adam

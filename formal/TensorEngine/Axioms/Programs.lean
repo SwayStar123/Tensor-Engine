@@ -171,7 +171,7 @@ namespace TensorEngine
 #print axioms Programs.GenX.netsorGenM_master
 #print axioms Programs.GenX.netsorGenM_moments
 #print axioms Programs.GenX.cholRec_first
-#print axioms Programs.GenX.isOpenPosMeasure_stdPi
+#print axioms Programs.isOpenPosMeasure_stdPi
 #print axioms Programs.GenX.pivot_first_ne
 #print axioms Programs.GenX.zG_first_use
 #print axioms Programs.GenX.jointPL_mlpPhi
