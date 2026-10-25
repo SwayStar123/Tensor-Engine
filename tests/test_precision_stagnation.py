@@ -171,7 +171,7 @@ def test_incomparable_weight_parts_are_undetermined():
     assert isinstance(exponent, Undetermined)
     record = next(r for r in stagnation(d, ADAM, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.1, 1e-4)},
                                         {"width": 64}) if r.param == "W_h1")
-    assert record.crossings == {} and exponent.reason in record.why
+    assert record.ratio == exponent and record.crossings == {} and exponent.reason in record.why
 
 
 @pytest.mark.parametrize("optimizer, scale, walk", [(ADAM, WEAK, 1), (SGD, WEAK, 1), (FIXED_ADAM, CENTRED, 2)],
@@ -249,29 +249,33 @@ def _kahan(w, step, steps):
 
 
 @pytest.mark.parametrize("fmt", [BF16, FP16])
-def test_kahan_bound_in_torch(fmt):
-    # below the sure-stall bound u ulp(w)/4 no entry ever moves; above u ulp(w)/2 every entry carries
+@pytest.mark.parametrize("sign", [1, -1])
+def test_kahan_bound_in_torch(fmt, sign):
+    # with h the spacing toward the step (below a power of two: ulp(w)/2), no entry ever moves below u h/4 nor below
+    # u^2 |w|/4; above u h/2 every entry carries
     gen = torch.Generator().manual_seed(3)
-    w0 = (torch.rand(4000, generator=gen) * 2 + 0.5).to(DTYPES[fmt])
-    assert w0.abs().min() >= float(2 * fmt.min_normal / fmt.unit_roundoff)     # the compensation stays normal
-    ulp = torch.tensor([float(fmt.ulp(Fraction(v))) for v in w0.float().tolist()])
-    bound = float(fmt.unit_roundoff) * ulp / 4
-    steps = int(4 / float(fmt.unit_roundoff))       # sums to at least ulp(w) at the bound
-    for factor in (0.5, 0.9):
-        step = (bound * factor).to(DTYPES[fmt])
-        assert torch.equal(_kahan(w0, step, steps), w0)
-    step = (bound * 3).to(DTYPES[fmt])
+    w0 = torch.cat([torch.rand(4000, generator=gen) * 2 + 0.5, torch.tensor([0.5, 1.0, 2.0] * 50)]).to(DTYPES[fmt])
+    assert w0.abs().min() >= float(4 * fmt.min_normal / fmt.unit_roundoff)     # c is normal where it carries
+    u = float(fmt.unit_roundoff)
+    h = torch.tensor([float(fmt.ulp(Fraction(v) if sign > 0 else Fraction(v) - fmt.min_subnormal))
+                      for v in w0.float().tolist()])
+    steps = int(4 / u)       # sums to at least h at the bound
+    for bound in (u * h / 4, u * u * w0.double().abs() / 4):
+        for factor in (0.5, 0.9):
+            step = (sign * bound * factor).to(DTYPES[fmt])
+            assert torch.equal(_kahan(w0, step, steps), w0)
+    step = (sign * u * h * 3 / 4).to(DTYPES[fmt])
     assert torch.equal(w0 + step, w0)       # plain storage stalls
-    assert (_kahan(w0, step, steps) > w0).all()
+    assert ((_kahan(w0, step, steps) - w0) * sign > 0).all()
     kahan = next(fix for fix in fixes(fmt) if fix.name == "Kahan-compensated update")
     assert kahan.bound == fmt.unit_roundoff ** 2 / 4
 
 
 def test_kahan_needs_a_normal_compensation_in_fp16():
-    # below |w| = 2 min_normal / u the compensation is subnormal: steps under min_subnormal / 2 stall although they
-    # exceed u ulp(w)/4
+    # below |w| = 4 min_normal / u the compensation is subnormal where it carries: steps under min_subnormal / 2
+    # stall although they exceed u ulp(w)/4
     w = torch.full((8,), 2.0 ** -6, dtype=torch.float16)
-    assert 2.0 ** -6 < float(2 * FP16.min_normal / FP16.unit_roundoff)
+    assert 2.0 ** -6 < float(4 * FP16.min_normal / FP16.unit_roundoff)
     step = torch.full((8,), 2.0 ** -26, dtype=torch.float16)       # rounds to 0 in fp16: below min_subnormal / 2
     assert 2.0 ** -26 > float(FP16.unit_roundoff * FP16.ulp(Fraction(2) ** -6)) / 4
     assert torch.equal(_kahan(w, step, 4000), w)
