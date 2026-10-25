@@ -687,8 +687,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus records trace outcomes.
-       Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
+    3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
+       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral (sliding window), Gemma,
+       Gemma3, both ViTs and ResNet. Its rejections are the open items, by models blocked: width-dependent fixed tables
+       (RoPE over a growing head_dim, a sin-cos table over the width: need a table recomputed per scale; Llama with
+       head_dim ∝ width, SD3 MMDiT, DiT-style models); top-k MoE written in torch (transformers' sort / histc /
+       grouped_mm dispatch: Mixtral, Qwen3-MoE; only the route primitive traces); runtime-derived selectors (SD3's
+       cropped position table); GroupNorm (diffusers UNet); T5's learned relative-position score bias; Whisper's
+       Conv1d and train-mode LayerDrop control flow. `gelu_tanh` has no Lean claim (its attainment entries are upper
+       bounds only). Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
        (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
@@ -715,8 +722,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
-       mutation), and MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention
-       masks still need a stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
+       mutation), and MultiheadAttention averaged returned weights. Masks built from shapes (position comparisons)
+       are classified like fixed masks; runtime key-padding and other data-dependent attention masks still need a
+       stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended

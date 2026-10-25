@@ -1,14 +1,16 @@
 """Characterization corpus for small, randomly initialized community models."""
 from __future__ import annotations
 
-import re
+import importlib.metadata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 import pytest
 import torch
 import torch.nn as nn
 
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import FrontendError, trace
 
 
@@ -19,8 +21,7 @@ class CorpusCase:
     build: Callable[[int], nn.Module]
     example: Callable[[nn.Module], tuple]
     layouts: dict[str, str]
-    expected_category: str
-    expected_diagnostic: str | None
+    expected: str | None
 
 
 class _TokenOutput(nn.Module):
@@ -225,73 +226,67 @@ MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), tor
                               torch.tensor([1.0, 2.0]))
 DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # noqa: E731
 
+GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
+                 "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
+ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
+          "traces through the route primitive")
+
+# expected: None when the model traces, else the exact rejection
 CASES = (
-    CorpusCase("hf_gpt2", "transformers", _gpt2, TOKEN_INPUT, {"tokens": "BT"},
-               "traced", None),
-    CorpusCase("hf_llama", "transformers", _llama, TOKEN_INPUT, {"tokens": "BT"},
-               "traced", None),
-    CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"},
-               "traced", None),
-    CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"},
-               "traced", None),
+    CorpusCase("hf_gpt2", "transformers", _gpt2, TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama", "transformers", _causal_lm("LlamaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama_growing_head_dim", "transformers", _llama, TOKEN_INPUT, {"tokens": "BT"}, GROWING_TABLE),
+    CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,
-               {"tokens": "BT"}, "traced", None),
-    CorpusCase("hf_gemma", "transformers", _causal_lm("GemmaConfig"), TOKEN_INPUT, {"tokens": "BT"},
-               "traced", None),
+               {"tokens": "BT"}, None),
+    CorpusCase("hf_gemma", "transformers", _causal_lm("GemmaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_gemma3", "transformers", _causal_lm("Gemma3TextConfig", sliding_window=2), TOKEN_INPUT,
-               {"tokens": "BT"}, "traced", None),
+               {"tokens": "BT"}, None),
     CorpusCase("hf_mixtral", "transformers",
                _causal_lm("MixtralConfig", num_local_experts=4, num_experts_per_tok=2, router_jitter_noise=0.0),
-               TOKEN_INPUT, {"tokens": "BT"}, "traced", None),
+               TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
     CorpusCase("hf_qwen3_moe", "transformers",
                _causal_lm("Qwen3MoeConfig", num_experts=4, num_experts_per_tok=2, moe_intermediate_size=8),
-               TOKEN_INPUT, {"tokens": "BT"}, "traced", None),
+               TOKEN_INPUT, {"tokens": "BT"}, ROUTER),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
-               "traced", None),
-    CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"},
-               "traced", None),
+               "values: an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
+               "position bias; added to attention scores it needs a score-bias rule the engine does not have"),
+    CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
-               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"}, "traced", None),
-    CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"},
-               "traced", None),
-    CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"},
-               "traced", None),
-    CorpusCase(
-        "diffusers_unet",
-        "diffusers",
-        _diffusers_unet,
-        DIFFUSION_INPUT,
-        {"sample": "BCHW", "timestep": ""},
-        "traced",
-        None,
-    ),
+               {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
+               "spatial_pos_embed_1: selecting from a fixed table with a selector computed from a runtime extent "
+               "needs executable selector expressions"),
+    CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
+    CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
+    CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
+               "hidden_states: operation group_norm does not handle non-token physical layout"),
 )
 
 
-def _status(error: FrontendError | None) -> str:
-    if error is None:
-        return "traced"
-    match = re.search(r"unsupported op (.+?) at |(?:operation|module) ([^ :]+).*not supported", str(error))
-    if match:
-        return f"unsupported op: {match.group(1) or match.group(2)}"
-    return f"frontend error: {error}"
+def _pinned(package: str) -> str:
+    """The version the corpus outcomes were recorded at (`requirements-corpus.txt`)."""
+    with open(Path(__file__).with_name("requirements-corpus.txt")) as pins:
+        return dict(line.strip().split("==") for line in pins if "==" in line)[package]
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_community_model_corpus(case, record_property):
-    """Record a stable outcome even while unsupported community-model primitives remain visible."""
+    """Each model traces and derives Adam coefficients for every parameter, or rejects with its exact reason."""
     pytest.importorskip(case.package, reason=f"community corpus requires {case.package}")
-    error = None
+    for package in (case.package, "torch"):
+        installed = importlib.metadata.version(package).split("+")[0]
+        assert installed == _pinned(package), \
+            f"outcomes are recorded at {package}=={_pinned(package)}, installed {installed}: install " \
+            "tests/requirements-corpus.txt"
     try:
-        trace(case.build, case.example, (8, 16), case.layouts)
-    except FrontendError as caught:
-        error = caught
-    status = _status(error)
-    record_property("model", case.name)
-    record_property("status", status)
-    assert (None if error is None else str(error)) == case.expected_diagnostic
-    if error is None:
-        assert status == case.expected_category
-    else:
-        assert status.startswith(f"{case.expected_category}: ")
+        traced = trace(case.build, case.example, (8, 16), case.layouts)
+    except FrontendError as error:
+        record_property("status", str(error))
+        assert str(error) == case.expected
+        return
+    record_property("status", "traced")
+    assert case.expected is None
+    rules = parameterize(derive(traced.graph), ADAM)
+    assert set(rules) == set(traced.graph.params)

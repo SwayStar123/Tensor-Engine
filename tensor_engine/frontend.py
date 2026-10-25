@@ -24,7 +24,10 @@ position tables, or CLS tokens; offsets (``1 + x``, an eps, a fixed table); F.rm
 a fixed buffer (Fourier features); copies along a new feature axis (unsqueeze + expand / repeat /
 repeat_interleave: a stream copied into n streams, one key shared by every head); the plain functions primitives
 trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
-traced stream update's first argument is the stream). Anything else raises an error naming the op.
+traced stream update's first argument is the stream). Dynamo graphs (transformers 5, diffusers) are canonicalised first:
+hand-written RMS norms and registry activation formulas become the identical op, inlined Conv2d calls their module,
+addmm a linear map; masks and rotary angles built from position indices are fixed tables. Anything else raises an
+error naming the op.
 
 Depth: a residual stack is a module prefix whose blocks repeat, with the depth axis it grows along,
 e.g. {"h": "depth"} or HDiT's {"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}. Found by
