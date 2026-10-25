@@ -20,6 +20,7 @@ from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
+from tensor_engine.lp import combination
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
 from tools.solver_certificates import CERTIFIED, certificates, derivations, lean_file, uniqueness
 
@@ -213,8 +214,8 @@ def test_every_pruning_step_has_an_independent_certificate():
                 assumptions = sc._exact_rows(call, {v: i for i, v in enumerate(call.variables)})
                 if witness.source is not None:
                     assumptions.append(witness.source)
-                combination = {i: value for i, value in sc._combination(assumptions, witness.dual).items() if value}
-                assert combination == witness.target[0]
+                combined = {i: value for i, value in combination(assumptions, witness.dual).items() if value}
+                assert combined == witness.target[0]
                 assert all(value >= 0 for value in witness.dual.values())
                 assert sum(value * assumptions[row][1] for row, value in witness.dual.items()) <= witness.target[1]
         generated = lean_file(name)
