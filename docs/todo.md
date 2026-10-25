@@ -802,6 +802,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       what they imply for width, depth and attention;
     - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
       spectral-norm ball);
+    - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
+      against each tensor's scaling exponents give, per group:
+      - update stagnation under low-precision weights (per width / depth / schedule tail);
+      - stochastic rounding as a noise source in `sde`;
+      - range (fp16 loss scale per group, fp8 drift per gauge);
+      - accumulation error (Higham–Mary √K·u, a stated assumption).
+      Crossings are evaluated at the user's base constants. The results become lint checks.
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
         input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,
