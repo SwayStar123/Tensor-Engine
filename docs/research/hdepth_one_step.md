@@ -586,7 +586,8 @@ covariance at `c = L^-1/2`, `fixed_step` keeps `c = 1/4`, an α = 0 analogue):
 
 The supremum is flat in L at every width (2.6–3.8; no n(L) visible down to n = 16), the fixed-c null grows (2.5 → 8–16),
 λ̂^L tracks the closed form, and the minimum branch RMS falls with L at fixed n as its exact per-block law predicts.
-The shipped norm sits ~10–30% above the matched Ginibre null (endpoint at L = 64, 12 seeds: 2.75 / 2.97 / 3.18 / 2.80
-vs 2.14 / 2.27 / 2.51 / 2.67 at n = 16 / 32 / 64 / 128): the gap is not explained here (per-block non-Gaussianity of
+The shipped norm sits ~5–30% above the matched Ginibre null (endpoint at L = 64, seeds 12 / 12 / 12 / 8 / 4: 2.75 /
+2.97 / 3.18 / 2.80 / 3.09 vs 2.14 / 2.27 / 2.51 / 2.67 / 2.83 at n = 16 / 32 / 64 / 128 / 256; both stay O(1) up to
+n = 256): the gap is not explained here (per-block non-Gaussianity of
 `W_b D W_a` is the candidate). A direct one-block check (numpy finite differences, 4000 draws, n = 32 / 128,
 c = 1/8, 0.03) gives `n Var(log|Ãe|)/c² = 2.2–2.7`, against the leading-order 2.
