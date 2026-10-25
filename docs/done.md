@@ -1,4 +1,9 @@
 # Done
+- **Task 12: Tensor Programs Master Theorem items (2026-10-25).** NormAdam: executed GenX program, consistent outer
+  functions, limit, pivots and a tanh witness (`norm_mlp_adam_*`). Attention step 2 for every S with no pivot
+  hypothesis (`attention_step2_limit_general`). Attention Adam: executed program, consistent outer functions, step-0
+  pivots and the limit under t ≥ 1 W_O pivots (`attention_adam_*`; the witness is open). Weighted multiplicities for
+  Adam, Muon and SGD; iid network law for Adam, Muon and ReLU SGD (`netLaw_tendsto`).
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
@@ -103,7 +108,7 @@
   certified name to the engine (Solver: exact against a fresh solve; Coefficients: measured bound against the executed
   first step); the map test fails on a missing test or uncovered name. Only generated per-name modules are credited.
 
-- **P0.4 unequal-multiplicity Adam, partial (2026-10-23).** The expanded tanh/logistic batch is proved exactly equal at every width and step to the distinct batch with normalized multiplicity-weighted loss; the weighted limit remains open.
+- **P0.4 unequal-multiplicity Adam, partial (2026-10-23).** The expanded tanh/logistic batch is proved exactly equal at every width and step to the distinct batch with normalized multiplicity-weighted loss (limit: task 12).
 
 - **P0.4 Adam iid-network transport, partial (2026-10-23).** Proved that arbitrary replacement of the unused input column preserves the complete finite-step zero-moment Adam run state (apart from that column) and output.
 

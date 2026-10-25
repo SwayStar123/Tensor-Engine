@@ -52,12 +52,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      H-free K_Z; conditional network-output checks done, `docs/done.md`). Open: exponential tails for the residual /
      score terms; a draw-dependent Adam history; T growing with N (a growing vocabulary); non-uniform attention
      proved, not only measured;
-   - attention step 2 (T14 A: a limit theorem for S = d = T = 2; its consumed Gram table is the evaluator `gramEntry`,
-     proved equal to `Ch.GT`). Open: y0 = 0, general S / T / x, Adam, and a finite-width rate (the O(1/n) bias is
-     measured). Gram2 cleanup (Lean, not yet done): the private Stage0/1/2Facts still restate the old table (prove the
-     stages directly in `gramEntry` form and drop them); the `mm_*_tbl` proofs duplicate Chain's early lemmas (restate
-     those over a partial table); `gramEntry_sound` should reuse `Ch.pEntry_eq_P` / `mEntry_eq_M` / `f1Entry_eq_f1`;
-     a Rat-to-Real cast lemma plus kernel examples per constructor family;
+   - attention step 2: proved for every S with d = S orthonormal tokens, T = 2, any target
+     (`attention_step2_limit_general`). Open: other tokens, T > 2, Adam, several heads with a trained embedding
+     (item 4), and a finite-width rate (the O(1/n) bias is measured);
    - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
@@ -144,20 +141,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program: the finite-width rank-S gradient and weight-history identities and positive-epsilon
-     regularity are done under valid optimizer hypotheses. Still open: `attention_adam_t_steps_executed`, with a concrete
-     `GenX.Program` / `InMap` and action/event execution induction, then outer consistency, convergence and a nonzero-pivot
-     witness;
-   - Adam in the norm programs: Norm-Adam finite-state and conditional row groundwork is done; the `NormAdam.Inv` step
-     induction, run identity, outer consistency, limit, and pivot discharge remain (`norm_mlp_adam_*`);
-   - attention step 2 beyond the proved frozen, single-head S = 2 case: derive the general-S Gram table from the now
-     proved symbolic `fo`/`bo` same/opposite-before families, identify the closed form with `attnMomStar`, then prove
-     the executed limit, multiple heads and a trained embedding;
-   - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3), and Adam's five selectable trained
-     quantities and mixed-time degree-one empirical averages now transfer (`adam_batch_dedup_quantities`,
-     `adam_batch_tanh_repeated_avg`). Unequal-multiplicity Adam has the exact finite-width weighted run identity.
-     Still open: its weighted pivot/limit discharge, unequal-multiplicity weighted Muon and weighted SGD;
-     dependent distinct inputs and B > d (later forward pivots). ReLU remains excluded (`KinksOK` fails);
+   - Adam in the attention program: executed identity, outer consistency, step-0 W_O pivots (independent tokens) and
+     the limit under nonzero W_O pivots at steps t ≥ 1 are done (`attention_adam_*`). Open: a witness for the t ≥ 1
+     pivots (S = d = 2, T = 1 suffices). Missing: (1) `y ↦ Ostar c 1 (.fwd 2 0) 1 (κ·y)` is not constant, i.e. the
+     Stein identity E[ψ(a·ξ) ξ₀] = a₀ E[ψ'(a·ξ)] > 0 for the non-C² one-step Adam map ψ(g) = g/(|g|+ε), plus f₀ₚ = 0
+     in the limit (gives `fo 1 0` via `pivot_ne_of_dep`); (2) `pivot_ne_of_indep`: `pivot_ne_of_dep` with j < u
+     when earlier class directions ignore ξ_j, or an explicit L² residual for A₁₁ (gives `fo 1 1`). Then a numeric
+     check of the limit and row-average limits;
+   - attention step 2 with several heads and a trained embedding (`Programs.Heads`; single head, frozen embedding,
+     any S: `attention_step2_limit_general`). Missing: (a) `Gm`/`Chol` lemmas for any `Numbering`/`Spec`;
+     (b) `Heads` class membership for `fz`/`fo`/`bo`/`bz`; (c) a derived, oracle-checked closed form (⟨H_r, H_t⟩ ≠ δ
+     after step 1); (d) the Heads Gram table and chain;
+   - singular-Gram batches: any positive multiplicities are done for Adam, Muon and SGD
+     (`adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Open: dependent
+     distinct inputs and B > d for Adam and Muon (missing: `gram_pivots` without the nonsingular-Gram hypothesis).
+     ReLU remains excluded (`KinksOK` fails);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
      finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
@@ -167,7 +165,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
-   - iid-network-law corollaries for Adam, Muon, ReLU SGD, and Adam+ReLU momentum remain open. Adam now has the exact unused-column run-state identity; its initial Gaussian-column identification, event measurability, and measure transport are next. Muon and ReLU SGD still need their optimizer-specific run-state identities (the smooth finite-step SGD corollary is proved).
+   - iid-network-law corollaries: done for SGD, Adam, Muon (output) and ReLU SGD through `netLaw_tendsto`. Open:
+     Adam+ReLU momentum, NormAdam (its `init` reads U, v like `AdamMlp.init`, so the transport should carry over),
+     and the batch programs (missing: a d-column read-off pushforward and run identities from arbitrary weights).
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
