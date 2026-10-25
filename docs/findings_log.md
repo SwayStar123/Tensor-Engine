@@ -11,8 +11,7 @@ unsourced. Sourcing dropped what the papers do not state: Complete(d)P's QK-norm
 depth-only, width part constant, as recorded), Yao et al.'s own-update coherence (implicit in the limit's drift term,
 never stated) and the `None` (no claim) depth entries. New records agree with the engine: the spectral parametrization
 (all eight init / SGD-lr cells), Modula's Linear step scale, 1/L residual block and 1/d_Q attention, nGPT's α ~
-1/n_layers, Jordan's Muon sqrt(max(1, A/B)) on hidden matrices, mHC's width- and depth-independent gate init (0.01 at
-12-30 layers). Disagreements, each a differing desideratum rather than an engine bug:
+1/n_layers, Jordan's Muon sqrt(max(1, A/B)) on hidden matrices. Disagreements, each a differing desideratum rather than an engine bug:
 - Moonlight scales Muon's step by 0.2·√max(A,B) at an lr shared with AdamW to match AdamW's update RMS; at fixed lr the
   hidden step's spectral norm grows as n^½ (engine n^0). The paper tunes lr per size and claims no width transfer;
   Qiu et al. measure that it does not transfer (`docs/papers/precond_transfer.md:209`).

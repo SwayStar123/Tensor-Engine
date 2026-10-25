@@ -197,9 +197,10 @@ ADAM_EPS_ABOVE_NOISE = Stated(
 
 ADAFACTOR_ENTRYWISE = Stated(
     "adafactor_entrywise",
-    "Adafactor is read as an entrywise second-moment normaliser at an absolute lr: its factored moment R C / 1^T R equals "
-    "the entrywise one only for a rank-one mean of g^2, and its RMS(X)-relative step and update clipping are not "
-    "modelled (`docs/papers/adafactor.md` 9b).",
+    "Adafactor's exponents are Adam's: its factored moment R C / 1^T R is taken within constant factors of the entrywise "
+    "one (exact for a rank-one mean of g^2, not in general), the update clipping as inactive (RMS(U) = Theta(1)), beta2 "
+    "as constant (the paper's 1 - beta2_t = t^-0.8 is not modelled), and the lr as absolute (the RMS(X)-relative step "
+    "and its rho_t schedule are not modelled; `docs/papers/adafactor.md` 9b).",
 )
 
 BUILT_DERIVATIVE_ORDER = Stated(

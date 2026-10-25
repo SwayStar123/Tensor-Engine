@@ -484,6 +484,8 @@ class Elementwise(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown memory class {memory!r}") from None
         object.__setattr__(self, "memory_class", memory)
+        if self.power != 1 and not self.damped:
+            raise ValueError(f"transform {self.name}: a power-{self.power} damping needs damped=True")
         if not self.damped and memory is MemoryClass.HYBRID:
             raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
 

@@ -519,7 +519,7 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
-- **mHC under DeepSeek's depth-independent gate init** (learned α, initialised to 0.01; `docs/papers/mhc.md`): the
+- **mHC under DeepSeek's gate init** (learned α, 0.01 at every model size, no stated rule; `docs/papers/mhc.md`): the
   engine's `hyper_stream_deviation` reading is an upper bound
   (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
   with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").

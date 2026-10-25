@@ -95,12 +95,8 @@ MUON_SPECTRAL = {
 # Muon to hidden matrices only (embedding and head run AdamW, [2:73]).
 MOONLIGHT_MUON = {("hidden", "muon_lr"): n("1/2")}
 # Jordan's original Muon scales each matrix's step by sqrt(max(1, A/B)) for shape [A, B], as Moonlight reports it
-# ([2:68]); the head and embedding run AdamW, so only hidden matrices (A, B both ~ width) are recorded.
+# ([2:68]); only hidden matrices (A, B both ~ width) are recorded, the matrices Muon is used for in practice ([2:73]).
 JORDAN_MUON = {("hidden", "muon_lr"): ONE}
-
-# mHC's gating factors alpha_pre, alpha_post, alpha_res (`docs/papers/mhc.md`, [M:609]): one init, 0.01, at 12-30
-# layers and width 1280-2560 ([M:590, 595]), so the init scale depends on neither.
-MHC_GATE_INIT = {"alpha_pre": ONE, "alpha_post": ONE, "alpha_res": ONE}
 
 # Spectral parametrization (Yang, Simon, Bernstein; `docs/papers/spectral.md`, §4.1, [impl:13-25]): SGD init std and lr
 # from fan-out n_l and fan-in n_{l-1}; a bias is a weight from a width-1 auxiliary layer ([bias:6-7]).
@@ -369,7 +365,7 @@ PAPER_CLAIM_RECORDS = {
         "COMPLETE_D_P_SCHEDULE", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
-        "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS", "MHC_GATE_INIT",
+        "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
     )
 }
 
@@ -413,7 +409,6 @@ _NGPT = "docs/papers/ngpt.md"
 _PL = "docs/papers/power_lines.md"
 _DEPTHWISE = "docs/papers/depthwise.md"
 _YAO = "docs/papers/infinite_depth_dynamics.md"
-_MHC = "docs/papers/mhc.md"
 _MHL = "docs/papers/multihead_limits.md"
 _DIT = "docs/papers/dit_mup.md"
 
@@ -563,7 +558,6 @@ PAPER_CLAIM_EVIDENCE = {
     "JORDAN_MUON": {
         ("hidden", "muon_lr"): Source(_MS, "2:68", term=r"\sqrt{\max(1, A/B)}", bind=(("A", "width"), ("B", "width"))),
     },
-    "MHC_GATE_INIT": {gate: Source(_MHC, "M:609", 1) for gate in MHC_GATE_INIT},
     "SPECTRAL_PZN": {
         (role, quantity): Source(_SPEC, lines, term=term,
                                  bind=_fans(role, r"\width_\ell", r"\width_{\ell-1}") + ((r"\width_{\ell}", _FANS[role][0]),))
