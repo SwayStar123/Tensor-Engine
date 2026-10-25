@@ -45,7 +45,7 @@ class Format:
 
     @property
     def normal(self) -> Fraction:
-        """From here up, magnitudes round to normal numbers (below: subnormal precision, or zero)."""
+        """From here up, magnitudes round to normal numbers; smaller ones round to a subnormal or zero."""
         return self.min_normal - self.min_subnormal / 2
 
     @property
@@ -71,9 +71,10 @@ FORMATS = {f.name: f for f in (FP32, BF16, FP16, E4M3, E5M2)}
 
 @dataclass(frozen=True)
 class BlockScaled:
-    """An MX format: each block of ``block`` entries shares the scale X = 2^(floor(log2 amax) - emax_elem), an E8M0
-    power of two in [2^-127, 2^127]; elements V / X are rounded to ``element``, clamping normal numbers at its max
-    (arXiv 2310.10537 Algorithm 1 and Table 1, following OCP MX v1.0 section 6.3)."""
+    """An MX format converted by the OCP MX v1.0 section 6.3 recipe (arXiv 2310.10537 Algorithm 1): each block of
+    ``block`` entries (32: spec Table 1) shares the scale X = 2^(floor(log2 amax) - emax), emax the element's
+    `Format.emax`; elements V / X are rounded to nearest-even in ``element``, normal numbers clamped at its max. The
+    shared exponent is an E8M0 value in [-127, 127] (spec Table 7). Anchors: `docs/papers/mx.md`."""
     element: Format
     block: int = 32
     scale_min_exponent: int = -127

@@ -133,3 +133,9 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | adamg | 2405.04376v3 | Towards Reliability of Parameter-free Optimization (AdamG) |
 | schedule_free | 2405.15682v4 | The Road Less Scheduled |
 | convex_schedules | 2501.18965v2 | The Surprising Agreement Between Convex Optimization Theory and Learning-Rate Scheduling |
+
+## Number formats
+
+| slug | arXiv | paper |
+|---|---|---|
+| mx | 2310.10537v3 | Microscaling Data Formats for Deep Learning (with the OCP MX v1.0 specification) |

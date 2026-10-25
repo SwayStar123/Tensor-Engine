@@ -1,24 +1,26 @@
 """Range rule (`precision.range`): stored-tensor exponents under both gauges, the window arithmetic, and conformance
 of the entry law's event fractions with real casts to fp16 / bf16 / fp8 and MX blocks."""
 import math
+from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import Mono, derive, parameterize
+from tensor_engine import Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.precision.range import (
-    EMPTY, GAUSSIAN_ENTRIES, MEAN_LOSS, Kind, beyond_quantile, Stored, Threshold, block_fractions, block_scale_range, crossings, extreme_rate,
-    fixed_scale, fractions, loss_scale, stored_tensors, window)
+    EMPTY, GAUSSIAN_ENTRIES, INSTANTANEOUS_SQUARE, MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, Threshold,
+    block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
 
 DTYPES = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16, "e4m3": torch.float8_e4m3fn,
           "e5m2": torch.float8_e5m2}
 GRAPHS = {"mlp": mlp(3), "attention": attention_block(), "transformer": deep_transformer()}
 N = Mono.of(width=1)
+INIT, TRAINED = Regime.INIT, Regime.TRAINED
 
 
 def by_key(tensors):
@@ -56,27 +58,34 @@ def test_stored_exponents_follow_the_gauge(graph):
         stored = tensors[gauge.name]
         for name, r in d.params.items():
             alpha = rules[name].multiplier
-            assert stored[Kind.GRADIENT, name].rms == alpha + r.grad
+            grad = stored[Kind.GRADIENT, name, TRAINED].rms
+            assert grad == alpha + r.grad
             # Adam's eps tracks the stored gradient it is added to (`calculus`): an independent derivation of it
-            assert rules[name].eps == stored[Kind.GRADIENT, name].rms
-            assert stored[Kind.SECOND_MOMENT, name].rms == stored[Kind.GRADIENT, name].rms
-            assert stored[Kind.SECOND_MOMENT, name].power == 2
-            assert stored[Kind.UPDATE, name].rms == r.mu - alpha
+            assert rules[name].eps == grad
+            assert stored[Kind.SECOND_MOMENT, name, TRAINED].rms == grad
+            assert stored[Kind.SECOND_MOMENT, name, TRAINED].power == 2
+            assert stored[Kind.UPDATE, name, TRAINED].rms == r.mu - alpha
+            trained = stored[Kind.WEIGHT, name, TRAINED].rms
+            assert stored[Kind.EFFECTIVE_WEIGHT, name, TRAINED].rms == trained + alpha
             if r.sigma is None:
-                assert (Kind.WEIGHT, name) not in stored
+                assert stored[Kind.WEIGHT, name, INIT].rms == Undetermined(ZERO_INIT)
+                assert trained == d.scales[name].grown - alpha       # built from its updates alone
                 continue
-            assert stored[Kind.EFFECTIVE_WEIGHT, name].rms == r.sigma
-            assert stored[Kind.WEIGHT, name].rms == r.sigma - alpha
+            assert stored[Kind.EFFECTIVE_WEIGHT, name, INIT].rms == r.sigma
+            weight = stored[Kind.WEIGHT, name, INIT].rms
+            assert weight == r.sigma - alpha
             # stored weight x gradient and update / weight do not depend on the gauge
-            assert stored[Kind.WEIGHT, name].rms + stored[Kind.GRADIENT, name].rms == r.sigma + r.grad
-            assert stored[Kind.UPDATE, name].rms - stored[Kind.WEIGHT, name].rms == r.mu - r.sigma
+            assert weight + grad == r.sigma + r.grad
+            assert stored[Kind.UPDATE, name, TRAINED].rms - weight == r.mu - r.sigma
     mup, unit = tensors["mup"], tensors["unit"]
     for key, t in mup.items():
         if t.kind in (Kind.ACTIVATION, Kind.BACKWARD, Kind.EFFECTIVE_WEIGHT):
             assert unit[key].rms == t.rms, key
-    # unit scaling makes every stored weight width/depth-free; gradients keep (and here gain) width exponents
-    assert all(t.rms == Mono() for t in unit.values() if t.kind is Kind.WEIGHT)
-    assert any(t.rms.get("width") != 0 for t in mup.values() if t.kind is Kind.WEIGHT)
+    # unit scaling makes every nonzero-init stored weight width/depth-free at init; gradients keep width exponents
+    assert all(t.rms == Mono() for t in unit.values() if t.kind is Kind.WEIGHT and t.regime is INIT
+               and not isinstance(t.rms, Undetermined))
+    assert any(t.rms.get("width") != 0 for t in mup.values() if t.kind is Kind.WEIGHT and t.regime is INIT
+               and not isinstance(t.rms, Undetermined))
     assert any(t.rms.get("width") < 0 for t in unit.values() if t.kind is Kind.GRADIENT)
 
 
@@ -84,37 +93,68 @@ def test_mlp_exponents_by_hand():
     d = derive(mlp(2))
     mup = by_key(stored_tensors(d, parameterize(d, ADAM), ADAM)[0])
     unit = by_key(stored_tensors(d, parameterize(d, ADAM, UnitInit()), ADAM)[0])
-    assert mup[Kind.WEIGHT, "W_h1"].rms == N * "-1/2" and unit[Kind.WEIGHT, "W_h1"].rms == Mono()
-    assert mup[Kind.GRADIENT, "W_h1"].rms == -N and unit[Kind.GRADIENT, "W_h1"].rms == N * "-3/2"
-    assert mup[Kind.UPDATE, "W_h1"].rms == -N and unit[Kind.UPDATE, "W_h1"].rms == N * "-1/2"
-    assert mup[Kind.ACTIVATION, "W_out"].rms == N * "-1/2"      # the readout before its O(1) training growth
-    assert mup[Kind.BACKWARD, "h1"].rms == -N
-    assert (Kind.BACKWARD, "x") not in mup                     # a data input has no computed gradient
-    assert (Kind.WEIGHT, "b_h1") not in mup                    # zero init: exactly representable
+    assert mup[Kind.WEIGHT, "W_h1", INIT].rms == N * "-1/2" and unit[Kind.WEIGHT, "W_h1", INIT].rms == Mono()
+    assert mup[Kind.GRADIENT, "W_h1", TRAINED].rms == -N and unit[Kind.GRADIENT, "W_h1", TRAINED].rms == N * "-3/2"
+    assert mup[Kind.UPDATE, "W_h1", TRAINED].rms == -N and unit[Kind.UPDATE, "W_h1", TRAINED].rms == N * "-1/2"
+    # the readout is n^-1/2 at init and Theta(1) once its updates have moved it
+    assert mup[Kind.ACTIVATION, "W_out", INIT].rms == N * "-1/2" and mup[Kind.ACTIVATION, "W_out", TRAINED].rms == Mono()
+    assert (Kind.ACTIVATION, "h1", TRAINED) not in mup                 # training does not change its scale
+    assert mup[Kind.BACKWARD, "h1", TRAINED].rms == -N
+    assert (Kind.BACKWARD, "x", TRAINED) not in mup                     # a data input has no computed gradient
+    # a zero-init bias: exact zeros at init, its accumulated O(1) updates once trained
+    assert mup[Kind.WEIGHT, "b_h1", INIT].rms == Undetermined(ZERO_INIT)
+    assert mup[Kind.WEIGHT, "b_h1", TRAINED].rms == Mono()
 
 
 def test_second_moment_only_where_the_transform_keeps_one():
     d = derive(mlp(2))
-    tensors = stored_tensors(d, parameterize(d, SGD), SGD)[0]
+    tensors, stated = stored_tensors(d, parameterize(d, SGD), SGD)
     assert {t.kind for t in tensors if t.param == "W_h1"} == {
         Kind.ACTIVATION, Kind.BACKWARD, Kind.EFFECTIVE_WEIGHT, Kind.WEIGHT, Kind.GRADIENT, Kind.UPDATE}
+    assert INSTANTANEOUS_SQUARE not in stated
+    assert INSTANTANEOUS_SQUARE in stored_tensors(d, parameterize(d, ADAM), ADAM)[1]
+
+
+def test_init_gradient_behind_a_normaliser_is_its_own_row():
+    """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
+    (`ParamResult.grad_init`); both regimes are reported, the init one being the larger."""
+    g = Graph()
+    vocab, d_model, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
+    h = g.linear(g.input("tokens", vocab), d_model, "embed")
+    y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
+    g.loss(g.linear(y, vocab, "unembed"))
+    d = derive_for(g, SGD)
+    stored = by_key(stored_tensors(d, parameterize(d, SGD), SGD)[0])
+    alpha = parameterize(d, SGD)["W_r"].multiplier
+    assert stored[Kind.GRADIENT, "W_r", TRAINED].rms == alpha + d.params["W_r"].grad
+    assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + d.params["W_r"].grad_init
+    gap = stored[Kind.GRADIENT, "W_r", INIT].rms - stored[Kind.GRADIENT, "W_r", TRAINED].rms
+    assert gap.get("width") == Fraction(1, 2)
+    assert (Kind.GRADIENT, "unembed", INIT) not in stored                # no larger init gradient there
 
 
 def test_batch_and_duration_exponents():
-    d = derive(mlp(2))
+    """Hand-derived batch/token factors under the weak-force convention (mean gradient A ~ D^-1/2, noise sigma ~ 1,
+    noise dominant: root second moment b ~ B^-1/2), slow memory for SGD and Adam alike:
+    - backward tensors of a mean loss over B tokens: B^-1;
+    - stored gradient: its minibatch mean's root second moment, B^-1/2;
+    - one step: iso-horizon lr (B D^-1/2 for SGD, B^1/2 D^-1/2 for Adam) times the transform output at the filtered
+      states, whose first moment averages its noise over the horizon to A ~ D^-1/2: SGD B D^-1/2 * D^-1/2, Adam
+      B^1/2 D^-1/2 * (A / b = B^1/2 D^-1/2); both B / D, one step's share 1 / steps of an O(1) drift."""
     training = TrainingScale.weak_force()
-    rules = parameterize(d, ADAM, training=training)
-    tensors, stated = stored_tensors(d, rules, ADAM, training)
-    stored = by_key(tensors)
-    assert stated[:2] == (GAUSSIAN_ENTRIES, MEAN_LOSS) and stated[2].name == "two-moment dominance"
-    assert stored[Kind.BACKWARD, "h1"].rms == -N - Mono.of(batch=1)
-    assert stored[Kind.ACTIVATION, "h1"].rms == Mono()
-    # noise-dominant minibatch mean: B^-1/2 on the gradient; the update carries the schedule's lr factor
-    assert stored[Kind.GRADIENT, "W_h1"].rms == -N + Mono.of(batch="-1/2")
-    assert stored[Kind.UPDATE, "W_h1"].rms == d.params["W_h1"].mu + (rules["W_h1"].lr - parameterize(d, ADAM)["W_h1"].lr)
+    step = Mono.of(batch=1, tokens=-1)
+    for optimizer in (SGD, ADAM):
+        d = derive_for(mlp(2), optimizer)
+        tensors, stated = stored_tensors(d, parameterize(d, optimizer, training=training), optimizer, training)
+        stored = by_key(tensors)
+        assert stated[:2] == (GAUSSIAN_ENTRIES, MEAN_LOSS) and stated[2].name == "two-moment dominance"
+        assert stored[Kind.BACKWARD, "h1", TRAINED].rms == -N - Mono.of(batch=1)
+        assert stored[Kind.ACTIVATION, "h1", INIT].rms == Mono()
+        assert stored[Kind.GRADIENT, "W_h1", TRAINED].rms == -N + Mono.of(batch="-1/2")
+        assert stored[Kind.UPDATE, "W_h1", TRAINED].rms == -N + step
     undetermined = TrainingScale(Mono.of(tokens="-1/2"))     # A/sigma not stated: the dominant moment is open
-    tensors, _ = stored_tensors(d, parameterize(d, ADAM, training=TrainingScale.weak_force()), ADAM, undetermined)
-    assert isinstance(by_key(tensors)[Kind.GRADIENT, "W_h1"].rms, Undetermined)
+    tensors, _ = stored_tensors(d, parameterize(d, ADAM, training=training), ADAM, undetermined)
+    assert isinstance(by_key(tensors)[Kind.GRADIENT, "W_h1", TRAINED].rms, Undetermined)
 
 
 # ----- window and crossing arithmetic ----------------------------------------------------------
@@ -128,29 +168,23 @@ def test_window_bounds_sit_at_the_rates(fmt, power):
     assert fractions(fmt, bounds.flush, power).flush == pytest.approx(1e-2, rel=1e-9)
 
 
-def test_extreme_rate_is_the_median_maximum():
-    n, draws = 1000, 20_000
-    gen = torch.Generator().manual_seed(0)
-    maxima = torch.randn(draws, n, generator=gen, dtype=torch.float64).abs().amax(dim=1)
-    below = (maxima < beyond_quantile(extreme_rate(n))).double().mean().item()
-    assert below == pytest.approx(0.5, abs=4 * 0.5 / math.sqrt(draws))
-
-
 def test_crossings_reach_the_bounds():
-    grows = Stored("grows", Kind.UPDATE, Mono.of(width="1/2", tokens="-1"))
-    undetermined = Stored("open", Kind.GRADIENT, Undetermined("A/sigma not stated"))
+    grows = Stored("grows", Kind.UPDATE, TRAINED, Mono.of(width="1/2", tokens="-1"))
+    undetermined = Stored("open", Kind.GRADIENT, TRAINED, Undetermined("A/sigma not stated"))
     base, sizes = {grows.key: 2.0}, {"width": 256, "tokens": 1e6, "depth": 4}
     out = crossings((grows, undetermined), FP16, base, sizes, 1e-6, 1e-2)
     bounds = window(FP16, 1, 1e-6, 1e-2)
     found = {(c.tensor.name, c.axis, c.threshold): c for c in out}
     width = found["grows", "width", Threshold.OVERFLOW]
-    assert width.size == pytest.approx(256 * (bounds.overflow / 2) ** 2)
+    assert width.size == pytest.approx(256 * (bounds.overflow / 2) ** 2) and width.why is None
     tokens = found["grows", "tokens", Threshold.FLUSH]
     assert tokens.size == pytest.approx(1e6 * 2 / bounds.flush)
     assert ("grows", "depth", Threshold.OVERFLOW) not in found       # no depth exponent: never crosses along it
     assert {c.why for c in out if c.tensor is undetermined} == {"A/sigma not stated"}
     missing = crossings((grows,), FP16, {}, sizes, 1e-6, 1e-2)
     assert {c.size for c in missing} == {None} and {c.why for c in missing} == {"no base RMS supplied"}
+    past = crossings((grows,), FP16, {grows.key: 1e5}, {"width": 256}, 1e-6, 1e-2)[0]
+    assert past.size < 256 and past.why == "past the bound at the base already"
 
 
 def test_fixed_scale_drift_needs_no_base_value():
@@ -161,7 +195,7 @@ def test_fixed_scale_drift_needs_no_base_value():
         placed = fixed_scale(tensors, E4M3, 0.5, 1e-6, 1e-2)
         out = [c for c in crossings(tensors, E4M3, placed, sizes, 1e-6, 1e-2) if c.tensor.name == "W_h1"]
         assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: empty window
-        assert any(c.tensor.kind is Kind.WEIGHT for c in out) is weight_drifts
+        assert any(c.tensor.kind is Kind.WEIGHT and c.tensor.regime is INIT for c in out) is weight_drifts
         assert any(c.tensor.kind is Kind.GRADIENT for c in out)     # unit scaling does not hold gradients still
         bounds = window(E4M3, 1, 1e-6, 1e-2)
         half = math.sqrt(bounds.overflow / bounds.subnormal)
@@ -171,9 +205,10 @@ def test_fixed_scale_drift_needs_no_base_value():
 
 
 def test_empty_window_is_reported_not_placed():
-    """A squared Gaussian spans more binades than E4M3 holds at these rates: no per-tensor scale fits Adam's v."""
-    v = Stored("W", Kind.SECOND_MOMENT, Mono(), "W", power=2)
-    g = Stored("W", Kind.GRADIENT, Mono(), "W")
+    """Under the instantaneous-square law v ~ g^2 spans more binades than E4M3 holds at these rates: no per-tensor
+    scale fits it (a time-averaged v is narrower; `INSTANTANEOUS_SQUARE`)."""
+    v = Stored("W", Kind.SECOND_MOMENT, TRAINED, Mono(), "W", power=2)
+    g = Stored("W", Kind.GRADIENT, TRAINED, Mono(), "W")
     assert window(E4M3, 2, 1e-4, 1e-2).empty and not window(E4M3, 1, 1e-4, 1e-2).empty
     placed = fixed_scale((v, g), E4M3, 0.5, 1e-4, 1e-2)
     assert set(placed) == {g.key}
@@ -182,9 +217,9 @@ def test_empty_window_is_reported_not_placed():
 
 
 def test_loss_scale_window_and_closing_size():
-    small = Stored("small", Kind.BACKWARD, Mono.of(width=-1), "W")
-    large = Stored("large", Kind.GRADIENT, Mono.of(width="1/2"), "W")
-    weight = Stored("W", Kind.WEIGHT, Mono.of(width=-1), "W")     # not loss scaled: never constrains S
+    small = Stored("small", Kind.BACKWARD, TRAINED, Mono.of(width=-1), "W")
+    large = Stored("large", Kind.GRADIENT, TRAINED, Mono.of(width="1/2"), "W")
+    weight = Stored("W", Kind.WEIGHT, INIT, Mono.of(width=-1), "W")     # not loss scaled: never constrains S
     base = {small.key: 1e-3, large.key: 10.0, weight.key: 1e-9}
     sizes = {"width": 64}
     bounds = window(FP16, 1, 1e-6, 1e-2)
@@ -202,22 +237,21 @@ def test_loss_scale_window_and_closing_size():
         loss_scale((small, large), FP16, base, {"width": 1.0}, sizes, 1e-6, 1e-2, group="other")
 
 
-def test_block_scale_range_is_e8m0():
-    low, high = block_scale_range(MXFP8_E4M3)
-    assert (low, high) == (2.0 ** (-127 + 8), 2.0 ** (127 + 9))
+def test_block_fractions_refuse_scales_outside_e8m0():
+    with pytest.raises(ValueError, match="shared exponents outside"):
+        block_fractions(MXFP8_E4M3, 2.0 ** -125)
 
 
 # ----- conformance: the entry law against real casts --------------------------------------------
 
 def _events(x: torch.Tensor, dtype) -> dict[str, float]:
     """Measured from the cast alone: overflow = differs from the same rounding with the exponent range shifted up by
-    two binades (|x| >= 1, which stays normal there), subnormal = below torch's smallest normal, flush = a nonzero
-    entry cast to zero."""
+    two binades (|x| >= 1, which stays normal there; also catches E4M3's saturation), subnormal = below torch's
+    smallest normal, flush = a nonzero entry cast to zero."""
     cast = x.to(dtype).double()
     ideal = (x / 4).to(dtype).double() * 4
-    big = x.abs() >= 1
     tiny = torch.finfo(dtype).tiny
-    return {"overflow": (big & (cast != ideal)).double().mean().item(),
+    return {"overflow": ((x.abs() >= 1) & (cast != ideal)).double().mean().item(),
             "subnormal": (cast.abs() < tiny).double().mean().item(),
             "flush": ((cast == 0) & (x != 0)).double().mean().item()}
 
@@ -233,7 +267,7 @@ def test_cast_fractions_follow_the_entry_law_along_a_derived_exponent(name, seed
     """Entries with the derived RMS of mlp's muP gradient (n^-1) at a base RMS put events inside the sweep."""
     fmt, dtype = FORMATS[name], DTYPES[name]
     d = derive(mlp(2))
-    exponent = by_key(stored_tensors(d, parameterize(d, ADAM), ADAM)[0])[Kind.GRADIENT, "W_h1"].rms
+    exponent = by_key(stored_tensors(d, parameterize(d, ADAM), ADAM)[0])[Kind.GRADIENT, "W_h1", TRAINED].rms
     n = 400_000
     gen = torch.Generator().manual_seed(seed)
     bounds = window(fmt, 1, 1e-6, 0.05)
@@ -247,11 +281,17 @@ def test_cast_fractions_follow_the_entry_law_along_a_derived_exponent(name, seed
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
-def test_second_moment_fractions_square_the_law(seed):
-    n, gen = 400_000, torch.Generator().manual_seed(seed)
+def test_first_adam_second_moment_follows_the_squared_law(seed):
+    """torch Adam's exp_avg_sq after one step is (1 - beta2) g^2: the instantaneous-square law, up to that factor."""
+    n, gen, beta2 = 400_000, torch.Generator().manual_seed(seed), 0.999
     for rms in (window(FP16, 2, 1e-3, 0.05).overflow, window(FP16, 2, 1e-3, 0.05).subnormal):
-        g = torch.randn(n, generator=gen, dtype=torch.float64) * rms
-        measured, predicted = _events(g * g, torch.float16), fractions(FP16, rms, power=2)
+        w = torch.zeros(n, dtype=torch.float64, requires_grad=True)
+        w.grad = torch.randn(n, generator=gen, dtype=torch.float64) * rms
+        opt = torch.optim.Adam([w], betas=(0.9, beta2))
+        opt.step()
+        v = opt.state[w]["exp_avg_sq"]
+        measured = _events(v / (1 - beta2), torch.float16)
+        predicted = fractions(FP16, rms, power=2)
         for event in ("overflow", "subnormal", "flush"):
             _agree(measured[event], getattr(predicted, event), n)
 
@@ -265,19 +305,11 @@ def test_fp32_null_has_no_events():
 
 
 def _mx_events(x: torch.Tensor, fmt, dtype) -> dict[str, float]:
-    """Algorithm 1 of arXiv 2310.10537 in torch: X = 2^(floor(log2 amax) - emax_elem), elements V / X cast (torch
-    saturates E4M3; E5M2 is clamped at max as the algorithm prescribes)."""
+    """The section 6.3 / Algorithm 1 conversion in torch: X = 2^(floor(log2 amax) - emax), then the events of casting
+    V / X (a clamp at the element max changes the value, not whether the entry overflowed)."""
     blocks = x.reshape(-1, fmt.block)
     scale = 2.0 ** (torch.floor(torch.log2(blocks.abs().amax(dim=1, keepdim=True))) - fmt.element.emax)
-    scaled = blocks / scale
-    big = scaled.abs() >= float(fmt.element.overflow)
-    clamped = scaled.clamp(-float(fmt.element.max), float(fmt.element.max))
-    cast = clamped.to(dtype).double()
-    tiny = torch.finfo(dtype).tiny
-    return {"overflow": (big | (cast.abs() < scaled.abs() - float(fmt.element.ulp(fmt.element.max)) / 2)).double()
-            .mean().item(),
-            "subnormal": (cast.abs() < tiny).double().mean().item(),
-            "flush": ((cast == 0) & (scaled != 0)).double().mean().item()}
+    return _events((blocks / scale).flatten(), dtype)
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
@@ -287,5 +319,6 @@ def test_mx_block_fractions_match_algorithm_one(fmt, dtype, seed):
     for rms in (1e-3, 1.0, 1.37, 300.0):         # block scaling: fractions are periodic in log2 rms, not drifting
         x = torch.randn(n, generator=gen, dtype=torch.float64) * rms
         measured, predicted = _mx_events(x, fmt, dtype), block_fractions(fmt, rms)
+        assert predicted.overflow > 20 * math.sqrt(predicted.overflow / n)     # the clamp is resolvable here
         for event in ("overflow", "subnormal", "flush"):
             _agree(measured[event], getattr(predicted, event), n)
