@@ -195,6 +195,13 @@ ADAM_EPS_ABOVE_NOISE = Stated(
     "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
 )
 
+ADAFACTOR_ENTRYWISE = Stated(
+    "adafactor_entrywise",
+    "Adafactor is read as an entrywise second-moment normaliser at an absolute lr: its factored moment R C / 1^T R equals "
+    "the entrywise one only for a rank-one mean of g^2, and its RMS(X)-relative step and update clipping are not "
+    "modelled (`docs/papers/adafactor.md` 9b).",
+)
+
 BUILT_DERIVATIVE_ORDER = Stated(
     "built gradients are first order",
     "Built gradient terms are first order in the perturbation: the expansion point has a nonvanishing first "

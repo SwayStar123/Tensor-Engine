@@ -405,6 +405,17 @@ _MOE = "docs/papers/mup_moe.md"
 _MUE = "docs/papers/complete_mue.md"
 _MSSP = "docs/papers/moe_mss.md"
 _TP6 = "docs/papers/tp6.md"
+_SCION = "docs/papers/scion.md"
+_MS = "docs/papers/muon_scalable.md"
+_SPEC = "docs/papers/spectral.md"
+_MODULA = "docs/papers/modular_norm.md"
+_NGPT = "docs/papers/ngpt.md"
+_PL = "docs/papers/power_lines.md"
+_DEPTHWISE = "docs/papers/depthwise.md"
+_YAO = "docs/papers/infinite_depth_dynamics.md"
+_MHC = "docs/papers/mhc.md"
+_MHL = "docs/papers/multihead_limits.md"
+_DIT = "docs/papers/dit_mup.md"
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
 _CP_ROWS = {
@@ -490,9 +501,6 @@ def _mssp_sources(column, bind, init_term=None):
     }
 
 
-_SCION, _MS, _SPEC = "docs/papers/scion.md", "docs/papers/muon_scalable.md", "docs/papers/spectral.md"
-_MODULA, _NGPT, _PL = "docs/papers/modular_norm.md", "docs/papers/ngpt.md", "docs/papers/power_lines.md"
-_DEPTHWISE, _YAO = "docs/papers/depthwise.md", "docs/papers/infinite_depth_dynamics.md"
 _TAU_FIT = ((r"\ctepoch", None), (r"\mtepoch", Number(_PL, "app:204", r"\mtepoch=-0.527")))  # Power Lines' fit
 # Fans per role: (fan-out, fan-in) as axis or constant. A bias is a weight from a width-1 input (TP5 [tex:434], spectral
 # [bias:6]); an input weight reads a finite input dimension (TP5 [tex:438]).
@@ -555,7 +563,7 @@ PAPER_CLAIM_EVIDENCE = {
     "JORDAN_MUON": {
         ("hidden", "muon_lr"): Source(_MS, "2:68", term=r"\sqrt{\max(1, A/B)}", bind=(("A", "width"), ("B", "width"))),
     },
-    "MHC_GATE_INIT": {gate: Source("docs/papers/mhc.md", "M:609", 1) for gate in MHC_GATE_INIT},
+    "MHC_GATE_INIT": {gate: Source(_MHC, "M:609", 1) for gate in MHC_GATE_INIT},
     "SPECTRAL_PZN": {
         (role, quantity): Source(_SPEC, lines, term=term,
                                  bind=_fans(role, r"\width_\ell", r"\width_{\ell-1}") + ((r"\width_{\ell}", _FANS[role][0]),))
@@ -634,14 +642,14 @@ PAPER_CLAIM_EVIDENCE = {
             bind=((r"\alpha_{\mathrm{attn}}", None),)),
         # Result 1 requires alpha_A = 1
         "MULTIHEAD_LIMITS": Source(
-            "docs/papers/multihead_limits.md", "N:213", term=r"\frac{1}{N^{\alpha_{\mA}}}",
-            bind=((r"\alpha_{\mA}", Number("docs/papers/multihead_limits.md", "N:290", r"\alpha_{\mA} = 1")),)),
+            _MHL, "N:213", term=r"\frac{1}{N^{\alpha_{\mA}}}",
+            bind=((r"\alpha_{\mA}", Number(_MHL, "N:290", r"\alpha_{\mA} = 1")),)),
         "MODULA": Source(_MODULA, "appB:290", term=r"\frac{\vq \vk^\top}{d_Q}",
                          bind=((r"\vq", None), (r"\vk", None), ("d_Q", "width"))),
     },
     # Heads grow at a fixed head dimension: TP5 [tex:2523] keeps its rule, DiT-muP fixes the head dimension ([L:690]).
     "ATTENTION_LOGIT_SCALE_HEADS": {
         "TP5": Source(_TP5, "tex:520", term="1/d", bind=(("d", None),)),
-        "DIT_MUP": Source("docs/papers/dit_mup.md", "L:271", term=r"/\sqrt{d}", bind=(("d", None),)),
+        "DIT_MUP": Source(_DIT, "L:271", term=r"/\sqrt{d}", bind=(("d", None),)),
     },
 }

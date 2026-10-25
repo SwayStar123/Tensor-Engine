@@ -36,8 +36,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated,
-                          Structure)
+from .assumptions import (ADAFACTOR_ENTRYWISE, ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
+                          Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -474,7 +474,7 @@ class Elementwise(Transform):
     damped: bool = True
     memory_class: MemoryClass | None = None
     structure = Structure.SIGN
-    entrywise = True            # Unexecuted Adafactor uses an entrywise scale model, not its factored implementation.
+    entrywise = True            # Adafactor too, by its stated entrywise reading (ADAFACTOR_ENTRYWISE)
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     def __post_init__(self):
@@ -508,14 +508,15 @@ class Elementwise(Transform):
         return not self.damped
 
     @property
+    def _reading(self):         # what holds at every step, including the first
+        return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + ((ADAFACTOR_ENTRYWISE,) if self.power != 1 else ())
+
+    @property
     def assumes(self):
-        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-        return assumptions + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
+        return self._reading + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
 
     def assumptions_for(self, first_update: int | None) -> tuple:
-        if first_update == 1:
-            return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-        return self.assumes
+        return self._reading if first_update == 1 else self.assumes
 
     @property
     def name(self):

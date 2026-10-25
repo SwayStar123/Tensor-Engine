@@ -116,6 +116,7 @@ ASSUMPTION_DISPOSITIONS = {
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
+    "adafactor_entrywise": "modelling simplification — Adafactor's factored moment, relative step and clipping are not derived",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",

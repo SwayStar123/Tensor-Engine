@@ -548,7 +548,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
 - **O(1) per-group constants** from the limit (T11).
 - **Adafactor's descriptor** is Adam with ε on g²: it drops the factored second moment (exact only for a rank-one g²
-  mean), the relative step and update clipping (2026-10-25; todo 11).
+  mean), the relative step and update clipping, now stated as `ADAFACTOR_ENTRYWISE` (2026-10-25; todo 11).
 - **Uniqueness modulo gauge:** the full quotient theorem remains open; the two-sided form is false (T8).
 - **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
   remains open (todo P0.8).
