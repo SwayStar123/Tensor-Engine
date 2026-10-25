@@ -2,9 +2,9 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NetLaw.lean. -/
 import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.NetLaw.Muon
-import TensorEngine.Proofs.NetLaw.Sgd
-import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
-import TensorEngine.Proofs.Programs.General.X.MlpTDefs
+import TensorEngine.Ops.Elementwise
+import TensorEngine.Proofs.Programs.Adam.TanhAdam
+import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 namespace TensorEngine
 

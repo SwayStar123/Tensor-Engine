@@ -15,7 +15,6 @@ from .core import Claim
 
 AREA = "BatchLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluDefs",
-                                 "TensorEngine.Proofs.BatchLimit.TanhLogistic",
                                  "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

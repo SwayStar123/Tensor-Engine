@@ -1,8 +1,7 @@
 import TensorEngine.Generated.NetLaw
-import TensorEngine.Proofs.NetLaw.Lemmas
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
-import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
+import TensorEngine.Proofs.NetLaw.Sgd
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
+import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
 namespace TensorEngine
 

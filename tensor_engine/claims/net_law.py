@@ -5,8 +5,8 @@ from .adam_limit import PIVOT
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.NetLaw.Sgd",
-                "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs", "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Ops.Elementwise",
+                "TensorEngine.Proofs.Programs.Adam.TanhAdam", "TensorEngine.Proofs.Programs.NonSmooth.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(

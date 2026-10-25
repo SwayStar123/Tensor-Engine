@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/BatchLimit.lean. -/
 import TensorEngine.Proofs.BatchLimit.Dedup
 import TensorEngine.Proofs.BatchLimit.ReluDefs
-import TensorEngine.Proofs.BatchLimit.TanhLogistic
 import TensorEngine.Proofs.BatchLimit.Trained
 
 namespace TensorEngine

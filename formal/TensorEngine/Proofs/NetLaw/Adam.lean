@@ -9,7 +9,7 @@
    * the run is a measurable function of the weights (`measurable_run`), and the read-off map pushes the array law
      forward to `netLaw` (`netLaw_tendsto`). -/
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Programs.Adam.TanhAdam
+import TensorEngine.Proofs.Programs.Adam.Limit
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory Filter Topology Finset

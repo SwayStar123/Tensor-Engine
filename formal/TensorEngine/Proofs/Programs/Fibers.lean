@@ -5,11 +5,9 @@
    Muon batch programs. -/
 import Mathlib.Data.Real.Basic
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Algebra.Order.Field.Basic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Ring
 import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Order.Interval.Finset.Nat
 
 open Finset
 
