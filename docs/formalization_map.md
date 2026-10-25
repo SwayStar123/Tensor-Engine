@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (10718 of 144716 lines); **claim-count share: 22%** (133 of 613 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 23%** (33579 of 144716 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 31%; 31% including TP. Generated Lean is not counted in those hand-written shares: 27272 lines, of which 17248 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (10718 of 144477 lines); **claim-count share: 22%** (133 of 613 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 23%** (33579 of 144477 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 31%; 31% including TP. Generated Lean is not counted in those hand-written shares: 27280 lines, of which 17248 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -70,8 +70,8 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6270 | 4.3% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 44904 | 31.0% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 47574 | 32.9% | none (research) |
+| extra | 44904 | 31.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 47335 | 32.8% | none (research) |
 | unreached | 1161 | 0.8% | none (no root uses it) |
 
 ### Per area
@@ -80,18 +80,18 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 27532 | 1% | extra | 0 / 35 | - | 766 (0) |
+| Programs | 27525 | 1% | extra | 0 / 35 | - | 766 (0) |
 | Blocks | 14169 | 0% | extra | 0 / 40 | - | 506 (0) |
 | RuleCheck | 12848 | 99% | rule model | 0 / 6 | - | 56 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | TrainedStack | 4588 | 89% | rule model | 0 / 22 | - | 407 (0) |
-| AttentionLimit | 4527 | 0% | extra | 0 / 10 | - | 166 (0) |
-| AdamBatch | 4265 | 0% | research | 0 / 16 | - | 311 (0) |
+| AttentionLimit | 4532 | 0% | extra | 0 / 10 | - | 168 (0) |
+| AdamBatch | 4237 | 0% | research | 0 / 16 | - | 311 (0) |
 | PreNormLimit | 4122 | 0% | research | 0 / 12 | - | 231 (0) |
 | TrainedDeep | 3672 | 99% | rule model | 0 / 10 | - | 205 (0) |
 | TrainedRules | 3627 | 93% | rule model | 1 / 18 | rules | 250 (0) |
-| MuonBatch | 3275 | 6% | research | 1 / 7 | step_constants | 135 (0) |
-| AttentionAdam | 2725 | 0% | research | 0 / 9 | - | 140 (0) |
+| MuonBatch | 3090 | 7% | research | 1 / 7 | step_constants | 135 (0) |
+| AttentionAdam | 2690 | 0% | research | 0 / 9 | - | 140 (0) |
 | AdamRelu | 2614 | 0% | research | 0 / 8 | - | 84 (0) |
 | AttentionHeads | 2612 | 0% | extra | 0 / 8 | - | 104 (0) |
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
@@ -101,7 +101,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | RuleBundles | 2098 | 84% | rule model | 0 / 9 | - | 108 (0) |
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 (0) |
 | NormAdam | 2043 | 0% | research | 0 / 8 | - | 114 (0) |
-| BatchLimit | 1704 | 0% | research | 0 / 8 | - | 95 (0) |
+| BatchLimit | 1715 | 0% | research | 0 / 8 | - | 101 (0) |
 | Solver | 1679 | 0% | cited | 0 / 3 | - | 16500 (16484) |
 | RuleModel | 1677 | 100% | rule model | - | - | 343 (0) |
 | StreamMix | 1640 | 96% | rule | 10 / 10 | primitives | 205 (0) |
