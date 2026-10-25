@@ -135,17 +135,30 @@ def tangent_rotation(old: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
     u = old.reshape(-1) / old.norm()
     v = new.reshape(-1) / new.norm()
     s = u + v
-    return torch.eye(u.numel(), dtype=u.dtype, device=u.device) - torch.outer(s, s) / (1 + u @ v) + 2 * torch.outer(v, u)
+    eye = torch.eye(u.numel(), dtype=u.dtype, device=u.device)
+    return eye - torch.outer(s, s) / (1 + u @ v) + 2 * torch.outer(v, u)
 
 
-def transported_perturbations(initial, trained, initial_states, trained_states):
+def state_rotations(initial_states, trained_states):
+    return [tangent_rotation(old, new) for old, new in zip(initial_states, trained_states, strict=True)]
+
+
+def transported_perturbations(initial, trained, rotations):
     """E_j = R_(j+1)^T A'_j R_j - A_j: trained tangent maps carried back to the initial tangent spaces.
 
     Raw A'_j - A_j would carry the O(lambda) per-block projection mismatch, which cancels in the product; the rotations
     leave every product's norm unchanged."""
-    rotations = [tangent_rotation(old, new) for old, new in zip(initial_states, trained_states, strict=True)]
     return [rotations[layer + 1].T @ matrix @ rotations[layer] - base
             for layer, (base, matrix) in enumerate(zip(initial, trained, strict=True))]
+
+
+def rotation_drift(rotations, states):
+    """P_(j+1) (R_(j+1)^T R_j - I) P_j: the transport part of E_j acting through a block's identity (up to its 1 + O(c)
+    normalisation factor)."""
+    projections = [_tangent(state) for state in states]
+    eye = torch.eye(projections[0].shape[0], dtype=projections[0].dtype, device=projections[0].device)
+    return [projections[layer + 1] @ (rotations[layer + 1].T @ rotations[layer] - eye) @ projections[layer]
+            for layer in range(len(rotations) - 1)]
 
 
 def insertion_norms(base, perturbations, order: int = 2):
@@ -169,44 +182,46 @@ def insertion_norms(base, perturbations, order: int = 2):
     return maxima, full
 
 
-def first_insertion_term_norm_sum(base, perturbations) -> float:
-    """sum_j ||A_(L..j+1) E_j A_(j-1..1)||: the full-interval first-order scale with no cancellation between blocks."""
-    eye = torch.eye(base[0].shape[0], dtype=base[0].dtype, device=base[0].device)
-    prefixes = [eye]
-    for matrix in base[:-1]:
-        prefixes.append(matrix @ prefixes[-1])
-    total = 0.0
-    suffix = eye
-    for layer in reversed(range(len(base))):
-        total += float(torch.linalg.matrix_norm(suffix @ perturbations[layer] @ prefixes[layer], ord=2))
-        suffix = suffix @ base[layer]
-    return total
+def _placed(perturbations, states, source: int, layer: int, norm):
+    """E_source re-projected onto block layer's tangent spaces, rescaled to operator norm ``norm``."""
+    matrix = _tangent(states[layer + 1]) @ perturbations[source] @ _tangent(states[layer])
+    return matrix * norm / torch.linalg.matrix_norm(matrix, ord=2)
 
 
-def insertion_controls(perturbations, states, generator):
-    """Nulls keeping the block norms ||E_j||: random block signs, a random block permutation, and the coherent control
-    with every E_j a copy of E_0 (moved copies are re-projected onto block j's tangent spaces and rescaled)."""
-    projections = [_tangent(state) for state in states]
+def insertion_nulls(perturbations, states, generator):
+    """Random nulls keeping the block norms ||E_j||: independent block signs and a block permutation."""
     norms = [torch.linalg.matrix_norm(matrix, ord=2) for matrix in perturbations]
-
-    def placed(source, layer, norm):
-        matrix = projections[layer + 1] @ perturbations[source] @ projections[layer]
-        return matrix * norm / torch.linalg.matrix_norm(matrix, ord=2)
-
-    depth = len(perturbations)
-    signs = torch.randint(0, 2, (depth,), generator=generator) * 2 - 1
-    order = torch.randperm(depth, generator=generator)
+    signs = torch.randint(0, 2, (len(perturbations),), generator=generator) * 2 - 1
+    order = torch.randperm(len(perturbations), generator=generator)
     return {
         "sign": [int(sign) * matrix for sign, matrix in zip(signs, perturbations, strict=True)],
-        "permuted": [placed(int(source), layer, norms[int(source)]) for layer, source in enumerate(order)],
-        "coherent": [placed(0, layer, norms[layer]) for layer in range(depth)],
+        "permuted": [_placed(perturbations, states, int(source), layer, norms[int(source)])
+                     for layer, source in enumerate(order)],
     }
 
 
-def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 2, order: int = 2):
-    """Insertion statistics of the shipped alpha = 1/2 Adam path at each step endpoint, with E split into its own-
-    parameter part (trained block at the initial state) and the rest (moved input and transport), plus the nulls."""
+def coherent_control(perturbations, states):
+    """Every E_j replaced by E_0 placed at block j with norm ||E_j||: what coherent growth looks like."""
+    return [_placed(perturbations, states, 0, layer, torch.linalg.matrix_norm(matrix, ord=2))
+            for layer, matrix in enumerate(perturbations)]
+
+
+def relu_flips(initial_model, model, initial_states, trained_states) -> int:
+    """Number of hidden units whose pre-activation sign differs between the initial and the trained path."""
+    return sum(int(((_block_values(initial_model, layer, old)["W_a"] > 0)
+                    != (_block_values(model, layer, new)["W_a"] > 0)).sum())
+               for layer, (old, new) in enumerate(zip(initial_states[:-1], trained_states[:-1], strict=True)))
+
+
+def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 2, order: int = 2,
+                       draws: int = 3):
+    """Insertion statistics of the shipped alpha = 1/2 Adam path at each step endpoint.
+
+    Variants: the trained E, its own-parameter part (trained block at the initial state), the rotation drift, the
+    coherent control and ``draws`` draws of each random null. Each row: step, variant, draw, B1/B2 (max, full),
+    sum ||E_j||, max and mean ||E_j|| sqrt(L), then the step's ReLU flips per block and mean stream displacement RMS."""
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    initial_model = copy.deepcopy(model)
     _, recorded = _forward(model, x, record=True)
     initial_states = [state.detach() for state in _states(recorded)]
     initial = [matrix.detach() for matrix in block_tangent_jacobians(model, initial_states)]
@@ -218,20 +233,27 @@ def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps:
         optimizer.zero_grad()
         objective.backward()
         optimizer.step()
-        _, recorded = _forward(model, x, record=True)
+        with torch.no_grad():
+            _, recorded = _forward(model, x, record=True)
         trained_states = [state.detach() for state in _states(recorded)]
+        rotations = state_rotations(initial_states, trained_states)
         trained = [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)]
-        perturbations = transported_perturbations(initial, trained, initial_states, trained_states)
+        perturbations = transported_perturbations(initial, trained, rotations)
         own = [matrix.detach() - base for matrix, base in
                zip(block_tangent_jacobians(model, initial_states), initial, strict=True)]
-        variants = {"trained": perturbations, "own": own,
-                    "rest": [total - part for total, part in zip(perturbations, own, strict=True)],
-                    **insertion_controls(perturbations, initial_states, generator)}
-        for name, variant in variants.items():
-            maxima, full = insertion_norms(initial, variant, order)
-            rows.append((step, name, *maxima, *full,
-                         sum(float(torch.linalg.matrix_norm(matrix, ord=2)) for matrix in variant),
-                         first_insertion_term_norm_sum(initial, variant)))
+        variants = [("trained", 0, perturbations), ("own", 0, own),
+                    ("rotation", 0, rotation_drift(rotations, initial_states)),
+                    ("coherent", 0, coherent_control(perturbations, initial_states))]
+        for draw in range(draws):
+            variants += [(name, draw, maps) for name, maps in
+                         insertion_nulls(perturbations, initial_states, generator).items()]
+        flips = relu_flips(initial_model, model, initial_states, trained_states) / depth
+        displacement = sum(_rms(new - old) for old, new in zip(initial_states, trained_states)) / (depth + 1)
+        for name, draw, maps in variants:
+            maxima, full = insertion_norms(initial, maps, order)
+            norms = torch.stack([torch.linalg.matrix_norm(matrix, ord=2) for matrix in maps])
+            rows.append((step, name, draw, *maxima, *full, float(norms.sum()), float(norms.max()) * depth ** 0.5,
+                         float(norms.mean()) * depth ** 0.5, flips, displacement))
     return rows
 
 
@@ -255,14 +277,15 @@ def print_measurement(rows):
 
 
 def print_insertions(widths, depths, seeds, base_lrs):
-    print("width depth lr seed step variant B1_max B2_max B1_full B2_full sum_E sum_first_terms_full")
+    print("width depth lr seed step variant draw B1_max B2_max B1_full B2_full sum_E max_E_sqrtL mean_E_sqrtL "
+          "flips_per_block displacement_rms")
     for width in widths:
         for depth in depths:
             for base_lr in base_lrs:
                 for seed in range(seeds):
-                    for step, variant, *values in run_insertion_case(width, depth, seed, base_lr):
-                        print(width, depth, base_lr, seed, step, variant, " ".join(f"{v:.6g}" for v in values),
-                              flush=True)
+                    for step, variant, draw, *values in run_insertion_case(width, depth, seed, base_lr):
+                        print(width, depth, base_lr, seed, step, variant, draw,
+                              " ".join(f"{v:.6g}" for v in values), flush=True)
 
 
 def main():
