@@ -525,3 +525,45 @@ depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `m
 On this finite grid (n <= 64 at L = 64; n = 128 only at L = 16; L = 256 unrun) the supremum does not grow from L = 16 to
 64 at widths 32 and 64. At lr .05 the trained endpoints stay within init seed variation; lr .5 reduces the norms. These
 are observations, not a proof; exact all-pairs SVD is quadratic in depth.
+
+## The L^-1/2 score read at α = ½ is real (2026-10-25)
+
+`deep_transformer(stream="normalized", branch_scale=L^-1/2)`, Adam. Derived: gains (init, lr) q (1, 1), k (L^-1/2,
+L^-1/2), W_q, W_k lr n^-1, scores L^-1/2, `probs` reported degenerate. Verdict: a genuine corner of a forced tradeoff,
+not a gauge artifact; which corner is the order's convention.
+
+1. *The split is gauge, the product is not* (proof). Scores read the gains only through g_q ⊙ g_k. Adam is equivariant
+   under W = sV (lr × s, ε / s), so (g_q, g_k) → (c g_q, g_k / c) with matching lr and ε leaves the trajectory of the
+   function unchanged; the engine agrees (init L^-1/4 each: lr L^-1/4 each, identical `regimes` and `lazy`). The
+   product sets the score scale and softmax is not scale-invariant, so no gauge moves it. Without q/k norms the same
+   L^-1/2 lands on W_k (init and lr): the read does not come from the gain primitive.
+2. *Input-independent bound* (proof). RMSNorm (ε ≥ 0) gives |q̂|, |k̂| ≤ √d_h, so |s_ij| ≤ m d_h max_c |g_q,c g_k,c| for
+   every input (m the score multiplier). Adam's per-coordinate step is ≤ C(β) η (bias-corrected, bounded t), so after t steps the product is
+   ≤ L^-1/2 (1 + C η₀ t)²: scores reach Θ(1) only after t ~ L^1/4 steps, never in Θ(1) steps, whatever the stream
+   drift. The softmax is uniform plus J_u s (linear) for every input.
+3. *The tradeoff is forced* (proof sketch, on the engine's stability rows). Stability caps a block's own branch change
+   at L^-1/2, hence own Δprobs and (softmax Jacobian Θ(1) at fixed key count, off its row-constant kernel) own Δscores
+   at L^-1/2. Nondegenerate scores are then Θ(1) by init, so the q/k side is lazy; non-lazy scores are ≲ L^-1/2, so
+   degenerate (by 2 the drift cannot help). No stable parametrisation has both. The engine's two corners attain each
+   side: derived (q/k non-lazy, `probs` degenerate) and unit gains (nondegenerate; W_q, W_k, gains, scores lazy).
+4. *Neither corner dominates.* In both, `probs`'s own change is L^-1/2 and linear in the learned score change (`probs`
+   lazy in both). Derived: the score map is learned at its own scale (bilinear in the q/k updates), attention is uniform
+   plus an L^-1/2 learned correction, and the stream drift moves `probs` by L^-1/2 only. Unit: a Θ(1) random attention
+   pattern from init, which responds Θ(1) and nonlinearly to the drift, plus an L^-1/2 learned part linear in the q/k
+   updates.
+5. *The engine's choice.* non_lazy fails for the branch interior at both corners (the checked witness: `probs`'s own
+   change, the imposed write, the saturated change of `res_attn_norm`), so all-or-nothing enforcement falls back to the
+   upstream-first order, which maximises W_q's lr first and then shrinks the gain product. That is the documented
+   convention, not a derived priority, and the reported witness is the branch-interior conflict, not the scores
+   tradeoff of 3. Separately, `Assumptions(desiderata=("nondegenerate",))`, attainable (unit gains), still returns the
+   degenerate point ("order solution kept: enforced solution still violates the requested desiderata"): the scores
+   read's alternatives read the change bound variables of `q_norm` / `k_norm` (Dshared, Dprop), which the LP leaves at
+   0 above their attained L^-1/2, so the relaxed maximum is the order point.
+
+Measured (`experiments/half_depth_scores.py`, float64, d_model 64, T 8, base lr 0.01, seeds 0-2, mean; sd ≤ 0.08 on
+the deviations and ≤ 0.1 on Δprobs): max |probs − uniform| tracks the null softmax(cZ) at c = the measured score RMS
+(derived, init: .33/.36, .23/.25, .13/.13, .07/.07 at L = 4/16/64/256) and the unit corner tracks c = 1 (.55-.70 vs
+.61-.79). Score RMS ×L^1/2 at init 1.01, 1.00, 1.00, 1.00; after 3 steps .085 at L = 256 (bound 4 × .066 = .27).
+Max |Δprobs| after 3 steps: derived .53, .36, .25, .12 (≈ L^-1/2 from 64 to 256), unit .74, .69, .74, .77. The
+attention branch's relative change is the same at both corners (.66-.87 after 3 steps, within .05 at each L ≥ 16):
+it is carried by the values through the drift, so it does not discriminate the corners.
