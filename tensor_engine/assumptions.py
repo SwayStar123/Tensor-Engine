@@ -267,7 +267,8 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "pre-normalisation sum has RMS bounded below by a depth-independent constant, and the operator norm of every "
     "stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent space at h_m, is bounded "
     "by a depth-independent constant for all l < m. For random initialization this is a width-first, high-probability "
-    "claim, uniform in depth and in the stated bounded range of the base learning rate")
+    "claim, uniform in depth and in the stated bounded range of the base learning rate; at finite width the branch-RMS "
+    "minimum over L blocks needs n >~ log L even at init (`docs/research/hdepth_one_step.md`, Init suffix bound)")
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
