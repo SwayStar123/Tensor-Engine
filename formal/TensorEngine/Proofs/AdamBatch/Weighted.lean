@@ -15,7 +15,6 @@ noncomputable section
 namespace TensorEngine.Programs.AdamBatch
 
 open GenX Limits InProb
-open GenX.MuonBatch (le_of_fibers)
 
 variable {d : ℕ}
 

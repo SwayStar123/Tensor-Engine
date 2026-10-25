@@ -4,7 +4,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.GramThm
-import TensorEngine.Proofs.MuonBatch.Dedup
+import TensorEngine.Proofs.Programs.Fibers
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -16,7 +16,6 @@ noncomputable section
 namespace TensorEngine.Programs.AdamBatch
 
 open InProb
-open GenX.MuonBatch (card_fiber_div)
 open GenX (ylogistic)
 
 variable {d : ℕ}

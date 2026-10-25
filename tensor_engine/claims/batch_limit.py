@@ -14,7 +14,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "BatchLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.ReluDefs",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Dedup", "TensorEngine.Proofs.BatchLimit.ReluDefs",
                                  "TensorEngine.Proofs.BatchLimit.TanhLogistic",
                                  "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -278,6 +278,35 @@ BATCH_MLP_TANH_LOGISTIC = Claim(
 """,
 )
 
+_EXP = "(BatchLimit.tanhCfg d B 0 T hB (fun b => X (σ b)) (fun b => y (σ b)) η)"
+_WCFG = "(BatchLimit.wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η)"
+
+BATCH_MLP_TANH_WEIGHTED = Claim(
+    name="batch_mlp_tanh_weighted",
+    used_by="unequal-multiplicity batches trained by SGD: the limit is the weighted distinct batch's",
+    statement=("tanh with per-example logistic losses. An expanded batch of B samples (sample b has input x_(σ b) and "
+               "label y_(σ b) of one of B' distinct samples; class u has m_u ≥ 1 samples; no evaluation inputs; any "
+               "inputs, labels, d, T, η) trains exactly like the distinct batch with the loss derivative of class u "
+               "weighted by B' m_u / B (`wTanhCfg`; `Programs.Agg`, `BatchLimit.Cfg.tState_exp`). Hence the executed "
+               "output of the expanded batch on its sample b after t ≤ T SGD steps converges in probability to the "
+               "limit moment of the weighted distinct batch at the class σ b. Non-vacuity (second conjunct): B = 3, "
+               "σ = 0, 0, 1 gives multiplicities 2 and 1."),
+    terms=(),
+    lean_identity=f"""
+(∀ (d B B' T : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
+  (∀ b < B, σ b < B') → (∀ u < B', ((Finset.range B).filter fun b => σ b = u).card = mult u) →
+  (∀ u < B', 0 < mult u) → ∀ t ≤ T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw ({_EXP}.K + 1) n {{Ws | ε ≤ |BatchLimit.netOut Real.tanh
+        ({_EXP}.tState Ws t).2.1 ({_EXP}.tState Ws t).1 ({_EXP}.tState Ws t).2.2 ({_EXP}.inp b)
+      - {_WCFG}.momLim ({_WCFG}.outIdx (t * B' + σ b))|}}) Filter.atTop (nhds 0)) ∧
+(let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
+  let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
+  (∀ b < 3, σ b < 2) ∧ (∀ u < 2, ((Finset.range 3).filter fun b => σ b = u).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
+    mult 0 ≠ mult 1)
+""",
+)
+
+
 CLAIMS: tuple[Claim, ...] = (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                              BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES,
-                             BATCH_RELU_MLP_T_STEPS, BATCH_MLP_TANH_LOGISTIC)
+                             BATCH_RELU_MLP_T_STEPS, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED)
