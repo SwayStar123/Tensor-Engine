@@ -722,6 +722,29 @@ theorem momentum_walk_ema_covariance_identity_holds : momentum_walk_ema_covarian
     rw [this]
     field_simp
 
+theorem sde_filtered_noise_identity_holds : sde_filtered_noise_identity := by
+  intro β s2 h0 h1 hs
+  have hb : 0 ≤ 1 - β := by linarith
+  refine ⟨?_, ?_, ?_⟩
+  · have := (momentum_walk_ema_covariance_identity_holds β 0 h0 h1).mul_right s2
+    convert this using 1
+    · funext l
+      simp only [add_zero]
+      ring
+    · simp
+  · apply mul_le_mul_of_nonneg_right _ hs
+    exact div_le_div_of_nonneg_left hb (by linarith) (by linarith)
+  · apply mul_le_mul_of_nonneg_right _ hs
+    exact div_le_self hb (by linarith)
+
+theorem sde_filtered_noise_scaling_holds : sde_filtered_noise_scaling := by
+  intro N n k hN
+  rw [← Real.rpow_natCast (N ^ n) 2, ← Real.rpow_mul hN.le, ← Real.rpow_add hN, Real.sqrt_eq_rpow,
+    ← Real.rpow_mul hN.le]
+  congr 1
+  push_cast
+  ring
+
 /-! ### sde.py: McCandlish et al.'s gradient noise scale (proofs in `Proofs/SchedulesNoise.lean`) -/
 
 theorem gradient_noise_scale_identity_holds : gradient_noise_scale_identity := SchedNoise.identity
