@@ -317,8 +317,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories (`BSym`), and for
         gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and limitations:
         findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
-        certificate for non-laziness (response-energy bound (45)), the Lean wiring of the forced-response theorem
-        (Theorems 2--5, separate branch), multistep training and the joint width-depth ray.
+        certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
+        training and the joint width-depth ray.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
@@ -352,7 +352,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           witness for both plain and QK-normalised attention (the present witness proves only a conditional bound and
           nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
+        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history; one astra attempt
+          2026-10-22 produced nothing): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
@@ -363,13 +364,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - engine (P0.7.4 partial): initialization-map and grown-map routing and its positivity inventory are
-          implemented and regression-tested; Lean's `prop` is the merged channel max(PROP, PROP_GROWN) read
-          independently over depth: the routing is verified in Python only, and on residual, depth_push, hyper_residual
-          and depth_read Lean under-reads the engine's coherent PROP_GROWN read (follow-up (A), P0.8). Open:
-          establish the propagated-channel policy for general gradient histories beyond the finite one-step check.
+        - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
+          2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
+          horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
+          dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
+        - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, its
+          positivity inventory, and checked formal term selection are implemented and regression-tested. Open: derive the stated full operator-norm
+          premise from the residual transform; an aligned action scale alone does not imply it. The RuleCheck soundness
+          proof (`delta_residual_sound`) covers the shared / local / prop channels, not the grown-map branch. Separately, establish
+          the propagated-channel policy for general gradient histories beyond the finite one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
-          histories, remains a stated assumption; its stability upper bound is unconditional.
+          histories, remains a separate stated assumption.
           Validation: measure the cross-layer coherence of grown-map propagation on a small trained pretrained-block
           or mHC replica (validation only, never an input).
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.

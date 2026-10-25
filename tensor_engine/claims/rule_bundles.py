@@ -17,8 +17,8 @@ from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-LEAN_IMPORTS: tuple[str, ...] = (
-                                 "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real",
+                                 "TensorEngine.Proofs.HDepth.ForcedResponse")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
 # scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles, and the
@@ -267,6 +267,47 @@ RESIDUAL_DEPTH_SUMS = Claim(
 """,
 )
 
+FORCED_RESPONSE_EXACT = Claim(
+    name="forced_response_exact",
+    used_by="formal statement only (the engine does not read the finite-dimensional attainment result)",
+    statement=("The least forced-response constant for a finite-dimensional linear recurrence is the square root "
+               "of its response Gram norm, with a nonzero attaining forcing."),
+    terms=(),
+    lean_identity="""
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+    (A : ℕ → E →L[ℝ] E) {L : ℕ}, 1 ≤ L → ∀ {m : ℕ}, m ≤ L →
+    (∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+      ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+    ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧
+      0 < HDepth.forcingSq L (u 0) d ∧
+      ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d
+""",
+)
+
+FORCED_RESPONSE_NEAR_IDENTITY = Claim(
+    name="forced_response_near_identity",
+    used_by="rules.grown_response (the relative PROP_GROWN response accumulated through a stream)",
+    statement=("If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by "
+               "sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero."),
+    terms=((),),
+    lean_identity="""
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+    (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+    ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+      (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+        ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
+""",
+    lean_scaling="""
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+    (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+    ∃ C : ℝ, ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+      (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+        ‖u m‖ ≤ C * (L : ℝ) ^ (0 : ℝ) * Real.sqrt (HDepth.forcingSq L (u 0) d)
+""",
+)
+
 RESIDUAL_BRANCH_ORTHOGONAL = Claim(
     name="residual_branch_orthogonal",
     used_by=("`ResidualClaims` (its orthogonality hypotheses: branch vs start, branch vs earlier branch, propagated "
@@ -370,7 +411,9 @@ RESIDUAL_CLAIMS_REAL = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_LINEAR_VALUES,
                              ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                             RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
+                             RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_EXACT, FORCED_RESPONSE_NEAR_IDENTITY,
+                             RESIDUAL_BRANCH_ORTHOGONAL,
+                             RESIDUAL_STACK_FORWARD_REAL,
                              RESIDUAL_CLAIMS_REAL)
 
 # the claims, exported by name from `tensor_engine.claims`

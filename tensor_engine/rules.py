@@ -33,7 +33,7 @@ from .assumptions import Assumptions, Choice, Coherence, GradientScale, Propagat
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
-                     PROPAGATION_SPLIT)
+                     PROPAGATION_SPLIT, FORCED_RESPONSE_NEAR_IDENTITY)
 from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
 from .errors import DerivationError
 from .graph import Op
@@ -172,6 +172,21 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
             tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
+
+
+def grown_response(depth: Mono, per_block, stream, ctx: RuleContext, op: Op) -> list:
+    """Bound a coherently accumulated grown-map action: the near-identity response (claims.FORCED_RESPONSE_NEAR_IDENTITY)
+    and the coherent depth sum of the per-block actions (claims.RESIDUAL_DEPTH_SUMS); the latter is dominated while the
+    near-identity row holds and keeps the bound sound where it is violated."""
+    relative = per_block - stream
+    ctx.require_le(
+        per_block + depth,
+        stream,
+        f"per-block grown-map action through {op.output.name} must be at most L^-1 relative to its incoming "
+        "stream change",
+    )
+    response = [stream + gain for gain in FORCED_RESPONSE_NEAR_IDENTITY.exponent(depth=depth, per_block=relative)]
+    return response + [per_block + gain for gain in sum_gains(depth, Coherence.ALIGNED)]
 
 
 def stream_depth_tied(op, assumptions) -> bool:
@@ -442,7 +457,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
                  "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT",
-                 "MUL_DELTA")
+                 "MUL_DELTA", "FORCED_RESPONSE_NEAR_IDENTITY")
 
 
 def bind_claims(names) -> None:

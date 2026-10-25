@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/RuleBundles.lean. -/
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleBundles.Real
+import TensorEngine.Proofs.HDepth.ForcedResponse
 open MeasureTheory
 open ProbabilityTheory
 
@@ -90,6 +91,37 @@ def residual_depth_sums_identity : Prop :=
     ∀ c : ℝ, (∀ m m', m ≠ m' → ∫ ω, Rules.Bundles.cross (fun i => y m i ω) (fun i => y m' i ω) ≤ c) →
       ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω)
         ≤ (∑ m, ∫ ω, Ops.meanSquare n (fun i => y m i ω)) + (M : ℝ) * ((M : ℝ) - 1) * c
+
+/-- The least forced-response constant for a finite-dimensional linear recurrence is the square root of its response Gram norm, with a nonzero attaining forcing.
+    Used by: formal statement only (the engine does not read the finite-dimensional attainment result). -/
+def forced_response_exact_identity : Prop :=
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+      (A : ℕ → E →L[ℝ] E) {L : ℕ}, 1 ≤ L → ∀ {m : ℕ}, m ≤ L →
+      (∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+        ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+      ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧
+        0 < HDepth.forcingSq L (u 0) d ∧
+        ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d
+
+/-- If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero.
+    Used by: rules.grown_response (the relative PROP_GROWN response accumulated through a stream).
+    Read by (generated): rules.grown_response. -/
+def forced_response_near_identity_identity : Prop :=
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+      (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+      ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+        (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+          ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
+
+/-- Exponent reading of `forced_response_near_identity_identity` (coefficients generated from the engine). -/
+def forced_response_near_identity_scaling : Prop :=
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+      (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+      ∃ C : ℝ, ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+        (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+          ‖u m‖ ≤ C * (L : ℝ) ^ (0 : ℝ) * Real.sqrt (HDepth.forcingSq L (u 0) d)
 
 /-- A branch whose last op is a random matrix, b_i = (sum_c W_ic w_c) kf, with the entries of W in L^2 and mean zero and the matrix W INDEPENDENT of the pair (a, w) (`IndepFun` of W and the pair of vectors), a and w with L^2 entries: E cross(a, b) = 0 exactly, where cross(u, w) = (sum_i u_i w_i)/n. Taking a = the stream's start, an earlier block's branch, or an earlier block's change gives the orthogonality hypotheses of `ResidualReal` (forward identity claims.RESIDUAL_FORWARD, and the orthogonal depth-sum reading `residual_depth_sums`) whenever the later block's last matrix is independent of everything earlier. These are statements about INIT weights (or the hybrid base point where the changes are independent of them: the gradient-independence assumption); a trained block's matrix depends on later blocks' weights through the backward pass, so the independence fails and with it, in general, the orthogonality. Not covered: the independence of the matrix from the pair in a trained network.
     Used by: `ResidualClaims` (its orthogonality hypotheses: branch vs start, branch vs earlier branch, propagated change vs earlier change); claims.RESIDUAL_FORWARD's remark on branches ending in a random matrix. -/

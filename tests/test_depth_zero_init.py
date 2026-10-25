@@ -1,12 +1,16 @@
 from fractions import Fraction
+from dataclasses import replace
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
-from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_COHERENT_READING, Propagation
+from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Propagation
+from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.primitives import depth_read
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tests.patching import patch_claim
 
 
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
@@ -82,7 +86,7 @@ def test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_t
     assert DEPTH_COHERENCE in random.stated
 
 
-def test_coherent_grown_reading_is_stated_only_on_a_growing_stream():
+def test_grown_near_identity_is_stated_only_on_a_growing_stream():
     zero = derive_for(prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",),
                       init={"W_b": "zero"})
     graph = Graph()
@@ -90,8 +94,30 @@ def test_coherent_grown_reading_is_stated_only_on_a_growing_stream():
     stream = graph.stream(graph.input("x", width), "stream", depth=Mono())
     graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()))
     fixed = derive_for(graph, ADAM)
-    assert GROWN_MAP_COHERENT_READING in zero.stated
-    assert GROWN_MAP_COHERENT_READING not in fixed.stated
+    assert GROWN_MAP_NEAR_IDENTITY in zero.stated
+    assert GROWN_MAP_NEAR_IDENTITY not in fixed.stated
+
+
+def test_grown_near_identity_premise_and_certificate_hypothesis_are_the_full_operator_norm():
+    reading = GROWN_MAP_NEAR_IDENTITY.statement
+    hypothesis = next(line for line in FORCED_RESPONSE_NEAR_IDENTITY.lean_identity.splitlines() if "A L l - 1" in line)
+    assert "full operator norm" in reading and "||A_l^(L) - I||" in reading
+    assert "not implied by one propagated direction" in reading
+    assert hypothesis.strip() == "(∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →"
+    assert "‖A L l - 1‖ ≤ K * (L : ℝ) ^ p" in FORCED_RESPONSE_NEAR_IDENTITY.lean_scaling
+    assert "u l" not in hypothesis
+
+
+def test_grown_near_identity_is_attached_exactly_with_a_grown_term_on_a_growing_stream(monkeypatch):
+    graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
+    graph.freeze("W_e", "W_a", "W_b")
+    derivation, updates = _stream_updates(monkeypatch, graph)
+    assert all(by[rules.Channel.PROP_GROWN] is None for by in updates)
+    assert GROWN_MAP_NEAR_IDENTITY not in derivation.stated
+
+    derivation, updates = _stream_updates(monkeypatch, init={"W_b": "zero"})
+    assert any(by[rules.Channel.PROP_GROWN] is not None for by in updates)
+    assert derivation.stated.count(GROWN_MAP_NEAR_IDENTITY) == 1
 
 
 def test_grown_map_attainment_is_stated_only_for_nondegeneracy():
@@ -104,18 +130,89 @@ def test_grown_map_attainment_is_stated_only_for_nondegeneracy():
 class _DeltaContext:
     assumptions = Assumptions()
 
-    def __init__(self, channel):
+    def __init__(self, channel, factor=Mono()):
         self.channel = channel
+        self._factor = factor
         self.emitted = []
+        self.requirements = []
 
     def factor(self, op):
-        return Mono()
+        return self._factor
 
     def emit(self, channel, term):
         self.emitted.append((channel, term))
 
     def require_le(self, expr, bound, why):
-        pass
+        self.requirements.append((expr, bound, why))
+
+
+def _residual_grown_response(alpha):
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
+    op = graph.residual(stream, x, "res", scale=Mono.of(depth=-alpha)).producer
+    ctx = _DeltaContext(rules.Channel.PROP_GROWN, Mono.of(depth=-alpha))
+    terms = rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+    (expr, bound, _), = ctx.requirements           # the near-identity row: per_block + depth <= stream
+    assert (expr, bound) == (Mono.of(depth=1 - alpha), Mono())
+    return terms
+
+
+def test_residual_grown_response_reads_near_identity_exponent(monkeypatch):
+    # [stream change, near-identity response, coherent depth sum L * per_block]
+    assert _residual_grown_response(Fraction(1)) == [Mono(), Mono(), Mono()]
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono(), Mono.of(depth=Fraction(1, 2))]
+
+    changed = replace(
+        rules.FORCED_RESPONSE_NEAR_IDENTITY,
+        terms=((('per_block', Fraction(1)),),),
+    )
+    patch_claim(monkeypatch, rules, "FORCED_RESPONSE_NEAR_IDENTITY", changed)
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono.of(depth=Fraction(-1, 2)),
+                                                         Mono.of(depth=Fraction(1, 2))]
+
+
+def test_grown_response_rejects_per_block_action_above_inverse_depth():
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
+    op = graph.residual(stream, x, "res", scale=Mono()).producer
+    ctx = solve._EvalContext(graph, Assumptions(), {})
+    ctx.channel = rules.Channel.PROP_GROWN
+
+    rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+
+    assert ctx.issues == [
+        "violated: per-block grown-map action through res must be at most L^-1 relative to its incoming stream "
+        "change (scale L)"
+    ]
+
+
+@pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
+def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, alpha):
+    checked = []
+    original = rules.grown_response
+
+    def record(depth, per_block, stream, ctx, op):
+        if isinstance(per_block, Mono) and isinstance(stream, Mono):
+            checked.append((depth, per_block, stream))
+        return original(depth, per_block, stream, ctx, op)
+
+    monkeypatch.setattr(rules, "grown_response", record)
+    derivation = derive_for(
+        prenorm_mlp_stack(Mono.of(depth=-alpha)),
+        ADAM,
+        Assumptions(),
+        init_independent_of=("depth",),
+        init={"W_b": "zero"},
+    )
+
+    assert derivation.issues == []
+    assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
+    assert checked
+    assert all((per_block + depth).le(stream) for depth, per_block, stream in checked)
 
 
 @pytest.mark.parametrize(
@@ -241,7 +338,8 @@ def test_solver_keeps_init_and_grown_stream_recurrences_separate():
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
     rows = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}).rows
     init_rows = [row for row, why in rows if str(why).startswith("init-map change of stream")]
-    grown_rows = [row for row, why in rows if str(why).startswith("grown-map change of stream")]
+    grown_rows = [row for row, why in rows if str(why).startswith((
+        "grown-map change of stream", "per-block grown-map action through"))]
 
     for row in init_rows:
         coefficients = {variable.kind: coefficient for variable, coefficient in row.coeffs}
@@ -257,7 +355,6 @@ def test_solver_keeps_init_and_grown_stream_recurrences_separate():
 
 
 def _propagation_coherence(depth, seed, zero_init):
-    import torch
 
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
 
@@ -370,15 +467,6 @@ def test_depth_read_logit_change_has_a_term_per_changed_source():
     assert depth_read._logit_change(op, [None, None], scales, ctx) == ([], [], [])
 
 
-class _CheckingContext(_DeltaContext):
-    def __init__(self, channel):
-        super().__init__(channel)
-        self.requires = []
-
-    def require_le(self, expr, bound, why):
-        self.requires.append(expr)
-
-
 @pytest.mark.parametrize(("channel", "kept", "moved"), [(rules.Channel.PROP, "init", "grown"),
                                                          (rules.Channel.PROP_GROWN, "grown", "init")])
 def test_depth_read_routes_its_output_change_and_checks_every_logit_change(channel, kept, moved):
@@ -391,7 +479,7 @@ def test_depth_read_routes_its_output_change_and_checks_every_logit_change(chann
     op = graph.depth_read(stack, "map", zero_init=False).producer
     scales = rules.ParamScales(Mono.of(width=-1), None, Mono.of(width="-3/2"))
     dx = Mono.of(depth=-1)
-    ctx = _CheckingContext(channel)
+    ctx = _DeltaContext(channel)
     ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
     logits = dict(zip(("update", "init", "grown"), depth_read._logit_change(op, [dx], scales, ctx)))
     reads = {k: [dl - Mono.of(depth=1) + Mono() + rules.aligned_gain(Mono.of(depth=1), ctx.assumptions.activation_alignment)
@@ -402,4 +490,15 @@ def test_depth_read_routes_its_output_change_and_checks_every_logit_change(chann
 
     assert terms == [dx, *reads[kept]]
     assert ctx.emitted == [(rules.Channel.PROP if moved == "init" else rules.Channel.PROP_GROWN, t) for t in reads[moved]]
-    assert sorted(ctx.requires, key=str) == sorted(logits["init"] + logits["grown"], key=str)
+    assert sorted((expr for expr, _, _ in ctx.requirements), key=str) == sorted(logits["init"] + logits["grown"], key=str)
+
+
+def test_residual_grown_branch_without_a_stream_change_reads_the_coherent_sum():
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
+    op = graph.residual(stream, x, "res", scale=Mono.of(depth=-1)).producer
+    ctx = _DeltaContext(rules.Channel.PROP_GROWN, Mono.of(depth=-1))
+    assert rules.delta(op, [Mono(), Mono()], [None, Mono()], None, ctx) == [Mono()]
+    assert ctx.requirements == []

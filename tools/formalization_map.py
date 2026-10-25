@@ -137,7 +137,7 @@ ASSUMPTION_DISPOSITIONS = {
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
-    "grown-map coherent reading": "stated note — the coherent grown-map depth sum is the Cauchy-Schwarz worst case; the looser independent reading is unproved",
+    "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
     "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
     "independent confinement ratios": "conditional modelling assumption — the anytime detector's pure-noise null treats sphere matrices as independent; shared minibatches correlate them",
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
@@ -438,7 +438,7 @@ def file_areas() -> dict[str, str]:
                 continue
             seen.add(m)
             owner[m].add(area)
-            todo += [i for i in imports[m] if i.startswith("TensorEngine.Proofs.")]
+            todo += [i for i in imports[m] if i.startswith(("TensorEngine.Proofs.", "TensorEngine.Generated."))]
     out = {}
     for module in imports:
         parts = module.split(".")

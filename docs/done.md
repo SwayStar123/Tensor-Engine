@@ -83,6 +83,9 @@
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
   Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
 
+- **P0.7.4 forced response, conditional (2026-10-22).** The generated engine claim proves a depth-uniform response
+  when the stated full operator norm relative to identity has per-block exponent at most -1.
+
 - **P0.7.4 propagation split, partial (2026-10-15).** Zero-init residual branches derive at alpha = 1/2;
   parameter-on-change terms route by the executed init map (decorrelating init actions separate from grown actions), and
   each reading states its own assumption. The positivity inventory covers both channels; the differential protocol compares Lean's
