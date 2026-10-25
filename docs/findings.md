@@ -292,7 +292,9 @@ n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
-A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
+For `B = d = 1` and one repeated input, every executed Adam step moves hidden features in the width limit exactly when
+the gradient history allows it (`adam_moving_event_iff`, Lean; positivity only, from a far-tail event). Cumulative
+movement for every history and a generic batch criterion remain open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale, stated (`attained step magnitude`) for every damped update; trained attainment reduces to a nonvanishing
