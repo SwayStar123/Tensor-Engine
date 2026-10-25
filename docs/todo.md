@@ -809,6 +809,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - range (fp16 loss scale per group, fp8 drift per gauge);
       - accumulation error (Higham–Mary √K·u, a stated assumption).
       Crossings are evaluated at the user's base constants. The results become lint checks.
+      Pathwise effects (cloud task 17):
+      - exact arithmetic is an unstated assumption of the exact-zero / deadlock / onset claims; rounding-seeded escape
+        takes ln(1/u)/λ;
+      - compounding bias (Adam's v in low precision) feeding back into the dynamics;
+      - hypothesis: under μP, function-space divergence between precisions is O(n^-1/2);
+      - the run-to-run noise floor for the JUPITER protocol.
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
         input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,
