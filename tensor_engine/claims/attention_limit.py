@@ -178,9 +178,9 @@ ATTENTION_T_STEPS_LIMIT = Claim(
                "(the gradient of the loss w.r.t. P_tpq) each converge in probability, to the limit moments m*_(fm t p), "
                "m*_(sc t p q), the causal softmax of the limit scores, and m*_(dp t p q) respectively "
                "(`attnMomStar`). Proof: `attention_t_steps_executed` (they ARE program moments at every width) and "
-               "`attention_limit`; (3) by continuity of the 2-Lipschitz softmax. The limit scores are still 0 after one SGD "
-               "step and, for d = S orthonormal tokens and the squared loss, nonzero after two "
-               "(`attention_step2_limit_general`; for other inputs numerical only, "
+               "`attention_limit`; (3) by continuity of the 2-Lipschitz softmax. For d = S orthonormal tokens and the squared loss the "
+               "limit scores are still 0 after one SGD step and nonzero after two (`attention_step2_limit_general`; "
+               "for other inputs numerical only, "
                "tests/test_claims_attention_limit.py::test_feature_learning_in_attention): the "
 "first-step loss gradient at the attention probabilities dP_0 = ⟨gA_0, V_0⟩_n is a contraction of "
                "independent Gaussians (limit 0). So the engine's maximal-update envelope for W_Q / W_K is not attained "
@@ -285,7 +285,7 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
                "(<emb, emb>, <rd, rd>, <fq, fq>, <fk, fk>, <fv, fv>, <fq, fk> = 0, <rd, fo_0> = 0, <bo_0, fv> = 0, "
                "<rd, fo_1p> = -eta (M c)_p, <fo_0p', fo_1p> = M_p'p, <bo_1p, fv_q> = -eta dl_1p (c P)_q, "
                "<bo_1p, bo_0p'> = c_p' dl_1p, with P the causal uniform window, M = P P^T, c = -y); (2) the limit "
-               "moments `attnMomStar` are the step-1 outputs f_1 = `Step2G.f1` (= -3 eta M c), the step-1 attention "
+               "moments `attnMomStar` are the step-1 scores 0 (attention still uniform after one step), the step-1 outputs f_1 = `Step2G.f1` (= -3 eta M c), the step-1 attention "
                "derivatives dP_1(p, q) = `Step2G.dP1` (= -3 eta c_1p g_q, g = P^T c) and the step-2 scores "
                "`Step2G.score2` = 6 eta^2 c_1p P_pq (g_q - <g, P_p>); (3) the EXECUTED step-2 score nSc converges in "
                "probability to `Step2G.score2`; (4) the limit score is nonzero when eta, c_1p, P_pq and g_q - <g, P_p> "
@@ -301,6 +301,8 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
   (∀ e : Programs.AttnNet.Ch.GramQuery S,
     Programs.AttnNet.Ch.GT η y (Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2
       = Programs.AttnNet.Ch.gramEntry η y e) ∧
+  (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 1 p q)) = 0) ∧
   (∀ p : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.fm 1 p)) = Programs.AttnNet.Step2G.f1 η y p) ∧
   (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)

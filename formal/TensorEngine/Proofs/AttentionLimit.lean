@@ -49,7 +49,8 @@ theorem attention_step2_closed_form_identity_holds : attention_step2_closed_form
     fun q => Programs.AttnNet.Step2.score2_row0 η y q, Programs.AttnNet.Step2.score2_ne_zero η y⟩
 
 theorem attention_step2_limit_general_identity_holds : attention_step2_limit_general_identity :=
-  ⟨fun η y => ⟨Programs.AttnNet.Gm2.gramTable η y, Programs.AttnNet.Step2L.attnMomStar_f1 η y,
+  ⟨fun η y => ⟨Programs.AttnNet.Gm2.gramTable η y, Programs.AttnNet.Step2L.attnMomStar_sc1 η y,
+    Programs.AttnNet.Step2L.attnMomStar_f1 η y,
     Programs.AttnNet.Step2L.attnMomStar_dP1 η y, Programs.AttnNet.Step2L.attnMomStar_sc2 η y,
     Programs.AttnNet.Step2L.attn_exec_score2_limit η y,
     fun p q hη hc hP hg => Programs.AttnNet.Step2L.attnMomStar_sc2_ne_zero η y p q hη hc hP hg⟩,
