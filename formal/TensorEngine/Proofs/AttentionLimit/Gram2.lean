@@ -23,7 +23,6 @@ abbrev hlY : ∀ p, GenX.Lip (Ch.dlY y p) := fun p => lip_sub (y p)
 local notation "ZZ" => ZA (T := 2) Ch.xI η (Ch.dlY y)
 local notation "XX" => RE.Xc (N := numbering S S 2)
 local notation "GamN" => GamA (T := 2) Ch.xI η (Ch.dlY y)
-local notation "LLN" => LA (T := 2) Ch.xI η (Ch.dlY y)
 local notation "MS" => mstar (numbering S S 2) (attnSpec (T := 2) Ch.xI η (Ch.dlY y))
 set_option quotPrecheck false in
 local notation "inpN" => (attnSpec (T := 2) Ch.xI η (Ch.dlY y)).inp
