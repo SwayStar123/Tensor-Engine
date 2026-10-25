@@ -82,6 +82,15 @@ def lft (μ : Fin 4) (r : ℕ) (p : Fin S) : ℝ := ![gQR c u z r p, gKR c u z r
 /-- The right (input-side) factor of matrix μ's gradient: H, H, H, A. -/
 def rgt (μ : Fin 4) (r : ℕ) (p : Fin S) : ℝ := ![hR c u p, hR c u p, hR c u p, aR c u z r p] μ
 
+lemma lft_zero (r : ℕ) (p : Fin S) : lft c u z 0 r p = gQR c u z r p := rfl
+lemma lft_one (r : ℕ) (p : Fin S) : lft c u z 1 r p = gKR c u z r p := rfl
+lemma lft_two (r : ℕ) (p : Fin S) : lft c u z 2 r p = gVR c u z r p := rfl
+lemma lft_three (r : ℕ) (p : Fin S) : lft c u z 3 r p = gyR c u z r p := rfl
+lemma rgt_zero (r : ℕ) (p : Fin S) : rgt c u z 0 r p = hR c u p := rfl
+lemma rgt_one (r : ℕ) (p : Fin S) : rgt c u z 1 r p = hR c u p := rfl
+lemma rgt_two (r : ℕ) (p : Fin S) : rgt c u z 2 r p = hR c u p := rfl
+lemma rgt_three (r : ℕ) (p : Fin S) : rgt c u z 3 r p = aR c u z r p := rfl
+
 end Row
 
 /-- The input of a slot: H_p for the uses of W_Q, W_K, W_V, A_tp and gy_tp for those of W_O, 1 otherwise. -/
