@@ -282,6 +282,52 @@ lemma mem_oppBefore_bo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
     cls_idx_opp_iff]
   cases a <;> simp [attnUse, Tag.rk, Tag.enc] <;> omega
 
+/-- Earlier uses of W_Q are the queries of earlier positions (likewise W_K, W_V). -/
+lemma mem_sameBefore_fq {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.fq p) ↔ ∃ q, q < p ∧ a = Tag.fq q := by
+  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff, cls_idx_eq_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc, pair_fixed_lt]
+
+lemma mem_sameBefore_fk {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.fk p) ↔ ∃ q, q < p ∧ a = Tag.fk q := by
+  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff, cls_idx_eq_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc, pair_fixed_lt]
+
+lemma mem_sameBefore_fv {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.fv p) ↔ ∃ q, q < p ∧ a = Tag.fv q := by
+  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff, cls_idx_eq_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc, pair_fixed_lt]
+
+/-- W_Q, W_K, W_V are never used transposed. -/
+lemma oppBefore_fwd (a : Tag S d T) (h : attnUse a = some (0, false) ∨ attnUse a = some (1, false) ∨
+    attnUse a = some (2, false)) : oppBefore x η dl a = ∅ := by
+  ext b
+  simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty, iff_false,
+    cls_idx_opp_iff]
+  rintro ⟨-, w, dir, ha, hb⟩
+  rcases h with h | h | h <;> rw [h] at ha <;> cases ha <;> cases b <;> simp [attnUse] at hb
+
+/-- Within block 0 the earlier uses of a family are those of earlier positions. -/
+lemma mem_sameBefore_fo0 {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.fo 0 p) ↔ ∃ q, q < p ∧ a = Tag.fo 0 q := by
+  rw [mem_sameBefore_fo]
+  constructor
+  · rintro ⟨t', p', rfl, h | ⟨rfl, h⟩⟩
+    · exact absurd h (by simp)
+    · exact ⟨p', Fin.lt_def.2 ((pair_fixed_lt _ _ _).1 h), rfl⟩
+  · rintro ⟨q, hq, rfl⟩
+    exact ⟨0, q, rfl, Or.inr ⟨rfl, (pair_fixed_lt _ _ _).2 hq⟩⟩
+
+lemma mem_sameBefore_bo0 {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.bo 0 p) ↔ ∃ q, q < p ∧ a = Tag.bo 0 q := by
+  rw [mem_sameBefore_bo]
+  constructor
+  · rintro ⟨t', p', rfl, h | ⟨rfl, h⟩⟩
+    · exact absurd h (by simp)
+    · exact ⟨p', Fin.lt_def.2 ((pair_fixed_lt _ _ _).1 h), rfl⟩
+  · rintro ⟨q, hq, rfl⟩
+    exact ⟨0, q, rfl, Or.inr ⟨rfl, (pair_fixed_lt _ _ _).2 hq⟩⟩
+
 end GenericFamilies
 
 section Two
