@@ -38,7 +38,7 @@ class Net:
 
     def dim(self, name: str, size: int, **axes):
         self.sizes[name] = size
-        return self.g.dim(name, **axes)
+        return self.g.dim(name, base_size=size, **axes)
 
     def fresh(self, prefix: str) -> str:
         self.count += 1
@@ -129,7 +129,8 @@ def mixture(net: Net):
 
 
 def reduction(net: Net):
-    x = net.pick()
+    """A feature mean or sum over the features of a tensor whose layout holds them on axis 2 (the builder needs it)."""
+    x = net.pick(lambda p: (p.t.physical_layout or ())[2:3] == (net.d,))
     one = net.fresh_dim("one", 1)
     reduced = net.g.feature_reduce(x.t, net.d, one, net.fresh("reduce"), net.rng.choice(("mean", "sum")), (2,), True)
     return Pos(net.linear(reduced, net.d), x.n)
@@ -215,20 +216,22 @@ def pooling(net: Net):
     return Pos(pooled, x.n // BLOCK)
 
 
-def has_mean(t: Tensor) -> bool:
-    return t.producer is not None and (t.producer.kind == "position_mean" or any(map(has_mean, t.producer.inputs)))
+def has_reduction(t: Tensor) -> bool:
+    return t.producer is not None and (t.producer.kind == "position_reduce"
+                                       or any(map(has_reduction, t.producer.inputs)))
 
 
 def reducible(t: Tensor) -> bool:
-    """Whether ``t`` has a verified position axis and no position mean upstream (the builder rejects a second)."""
+    """Whether ``t`` has a verified position axis and no position reduction upstream (the builder rejects a second)."""
     layout = t.physical_layout
-    return layout is not None and isinstance(layout[1], Mono) and not has_mean(t)
+    return layout is not None and isinstance(layout[1], Mono) and not has_reduction(t)
 
 
-def position_mean(net: Net):
-    """The mean over positions of a tensor the builder accepts."""
+def position_reduction(net: Net):
+    """The mean or sum over positions of a tensor the builder accepts."""
     x = net.pick(lambda p: reducible(p.t))
-    return Pos(net.g.position_mean(x.t, net.fresh("mean"), keepdim=True), 1)
+    operation = "mean" if net.rng.random() < 0.5 else "sum"
+    return Pos(net.g.position_reduce(x.t, net.fresh(operation), keepdim=True, operation=operation), 1)
 
 
 def short_convolution(net: Net):
@@ -397,7 +400,7 @@ def unfolding(net: Net):
 
 
 BLOCKS = [linear, activation, normalise, affine, blocked, rotary, combine, mixture, reduction, feature_pieces,
-          hyper_stream, residual_stream, depth_stack, position_slice, position_concat, pooling, position_mean,
+          hyper_stream, residual_stream, depth_stack, position_slice, position_concat, pooling, position_reduction,
           short_convolution, attention, window_attention, blocks_attention, topk_attention, delta_rule, experts,
           spatial_pooling, spatial_transform, unfolding]
 

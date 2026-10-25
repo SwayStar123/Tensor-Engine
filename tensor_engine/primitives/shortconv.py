@@ -118,15 +118,12 @@ class ShortConv(Primitive):
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 
     def lipschitz(self, op, xs, weight, ctx):
-        # W = max_c sum_j |w_cj|: |y_t[c]| <= W max_j |x_{t-j}[c]|, and by Cauchy-Schwarz sum_c y_t[c]^2 <=
-        # W sum_j max_c |w_cj| ||x_{t-j}||^2 <= W^2 min(K, C) C RMS(x)^2; linear in w alike, with the taps' change
-        x, spread = xs[0], math.sqrt(min(ctx.size(op.attrs["kernel"]), ctx.numel(op.inputs[0].dims)))
-        reach = least(spread * x.size_in("rms"), x.size_in("max"))
-        return OpBound(("rms",), (spread * weight,), weight * reach, weight=reach,
-                       also={"max": weight * x.size_in("max")})
-
-    def weight_norm(self, op, w, ctx):
-        return w.abs().sum(-1).max().item()      # each channel's taps' l1 norm (the parameter is (*channels, K))
+        # R = max_c sqrt(K) ||w_c||_2 (the taps' rows norm): |y_t[c]| <= ||w_c|| ||x_{t-K+1..t}[c]|| <= R max |x|, and
+        # sum_c y_t[c]^2 <= sum_c ||w_c||^2 sum_j x_{t-j}[c]^2 <= R^2 / K sum_j ||x_{t-j}||^2 <= R^2 C RMS(x)^2;
+        # linear in w alike, with the taps' change
+        x = xs[0]
+        reach = least(x.size_in("rms"), x.size_in("max"))
+        return OpBound(("rms",), (weight,), weight * reach, weight=reach, also={"max": weight * x.size_in("max")})
 
     def constants(self, op, step):
         from .dependence import zero_unless

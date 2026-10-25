@@ -212,8 +212,9 @@ class DepthRead(Primitive):
         # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz
         # `lipschitz.normaliser` in RMS, so |dz_s| <= sqrt(N) (|dw| + |w| RMS(dv_s) normaliser) (l2 norm of w); with a
         # fixed, h moves by at most each source's RMS change; a logit change moves it by Cov_a(dz, v), at most
-        # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest
-        n = math.sqrt(ctx.numel(op.output.dims))
+        # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest. w is measured
+        # as a row (sqrt(numel) |w|, `param_geometry.ParamNorm`)
+        n = math.sqrt(ctx.numel(op.output.dims) / ctx.numel(op.param.shape))
         size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
         lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
         return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
@@ -223,9 +224,6 @@ class DepthRead(Primitive):
         import torch
         values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
         return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
-
-    def weight_norm(self, op, w, ctx):
-        return w.pow(2).sum().sqrt().item()        # l2 norm of the pseudo-query
 
     def run(self, op, xs, w, ctx):
         return depth_read(xs[0], w, xs[1] if _partial(op) else None)

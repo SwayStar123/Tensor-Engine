@@ -149,7 +149,7 @@ class Contract(Primitive):
         n_slot = math.sqrt(ctx.numel(op.inputs[0].dims))
         a, b =(least(n_slot * x.size_in("rms"), n * x.size_in("max")) for x in xs)
         return OpBound(("rms", "rms"), (c * n_slot * b, c * n_slot * a), c * a * b, "max",
-                       keys=finite_keys(op, ctx, ctx.seq_len))
+                       keys=finite_keys(op, ctx))
 
     def constants(self, op, step):
         import torch

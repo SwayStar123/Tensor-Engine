@@ -115,7 +115,7 @@ class Softmax(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
         # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=finite_keys(op, ctx, ctx.seq_len),
+        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=finite_keys(op, ctx),
                        also={"max": const(1.0)})
 
     def constants(self, op, step):

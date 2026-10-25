@@ -123,9 +123,6 @@ class Lerp(Primitive):
         return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
                        weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
 
-    def weight_norm(self, op, w, ctx):
-        return w.abs().max().item()
-
     def run(self, op, xs, w, ctx):
         return xs[0] + w * (xs[1] - xs[0])
 

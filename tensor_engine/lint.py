@@ -115,11 +115,16 @@ def _vanishing(graph, derivation) -> list[Finding]:
         if ray in (None, "unknown"):
             continue
         params = (read.tensor,) if read.parameter else _upstream_params(graph, read.tensor)
-        found.append(Finding("vanishing", params,
-                             f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its own O(1) scale",
-                             f"the read is {read.scale(derivation)}, vanishing on the ray {ray_label(ray)}",
-                             f"keep {read.tensor!r} Theta(1) where {read.op!r} reads it: a norm or a derived "
-                             "multiplier (graph.scale) in front of it"))
+        if read.ratio:      # a diagnostic: the tensor's init part against its trained part (e.g. head collapse)
+            reason = f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its trained scale"
+            fix = (f"a diagnostic, not a failure: training dominates the init part of {read.tensor!r}; grow the axes "
+                   "that keep it Theta(1) along with this ray if that regime is unwanted")
+        else:
+            reason = f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its own O(1) scale"
+            fix = (f"keep {read.tensor!r} Theta(1) where {read.op!r} reads it: a norm or a derived multiplier "
+                   "(graph.scale) in front of it")
+        found.append(Finding("vanishing", params, reason,
+                             f"the read is {read.scale(derivation)}, vanishing on the ray {ray_label(ray)}", fix))
     return found
 
 

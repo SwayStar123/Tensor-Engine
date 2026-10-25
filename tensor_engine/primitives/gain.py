@@ -111,9 +111,6 @@ class Gain(Primitive):
         return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
                        also={"max": weight * x.size_in("max")})
 
-    def weight_norm(self, op, w, ctx):
-        return w.abs().max().item()
-
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if "channel_axis" in op.attrs:

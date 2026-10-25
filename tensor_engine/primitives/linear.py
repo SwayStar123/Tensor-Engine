@@ -277,25 +277,6 @@ class Linear(Primitive):
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
 
-    def weight_norm(self, op, w, ctx):
-        import torch
-        groups, n_out = len(op.param.group_dims), len(op.param.out_dims)
-        # (members, out, in), as stored
-        matrices = w.reshape(math.prod(w.shape[:groups]), math.prod(w.shape[groups:groups + n_out]), -1)
-        if op.attrs.get("transpose"):
-            matrices = matrices.transpose(1, 2)
-        if _selects(op):
-            return matrices.pow(2).mean(1).sqrt().max().item()
-        rows, cols = matrices.shape[1:]
-        return math.sqrt(cols / rows) * torch.linalg.matrix_norm(matrices, ord=2).max().item()
-
-    def spectral_factor(self, op, ctx):
-        rows, cols = ctx.numel(op.param.out_dims), ctx.numel(op.param.in_dims)
-        if op.attrs.get("transpose"):
-            rows, cols = cols, rows
-        # a column's l2 norm is at most the spectral norm
-        return 1 / math.sqrt(rows) if _selects(op) else math.sqrt(cols / rows)
-
     def constants(self, op, step):
         if op.attrs.get("kernel") is not None:
             from .dependence import convolution_constants

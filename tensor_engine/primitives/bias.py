@@ -131,10 +131,10 @@ class Bias(Primitive):
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
 
     def weight_norm(self, op, w, ctx):
-        if op.attrs.get("param_slice") is not None:
+        if op.attrs.get("param_slice") is not None:          # its slice is its block
             lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
             w = w[lo:hi]
-        return w.pow(2).mean().sqrt().item()
+        return super().weight_norm(op, w, ctx)
 
     def demand(self, op, step, out):
         import torch

@@ -427,12 +427,11 @@ def weight_norms(certificate: Certificate, model) -> dict[str, float]:
 
 def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, float]:
     """`weight_norms` with every matrix an `torch_optim.EngineOptimizer` keeps on a sphere, Stiefel manifold or spectral
-    ball bounded from its constraint's radius (`Primitive.spectral_factor`) instead of measured: a bound that holds at
+    ball bounded from its constraint's radius (`param_geometry.spectral_factor`) instead of measured: a bound that holds at
     every step of training (exact for a Stiefel matrix measured in RMS -> RMS, unless a score clip rescales it after
     the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured. A `certify_module`
     certificate's model holds copies of the module's parameters, so an optimizer of the module does not apply."""
-    from .primitives import of
-    ctx = model.ctx
+    from .param_geometry import spectral_factor, use_norm
     groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
     norms = weight_norms(certificate, model)
     for name in (n for n in norms if n in certificate.weights):
@@ -441,10 +440,10 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
         group, state = groups.get(id(p)), optimizer.state.get(p)
         if group is None and p.requires_grad:
             raise ValueError(f"parameter {key} is trained but not by this optimizer")
-        factor = of(op).spectral_factor(op, ctx)
-        if (group is None or not state or factor is None or "parameter_map" in op.attrs
+        if (group is None or not state or "parameter_map" in op.attrs or not op.param.is_matrix
                 or not (group["sphere"] or group.get("constraint"))):
             continue
+        factor = spectral_factor(use_norm(op), len(op.param.group_dims), p.shape)
         members, rows = optimizer._members(group, p)
         side = min(rows, p.numel() // (members * rows))
         spectral = max(_spectral_radius(group, member, side) for member in state.get("members", [state]))

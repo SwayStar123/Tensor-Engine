@@ -86,6 +86,18 @@ class RegimeRead:
     divisor: bool = False
 
 
+def _stored_transposed(op: Op) -> bool:
+    """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
+    it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
+    parameter_map = op.attrs.get("parameter_map")
+    if not op.attrs.get("raw_parameter_view") or parameter_map is None or not op.param.is_matrix:
+        return False
+    if tuple(parameter_map.axes) not in ((0, 1), (1, 0)) or op.param.group_dims:
+        raise NotImplementedError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
+                                  f"{parameter_map.storage_shape}")
+    return tuple(parameter_map.axes) == (1, 0)
+
+
 class UnsupportedFirstStepError(NotImplementedError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
@@ -497,7 +509,8 @@ class Primitive:
         import torch
         from ..init_law import InitLaw, matrices, orthogonal_
         if ctx.init_law == InitLaw.ORTHOGONAL:
-            return orthogonal_(torch.empty(shape), base_std(op, ctx) * scale, *matrices(op.param, ctx.numel))
+            return orthogonal_(torch.empty(shape), base_std(op, ctx) * scale,
+                               *matrices(op.param, ctx.numel, _stored_transposed(op)))
         return torch.randn(shape) * base_std(op, ctx) * scale
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -540,8 +553,10 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: no Lipschitz rule")
 
     def weight_norm(self, op: Op, w, ctx) -> float:
-        """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64)."""
-        raise NotImplementedError(f"{self.kind} has no parameter")
+        """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
+        `param_geometry.ParamNorm`, the norm `calculus.Dual` steps in."""
+        from ..param_geometry import norm_value, use_norm
+        return norm_value(use_norm(op), len(op.param.group_dims), w)
 
     def normalised_rms(self, op: Op, xs: list, w, ctx):
         """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
@@ -552,11 +567,6 @@ class Primitive:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""
         return False
-
-    def spectral_factor(self, op: Op, ctx) -> float | None:
-        """c with `weight_norm` <= c times the largest spectral norm of the parameter's (out, in) member matrices, as
-        stored (`lipschitz.projected_norms`); None: not a matrix norm."""
-        return None
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:

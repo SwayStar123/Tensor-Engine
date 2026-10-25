@@ -20,6 +20,7 @@ every primitive says how it applies each stored axis of its parameter (`Primitiv
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from itertools import groupby
 
@@ -93,12 +94,67 @@ def _param_norm(param: Param, uses: list[tuple]) -> ParamNorm:
     if sliced:
         return ParamNorm(None, f"{', '.join(sliced)} use slices of it, each its own block: no executed layout")
     reads = {_use_read(op, lookup): op for op, lookup in uses}
-    uses = [op for op, _ in uses]
-    names = ", ".join(f"{op.kind} {op.output.name}" for op in uses)
+    names = ", ".join(f"{op.kind} {op.output.name}" for op, _ in uses)
     if len(reads) > 1:
         found = "; ".join(f"{op.kind} {op.output.name} as {roles} ({norm})" for (roles, norm), op in reads.items())
         return ParamNorm(None, f"its uses read different blocks ({found}): their max has no closed-form dual")
     ((roles, input_norm),) = reads
+    return _block_norm(param, roles, input_norm, names)
+
+
+def use_norm(op) -> ParamNorm:
+    """The norm one use applies its parameter (or, sliced, its slice) in: `ParamNorm` of that use alone. The norm
+    `lipschitz` measures the use's weight in (`Primitive.weight_norm`)."""
+    lookup = any(is_lookup_input(t) for t in op.inputs)
+    return _block_norm(op.param, *_use_read(op, lookup), f"{op.kind} {op.output.name}")
+
+
+def _blocks(norm: ParamNorm, members: int, w):
+    """``w`` (torch, laid out as the parameter's shape: ``members`` stack axes first) as (members, view rows, view
+    cols): the executed view `calculus.Dual` steps."""
+    rows = math.prod(w.shape[members:members + norm.rows]) if norm.rows else 1
+    return w.reshape(math.prod(w.shape[:members]), rows, -1)
+
+
+def _vector_axis(norm: ParamNorm) -> int:
+    """The view axis holding a "columns" norm's out vectors or a "rows" norm's in vectors (`calculus.Dual.direction`)."""
+    return 1 if (norm.kind == "columns") != norm.flipped else 2
+
+
+def norm_value(norm: ParamNorm, members: int, w) -> float:
+    """``w`` (torch) in ``norm``, the largest over its blocks (`_blocks`)."""
+    import torch
+    if norm.kind is None:
+        raise ValueError(f"no norm: {norm.reason}")
+    m = _blocks(norm, members, w)
+    if norm.kind == "sign":
+        return m.abs().max().item()
+    if norm.kind == "spectral":
+        rows, cols = m.shape[1:]
+        return math.sqrt(rows / cols if norm.flipped else cols / rows) * torch.linalg.matrix_norm(m, ord=2).max().item()
+    axis = _vector_axis(norm)
+    if norm.kind == "columns":
+        return m.pow(2).mean(axis).sqrt().max().item()
+    return (m.pow(2).sum(axis) * m.shape[axis]).sqrt().max().item()
+
+
+def spectral_factor(norm: ParamNorm, members: int, shape) -> float:
+    """c with `norm_value` <= c times the largest spectral norm of the blocks of a tensor of ``shape``: an entry, a
+    column or a row is at most the spectral norm in l2."""
+    if norm.kind is None:
+        raise ValueError(f"no norm: {norm.reason}")
+    rows = math.prod(shape[members:members + norm.rows]) if norm.rows else 1
+    cols = math.prod(shape[members:]) // rows
+    if norm.kind == "sign":
+        return 1.0
+    if norm.kind == "spectral":
+        return math.sqrt(rows / cols if norm.flipped else cols / rows)
+    length = rows if _vector_axis(norm) == 1 else cols
+    return length ** -0.5 if norm.kind == "columns" else length ** 0.5
+
+
+def _block_norm(param: Param, roles: tuple[str, ...], input_norm: str, names: str) -> ParamNorm:
+    """The norm of uses applying ``param``'s stored axes as ``roles`` to an ``input_norm`` input."""
     members = len(param.group_dims)
     rest, dims = roles[members:], param.shape[members:]
     runs = [(role, len(list(run))) for role, run in groupby(rest)]

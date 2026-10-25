@@ -24,8 +24,10 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     found = lint(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM, sizes={"d_model": 16})
     kinds = [f.kind for f in found]
     assert kinds == sorted(kinds, key=KINDS.index)
-    (conflict,) = [f for f in found if f.kind == "conflict"]
-    assert conflict.scaling == "on the rays depth=1; depth=1, width=1"
+    # each ray's canonical minimal conflict (`solve.Infeasible`) names the stated bound; the rows differ by ray
+    conflicts = [f for f in found if f.kind == "conflict"]
+    assert sorted(f.scaling for f in conflicts) == ["on the rays depth=1", "on the rays depth=1, width=1"]
+    assert all("stream stream changes by O(1) per step" in f.reason for f in conflicts)
     (vanishing,) = [f for f in found if f.kind == "vanishing"]
     assert vanishing.reason == "softmax 'probs' reads its input 'scores' below its own O(1) scale"
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
@@ -135,3 +137,15 @@ def test_a_detached_branch_is_blocked():
     assert dead.reason == "never reaches the loss (all of it): stop_gradient 'sg'@0 passes no gradient to input 0"
     assert dead.fix == ("let stop_gradient 'sg'@0 pass a gradient, or give what feeds it an objective of its own "
                         "(or remove it)")
+
+
+def test_head_collapse_is_a_diagnostic_vanishing_read():
+    """Head dims growing with width at a fixed head count: the head-specific score part's init scale falls below its
+    trained scale (`attend`'s diagnostic `RegimeRead`), and lint reports it as such, not as an O(1)-scale failure."""
+    from tests.tp_models import attention_graph
+    g = attention_graph(scale_heads=False)
+    found = lint(g, ADAM, sizes={d: 4 for d in g.dims}, derivation=derive_for(g, ADAM))
+    (collapse,) = [f for f in found if f.kind == "vanishing" and "head-specific score part" in f.reason]
+    assert collapse.reason == "attend 'attn' reads its head-specific score part 'scores' below its trained scale"
+    assert collapse.scaling == "the read is n^(-1/2), vanishing on the ray width=1"
+    assert collapse.fix.startswith("a diagnostic, not a failure")

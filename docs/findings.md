@@ -5,24 +5,22 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
-- [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
-
-- [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock)
-
-- [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
-
-- [Growing position reductions require parameter-gradient count lineage](findings_log.md#2026-10-22--growing-position-reductions-require-parameter-gradient-count-lineage)
-- [Growing position sums and means have distinct CLT and LLN scales](findings_log.md#2026-10-22--growing-position-sums-and-means-have-distinct-clt-and-lln-scales)
+- [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
+- [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
+- [Liveness on the frontier replicas: K3's first depth-read query is dead](findings_log.md#2026-10-24--liveness-on-the-frontier-replicas-k3s-first-depth-read-query-is-dead)
 - [Steepest descent in the derived norm leaves no width or depth in the lr](findings_log.md#2026-10-23--steepest-descent-in-the-derived-norm-leaves-no-width-or-depth-in-the-lr)
 - [A normalised-update default buys maximality, not safety](findings_log.md#2026-10-23--a-normalised-update-default-buys-maximality-not-safety)
-
 - [Orthogonal init changes constants, not exponents](findings_log.md#2026-10-23--orthogonal-init-changes-constants-not-exponents)
-
-- [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
 - [2026-10-23 — The query gradient's position covariance is the score rows' second moments](findings_log.md#2026-10-23--the-query-gradients-position-covariance-is-the-score-rows-second-moments)
 - (superseded by the entry above it) [2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row](findings_log.md#2026-10-23--the-query-projections-first-step-signal-covariance-misses-causal-attentions-first-row)
 - [2026-10-23 — The key gradient's source-axis covariance is the softmax rows' sum-zero blocks](findings_log.md#2026-10-23--the-key-gradients-source-axis-covariance-is-the-softmax-rows-sum-zero-blocks)
+- [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
+- [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock)
+- [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
+- [Growing position reductions require parameter-gradient count lineage](findings_log.md#2026-10-22--growing-position-reductions-require-parameter-gradient-count-lineage)
+- [Growing position sums and means have distinct CLT and LLN scales](findings_log.md#2026-10-22--growing-position-sums-and-means-have-distinct-clt-and-lln-scales)
 - [2026-10-22 — Auxiliary first-step statistics require tensor-local extents](findings_log.md#2026-10-22--auxiliary-first-step-statistics-require-tensor-local-extents)
+
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
 
 - [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
@@ -575,9 +573,6 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   the hypersphere; Prodigy's d is a running max (an overestimate is permanent; it still needs warmup / schedule).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
-
-- [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
-- [Liveness on the frontier replicas: K3's first depth-read query is dead](findings_log.md#2026-10-24--liveness-on-the-frontier-replicas-k3s-first-depth-read-query-is-dead)
 
 - [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
 - [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)

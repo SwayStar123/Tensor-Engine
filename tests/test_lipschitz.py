@@ -20,6 +20,7 @@ from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.primitives.route import executed_k, moe_block
 from tensor_engine.primitives.base import Primitive
+from tensor_engine.primitives.norm import couples_slots
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _draw_inputs
 
@@ -326,7 +327,7 @@ def graph_case(graph, base=None, seq: int = SEQ, evaluating: bool = False):
     def make():
         model = build(graph(), base).train(not evaluating)
         torch.manual_seed(0)
-        inputs = _draw_inputs(model.graph, model.shape, 2, seq)
+        inputs = _draw_inputs(model, 2, seq)
         _, recorded = model(None, record=True, inputs=inputs)
         values = {**inputs, **{name: per_layer[0] for name, per_layer in recorded.items()}}
         return Made(model, L.certify(model, seq), values, seq)
@@ -491,7 +492,7 @@ def _linear(op, ctx):
 
 
 def _norm(op, ctx):
-    return f"{op.attrs['norm_kind']}{'+gain' if op.param else ''}{'+batch' if op.attrs.get('stats') else ''}"
+    return f"{op.attrs['norm_kind']}{'+gain' if op.param else ''}{'+batch' if couples_slots(op) else ''}"
 
 
 def _scale(op, ctx):
@@ -574,7 +575,7 @@ def test_composed_certificate_holds(name, graph, base):
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)
-    inputs = _draw_inputs(model.graph, model.shape, 2, SEQ)
+    inputs = _draw_inputs(model, 2, SEQ)
     dense = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
     norms = L.weight_norms(certificate, model)
     worst = 0.0
@@ -626,7 +627,7 @@ def test_composed_certificate_holds_on_the_l1_ball_of_a_one_hot_input(name, grap
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)
-    inputs = _draw_inputs(model.graph, model.shape, 2, SEQ)
+    inputs = _draw_inputs(model, 2, SEQ)
     hot = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "one_hot"]
     assert hot and not [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
     norms = L.weight_norms(certificate, model)
@@ -709,7 +710,7 @@ def test_projected_norms_hold_through_training(constraint):
     model = model.double()
     opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer))
     certificate = L.certify(model, SEQ)
-    inputs = _draw_inputs(graph, model.shape, 4, SEQ)
+    inputs = _draw_inputs(model, 4, SEQ)
     projected_any = False
     for _ in range(5):
         opt.zero_grad()
@@ -732,7 +733,7 @@ def test_rules_reading_trailing_features_refuse_another_layout():
     graph = Graph()
     channels, out = graph.dim("c", width=1), graph.dim("out")
     x = graph.input("x", channels, encoding="dense")
-    x.layout = ("batch", channels, 4, 4)
+    x.layout = ("batch", channels, 4)
     ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"), graph.norm(x, "ln"),
            graph.bias(x, "b")]
     for t in (*ops, graph.act(x, "tanh", name="y")):
@@ -785,5 +786,5 @@ def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
     assert bound.evaluate(values) == math.inf
     (why,) = certificate.explain(bound, values)
     assert why.startswith("premise 1/rms|") and "normalises has RMS at least" in why
-    floors = L.measured_floors(certificate, model, _draw_inputs(model.graph, model.shape, 2, SEQ))
+    floors = L.measured_floors(certificate, model, _draw_inputs(model, 2, SEQ))
     assert math.isfinite(bound.evaluate(values | floors)) and certificate.explain(bound, values | floors) == []

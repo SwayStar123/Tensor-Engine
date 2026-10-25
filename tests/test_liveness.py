@@ -319,7 +319,7 @@ def unrouted_graph():
     """Routing over four experts whose last score is the constant zero: that expert's weight is zero."""
     g = Graph()
     h, d = dense(g)
-    live, one, experts, top = g.dim("live"), g.dim("one"), g.dim("experts"), g.dim("top")
+    live, one, experts, top = g.dim("live"), g.dim("one"), g.dim("experts", base_size=4), g.dim("top", base_size=2)
     scores = g.concat([g.act(g.linear(h, live, "W_router"), "sigmoid"),
                        g.zero(g.linear(h, one, "W_dummy"), "silent")], (experts,), "scores")
     values = g.grouped(h, experts, d, "W_experts")

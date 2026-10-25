@@ -242,9 +242,6 @@ class Residual(Primitive):
         x, b = xs
         return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
 
-    def weight_norm(self, op, w, ctx):
-        return w.abs().max().item()        # the step multiplies entrywise
-
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if _normalized(op):

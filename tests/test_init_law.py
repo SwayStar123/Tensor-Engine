@@ -91,6 +91,19 @@ def test_traced_init_draws_a_transposed_embedding_orthogonal():
             _assert_orthogonal(p, 1, p.shape[0], plan[name][0])
 
 
+def test_graph_model_draws_a_raw_stored_table_orthogonal():
+    """A traced graph's GraphModel stores nn.Embedding's table raw, (vocab, d), and reads it through a transposing
+    parameter map: the draw is orthogonal in that layout."""
+    traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    d = derive(traced.graph)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, d, parameterize(d, ADAM), Shape(base, traced.ratios({"width": 32}), {}),
+                       init_law="orthogonal")
+    table = model.params["wte.weight__0"]
+    assert table.shape == (64, 32)
+    _assert_orthogonal(table, 1, 64)
+
+
 def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw():
     g = Graph()
     d, experts = g.dim("d", width=1), g.dim("experts", width=1)

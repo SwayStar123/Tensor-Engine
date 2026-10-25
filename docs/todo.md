@@ -843,7 +843,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           `findings_log.md` 2026-10-24); a typical-input certificate would need a stated alignment premise;
         - Sinkhorn's 4^iters (a contraction argument needs more than the bound algebra's sums, products, min and max);
         - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
-          norms; no finite bound: top-k routing and key masks;
+          norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
+          no finite bound: top-k routing and key masks;
         - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).

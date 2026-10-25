@@ -7,8 +7,8 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, MUON, DerivationError, Manifold, Mono, Sphere, SpectralBall, Stiefel, derive_for,
-                           parameterize)
+from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sphere, SpectralBall, Stiefel,
+                           derive_for, parameterize)
 from tensor_engine.calculus import Assignment
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
@@ -276,3 +276,37 @@ def test_incomparable_exponents_also_refuse():
     r = derivation.params["W_h1"]
     with pytest.raises(DerivationError, match="the constraint binds at scale"):
         assignment.lr(replace(r, mu=Mono.of(width=-1, depth=1)), Mono())
+
+
+@pytest.mark.parametrize("manifold", [Stiefel(), SpectralBall()], ids=["stiefel", "ball"])
+def test_dual_composes_with_the_constraints(manifold):
+    """DUAL is an inner optimizer like any other: the constraint projects after its per-parameter dual step (spectral
+    for the hidden matrix, unit-RMS columns for the lookup), its derived steps fit under the init's spectral norm, and
+    the executed matrices stay on the manifold (every singular value at s) or in the ball."""
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.validate import _draw_inputs
+    assignment = _assignment(DUAL, manifold)
+    derivation, rules = _rules(assignment)
+    matrices = ("W_in", "W_h1", "W_out")
+    assert all(rules[name].lr is not None for name in matrices)
+    torch.manual_seed(0)
+    graph = mlp(2)
+    model = GraphModel(graph, derivation, rules, Shape({n: 8 for n in graph.dims}, {"width": 1.0}, {})).double()
+    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment)
+    assert {g["name"]: (g["direction"], g.get("constraint")) for g in groups if g["name"][:-3] in matrices} == {
+        f"{name}__0": ("dual", manifold.constraint) for name in matrices}
+    init = {name: torch.linalg.svdvals(model.params[f"{name}__0"].detach()) for name in matrices}
+    optimizer = EngineOptimizer(groups)
+    inputs = _draw_inputs(model, 2, 3)
+    for _ in range(3):
+        optimizer.zero_grad()
+        (logits,), _ = model(None, inputs=inputs)
+        logits.sum().backward()
+        optimizer.step()
+    for name in matrices:
+        values = torch.linalg.svdvals(model.params[f"{name}__0"].detach())
+        if manifold.constraint == "stiefel":     # projected when the group was added
+            s = init[name].square().sum().sqrt() / math.sqrt(len(init[name]))
+            torch.testing.assert_close(values, torch.full_like(values, s.item()), rtol=1e-9, atol=0)
+        else:
+            assert values.max() <= init[name].max() * (1 + 1e-9)

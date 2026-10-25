@@ -16,58 +16,6 @@ uniform weights on the same selection give the same slopes within error; along P
 to the count's slope is shared by uniform weights, so it is not the weights; the input-dependent selection or finite
 size may explain it (open). Supersedes the next entry: its uniform-weight premise only fixes constants.
 
-## 2026-10-22 — Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet
-
-For `P` positions selecting `k` of `N` members independently and uniformly, a member's gradient sums over
-`M = 1 + Binomial(P - 1, k/N)` positions, so with uniform, input-independent cotangent weights its effective position
-count has exponent `max(0, p + k - n)` (`P_eff` -> 1 when `P k/N` -> 0, -> `P k/N` when it grows); balanced exposure
-alone does not give this. The engine applies it only when the law is declared on the route and the route operand is the
-parameter's matrix action itself. The shipped `moe_block` declares nothing (its routing weights depend on the router
-input), so its Adam lr (and the weight decay derived from it) is undetermined; eps does not depend on `P_eff`.
-
-## 2026-10-22 — Routed exposure changes each parameter's SDE moment clock
-
-Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$; the horizons and step count cancel
-$e$, so only the moments and hence lr, eps and weight decay move. The exact constant enters only the numeric
-fixed-offset certificate. Declared memory clocks are read at $B+e$, $D+e$ too, so only a clock that is not a power of
-the horizon moves.
-
-## 2026-10-22 — Memory clocks do not determine response laws
-
-Declared per-moment clocks pass through to 1-beta (checked only against the memory class); lr and decay follow the
-declared mean-response and integrated-covariance law, so the engine derives no clock-to-response map. External,
-unverified (`docs/research/adam_clock_rule.md`): a sub-horizon clock giving $\eta\sim\sqrt{h\delta}$, raw-second-moment
-Adam keeping its two-moment rows by correlation-time cancellation, and zero-state bias correction for longer-than-horizon
-clocks. Gradient-coupled L2 has coefficient scale $a/r$ (mean force over parameter scale) under a stated force balance,
-slow and hybrid memory only; distinct from AdamW product decay.
-
-## 2026-10-22 — Growing position reductions require parameter-gradient count lineage
-
-A trainable parameter before a growing reduction accumulates the reduction's backward count, which the current
-parameter-use representation does not carry. Such reductions now reject trainable parameters reachable on either
-side; only their parameter-free CLT forward scaling is numerically established.
-
-## 2026-10-22 — Growing position sums and means have distinct CLT and LLN scales
-
-For a pooled count n and positions pairwise orthogonal in uncentered second moment at initialisation, a sum's RMS
-scale gains n^(1/2), while a mean gains n^(-1/2). Assuming the relevant trained changes are coherently aligned across
-the growing reduced positions, the sum's change gains n and the mean's change is Theta(1); their per-input gradients
-gain 1 and n^(-1), respectively. This is conditional on
-the stated orthogonality and alignment assumptions. A maximum over a growing count depends on the input law's tail (bounded, Gaussian or heavy-tailed inputs
-differ), and no tail law is stated, so growing maxima remain rejected rather than being assigned exponent zero.
-## 2026-10-23 — Steepest descent in the derived norm leaves no width or depth in the lr
-
-`dual.DUAL` steps every parameter by the unit-norm dual of its derived norm (`param_geometry.ParamNorm`). On the
-reference transformer and MLP every derived lr exponent is 0 in width and depth (residual multiplier L^-1): the step
-already carries the sqrt(fan_out / fan_in) Muon's lr holds, so the lr's exponents are only what the engine adds (batch,
-duration, stated alignment). This matches Modula's GPT (per-atom targets width- and depth-independent, branch 1/(2L));
-Modula's plain MLP gives each layer 1/L (masses split a fixed budget), a Modula choice the engine does not share
-(`tests/references.py`). CPU conformance under DUAL holds on the transformer and the depth_read, shortconv, pool, sink
-and grouped cases, but for grouped W_o along the heads axis at the case's 4-16 heads: its output change slopes
--0.26 per doubling of heads (Muon -0.15, inside the tolerance) and flattens to the engine's 0 past 16 heads (-0.09,
--0.10, +0.01, -0.04 up to 256; Muon alike). The crossover does not depend on positions per step (the same at 32 and 512). DUAL's steeper
-crossover enters through the embedding's unit-RMS-column step (Muon with only that step swapped: -0.23). Its cause is
-open.
 ## 2026-10-24 — Lipschitz certificates under the derived rules
 
 `lipschitz.certify` on CPU graph models:
@@ -82,6 +30,54 @@ open.
 - With heads growing with width at a fixed head size, attention's certified constants grow with width even at fixed
   weight norms: an input in one head's row space puts all of the queries' energy in that head, so its scores can
   reach Theta(width) given only operator norms. Typical-input transfer does not see this worst case.
+
+## 2026-10-24 — Liveness on the frontier replicas: K3's first depth-read query is dead
+
+Index-level liveness on every frontier replica (trace base sizes, one block per stack) matches the replica modules' own
+zero gradients exactly (`test_liveness_matches_the_replica_modules_gradients`). For the language-model loss alone the
+dead parameters are DeepSeek V4 / V4.1's lightning indexers (they only select keys; the replicas train them through
+their own `keymask.objective`, with it nothing is dead) and Kimi K3's `blocks.0.layers.0.q_mixer`: the first read of
+the first block mixes one source, a softmax over one entry is the constant 1, so its pseudo-query never trains (later
+layers' do). A claim about the published K3 needs its actual first-read sources checked, not the replica's.
+
+## 2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open
+
+Executed per-entry RMS of the projections' gradients (`test_signal_rms_matches_the_executed_backward_signals`, engine
+over executed, width 8, T = 4, 600 passes) contradicted the correlated-operand factors: with keys and values from one
+correlated input (a second attention layer), the query side through their mean correlations, tr(Pi V Pi K), is 0.31 (3x
+low), and the key side without V 1.6x high. Mechanism: the key gradient Sum_t dS_ts q_t needs only E[dS dS^T], so V
+enters exactly as D = c Pi V Pi (exact at uniform weights or exchangeable V; at score RMS 3 and a non-exchangeable V the
+same-row term is 16% off in its off-diagonal part, a Monte Carlo); the query gradient Sum_s dS_ts k_s multiplies dS by
+keys that share each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of the realised position
+correlations R (repeated positions, as lookups and sharp attention make, add coherently), which V and K do not fix.
+Shipped: V on the key side, independent keys and values on the query side (`SCORE_ROWS`). RMS now (W_q / W_k / W_v):
+dense 0.85 / 1.01 / 0.90, lookup 1.09 / 1.03 / 0.97, second layer 1.11 / 0.92 / 1.07 (1800 passes). Normalised
+covariances at 1800 passes (relative Frobenius error of the within-sequence matrix, W_q / W_k / W_v): T = 4 i.i.d. 4.6 /
+2.4 / 7.9%, skewed 4.8 / 4.3 / 6.1%; T = 8 i.i.d. 7.6 / 3.1 / 8.1%, skewed 10.6 / 3.6 / 7.1% (29% with gamma = 0);
+unmasked 6.5 / 3.7 / 4.0%; head 32 5.4 / 4.0 / 5.5%; lookup 7.4 / 8.0 / 11.4%; second layer 19 / 16 / 18%. Open: W_q's
+between-sequence part at the skewed law (0.10 at width 8, 0.024 at 32, 0.003 at 128: the keys and values share each
+position's input, so for fixed weights dq has a mean along the shared loss gradient); W_v on correlated operands (lookup
+between-sequence 0.23, second layer 18%); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8 / 16, unmasked T
+= 8 0.76; the trend is not resolved at 3 SE: T = 4 against 8 is 1.5 SE, against 16 2.6 SE), W_v's falls with T (0.90 /
+0.85 / 0.79, about 7 SE), W_k's is near 1 (1.01 / 0.98 / 0.96). T = 8's W_q (0.799) is already outside the 20% RMS
+budget, so the T = 8 values are pinned. The query side's cross-row term gamma is resolved executed (paired, T = 8
+skewed: 0.29 without against 0.11 with it; T = 16: 0.40 against 0.20); at T = 16 the skewed law degrades (W_q within
+20%, W_v within 14%, W_v between 1.36 against a 1.06 budget).
+
+## 2026-10-23 — Steepest descent in the derived norm leaves no width or depth in the lr
+
+`dual.DUAL` steps every parameter by the unit-norm dual of its derived norm (`param_geometry.ParamNorm`). On the
+reference transformer and MLP every derived lr exponent is 0 in width and depth (residual multiplier L^-1): the step
+already carries the sqrt(fan_out / fan_in) Muon's lr holds, so the lr's exponents are only what the engine adds (batch,
+duration, stated alignment). This matches Modula's GPT (per-atom targets width- and depth-independent, branch 1/(2L));
+Modula's plain MLP gives each layer 1/L (masses split a fixed budget), a Modula choice the engine does not share
+(`tests/references.py`). CPU conformance under DUAL holds on the transformer and the depth_read, shortconv, pool, sink
+and grouped cases, but for grouped W_o along the heads axis at the case's 4-16 heads: its output change slopes
+-0.26 per doubling of heads (Muon -0.15, inside the tolerance) and flattens to the engine's 0 past 16 heads (-0.09,
+-0.10, +0.01, -0.04 up to 256; Muon alike). The crossover does not depend on positions per step (the same at 32 and 512). DUAL's steeper
+crossover enters through the embedding's unit-RMS-column step (Muon with only that step swapped: -0.23). Its cause is
+open.
+
 ## 2026-10-23 — A normalised-update default buys maximality, not safety
 
 Should a step normalised in its parameter's operator norm (Modula's `normalize`, `docs/papers/modular_norm.md`) be
@@ -130,37 +126,6 @@ prediction (activation-derivative spread, not counted by either). Orthogonal ent
 proved; it is tested (exponents along width and depth, unit-scaling and first-step constants, every stored layout). Per
 member matrix only: a slice of a fused matrix (one QKV) is not orthogonal (its operator norm up to sqrt(3) times its
 ideal), nor is a lookup's largest column fixed.
-## 2026-10-24 — Liveness on the frontier replicas: K3's first depth-read query is dead
-
-Index-level liveness on every frontier replica (trace base sizes, one block per stack) matches the replica modules' own
-zero gradients exactly (`test_liveness_matches_the_replica_modules_gradients`). For the language-model loss alone the
-dead parameters are DeepSeek V4 / V4.1's lightning indexers (they only select keys; the replicas train them through
-their own `keymask.objective`, with it nothing is dead) and Kimi K3's `blocks.0.layers.0.q_mixer`: the first read of
-the first block mixes one source, a softmax over one entry is the constant 1, so its pseudo-query never trains (later
-layers' do). A claim about the published K3 needs its actual first-read sources checked, not the replica's.
-## 2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open
-
-Executed per-entry RMS of the projections' gradients (`test_signal_rms_matches_the_executed_backward_signals`, engine
-over executed, width 8, T = 4, 600 passes) contradicted the correlated-operand factors: with keys and values from one
-correlated input (a second attention layer), the query side through their mean correlations, tr(Pi V Pi K), is 0.31 (3x
-low), and the key side without V 1.6x high. Mechanism: the key gradient Sum_t dS_ts q_t needs only E[dS dS^T], so V
-enters exactly as D = c Pi V Pi (exact at uniform weights or exchangeable V; at score RMS 3 and a non-exchangeable V the
-same-row term is 16% off in its off-diagonal part, a Monte Carlo); the query gradient Sum_s dS_ts k_s multiplies dS by
-keys that share each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of the realised position
-correlations R (repeated positions, as lookups and sharp attention make, add coherently), which V and K do not fix.
-Shipped: V on the key side, independent keys and values on the query side (`SCORE_ROWS`). RMS now (W_q / W_k / W_v):
-dense 0.85 / 1.01 / 0.90, lookup 1.09 / 1.03 / 0.97, second layer 1.11 / 0.92 / 1.07 (1800 passes). Normalised
-covariances at 1800 passes (relative Frobenius error of the within-sequence matrix, W_q / W_k / W_v): T = 4 i.i.d. 4.6 /
-2.4 / 7.9%, skewed 4.8 / 4.3 / 6.1%; T = 8 i.i.d. 7.6 / 3.1 / 8.1%, skewed 10.6 / 3.6 / 7.1% (29% with gamma = 0);
-unmasked 6.5 / 3.7 / 4.0%; head 32 5.4 / 4.0 / 5.5%; lookup 7.4 / 8.0 / 11.4%; second layer 19 / 16 / 18%. Open: W_q's
-between-sequence part at the skewed law (0.10 at width 8, 0.024 at 32, 0.003 at 128: the keys and values share each
-position's input, so for fixed weights dq has a mean along the shared loss gradient); W_v on correlated operands (lookup
-between-sequence 0.23, second layer 18%); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8 / 16, unmasked T
-= 8 0.76; the trend is not resolved at 3 SE: T = 4 against 8 is 1.5 SE, against 16 2.6 SE), W_v's falls with T (0.90 /
-0.85 / 0.79, about 7 SE), W_k's is near 1 (1.01 / 0.98 / 0.96). T = 8's W_q (0.799) is already outside the 20% RMS
-budget, so the T = 8 values are pinned. The query side's cross-row term gamma is resolved executed (paired, T = 8
-skewed: 0.29 without against 0.11 with it; T = 16: 0.40 against 0.20); at T = 16 the skewed law degrades (W_q within
-20%, W_v within 14%, W_v between 1.36 against a 1.06 budget).
 
 ## 2026-10-23 — The query gradient's position covariance is the score rows' second moments
 
@@ -195,6 +160,46 @@ Lambda P matches within 8% at the skewed law and 10% +- 3% at the i.i.d. law (in
 its step coherence is 6-7% below the executed reference (Gram from the i.i.d. law, kernel from the data law) at both
 laws (3.70 against 3.97 +- 0.06 skewed, 3.56 against 3.78 +- 0.03 i.i.d.), unexplained (todo P0.10.3). W_q's own
 covariance does not match (entry above).
+
+## 2026-10-22 — Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet
+
+For `P` positions selecting `k` of `N` members independently and uniformly, a member's gradient sums over
+`M = 1 + Binomial(P - 1, k/N)` positions, so with uniform, input-independent cotangent weights its effective position
+count has exponent `max(0, p + k - n)` (`P_eff` -> 1 when `P k/N` -> 0, -> `P k/N` when it grows); balanced exposure
+alone does not give this. The engine applies it only when the law is declared on the route and the route operand is the
+parameter's matrix action itself. The shipped `moe_block` declares nothing (its routing weights depend on the router
+input), so its Adam lr (and the weight decay derived from it) is undetermined; eps does not depend on `P_eff`.
+
+## 2026-10-22 — Routed exposure changes each parameter's SDE moment clock
+
+Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$; the horizons and step count cancel
+$e$, so only the moments and hence lr, eps and weight decay move. The exact constant enters only the numeric
+fixed-offset certificate. Declared memory clocks are read at $B+e$, $D+e$ too, so only a clock that is not a power of
+the horizon moves.
+
+## 2026-10-22 — Memory clocks do not determine response laws
+
+Declared per-moment clocks pass through to 1-beta (checked only against the memory class); lr and decay follow the
+declared mean-response and integrated-covariance law, so the engine derives no clock-to-response map. External,
+unverified (`docs/research/adam_clock_rule.md`): a sub-horizon clock giving $\eta\sim\sqrt{h\delta}$, raw-second-moment
+Adam keeping its two-moment rows by correlation-time cancellation, and zero-state bias correction for longer-than-horizon
+clocks. Gradient-coupled L2 has coefficient scale $a/r$ (mean force over parameter scale) under a stated force balance,
+slow and hybrid memory only; distinct from AdamW product decay.
+
+## 2026-10-22 — Growing position reductions require parameter-gradient count lineage
+
+A trainable parameter before a growing reduction accumulates the reduction's backward count, which the current
+parameter-use representation does not carry. Such reductions now reject trainable parameters reachable on either
+side; only their parameter-free CLT forward scaling is numerically established.
+
+## 2026-10-22 — Growing position sums and means have distinct CLT and LLN scales
+
+For a pooled count n and positions pairwise orthogonal in uncentered second moment at initialisation, a sum's RMS
+scale gains n^(1/2), while a mean gains n^(-1/2). Assuming the relevant trained changes are coherently aligned across
+the growing reduced positions, the sum's change gains n and the mean's change is Theta(1); their per-input gradients
+gain 1 and n^(-1), respectively. This is conditional on
+the stated orthogonality and alignment assumptions. A maximum over a growing count depends on the input law's tail (bounded, Gaussian or heavy-tailed inputs
+differ), and no tail law is stated, so growing maxima remain rejected rather than being assigned exponent zero.
 
 ## 2026-10-22 — Auxiliary first-step statistics require tensor-local extents
 

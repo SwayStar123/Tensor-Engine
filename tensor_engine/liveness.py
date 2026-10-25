@@ -236,7 +236,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
     fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
-                        plain_step=True) for name, p in graph.params.items()}
+                        role=None, plain_step=True) for name, p in graph.params.items()}
     sizes = dict(sizes or {})
     shape = Shape({d: sizes.get(d, size) for d in graph.dims}, dict.fromkeys(graph.scaling_axes, 1.0),
                   {s: depth for s in roles.blocks(graph)})
@@ -249,7 +249,10 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
             return batch
         if isinstance(entry, Dim):
             return shape.size(graph, entry.name)
-        return entry if isinstance(entry, int) else graph.position_extents.get((t.name, axis), seq)
+        if isinstance(entry, int):
+            return entry
+        recorded = graph.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
+        return seq if recorded is None else recorded[0]
 
     inputs = {t.name: torch.randn([extent(t, a, e) for a, e in enumerate(t.physical_layout)], dtype=torch.float64)
               for t in graph.tensors.values() if t.producer is None}

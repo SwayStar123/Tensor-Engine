@@ -10,19 +10,20 @@ from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Reduction, Tensor
+from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 
 def _statistic_axes(op, shape) -> tuple[int, ...]:
-    """The executed axes one statistic of the norm is computed over (`torch_ops.norm`)."""
-    n = len(shape)
-    over = tuple(range(n - len(op.attrs["over"]), n))
-    if op.attrs.get("stats") != "batch_positions":
-        return over
-    features = over if op.attrs.get("channel_axis") is None else (op.attrs["channel_axis"] % n,)
-    return tuple(a for a in range(n) if a not in features)
+    """The executed axes one statistic of the norm is computed over (`_normalise`)."""
+    reduction, n = op.attrs["over"], len(shape)
+    return tuple(range(n - len(reduction.extents), n)) if reduction.axes is None else reduction.axes
+
+
+def couples_slots(op) -> bool:
+    """Whether the statistic sums over batch or position entries (BatchNorm), so every slot reads every other."""
+    return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
 def _centred_single(op, shape) -> bool:
@@ -134,9 +135,9 @@ class Norm(Primitive):
         return laws[0]
 
     def local_along(self, op, dim, index):
-        if op.attrs.get("stats", "features") != "features":
+        if couples_slots(op):
             return None             # the statistics' gradient adds a small dense part at every position: not derived
-        return dim not in op.attrs["over"]
+        return dim not in op.attrs["over"].extents
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
@@ -197,7 +198,7 @@ class Norm(Primitive):
         if op.param is None:
             return x, None
         gain = out & read & ~(step.constants[0] == 0).all(axes, keepdim=True)
-        if op.attrs.get("stats") == "batch_positions" and op.attrs.get("channel_axis") is not None:
+        if op.attrs.get("channel_axis") is not None:
             channel = op.attrs["channel_axis"] % out.dim()
             gain = gain.movedim(channel, -1).reshape(-1, out.shape[channel]).any(0).reshape(step.w_shape)
         else:
@@ -209,25 +210,23 @@ class Norm(Primitive):
         return True                    # checks its layout: it keeps its input's
 
     def lipschitz(self, op, xs, weight, ctx):
-        if op.attrs.get("stats") == "batch_positions":
+        if couples_slots(op):
             return no_rule(op, "no bound derived: batch statistics couple the slots, whose count is not in the shape")
-        if feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
+        if op.attrs["over"].axes is None and feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
             return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
         # the normaliser (`lipschitz.normaliser`; mean removal first for layer, a projection) per normalised group,
         # output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
         c = abs(op.attrs.get("constant_gain", 1.0))
-        unit = 1 / math.sqrt(ctx.numel(op.attrs["over"])) if op.attrs["norm_kind"] == "l2" else 1.0
+        # (its groups are feature entries of one slot: the reduction holds no count)
+        unit = 1 / math.sqrt(ctx.numel(op.attrs["over"].extents)) if op.attrs["norm_kind"] == "l2" else 1.0
         g = const(1.0) if weight is None else weight
         return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
                        weight=None if weight is None else const(c * unit))
 
     def normalised_rms(self, op, xs, w, ctx):
-        dims = tuple(range(-len(op.attrs["over"]), 0))
+        dims = _statistic_axes(op, xs[0].shape)
         x = xs[0] - xs[0].mean(dims, keepdim=True) if op.attrs["norm_kind"] == "layer" else xs[0]
         return x.pow(2).mean(dims).sqrt()
-
-    def weight_norm(self, op, w, ctx):
-        return w.abs().max().item()
 
     def run(self, op, xs, w, ctx):
         return _normalise(op, xs[0], w, ctx)

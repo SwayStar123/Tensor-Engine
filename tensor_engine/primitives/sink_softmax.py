@@ -133,10 +133,7 @@ class SinkSoftmax(Primitive):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
         # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
-                       keys=finite_keys(op, ctx, ctx.seq_len), also={"max": const(1.0)})
-
-    def weight_norm(self, op, w, ctx):
-        return w.abs().max().item()
+                       keys=finite_keys(op, ctx), also={"max": const(1.0)})
 
     def constants(self, op, step):
         from .dependence import softmax_constants

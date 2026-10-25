@@ -155,17 +155,16 @@ class Pool(Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by
         # Cov_p(dz, v) <= max_j |dz_j| max_j |v_j| (Popoviciu); sum_c max_j u_j[c]^2 over the m pooled positions is at
-        # most min(m, D_out) times a position's sum of squares: RMS factor sqrt(min(m, D_out) D_in / D_out)
+        # most min(m, D_out) times a position's sum of squares: RMS factor sqrt(min(m, D_out) D_in / D_out). The bias
+        # is measured as columns (its largest per-channel RMS over its S slots), so max |db| <= sqrt(S) times it
         d_in, d_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
         m = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
         spread = math.sqrt(min(m, d_out) * d_in / d_out)
         v = xs[0]
         top = v.size_in("max")
+        slots = None if weight is None else math.sqrt(ctx.size(op.param.shape[0]))
         return OpBound(("rms", "rms"), (const(spread), spread * top), least(top, spread * v.size_in("rms")),
-                       weight=None if weight is None else top, also={"max": top})
-
-    def weight_norm(self, op, w, ctx):
-        return w.abs().max().item()        # a bias on the logits, entrywise
+                       weight=None if weight is None else slots * top, also={"max": top})
 
     def constants(self, op, step):
         from .dependence import zero_unless
