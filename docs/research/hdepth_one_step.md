@@ -525,64 +525,74 @@ are observations, not a proof; exact all-pairs SVD is quadratic in depth.
 
 ### Trained weighted-insertion lemma (2026-10-25)
 
-**Gauge.** `E_j = R_(j+1)^T A'_j R_j - A_j`, with `R_j` the rotation of the plane of `(h_j, h'_j)` taking the initial
-to the trained state; it leaves every product norm unchanged. The raw `A'_j - A_j` carries an `O(lambda)` per-block
-projection mismatch that cancels only inside products, so it is not a usable perturbation.
+**Gauge.** `E_j = R_(j+1)^T A'_j R_j - A_j`, `R_j` the rotation of the plane of `(h_j, h'_j)` taking the initial to the
+trained state; it leaves every product norm unchanged. The raw `A'_j - A_j` carries an `O(lambda)` per-block projection
+mismatch that cancels only inside products.
 
-**The premise `||E_j|| = O(lambda L^-1/2)` is false for the shipped ReLU block.** If one unit `i` changes sign, `D F_j`
-changes by `+-b_i a_i^T`, whose operator norm is about 1. So `||E_j||` is about `c` once any unit flips, at every
-`lambda`. Measured at n = 64, L = 64, after two steps, three seeds: 0.29 / 2.6 / 14.2 flips per block at `lambda` =
-0.005 / 0.05 / 0.5 (proportional to `n delta`, with stream displacement RMS `delta` = 0.013 / 0.13 / 0.68).
-`max_j ||E_j|| sqrt L` is 2.4–5.9 at every `lambda`; the mean is 0.41 / 1.59 / 2.63. `sum_j ||E_j||` grows like
-`L^0.43`, so the coherent route fails at every `lambda`.
+**The premise `||E_j|| = O(lambda L^-1/2)` is false for the shipped ReLU block.** One unit flipping sign changes `D F_j`
+by `+-b_i a_i^T` (operator norm about 1), so `||E_j||` is about `c` once any unit flips, at every `lambda`. At n = 64,
+L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 / 2.6 / 14.2 (proportional to
+`n delta`, stream displacement RMS `delta` = .014 / .13 / .68); `max_j ||E_j|| sqrt L` = 2.8 / 3.6 / 4.8, mean
+.41 / 1.59 / 2.63. `sum_j ||E_j||` grows like `L^0.4`: the coherent route fails at every `lambda`.
 
-**Why there is no coherent growth (proof sketch, not a proof).** Split `E_j = c O_j + C_j`.
-- `O_j` holds the terms linear in block `j`'s `W_b` at fixed inputs and flip sets: moved-input flips
-  `sum_(i in S_j) +-b_i a_i^T`, `D(N o F)` at the moved input, and the odd part of the transport rotation.
-- `C_j` holds everything else: `c Delta a`, `Delta W_b`, the no-flip part of `Delta W_a`, and the `c^2` terms. These
-  are `O(lambda/L)` by Adam's entrywise step bound, so `C_j` contributes at most `K^2 sum ||C_j|| = O(t lambda)`.
-- The branch `N(F_j)` is odd in `W_b^j`, which is a centred Gaussian independent of block `j`'s inputs at init. So
-  `O_j` has conditional mean zero, up to two effects:
-  - (a) the trained states and flip sets depend on `W_b^j` only at `O(c)`, which costs `O(c^2 L)` times a
-    second-variation (init insertion) bound;
-  - (b) flips selected by the block's own update.
-- The suspected alignment counterexample lives in (b). Adam's first `W_a^j` step shifts pre-activation `i` by
-  `-lr sign(b_i . u_j) ||h||_1 = O(c lambda)`, where `u_j` is the cotangent backpropagated through the suffix. So
-  own-flipped units have `b_i` biased toward the suffix's direction. But their `a_i` is unbiased except along `h_j`,
-  which the tangent projection removes. And only `O(n c lambda)` units flip this way, so the coherent part is
-  `O(c . c lambda)` per block and `O(lambda)` in total. Alignment cannot make `B_1` grow with depth.
-- Width-first heuristic, if the `O_j` were asymptotically free and centred: `B_1 ~ K^2 sqrt(t)` with
-  `t = c^2 sum_j tau(O_j O_j^*)`. For ReLU flips `tau(O_j O_j^*) ~ k_j/n ~ delta`, so `B_1 = O(lambda^(1/2))` and
-  `B_r = O(lambda^(r/2))` (`O(lambda^r)` for a smooth activation). The series converges only for small `t`.
+**Why no coherent growth is expected (proof sketch conditional on (M1), (M2) below; not a proof).** Split
+`E_j = C_j + c O_j + F_j + T_j`:
+- `C_j`: `c Delta a`, `Delta W_b` and the no-flip part of `Delta W_a`; `O(lambda/L)` by Adam's entrywise step bound
+  (Frobenius `<= n C_t lr`), so at most `K^2 sum ||C_j|| = O(t lambda)`.
+- `c O_j`: terms linear in `W_b^j` at flip sets and inputs fixed by the rest: moved-input flips
+  `sum_(i in S_j) +-b_i a_i^T`, `D(N o F)` at the moved input. The branch `N(F_j)` is odd in `W_b^j`, a centred Gaussian
+  independent of block `j`'s inputs at init, so `O_j` is conditionally centred up to (a): states, cotangents and flip
+  sets depend on `W_b^j` at `O(c)` (`h_(j+1)` moves by `O(c)` when `W_b^j` changes sign), which costs `O(c^2 L) = O(1)`
+  times a second-variation (init insertion) bound, with no `lambda` factor shown.
+- `F_j`: flips selected by block `j`'s own update (the suspected alignment). Adam's first `W_a^j` step shifts
+  pre-activation `i` by `-lr sign(b_i . u_j) ||h||_1 = O(c lambda)` (`u_j` the cotangent through the suffix), so
+  `k = O(n c lambda)` units flip, with `b_i` biased toward `u_j`. Column `b_i` of `W_b` and row `a_i` of `W_a` are
+  independent, so `E[b_i a_i^T | selected] = E[b_i | b_i . u_j > 0] E[a_i | z_i in (0, eps)]^T
+  = (sqrt(2/pi) n^-1/2 u_j/|u_j|)(O(eps n^-1/2) h_j/|h_j|)^T`, removed by the tangent projection: the mean is zero to
+  this order. The fluctuation has `tau(F F^*) ~ c^2 k/n = c^3 lambda`, so (under (M2)) the own flips contribute
+  `O((L c^3 lambda)^(1/2)) = O(L^-1/4 lambda^(1/2))`. Units selected jointly by the own shift and the input move have
+  both factors biased (`b_i` toward `u_j`, `a_i` along `delta h_j`); at most `k` of them, each `n^-1/2 . n^-1/2`, give a
+  coherent `O(c . k/n) = O(lambda/L)` per block, `O(lambda)` in total. So alignment adds `O(lambda)`, not growth.
+- `T_j = P_(j+1)(R_(j+1)^T R_j - I)P_j (1 + O(c))`: the transport through a block's identity part, `O(c lambda)` per
+  block (`R_j = exp Omega_j`, `||Omega_j|| = O(lambda)`, `Delta Omega_j = O(c lambda)`), of mixed parity (its even part
+  comes from the own `W_a` update moving `h'` along `W_b sign(W_b^T u_j)`); `K^2 sum ||T_j||` is `O(L^1/2 lambda)`.
+  Summation by parts removes it: with `A_j = I + D_j`, `R_(j+1)^T R_j - I = Omega_j - Omega_(j+1) + O(||Delta
+  Omega_j|| (||Delta Omega_j|| + ||Omega_j||))` and `A_(>j) X A_(<j) - A_(>j+1) X A_(<j+1) = A_(>j+1)(D_(j+1) X - X D_j)
+  A_(<j)`, so `sum_j A_(>j)(Omega_j - Omega_(j+1))A_(<j)` equals two boundary terms (norm `<= 2 K max ||Omega|| =
+  O(lambda)`) plus `sum_j A_(>j+1)(D_(j+1) Omega_(j+1) - Omega_(j+1) D_j)A_(<j)`. Every `Delta Omega_j`, whatever its
+  parity, has telescoped away; the remaining terms are `O(c lambda)` per block with `D_j`'s leading part odd in `W_b^j`,
+  the class of `c O_j` (`O(lambda)` under (M1), (M2)); the second-order remainder is `O(c lambda^2)` per block, its
+  BCH commutator `[Delta Omega_j, Omega_j]` again odd at leading order.
+- Width-first heuristic, if the centred parts were asymptotically free: `B_1 ~ K^2 t^(1/2)`,
+  `t = c^2 sum_j tau(O_j O_j^*)`. For ReLU flips `tau(O_j O_j^*) ~ k_j/n ~ delta` (a flip's factor is
+  `sqrt(n)/|F| = 1/RMS(F)`, measured 1.33–1.47), so `B_1 = O(lambda^(1/2))`,
+  `B_r = O(lambda^(r/2))`; smooth activations give `O(lambda^r)`.
 
-**Measured** (shipped α = ½ Adam path, float64, two steps, three seeds; `experiments.normalized_stream_transport
---insertion`). Step-2 `B_1` (max over intervals), mean ± sd. Nulls keep every `||E_j||`: random block signs, a random
-block permutation, and the coherent control (every `E_j` a rescaled copy of `E_0`).
+**Measured** (shipped α = ½ Adam path, float64, two steps, three seeds, three draws per seed for the random nulls;
+`python -m experiments.normalized_stream_transport --insertion`). Step-2 `B_1` (max over intervals): trained mean ± sd
+over seeds; nulls (they keep every `||E_j||`) mean ± sd over seeds and draws; `rotation` = `T_j` alone.
 
-| n | lr | L | trained | sign | permuted | coherent | own part | `sum ||E_j||` | `B_2` trained |
-|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-|32|.05|16 / 64 / 256|2.35±1.26 / 1.51±.16 / 1.45±.45|1.78 / 1.31 / 1.37|2.10 / 1.41 / 1.28|7.1 / 13.9 / 28.1|.68 / .41 / .26|6.3 / 10.9 / 19.6|.83 / .51 / .40|
-|64|.05|16 / 64 / 256|1.70±.19 / 1.46±.42 / .88±.07|1.62 / 1.25 / .90|1.62 / 1.35 / .84|6.5 / 12.8 / 20.5|.72 / .52 / .19|7.0 / 12.7 / 22.8|.61 / .43 / .23|
-|32|.5|16 / 64 / 256|7.91±1.72 / 6.25±.43 / 6.46±1.61|3.89 / 3.12 / 3.54|6.65 / 5.53 / 5.85|12.6 / 18.9 / 57.6|2.7 / 1.4 / 1.4|12.0 / 20.3 / 40.3|10.0 / 8.3 / 9.0|
-|64|.5|16 / 64 / 256|7.00±.87 / 6.75±2.77 / 4.77±.29|3.52 / 3.22 / 2.22|6.03 / 5.66 / 4.26|8.8 / 21.0 / 34.3|2.4 / 1.4 / 1.0|11.5 / 21.0 / 39.2|9.3 / 8.4 / 5.5|
+| n | lr | L | trained | sign | permuted | coherent | own | rotation (`sum ||T_j||`) | `sum ||E_j||` | `B_2` |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+|32|.005|16 / 64|.80±.16 / .62±.11|.76±.11 / .58±.11|.81±.19 / .59±.19|1.7 / 3.5|.18 / .15|.055 / .034 (.08 / .12)|1.4 / 2.4|.067 / .061|
+|64|.005|16 / 64|.68±.10 / .55±.13|.71±.10 / .58±.15|.66±.08 / .57±.16|2.2 / 3.3|.18 / .08|.045 / .035 (.08 / .12)|1.9 / 3.3|.065 / .053|
+|32|.05|16 / 64 / 256|2.35±1.26 / 1.51±.16 / 1.45±.45|2.09±.69 / 1.44±.25 / 1.42±.44|1.88 / 1.36 / 1.43|7.1 / 13.9 / 28.1|.68 / .41 / .26|.48 / .31 / .31 (.77 / 1.16 / 2.12)|6.3 / 10.9 / 19.6|.83 / .51 / .40|
+|64|.05|16 / 64 / 256|1.70±.19 / 1.46±.42 / .88±.07|1.50±.13 / 1.27±.34 / .90±.09|1.52 / 1.34 / .82|6.5 / 12.8 / 20.5|.72 / .52 / .19|.40 / .33 / .24 (.78 / 1.17 / 1.92)|7.0 / 12.7 / 22.8|.61 / .43 / .23|
+|32|.5|16 / 64 / 256|7.91±1.72 / 6.25±.43 / 6.46±1.61|4.58±1.30 / 3.24±.87 / 3.45±.55|6.66 / 5.37 / 5.83|12.6 / 18.9 / 57.6|2.7 / 1.4 / 1.4|1.78 / 1.29 / 1.43 (3.8 / 6.0 / 11.8)|12.0 / 20.3 / 40.3|10.0 / 8.3 / 9.0|
+|64|.5|16 / 64 / 256|7.00±.87 / 6.75±2.77 / 4.77±.29|3.11±.24 / 2.93±.58 / 2.23±.24|6.16 / 5.70 / 4.40|8.8 / 21.0 / 34.3|2.4 / 1.4 / 1.0|1.49 / 1.33 / 1.11 (3.6 / 6.2 / 11.4)|11.5 / 21.0 / 39.2|9.3 / 8.4 / 5.5|
 
-At n = 64, L = 64 and lr .005, `B_1` is .55 (sign null .58) and `B_2` is .053.
-- **`B_1` stays O(1).** It does not grow from L = 16 to 256; at n = 64, lr .05 its slope is −0.24. Meanwhile
-  `sum ||E_j||` and the coherent control grow like `L^0.4`.
-- **At lr ≤ .05 there is no coherence.** Trained equals the sign and permutation nulls within seed spread.
-- **At lr .5 there is a block-common component.** Trained is about 2× the sign null and about equal to the permuted
-  null, but it does not grow with `L`.
-- **`B_2` and the lr dependence.** At lr ≤ .05, `B_2 ≈ 0.2 B_1^2`. `B_1`'s lr exponent is .43 (lr .005 → .05) and .66
-  (.05 → .5), against ½ predicted.
-- **The bound is too crude at lr .5.** There `B_2 > B_1`, so `K + sum B_r` gives nothing, although the measured
-  products stay at 1.8–2.3.
+- `B_1` does not grow from L = 16 to 256 (n = 64, lr .05: slope −0.24) while `sum ||E_j||` grows like `L^0.4` and
+  the coherent control like `L^0.41`–`L^0.55`.
+- At lr ≤ .05 trained exceeds the sign null in 7 of 10 cells, always within one null sd (a small, consistent excess at
+  n = 32), and matches the permutation null. At lr .5 trained is about 2× the sign null and about the permuted null (a
+  block-common component), not growing with `L`.
+- The rotation drift is lr-linear at small lr (.035 / .33 / 1.33 at n = 64, L = 64) and flat in `L` while
+  `sum ||T_j||` grows like `L^1/2`, as the summation by parts predicts. The own part falls with `L`.
+- At lr ≤ .05, `B_2 ≈ 0.2 B_1^2`; `B_1`'s lr exponent is .43 (lr .005 → .05) and .66 (.05 → .5), against ½. At lr .5,
+  `B_2 > B_1`, so `K + sum B_r` bounds nothing, although the measured products stay at 1.8–2.3.
 
-**Open.** A proof needs two things:
-- (M1) a decoupling bound: states, cotangents and flip sets depend on `W_b^j` only at `O(c)`, uniformly in depth;
-- (M2) a log-free, width-first operator-norm concentration for the dependent series `sum_j c U_j O_j V_j`. Matrix
-  Khintchine loses `sqrt(log n)`, and free-probability concentration needs Gaussian coefficients, which the flip sets
-  are not.
-
-The base-lr interval is also open: `sum B_r` bounds the product only where `B_2 < B_1` (here lr ≤ .05). n = 128 is
-unrun, so the width-first limit is not checked.
-
+**Open.** (M1) decoupling: states, cotangents and flip sets depend on `W_b^j` at `O(c)` uniformly in depth, and the
+resulting second-variation term carries a factor of `delta` (needed for a `lambda` rate rather than `O(1)`). (M2) a
+log-free, width-first operator-norm concentration for the dependent series `sum_j c U_j O_j V_j` (matrix Khintchine
+loses `sqrt(log n)`; free-probability concentration needs Gaussian coefficients, which flip sets are not). The base-lr
+interval (`sum B_r` bounds the product only where `B_2 < B_1`, here lr ≤ .05) and n ≥ 128 (width-first) are unchecked.
