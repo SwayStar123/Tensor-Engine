@@ -49,6 +49,7 @@ structure OpInfo where
   normKind : String := ""            -- attrs.get("norm_kind")
   over : Option Exp := none          -- total_size(attrs["over"])
   keys : Option Exp := none          -- attrs["keys"]
+  size : Option Exp := none          -- attrs["size"]: the positions a reduction sums
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side
   depth : Option Exp := none         -- attrs["depth"]

@@ -221,6 +221,13 @@ def softmaxVisible : Expr :=
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
 
+/-- `position_reduce` -/
+@[simp] def position_reduce : RuleSet where
+  forward := (.sum (.sum (.input 0) (.sumGains (.need (.attr .size) "attrs[size]") (.lit "independent"))) (.var .factor))
+  delta := (.ite (.absent (.change 0)) .none (.sum (.sum (.change 0) (.sumGains (.need (.attr .size) "attrs[size]") (.lit "aligned"))) (.var .factor)))
+  backward := [(.sum (.var .grad) (.var .factor))]
+  paramActivation := none
+
 /-- `reshape` -/
 @[simp] def reshape : RuleSet where
   forward := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false)
@@ -288,9 +295,9 @@ def softmaxVisible : Expr :=
 @[simp] def forwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("softmax", softmax),
-   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
-   ("stream", stream)]
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
+   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
+   ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -298,9 +305,9 @@ def softmaxVisible : Expr :=
 @[simp] def deltaTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("softmax", softmax),
-   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
-   ("stream", stream)]
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
+   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
+   ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -308,9 +315,9 @@ def softmaxVisible : Expr :=
 @[simp] def backwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("softmax", softmax),
-   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
-   ("stream", stream)]
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
+   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
+   ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

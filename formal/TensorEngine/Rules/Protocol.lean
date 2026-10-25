@@ -42,7 +42,7 @@
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
-     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
+     transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt), size (opt),
      depth (opt), normalized, defect (opt), stream_axis,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
@@ -172,7 +172,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", uses := ← opt f "uses", actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
-           keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
+           keys := ← opt f "keys", size := ← opt f "size", top := ← opt f "top", rows := ← opt f "rows",
            depth := ← opt f "depth",
            block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",

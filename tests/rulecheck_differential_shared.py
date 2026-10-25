@@ -52,7 +52,7 @@ import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rules, solve
 from tensor_engine.exponents import Envelope
-from tensor_engine.assumptions import USES_RANK
+from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import along_scale, total_size
@@ -447,7 +447,7 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # a matrix map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
          "selects": "1" if op.kind in {"linear", "grouped"} and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "uses", "action_positions", "backward_action_positions", "keys", "depth"):
+    for key in ("positions", "uses", "action_positions", "backward_action_positions", "keys", "depth", "size"):
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
@@ -1534,9 +1534,13 @@ def _frontier_variant_queries() -> dict:
                                          assumptions=assumptions))
 
     queries.update(_hyper_residual_queries())
-    init = Assumptions(gradient_scale="init")
-    # a lerp's step gradient at init (no derivation evaluates a lerp graph at that gradient scale)
-    queries.update(_direct_query(M.hdit_graph(), "lerp", "param_activation",
+    # a lerp's step gradient at init (no derivation evaluates a lerp graph at that gradient scale): its mean is one
+    # that training builds, so the init reading sees noise alone
+    lerp_graph = M.hdit_graph()
+    lerp = next(op for op in lerp_graph.ops if op.kind == "lerp")
+    init = Assumptions(gradient_scale="init",
+                       broadcast_means=((lerp.output.name, BroadcastMean(Mono(), training_only=True)),))
+    queries.update(_direct_query(lerp_graph, "lerp", "param_activation",
                                  [Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(1, 5))], assumptions=init))
     return queries
 
