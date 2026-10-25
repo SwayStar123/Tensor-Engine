@@ -136,8 +136,10 @@
   attained alternative, including `upper_only` terms such as `normalized_residual_forward`, is stated. Capture-law
   joins order exactly comparable piecewise scales and keep genuinely crossing parts.
 
-- **P0.9 configured MoE routing (2026-10-22).** Trace and execute hash, quantile, and aux-free routing selection and state
+- **P0.9 configured MoE routing (2026-10-25).** Trace and execute hash, quantile, and aux-free routing selection and state
   (rules and execution; the TP limit rejects configured selection); model V4's three hash layers and aux-routed suffix.
+  Hash selection states its token-identity correlation; `route`'s selector must be a one-hot graph input; a non-stream
+  `hyper_residual` input is wrapped in a depth-zero stream start.
 
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 

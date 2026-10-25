@@ -4,8 +4,14 @@ import math
 import torch
 
 
+def check_experts(scores, experts, what):
+    if scores.shape[-1] != experts:
+        raise ValueError(f"{what}: state has {experts} experts but scores have {scores.shape[-1]}")
+
+
 def hash_selection(table, scores, k, token_ids):
     """The frozen table's experts for each token id."""
+    check_experts(scores, int(table.max()) + 1, "hash routing")
     if token_ids is None:
         raise ValueError("hash routing: token_ids are required")
     if k != table.shape[1]:
@@ -24,8 +30,7 @@ def hash_selection(table, scores, k, token_ids):
 
 def biased_selection(scores, bias, k, what):
     """The k largest ``scores + bias`` per position (no gradient)."""
-    if scores.shape[-1] != bias.numel():
-        raise ValueError(f"{what}: bias has {bias.numel()} experts but scores have {scores.shape[-1]}")
+    check_experts(scores, bias.numel(), what)
     return (scores.detach() + bias.to(scores)).topk(k, dim=-1).indices
 
 
@@ -77,8 +82,6 @@ class HashRouting(torch.nn.Module):
         return int(self.table.max()) + 1
 
     def selection(self, scores, k, token_ids):
-        if scores.shape[-1] != self.experts:
-            raise ValueError(f"hash routing: table has {self.experts} experts but scores have {scores.shape[-1]}")
         return hash_selection(self.table, scores, k, token_ids)
 
     def observe(self, index, scores, k):

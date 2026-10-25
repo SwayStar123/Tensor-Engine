@@ -64,13 +64,19 @@ FIXED_SELECTION = Stated(
 
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",
-    "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias, quantile "
-    "balancing, or a hash table sampled at the required token frequencies enforces it): the values' gradient RMS over "
-    "the members then gives each member's gradient with exposure k / N. Selections at different positions are independent given the router (as the P_eff positions "
+    "each member is selected at a fraction k / N of the positions (a load-balanced router: a balancing bias, quantile "
+    "balancing, or a hash table at the token frequencies): the values' gradient RMS over the members then carries "
+    "exposure k / N. Selections at different positions are independent given the router (as the P_eff positions "
     "are), so a member's parameter gradient sums over 1 + Binomial(P - 1, k / N) of them "
     "(claims.ROUTED_EFFECTIVE_POSITIONS); routers that specialise by sequence or domain correlate the selections and "
-    "raise that count. Unbalanced routing gives members different exposures (each its own lr / eps requirement), not "
-    "modelled.")
+    "raise that count. Unbalanced routing gives members different exposures, not modelled.")
+
+HASH_TOKEN_CORRELATION = Stated(
+    "hash selections correlated by token identity",
+    "a hash selection is a deterministic function of the token id: positions holding the same token select the same "
+    "members, so selections at different positions are not independent given the router. Balanced exposure k / N "
+    "holds only for token frequencies matching the table, and the count law 1 + Binomial(P - 1, k / N) is assumed "
+    "(optimistic: repeated tokens raise the count), not derived")
 
 TRAINING_STATE_UPDATE = Stated(
     "routing state updates in training mode",
@@ -83,6 +89,7 @@ FROZEN_STATE = Stated(
     "selection state; the module updates it when run in training mode")
 
 STATEFUL_SELECTIONS = ("aux_free", "quantile")
+UPDATE_POLICIES = ("never", "training", "always")
 
 
 class Route(Primitive):
@@ -101,9 +108,11 @@ class Route(Primitive):
 
     def stated(self, op, assumptions=None):
         policy = op.attrs.get("update_state")
-        frozen = policy == "never" and op.attrs.get("selection") in STATEFUL_SELECTIONS
-        return (*self.assumes, *((TRAINING_STATE_UPDATE,) if policy == "training" else ()),
-                *((FROZEN_STATE,) if frozen else ()))
+        selection = op.attrs.get("selection")
+        stateful = selection in STATEFUL_SELECTIONS
+        return (*self.assumes, *((HASH_TOKEN_CORRELATION,) if selection == "hash" else ()),
+                *((TRAINING_STATE_UPDATE,) if policy == "training" and stateful else ()),
+                *((FROZEN_STATE,) if policy == "never" and stateful else ()))
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
@@ -155,6 +164,12 @@ class Route(Primitive):
                       if value is not None}
         if selection is not None:
             configured["update_state"] = update_state
+        if selection not in (None, "hash", *STATEFUL_SELECTIONS):
+            raise ValueError(f"route {name}: unknown selection {selection!r}")
+        if update_state not in UPDATE_POLICIES:
+            raise ValueError(f"route {name}: unknown state update policy {update_state!r}")
+        if selector is not None and (selector.producer is not None or selector.encoding != "one_hot"):
+            raise ValueError(f"route {name}: selector must be a one-hot graph input, not {selector.name}")
         out = graph._op(Route.kind, inputs, values.dims[1:], name, top=k, top_dim=top_dim,
                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
                         exposure_scale=exposure.scale, exposure_constant=exposure.constant, **configured)
@@ -238,10 +253,12 @@ class Route(Primitive):
         index = None
         if selection == "hash":
             table = ctx.buffer(op.attrs["buffer"])
-            token_ids = xs[2] if len(xs) == 3 else torch.as_tensor(
-                op.attrs["token_ids"], device=xs[0].device)
-            if token_ids.is_floating_point():            # an integer input's one-hot encoding in the graph
-                token_ids = token_ids.argmax(dim=-1)
+            if len(xs) == 3:
+                if op.inputs[2].encoding != "one_hot":
+                    raise ValueError(f"route {op.output.name}: selector {op.inputs[2].name} is not one-hot")
+                token_ids = xs[2].argmax(dim=-1)         # an integer input's one-hot encoding in the graph
+            else:
+                token_ids = torch.as_tensor(op.attrs["token_ids"], device=xs[0].device)
             index = hash_selection(table, xs[0], k, token_ids)
         elif selection == "aux_free":
             stored = ctx.buffer(op.attrs["buffer"])
@@ -251,8 +268,6 @@ class Route(Primitive):
             index = quantile_selection(xs[0], stored, k)
         out = torch_ops.route(xs[0], xs[1], k, op.attrs["normalize"], executed_scale(op, ctx), index=index)
         update = op.attrs.get("update_state", "never")
-        if update not in ("never", "training", "always"):
-            raise ValueError(f"route {op.output.name}: unknown state update policy {update!r}")
         if update == "always" or (update == "training" and ctx.training):
             if selection == "aux_free":
                 aux_free_update(stored, index, op.attrs["state_step"])
@@ -342,6 +357,10 @@ class Route(Primitive):
             if type(configuration) is HashRouting:
                 kwargs.update(selection="hash", buffer=builder.buffer_name([c.table for c in configured], node.name))
                 if selector is None:
+                    if not (isinstance(token_arg, Value) and token_arg.kind == "const"):
+                        raise FrontendError(f"{node.name}: HashRouting token_ids must feed an embedding or table "
+                                            "lookup (or be a registered constant): the trace cannot bake in "
+                                            "example ids")
                     token_ids = builder.literal(node, 7, "token_ids")
                     if any(not isinstance(ids, torch.Tensor) for ids in token_ids):
                         raise FrontendError(f"{node.name}: HashRouting token_ids cannot be lowered exactly")
@@ -376,7 +395,7 @@ class Route(Primitive):
 
 
 
-ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_selection")
 DENSE = "dense"
 
 
@@ -400,12 +419,16 @@ def refresh_routed_support(graph: Graph) -> None:
                                  f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
                                                route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+            if "selection" in route.attrs:
+                op.attrs["support_selection"] = route.attrs["selection"]
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
     """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count)
-    and spread weights."""
-    return (BALANCED_EXPOSURE, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+    and spread weights (and the token correlation of a hash selection)."""
+    if "support_over" not in op.attrs:
+        return ()
+    return (BALANCED_EXPOSURE, SPREAD_ROUTING, *((HASH_TOKEN_CORRELATION,) if op.attrs.get("support_selection") == "hash" else ()))
 
 
 def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:

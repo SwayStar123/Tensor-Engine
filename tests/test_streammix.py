@@ -838,3 +838,24 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     op = next(o for o in g.ops if o.kind == "mix")
     from tensor_engine.primitives.mix import _summed
     assert _summed(op) == g.seq
+
+
+def test_traced_hyper_residual_wraps_a_non_stream_input_in_a_depth_zero_stream():
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.fn = nn.Linear(2 * width, 6, bias=False)
+            self.up = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            X = x.unsqueeze(2).expand(-1, -1, 2, -1)
+            m = self.fn(X.flatten(-2))
+            comb = sinkhorn(m[..., 2:].reshape(x.shape[0], x.shape[1], 2, 2))
+            return hyper_residual(X, comb, m[..., :2], self.up(mix(torch.sigmoid(m[..., :2]), X)))
+
+    traced = trace(lambda width: Block(width), lambda m: (torch.randn(3, 5, m.width),), None, {"x": "BPF"},
+                   axes={"width": (4, 8)})
+    op = next(op for op in traced.graph.ops if op.kind == "hyper_residual")
+    stream = traced.graph.stream_of(op.inputs[0])
+    assert stream.producer.attrs["depth"] == Mono()

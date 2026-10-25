@@ -37,11 +37,11 @@ from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.mix import mix
 from tensor_engine.primitives.pool import pool
-from tensor_engine.primitives.route import route
-from tensor_engine.torch_routing import AuxFreeBias, HashRouting
-from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.primitives.route import route
+from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.torch_ops import hyper_residual, sinkhorn
+from tensor_engine.torch_routing import AuxFreeBias, HashRouting
 
 STREAMS = 4
 

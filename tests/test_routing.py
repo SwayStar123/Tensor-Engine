@@ -34,8 +34,9 @@ from tensor_engine.parameterize import Rule, UnitInit, parameterize
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import ROUTED_SIGN_COHERENCE, _positions
+from tensor_engine.graph import Op
 from tensor_engine.primitives.route import (BALANCED_EXPOSURE, FROZEN_STATE, MOE_BASE, SPREAD_ROUTING,
-                                            TRAINING_STATE_UPDATE, Route, moe_block, route)
+                                            TRAINING_STATE_UPDATE, Route, carried_selections, moe_block, route)
 from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
@@ -1537,3 +1538,81 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
                     exposure_constant=Fraction(1, 2))
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
+
+
+def _selected_route_graph(selection=None, **route_kwargs):
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, top=1)
+    selector = g.input("ids", g.dim("vocab"))
+    scores = g.act(g.linear(g.input("router_x", d, encoding="dense"), experts, "router"), "sigmoid", "scores")
+    values = g.grouped(g.input("value_x", d, encoding="dense"), experts, d, "expert")
+    g.loss(g.route(scores, values, experts, top, "routed", selector=selector, selection=selection, **route_kwargs))
+    return g, selector
+
+
+def test_route_selector_is_a_non_differentiable_one_hot_input():
+    g, selector = _selected_route_graph()
+    op = next(op for op in g.ops if op.kind == "route")
+    assert op.inputs[2] is selector
+    assert of(op).backward_zero(op, [False] * 3, None)[0] == [False, False, True]
+    xs = [Mono()] * 3
+    assert len(rules.backward(op, xs, Mono(), None, Mono(), Assumptions())) == 3
+    assert rules.backward(op, xs, Mono(), None, Mono(), Assumptions())[2] is None
+    for name in ("router", "expert"):
+        assert _op_of(g, name).attrs["support_over"] is g.dims["experts"]
+        assert "exposure_scale" in _op_of(g, name).attrs
+    assert not any(isinstance(route, Op) for tensor_id, route in carried_selections(g, g.dims["experts"]).items()
+                   if tensor_id == id(selector))
+
+
+def test_route_rejects_a_selector_that_is_not_a_one_hot_graph_input():
+    def build(selector):
+        g = Graph()
+        d = g.dim("d", width=1)
+        experts = g.dim("experts", base_size=8, experts=1, top=1)
+        top = g.dim("top", base_size=2, top=1)
+        scores = g.act(g.linear(g.input("x", d, encoding="dense"), experts, "router"), "sigmoid", "scores")
+        values = g.grouped(g.input("v", d, encoding="dense"), experts, d, "expert")
+        g.route(scores, values, experts, top, "routed", selector=selector(g, scores))
+
+    with pytest.raises(ValueError, match="one-hot graph input"):
+        build(lambda g, scores: g.input("ids", g.dim("vocab"), encoding="dense"))
+    with pytest.raises(ValueError, match="one-hot graph input"):
+        build(lambda g, scores: scores)
+
+
+def test_hash_selection_states_token_correlation_and_no_training_state():
+    from tensor_engine.primitives.route import HASH_TOKEN_CORRELATION, support_stated
+    g, _ = _selected_route_graph("hash", buffer="table", update_state="training")
+    op = next(op for op in g.ops if op.kind == "route")
+    stated = Route().stated(op)
+    assert HASH_TOKEN_CORRELATION in stated
+    assert TRAINING_STATE_UPDATE not in stated and FROZEN_STATE not in stated
+    assert HASH_TOKEN_CORRELATION in support_stated(_op_of(g, "expert"))
+    plain, _ = _selected_route_graph()
+    assert HASH_TOKEN_CORRELATION not in Route().stated(next(op for op in plain.ops if op.kind == "route"))
+    assert HASH_TOKEN_CORRELATION not in support_stated(_op_of(plain, "expert"))
+
+
+def test_route_rejects_an_unknown_state_update_policy():
+    with pytest.raises(ValueError, match="state update policy"):
+        _selected_route_graph("aux_free", buffer="bias", state_step=0.1, update_state="sometimes")
+
+
+def test_frontend_rejects_hash_token_ids_that_feed_no_embedding():
+    from tensor_engine.frontend import FrontendError, trace
+
+    class Hashed(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.configuration = HashRouting(torch.arange(3)[:, None])
+
+        def forward(self, scores, values, ids):
+            return route(scores, values, 1, configuration=self.configuration, token_ids=ids)
+
+    with pytest.raises(FrontendError, match="must feed an embedding or table lookup"):
+        trace(lambda width: Hashed(width), lambda m: (torch.rand(2, 3), torch.ones(2, 3, m.width), torch.tensor([0, 1])),
+              (2, 4), {"scores": "BF", "values": "BFF", "ids": "B"})
