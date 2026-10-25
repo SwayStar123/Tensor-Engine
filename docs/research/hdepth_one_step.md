@@ -523,71 +523,68 @@ depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `m
 |128|16|.5|step 1 / 2|2.276 ± .129 / 1.926 ± .211|1.667 ± .108 / 1.508 ± .081|1.822 ± .075 / 1.640 ± .071|.095 ± .026 / .148 ± .076|
 
 On this finite grid (n <= 64 at L = 64; n = 128 only at L = 16; L = 256 unrun) the supremum does not grow from L = 16 to
-64 at widths 32 and 64. At lr .05 the trained endpoints stay within init seed variation; lr .5 reduces the norms. The
-init column is now a theorem at each fixed width (next section); the trained columns are observations.
+64 at widths 32 and 64. At lr .05 the trained endpoints stay within init seed variation; lr .5 reduces the norms. Boundedness
+in L at init is a theorem at fixed n (next section); the numbers are observations.
 
 ### Init suffix bound (2026-10-25)
 
-Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i.i.d., `c = L^-1/2 < 1/2`, any RMS
-`ε > 0`. `A_j` is block `j`'s tangent map, `T_{m<-l} = A_{m-1}...A_l`.
+Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i.i.d., `c = L^-1/2 < 1/2`, branch-norm
+`ε > 0`, stream and embedding renormalisation with `ε = 0` (states exactly on the radius-√n sphere, so
+`|z|^2/n >= (1-2c)^2`). The shipped `1e-12` there differs at O(ε): it makes the radius vary, so the blocks are only
+Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not proved for it.
+`A_j` is block `j`'s tangent map, `T_{m<-l} = A_{m-1}...A_l`.
 
-1. **Moving frame (proof).** The block law is O(n)-equivariant (`a = 1`, rotation-invariant ε; tested in
-   `test_init_block_tangent_maps_are_rotation_equivariant`; a non-constant `a` breaks it). Put `Q_{j+1} = Q_j R_j`,
-   `R_j` the minimal rotation from `e_1` to the canonical next state. Then `Ã_j = Q_{j+1}^T A_j Q_j` on `e_1^⊥` are
-   i.i.d. (functions of the rotated weights, independent of the past), `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all
-   `l < m`, and Schur over `Stab(e_1) = O(n-1)` gives `E Ã = λ I`. For any adapted unit tangent `v`, `|T v|` is a
-   product of i.i.d. copies of `|Ã e|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
-2. **Two-parameter Doob (proof).** For independent integrable matrices with `E Ã_j = λ I`, `λ ≠ 0`, put
-   `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||`. Jensen on the norm gives `f(l,m) <= E[f(l,L) | Ã_<m]` and
-   `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then (reversed) in `l`:
-   `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p` for `p > 1`. No union bound over intervals: depth enters only
-   through the endpoint.
-3. **Per-block moments (proof; constants depend on n, ε).** `W_b -> -W_b` flips the first-order term
-   `c(<e, Db e> - ρ)` (`ρ = <h, b>/n`), and the second derivative in `c` is integrable (`||Db|| <= ||W_b|| ||W_a||/√ε`,
-   `|z|^2/n >= (1-2c)^2`). So `E|Ãe|^2, λ = 1 + O(c^2)` and, as `L c^2 = 1`,
-   `E sup_{l<m} ||T_{m<-l}||^2 <= 16 λ^-2L (n-1) (E|Ãe|^2)^L <= C(n, ε)` for all `L >= 5`.
+1. **Moving frame (proof).** The block law is O(n)-equivariant (tested; a non-constant `a` breaks it). With
+   `Q_{j+1} = R_j Q_j`, `R_j` the minimal rotation from `h_j` to `h_{j+1}`, the maps `Ã_j = Q_{j+1}^T A_j Q_j` on
+   `e_1^⊥` are i.i.d., `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all `l < m`, and Schur over `O(n-1)` gives
+   `E Ã = λ I` (both tested on the shipped path). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
+   `|Ãe|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
+2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
+   `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
+   `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
+   `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
+3. **Per-block moments (proof sketch).** `W_b -> -W_b` flips the first-order term `c(<e, Db e> - ρ)`
+   (`ρ = <h, b>/n`); the second `c`-derivative (including that of `R_j`) is dominated by a polynomial `K(n, ε)` in
+   `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(K c^2)` and, with `L c^2 = 1`,
+   `E sup_{l<m} ||T_{m<-l}||^2 <= 16 λ^-2L (n-1)(E|Ãe|^2)^L <= 16 (n-1) e^{O(K(n, ε))}` for all `L >= 5`. The
+   constant is qualitative at `ε = 1e-12`.
 
-**So no n(L) condition is needed for the suffix norm**: it is tight uniformly in depth at every fixed width. A
-union/net proof would give `n >= C log L`, an artifact. Leading terms (sketch, n → ∞): `λ = (1-c)/√(1-2c+2c^2) + O(c^2/n)`
-(the projection / renormalisation contraction, `λ^L → e^-1/2`), cancelled in mean square by `c^2 |Db e|^2 → c^2`:
-`|Ãe| → 1` at every `c`, `Var log|T v| ≈ 2/n`. One tangent vector is transported almost isometrically; the O(1)
-operator norm is the singular-value spread of a Ginibre multiplicative walk at time `L c^2 = 1` (first-order
-covariance `δ_ik δ_jl / n` plus an independent scalar `ρ`, Var `1/n`). Neither contracting nor expanding.
+**Scope.** At each fixed n, boundedness in L at init is a theorem (modulo item 3's remainder). This does **not**
+settle the width-first, n-uniform claim of the stated assumption: the constant grows with n, and whether an
+n-uniform bound needs some n(L) is open. Leading terms (sketch, n → ∞): `λ = (1-c)/√(1-2c+2c^2)`, `λ^L → e^-1/2`,
+cancelled in mean square (`|Ãe| → 1` at every `c`): one tangent vector is moved almost isometrically, and the O(1)
+operator norm is the singular-value spread of a Ginibre multiplicative walk at time `L c^2 = 1`.
 
-Where finite width does enter:
-- **Branch RMS:** `ρ_u^2 = (|relu(x)|^2/n)(χ²_n/n)` per block, i.i.d., so `min_j ρ_u` → 0 as `L` → ∞ at fixed n;
-  a depth-uniform lower bound needs `L e^{-n I(δ)} → 0`, i.e. `n >= C(δ) log L`. That is the init `n(L)`.
-- **Degenerate ReLU patterns:** with two active units (probability `n(n-1)2^-(n+1)`), `P(||Db|| > t) ~ t^-2` and
-  `E||Db||^2` is finite only through ε (`~ log 1/ε`): fixed-width tails are polynomial, not exponential.
-- **Batch:** each sample has its own sphere; the tangent space is the product and the MLP Jacobian is block-diagonal,
-  so the norm is the max over samples, each with the single-sample law. A union bound with item 2 at `p` gives
-  `P(max > K) <= B (p/(p-1))^{2p} E f(0,L)^p / K^p`: K grows like `B^{1/p}` at fixed n; an n-uniform p-th moment for
-  `p ≍ n` would give `n >= C log B`. The flattened projection of the probe is exact only for `B = 1`.
+Where finite width enters:
+- **Branch RMS:** `ρ_u^2 = (|relu(x)|^2/n)(χ²_n/n)`, i.i.d. over blocks, so a depth-uniform lower bound needs
+  `n >= C(δ) log L`; it fails at fixed n as L → ∞.
+- **Degenerate ReLU patterns:** two active units (probability `~n² 2^-(n+1)`) give `P(||Db|| > t) ~ t^-2`, with
+  `E||Db||^2 ~ log 1/ε`: fixed-width tails are polynomial.
+- **Batch:** the MLP Jacobian is block-diagonal over per-sample spheres, so the norm is a max of B single-sample laws
+  (union bound with item 2); the probe's flattened projection is exact only for `B = 1`.
 
-Open: an n-uniform `E||T_{L<-0}||^2` (Frobenius loses `n-1`); the trained case (non-constant `a` breaks item 1).
+Open: an n-uniform `E||T_{L<-0}||^2`; the shipped stream ε; the trained case.
 
-`--init-only` (shipped path, float64; mean ± sd, seeds 0–2; nulls on `R^(n-1)`: `ginibre` matches the first-order
-covariance at `c = L^-1/2`, `fixed_step` keeps `c = 1/4`, an α = 0 analogue):
+`--init-only` (shipped path, float64; mean ± sd, seeds 0–2). `drift` is `sum_j (||A_j||_F^2/(n-1) - 1)`, an
+estimate of `L(E|Ãe|^2 - 1)`. Nulls on `R^(n-1)`: the large-n block `((1-c+cξ)I + cG)/√(1-2c+2c²)` with the shipped
+first-order covariance, at `c = L^-1/2` (`ginibre`) and at `c = 1/4` (`fixed_step`, an α = 0 analogue).
 
-| n | L | sup over intervals | ‖T_{L<-0}‖ | λ̂^L (`(1-c)^L/(1-2c+2c²)^{L/2}`) | min branch RMS (predicted median) | null ginibre | null fixed_step |
+| n | L | sup over intervals | drift | λ̂^L (closed form) | min branch RMS (predicted median) | null ginibre | null fixed_step |
 |--:|--:|--:|--:|--:|--:|--:|--:|
-|16|16|3.69 ± 1.49|2.95 ± 1.49|0.44 ± 0.20 (0.43)|0.36 ± 0.14 (0.31)|2.63 ± 1.18|2.63 ± 1.18|
-|16|64|3.43 ± 0.50|2.68 ± 0.89|0.51 ± 0.24 (0.52)|0.24 ± 0.08 (0.22)|2.75 ± 0.51|5.23 ± 1.96|
-|16|256|3.82 ± 2.77|3.23 ± 2.62|0.68 ± 0.40 (0.57)|0.16 ± 0.00 (0.15)|2.94 ± 0.87|15.57 ± 14.38|
-|32|16|3.70 ± 0.80|3.40 ± 1.27|0.46 ± 0.09 (0.43)|0.39 ± 0.09 (0.42)|2.44 ± 0.45|2.44 ± 0.45|
-|32|64|3.32 ± 0.58|2.68 ± 0.69|0.55 ± 0.12 (0.52)|0.36 ± 0.05 (0.35)|2.35 ± 0.09|3.62 ± 0.33|
-|32|256|3.47 ± 0.82|3.20 ± 0.84|0.67 ± 0.10 (0.57)|0.26 ± 0.02 (0.30)|2.40 ± 0.32|8.03 ± 3.33|
-|64|16|3.22 ± 0.52|3.12 ± 0.69|0.44 ± 0.02 (0.43)|0.53 ± 0.04 (0.51)|2.52 ± 0.29|2.52 ± 0.29|
-|64|64|3.41 ± 0.97|3.12 ± 1.03|0.56 ± 0.15 (0.52)|0.43 ± 0.07 (0.45)|2.53 ± 0.38|4.28 ± 1.18|
-|64|256|2.60 ± 0.21|2.38 ± 0.22|0.50 ± 0.06 (0.57)|0.40 ± 0.02 (0.41)|2.77 ± 0.25|9.60 ± 3.69|
-|128|16|3.45 ± 0.11|3.45 ± 0.11|0.49 ± 0.07 (0.43)|0.57 ± 0.03 (0.56)|2.99 ± 0.29|2.99 ± 0.29|
-|128|64|2.82 ± 0.14|2.68 ± 0.09|0.49 ± 0.04 (0.52)|0.54 ± 0.02 (0.52)|2.92 ± 0.20|5.47 ± 0.39|
-|128|256|2.98 ± 0.36|2.86 ± 0.30|0.57 ± 0.04 (0.57)|0.50 ± 0.02 (0.49)|2.59 ± 0.04|8.19 ± 0.78|
+|16|16|3.69 ± 1.49|0.31 ± 1.06|0.44 ± 0.20 (0.43)|0.36 ± 0.14 (0.31)|3.16 ± 1.65|3.16 ± 1.65|
+|16|64|3.43 ± 0.50|0.25 ± 0.73|0.51 ± 0.24 (0.52)|0.24 ± 0.08 (0.22)|2.98 ± 0.60|6.81 ± 2.87|
+|16|256|3.82 ± 2.77|0.47 ± 1.17|0.68 ± 0.40 (0.57)|0.16 ± 0.00 (0.15)|3.07 ± 0.93|22.44 ± 23.94|
+|32|16|3.70 ± 0.80|0.32 ± 0.69|0.46 ± 0.09 (0.43)|0.39 ± 0.09 (0.42)|2.87 ± 0.64|2.87 ± 0.64|
+|32|64|3.32 ± 0.58|0.19 ± 0.50|0.55 ± 0.12 (0.52)|0.36 ± 0.05 (0.35)|2.52 ± 0.10|4.17 ± 0.43|
+|32|256|3.47 ± 0.82|0.49 ± 0.30|0.67 ± 0.10 (0.57)|0.26 ± 0.02 (0.30)|2.48 ± 0.35|8.86 ± 3.91|
+|64|16|3.22 ± 0.52|0.03 ± 0.14|0.44 ± 0.02 (0.43)|0.53 ± 0.04 (0.51)|2.90 ± 0.43|2.90 ± 0.43|
+|64|64|3.41 ± 0.97|0.16 ± 0.53|0.56 ± 0.15 (0.52)|0.43 ± 0.07 (0.45)|2.72 ± 0.47|5.03 ± 1.68|
+|64|256|2.60 ± 0.21|-0.18 ± 0.23|0.50 ± 0.06 (0.57)|0.40 ± 0.02 (0.41)|2.90 ± 0.28|11.22 ± 3.27|
+|128|16|3.45 ± 0.11|0.26 ± 0.18|0.49 ± 0.07 (0.43)|0.57 ± 0.03 (0.56)|3.59 ± 0.40|3.59 ± 0.40|
+|128|64|2.82 ± 0.14|-0.15 ± 0.13|0.49 ± 0.04 (0.52)|0.54 ± 0.02 (0.52)|3.22 ± 0.22|6.55 ± 0.53|
+|128|256|2.98 ± 0.36|0.02 ± 0.17|0.57 ± 0.04 (0.57)|0.50 ± 0.02 (0.49)|2.72 ± 0.05|10.18 ± 0.17|
 
-The supremum is flat in L at every width (2.6–3.8; no n(L) visible down to n = 16), the fixed-c null grows (2.5 → 8–16),
-λ̂^L tracks the closed form, and the minimum branch RMS falls with L at fixed n as its exact per-block law predicts.
-The shipped norm sits ~5–30% above the matched Ginibre null (endpoint at L = 64, seeds 12 / 12 / 12 / 8 / 4: 2.75 /
-2.97 / 3.18 / 2.80 / 3.09 vs 2.14 / 2.27 / 2.51 / 2.67 / 2.83 at n = 16 / 32 / 64 / 128 / 256; both stay O(1) up to
-n = 256): the gap is not explained here (per-block non-Gaussianity of
-`W_b D W_a` is the candidate). A direct one-block check (numpy finite differences, 4000 draws, n = 32 / 128,
-c = 1/8, 0.03) gives `n Var(log|Ãe|)/c² = 2.2–2.7`, against the leading-order 2.
+The supremum stays at 2.6–3.8 from L = 16 to 256 at every width, while the fixed-c null grows. λ̂^L tracks the closed
+form, and the minimum branch RMS falls with L at fixed n as its per-block law predicts. At n >= 64 the shipped supremum is within
+the seed spread of the ginibre null. At n = 16 / 32 it is 15–40% above, where drift is 0.2–0.5, against ≈ 0 at
+n >= 64. A possible cause is the finite-n O(c²) excess in `E|Ãe|^2`, which the null lacks; this is not tested.

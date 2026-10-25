@@ -109,6 +109,8 @@ def _minimal_rotation(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     cosine = (e @ f).clamp(-1, 1)
     d = f - cosine * e
     sine = d.norm()
+    if float(cosine) < 0 and float(sine) < 1e-8:
+        raise ValueError("(nearly) antipodal directions have no well-defined minimal rotation")
     if float(sine) == 0:
         return torch.eye(e.numel(), dtype=e.dtype)
     d = d / sine
@@ -116,12 +118,26 @@ def _minimal_rotation(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
             + (cosine - 1) * (torch.outer(e, e) + torch.outer(d, d)))
 
 
+def moving_frame_maps(jacobians, states):
+    """The blocks' tangent maps in the moving frame Q_{j+1} = R_j Q_j (R_j the minimal rotation from h_j to h_{j+1}),
+    restricted to e_1^perp: Q_0 is any orthogonal frame whose first column is h_0's direction."""
+    first = states[0].reshape(-1).detach()
+    frame, _ = torch.linalg.qr(torch.cat([first[:, None], torch.eye(first.numel(), dtype=first.dtype)], dim=1))
+    frame = frame * torch.sign(frame[:, :1].T @ first)
+    maps = []
+    for jacobian, left, right in zip(jacobians, states[:-1], states[1:], strict=True):
+        following = _minimal_rotation(left.reshape(-1).detach(), right.reshape(-1).detach()) @ frame
+        maps.append((following.T @ jacobian.detach() @ frame)[1:, 1:])
+        frame = following
+    return maps
+
+
 def init_statistics(model, x):
     """Init-only transport: interval max, ||T_{L<-0}||, the per-block moments of the moving-frame theorem, and the
     minimum branch RMS.
 
     ``frobenius_drift`` sums ||A_j||_F^2 / (n - 1) - 1 (the direction-averaged |A_j v|^2 - 1); ``mean_map`` is the
-    product of tr(R_j^T A_j) / (n - 1), R_j the minimal rotation from h_j to h_{j+1}."""
+    product of tr(Ã_j) / (n - 1) over the moving-frame maps."""
     _, recorded = _forward(model, x, record=True)
     states = _states(recorded)
     jacobians = block_tangent_jacobians(model, states)
@@ -131,24 +147,30 @@ def init_statistics(model, x):
         endpoint = jacobian @ endpoint
     tangent_dim = jacobians[0].shape[0] - 1
     drift = sum(float(a.detach().square().sum()) / tangent_dim - 1 for a in jacobians)
-    mean_map = math.prod(float(torch.trace(_minimal_rotation(left.reshape(-1), right.reshape(-1)).T @ a.detach()))
-                         / tangent_dim for a, left, right in zip(jacobians, states[:-1], states[1:], strict=True))
+    mean_map = math.prod(float(torch.trace(a)) / tangent_dim for a in moving_frame_maps(jacobians, states))
     branch_rms = min(_rms(value) for value in recorded["W_b"])
     return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms
 
 
+def mean_map_scale(c: float) -> float:
+    """The n -> infinity mean map lambda(c) = (1 - c) / sqrt(1 - 2c + 2c^2) of one shipped block."""
+    return (1 - c) / math.sqrt(1 - 2 * c + 2 * c * c)
+
+
 def null_maps(width: int, depth: int, seed: int, kind: str):
-    """Null block maps on R^(n-1): ``ginibre`` (1 - c^2/2 + c xi) I + c G with the shipped first-order covariance
-    (E G_ij G_kl = delta_ik delta_jl / n, scalar xi ~ N(0, 1/n)) and c = L^-1/2; ``fixed_step`` the same with
-    c = 16^-1/2 at every depth."""
+    """Null block maps on R^(n-1) with the shipped block's large-n form ((1 - c + c xi) I + c G) / sqrt(1 - 2c + 2c^2):
+    G_ij i.i.d. N(0, 1/n) and scalar xi ~ N(0, 1/n) match its first-order covariance, the mean is lambda(c) I and
+    E|A v|^2 = 1 + O(c^2 / n). ``ginibre`` uses c = L^-1/2, ``fixed_step`` c = 1/4 at every depth."""
     if kind not in {"ginibre", "fixed_step"}:
         raise ValueError(f"unknown null {kind!r}")
     c = depth ** -0.5 if kind == "ginibre" else 0.25
     generator = torch.Generator().manual_seed(seed)
     eye = torch.eye(width - 1, dtype=D)
     scale = width ** -0.5
-    return [(1 - c * c / 2 + c * scale * float(torch.randn((), generator=generator, dtype=D))) * eye
-            + c * scale * torch.randn(width - 1, width - 1, generator=generator, dtype=D) for _ in range(depth)]
+    radius = math.sqrt(1 - 2 * c + 2 * c * c)
+    return [((1 - c + c * scale * float(torch.randn((), generator=generator, dtype=D))) * eye
+             + c * scale * torch.randn(width - 1, width - 1, generator=generator, dtype=D)) / radius
+            for _ in range(depth)]
 
 
 def _interpolate(before, after, t: float):
