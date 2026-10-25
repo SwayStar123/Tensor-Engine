@@ -184,8 +184,8 @@ ATTENTION_T_STEPS_LIMIT = Claim(
                "limit scores are still 0 after one SGD step and nonzero after two (numerical; Monte Carlo of the limit "
                "confirmed against the executed width 512 / 2048 program in test_limit_numeric_after_training; the "
                "step-2 value has an exact closed form by the limit calculus, `attention_step2_closed_form`, whose "
-               "algebra is checked in Lean; for S = d = T = 2, orthonormal tokens, the squared loss and y_0 != 0 it IS "
-               "derived from `attnMomStar` in Lean: `attention_step2_limit`): the "
+               "algebra is checked in Lean; for every S with d = S orthonormal tokens, T = 2 and the squared loss it IS "
+               "derived from `attnMomStar` in Lean: `attention_step2_limit_general`): the "
                "first-step loss gradient at the attention probabilities dP_0 = ⟨gA_0, V_0⟩_n is a contraction of "
                "independent Gaussians (limit 0). So the engine's maximal-update envelope for W_Q / W_K is not attained "
                "at step 1, because this alignment coefficient dP_0 vanishes (feature learning in attention is delayed "
@@ -277,45 +277,87 @@ ATTENTION_STEP2_CLOSED_FORM = Claim(
 """,
 )
 
-ATTENTION_STEP2_LIMIT = Claim(
-    name="attention_step2_limit",
-    used_by=("the second-step scores of the muP attention limit are nonzero: a theorem about the limit object "
-             "(`attnMomStar`) and about the executed network (tests/test_claims_attention_limit.py::test_step2_closed_form, "
-             "experiments/attn_step2.py, experiments/attn_step2_gap.py)"),
-    statement=("Setting: S = d = T = 2 (two positions, two input dimensions, two SGD steps), orthonormal frozen tokens (x = "
-               "identity: <H_p, H_p'>_n -> delta in the limit), squared loss dl p f = f - y p (Lipschitz: `lip_sub`), the "
-               "network of `attention_limit`. Hypothesis: y_0 != 0 (the loss derivative at step 0 is c_0 = -y, so the first "
-               "transposed use of W_O at step 0 has a nonzero pivot). THEOREM ABOUT THE LIMIT OBJECT: the limit moments "
-               "`attnMomStar` of the attention program are (1) the step-1 outputs f_1p = `Step2.f1` (= -3 eta (M c_0)_p), "
-               "(2) the step-1 attention derivatives dP_1(p, q) = `Step2.dP1` (= -3 eta c_1p g_q), (3) the step-2 scores "
-               "`Step2.score2` = -2 eta dS_1(p, q): score_2(1, 0) = (3 eta^2/2) y_0 [(1 - 3 eta/2) y_1 - (3 eta/2) y_0], "
-               "score_2(1, 1) = -score_2(1, 0), score_2(0, .) = 0; (4) the EXECUTED step-2 score nSc after two SGD steps "
-               "converges in probability to `Step2.score2`; (5) the limit score is nonzero when eta != 0 and "
-               "(1 - 3 eta/2) y_1 != (3 eta/2) y_0 (witness eta = 1/2, y = (1, 1): attnMomStar = -3/16, and the executed score "
-               "converges in probability to -3/16). How it is derived (no finite-width computation, no fitted constant): "
-               "`attnMomStar` of a tag is the Gaussian integral of its two linear forms under the limit row map of the FROZEN "
-               "program (inputs read at the limit moments), i.e. the bilinear form of the forms against the limit Gram table "
-               "Gt(a, b) = E[Z_a Z_b] of the G-vars (`RowEval`). The table is evaluated from the row map's definition: (a) "
-               "`MCalc.zG_decomp` (no pivot hypothesis): Z_k = sum_(s <= k, same class) L_ks xi_s + sum_(t < k, opposite class) "
-               "E[xi_t x~^k] dir_t (the revealed columns collapse because L_ks lam_s res_s = L_ks dir_s and x~^k = res_k + "
-               "sum_s L_ks dir_s); (b) tag-level bookkeeping of the instruction numbering (`Pos`: sums over earlier positions of a "
-               "class are finite sums over named tags); (c) the Cholesky entries of the inputs' Gram (including the zero pivot of "
-               "the second transposed use of W_O, whose inputs are proportional) and the Gram of the inputs (`Gram`, `Gram2`). The "
-               "families of Gram entries the moments read (`Chain.gramEntry`: <emb, emb>, <rd, fo_0>, <bo_0, fv>, <rd, fo_1p> = "
-               "-eta (M c)_p, <fo_0p', fo_1p> = M_p'p, <bo_1p, fv_q> = -eta dl_1p (c P)_q, <bo_1p, bo_0p'> = c_p' dl_1p) are proved, "
-               "and `gramEntry_sound` equates the evaluator used by `Chain` with `Ch.GT`. `Chain` derives the moments "
-               "in program order. The entries were also checked numerically against an exact "
-               "implementation of the row map (to 1e-15). Limits of the statement: it is a statement about the limit in "
-               "probability (no finite-width rate: the measured bias of the mean executed score is about 3.1/n at eta = 1, "
-               "experiments/attn_step2_gap.py); about the first two SGD steps of a two-position network with exactly orthonormal "
-               "limit Gram; y_0 != 0 (for y_0 = 0 the loss derivative c_0 vanishes at the first position and the first transposed "
-               "use of W_O is degenerate: not covered); a single head; SGD."),
+ATTENTION_STEP2_LIMIT_GENERAL = Claim(
+    name="attention_step2_limit_general",
+    used_by=("the second-step scores of the muP attention limit are nonzero for any sequence length: a theorem about "
+             "the limit object (`attnMomStar`) and the executed network (tests/test_claims_attention_limit.py::"
+             "test_step2_general_s_closed_form, experiments/attn_step2.py)"),
+    statement=("Setting: any S positions, d = S orthonormal frozen tokens (x = identity: <H_p, H_p'>_n -> delta in the "
+               "limit), T = 2 SGD steps, squared loss dl p f = f - y p (Lipschitz: `lip_sub`), the network of "
+               "`attention_limit`, ANY target y (no pivot hypothesis). THEOREM ABOUT THE LIMIT OBJECT: (1) the limit Gram "
+               "table Gt(a, b) = E[Z_a Z_b] of the G-vars agrees with `Ch.gramEntry` on every entry the moments read "
+               "(<emb, emb>, <rd, rd>, <fq, fq>, <fk, fk>, <fv, fv>, <fq, fk> = 0, <rd, fo_0> = 0, <bo_0, fv> = 0, "
+               "<rd, fo_1p> = -eta (M c)_p, <fo_0p', fo_1p> = M_p'p, <bo_1p, fv_q> = -eta dl_1p (c P)_q, "
+               "<bo_1p, bo_0p'> = c_p' dl_1p, with P the causal uniform window, M = P P^T, c = -y); (2) the limit "
+               "moments `attnMomStar` are the step-1 outputs f_1 = `Step2G.f1` (= -3 eta M c), the step-1 attention "
+               "derivatives dP_1(p, q) = `Step2G.dP1` (= -3 eta c_1p g_q, g = P^T c) and the step-2 scores "
+               "`Step2G.score2` = 6 eta^2 c_1p P_pq (g_q - <g, P_p>); (3) the EXECUTED step-2 score nSc converges in "
+               "probability to `Step2G.score2`; (4) the limit score is nonzero when eta, c_1p, P_pq and g_q - <g, P_p> "
+               "are; witness at a position >= 2 for every S >= 3 (eta = 1/2, y = e_0): attnMomStar of score_2(2, 1) = "
+               "1/12 and the executed score converges in probability to 1/12. How it is derived (no finite-width "
+               "computation, no fitted constant): `attnMomStar` of a tag is the bilinear form of its two forms against "
+               "the limit Gram table (`RowEval`); the table is evaluated from the limit row map (`MCalc.zG_decomp`) "
+               "family by family (`Chol`): W_Q, W_K, W_V are orthonormal families; the step-0 forward uses of W_O have "
+               "Cholesky factor P (positive diagonal 1/(p+1)) and the values as directions; the step-0 transposed uses "
+               "of W_O form a rank-one family c_p rd whose Cholesky column is the first index where c is nonzero (none if "
+               "c = 0), so no pivot hypothesis is needed (the S = 2 proof assumed y_0 != 0); the step-1 uses read these "
+               "(`Gram3`). Limits: a statement about the limit in probability (no finite-width rate); the first two SGD "
+               "steps; exactly orthonormal limit token Gram (d = S); a single head; frozen embeddings; SGD."),
     terms=(),
     lean_identity="""
-∀ (η : ℝ) (y : Fin 2 → ℝ), y 0 ≠ 0 →
-  (∀ e : Programs.AttnNet.Ch.GramQuery,
+(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ),
+  (∀ e : Programs.AttnNet.Ch.GramQuery S,
     Programs.AttnNet.Ch.GT η y (Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2
       = Programs.AttnNet.Ch.gramEntry η y e) ∧
+  (∀ p : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.fm 1 p)) = Programs.AttnNet.Step2G.f1 η y p) ∧
+  (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.dp 1 p q))
+      = Programs.AttnNet.Step2G.dP1 η y p q) ∧
+  (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 p q))
+      = Programs.AttnNet.Step2G.score2 η y p q) ∧
+  (∀ p q : Fin S, Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S S 2) 4) n)
+      (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws
+          ((2 : Fin 3) : ℕ)) (Programs.AttnNet.Htok Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws) p q)
+      (Programs.AttnNet.Step2G.score2 η y p q)) ∧
+  (∀ p q : Fin S, η ≠ 0 → Programs.AttnNet.Step2G.c1 η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
+    Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
+    Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 p q)) ≠ 0)) ∧
+(∀ {S : ℕ} (hS : 3 ≤ S),
+  Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
+      (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0)
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 ⟨2, hS⟩ ⟨1, by omega⟩)) = 1 / 12 ∧
+  Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S S 2) 4) n)
+      (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
+          (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws ((2 : Fin 3) : ℕ))
+        (Programs.AttnNet.Htok Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
+          (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws) ⟨2, hS⟩ ⟨1, by omega⟩)
+      (1 / 12))
+""",
+)
+
+ATTENTION_STEP2_LIMIT = Claim(
+    name="attention_step2_limit",
+    used_by=("the second-step scores of the muP attention limit for two positions in explicit closed form "
+             "(tests/test_claims_attention_limit.py::test_step2_closed_form, experiments/attn_step2.py, "
+             "experiments/attn_step2_gap.py)"),
+    statement=("The S = 2 corollary of `attention_step2_limit_general` in the closed forms of `Step2`. Setting: S = d = "
+               "T = 2 (two positions, two input dimensions, two SGD steps), orthonormal frozen tokens (x = identity), "
+               "squared loss dl p f = f - y p, any target y. THEOREM ABOUT THE LIMIT OBJECT: the limit moments "
+               "`attnMomStar` are (1) the step-2 scores `Step2.score2` = -2 eta dS_1(p, q): score_2(1, 0) = (3 eta^2/2) "
+               "y_0 [(1 - 3 eta/2) y_1 - (3 eta/2) y_0], score_2(1, 1) = -score_2(1, 0), score_2(0, .) = 0; (2) the "
+               "step-1 outputs f_1p = `Step2.f1` (= -3 eta (M c_0)_p); (3) the step-1 attention derivatives dP_1(p, q) = "
+               "`Step2.dP1` (= -3 eta c_1p g_q); (4) the EXECUTED step-2 score nSc after two SGD steps converges in "
+               "probability to `Step2.score2`; (5) the limit score is nonzero when eta != 0, y_0 != 0 and "
+               "(1 - 3 eta/2) y_1 != (3 eta/2) y_0 (witness eta = 1/2, y = (1, 1): attnMomStar = -3/16). Derivation: "
+               "`attention_step2_limit_general` and `Step2G.score2_two` (and its f_1, dP_1 analogues). Limits: as there "
+               "(limit in probability, no finite-width rate: the measured bias of the mean executed score is about "
+               "3.1/n at eta = 1, experiments/attn_step2_gap.py; a single head; SGD)."),
+    terms=(),
+    lean_identity="""
+∀ (η : ℝ) (y : Fin 2 → ℝ),
   (∀ p q : Fin 2, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering 2 2 2).idx (Programs.AttnNet.Tag.sc 2 p q))
       = Programs.AttnNet.Step2.score2 η y p q) ∧
@@ -328,7 +370,7 @@ ATTENTION_STEP2_LIMIT = Claim(
       (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws
           ((2 : Fin 3) : ℕ)) (Programs.AttnNet.Htok Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws) p q)
       (Programs.AttnNet.Step2.score2 η y p q)) ∧
-  (η ≠ 0 → (1 - 3 * η / 2) * y 1 ≠ (3 * η / 2) * y 0 →
+  (η ≠ 0 → y 0 ≠ 0 → (1 - 3 * η / 2) * y 1 ≠ (3 * η / 2) * y 0 →
     Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering 2 2 2).idx (Programs.AttnNet.Tag.sc 2 1 0)) ≠ 0) ∧
   (Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI (1 / 2 : ℝ) (Programs.AttnNet.Ch.dlY ![1, 1])
@@ -339,12 +381,12 @@ ATTENTION_STEP2_LIMIT = Claim(
 ATTENTION_STEP2_GENERAL_CLOSED_FORM = Claim(
     name="attention_step2_general_closed_form",
     used_by=("the general-S numerical check in tests/test_claims_attention_limit.py::"
-             "test_step2_general_s_closed_form and the remaining attention_step2_limit_general proof"),
-    statement=("For the hand-derived orthonormal-token, squared-loss, uniform-attention calculus, the candidate "
-               "general-S step-2 score has the displayed factorisation, agrees with `Step2.score2` at S=2, and has "
-               "a nonzero (1, 0) score for every S≥2 when the target is supported at position 0 (the S = 2 witness embedded; "
-               "witnesses exercising positions ≥ 2 are not proved). Identification with `attnMomStar` and executed convergence "
-               "remain open."),
+             "test_step2_general_s_closed_form; the closed form of attention_step2_limit_general"),
+    statement=("For the orthonormal-token, squared-loss, uniform-attention calculus, the general-S step-2 score "
+               "`Step2G.score2` has the displayed factorisation, agrees with `Step2.score2` at S=2, and has "
+               "a nonzero (1, 0) score for every S≥2 when the target is supported at position 0 (the S = 2 witness "
+               "embedded). That it is the limit moment `attnMomStar`, the executed limit and a witness at position 2 are "
+               "`attention_step2_limit_general`."),
     terms=(),
     lean_identity="""
 (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S),
@@ -402,4 +444,5 @@ ATTENTION_ADAM_FIRST_STEP = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTENTION_T_STEPS_EXECUTED, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_LIMIT,
                              ATTENTION_T_STEPS_LIMIT, ATTENTION_INIT_UNIFORM, ATTENTION_STEP2_CLOSED_FORM,
-                             ATTENTION_STEP2_LIMIT, ATTENTION_STEP2_GENERAL_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP)
+                             ATTENTION_STEP2_LIMIT_GENERAL, ATTENTION_STEP2_LIMIT, ATTENTION_STEP2_GENERAL_CLOSED_FORM,
+                             ATTENTION_ADAM_FIRST_STEP)
