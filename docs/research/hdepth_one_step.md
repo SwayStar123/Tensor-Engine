@@ -631,8 +631,73 @@ On the full grid (2 CPU threads, about 1.5 h; exact all-pairs SVD, code unchange
 L = 16 to 64 at widths 32 and 64. From L = 64 to 256, difference of means / pooled SE (three seeds) of `max`:
 n = 32: +.27 (init), +.85 (lr .05 step 2), +1.83 (lr .5 step 2); n = 64: -1.4, -1.3, -1.3; n = 128: +.7, +.8, -4.1
 (a decrease; tiny sd). No width grows beyond the seed spread, and per-block `growth` falls ~1/L, so the supremum is
-flat in L. At lr .05 trained endpoints stay within init seed variation; lr .5 reduces the norms. Observations, not a
-proof: three seeds, no incoherent null yet.
+flat in L. At lr .05 trained endpoints stay within init seed variation; lr .5 reduces the norms. Boundedness in L at init is
+proved at fixed n for stream ε = 0 (next section; item 3 is a proof sketch); the shipped ε is open. The numbers are
+observations (three seeds).
+
+### Init suffix bound (2026-10-25)
+
+Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i.i.d., `c = L^-1/2 < 1/2`, branch-norm
+`ε > 0`, stream and embedding renormalisation with `ε = 0` (states exactly on the radius-√n sphere, so
+`|z|^2/n >= (1-2c)^2`). The shipped `1e-12` there differs at O(ε): it makes the radius vary, so the blocks are only
+Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not proved for it.
+`A_j` is block `j`'s tangent map, `T_{m<-l} = A_{m-1}...A_l`.
+
+1. **Moving frame (proof).** The block law is O(n)-equivariant (tested; a non-constant `a` breaks it). With
+   `Q_{j+1} = R_j Q_j`, `R_j` the minimal rotation from `h_j` to `h_{j+1}`, the maps `Ã_j = Q_{j+1}^T A_j Q_j` on
+   `e_1^⊥` are i.i.d., `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all `l < m`, and Schur over `O(n-1)` gives
+   `E Ã = λ I` (the norm identity and the scalar mean are tested on the shipped path; independence is not). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
+   `|Ãe|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
+2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
+   `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
+   `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
+   `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
+3. **Per-block moments (proof sketch).** `W_b -> -W_b` flips the first-order term `c(<e, Db e> - ρ)`
+   (`ρ = <h, b>/n`); the second `c`-derivative (including that of `R_j`) is dominated by a polynomial `K(n, ε)` in
+   `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(K c^2)` and, with `L c^2 = 1`,
+   `E sup_{l<m} ||T_{m<-l}||^2 <= 16 max(1, λ^2L) λ^-2L (n-1)(E|Ãe|^2)^L <= 16 (n-1) e^{O(K(n, ε))}` for all
+   `L >= 5` (the `λ^2L` factor for `λ > 1` is absorbed). The constant is qualitative at `ε = 1e-12`.
+
+**Scope.** At each fixed n, for stream ε = 0, boundedness in L at init is a theorem (modulo item 3's remainder);
+the shipped 1e-12 is open. This does **not**
+settle the width-first, n-uniform claim of the stated assumption: the constant grows with n, and whether an
+n-uniform bound needs some n(L) is open. Leading terms (sketch, n → ∞): `λ = (1-c)/√(1-2c+2c^2)`, `λ^L → e^-1/2`,
+cancelled in mean square (`|Ãe| → 1` at every `c`): one tangent vector is moved almost isometrically, and the O(1)
+operator norm is the singular-value spread of a Ginibre multiplicative walk at time `L c^2 = 1`.
+
+Where finite width enters:
+- **Branch RMS:** `ρ_u^2 = (|relu(x)|^2/n)(χ²_n/n)`, i.i.d. over blocks, so a depth-uniform lower bound needs
+  `n >= C(δ) log L`; it fails at fixed n as L → ∞.
+- **Degenerate ReLU patterns:** two active units (probability `~n² 2^-(n+1)`) give `P(||Db|| > t) ~ t^-2`, with
+  `E||Db||^2 ~ log 1/ε`: fixed-width tails are polynomial.
+- **Batch:** the MLP Jacobian is block-diagonal over per-sample spheres, so the norm is a max of B single-sample laws
+  (union bound with item 2); the probe's flattened projection is exact only for `B = 1`.
+
+Open: an n-uniform `E||T_{L<-0}||^2`; the shipped stream ε; the trained case.
+
+`--init-only` (shipped path, float64; mean ± sd, seeds 0–2). `drift` is `sum_j (||A_j||_F^2/(n-1) - 1)`, an
+estimate of `L(E|Ãe|^2 - 1)`. Nulls on `R^(n-1)`: the large-n block `((1-c+cξ)I + cG)/√(1-2c+2c²)` with the shipped
+first-order covariance and `E|Av|^2 = 1` exactly, at `c = L^-1/2` (`ginibre`) and at `c = 1/4` (`fixed_step`, an α = 0 analogue).
+
+| n | L | sup over intervals | drift | λ̂^L (closed form) | min branch RMS (predicted median) | null ginibre | null fixed_step |
+|--:|--:|--:|--:|--:|--:|--:|--:|
+|16|16|3.69 ± 1.49|0.31 ± 1.06|0.44 ± 0.20 (0.43)|0.36 ± 0.14 (0.31)|3.16 ± 1.65|3.16 ± 1.65|
+|16|64|3.43 ± 0.50|0.25 ± 0.73|0.51 ± 0.24 (0.52)|0.24 ± 0.08 (0.22)|2.98 ± 0.60|6.81 ± 2.87|
+|16|256|3.82 ± 2.77|0.47 ± 1.17|0.68 ± 0.40 (0.57)|0.16 ± 0.00 (0.15)|3.07 ± 0.93|22.44 ± 23.94|
+|32|16|3.70 ± 0.80|0.32 ± 0.69|0.46 ± 0.09 (0.43)|0.39 ± 0.09 (0.42)|2.87 ± 0.64|2.87 ± 0.64|
+|32|64|3.32 ± 0.58|0.19 ± 0.50|0.55 ± 0.12 (0.52)|0.36 ± 0.05 (0.35)|2.52 ± 0.10|4.17 ± 0.43|
+|32|256|3.47 ± 0.82|0.49 ± 0.30|0.67 ± 0.10 (0.57)|0.26 ± 0.02 (0.30)|2.48 ± 0.35|8.86 ± 3.91|
+|64|16|3.22 ± 0.52|0.03 ± 0.14|0.44 ± 0.02 (0.43)|0.53 ± 0.04 (0.51)|2.90 ± 0.43|2.90 ± 0.43|
+|64|64|3.41 ± 0.97|0.16 ± 0.53|0.56 ± 0.15 (0.52)|0.43 ± 0.07 (0.45)|2.72 ± 0.47|5.03 ± 1.68|
+|64|256|2.60 ± 0.21|-0.18 ± 0.23|0.50 ± 0.06 (0.57)|0.40 ± 0.02 (0.41)|2.90 ± 0.28|11.22 ± 3.27|
+|128|16|3.45 ± 0.11|0.26 ± 0.18|0.49 ± 0.07 (0.43)|0.57 ± 0.03 (0.56)|3.59 ± 0.40|3.59 ± 0.40|
+|128|64|2.82 ± 0.14|-0.15 ± 0.13|0.49 ± 0.04 (0.52)|0.54 ± 0.02 (0.52)|3.22 ± 0.22|6.55 ± 0.53|
+|128|256|2.98 ± 0.36|0.02 ± 0.17|0.57 ± 0.04 (0.57)|0.50 ± 0.02 (0.49)|2.72 ± 0.05|10.18 ± 0.17|
+
+The supremum stays at 2.6–3.8 from L = 16 to 256 at every width, while the fixed-c null grows. λ̂^L tracks the closed
+form, and the minimum branch RMS falls with L at fixed n as its per-block law predicts. At n >= 64 the shipped supremum is within or
+below the ginibre null's seed spread (n = 128, L = 64: 2.82 ± .14 vs 3.22 ± .22). At n = 32 it is 29–40% above; at
+n = 16 the gap is inside the seed sd. The drift column is not significantly nonzero with three seeds.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 
