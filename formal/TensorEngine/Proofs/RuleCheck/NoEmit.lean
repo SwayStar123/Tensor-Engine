@@ -174,10 +174,11 @@ theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "gr
   have h11 := ke_bounded
   have h12 := ke_depthReadLogitChanges
   have h13 := ke_hyperMixed
+  have h14 := ke_propagationGain
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
     | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
-    | exact h13 _ _ _ _ _
+    | exact h13 _ _ _ _ _ | exact h14 _ _ _
 
 end TensorEngine.Rules

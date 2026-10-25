@@ -45,11 +45,13 @@ theorem residual_depth_sums_identity_holds : residual_depth_sums_identity := by
     fun x => Rules.Bundles.ms_sum_attained x, fun horth => Rules.Bundles.ms_sum_orth y hy horth,
     fun c hc => Rules.Bundles.ms_sum_corr y hy c hc⟩
 
-theorem forced_response_exact_identity_holds : forced_response_exact_identity :=
-  fun A hL hm => HDepth.forced_response_exact A hL hm
+theorem forced_response_exact_identity_holds : forced_response_exact_identity := by
+  intro E _ _ _ _ A L hL m hm
+  exact HDepth.forced_response_exact A hL hm
 
-theorem forced_response_near_identity_identity_holds : forced_response_near_identity_identity :=
-  fun A hK hp hA => HDepth.forced_response_power_uniform A hK hp hA
+theorem forced_response_near_identity_identity_holds : forced_response_near_identity_identity := by
+  intro E _ _ A K p hK hp hA
+  exact HDepth.forced_response_power_uniform A hK hp hA
 
 theorem forced_response_near_identity_scaling_holds : forced_response_near_identity_scaling := by
   intro E _ _ A K p hK hp hA
