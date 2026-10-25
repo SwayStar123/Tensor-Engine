@@ -194,8 +194,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Open:
      - wire the opt-in observer (`experiments/damping_observation.py`) into both preregistered runners, then execute
        and report the committed damping-history protocol; no result is claimed;
-     - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived): find the
-       init-gradient part the INIT reading misses;
+     - the INIT reading (`broadcast_parameter_means`, `training_only`) drops the per-copy Stein term that a normaliser
+       with a coherent radial cotangent (output read by an init-coherent contraction, e.g. a tied head) adds to a
+       broadcast gain's init gradient (findings 2026-10-25; derived; measured Theta(1) relative in width, ~L^-2 in the
+       coherent / incoherent ratio over depth, not derived). Derive the exponent in the general rule; then
+       `test_tied_qk_norm_damping_pins_the_init_reading_defect` changes;
+     - TP tests run at virtual 64 for cost; a per-copy mean of ~0.1 sd sits near that null-test floor and is detected
+       by chance (findings 2026-10-25). Other virtual-64 verdicts are not audited for such weak means;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
        built term undetermined;
      - a statistic that isolates the built term once the retained one moves (g_k - g_1 does not).
@@ -204,7 +209,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      2026-10-13);
    - `unit_scores`: derive damping applicability for retained lower-order gradients (structural onset covers exact zeros
      only); shared TP damping defaults and exact changed-row regressions are done (`done.md`, 2026-10-10).
-     Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
      - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial

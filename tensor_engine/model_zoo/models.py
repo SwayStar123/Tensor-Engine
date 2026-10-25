@@ -61,7 +61,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
                      tied: bool = False, positions=None, stream: str = "prenorm",
                      logit_scale: bool = False, pos_embed: bool = False, modern: bool = False,
-                     kv_groups: bool = False, tied_depth: bool = False) -> Graph:
+                     kv_groups: bool = False, tied_depth: bool = False, final_norm: bool = True) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -79,6 +79,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     query heads (``Graph.expand``, as `repeat_interleave` in tensor_engine/model_zoo/torch_models.py `LlamaBlock`). With ``scale_heads``
     (the default) the repetition factor grows with width (GQA-muP's growing-repetition case, tests/references.py).
     ``tied_depth``: every block weight is shared by all L layers (`Graph.tie_depth`: a looped / universal transformer).
+    ``final_norm=False``: the head reads the pre-norm stream directly (no ``ln_f``).
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono())
@@ -127,7 +128,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     else:
         u = g.act(lin(m, d_ff, "W_up"), "gelu", name="act")
     h = add(h, lin(u, d, "W_down"), "res_mlp")
-    final = h if normalized else g.norm(h, "ln_f")
+    final = g.norm(h, "ln_f") if final_norm and not normalized else h
     if tied:
         g.loss(g.linear(final, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
     else:

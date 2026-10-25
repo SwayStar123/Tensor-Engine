@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [The tied head's qk-norm init gradient has an r^0 Stein term through the final norm](findings_log.md#2026-10-25--the-tied-heads-qk-norm-init-gradient-has-an-r0-stein-term-through-the-final-norm)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
 
@@ -327,7 +328,8 @@ before they are relied on.
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
   the reported `BUILT_DERIVATIVE_ORDER` generic-operating-point assumption; a structurally vanishing primitive makes the
-  result undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
+  result undetermined. Not explained: PR #5's damped mHC recovery. The tied-head qk-norm gains are not damped
+  asymptotically: a Stein term through ln_f gives an r^0 init gradient the INIT reading misses (2026-10-25).
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.

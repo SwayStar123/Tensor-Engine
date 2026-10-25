@@ -397,10 +397,11 @@ def test_logits_at_init_are_a_fluctuation():
     assert abs(mean - c ** 2) < 4 * sem + 0.02 * c ** 2
 
 
-def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02):
+def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02, virtual=64,
+              seed=0):
     d = derive_for(graph, opt, init_independent_of=("depth",))
     return compare(graph, d, parameterize(d, opt), opt, base, tokens, targets, steps, base_depth=base_depth,
-                   base_lr=lr, virtual=64, sample=256)
+                   base_lr=lr, virtual=virtual, sample=256, seed=seed)
 
 
 def _bad(rows):
@@ -434,25 +435,24 @@ def _tf_data():
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
 
 
-def test_tied_head_logits_are_order_one_at_init():
+@pytest.mark.parametrize("seed", range(4))
+def test_tied_head_logits_are_order_one_at_init(seed):
     """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
     (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
-    (before round 2 the engine said n^-1/2, the CLT reading). k_norm's first update is damped: its init-scale gradient
-    is below the training scale its eps tracks, as the engine predicts (`onset.orders`)."""
+    (before round 2 the engine said n^-1/2, the CLT reading). The qk-norm gains' init gradient has an r^0 per-head Stein
+    term through ln_f (findings 2026-10-25): its mean, about 0.1 per-head sd, sits near the null test's floor, so the
+    limit detects it by chance: its update rows agree at 4 of 8 seeds at virtual 64 and at 8 of 8 at virtual 128."""
     tokens, targets = _tf_data()
-    bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
-    assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
+    assert _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1,
+                          virtual=128, seed=seed)) == []
 
 
 def test_unit_scaled_tied_head_is_stable():
     """With unit logits required, the coherent sum gives the head multiplier 1/n (the CLT reading gave n^-1/2 and the
-    logits grew like n^1/2)."""
+    logits grew like n^1/2). Virtual 128 for the qk-norm gains' Stein term (test above); one seed."""
     tokens, targets = _tf_data()
-    bad = _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
-                         targets, steps=1))
-    assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in bad} == {
-        ("update", "k_norm", 1, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 2")}
+    assert _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
+                          targets, steps=1, virtual=128)) == []
 
 
 def test_shared_qk_scores_are_order_one_at_init():
