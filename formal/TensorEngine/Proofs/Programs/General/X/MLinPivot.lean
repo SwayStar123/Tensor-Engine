@@ -6,7 +6,6 @@
    (`sg_dir_rec`), so the Gram-Schmidt residual is ξ ↦ Σ_c w_c g_c(ξ) with w ≠ 0, nonzero at a row g⁻¹(w), and its L²
    norm is the pivot (`pivot_sq_eq`). -/
 import TensorEngine.Proofs.Programs.General.X.MPivot
-import TensorEngine.Proofs.Programs.General.X.MStein
 
 open MeasureTheory Finset
 

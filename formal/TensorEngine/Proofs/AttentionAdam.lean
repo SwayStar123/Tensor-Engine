@@ -36,7 +36,11 @@ theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_co
   exact ⟨Programs.AttentionAdam.Prog.outerPL_star T hc, Programs.AttentionAdam.Prog.consistent_star c T⟩
 
 theorem attention_adam_t_steps_limit_identity_holds : attention_adam_t_steps_limit_identity := by
-  intro S d c T hc hP t ht
-  exact Programs.AttentionAdam.Prog.limits_of_pivots hc hP t ht
+  intro S d c T hc hx hP t ht
+  exact Programs.AttentionAdam.Prog.limits_of_pivots hc hx hP t ht
+
+theorem attention_adam_init_pivots_identity_holds : attention_adam_init_pivots_identity := by
+  intro S d c T hc hx
+  exact ⟨Programs.AttentionAdam.Prog.pivot_fo_init T hc hx, fun hT => Programs.AttentionAdam.Prog.pivot_bo0 hc hT⟩
 
 end TensorEngine

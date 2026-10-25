@@ -1,6 +1,6 @@
 /- The limit pivots of the step-0 forward uses of W_O, from linearly independent token inputs x_p.
 
-   In the limit row map the embedding columns are their own Gaussian coordinates (`row_emb`), so the inputs of the
+   In the limit row map the embedding columns are their own Gaussian coordinates (`row_init`), so the inputs of the
    W_V uses are H_p = Σ_c x_pc ξ_emb,c, linear with coefficients x_p: their pivots are nonzero when the x_p are
    linearly independent (`pivot_fwV`, by `GenX.pivot_ne_of_linear`). The W_V G-vars are then lower-triangular in
    their own coordinates with nonzero diagonal (`GenX.zG_decomp`), and the step-0 input of the W_O use at p is
@@ -35,21 +35,20 @@ lemma aMat_cases {T k : ℕ} (hk : k < K S d T) :
     | bo t => left; simp only; omega
     | _ => right; simp only; omega
 
-lemma aMat_emb (T : ℕ) (a : Fin d) : (aMat S d T (idx (.emb a : Slot S d)) : ℕ) = idx (.emb a : Slot S d) + 4 := by
-  have hk : idx (.emb a : Slot S d) < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
-  simp only [aMat, dec_idx]
-  omega
+/-- The initial slots (embedding columns, initial readout) use their own matrices. -/
+lemma aMat_init (T : ℕ) {s0 : Slot S d} (h0 : s0.major = 0) : (aMat S d T (idx s0) : ℕ) = idx s0 + 4 := by
+  have hk : idx s0 < K S d T := idx_lt_base_of (by omega)
+  cases s0 <;> simp only [Slot.major] at h0 <;> first | omega | (simp only [aMat, dec_idx]; omega)
 
 lemma aMat_fw' (T : ℕ) (μ : Fin 3) (p : Fin S) : (aMat S d T (idx (.fw μ p : Slot S d)) : ℕ) = μ := by
   rw [aMat_fw]
 
-/-- An embedding column is the first use of its matrix. -/
-lemma emb_first (T : ℕ) (a : Fin d) : ∀ s < idx (.emb a : Slot S d),
-    aMat S d T s ≠ aMat S d T (idx (.emb a : Slot S d)) := by
+/-- An initial slot is the first use of its matrix. -/
+lemma init_first (T : ℕ) {s0 : Slot S d} (h0 : s0.major = 0) : ∀ s < idx s0, aMat S d T s ≠ aMat S d T (idx s0) := by
   intro s hs h
-  have hK : idx (.emb a : Slot S d) < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
+  have hK : idx s0 < K S d T := idx_lt_base_of (by omega)
   have h' := congrArg Fin.val h
-  rw [aMat_emb] at h'
+  rw [aMat_init T h0] at h'
   rcases aMat_cases (T := T) (lt_trans hs hK) with h1 | h1 <;> omega
 
 /-- The instructions of the class of the W_V use at q below it are the W_V uses at r < q. -/
@@ -160,19 +159,21 @@ lemma slope_ne (hφ : JointPL (idealPhi c (Ostar c T))) {j u : ℕ} (hju : j < u
   rw [pg_star_chol _ _ _ _ hφ hju le_rfl, stage_piv hφ hju]
   exact hp
 
-/-- The embedding columns are their own Gaussian coordinates at every later stage. -/
-lemma row_emb {u : ℕ} (a : Fin d) (hu : idx (.emb a : Slot S d) < u) (ξ : Fin u → ℝ) :
-    pRow c T u ξ (idx (.emb a : Slot S d)) = ξ ⟨_, hu⟩ := by
+/-- The initial slots (embedding columns, initial readout) are their own Gaussian coordinates at every later stage. -/
+lemma row_init {u : ℕ} {s0 : Slot S d} (h0 : s0.major = 0) (hu : idx s0 < u) (ξ : Fin u → ℝ) :
+    pRow c T u ξ (idx s0) = ξ ⟨_, hu⟩ := by
   simp only [eg, hu, ↓reduceDIte]
-  have hfirst := emb_first (S := S) T a
-  have hcls : ∀ s < idx (.emb a : Slot S d), cls (aMat S d T) (aTr S d) s ≠ cls (aMat S d T) (aTr S d)
-      (idx (.emb a : Slot S d)) := fun s hs h => hfirst s hs ((cls_eq_iff _ _).1 h).1
-  have hgram : GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idx (.emb a : Slot S d))
-      (pTh c T (idx (.emb a : Slot S d))) (idx (.emb a : Slot S d)) (idx (.emb a : Slot S d)) = 1 := by
+  have hfirst := init_first (S := S) T h0
+  have hcls : ∀ s < idx s0, cls (aMat S d T) (aTr S d) s ≠ cls (aMat S d T) (aTr S d) (idx s0) :=
+    fun s hs h => hfirst s hs ((cls_eq_iff _ _).1 h).1
+  have hphi : ∀ (m v : Fin (idx s0) → ℝ), idealPhi c (Ostar c T) (idx s0) m v = 1 := fun m v => by
+    cases s0 <;> simp only [Slot.major] at h0 <;> first | omega | simp [idealPhi, phiRow, dec_idx, phiSlot]
+  have hgram : GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idx s0)
+      (pTh c T (idx s0)) (idx s0) (idx s0) = 1 := by
     unfold GenX.gramG GenX.inpM
-    simp only [le_refl, ↓reduceDIte, idealPhi, phiRow, dec_idx, phiSlot, mul_one]
+    simp only [le_refl, ↓reduceDIte, hphi, mul_one]
     simp
-  rw [show (⟨_, hu⟩ : Fin u) = ⟨idx (.emb a : Slot S d), Nat.succ_le_of_lt hu⟩ from rfl,
+  rw [show (⟨_, hu⟩ : Fin u) = ⟨idx s0, Nat.succ_le_of_lt hu⟩ from rfl,
     GenX.zG_first_use (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) hfirst u (Nat.succ_le_of_lt hu),
     GenX.pivotStar_first _ _ _ _ _ hu hcls, hgram, Real.sqrt_one, one_mul]
 
@@ -235,7 +236,7 @@ theorem pivot_fwV : ∀ q : Fin S, pPiv c T (idx (.fw 2 q : Slot S d)) := by
     simp only [phiSlot, hR, id, aV_fw, Finset.sum_mul, mul_assoc]
     rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun b _ => ?_
-    rw [← Finset.mul_sum, sum_ite_coord (hemb b), row_emb b (hemb b)]
+    rw [← Finset.mul_sum, sum_ite_coord (hemb b), row_init (s0 := .emb b) rfl (hemb b)]
   -- the coefficient of q is outside the span of the earlier ones
   have ha : aV c u u ∉ Submodule.span ℝ (aV c u '' {s | s < u ∧ cls (aMat S d T) (aTr S d) s =
       cls (aMat S d T) (aTr S d) u}) := by
@@ -447,5 +448,27 @@ theorem pivot_fo_init : ∀ p : Fin S, pPiv c T (idx (.fo 0 p : Slot S d)) := by
   exact ih q (by rw [← hpk]; exact hqp) q rfl
 
 end Fo0
+
+/-- **The pivot of the first transposed use of W_O is nonzero**: its limit input v_0 is a Gaussian coordinate. -/
+theorem pivot_bo0 {c : Cfg S d} (hc : Reg c) {T : ℕ} (hT : 0 < T) : pPiv c T (idx (.bo 0 : Slot S d)) := by
+  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  set u := idx (.bo 0 : Slot S d) with hu_def
+  have hu : u < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
+  have hrd : idx (.rd : Slot S d) < u := idx_lt_idx (by simp [Slot.major])
+  refine GenX.pivot_first_ne _ _ _ _ _ hφ (fun t ht h => ?_) (fun _ => 1) ?_
+  · obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 h
+    have hm' := congrArg Fin.val hm
+    rw [aMat_bo] at hm'
+    rcases WO_of_aMat (ht.trans hu) hm' with ⟨t', r, rfl⟩ | ⟨t', rfl⟩
+    · rw [aTr_fo, aTr_bo] at htr
+      exact absurd htr (by simp)
+    · rcases Nat.eq_zero_or_pos t' with h0 | h0
+      · subst h0
+        exact lt_irrefl _ ht
+      · exact lt_asymm ht (idx_lt_idx (by simp only [Slot.major]; omega))
+  · rw [inp_stage c T le_rfl]
+    simp only [hu_def, phiRow, dec_idx, phiSlot, vR, Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
+    rw [row_init (s0 := .rd) rfl hrd]
+    exact one_ne_zero
 
 end TensorEngine.Programs.AttentionAdam.Prog

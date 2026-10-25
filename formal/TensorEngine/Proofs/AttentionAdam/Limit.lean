@@ -6,10 +6,12 @@
    executed attendBackP ⟨gA_tp, V_tq⟩_n for t < T, converge in probability to their expectations over the limit
    rows (`out_limit`, `score_limit`, `backP_limit`), and the attention weights to the causal softmax of the limit
    scores (`attn_limit`). The executed quantities are the program's moments by `t_steps_executed`. `RankStableG`
-   follows from nonzero limit pivots of the W_O uses (`rankStable_of_pivots`; `limits_of_pivots`). -/
+   follows from nonzero limit pivots of the W_O uses (`rankStable_of_pivots`); those of step 0 hold when the token
+   inputs x_p are linearly independent (`pivot_fo_init`, `pivot_bo0`), so `limits_of_pivots` assumes the W_O pivots of
+   the steps t ≥ 1 only. -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
-import TensorEngine.Proofs.AttentionAdam.Rank
+import TensorEngine.Proofs.AttentionAdam.PivotInit
 
 open MeasureTheory Finset
 
@@ -94,18 +96,28 @@ variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
 
 /-- **The attention Adam limit under nonzero W_O pivots**: outputs, scores and attention weights after t ≤ T steps
     and attendBackP for t < T converge in probability to their limits. -/
-theorem limits_of_pivots (hc : Reg c)
-    (hP : ∀ u < K S d T, IsWO S d u →
-      cholRec (cls (aMat S d T) (aTr S d)) (GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u
-        (GenX.thetaStarG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T))
-          (K S d T) u)) u u ≠ 0) (t : ℕ) (ht : t ≤ T) :
+theorem limits_of_pivots (hc : Reg c) (hx : LinearIndependent ℝ c.x)
+    (hP : ∀ t', 1 ≤ t' → (∀ p : Fin S, idx (.fo t' p : Slot S d) < K S d T → pPiv c T (idx (.fo t' p : Slot S d))) ∧
+      (idx (.bo t' : Slot S d) < K S d T → pPiv c T (idx (.bo t' : Slot S d)))) (t : ℕ) (ht : t ≤ T) :
     (∀ p, ToConst (fun _ Ws => nF (exRun c T Ws t).weights (Htok c T Ws) p) (momLim c T (.fm t p))) ∧
     (∀ p q, ToConst (fun _ Ws => nSc (exRun c T Ws t).weights (Htok c T Ws) p q) (momLim c T (.sc t p q))) ∧
     (∀ p q, ToConst (fun _ Ws => nP (exRun c T Ws t).weights (Htok c T Ws) p q)
       (causalSoftmaxRow p (fun k => momLim c T (.sc t p k)) q)) ∧
     (t < T → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c T Ws t).weights (Htok c T Ws) p q)
       (momLim c T (.dp t p q))) := by
-  have hRS := rankStable_of_pivots hc T (outerPL_star T hc) hP
+  have hall : ∀ u < K S d T, IsWO S d u → pPiv c T u := by
+    rintro u hu (⟨t', p, rfl⟩ | ⟨t', rfl⟩)
+    · rcases Nat.eq_zero_or_pos t' with h0 | h0
+      · subst h0
+        exact pivot_fo_init T hc hx p
+      · exact (hP t' h0).1 p hu
+    · rcases Nat.eq_zero_or_pos t' with h0 | h0
+      · subst h0
+        refine pivot_bo0 hc (Nat.pos_of_ne_zero fun hT => ?_)
+        subst hT
+        exact lt_irrefl _ hu
+      · exact (hP t' h0).2 hu
+  have hRS := rankStable_of_pivots hc T (outerPL_star T hc) hall
   exact ⟨fun p => out_limit hc hRS ht p, fun p q => score_limit hc hRS ht p q,
     fun p q => attn_limit hc hRS ht p q, fun h p q => backP_limit hc hRS h p q⟩
 
