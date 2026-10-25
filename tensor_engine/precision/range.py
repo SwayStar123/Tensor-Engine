@@ -33,6 +33,7 @@ MEAN_LOSS = Stated(
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
     "(`TrainingScale.moments`).")
 _LAW = NormalDist()
+EMPTY = "the format's window is empty at these rates: no scale keeps the tensor in range"
 
 
 def beyond(t: float) -> float:
@@ -131,7 +132,8 @@ def stored_tensors(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimize
             _, b, dominance, error = scale.moments(batch=B + exposure, tokens=D + exposure, require_first=False)
             stated.append(dominance)
             batch = Undetermined(error) if error else b
-        grad = next((x for x in (alpha, batch) if isinstance(x, Undetermined)), None) or alpha + r.grad + batch
+        open_factors = [x for x in (alpha, batch) if isinstance(x, Undetermined)]
+        grad = open_factors[0] if open_factors else alpha + r.grad + batch
         out.append(Stored(name, Kind.GRADIENT, grad, name))
         if optimizer.second_moment_normalised(r.param, r.geometry):
             out.append(Stored(name, Kind.SECOND_MOMENT, grad, name, power=2))
@@ -165,6 +167,11 @@ class Window:
 
     def bound(self, threshold: Threshold) -> float:
         return getattr(self, threshold.value)
+
+    @property
+    def empty(self) -> bool:
+        """No RMS (so no scale) keeps both rates: the format's range is narrower than the law's spread."""
+        return self.overflow < self.subnormal
 
 
 def window(fmt: Format, power: int, overflow_rate: float, underflow_rate: float) -> Window:
@@ -214,6 +221,10 @@ def crossings(tensors, fmt: Format, base: Mapping[tuple[Kind, str], float], base
                        for axis in base_sizes for threshold in Threshold)
             continue
         bounds = window(fmt, t.power, overflow_rate, underflow_rate)
+        if bounds.empty:
+            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, EMPTY)
+                       for axis in base_sizes for threshold in Threshold)
+            continue
         quantity = Quantity(t.rms, base.get(t.key))
         for axis in sorted(t.rms.axes & base_sizes.keys()):
             toward = (Threshold.OVERFLOW,) if t.rms.get(axis) > 0 else (Threshold.SUBNORMAL, Threshold.FLUSH)
@@ -228,11 +239,12 @@ def fixed_scale(tensors, fmt: Format, placement: float, overflow_rate: float,
                 underflow_rate: float) -> dict[tuple[Kind, str], float]:
     """Each tensor's RMS after a per-tensor scale fixed at the base point puts it at log-position ``placement`` of its
     window (0: the subnormal bound, 1: the overflow bound): `crossings` of these bases are its drift out of ``fmt``.
-    Needs no base value, as the scale absorbs it."""
+    Needs no base value, as the scale absorbs it. A tensor whose window is empty gets none (`crossings` reports it)."""
     out = {}
     for t in tensors:
         bounds = window(fmt, t.power, overflow_rate, underflow_rate)
-        out[t.key] = bounds.subnormal * (bounds.overflow / bounds.subnormal) ** placement
+        if not bounds.empty:
+            out[t.key] = bounds.subnormal * (bounds.overflow / bounds.subnormal) ** placement
     return out
 
 

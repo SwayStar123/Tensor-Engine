@@ -11,7 +11,7 @@ from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.precision.range import (
-    GAUSSIAN_ENTRIES, MEAN_LOSS, Kind, beyond_quantile, Stored, Threshold, block_fractions, block_scale_range, crossings, extreme_rate,
+    EMPTY, GAUSSIAN_ENTRIES, MEAN_LOSS, Kind, beyond_quantile, Stored, Threshold, block_fractions, block_scale_range, crossings, extreme_rate,
     fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
 
@@ -160,7 +160,7 @@ def test_fixed_scale_drift_needs_no_base_value():
         tensors = stored_tensors(d, parameterize(d, ADAM, gauge), ADAM)[0]
         placed = fixed_scale(tensors, E4M3, 0.5, 1e-6, 1e-2)
         out = [c for c in crossings(tensors, E4M3, placed, sizes, 1e-6, 1e-2) if c.tensor.name == "W_h1"]
-        assert all(c.size is not None for c in out)
+        assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: empty window
         assert any(c.tensor.kind is Kind.WEIGHT for c in out) is weight_drifts
         assert any(c.tensor.kind is Kind.GRADIENT for c in out)     # unit scaling does not hold gradients still
         bounds = window(E4M3, 1, 1e-6, 1e-2)
@@ -168,6 +168,17 @@ def test_fixed_scale_drift_needs_no_base_value():
         for c in out:
             if c.tensor.power == 1 and c.threshold is Threshold.SUBNORMAL:
                 assert c.size == pytest.approx(64 * half ** (-1 / float(c.tensor.rms.get("width"))))
+
+
+def test_empty_window_is_reported_not_placed():
+    """A squared Gaussian spans more binades than E4M3 holds at these rates: no per-tensor scale fits Adam's v."""
+    v = Stored("W", Kind.SECOND_MOMENT, Mono(), "W", power=2)
+    g = Stored("W", Kind.GRADIENT, Mono(), "W")
+    assert window(E4M3, 2, 1e-4, 1e-2).empty and not window(E4M3, 1, 1e-4, 1e-2).empty
+    placed = fixed_scale((v, g), E4M3, 0.5, 1e-4, 1e-2)
+    assert set(placed) == {g.key}
+    out = crossings((v, g), E4M3, placed, {"width": 64}, 1e-4, 1e-2)
+    assert {(c.tensor.kind, c.size, c.why) for c in out} == {(Kind.SECOND_MOMENT, None, EMPTY)}
 
 
 def test_loss_scale_window_and_closing_size():
