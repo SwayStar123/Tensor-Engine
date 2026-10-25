@@ -15,6 +15,7 @@ noncomputable section
 namespace TensorEngine.Programs.AdamBatch
 
 open GenX Limits InProb
+open GenX.MuonBatch (le_of_fibers)
 
 variable {d : ℕ}
 
@@ -67,16 +68,6 @@ lemma rankStable_weightedTanhCfg : RankStableG (aMat B d T) (aTr d) (fun _ => 1)
 end Cfg
 
 /-! ### The expanded batch -/
-
-/-- Every class has a sample: the distinct batch is no larger than the expanded one. -/
-lemma le_of_fibers {B B' : ℕ} {σ mult : ℕ → ℕ}
-    (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u).card = mult u) (hmult : ∀ u < B', 0 < mult u) :
-    B' ≤ B := by
-  have h := card_le_card_of_surjOn σ (s := range B) (t := range B') fun u hu => by
-    have hu' := mem_range.1 hu
-    obtain ⟨b, hb⟩ := card_pos.1 ((hfiber u hu').symm ▸ hmult u hu')
-    exact ⟨b, (mem_filter.1 hb).1, (mem_filter.1 hb).2⟩
-  simpa using h
 
 /-- The δh2 coordinate of a selectable quantity divided by the class weight w (the other four are unscaled). -/
 def dScale (w : ℝ) (k : Fin 5) : ℝ := if k = 4 then w⁻¹ else 1

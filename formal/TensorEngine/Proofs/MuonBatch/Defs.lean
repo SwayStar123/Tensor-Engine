@@ -3,7 +3,8 @@
    weights U (n x d) and the readout v take μP SGD steps (learning rate η n). Definitions; statements in `Exec.lean`
    (the program IS the executed training) and `Limit.lean`.
 
-   Network x ↦ ⟨v, act(W act(U x)/√n)⟩_n on the fixed inputs x_0, .., x_(B−1) ∈ ℝ^d, loss = mean of ℓ(f(x_b)).
+   Network x ↦ ⟨v, act(W act(U x)/√n)⟩_n on the fixed inputs x_0, .., x_(B−1) ∈ ℝ^d, loss = mean of ℓ_b(f(x_b))
+   (per-sample loss derivatives ℓ'_b = `dl b`: labels, sample weights).
    Pseudo-column p = t B + b is the sample b of step t. With δ_p = δh2_p, x_p = act(h1_p) the Nesterov input of
    step w is Σ_(p < (w+1) B) c_p δ_p x_pᵀ/(n√n), c_p = (1/B)(1 + μ) for the step w and (1/B) μ^(w−step+1) before
    (`nestB`), so by round 3's `orthogonalise_core` (any number K of columns) the Muon direction of step w is
@@ -12,7 +13,7 @@
      h2_p = W_0 x_p/√n − λ Σ_(w < t) Σ_(s < N_w) (Σ_(r < N_w) R_w[s,r] ⟨x_r, x_p⟩_n) δ_s,
      δx1_p = W_0ᵀ δ_p/√n − λ Σ_(w < t) Σ_(r < N_w) (Σ_(s < N_w) R_w[s,r] ⟨δ_s, δ_p⟩_n) x_r,
      h1_(p) = U_0 x_b − (η/B) Σ_(w < t) Σ_(a < B) ⟨x_a, x_b⟩ δx1_(wB + a) act'(h1_(wB + a)),
-     v_t = v_0 − (η/B) Σ_(s < tB) ℓ'(f_s) act(h2_s),
+     v_t = v_0 − (η/B) Σ_(s < tB) ℓ'_(s mod B)(f_s) act(h2_s),
    rows with moment coefficients: a NETSOR⊤+ program with the layout of `Layout.lean`. The normalisation map nz
    (τ ↦ 1/(√τ + ε0) executed, `nzExec`) is a parameter. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
@@ -92,7 +93,7 @@ def nestB (w N : ℕ) : Matrix (Fin N) (Fin N) ℝ :=
 def coreB (m : ℕ → ℝ) (w : ℕ) : Matrix (Fin ((w + 1) * C.B)) (Fin ((w + 1) * C.B)) ℝ :=
   coreIter ks nz (gdB C m ((w + 1) * C.B)) (gxB C m ((w + 1) * C.B)) (nestB C μ w ((w + 1) * C.B))
 
-variable (act dact dl : ℝ → ℝ) (η lam : ℝ)
+variable (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ)
 
 /-- h1 of pseudo-column p = t B + b from the G-vars (by index, `u`) and the moments (`m`):
     U_0 x_b − (η/B) Σ_(w < t) Σ_(a < B) ⟨x_a, x_b⟩ δx1_(wB + a) act'(h1_(wB + a)). -/
@@ -113,8 +114,8 @@ decreasing_by
 def h2B (u m : ℕ → ℝ) : ℕ → ℝ
   | p => u (C.lay.fIdx p) - lam * ∑ w : Fin (p / C.B), ∑ s : Fin ((w + 1) * C.B),
       (∑ r : Fin ((w + 1) * C.B), coreB C μ ks nz m w s r * m (C.lay.pIdx r p))
-        * (dl (m (C.lay.outIdx s))
-          * (u C.d - η / C.B * ∑ q : Fin ((s / C.B) * C.B), dl (m (C.lay.outIdx q)) * act (h2B u m q))
+        * (dl ((s : ℕ) % C.B) (m (C.lay.outIdx s))
+          * (u C.d - η / C.B * ∑ q : Fin ((s / C.B) * C.B), dl ((q : ℕ) % C.B) (m (C.lay.outIdx q)) * act (h2B u m q))
           * dact (h2B u m s))
 termination_by p => p
 decreasing_by
@@ -122,13 +123,15 @@ decreasing_by
     | exact col_lt'' (col_lt''' w.2 s.2) q.2
     | exact col_lt''' w.2 s.2
 
-/-- The readout weights at step p / B: v = v_0 − (η/B) Σ_(s < (p/B) B) ℓ'(f_s) act(h2_s). -/
+/-- The readout weights at step p / B: v = v_0 − (η/B) Σ_(s < (p/B) B) ℓ'_(s mod B)(f_s) act(h2_s). -/
 def vB (u m : ℕ → ℝ) (p : ℕ) : ℝ :=
-  u C.d - η / C.B * ∑ q : Fin ((p / C.B) * C.B), dl (m (C.lay.outIdx q)) * act (h2B C μ ks nz act dact dl η lam u m q)
+  u C.d - η / C.B * ∑ q : Fin ((p / C.B) * C.B),
+    dl ((q : ℕ) % C.B) (m (C.lay.outIdx q)) * act (h2B C μ ks nz act dact dl η lam u m q)
 
-/-- δh2_p = ℓ'(f_p) v act'(h2_p). -/
+/-- δh2_p = ℓ'_(p mod B)(f_p) v act'(h2_p). -/
 def d2B (u m : ℕ → ℝ) (p : ℕ) : ℝ :=
-  dl (m (C.lay.outIdx p)) * vB C μ ks nz act dact dl η lam u m p * dact (h2B C μ ks nz act dact dl η lam u m p)
+  dl (p % C.B) (m (C.lay.outIdx p)) * vB C μ ks nz act dact dl η lam u m p
+    * dact (h2B C μ ks nz act dact dl η lam u m p)
 
 /-- Inputs: x^(fIdx p) = act(h1_p), x^(bIdx p) = δh2_p (p < S), constant 1 otherwise. -/
 def muPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>
@@ -158,7 +161,7 @@ end Row
 
 section Arrays
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact dl : ℝ → ℝ) (η lam : ℝ) {n : ℕ}
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ) {n : ℕ}
   (Ws : Idx (C.lay.tK + 1) n → ℝ)
 
 /-- The program's input map. -/
@@ -181,7 +184,7 @@ def tauB (C : Cfg) (μ : ℝ) (m : ℕ → ℝ) (w : ℕ) : ℝ :=
   gramTr (gdB C m ((w + 1) * C.B)) (gxB C m ((w + 1) * C.B)) (nestB C μ w ((w + 1) * C.B))
 
 /-- The limit of moment b of the program (the row-map integral of the NETSOR⊤+ master theorem). -/
-def muMomStar (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact dl : ℝ → ℝ) (η lam : ℝ) (b : ℕ) : ℝ :=
+def muMomStar (C : Cfg) (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ) (b : ℕ) : ℝ :=
   ∫ ξ, muPsi C μ ks nz act dact dl η lam b
       (fun c : Fin b => pg (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks nz act dact dl η lam)
         (muPsi C μ ks nz act dact dl η lam) C.lay.tK b) 4 c c)

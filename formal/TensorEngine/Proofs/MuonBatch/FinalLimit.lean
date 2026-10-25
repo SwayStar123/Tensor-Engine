@@ -18,7 +18,7 @@ open TensorEngine.Programs.GenX.Muon (exists_pos_lt nzExec nzClip lip_nzClip)
 
 section ExecPos
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact dl : ℝ → ℝ} {η lam ε0 : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam ε0 : ℝ}
 
 /-- The limit moments of the executed program. -/
 local notation "MS" => muMomStar C μ ks (nzExec ε0) act dact dl η lam
@@ -38,9 +38,9 @@ lemma stepOf_div_le_of_lt_bS (hB : 0 < C.B) {a w : ℕ} (h : a < C.lay.bS ((w + 
   have := Nat.div_lt_of_lt_mul h2
   omega
 
-variable (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hε : 0 ≤ ε0) (hB : 0 < C.B)
+variable (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hε : 0 ≤ ε0) (hB : 0 < C.B)
   (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
-  (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ f, dl f ≠ 0)
+  (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
   (hbd : ∃ B, ∀ x, |act x| ≤ B)
 include ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd
 
