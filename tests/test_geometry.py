@@ -51,6 +51,7 @@ def test_ngpt_scaling_vectors_against_the_paper():
         paper, engine = init - ref.NGPT_SCALARS[(name, "scale")], rules[param].lr - rules["W_q"].lr
         disagrees = ("NGPT_SCALARS", name, "lr_over_matrix_lr") in ref.KNOWN_DISAGREEMENTS
         assert (engine != paper) == disagrees, f"{name}: engine {engine}, paper {paper}"
+        assert engine - paper == Mono.of(width="1/2")  # the gap is the width factor alone; depth agrees
 
 
 def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():

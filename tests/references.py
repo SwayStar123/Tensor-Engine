@@ -511,7 +511,7 @@ _NGPT_TERMS = {
 PAPER_CLAIM_EVIDENCE = {
     "TP5_TABLE3": {
         (role, quantity): Source(_TP5, _TP5_ROWS[row], column, variance=row == "init",
-                                 bind=((r"\fanin", None),) if role in ("input", "bias") else ())
+                                 bind=((r"\fanin", None),) if row == "init" and role in ("input", "bias") else ())
         for row, quantity in (("init", "init_std"), ("sgd", "sgd_lr"), ("adam", "adam_lr"))
         for role, column in _TP5_COLUMNS[row].items()
     },
@@ -611,7 +611,6 @@ PAPER_CLAIM_EVIDENCE = {
         ("BORDELON", "prop"): Quote(_DEPTHWISE, "L:1274", "this term will behave as integrated Brownian motion since each "
                                     "layer's contribution is independent"),
         ("BORDELON", "multiplier"): Source(_DEPTHWISE, "L:453", term=r"1/\sqrt{L}"),
-        # an O(1/L) drift per layer, accumulated over L layers into the limit's Theta(1) drift
         ("YAO_NFD", "prop"): Quote(_YAO, "train:195-196", r"$\{(A_\ell^{(0)},A_\ell^{(1)})\}_{\ell=1}^{L}$ are "
                                    "independent across layers."),
         ("YAO_NFD", "multiplier"): Source(_YAO, "prelim:19", term=r"1/\sqrt{L}"),

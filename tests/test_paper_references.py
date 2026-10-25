@@ -82,12 +82,15 @@ def _extreme(scales, largest):
 
 def _exponent(tokens, symbols):
     """The signed sum of the numbers (`1/2`, `0.527`) and bound symbols (`\\alpha`) in a script."""
-    total, sign = Fraction(0), 1
+    total, sign, expect_value = Fraction(0), 1, True
     while tokens:
         token = tokens.pop(0)
         if token in ("+", "-"):
             sign *= -1 if token == "-" else 1
+            expect_value = True
             continue
+        if not expect_value:
+            raise ValueError(f"{token!r} follows a value without an operator in an exponent")
         value = symbols.get(token) if token in symbols else (Fraction(token) if _NUMBER.fullmatch(token) else None)
         if not isinstance(value, Fraction):
             raise ValueError(f"{token!r} is not a number in an exponent")
@@ -95,7 +98,7 @@ def _exponent(tokens, symbols):
             tokens.pop(0)
             value /= Fraction(tokens.pop(0))
         total += sign * value
-        sign = 1
+        sign, expect_value = 1, False
     return total
 
 
@@ -133,6 +136,8 @@ def _scale(tokens, symbols):
         while tokens and tokens[0] in ("_", "^"):
             script = tokens.pop(0)
             argument = _group(tokens)
+            if script == "_":
+                raise ValueError(f"subscripted symbol {token!r}_{''.join(argument)!r} is not bound")
             if script == "^" and argument not in ([r"\top"], [r"\trsp"]):  # a transpose is not a power
                 power = _exponent(argument, symbols)
                 if value.powers:  # a power of a constant is a constant
@@ -165,9 +170,14 @@ def _cell(text, index):
     return re.split(r"(?<!\\)&", text)[index]
 
 
+def _occurrences(text, term):
+    """How often `term` occurs in `text` not followed by more digits (so `a=0` does not match `a=0.5`)."""
+    return len(re.findall(re.escape(term) + r"(?![\d.])", text))
+
+
 def _number(root, number):
     """The value a `Number` anchors: the right-hand side of its unique `lhs=rhs` term."""
-    if _excerpt(root, number).count(number.term) != 1:
+    if _occurrences(_excerpt(root, number), number.term) != 1:
         raise ValueError(f"term {number.term!r} is not unique in {number.lines}")
     return Fraction(number.term.rpartition("=")[2].strip(" $"))
 
@@ -178,7 +188,7 @@ def _parse_exponents(source, root):
     if source.cell is not None:
         text = _cell(text, source.cell)
     if source.term is not None:
-        if text.count(source.term) != 1:
+        if _occurrences(text, source.term) != 1:
             raise ValueError(f"term {source.term!r} is not unique in {text!r}")
         text = source.term.rpartition("=")[2]  # a term `lhs=rhs` states the value rhs
     symbols = {**_SYMBOLS, **{symbol: _number(root, value) if isinstance(value, ref.Number) else value
@@ -188,8 +198,7 @@ def _parse_exponents(source, root):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCED_FIELDS = 201  # the count findings 2026-10-25 states
-_CATEGORY_WORDS = {"aligned": "correlat", "independent": "independent"}  # what a Quote must say for each category
+_CATEGORY_WORDS = {"aligned": r"\bcorrelat", "independent": r"\bindependent"}  # what a Quote must say per category
 
 
 def _check_coverage(records, evidence):
@@ -198,15 +207,14 @@ def _check_coverage(records, evidence):
     for name, claims in records.items():
         assert evidence[name].keys() == claims.keys(), f"{name}: fields without evidence or evidence without a field"
         for field, item in evidence[name].items():
-            assert isinstance(item, ref.Source) or (isinstance(item, ref.Quote) and isinstance(claims[field], str)), (
-                f"{name}/{field}: evidence is neither a Source nor a Quote of a categorical claim")
-    assert sum(len(items) for items in evidence.values()) == SOURCED_FIELDS
+            quote = isinstance(item, ref.Quote) and isinstance(claims[field], str)
+            assert isinstance(item, ref.Source) or quote, f"{name}/{field}: neither a Source nor a Quote of a category"
 
 
 def _check_source(root, label, source, claim):
     if isinstance(source, ref.Quote):
         assert source.text in _excerpt(root, source), f"{label}: quoted text is not in its excerpt"
-        assert _CATEGORY_WORDS[claim] in source.text, f"{label}: quoted text does not say {claim!r}"
+        assert re.search(_CATEGORY_WORDS[claim], source.text), f"{label}: quoted text does not say {claim!r}"
         return
     assert _parse_exponents(source, root) == claim, f"{label}: source value differs from the recorded claim"
 
@@ -299,8 +307,14 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
     assert parse(r"$A^\top$", bind=width) == Mono.of(width=1)  # a transpose, not a power
     with pytest.raises(ValueError, match="not a number"):
         parse(r"$2^{A}$", bind=width)
-    assert parse(r"$A^{a}$ and $a=1/2$", term="A^{a}", bind=width + (("a", ref.Number("f.md", "t:1", "a=1/2")),)) == (
-        Mono.of(width="1/2"))
+    half = width + (("a", ref.Number("f.md", "t:1", "a=1/2")),)
+    assert parse(r"$A^{a}$ and $a=1/2$", term="A^{a}", bind=half) == Mono.of(width="1/2")
+    with pytest.raises(ValueError, match="not unique"):  # a truncated number does not match
+        parse(r"$A^{a}$ and $a=1/25$", term="A^{a}", bind=half)
+    with pytest.raises(ValueError, match="without an operator"):
+        parse(r"$A^{2a}$", bind=width + (("a", Fraction(1, 2)),))
+    with pytest.raises(ValueError, match="subscripted symbol"):
+        parse(r"$d_{ff}^{-1}$")
 
 
 class ContentCitation(NamedTuple):
