@@ -1,11 +1,10 @@
 """Stochastic rounding (SR) of stored weights as a noise source beside the update's batch noise (`sde.schedule`).
 
-Exact law. A value x with magnitude between grid neighbours a <= |x| < b rounds its magnitude to b with probability
-(|x| - a)/(b - a), else to a, so
-E[SR(x)] = x exactly: a stored step w -> SR(w + Δ) keeps the update Δ in expectation (no stagnation in mean; the
-round-to-nearest loss is `precision.stagnation`'s). Its variance is (|x| - a)(b - |x|) <= (b - a)^2/4. With w on the
-grid, min(|x| - a, b - |x|) <= |Δ|, so the variance is at most (b - a) min(|Δ|, (b - a)/4). For normal x, with u = 2^-t
-(`Format.unit_roundoff`), u|x| < b - a <= 2u|x|, hence
+Exact law. A value x with grid neighbours a <= |x| < b rounds its magnitude to b with probability (|x| - a)/(b - a),
+else to a, so E[SR(x)] = x exactly: a stored step w -> SR(w + Δ) keeps the update Δ in expectation (no stagnation in
+mean; the round-to-nearest loss is `precision.stagnation`'s). Its variance is (|x| - a)(b - |x|) <= (b - a)^2/4. With
+w on the grid, min(|x| - a, b - |x|) <= |Δ|, so the variance is at most (b - a) min(|Δ|, (b - a)/4). For normal x,
+with u = 2^-t (`Format.unit_roundoff`), u|x| < b - a <= 2u|x|, hence
 
     Var_SR <= min(2u|x||Δ|, u^2 |x|^2),
 
@@ -58,7 +57,8 @@ class RoundingNoise:
     """Per-step SR variance of a parameter's stored entries against its update's batch-noise variance.
 
     ``weight``, ``update`` and ``noise`` are the stored weight's entry RMS, the executed per-step update's entry RMS and
-    the update's per-step batch-noise std; the ratio is the bound min(2u|W||Δ|, u^2|W|^2) / σ^2."""
+    the update's per-step batch-noise std; the ratio is the bound min(2u|W||Δ|, u^2|W|^2) / σ^2, |W| standing for the
+    stepped |w + Δ|."""
     param: str
     format: Format
     weight: Quantity | Undetermined
