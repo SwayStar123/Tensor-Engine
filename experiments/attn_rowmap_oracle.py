@@ -2,10 +2,11 @@
 dimensions, T steps): the Gram-Schmidt / Cholesky / Ż recursion of `Programs.GenX.stG` / `thetaStarG` evaluated on the
 coefficient vectors of the Gaussian row (every G-var is linear in the row), with the program's forms
 (formal/TensorEngine/Proofs/AttentionLimit/{Tags,Forms,LinProg}.lean). It validates the Lean evaluation of the step-2
-score (`Programs.AttnNet.Step2L`, tests/test_claims_attention_limit.py::test_rowmap_oracle_*): the moments it returns are
-the limit moments `attnMomStar`, and the Gram of its G-vars is checked in the tests against a Python mirror of `Chain.gramEntry`.
+score for any S (`Programs.AttnNet.Step2L`, tests/test_claims_attention_limit.py::test_rowmap_oracle_*): the moments it
+returns are the limit moments `attnMomStar`, and the Gram of its G-vars is checked in the tests against a Python mirror of
+`Chain.gramEntry`.
 
-Usage: python -m experiments.attn_rowmap_oracle ETA Y0 Y1."""
+Usage: python -m experiments.attn_rowmap_oracle ETA Y0 Y1 [Y2 ...] (S = d = the number of targets)."""
 import sys
 from math import sqrt
 
@@ -256,13 +257,12 @@ def run(S=2, d=2, T=2, x=None, eta=0.5, y=(1.0, 1.0), upto=None, verbose=False):
 
 
 if __name__ == '__main__':
+    from experiments.attn_step2 import closed_form
     eta = float(sys.argv[1]) if len(sys.argv) > 1 else 0.5
-    y = (float(sys.argv[2]), float(sys.argv[3])) if len(sys.argv) > 3 else (1.0, 1.0)
-    P, m, Z, Dm, L = run(eta=eta, y=y)
+    y = tuple(float(v) for v in sys.argv[2:]) or (1.0, 1.0)
+    P, m, Z, Dm, L = run(S=len(y), d=len(y), eta=eta, y=y)
     print('K', P.K)
     for t in range(P.T + 1):
         print('t', t, 'fm', [m[('fm', t, p)] for p in range(P.S)], 'sc', [[m[('sc', t, p, q)] for q in range(P.S)] for p in range(P.S)],
               'dp', [[m[('dp', t, p, q)] for q in range(P.S)] for p in range(P.S)])
-    e, (y0, y1) = eta, y
-    cf = 1.5 * e ** 2 * y0 * ((1 - 1.5 * e) * y1 - 1.5 * e * y0)
-    print('closed form score2(1,0)', cf, ' oracle sc 2 1 0:', m[('sc', 2, 1, 0)], ' sc 2 1 1:', m[('sc', 2, 1, 1)])
+    print('closed form score2', closed_form(eta, np.array(y))['score2'].tolist())

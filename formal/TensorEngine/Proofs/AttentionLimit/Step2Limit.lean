@@ -1,13 +1,12 @@
-/- **Step 2 of the attention limit as a theorem about the limit object** (area AttentionLimit, T14 part A).
+/- **Step 2 of the attention limit as a theorem about the limit object** (area AttentionLimit), for every S.
 
-   Setting of `Step2.lean`: S = d = T = 2 (two positions, two input dimensions, two SGD steps), orthonormal frozen tokens
-   (x = identity), squared loss dl p f = f − y p. The limit moments `attnMomStar` of the attention program, read off the
-   limit row map of the program (`Gram.lean`, `Gram2.lean`: the limit Gram table of the G-vars, evaluated from the
-   Gaussian conditioning calculus of `MCalc.lean`; `Chain.lean`: the moments from the table), are, for y₀ ≠ 0:
-   * the step-1 outputs f₁ and attention derivatives dP₁ of the closed form (`Step2.f1`, `Step2.dP1`),
-   * the step-2 score `Step2.score2` (nonzero iff η ≠ 0, y₀ ≠ 0 and (1 − 3η/2) y₁ ≠ (3η/2) y₀),
-   and the executed step-2 score converges in probability to it. -/
-import TensorEngine.Proofs.AttentionLimit.Gram2
+   Setting: S positions, d = S orthonormal frozen tokens (x = identity), T = 2 SGD steps, squared loss
+   dl p f = f − y p, any target y (no pivot hypothesis). The limit moments `attnMomStar` of the attention program, read
+   off the limit row map (`Gram2`, `Gram3`: the limit Gram table of the G-vars from the Gaussian conditioning calculus;
+   `Chain`: the moments from the table), are the closed forms of `Step2G`: the step-1 outputs f₁ and attention
+   derivatives dP₁, and the step-2 score `Step2G.score2`; the executed step-2 score converges in probability to it.
+   S = 2 is the corollary in the closed forms of `Step2`. -/
+import TensorEngine.Proofs.AttentionLimit.Gram3
 
 open Finset
 
@@ -17,40 +16,67 @@ namespace TensorEngine.Programs.AttnNet.Step2L
 
 open Gm2
 
-variable (η : ℝ) (y : Fin 2 → ℝ)
+variable {S : ℕ} (η : ℝ) (y : Fin S → ℝ)
 
-/-- **The limit moments of blocks 0 and 1 and the step-2 score**, as `attnMomStar`. -/
-theorem attnMomStar_step2 (hy : y 0 ≠ 0) (p q : Fin 2) :
-    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.sc 2 p q)) = Step2.score2 η y p q :=
-  Ch.mm_sc2 (gramEntry_sound η y hy) p q
+/-- **The step-2 score of the limit** is `Step2G.score2`. -/
+theorem attnMomStar_sc2 (p q : Fin S) :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering S S 2).idx (Tag.sc 2 p q)) = Step2G.score2 η y p q :=
+  Ch.mm_sc2 (stage0 η y) (stage1 η y) (stage2 η y) p q
 
-/-- Every Gram entry consumed by the derivation is obtained from the executable table. -/
-theorem step2_gram_executed (hy : y 0 ≠ 0) (e : Ch.GramQuery) :
-    Ch.GT η y (Ch.queryTags e).1 (Ch.queryTags e).2 = Ch.gramEntry η y e :=
-  gramEntry_sound η y hy e
+theorem attnMomStar_f1 (p : Fin S) :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering S S 2).idx (Tag.fm 1 p)) = Step2G.f1 η y p :=
+  Ch.mm_fm1 (stage0 η y) (stage1 η y) p
 
-theorem attnMomStar_f1 (hy : y 0 ≠ 0) (p : Fin 2) :
-    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.fm 1 p)) = Step2.f1 η y p :=
-  Ch.mm_fm1 (gramEntry_sound η y hy) p
-
-theorem attnMomStar_dP1 (hy : y 0 ≠ 0) (p q : Fin 2) :
-    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.dp 1 p q)) = Step2.dP1 η y p q :=
-  Ch.mm_dp1 (gramEntry_sound η y hy) p q
+theorem attnMomStar_dP1 (p q : Fin S) :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering S S 2).idx (Tag.dp 1 p q)) = Step2G.dP1 η y p q :=
+  Ch.mm_dp1 (stage0 η y) (stage1 η y) (stage2 η y) p q
 
 /-- **The executed step-2 score converges in probability to the closed form.** -/
-theorem attn_exec_score2_limit (hy : y 0 ≠ 0) (p q : Fin 2) :
-    CvP (fun n => matsLaw (nMat (numbering 2 2 2) 4) n)
-      (fun n Ws => nSc (exSt Ch.xI η (Ch.dlY y) Ws (2 : Fin 3).val) (Htok Ch.xI η (Ch.dlY y) Ws) p q)
-      (Step2.score2 η y p q) :=
-  CvP.congr_lim (attnMomStar_step2 η y hy p q)
+theorem attn_exec_score2_limit (p q : Fin S) :
+    CvP (fun n => matsLaw (nMat (numbering S S 2) 4) n)
+      (fun _ Ws => nSc (exSt Ch.xI η (Ch.dlY y) Ws (2 : Fin 3).val) (Htok Ch.xI η (Ch.dlY y) Ws) p q)
+      (Step2G.score2 η y p q) :=
+  CvP.congr_lim (attnMomStar_sc2 η y p q)
     (attn_exec_score_limit (x := Ch.xI) (η := η) (T := 2) (fun p => lip_sub (y p)) (2 : Fin 3) p q)
 
-/-- The limit score is nonzero under the stated conditions. -/
-theorem attnMomStar_step2_ne_zero (hy : y 0 ≠ 0) (hη : η ≠ 0)
-    (hc : (1 - 3 * η / 2) * y 1 ≠ (3 * η / 2) * y 0) :
-    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.sc 2 1 0)) ≠ 0 := by
-  rw [attnMomStar_step2 η y hy]
-  exact Step2.score2_ne_zero η y hη hy hc
+/-- The limit score is nonzero under the factorised conditions. -/
+theorem attnMomStar_sc2_ne_zero (p q : Fin S) (hη : η ≠ 0) (hc : Step2G.c1 η y p ≠ 0) (hP : Step2G.P p q ≠ 0)
+    (hg : Step2G.g y q ≠ ∑ q', Step2G.g y q' * Step2G.P p q') :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering S S 2).idx (Tag.sc 2 p q)) ≠ 0 := by
+  rw [attnMomStar_sc2]
+  exact Step2G.score2_ne_zero η y p q hη hc hP hg
+
+/-- The witness at position 2 (S ≥ 3, η = 1/2, target e₀): the limit score₂(2, 1) is 1/12 and the executed score
+    converges in probability to it. -/
+theorem step2_witness3 {S : ℕ} (hS : 3 ≤ S) :
+    attnMomStar 2 Ch.xI (1 / 2) (Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0)
+        ((numbering S S 2).idx (Tag.sc 2 ⟨2, hS⟩ ⟨1, by omega⟩)) = 1 / 12 ∧
+    CvP (fun n => matsLaw (nMat (numbering S S 2) 4) n)
+      (fun _ Ws => nSc (exSt Ch.xI (1 / 2) (Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws (2 : Fin 3).val)
+        (Htok Ch.xI (1 / 2) (Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws) ⟨2, hS⟩ ⟨1, by omega⟩)
+      (1 / 12) := by
+  refine ⟨(attnMomStar_sc2 _ _ _ _).trans (Step2G.score2_witness3 hS), ?_⟩
+  exact CvP.congr_lim (Step2G.score2_witness3 hS) (attn_exec_score2_limit _ _ _ _)
+
+/-! ### S = 2 in the closed forms of `Step2` -/
+
+theorem attnMomStar_sc2_two (y : Fin 2 → ℝ) (p q : Fin 2) :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.sc 2 p q)) = Step2.score2 η y p q :=
+  (attnMomStar_sc2 η y p q).trans (Step2G.score2_two η y p q)
+
+theorem attnMomStar_f1_two (y : Fin 2 → ℝ) (p : Fin 2) :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.fm 1 p)) = Step2.f1 η y p :=
+  (attnMomStar_f1 η y p).trans (Step2G.f1_two η y p)
+
+theorem attnMomStar_dP1_two (y : Fin 2 → ℝ) (p q : Fin 2) :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.dp 1 p q)) = Step2.dP1 η y p q :=
+  (attnMomStar_dP1 η y p q).trans (Step2G.dP1_two η y p q)
+
+theorem attn_exec_score2_limit_two (y : Fin 2 → ℝ) (p q : Fin 2) :
+    CvP (fun n => matsLaw (nMat (numbering 2 2 2) 4) n)
+      (fun _ Ws => nSc (exSt Ch.xI η (Ch.dlY y) Ws (2 : Fin 3).val) (Htok Ch.xI η (Ch.dlY y) Ws) p q)
+      (Step2.score2 η y p q) :=
+  CvP.congr_lim (Step2G.score2_two η y p q) (attn_exec_score2_limit η y p q)
 
 end TensorEngine.Programs.AttnNet.Step2L
 

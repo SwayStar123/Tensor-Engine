@@ -52,64 +52,82 @@ theorem score2_ne_zero {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S)
   rw [score2_eq]
   exact mul_ne_zero (mul_ne_zero (mul_ne_zero (by positivity) hc) hP) (sub_ne_zero.2 hg)
 
-/-- The general formula specializes to the existing two-token formula. -/
+lemma P_two : (@P 2) = Step2.P := by
+  funext i j
+  fin_cases i <;> fin_cases j <;> norm_num [P, Step2.P]
+
+/-- The general formulas specialise to the two-token ones. -/
 theorem score2_two (η : ℝ) (y : Fin 2 → ℝ) (p q : Fin 2) :
     score2 η y p q = Step2.score2 η y p q := by
-  have hP : (@P 2) = Step2.P := by
-    funext i j
-    fin_cases i <;> fin_cases j <;> norm_num [P, Step2.P]
   simp only [score2, dS1, dP1, c1, f1, c0, g, M, Step2.score2, Step2.dS1,
-    Step2.dP1, Step2.c1, Step2.f1, Step2.c0, Step2.g, Step2.M, hP]
+    Step2.dP1, Step2.c1, Step2.f1, Step2.c0, Step2.g, Step2.M, P_two]
+
+theorem f1_two (η : ℝ) (y : Fin 2 → ℝ) (p : Fin 2) : f1 η y p = Step2.f1 η y p := by
+  simp only [f1, c0, M, Step2.f1, Step2.c0, Step2.M, P_two]
+
+theorem dP1_two (η : ℝ) (y : Fin 2 → ℝ) (p q : Fin 2) : dP1 η y p q = Step2.dP1 η y p q := by
+  simp only [dP1, c1, f1, c0, g, M, Step2.dP1, Step2.c1, Step2.f1, Step2.c0, Step2.g, Step2.M, P_two]
+
+/-! ### The target supported at the first position -/
+
+section E0
+
+variable {S : ℕ} (hS : 0 < S)
+
+/-- The target 1 at position 0 and 0 elsewhere. -/
+def e0 (p : Fin S) : ℝ := if p.val = 0 then 1 else 0
+
+include hS
+
+lemma sum_e0 (f : Fin S → ℝ) : ∑ i, e0 i * f i = f ⟨0, hS⟩ := by
+  rw [Finset.sum_eq_single (⟨0, hS⟩ : Fin S)]
+  · simp [e0]
+  · intro b _ hb
+    have h : b.val ≠ 0 := fun hv => hb (Fin.ext hv)
+    simp [e0, h]
+  · simp
+
+lemma P_zero (q : Fin S) : P ⟨0, hS⟩ q = e0 q := by
+  simp only [P, e0, Fin.le_def]
+  split_ifs <;> first | omega | norm_num
+
+lemma g_e0 (q : Fin S) : g e0 q = -e0 q := by
+  simp only [g, c0, mul_neg, Finset.sum_neg_distrib]
+  rw [show ∑ x, P x q * e0 x = ∑ x, e0 x * P x q from Finset.sum_congr rfl fun _ _ => mul_comm _ _, sum_e0 hS,
+    P_zero hS]
+
+lemma c1_e0 (η : ℝ) (p : Fin S) : c1 η e0 p = 3 * η * P p ⟨0, hS⟩ - e0 p := by
+  simp only [c1, f1, c0, neg_mul, Finset.sum_neg_distrib, mul_neg, M]
+  rw [sum_e0 hS]
+  simp only [P_zero hS]
+  rw [show ∑ q, e0 q * P p q = P p ⟨0, hS⟩ from by
+    rw [sum_e0 hS]]
+  ring
+
+/-- The step-2 score for the target e0. -/
+lemma score2_e0 (η : ℝ) (p q : Fin S) :
+    score2 η e0 p q = 6 * η ^ 2 * (3 * η * P p ⟨0, hS⟩ - e0 p) * P p q * (P p ⟨0, hS⟩ - e0 q) := by
+  rw [score2_eq, c1_e0 hS]
+  simp only [g_e0 hS, neg_mul, Finset.sum_neg_distrib, sub_neg_eq_add]
+  rw [sum_e0 hS]
+  ring
+
+end E0
 
 /-- A nondegenerate target and score entry witnessing the polynomial for every sequence length. -/
 theorem score2_witness {S : ℕ} (hS : 2 ≤ S) :
     score2 (1 / 2) (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hS⟩ ⟨0, by omega⟩ ≠ 0 := by
-  let z : Fin S := ⟨0, by omega⟩
-  let o : Fin S := ⟨1, hS⟩
-  have hsum0 (f : Fin S → ℝ) : ∑ i, (if i.val = 0 then f i else 0) = f z := by
-    rw [Finset.sum_eq_single z]
-    · simp [z]
-    · intro b _ hb
-      have h : b.val ≠ 0 := by
-        intro hv
-        apply hb
-        exact Fin.ext (by simp [z, hv])
-      simp [h]
-    · simp
-  have hsumC (c : ℝ) (f : Fin S → ℝ) :
-      ∑ i, (if i.val = 0 then c else 0) * f i = c * f z := by
-    simp only [ite_mul, zero_mul]
-    rw [hsum0]
-  have hp0 (q : Fin S) : P ⟨0, by omega⟩ q = if q.val = 0 then 1 else 0 := by
-    simp only [P, Fin.le_iff_val_le_val]
-    split_ifs <;> norm_num <;> omega
-  have hp1 (q : Fin S) : P ⟨1, hS⟩ q = if q.val ≤ 1 then 1 / 2 else 0 := by
-    simp [P, Fin.le_iff_val_le_val, show (1 + 1 : ℝ) = 2 by norm_num]
-  have hm : M z o = 1 / 2 := by
-    simp only [M, z, o]
-    simp only [hp0]
-    rw [hsumC, hp1]
-    norm_num
-  let y : Fin S → ℝ := fun p => if p.val = 0 then 1 else 0
-  have hg (q : Fin S) : g y q = if q.val = 0 then -1 else 0 := by
-    unfold g c0 y
-    simp only [neg_ite, neg_zero]
-    rw [show (∑ x, P x q * (if x.val = 0 then (-1 : ℝ) else 0)) =
-        ∑ x, (if x.val = 0 then (-1 : ℝ) else 0) * P x q by
-      apply Finset.sum_congr rfl
-      intro i _
-      ring]
-    rw [hsumC, hp0]
-    split_ifs <;> norm_num
-  have hc : c1 (1 / 2) y o = 3 / 4 := by
-    unfold c1 f1 c0
-    simp only [y, neg_ite, neg_zero]
-    rw [hsumC, hm]
-    norm_num [o]
-  change score2 (1 / 2) y o z ≠ 0
-  rw [score2_eq, hc, hp1, hg]
-  simp only [z, if_pos, hg]
-  rw [hsumC, hp1]
+  change score2 (1 / 2) e0 _ _ ≠ 0
+  rw [score2_e0 (by omega)]
+  simp [P, e0]
+  norm_num
+
+/-- A witness at a position ≥ 2 for every S ≥ 3: score₂(2, 1) = 1/12 for η = 1/2 and the target e0. -/
+theorem score2_witness3 {S : ℕ} (hS : 3 ≤ S) :
+    score2 (1 / 2) (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨2, hS⟩ ⟨1, by omega⟩ = 1 / 12 := by
+  change score2 (1 / 2) e0 _ _ = _
+  rw [score2_e0 (by omega)]
+  simp [P, e0]
   norm_num
 
 end TensorEngine.Programs.AttnNet.Step2G

@@ -43,7 +43,7 @@ from tensor_engine.calculus import Elementwise
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_INIT_UNIFORM,
                                   ATTENTION_LIMIT, ATTENTION_STEP2_CLOSED_FORM, ATTENTION_STEP2_LIMIT,
-                                  ATTENTION_T_STEPS_EXECUTED,
+                                  ATTENTION_STEP2_LIMIT_GENERAL, ATTENTION_T_STEPS_EXECUTED,
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
@@ -676,9 +676,10 @@ def test_adam_first_step_algebra():
 
 
 def test_step2_limit_claim_states_executable_gram_contract():
-    identity = " ".join(ATTENTION_STEP2_LIMIT.lean_identity.split())
+    identity = " ".join(ATTENTION_STEP2_LIMIT_GENERAL.lean_identity.split())
+    assert identity.startswith("(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ),")    # any S, any target: no pivot hypothesis
     contract = (
-        "∀ e : Programs.AttnNet.Ch.GramQuery, Programs.AttnNet.Ch.GT η y "
+        "∀ e : Programs.AttnNet.Ch.GramQuery S, Programs.AttnNet.Ch.GT η y "
         "(Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2 "
         "= Programs.AttnNet.Ch.gramEntry η y e"
     )
@@ -736,9 +737,10 @@ def test_rowmap_oracle_gram_table_and_step2():
 
 def gram_entry_mirror(eta, y, family, *args):  # keep in sync with `Chain.gramEntry`
     """Python mirror of `Programs.AttnNet.Ch.gramEntry` (Chain.lean), returning the (tag, tag) pair of `queryTags` and the entry."""
-    pe = np.array([[1.0, 0.0], [0.5, 0.5]])         # pEntry: 1 / (p + 1) for q <= p
+    S = len(y)
+    pe = np.array([[1.0 / (p + 1) if q <= p else 0.0 for q in range(S)] for p in range(S)])   # pEntry
     me = pe @ pe.T
-    f1 = [-3 * eta * sum(-y[q] * me[q, p] for q in range(2)) for p in range(2)]
+    f1 = [-3 * eta * sum(-y[q] * me[q, p] for q in range(S)) for p in range(S)]
     delta = lambda a, b: 1.0 if a == b else 0.0     # noqa: E731
     p, q = args if args else (None, None)
     return {
@@ -750,27 +752,58 @@ def gram_entry_mirror(eta, y, family, *args):  # keep in sync with `Chain.gramEn
         "qk": ((("fq", p), ("fk", q)), 0.0),
         "rf0": ((("rd",), ("fo", 0, p)), 0.0),
         "b0v": ((("bo", 0, p), ("fv", q)), 0.0),
-        "rf1": ((("rd",), ("fo", 1, p)), -eta * sum(me[p, r] * -y[r] for r in range(2))),
+        "rf1": ((("rd",), ("fo", 1, p)), -eta * sum(me[p, r] * -y[r] for r in range(S))),
         "f0f1": ((("fo", 0, p), ("fo", 1, q)), me[p, q]),
-        "b1v": ((("bo", 1, p), ("fv", q)), -eta * (f1[p] - y[p]) * sum(-y[r] * pe[r, q] for r in range(2))),
+        "b1v": ((("bo", 1, p), ("fv", q)), -eta * (f1[p] - y[p]) * sum(-y[r] * pe[r, q] for r in range(S))),
         "b1b0": ((("bo", 1, p), ("bo", 0, q)), -y[q] * (f1[p] - y[p])),
     }[family]
 
 
 def test_rowmap_oracle_matches_gram_entry_mirror():
-    """Every `GramQuery` family of `Chain.gramEntry` (mirrored in Python) equals the Gram of the oracle's limit row map."""
+    """Every `GramQuery` family of `Chain.gramEntry` (mirrored in Python) equals the Gram of the oracle's limit row map,
+    for S = 2 and S = 3, including targets whose leading entries vanish and the zero target (`attention_step2_limit_general`
+    has no pivot hypothesis: the rank-one family of step-0 transposed uses pivots at the first nonzero c_p, if any)."""
     from experiments.attn_rowmap_oracle import run
     families = ("emb", "rd", "qq", "kk", "vv", "qk", "rf0", "b0v", "rf1", "f0f1", "b1v", "b1b0")
-    for eta, y in ((0.37, (0.8, -0.55)), (1.0, (0.7, -0.4))):
-        prog, _, z, _, _ = run(eta=eta, y=y)
+
+    def mismatches(mirror, eta, y):
+        S = len(y)
+        prog, _, z, _, _ = run(S=S, d=S, eta=eta, y=y)
+        bad = []
         for family in families:
-            for p in range(2):
-                for q in range(2):
-                    (a, b), expected = gram_entry_mirror(eta, y, family, p, q)
-                    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - expected) < 1e-12, (eta, family, p, q)
-    # the oracle can disagree: a perturbed mirror entry is caught
-    (a, b), expected = gram_entry_mirror(1.0, (0.7, -0.4), "b1b0", 1, 0)
-    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - (expected + 1e-3)) > 1e-4
+            for p in range(S):
+                for q in range(S):
+                    (a, b), expected = mirror(eta, y, family, p, q)
+                    if abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - expected) > 1e-12:
+                        bad.append((family, p, q))
+        return bad
+
+    for eta, y in ((0.37, (0.8, -0.55)), (1.0, (0.7, -0.4)), (0.5, (0.0, 0.9)), (0.5, (1.0, 1.0, 1.0)),
+                   (0.37, (0.0, 0.0, -0.6)), (1.0, (0.3, -0.8, 0.5)), (0.5, (0.0, 0.0, 0.0))):
+        assert mismatches(gram_entry_mirror, eta, y) == [], (eta, y)
+
+    # the check can fail: a mirror with the wrong step-1 coefficient (-2 eta M c instead of -3 eta M c) is caught
+    def wrong_mirror(eta, y, family, p, q):
+        tags, value = gram_entry_mirror(eta, y, family, p, q)
+        if family == "b1b0":
+            S = len(y)
+            pe = np.array([[1.0 / (i + 1) if j <= i else 0.0 for j in range(S)] for i in range(S)])
+            f1 = -2 * eta * sum(-y[r] * (pe @ pe.T)[r, p] for r in range(S))
+            value = -y[q] * (f1 - y[p])
+        return tags, value
+    assert mismatches(wrong_mirror, 1.0, (0.3, -0.8, 0.5))
+
+
+def test_rowmap_oracle_step2_witness_at_position_two():
+    """The witness of `attention_step2_limit_general` (eta = 1/2, y = e_0): the oracle's limit score_2(2, 1) is 1/12 for
+    S = 3, 4 (independent of S), and the closed form agrees."""
+    from experiments.attn_rowmap_oracle import run
+    from experiments.attn_step2 import closed_form
+    for S in (3, 4):
+        y = [1.0] + [0.0] * (S - 1)
+        _, m, _, _, _ = run(S=S, d=S, eta=0.5, y=y)
+        assert abs(m[("sc", 2, 2, 1)] - 1 / 12) < 1e-12, (S, m[("sc", 2, 2, 1)])
+        assert abs(closed_form(0.5, np.array(y))["score2"][2, 1] - 1 / 12) < 1e-12
 
 
 def test_round6_claims_say_what_they_do_not_prove():
@@ -783,6 +816,16 @@ def test_round6_claims_say_what_they_do_not_prove():
     for needle in ("y_0 != 0", "converges in probability", "no finite-width rate"):
         assert needle in ATTENTION_STEP2_LIMIT.statement, needle
     assert "attnMomStar" in ATTENTION_STEP2_LIMIT.lean_identity and "-3 / 16" in ATTENTION_STEP2_LIMIT.lean_identity
+    # the general-S claim: any target (no pivot), the executed score, and a witness at position 2
+    assert ATTENTION_STEP2_LIMIT_GENERAL in attention_limit.CLAIMS
+    general = " ".join(ATTENTION_STEP2_LIMIT_GENERAL.lean_identity.split())
+    assert general.startswith("(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ e")       # no hypothesis on y before the table
+    assert "≠ 0 →" not in general.split("(∀ p q : Fin S, η ≠ 0")[0]             # the only premises are the nonzero ones
+    for needle in ("Programs.AttnNet.nSc", "Programs.AttnNet.exSt", "Programs.CvP", "3 ≤ S", "⟨2, hS⟩", "= 1 / 12",
+                   "(1 / 12))"):
+        assert needle in general, needle
+    for needle in ("no pivot hypothesis", "converges in probability", "no finite-width rate"):
+        assert needle in ATTENTION_STEP2_LIMIT_GENERAL.statement, needle
     assert "does not extend" in ATTENTION_ADAM_FIRST_STEP.statement
     for c in (ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP):
         assert c.terms == () and c.lean_identity.strip()
