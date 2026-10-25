@@ -1,5 +1,5 @@
-/- Nondegeneracy witness for the engine's Adam hidden-layer assumption that hidden features keep moving at every
-   step (feature learning), in the `B = d = 1` width-limit row `rsA` of the executed μP Adam run `trajA`, for any
+/- Nondegeneracy witness for the `non-lazy tensors` desideratum on a hidden layer under Adam (its features keep
+   moving at every step), in the `B = d = 1` width-limit row `rsA` of the executed μP Adam run `trajA`, for any
    loss-derivative sequence θ and in particular `thetaStarA` (there `θ 0` is the loss derivative at output 0, so
    `θ 0 ≠ 0` is the checkable condition). Scope: one hidden layer, input dimension 1, batch 1, the same input `x` at
    every step; the `(t+1)`-th Adam step changes the hidden feature on a set of initial rows of positive Gaussian

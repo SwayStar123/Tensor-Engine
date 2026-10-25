@@ -5,7 +5,7 @@ $W_{ij}\sim N(0,c_W/n)$, readout $R\in\mathbb R^{K\times n}$ ($K$ fixed), $R_{ij
 engine's $n^{-1}$ readout; $s_n=\Theta(1)$: $R_{ij}=\Theta(n^{-1/2})$), cross-entropy cotangent
 $a=\operatorname{softmax}(\ell)-e_y$, $\ell=RW(\gamma\odot h)$. Gain-output cotangent $q=W^TR^Ta$, gradient $g=q\odot h$,
 Adam direction $u=\hat m/(\sqrt{\hat v}+\epsilon)$, step $\Delta\gamma=-\eta u$; optimizer steps $\tau\le t\le T$.
-$q_0=W_0^TR_0^Ta_0$, $e=W_T^TR_T^Ta_T-q_0$. Premises of the earlier note: (a) $\|e\|_\infty=o(\|q_0\|_2/\sqrt n)$ plus
+$q_0=W_0^TR_0^Ta_0$, $e=W_T^TR_T^Ta_T-q_0$. Premises considered: (a) $\|e\|_\infty=o(\|q_0\|_2/\sqrt n)$ plus
 a small-ball bound for $q_0$; (b) $\sum_j|g_j|\ge c\|q\|_2\|h\|_2$.
 
 ## 0. What the constant gain lr rests on
@@ -93,7 +93,7 @@ discrete set. M2: $\sigma_\perp>0$. Neither is proved; both can fail at special 
 
 ## 4. Adam conditions (finite-dimensional, proved)
 
-Lean: `formal/TensorEngine/Proofs/Programs/Training/AdamStep.lean`. $t\ge2$, $D_j=\sqrt{\hat v_{t,j}}+\epsilon$,
+Lean: `formal/TensorEngine/Proofs/Programs/Training/AdamStep.lean`. For D, E ($t\ge2$): $D_j=\sqrt{\hat v_{t,j}}+\epsilon$,
 $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 
 - **A (upper):** $|u_j|\le S_t$ (claim `adam_step_bound`).
@@ -115,10 +115,11 @@ $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 `assumptions.ATTAINED_STEP_MAGNITUDE` ("attained step magnitude") states it: on coordinates of the normalisation basis
 carrying a fixed fraction of the energy the update acts on, the gradient is not below its damping and the momentum
 numerator does not cancel; otherwise the derived change is an upper bound only. Returned by damped `Elementwise`
-(`assumes`, and `assumptions_for` at every onset including 1) and by `Rotated` (Adam's damping in the rotated basis);
-`Grafted`, `UnitRMS` and the manifolds propagate it. A normalised step fixes the total size but not its distribution,
-so it keeps the energy-weighted part. `ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy` unsatisfiable).
+(`assumes`, and `assumptions_for` at every onset including 1), `Rotated`, `Kronecker` and `Orthogonal` (each
+damps in its own normalisation basis: rotated coordinates, Gram eigendirections, singular directions); `Grafted`,
+`UnitRMS` and the manifolds propagate it. A normalised step (`UnitRMS`, sphere) attains its total size by construction
+but still needs the energy-weighted part. `ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy`
+unsatisfiable).
 
-**Open:** the spectral analogue for `Kronecker` / `Orthogonal` (damping on $\|G\|_F$ or Gram eigenvalues,
-`below_damping_degree` 1): which singular directions must carry the energy, and how it relates to
-`orthogonal saturated Newton-Schulz branch`, is not derived; they do not state it.
+**Open:** deriving the spectral cases (which singular / eigen directions must carry the energy, and how this relates
+to `orthogonal saturated Newton-Schulz branch`); they are stated, not derived.

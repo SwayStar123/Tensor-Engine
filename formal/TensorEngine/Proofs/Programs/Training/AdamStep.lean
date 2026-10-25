@@ -1,7 +1,8 @@
-/- The attained-size (lower-bound) side of the Adam update size that `calculus.Elementwise.execute` uses to set lr
-   (u = m̂/(√v̂ + ε)), under the stated step-magnitude condition: step-1 magnitude (`adam_first_step_magnitude`),
-   `v̂ ≤ G²` (`adam_second_moment_le`), bias-corrected momentum as a convex step (`adam_momentum_hat_step` and its
-   weights) and the later-step pairing under the cone and persistence conditions (`adam_late_pairing`). -/
+/- Closed-form lemmas for the attained-step-magnitude assumption (`ATTAINED_STEP_MAGNITUDE`,
+   `docs/research/gain_cotangent_nondegeneracy.md` §4) about abstract Adam sequences (u = m̂/(√v̂ + ε)): step-1
+   magnitude (`adam_first_step_magnitude`), `v̂ ≤ G²` (`adam_second_moment_le`), bias-corrected momentum as a convex step
+   (`adam_momentum_hat_step` and its weights) and the later-step pairing under the cone and persistence conditions
+   (`adam_late_pairing`). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -73,12 +74,12 @@ theorem adam_second_moment_le (β₂ : ℝ) (h0 : 0 < β₂) (h1 : β₂ < 1) (V
     _ = G := Real.sqrt_sq hG0
 
 /-- Later-step pairing: under the cone and persistence conditions, the step pairs with g at least
-θ κ π a ∑|g|. -/
-theorem adam_late_pairing {n : ℕ} (g mprev G D : Fin n → ℝ) (ε a b θ κ π : ℝ) (hD : ∀ j, 0 < D j)
+θ κ ρ a ∑|g|. -/
+theorem adam_late_pairing {n : ℕ} (g mprev G D : Fin n → ℝ) (ε a b θ κ ρ : ℝ) (hD : ∀ j, 0 < D j)
     (hDG : ∀ j, D j ≤ G j + ε) (ha : 0 ≤ a) (hθ : 0 ≤ θ) (hκ : 0 ≤ κ)
     (hcone : -(1 - θ) * a * ∑ j, g j ^ 2 / D j ≤ b * ∑ j, g j * mprev j / D j)
-    (hpers : π * ∑ j, |g j| ≤ ∑ j ∈ univ.filter (fun j => κ * (G j + ε) ≤ |g j|), |g j|) :
-    θ * κ * π * a * ∑ j, |g j| ≤ ∑ j, g j * ((a * g j + b * mprev j) / D j) := by
+    (hpers : ρ * ∑ j, |g j| ≤ ∑ j ∈ univ.filter (fun j => κ * (G j + ε) ≤ |g j|), |g j|) :
+    θ * κ * ρ * a * ∑ j, |g j| ≤ ∑ j, g j * ((a * g j + b * mprev j) / D j) := by
   have hid : ∑ j, g j * ((a * g j + b * mprev j) / D j)
       = a * ∑ j, g j ^ 2 / D j + b * ∑ j, g j * mprev j / D j := by
     rw [mul_sum, mul_sum, ← sum_add_distrib]
@@ -100,17 +101,17 @@ theorem adam_late_pairing {n : ℕ} (g mprev G D : Fin n → ℝ) (ε a b θ κ 
   rw [hid]
   have h1 : θ * a * ∑ j, g j ^ 2 / D j ≤ a * ∑ j, g j ^ 2 / D j + b * ∑ j, g j * mprev j / D j := by
     nlinarith
-  have h2 : θ * a * (κ * (π * ∑ j, |g j|)) ≤ θ * a * ∑ j, g j ^ 2 / D j := by
+  have h2 : θ * a * (κ * (ρ * ∑ j, |g j|)) ≤ θ * a * ∑ j, g j ^ 2 / D j := by
     apply mul_le_mul_of_nonneg_left _ (mul_nonneg hθ ha)
-    calc κ * (π * ∑ j, |g j|) ≤ κ * ∑ j ∈ univ.filter (fun j => κ * (G j + ε) ≤ |g j|), |g j| :=
+    calc κ * (ρ * ∑ j, |g j|) ≤ κ * ∑ j ∈ univ.filter (fun j => κ * (G j + ε) ≤ |g j|), |g j| :=
           mul_le_mul_of_nonneg_left hpers hκ
       _ ≤ _ := hfilt
   nlinarith
 
-/-- Bias-corrected momentum is the step `m̂ₖ₊₁ = a g + b m̂ₖ` with the explicit weights `a`, `b`. -/
+/-- Bias-corrected momentum is the step `m̂ₖ₊₁ = a gₖ + b m̂ₖ` with the explicit weights `a`, `b`. -/
 theorem adam_momentum_hat_step (β₁ : ℝ) (h0 : 0 ≤ β₁) (h1 : β₁ < 1) (m g : ℕ → ℝ) (hm0 : m 0 = 0)
-    (hm : ∀ s, m (s + 1) = β₁ * m s + (1 - β₁) * g (s + 1)) (k : ℕ) :
-    m (k + 1) / (1 - β₁ ^ (k + 1)) = (1 - β₁) / (1 - β₁ ^ (k + 1)) * g (k + 1) +
+    (hm : ∀ s, m (s + 1) = β₁ * m s + (1 - β₁) * g s) (k : ℕ) :
+    m (k + 1) / (1 - β₁ ^ (k + 1)) = (1 - β₁) / (1 - β₁ ^ (k + 1)) * g k +
       β₁ * (1 - β₁ ^ k) / (1 - β₁ ^ (k + 1)) * (m k / (1 - β₁ ^ k)) := by
   have hp : 0 < 1 - β₁ ^ (k + 1) := sub_pos.2 (pow_lt_one₀ h0 h1 (by omega))
   rcases Nat.eq_zero_or_pos k with rfl | hk

@@ -1,7 +1,7 @@
-/- Executed μP Adam run's hidden features move Θ(1) at every fixed step (`B = d = 1`): verifies the engine's Adam
-   hidden-layer lr assumption that hidden features keep moving at every step (feature learning), now for the
-   executed run `trajA`: the per-step mean-square feature movement converges in probability to a positive
-   constant. Nondegeneracy only: no lower bound uniform in the step. -/
+/- The executed μP Adam run `trajA` (`B = d = 1`): its per-step mean-square hidden-feature movement converges in
+   probability to a positive constant when `dloss 0 0 ≠ 0` and `β₁ > 0 ∨ θ*_t ≠ 0` (ReLU also: bounded ℓ' and the
+   small-lr no-atom condition). A nondegeneracy witness for the `non-lazy tensors` desideratum on a hidden layer
+   under Adam; no lower bound uniform in the step. -/
 import TensorEngine.Proofs.Coefficients.ActSups
 import TensorEngine.Proofs.Programs.Training.AdamMove
 import TensorEngine.Proofs.TrainingNoAtom.HLimit

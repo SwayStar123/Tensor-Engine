@@ -3,7 +3,7 @@
 
    Generic part: the limit pivot of the FIRST use of a class (no earlier use of the same matrix in the same
    direction) is √(gramG u u) = (E x̃_u(Z)²)^(1/2) (`cholRec_first`), nonzero iff the limit input is not a.e. zero
-   (`pivot_first_ne_iff`; Gaussian measures charge open sets, `isOpenPosMeasure_stdPi`); the G-var coordinate of the
+   (`pivot_first_ne_iff`; Gaussian measures charge open sets, `Programs.isOpenPosMeasure_stdPi` in `Defs`); the G-var coordinate of the
    first use of a matrix (no earlier use in either direction) is its pivot times its own Gaussian coordinate
    (`zG_first_use`).
 

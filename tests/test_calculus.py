@@ -379,14 +379,14 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
                                         POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
-    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
     assert Orthogonal().assumes == orthogonal
     adam = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert Elementwise().assumes == (*adam, ADAM_EPS_ABOVE_NOISE)
     assert Elementwise(power=2).assumes == adam
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Grafted(Elementwise(), Orthogonal()).assumes == (*adam, ADAM_EPS_ABOVE_NOISE, *orthogonal)
-    assert ATTAINED_STEP_MAGNITUDE not in Kronecker().assumes + Orthogonal().assumes   # open: the note's section 5
+    assert Kronecker().assumes == (ATTAINED_STEP_MAGNITUDE,)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         d = derive_for(mlp(), optimizer)
@@ -528,10 +528,10 @@ def test_executed_transforms_come_from_the_transform_classes():
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
-    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
     assert Orthogonal(rank="one").assumes == common
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
-    assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
+    assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, ATTAINED_STEP_MAGNITUDE)
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, ATTAINED_STEP_MAGNITUDE)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF, ATTAINED_STEP_MAGNITUDE)
     assert Rotated(spread=Fraction(1, 2)).assumes == (ATTAINED_STEP_MAGNITUDE,)

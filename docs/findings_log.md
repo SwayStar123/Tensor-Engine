@@ -8,12 +8,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Refines 2026-10-15 "Cross-entropy gain-lr correction leaves trained weights open". No coefficient reads cotangent
 alignment: the gain lr needs the Adam step to attain its size on the input's energy (A1). The engine read every damped
 step bound as attained without saying so (`ADAM_STEP_BOUND` is an upper bound; `solve` attains an update with its
-gradient); it now states `attained step magnitude` for damped elementwise and rotated updates. Proved: at init, for any
+gradient); it now states `attained step magnitude` for every damped update. Proved: at init, for any
 readout scale ($R_{ij}=\Theta(n^{-1/2})$ included) and any logit-function cotangent, $\sum|g_j|\ge(\sqrt{2/\pi}\kappa-o(1))
-\|q\|\|h\|$ and step-1 (A1), with $O_p(n^{-1/2})$ errors (supersedes the $n^{-1/3}$ sign-flip route). Contradicts its
-premise: $\langle e,h\rangle$ equals the trained cross-entropy gap minus its init value, so a trained cotangent is not a
-small perturbation of the reference one whenever that gap is Θ(1). Open: the trained width limit's nonvanishing, the
-spectral (Kronecker / Orthogonal) analogue, the batch ratio (`docs/research/gain_cotangent_nondegeneracy.md`).
+\|q\|\|h\|$ and step-1 (A1), with $O_p(n^{-1/2})$ errors (paper proofs; the finite-dimensional steps in Lean) (supersedes the $n^{-1/3}$ sign-flip route). Refutes the earlier
+note's premise (a): $\langle e,h\rangle$ equals the trained cross-entropy gap minus its init value, so a trained cotangent is not a
+small perturbation of the reference one whenever that gap is Θ(1). Open: the trained width limit's nonvanishing, deriving
+the spectral (Kronecker / Orthogonal) case, the batch ratio (`docs/research/gain_cotangent_nondegeneracy.md`).
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 

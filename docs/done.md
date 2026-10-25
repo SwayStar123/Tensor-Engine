@@ -1,12 +1,14 @@
 # Done
 - **P0.11.6 Adam feature learning, every finite step (2026-10-25).** For `B = d = 1` and one repeated input, Lean
-  proves the drift bound (L2), the large-tail momentum bound (L3, `exists_mLim_ne`), continuity of `rsA` in its row
-  and the large-`Z_0` limits; `adam_moving_event_iff` characterises a positive-measure moving event at every step
-  under executable hyperparameters; `*_adam_feature_moves` give the executed run's per-step mean-square movement a
-  positive in-probability limit (ReLU/SiLU/GELU). Cumulative movement and `B > 1` stay open.
+  proves the drift bound (L2), positivity of the large-tail momentum term (L3 without its explicit constant;
+  `exists_mLim_ne`), continuity of `rsA` in its row and the large-`Z_0` limits; the event is an open neighbourhood of a
+  far-tail point, not an explicit box. `adam_moving_event_iff` characterises a positive-measure moving event of `rsA`
+  at every step under executable hyperparameters; `*_adam_feature_moves` give the executed run's per-step mean-square
+  movement a positive in-probability limit when `dloss 0 0 ≠ 0` and `β₁ > 0 ∨ θ*_t ≠ 0` (SiLU/GELU; ReLU also needs
+  bounded ℓ' and the small-lr no-atom condition). Cumulative movement and `B > 1` stay open.
 
-- **Gain lr attainment (2026-10-25).** `attained step magnitude` stated by damped `Elementwise` (every onset) and
-  `Rotated`; init alignment and step-1 attainment proved for any readout scale, Adam magnitude / pairing lemmas in
+- **Gain lr attainment (2026-10-25).** `attained step magnitude` stated by damped `Elementwise` (every onset),
+  `Rotated`, `Kronecker` and `Orthogonal`; init alignment and step-1 attainment proved on paper for any readout scale, Adam magnitude / pairing lemmas in
   Lean (`Training/AdamStep.lean`); the trained reference-cotangent premise refuted
   (`docs/research/gain_cotangent_nondegeneracy.md`).
 

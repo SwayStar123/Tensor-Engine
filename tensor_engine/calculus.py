@@ -705,7 +705,7 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
         return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
@@ -863,7 +863,7 @@ class Kronecker(Transform):
 
     @property
     def assumes(self):
-        return (FLAT_GRADIENT_SPECTRUM,) if self.rank == "full" else ()
+        return ((FLAT_GRADIENT_SPECTRUM,) if self.rank == "full" else ()) + (ATTAINED_STEP_MAGNITUDE,)
 
     @property
     def executable(self):

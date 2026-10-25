@@ -209,7 +209,7 @@ MOMENTUM_NONCANCELLATION = Stated(
 
 ATTAINED_STEP_MAGNITUDE = Stated(
     "attained step magnitude",
-    "A damped update's size is read as attained, though its damping claims are upper bounds: on coordinates of its "
+    "Damped step sizes are upper bounds; the derived change reads them as attained: on coordinates of its "
     "normalisation basis carrying a fixed fraction of the energy the update acts on (for an entrywise multiplier, the "
     "input energy each entry multiplies; otherwise all entries), the gradient is not below its damping and the momentum "
     "numerator does not cancel. Otherwise the derived change is an upper bound only "

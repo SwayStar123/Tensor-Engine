@@ -823,21 +823,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
     `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`.
     3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated
-       (`attained step magnitude`, every damped elementwise / rotated update), not on cotangent alignment
+       (`attained step magnitude`, every damped update), not on cotangent alignment
        (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any readout
        scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Open: trained
-       nonvanishing $P(Z^{g_T}\ne0)>0$ (M1/M2); the Kronecker / Orthogonal analogue; the batch delocalisation ratio; the
+       nonvanishing $P(Z^{g_T}\ne0)>0$ (M1/M2); deriving the Kronecker / Orthogonal case (stated); the batch ratio; the
        gain-only GPU sweep (JUPITER Slurm bundle).
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
-      measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22).
+      measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22). A held-out
+      fixed-β batch check exceeded the regression tolerance: noise or a real failure of the rule; settle which.
 
     6. **Adam feature learning (formalization).** Proved for `B = d = 1`, one repeated input (`docs/done.md`
-       2026-10-25): every executed Adam step moves the hidden feature on a positive-measure set of rows, exactly when
-       `θ t ≠ 0 ∨ (b1 > 0 ∧ some earlier θ ≠ 0)`, and the executed width-n run's per-step movement converges to a
-       positive constant (SiLU/GELU; ReLU under HLimit's small-lr no-atom condition). Open:
+       2026-10-25): the width-limit row `rsA` moves at step t+1 on a positive-measure set of rows exactly when
+       `θ t ≠ 0 ∨ (b1 > 0 ∧ some earlier θ ≠ 0)`; the executed width-n run's per-step movement converges to a positive
+       constant when `dloss 0 0 ≠ 0` and `b1 > 0 ∨ θ*_t ≠ 0` (SiLU/GELU; ReLU also needs bounded ℓ' and HLimit's
+       small-lr no-atom condition). Open:
        - cumulative movement `Z_t ≠ Z_0` (the quantity `HLimit` ties to `trajA`) for every θ: the large-`Z_0` limit
-         is a function `F(v_0)` whose large-`|v_0|` term `Σ tailA` can vanish (e.g. `b1 = 0`, `θ_1 = −θ_0/√(1−b2)`),
+         is a function `F(v_0)` whose large-`|v_0|` term `Σ tailA` can vanish (e.g. `b1 = 0`, `θ_1 = −θ_0`),
          so `F ≢ 0` needs another argument;
        - general `d` with `B = 1`; `B > 1` (six-input batch counterexample: prove the conjectured population
          cancellation as an exact every-step width-limit invariant; the finite-width regression reports only
@@ -846,8 +848,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        - any uniform-in-t floor needs a coercivity or persistent-innovation condition (external, unverified
          flat-loss example with `E_t / E_1 → 0`); TP IVb's false Lemma 3.1.5 cannot supply it (`docs/papers/tp4b.md`
          9a). The certified event is in the far tail: positivity only, no constant.
-    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
-      noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The external power-law quadratic argument remains unverified: its asserted
