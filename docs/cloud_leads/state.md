@@ -3,45 +3,10 @@
 This is a snapshot, so always check it against `git log origin/<branch>`.
 
 ## Master
-At `ef7c6ed0` or later. The last full suite on master predates the 2026-10-22/23 merges; train 1's full run doubles
-as that check.
+At `5eea0ecd` (merge train 1) or later.
 
-## Merge train 1 (`origin/train-1`): task 1
-- **Head:** fea07612.
-- **Merged:**
-  - master 52f59706;
-  - libprune, gramtab, bracket, bradam, stein, mapcert, tpoffset, gramleft2, initlaw2, attnball, attnpair,
-    nullspread, bcast;
-  - librelease, libmuonb, libperm, gpuscripts, headcollapse, symlean, adamfl4, searchsound, shiftexp, zdot.
-- **Still to merge, in order:** libdiv, libtwomom, moepeff, p09docs, libsel, libtplayout, libmax, libslice.
-- **Hand-resolved conflicts.** Re-check each one.
-  - **Earlier:**
-    - test_desiderata imports;
-    - Coefficients.lean imports;
-    - the claims `__init__` registry;
-    - formalization_map area reasons;
-    - bcast vs libprune: assumptions fields and the solve import.
-  - **headcollapse:** `attend.py` keeps both new methods.
-  - **symlean:** RuleCheck.lean keeps train's exact imports and adds Homogeneity.
-  - **searchsound vs libprune:** in `Proofs/Solver.lean`, searchsound's three soundness proofs were adapted to
-    libprune's new `baseRowCount` argument. NOT Lean-built yet.
-  - **shiftexp vs bracket:**
-    - SiLU/GELU under SGD go through bracket's readout bracket; everything else uses shiftexp's expectation bounds.
-    - As a result, no shipped certificate uses `shift_sgd_expectation` any more. Decide whether it is dead code.
-    - `CLAIMS` is imported inside the function to break an import cycle.
-  - **zdot vs tpoffset:** `muon_core` keeps the (shift, k) list and threads `dependencies` through all three Muon
-    paths. One stale `per_member` call in a test was updated.
-- **Not run on train-1:**
-  - the behaviour goldens (librelease changes all three) and the execution golden;
-  - test_frontend, test_frontier_replicas, test_module_conformance;
-  - test_tp_primitives, test_tp_exact_zeros, test_tp_finite_slopes;
-  - Lean;
-  - the full suite.
-  Nobody has read through the keep-both `docs/findings.md`, and `docs/formalization_map.md` must be regenerated.
-- **Helper:** a local session used a helper script (`trainmerge.sh`) that isn't in the repo. Its behaviour, for
-  reference:
-  - docs-only conflicts keep both sides and keep train's `docs/formalization_map.md`;
-  - it stops at the first code conflict.
+## Merge train 1: done
+Merged as #27 (5eea0ecd), with the execution golden regenerated on Windows (3 HDiT lerp lines).
 
 ## Train 2 (Lean rule model): task 6
 - **PR #16:** branch `claude/brave-tesla-r7mtkz`, head f8e424f1.

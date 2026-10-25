@@ -3,12 +3,13 @@
 Each `N.md` in this folder is one task for a cloud lead: a Claude Code agent that spawns its own subagents and ends in
 one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 
-| Task | Depends on |
+| Task | State / depends on |
 |---|---|
-| 1 | merge train 1 (start first) |
-| 2, 3, 4, 5, 7 | independent of each other |
-| 8 | 2 |
-| 6 | 1 merged; needs Lean |
+| 1 | done (#27, merged 2026-10-25) |
+| 2, 3, 4, 5, 7 | PRs open (#23–#26, #28–#32); landing together through 9 |
+| 9 | integration train for those PRs; start now |
+| 6 | start now (1 has merged); needs Lean |
+| 8 | after 9 merges (needs `lint()`) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
