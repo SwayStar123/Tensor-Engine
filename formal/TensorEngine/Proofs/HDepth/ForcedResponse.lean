@@ -1,6 +1,4 @@
 import Mathlib.Analysis.InnerProductSpace.Adjoint
-import Mathlib.Analysis.InnerProductSpace.PiL2
-import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Algebra.Order.Chebyshev
 
 /-! Exact forced-response norm and a depth-uniform bound for near-identity linear recurrences. -/
