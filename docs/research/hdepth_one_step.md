@@ -538,8 +538,8 @@ not a gauge artifact; which corner is the order's convention.
    product sets the score scale and softmax is not scale-invariant, so no gauge moves it. Without q/k norms the same
    L^-1/2 lands on W_k (init and lr): the read does not come from the gain primitive.
 2. *Input-independent bound* (proof). RMSNorm (ε ≥ 0) gives |q̂|, |k̂| ≤ √d_h, so |s_ij| ≤ m d_h max_c |g_q,c g_k,c| for
-   every input (m the score multiplier). Adam's per-coordinate step is ≤ C(β) η (bias-corrected, bounded t), so after t steps the product is
-   ≤ L^-1/2 (1 + C η₀ t)²: scores reach Θ(1) only after t ~ L^1/4 steps, never in Θ(1) steps, whatever the stream
+   every input (m the score multiplier). Adam's per-coordinate step is ≤ C(β) η (bias-corrected, bounded t), so
+   after t steps the product is ≤ L^-1/2 (1 + C η₀ t)²: scores reach Θ(1) only after t ~ L^1/4 steps, never in Θ(1) steps, whatever the stream
    drift. The softmax is uniform plus J_u s (linear) for every input.
 3. *The tradeoff is forced* (proof sketch, on the engine's stability rows). Stability caps a block's own branch change
    at L^-1/2, hence own Δprobs and (softmax Jacobian Θ(1) at fixed key count, off its row-constant kernel) own Δscores
