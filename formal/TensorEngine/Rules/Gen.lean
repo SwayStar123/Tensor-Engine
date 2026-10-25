@@ -44,6 +44,7 @@ import TensorEngine.Rules.Claims.ResidualForward
 import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RmsNormOutput
 import TensorEngine.Rules.Claims.RopeRotation
+import TensorEngine.Rules.Claims.RoutedEffectivePositions
 import TensorEngine.Rules.Claims.SoftmaxDerivative
 import TensorEngine.Rules.Claims.SoftmaxUniformInit
 import TensorEngine.Rules.Claims.SparseAlignedSum
