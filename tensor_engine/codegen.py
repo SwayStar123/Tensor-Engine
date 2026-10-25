@@ -234,14 +234,10 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     parameter_multipliers = {}
     for stored_name, _ in model.named_parameters(remove_duplicate=False):
         name = original_parameter_name(stored_name)
-        engine_name = traced.engine_name(name)
-        value = rules[engine_name].multiplier.value(ratios)
+        value = rules[traced.engine_name(name)].multiplier.value(ratios)
         if value == 1:
             continue
-        if traced.graph.params.get(engine_name) is not None and traced.graph.params[engine_name].pretrained:
-            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
-        if engine_name in traced.constant_parameter_maps:
-            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+        traced.check_multiplier(name, value)
         parameter_multipliers[name] = value
     from .primitives import of
     expected_scales = {(op.output.name, attribute): value for op in traced.graph.ops

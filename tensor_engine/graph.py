@@ -24,6 +24,7 @@ from typing import Union
 from .assumptions import Stated
 from .activations import of_scale
 from .exponents import ONE, Mono, Number
+from .norm_ball import NormBall, is_column_lookup
 
 
 @dataclass(frozen=True)
@@ -168,6 +169,7 @@ class Param:
     # a stack of independent matrices (`Graph.grouped`): each member of the group is its own (out x in) matrix, so the
     # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
     group_dims: tuple[Dim, ...] = ()
+    ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
 
     @property
     def is_matrix(self) -> bool:
@@ -389,6 +391,18 @@ class Graph:
                 self.params[n].pretrained = pretrained or None
             if n in multipliers and pretrained:
                 multipliers[n].attrs["pretrained"] = pretrained
+
+    def limit_columns(self, y: Tensor, ball: NormBall) -> None:
+        """The column lookup ``y`` renormalises the columns it reads into ``ball`` before reading them, in place on
+        the parameter (`norm_ball.renorm`); the parameter's other uses read the clipped table. A column is a row of
+        torch's ``(vocab, dim)`` embedding table."""
+        op = y.producer
+        if op is None or not is_column_lookup(op):
+            raise ValueError(f"{y.name}: a norm ball constrains the columns of an untransposed lookup (one-hot or "
+                             "position-index input) of a matrix with one fan-in dim")
+        if op.param.ball not in (None, ball):
+            raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
+        op.param.ball = ball
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""

@@ -119,6 +119,18 @@ def embedding(x: torch.Tensor, w: torch.Tensor, factor: float = 1.0, padding_idx
     return _Embedding.apply(x, w, factor, padding_idx, scale_grad_by_freq, transpose)
 
 
+def renorm_columns_(stored: torch.Tensor, columns: torch.Tensor, multiplier: float, radius: float, p: float,
+                    axis: int = -1) -> None:
+    """torch's ``embedding_renorm_`` of the masked columns of ``multiplier * stored`` (a column: an index of stored
+    ``axis``), in place on ``stored`` and outside autograd (the gradient sees the renormalised values)."""
+    with torch.no_grad():
+        matrix = stored.movedim(axis, -1)
+        norms = abs(multiplier) * torch.linalg.vector_norm(matrix.reshape(-1, matrix.shape[-1]), p, dim=0)
+        scale = torch.where(norms > radius, radius / (norms + 1e-7), torch.ones_like(norms))
+        scale = torch.where(columns, scale, torch.ones_like(scale))
+        matrix.mul_(scale)
+
+
 def grouped(x: torch.Tensor, w: torch.Tensor, n_group: int, n_out: int, n_in: int, batched: bool,
             factor: float = 1.0) -> torch.Tensor:
     """A stack of independent matrices w (*group, *out, *in): y[..., g, o] = sum_i w[g, o, i] x[..., g, i] (batched:

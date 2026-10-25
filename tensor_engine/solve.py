@@ -76,6 +76,7 @@ from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import SearchCertificate, SearchNode, highs_status
 from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
+from .norm_ball import ball_effects, manifold_issues
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
@@ -1337,6 +1338,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     """
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
+    d.issues.extend(manifold_issues(graph, optimizer, geometry))
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
             optimizer.noise_powers(p, geometry[name])[0] for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
@@ -1425,6 +1427,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     evaluator_token = _gradient_evaluators.set({})
     try:
         derivation = _derive(graph, assumptions, init_independent_of, init)
+        _report_balls(graph, derivation)
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -2315,7 +2318,16 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     _check_broadcast_means(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
     derivation.issues.extend(derivation.degenerate_issues())
+    _report_balls(graph, derivation)
     return derivation
+
+
+def _report_balls(graph: Graph, derivation: Derivation) -> None:
+    """Adds the norm balls' issues and stated (`norm_ball.ball_effects`) to a returned derivation: a report on its final
+    scales, never read by the solver's own evaluations."""
+    issues, stated = ball_effects(graph, derivation.scales)
+    derivation.issues.extend(issues)
+    derivation.stated += tuple(stated)
 
 
 def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
