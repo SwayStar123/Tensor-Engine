@@ -163,6 +163,23 @@ SDE_HORIZON_RESPONSE = Claim(
 """,
 )
 
+SDE_STEP_RMS = Claim(
+    name="sde_step_rms",
+    used_by="sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS)",
+    statement=("One step is the learning rate times the transform output, which its homogeneity evaluates at the "
+               "filtered states' RMS scales: the first moment's (a for slow memory, which averages its noise over "
+               "the horizon; b for fixed memory) and the root second moment b. Exponent reading: step = lr + "
+               "first_contribution + second_contribution, the contributions passed already multiplied."),
+    terms=((("lr", F(1)), ("first_contribution", F(1)), ("second_contribution", F(1))),),
+    lean_identity="""
+∀ (l x y : ℝ), Real.exp l * (Real.exp x * Real.exp y) = Real.exp (l + x + y)
+""",
+    lean_scaling="""
+∀ (N l x y : ℝ), 0 < N →
+  N ^ l * (N ^ x * N ^ y) = N ^ ({c0_lr} * l + {c0_first_contribution} * x + {c0_second_contribution} * y)
+""",
+)
+
 ANYTIME_RULE = Claim(
     name="anytime_rule",
     used_by=("sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses "
@@ -588,7 +605,7 @@ SPHERE_WALK_COSINE = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
+    SDE_HORIZON_RESPONSE, SDE_STEP_RMS, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
     GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )

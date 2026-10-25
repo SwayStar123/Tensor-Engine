@@ -9,7 +9,7 @@ from fractions import Fraction
 from .assumptions import Choice, Stated
 from .calculus import MemoryClass, MemoryClocks, Transform, TransformRuleData, transform_rule_data
 from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
+                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_RMS,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
 from .graph import Graph
@@ -226,7 +226,7 @@ class Undetermined:
 class ScheduleExponents:
     steps: Mono
     lr: Mono | Undetermined
-    update: Mono | Undetermined    # one step's entry scale: lr times the transform's output at its filtered moments
+    update: Mono | Undetermined    # one step's entry RMS (claim SDE_STEP_RMS), not the mean response
     eps: Mono | Undetermined | None
     weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
@@ -452,7 +452,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = a - parameter_scale
-    update = lr if isinstance(lr, Undetermined) else lr + u
+    if isinstance(lr, Undetermined):
+        update = lr
+    elif custom_clocks:
+        update = Undetermined("step RMS: the filtered states' RMS is derived for the default memory clocks only")
+    else:
+        # a slow first moment averages its noise over the horizon to the scale of a (`moments`); a fixed one keeps b
+        update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * (a if memory is MemoryClass.SLOW else b),
+                                       second_contribution=output[1] * b)[0]
     return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
