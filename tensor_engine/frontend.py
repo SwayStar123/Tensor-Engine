@@ -43,6 +43,7 @@ a CLS token) is an embedding of the ids indexing it. A parameter with requires_g
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import inspect
 import math
@@ -139,6 +140,8 @@ class Axis:
     # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
     runtime_position: tuple | None = field(default=None, compare=False)
     source_extent: tuple | None = field(default=None, compare=False)
+    # batch and position axes a reshape flattened into this batch axis, with their sizes (`_Builder.reshape`)
+    merged: tuple | None = field(default=None, compare=False)
 
 
 def position_axis(n, value: "Value") -> Axis:
@@ -533,6 +536,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     models = [built[None]] + [built[a] for a in axes]
     examples = [example(m) for m in models]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+    for gm, model in zip(gms, models):
+        _refold_convolutions(gm, model)
+        _canonical_addmm(gm)
     for gm in gms:
         for node in gm.graph.nodes:
             if node.op == "call_function" and _is_pad_target(node.target):
@@ -859,7 +865,7 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
         torch.cuda.set_rng_state(state, device)
     # the gradient check differentiates this output twice; the fused SDPA kernels have no double backward on some
     # torch versions, and the math kernel computes the same function
-    with sdpa_kernel(SDPBackend.MATH), _ExactFloatCasts():
+    with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
         output = model(*inputs)
     module_outputs = list(output) if isinstance(output, (tuple, list)) else [output]
     return module_outputs, engine_outputs
@@ -975,27 +981,31 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
 
 
 def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
-    """Every node's value with the module and floating inputs in float64 (`_ExactFloatCasts`)."""
+    """Every node's value with the module and floating inputs in float64 (`_FloatDtype`)."""
     recorder = _Recorder(copy.deepcopy(gm).double())
-    with torch.no_grad(), _ExactFloatCasts():
+    with torch.no_grad(), _FloatDtype():
         recorder.run(*(value.double() if isinstance(value, torch.Tensor) and value.is_floating_point() else value
                        for value in inputs))
     return recorder.values
 
 
-class _ExactFloatCasts(torch.overrides.TorchFunctionMode):
-    """Compute in float64 through the module's explicit floating casts and dtypes (e.g. a norm computed in float32):
-    the graph models casts as identity, so the check compares the function, not the module's rounding."""
+class _FloatDtype(torch.overrides.TorchFunctionMode):
+    """Compute in one floating dtype through explicit floating casts and dtypes (e.g. a norm computed in float32):
+    the graph models casts as identity, so a float64 check compares the function, not the module's rounding."""
     CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as}
+
+    def __init__(self, dtype: torch.dtype = torch.float64):
+        super().__init__()
+        self.dtype = dtype
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
         kwargs = dict(kwargs or {})
         if isinstance(kwargs.get("dtype"), torch.dtype) and kwargs["dtype"].is_floating_point:
-            kwargs["dtype"] = torch.float64
+            kwargs["dtype"] = self.dtype
         result = func(*args, **kwargs)
         if func in self.CASTS and isinstance(result, torch.Tensor) and result.is_floating_point() \
-                and result.dtype != torch.float64:
-            return args[0].to(device=result.device, dtype=torch.float64)
+                and result.dtype != self.dtype:
+            return args[0].to(device=result.device, dtype=self.dtype)
         return result
 
 
@@ -1089,7 +1099,11 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
         buffers = {}
         for name, buffer in m.named_buffers(remove_duplicate=False):
             buffers.setdefault(buffer.data_ptr(), name)
-        argument_names = iter(inspect.signature(m.forward).parameters)
+        argument_names = list(inspect.signature(m.forward).parameters)
+        for node in exported.graph.nodes:     # Dynamo names values after variables, e.g. ``x = conv(x)``
+            if node.op != "placeholder" and node.name in argument_names:
+                node._rename(f"{node.name}_value")
+        argument_names = iter(argument_names)
 
         def fetch(root, target):
             value = root
@@ -1121,15 +1135,59 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
             from reconstruction_error
 
 
-def _require_default_options(node, signature) -> None:
-    """An activation traces only with its default options (``inplace`` aside): another option (GELU's tanh
-    approximation, softplus's beta) is a different function than the registry entry."""
-    bound = signature.bind(*node.args, **node.kwargs)
-    first = next(iter(signature.parameters))
-    for name, value in bound.arguments.items():
-        if name not in (first, "inplace", "out") and value != signature.parameters[name].default:
-            raise FrontendError(f"{node.name}: activation option {name}={value!r} is a different function than the "
-                                "registry activation")
+def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
+    """Make ``conv2d(x, weight, bias, ...)`` a call of the `nn.Conv2d` that owns that weight and bias when its options
+    are that module's (Dynamo inlines modules into functional calls), so the module rule applies."""
+    defaults = (None, 1, 0, 1, 1)
+    for node in list(gm.graph.nodes):
+        if node.target is not torch.conv2d or not isinstance(node.args[1], fx.Node) \
+                or node.args[1].op != "get_attr" or not node.args[1].target.endswith(".weight"):
+            continue
+        path = node.args[1].target.removesuffix(".weight")
+        module = model.get_submodule(path)
+        options = [node.kwargs.get(name, node.args[k + 2] if len(node.args) > k + 2 else default)
+                   for k, (name, default) in enumerate(zip(("bias", "stride", "padding", "dilation", "groups"),
+                                                           defaults))]
+        bias, stride, padding, dilation, groups = options
+        expected_bias = None if module.bias is None else f"{path}.bias"
+        if type(module) is not nn.Conv2d or module.padding_mode != "zeros" \
+                or (bias.target if isinstance(bias, fx.Node) and bias.op == "get_attr" else bias) != expected_bias \
+                or _spatial_tuple(stride, 2) != module.stride or groups != module.groups \
+                or _spatial_tuple(dilation, 2) != module.dilation \
+                or (padding if isinstance(padding, str) else _spatial_tuple(padding, 2)) != module.padding:
+            continue
+        gm.add_submodule(path, module)
+        with gm.graph.inserting_before(node):
+            call = gm.graph.call_module(path, (node.args[0],))
+        node.replace_all_uses_with(call)
+        gm.graph.erase_node(node)
+    gm.graph.eliminate_dead_code()
+    gm.recompile()
+
+
+def _canonical_addmm(gm: fx.GraphModule) -> None:
+    """Rewrite ``addmm(bias, x, weight)`` with unit alpha and beta and a weight attribute (e.g. GPT-2's Conv1D) to the
+    identical ``F.linear(x, weight.t(), bias)``."""
+    for node in list(gm.graph.nodes):
+        if node.target is not torch.addmm or len(node.args) != 3 or node.kwargs.keys() - {"alpha", "beta"} \
+                or any(node.kwargs.get(key, 1) != 1 for key in ("alpha", "beta")) \
+                or not isinstance(node.args[2], fx.Node) or node.args[2].op != "get_attr":
+            continue
+        bias, x, weight = node.args
+        with gm.graph.inserting_before(node):
+            transposed = gm.graph.call_method("t", (weight,))
+            linear = gm.graph.call_function(F.linear, (x, transposed, bias))
+        node.replace_all_uses_with(linear)
+        gm.graph.erase_node(node)
+    gm.recompile()
+
+
+def _activation(node, names: Mapping[tuple, str], options: tuple) -> str:
+    """The registry activation a call with these non-default options (``inplace`` aside) executes: another option
+    (softplus's beta) is a different function than any registry entry."""
+    if options not in names:
+        raise FrontendError(f"{node.name}: activation options {dict(options)} select no registry activation")
+    return names[options]
 
 
 def _identity_root(node):
@@ -1351,8 +1409,9 @@ def _apply_parameter_operation(node, record, source_node, modules, replacement, 
     args = fx.map_arg(node.args, resolve)
     kwargs = fx.map_arg(node.kwargs, resolve)
     devices = [replacement.device] if replacement.device.type == "cuda" else []
+    dtype = contextlib.nullcontext() if preserve_dtypes else _FloatDtype(replacement.dtype)
     try:
-        with torch.random.fork_rng(devices=devices):
+        with torch.random.fork_rng(devices=devices), dtype:
             if node.op == "call_method":
                 return getattr(args[0], target)(*args[1:], **kwargs)
             if node.op == "call_function":
@@ -2487,12 +2546,11 @@ class _Builder:
                     y.producer.attrs["channel_axis"] = channel
             return replace(x, tensor=y)
         if type(mod) in ACTIVATION_MODULES:
-            options = {key: value for key, value in vars(mod).items() if not key.startswith("_")
-                       and key not in ("training", "inplace")}
-            if options != {key: vars(type(mod)())[key] for key in options}:
-                raise FrontendError(f"{n.name}: {type(mod).__name__} with non-default options {options} is a "
-                                    "different function than the registry activation")
-            return replace(x, tensor=self.g.act(x.tensor, ACTIVATION_MODULES[type(mod)], n.name))
+            default = vars(type(mod)())
+            options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
+                                   and key not in ("training", "inplace") and value != default[key]))
+            return replace(x, tensor=self.g.act(x.tensor, _activation(n, ACTIVATION_MODULES[type(mod)], options),
+                                                n.name))
         if isinstance(mod, nn.Dropout):
             rates = [m[path].p for m in self.modules]
             return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
@@ -2850,9 +2908,14 @@ class _Builder:
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
-            _require_default_options(n1, inspect.signature(
-                t if not isinstance(t, type(torch.tanh)) else torch.overrides.get_testing_overrides()[t]))
-            return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_FUNCTIONS[t], n1.name))
+            signature = inspect.signature(
+                t if not isinstance(t, type(torch.tanh)) else torch.overrides.get_testing_overrides()[t])
+            bound = signature.bind(*n1.args, **n1.kwargs).arguments
+            first = next(iter(signature.parameters))
+            options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
+                                   and value != signature.parameters[key].default))
+            return replace(args[0], tensor=self.g.act(args[0].tensor, _activation(n1, ACTIVATION_FUNCTIONS[t], options),
+                                                      n1.name))
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
@@ -3725,6 +3788,8 @@ class _Builder:
         channels) gives features, and token split (features unfolded next to positions) gives
         positions again."""
         shape_args = n.args[1:]
+        if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
+            shape_args = shape_args[0].args     # a torch.Size built from sizes, e.g. x.size()[:-1] + (n,)
         if len(shape_args) == 1 and isinstance(shape_args[0], (tuple, list)):
             shape_args = shape_args[0]
 
@@ -3761,7 +3826,7 @@ class _Builder:
         one = tuple([1] * len(self.records))
         mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
         order = lambda p: tuple(reversed(p))              # noqa: E731
-        axes, i, j = [], 0, 0
+        axes, i, j, flattened = [], 0, 0, False
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
                 i += 1
@@ -3781,6 +3846,19 @@ class _Builder:
                     j += 1
                     group_out.append(j)
                     p_out = mul(p_out, outs[j])
+            parts = [x.axes[k] for k in group_in]
+            if (len(group_out) == 1 and len(parts) > 1 and parts[0].role == "batch" and parts[0].merged is None
+                    and all(axis.role == "pos" and axis.merged is None for axis in parts[1:])):
+                axes.append(Axis("batch", merged=tuple((axis, ins[k]) for axis, k in zip(parts, group_in))))
+                flattened = True
+                i, j = i + 1, j + 1
+                continue
+            if (len(group_in) == 1 and parts[0].merged is not None
+                    and [outs[k] for k in group_out] == [size for _, size in parts[0].merged]):
+                axes += [axis for axis, _ in parts[0].merged]
+                flattened = True
+                i, j = i + 1, j + 1
+                continue
             largest = max(group_in, key=lambda k: order(ins[k]))
             role = x.axes[largest].role
             runtime_inputs = [k for k in group_in if x.axes[k].runtime_position]
@@ -3799,6 +3877,15 @@ class _Builder:
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
                          runtime_position=runtime_outputs.get(k)) for k in group_out]
             i, j = i + 1, j + 1
+        if flattened:
+            # tokens flattened into rows (or restored) for row-wise maps: the executor keeps its layout
+            tokens = max(axes, x.axes, key=len)
+            roles = tuple(axis.role for role in ("batch", "pos", "feat") for axis in tokens if axis.role == role)
+            if x.kind != "float" or self.feat_dims(axes) != self.feat_dims(x.axes) or x.storage_axes != roles \
+                    or x.physical_axes not in (None, list(roles)):
+                raise FrontendError(f"{n.name}: flattening batch and positions needs a canonical token layout "
+                                    "with unchanged features")
+            return replace(x, axes=axes)
         return self.regroup(n, x, axes)
 
     def regroup(self, n, x: Value, axes: list[Axis], select: dict | None = None) -> Value:
@@ -4265,6 +4352,9 @@ class _Builder:
         """Tensor indexing: None inserts a (size-1, position) axis, an int drops a position axis,
         a slice keeps an axis (a sliced feature axis becomes a smaller feature; in the executor's layout the part it keeps
         is recorded, `Reshape.slice`)."""
+        if x.kind == "const":     # a fixed table indexed by literals stays one (`visit_materialized`)
+            raise FrontendError(f"{n.name}: selecting from a fixed table with a selector computed from a runtime "
+                                "extent needs executable selector expressions")
         rank = len(x.axes)
 
         def expand(idx):
