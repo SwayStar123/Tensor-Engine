@@ -134,12 +134,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
     | _ => throw "invalid grouped routing"
   | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
-  | .broadcastMean => do
-    let a := env.ctx.assumptions
-    match a.broadcastMeans.find? (·.1 == env.op.outputName) with
-    | none => throw s!"broadcast gradient mean of {env.op.outputName} was not resolved"
-    | some (_, mean, trainingOnly) =>
-      return if trainingOnly && a.gradientScale == "init" then [] else mean.toList
+  | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -189,6 +184,13 @@ def emitAll (channel : String) : List Exp → RuleM Unit
   | [] => pure ()
   | t :: ts => do emit channel t; emitAll channel ts
 
+/-- The environment `ctx.saturate` reads its operand in: the first input at its exact scale (`ctx.exact`, as the
+    solver's context substitutes the exact scale of a negatively read input), where the context gives one. -/
+def Env.atExact (env : Env) : Env :=
+  match env.ctx.exact, env.xs with
+  | some e, _ :: rest => { env with xs := e :: rest }
+  | _, _ => env
+
 mutual
 /-- `rulelang.evaluate`: the terms of an expression (their max is its value). -/
 def eval (env : Env) : Expr → RuleM (List Exp)
@@ -216,7 +218,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     return xs ++ ys
   | .maxOf e => do return (Exp.maxList (← eval env e)).toList
   | .saturate a b => do
-    let x ← oneTerm (← eval env a)
+    let x ← oneTerm (← eval env.atExact a)
     let y ← oneTerm (← eval env b)
     return [if x.le y then x else y]
   | .orElse a b => do

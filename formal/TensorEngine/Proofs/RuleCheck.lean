@@ -55,7 +55,6 @@ import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
 import TensorEngine.Proofs.RuleCheck.LinkContract
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Param
-import TensorEngine.Proofs.RuleCheck.LangSound
 import TensorEngine.Proofs.RuleCheck.SweepConv
 import TensorEngine.Proofs.RuleCheck.SweepConvDepth
 import TensorEngine.Proofs.RuleCheck.SweepSlow

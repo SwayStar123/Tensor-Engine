@@ -166,6 +166,9 @@ theorem kr_structureOf (op : OpInfo) (a : Assumptions) : KR (structureOf op a) :
 
 theorem kr_rankOf (op : OpInfo) (a : Assumptions) : KR (rankOf op a) := by unfold rankOf; kr_tac
 
+theorem kr_broadcastMeanOf (op : OpInfo) (a : Assumptions) : KR (broadcastMeanOf op a) := by
+  unfold broadcastMeanOf; kr_tac
+
 theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) :
     KR (updateGains fi fo how positions rank) := by
   have := kr_sumGains
@@ -191,6 +194,7 @@ theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
 theorem kr_envVar (env : Env) (v : Var) : KR (env.var v) := by
   have := kr_rankOf
   cases v <;> simp only [Env.var] <;> kr_tac
+  all_goals exact kr_broadcastMeanOf _ _
 
 theorem kr_claimValue (c : Claim) (name : String) : KR (c.value name) := by
   unfold Claim.value
@@ -239,7 +243,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     simp only [eval]; kr_tac
   | .saturate a b => by
     simp only [eval]
-    refine kr_bind (kr_eval env a) fun as => ?_
+    refine kr_bind (kr_eval env.atExact a) fun as => ?_
     refine kr_bind (kr_oneTerm as) fun _ => ?_
     refine kr_bind (kr_eval env b) fun bs => ?_
     refine kr_bind (kr_oneTerm bs) fun _ => kr_pure _
@@ -279,6 +283,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .fail what => by simp only [eval]; kr_tac
   | .regime operand gain saturates => by
     have := kr_eval env operand
+    have := kr_eval env gain
     simp only [eval]; kr_tac
   | .emit channel e => by
     have := kr_eval env e
@@ -373,7 +378,7 @@ theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Opt
   have h17 := kr_hyperMixed
   kr_tac
   all_goals first
-    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _
+    | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _ | exact h17 _ _ _ _ _
     | exact kr_runDelta op _ _ _ _ _
 
 /-- Every term at most `t` on every axis: so is their max. -/

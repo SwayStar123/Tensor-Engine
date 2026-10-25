@@ -94,7 +94,7 @@ inductive Reads (A : Finset String) (r : String → ℝ) : Env → Expr → (ℝ
   | maxOf {env : Env} {e : Expr} {q : ℝ → ℝ} (h : Reads A r env e q) : Reads A r env (.maxOf e) q
   /-- The selected operand bounds `q`; when the operands cross, evaluation conservatively selects the second. -/
   | saturate {env : Env} {a b : Expr} {q : ℝ → ℝ}
-      (ha : Reads A r env a q) (hb : Reads A r env b q) : Reads A r env (.saturate a b) q
+      (ha : Reads A r env.atExact a q) (hb : Reads A r env b q) : Reads A r env (.saturate a b) q
 
 /-! ### Reading a run -/
 
@@ -527,7 +527,7 @@ def actBoundedFns : List String :=
   | _ => []
 
 theorem act_forward_shape : Gen.act.forward
-    = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.require (.input 0)) .none) (.case (.var .fn) actForwardCases) :=
+    = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true) .none) (.case (.var .fn) actForwardCases) :=
   rfl
 
 /-- A quantity of a scale that is at most O(1) is bounded. -/
@@ -555,17 +555,18 @@ theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest 
       (∀ c, e = .claim c (.cons "x" (.input 0) .nil) false → ∀ N : ℝ, 1 ≤ N → qy N ≤ K * claimSum c (fun _ => qx) N)) :
     Reads A r { op, xs := x :: rest, p, ctx } Gen.act.forward qy := by
   rw [act_forward_shape]
-  refine Reads.seq (op.fn ∈ actBoundedFns → x.le Exp.one = true) (fun s ts s' hrun hc hm => ?_) fun hb =>
+  refine Reads.seq (op.fn ∈ actBoundedFns → (x.add Exp.one).le Exp.one = true) (fun s ts s' hrun hc hm => ?_) fun hb =>
     reads_case op.fn (fun s0 v' s1 hs => (Prod.mk.inj (ok_pure_inj hs)).1.symm) fun e hsel => ?_
   · simp [eval, holds, Env.str, nth, need, requireAll_run] at hrun
     rw [if_pos hm] at hrun
     obtain ⟨u, h1, -⟩ := run_map_ok _ _ _ _ _ hrun
-    have hreq : (requireLe x Exp.one).run s
-        = .ok (PUnit.unit, { requires := s.requires ++ [(x, Exp.one)], emits := s.emits }) := rfl
+    have hreq : (requireLe (x.add Exp.one) Exp.one).run s
+        = .ok (PUnit.unit, { requires := s.requires ++ [(x.add Exp.one, Exp.one)], emits := s.emits }) := rfl
     rw [hreq] at h1
     cases h1
-    exact hc (x, Exp.one) (by simp)
-  obtain ⟨K, hK1, hK2⟩ := hid e hsel fun hm => bounded_of_upper hr hx (hb hm)
+    exact hc (x.add Exp.one, Exp.one) (by simp)
+  obtain ⟨K, hK1, hK2⟩ := hid e hsel fun hm => bounded_of_upper hr hx
+    ((le_true_iff _ _).mpr fun a => by simpa using (le_true_iff _ _).mp (hb hm) a)
   rcases Cases.select_all actForwardCases_alts hsel with rfl | ⟨c, rfl, hnn⟩
   · refine Reads.leaf fun s ts s' hrun _ => ?_
     simp [eval, nth, need] at hrun

@@ -146,6 +146,9 @@ theorem ke_structureOf (op : OpInfo) (a : Assumptions) : KE (structureOf op a) :
 
 theorem ke_rankOf (op : OpInfo) (a : Assumptions) : KE (rankOf op a) := by unfold rankOf; ke_tac
 
+theorem ke_broadcastMeanOf (op : OpInfo) (a : Assumptions) : KE (broadcastMeanOf op a) := by
+  unfold broadcastMeanOf; ke_tac
+
 theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) :
     KE (updateGains fi fo how positions rank) := by
   have := ke_sumGains
@@ -196,6 +199,7 @@ end
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
   have := ke_rankOf
   cases v <;> simp only [Env.var] <;> ke_tac
+  all_goals exact ke_broadcastMeanOf _ _
 
 theorem ke_envStr (env : Env) (s : Str) : KE (env.str s) := by
   cases s with
@@ -257,7 +261,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     simp only [eval]; ke_tac
   | .saturate a b, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
-    have := ke_eval env a h.1
+    have := ke_eval env.atExact a h.1
     have := ke_eval env b h.2
     simp only [eval]; ke_tac
   | .orElse a b, h => by

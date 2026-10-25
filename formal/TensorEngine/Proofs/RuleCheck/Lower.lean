@@ -93,11 +93,15 @@ theorem forward_norm_lower (op : OpInfo) (hk : op.kind = "norm") (p : Option Par
     (qy qg : ℝ → ℝ) (hg : Lower A r qg g) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
   simp [forwardPrim, hk, hno, nth, need] at h
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  intro m hm
-  simp [maxList] at hm
-  subst hm
-  exact lower_of_le hg hc hid
+  cases hl : (l2Shift op).run s with
+  | error e => simp [hl] at h
+  | ok v =>
+    simp [hl] at h
+    obtain ⟨rfl, -⟩ := h
+    intro m hm
+    simp [maxList] at hm
+    subst hm
+    exact lower_of_le hg hc hid
 
 theorem forward_stream_lower (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
