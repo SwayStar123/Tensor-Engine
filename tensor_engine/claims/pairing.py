@@ -24,18 +24,10 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Pairing"
-# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable
-# Newton-Schulz `Ops.orthogonalise` over ℝ
-LEAN_IMPORTS = (
-    "Mathlib.Algebra.BigOperators.Ring.Finset",
-    "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus",
-    "Mathlib.Basic.Real.Sign",
-    "Mathlib.LinearAlgebra.Matrix.PosDef",
-    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "Mathlib.Probability.Independence.Basic",
-    "Mathlib.Probability.Moments.Basic",
-    "TensorEngine.OpsReal.Updates",
-)
+# Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` over ℝ
+LEAN_IMPORTS: tuple[str, ...] = (
+                                 "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "Mathlib.Basic.Real.Sign", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _NOT_ROUTED = "nondegeneracy (training does something; not routed: a lower bound, no exponent reading)"
@@ -51,7 +43,7 @@ FIRST_STEP_DESCENT = Claim(
     name="first_step_descent",
     used_by=f"{_NOT_ROUTED}: the change of the loss under a step dW = -eta T(G) of one linear op is -eta <G, T(G)>",
     statement=("One linear op y_q = `Ops.linear` k W x_q applied at P positions q (inputs x_q), output gradients "
-               "delta_q = dL/dy_q, weight gradient G_ij = k sum_q delta_qi x_qj (what torch autograd computes for "
+               "delta_q = dL/dy_q, weight gradient G = `Ops.linearWeightVjp` k delta x (what torch autograd computes for "
                "the executed `torch_ops.linear`, checked in tests/test_claims_pairing.py). For any step direction D "
                "(D = T(G) for an optimizer transform T): (i) the op is linear in W, so the change of its output "
                "under W -> W - eta D is exactly -eta `Ops.linear` k D x_q (first-step lr homogeneity: the output "
@@ -67,12 +59,12 @@ FIRST_STEP_DESCENT = Claim(
 ∀ (P m n : ℕ) (k η : ℝ) (W D : Fin m → Fin n → ℝ) (x : Fin P → Fin n → ℝ) (δ : Fin P → Fin m → ℝ),
   (∀ q i, Ops.linear k (fun i' j => W i' j - η * D i' j) (x q) i
       = Ops.linear k W (x q) i - η * Ops.linear k D (x q) i) ∧
-  (∑ q, ∑ i, δ q i * Ops.linear k D (x q) i = ∑ i, ∑ j, (k * ∑ q, δ q i * x q j) * D i j) ∧
+  (∑ q, ∑ i, δ q i * Ops.linear k D (x q) i = ∑ i, ∑ j, Ops.linearWeightVjp k δ x i j * D i j) ∧
   (∀ (ℓ : (Fin P → Fin m → ℝ) → ℝ) (ℓ' : (Fin P → Fin m → ℝ) →L[ℝ] ℝ),
     HasFDerivAt ℓ ℓ' (fun q => Ops.linear k W (x q)) →
     (∀ h, ℓ' h = ∑ q, ∑ i, δ q i * h q i) →
     HasDerivAt (fun e : ℝ => ℓ (fun q => Ops.linear k (fun i j => W i j - e * D i j) (x q)))
-      (-(∑ i, ∑ j, (k * ∑ q, δ q i * x q j) * D i j)) 0)
+      (-(∑ i, ∑ j, Ops.linearWeightVjp k δ x i j * D i j)) 0)
 """,
 )
 

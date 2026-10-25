@@ -4,10 +4,8 @@
    The score moment of block 0 of head h, ⟨Q^h_0p, K^h_0q⟩_n = (1/n) Σ_i g^(fz 0 h 0 p)_i g^(fz 1 h 0 q)_i, is ODD under
    W_Q^h ↦ −W_Q^h (the G-var of `fz 0 h 0 p` flips sign; that of `fz 1 h 0 q` (W_K^h) and the embedding G-vars, hence the
    input H_0q = h0_q, do not), and the Gaussian law of the matrices is invariant under that flip. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionHeads.Exec4
+import TensorEngine.Proofs.AttentionHeads.Exec2
 import TensorEngine.Proofs.AttentionLimit.Init
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

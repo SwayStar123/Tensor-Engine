@@ -22,6 +22,18 @@ material"):
 - proofs live in `formal/TensorEngine/Proofs/<Area>.lean` (shared lemmas: `Proofs/Common.lean`); area ops
   in `formal/TensorEngine/Ops/<Area>.lean` (bridged to ℝ in `OpsReal/<Area>.lean`, evaluated by the
   `primcheck_<area>` exe, `formal/PrimCheck/<Area>.lean`);
+- the import checker derives project imports from declaration dependencies, named simp/unfold arguments and theorems
+  named by axiom prints; declaration-free modules require none (`python tools/lean_imports.py --write` after moving
+  declarations; a Lean test checks it). It also reports a direct Mathlib import when removing it preserves access to
+  every external constant used by the module's declarations (report only, never rewritten). A change therefore
+  rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`;
+  `tests/test_lean_import_graph.py` budgets the claims', the rule model's and `Ops.Norm`'s). A
+  proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),
+  `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers), `<File>Model` (evaluates
+  `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`, or by rule (`PerOp6Delta`). An
+  axiom-check module reaches the modules holding the theorems it prints. Mathlib imports are focused (no umbrellas).
+  A by-name comparison against `76f4e068` found zero statement-type changes modulo proof irrelevance; 26 raw terms
+  differed only in the proof chosen for the proposition-valued instance `ContinuousSMul ℝ ℝ`;
 - `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or a proof depending on any axiom
   other than propext / Classical.choice / Quot.sound (so also `sorryAx` and `Lean.ofReduceBool` from `native_decide`;
   per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every
@@ -193,7 +205,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 
 ## L2 — first-step coefficients (wave 2, T11: `claims/step_constants.py`, `Primitive.first_step`, `Transform.first_step`, `step_constants.py`)
 New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Gain,Expect,Chi,ChiMean,Coherent,Softmax,Wishart}.lean`, `Generated` /
-`Axioms/StepConstants.lean`); 8 claims, axioms propext / Classical.choice / Quot.sound only. The engine's `step_constants` functions read them.
+`Axioms/StepConstants.lean`); 9 claims, axioms propext / Classical.choice / Quot.sound only. The engine's `step_constants` functions read them.
 - [x] Gaussian atoms: E abs S = sqrt(2/pi) sqrt v, E S^2 = v, E S sign S, sign^2 = 1 a.s. (`step_gaussian_atoms`; `sign_mean` reads it)
 - [x] Exact first-order gain and step size of SGD / sign / Muon for a rank-one gradient, over the executed `Ops.orthogonalise` (`step_first_order_gain`); p^5(1) in [0.69643, 0.69644] by exact rational arithmetic
 - [x] Expected gains of Gaussian backward signals: E abs G_ij, E G_ij^2, E ||G||_1, E ||G||_F^2 (`step_gain_gaussian`; `expected_l1` reads it)
@@ -203,7 +215,8 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [x] Softmax backward second moment on the executed `Ops.causalSoftmaxBackRow` (`softmax_backward_second_moment`; `Softmax.claims` names it)
 - [x] The readout's anisotropy (`readout_coherence`, `Wishart.lean`: `isserlis_four`, `quad_second`, `bilinear_second`, `wishart_moments`): E tr(W^T A W) = n tr A and E tr((W^T A W)^2) = n (n + 1) tr(A^2) + n tr(A)^2 for a Gaussian W and fixed symmetric A; `wishart_inv_width` and `logit_moment` read it
 - [x] The rank-capped Muon bracket (T3's `muon_rank_cap`) is read by the engine (`muon_rank_cap_range`) and checked against the engine's model and the measured step size
-- [ ] The partial divergence of spectral maps (Daleckii-Krein, `spectral_divergence`) and its Stein use (`stein_shared`): checked against autograd of the executed quintic (1e-14) and finite differences of a power map, not in Lean
+- [ ] The scalar quintic divided-difference identities (distinct and repeated-positive) are proved. The matrix
+  Daleckii--Krein derivative, normalisation and zero cases, composition proof, and Stein bridge remain open.
 - [ ] The population part of the loss gradient (`_loss_stat`, `population_gradient`): derived, measured, not in Lean
 - [ ] The Gamma-matched root for heavy-tailed entries, the scale-mixture kurtosis rule, Muon's spectrum for K > 1 uses, the cross-use factors (`pair_correlation`, `action_ratio`, the block algebra of `use_kernels`, `ParamStep.coupling`): derived and validated, not proved
 - [ ] First-step rules and claims for the 11 excluded primitive kinds and the 4 excluded transform cases (todo P0.7.6; reasons in `first_step_excluded`)
@@ -247,8 +260,11 @@ Statement review (what each says; what it does not):
   is right to second order; at the executed operating point the proved relative error (~2%) exceeds the confinement
   margin (~1.25%), so it justifies the form of the reference, not its use at that threshold. Concentration (typical
   angle = angle of the mean cosine) not covered; β^|i−j| for Muon's normalised directions is assumed
-- [x] confinement null spread: Var/E² = 2Σv²/(Σv)² ≥ 2/D, = 2/D for equal variances (`confinement_null_spread`; torch_optim
-  reads the constant). Round 3, tails: Laurent–Massart lower tail; the threshold is crossed under the null with
+- [ ] confinement null spread: the detector reads each matrix's first-order Wishart variance
+  2 tr(M A M A)/(n h²) from `confinement_null_spread`, with shape and step kind entering through A, M, and h. Lean
+  proves the diagonal Gaussian case; the componentwise-to-trace contraction remains open. Combining matrices assumes
+  zero cross-matrix covariance; a tight correlated model remains open. The
+  diagonal result Var/E² = 2Σv²/(Σv)² has tails: the threshold is crossed with
   probability ≤ exp(−4.5 D_eff/D) per check (e^−4.5 ≈ 0.011 for equal variances), D_eff the executed statistic's
   participation ratio (HyperP D_eff/D ≈ 0.82–0.86); Chebyshev upper tail for misses. These assume an unbiased reference;
   the measured −0.44% calibration bias dominates (engine finding 4)
@@ -282,8 +298,6 @@ Statement review (what each says; what it does not):
   - [ ] Adam's early second moment: N_00 = 1 (a sign), the Laplace identity E[m_i m_k e^{-s v_i - s' v_k}] = Π (1 + 2 l_j)^(-1/2) Σ a_ij a_kj /
     (1 + 2 l_j) (a Gaussian-integral lemma), and the second-order closed form (Wick identities E g_a g_b (g_j² − 1) = 2 δ_ab δ_aj,
     E g_a² (g_j² − 1)(g_l² − 1) = 2 δ_jl + 8 δ_aj δ_al);
-  - [ ] claim `confinement_null_spread` (above) is still stated as sqrt(2 / D); the detector's actual spread is the per-matrix first-order
-    Wishart one (todo P1.11a), now also checked for sign steps. State that instead;
   - not formalizable as exact statements: the deterministic equivalent (a limit in n, N → ∞ at fixed ratio) and the Gaussian assumption on gradients.
 
 ## L2 — frontier primitives (2026-10-03, branch `frontier-arch`; areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms)
@@ -291,7 +305,9 @@ Statement review (what each says; what it does not):
 Every claim the new primitives and transforms read is proved, with no sorry; the axioms are only the standard
 three. By area:
 - **Routing:** normalised top-k weights; the second moment of a weighted sum of uncorrelated selected members; the
-  sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores.
+  sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores;
+  the routed selection count's mean, variance and max bounds (`routed_effective_positions`, 2026-10-24; its coherence
+  step is stated).
 - **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
   [0, 1], cross-ratio bounds, one step's derivative; the executed eps-final map (`sinkhorn_executed`, 2026-10-14):
   `Ops.sinkhorn` itself is positive with column sums at most 1 - eps / (n (1 + n eps) + eps), the last step's entry
@@ -317,6 +333,8 @@ Not done:
 - the new kinds' Tensor Programs limits.
 
 ## L1 — solver
+- [x] Desiderata pruning: generated certificates replay every indexed rewrite against separately supplied generated
+  base rows; Lean checks exact prefix equality and derives semantic equivalence from each accepted replay.
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
 - [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)
@@ -353,14 +371,15 @@ Not done:
   exact set; a witness is a point of S and `Tradeoff.exact` says whether it is exact); the certificates contain 0 choices
   and 58 one-sided gauge directions. Statement review: the headline theorems bound the engine's LP (captured rows), not
   the executed network; the symmetry of a gauge direction is an LP symmetry up to `Frozen` rows, and that it is a symmetry of the
-  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`), not Lean; the corresponding
+  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`); Lean proves relational
+  forward homogeneity only for the shipped `stream`, `depth_stack`, and `stop_gradient` rules; the corresponding
   conjunct is a one-sided cone (moving the pivots down only), not a quotient claim; the all-orders implication is false for a
   three-objective polyhedron (`test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone`), while each
   shipped derivation still needs a certified Pareto frontier;
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
-- Still open: the per-shipped-derivation all-orders claim; symmetry of the derivation's tensors in Lean (a rule-level homogeneity
-  theorem per primitive); a real branched enforcement. Todo P0.7.5 follow-ups.
+- Still open: the per-shipped-derivation all-orders claim; forward homogeneity for the other rule-model primitives and delta and
+  backward homogeneity for every primitive; a real branched enforcement. Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
@@ -373,9 +392,10 @@ Not done:
 
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
-- [x] Executable Lean model of the rules (`Rules/Model.lean`: forward, delta in all three channels with requirements and
-  emits, backward, param_activation and their helpers, 30 modelled kinds; claims' coefficients generated from the
-  Python claims by `tests/gen_rulecheck_claims.py`), evaluated by the `rulecheck` exe
+- [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all three
+  channels with requirements and emits, backward, param_activation and their helpers, 30 modelled kinds; claims'
+  coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
+  by the `rulecheck` exe
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries
@@ -615,10 +635,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     `adam_shift_lower`); both with axiom scan = propext, Classical.choice, Quot.sound only.
   - **Interval certificates (arithmetic) for:** the deep transformer's `sigma[q_norm]`, `sigma[k_norm]`, `mu[ln_mlp]`, `mu[W_up]`,
     `mu[W_down]`, `mu[W_o]`, `alpha[scores]`; the silu / SGD and gelu / Adam readouts (box: base lr ≤ 1/4).
-  - **Readings of the new rows (named in each generated file, not proved):** `qk_independence`, `smooth_shift_taylor`,
-    `elementary_sup_bounds` (now incl. |silu''|, |gelu''|; grid-checked, not proved), and the width / depth LIMIT steps of the
-    norm backward (Gaussian u/r), the stream's upper bound (`residual_forward` is proved, the depth limit is not) and the
-    dominance rule. `qk_independence` is cited as the hypotheses of `contract_init_forward`, which assumes unconditional
+  - **Readings of the new rows:** `ShiftExp` proves the smooth and monotone shift bounds and the executed activations’
+    derivative-Lipschitz constants. Of the readings added for the round-6 rows, `qk_independence` and the listed
+    width/depth limit steps remain unproved. `qk_independence` is cited as the hypotheses of `contract_init_forward`, which assumes unconditional
     independence of the query and key rows and so fails for the self score (same token): to be reconciled (todo P0.3).
   - **Not certified (9):** the 7 behind attention backward (and sums over positions), `alpha[res_attn]`, `alpha[res_mlp]`
     (depth-alignment assumption).
@@ -867,9 +886,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   times converges for every T, m, although the repeated batch's Gram matrix is singular for m ≥ 2. The five selectable
   finite-width quantities agree coordinatewise under deduplication (`adam_batch_dedup_quantities`), and their mixed-time
   degree-one empirical averages converge to the distinct-batch expectation (`adam_batch_tanh_repeated_avg`). Unequal
-  weights, dependent distinct inputs and B > d remain open.
+  multiplicities now have an exact every-width weighted-Adam run identity (`adam_batch_tanh_weighted`); the weighted
+  limit/pivot discharge (expected but unproved: nonzero pivots of the weighted configuration under a nonsingular
+  distinct-input Gram and positive multiplicities), dependent distinct inputs and B > d remain open.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- Open: iid-network-law corollary; ε → 0; that the limit moves
+- Open: iid-network-law corollary (the exact Adam unused-column run-state identity is proved; initial-column identification, measurability, and transport remain); ε → 0; that the limit moves
   (checked numerically)
 
 ## L4 — Muon (`claims/muon_limit.py`)
@@ -990,10 +1011,12 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; iid-n
   (validated by a Python mirror against torch autograd to 1e-9)
 
 ## L4 — round 7 (cloud task T14, 2026-10-04): strengthening round 6
-- [x] `attention_step2_limit`. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chain,Gram,Gram2,Step2Limit}.lean`,
+- [x] `attention_step2_limit`. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chain,Gram,Gram2,GramEval,Step2Limit}.lean`,
   plus the general `Proofs/Programs/General/X/MCalc.lean` (`zG_decomp`, no pivot hypothesis). Instance S = d = T = 2,
-  y0 ≠ 0. The executed score converges in probability. `attention_step2_closed_form` is now only the polynomial
-  algebra.
+  y0 ≠ 0. `gramEntry_sound` equates the evaluator `gramEntry` consumed by `Chain` with the limit Gram `Ch.GT`;
+  `GramEval` has one kernel-evaluated Rat entry, `gramEntry_f0f1_half` (no Rat-to-Real cast lemma). The executed score converges in probability.
+  `attention_step2_closed_form` is now only the polynomial algebra.
+  Statement review: nondegenerate witness; fixed size, frozen input, SGD.
 - [x] General-S step-2 polynomial calculus (`attention_step2_general_closed_form`, `Step2G.lean`): hand-derived candidate score,
   nonzero factor condition, specialization to S = 2, and the S = 2 polynomial witness embedded at every S ≥ 2 (positions ≥ 2 not exercised). The
   numbering's general `fo`/`bo` same/opposite-before families are symbolic (`Pos.lean`); the general-S Gram table,
@@ -1006,7 +1029,7 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; iid-n
 - [x] `activation_derivative_sups` (`Proofs/Coefficients/ActSups.lean`). `elementary_sup_bounds` retired; the
   certificate normal form is tightened, with nested roots guarded.
   - [ ] The 9 open coefficients.
-  - [ ] `monotone_shift_taylor` / `smooth_shift_taylor`.
+  - [x] `monotone_shift_taylor` / `smooth_shift_taylor` (`ShiftExp`: product-Gaussian bounds and positive witnesses).
 - [x] Rule model, pretrained forward:
   - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
   - `Assumptions.usesRank`;

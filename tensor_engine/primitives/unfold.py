@@ -83,6 +83,6 @@ def conformance_graph():
         "padding": (0, 0), "stride": (1, 1), "split_taps": True})
     tokens = g.reshape(windows, windows.dims, "tokens", order=(0, 3, 1, 2))
     tokens.layout = ("batch", ONE, width, taps)
-    averaged = g.position_mean(tokens, "mean", keepdim=True)
+    averaged = g.position_reduce(tokens, "mean", keepdim=True)
     g.loss(g.linear(averaged, g.dim("out"), "W_out"))
     return g

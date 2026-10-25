@@ -18,12 +18,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Dropout"
-LEAN_IMPORTS = (
-    "Mathlib.Algebra.BigOperators.Ring.Finset",
-    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "Mathlib.Probability.Independence.Basic",
-    "Mathlib.Probability.Moments.Basic",
-)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the hypotheses every statement below shares: masks are {0, 1}-valued with mean q (so E[m_i^2] = q too)

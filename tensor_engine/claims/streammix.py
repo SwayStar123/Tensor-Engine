@@ -4,13 +4,8 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
-LEAN_IMPORTS = (
-    "Mathlib.Algebra.BigOperators.Ring.Finset",
-    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "Mathlib.Probability.Independence.Basic",
-    "Mathlib.Probability.Moments.Basic",
-    "TensorEngine.OpsReal.Sinkhorn",
-)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops.Sinkhorn", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- weighted sums: y = s sum_i w_i x_i ------------------------------------------------------------------------
@@ -390,6 +385,8 @@ _HYPER_DELTA = {
 
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- mix: s sum_i w_i x_i -----
+    ("mix", "forward", "weighted_sum_coherent", 0, "factor+x0+x1"):
+        "upper_only: coherent weighted terms can cancel unless their common contribution is nonzero",
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x0+x1"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED

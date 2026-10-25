@@ -6,8 +6,9 @@
    with no remaining hypothesis (`tanh_adam_out_limit`, `tanh_adam_avg_limit`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Adam.Rank
+import TensorEngine.Proofs.Programs.Adam.Limit
 import TensorEngine.Proofs.Programs.Adam.Pivots
+import TensorEngine.Proofs.Programs.Adam.Rank
 import TensorEngine.Proofs.Programs.General.X.MlpT
 
 open MeasureTheory Finset

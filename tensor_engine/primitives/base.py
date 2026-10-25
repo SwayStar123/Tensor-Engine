@@ -13,7 +13,8 @@ primitive (`primitives.of(op)`), never the op's kind:
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
-  (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``), and the scale of
+  (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``) or multiplies
+  (``parameter_multiplied_inputs``), and the scale of
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
@@ -29,6 +30,13 @@ Methods without a default must be defined by every primitive; the defaults are t
 module globals (``from ..claims import X``; ``rules.helper(...)``) so tests can patch them in every module.
 """
 from __future__ import annotations
+
+
+def forward_homogeneous(theorem: str):
+    def decorate(rule):
+        rule.forward_homogeneity_theorem = theorem
+        return rule
+    return decorate
 
 
 def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
@@ -57,7 +65,7 @@ from ..capture import Law
 from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
-    from ..graph import Op
+    from ..graph import Dim, Op, Tensor
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -65,11 +73,17 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 @dataclass(frozen=True)
 class RegimeRead:
     """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init)."""
+    parameter, read at its init scale (its grown size if zero-init). With ``ratio_of`` set, the read is that tensor's
+    init scale relative to its trained scale, reported apart from derivation failures if ``diagnostic``. ``divisor``
+    marks a reciprocal read even when that rule's change term is inactive on the current graph."""
     input_index: int | None
     what: str
     saturates: bool = True
     gain: Mono = ONE
+    assumes: tuple[Stated, ...] = ()
+    ratio_of: Tensor | None = None
+    diagnostic: bool = False
+    divisor: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -108,10 +122,24 @@ class Primitive:
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
     built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
+    layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
+    tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
+    elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
+        if self.layout_preserving:
+            layouts = [tensor.physical_layout for tensor in op.inputs]
+            if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
+                return layouts[0]
         return None
+
+    def local_along(self, op: Op, dim: Dim, index: int) -> bool | None:
+        """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
+        and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient
+        supported on some (position, coordinate) pairs keeps that support (`route.carried_selections`); None: not
+        determined."""
+        return True if self.elementwise else None
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Operand reads declared by this primitive variant."""
@@ -206,6 +234,7 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
@@ -249,8 +278,28 @@ class Primitive:
         return ()
 
     def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
-        """Inputs whose contribution is multiplied by this op's parameter; default: none."""
+        """Inputs whose contribution is multiplied by this op's parameter in the solver's imposed-scale sense
+        (`solve`); default: none."""
         return ()
+
+    def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
+        """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
+        `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
+        return ()
+
+    def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
+        """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``."""
+        return ()
+
+    def role_path(self, op: Op, input_index: int) -> str | None:
+        """This operand's structural path contribution, or ``None`` when transparent."""
+        variant = self.variant(op)
+        # A variant-free unary op (linear, reshape, norm, gain), a sum or a concatenation adds no structure to the path
+        # (a parameter's multiplication of the path is a gate, `parameter_multiplied_inputs`, not a path label).
+        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
+            return None
+        label = f"{self.kind}[{input_index}]"
+        return label + (f"={variant}" if variant else "")
 
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
@@ -260,6 +309,11 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream)."""
         return False
+
+    def exact_quantities(self, op: Op) -> tuple[str, ...]:
+        """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
+        (a layout step the frontend measures through that node); default: none."""
+        return ()
 
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),

@@ -1,6 +1,6 @@
 /- Stage 1 summary lemmas: the stream's limit recursion with the engine's multiplier c = c0 L^-α. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.ResidualLimit.Relu
+import TensorEngine.Proofs.ResidualLimit.Init
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

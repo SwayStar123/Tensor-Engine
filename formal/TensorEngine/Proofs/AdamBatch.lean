@@ -10,15 +10,15 @@
    (RankStableG from the transposed pivots). They generalize `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamBatch
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AdamBatch.DiagThm
-import TensorEngine.Proofs.AdamBatch.GramThm
-import TensorEngine.Proofs.AdamBatch.Grad
-import TensorEngine.Proofs.AdamBatch.DedupThm
 
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
+
+theorem adam_batch_tanh_weighted_identity_holds : adam_batch_tanh_weighted_identity := by
+  intro d B B' hB hB' σ mult ys xs η β₁ β₂ e0 hmap hfiber n S t
+  exact Programs.AdamBatch.tanh_weighted_run_eq hB hB' σ mult ys xs η β₁ β₂ e0 hmap hfiber S t
 
 theorem adam_batch_gradient_identity_holds : adam_batch_gradient_identity := by
   intro d n B act dact xs ℓ dl hact hℓ W U v

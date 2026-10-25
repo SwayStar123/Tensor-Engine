@@ -12,9 +12,8 @@
      analytic functions when an earlier entry is nonzero, strict monotonicity otherwise); Fubini
      (`stdPi_null_of_sections`). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AdamRelu.NullRelu
 import TensorEngine.Proofs.AdamRelu.MomZero
+import TensorEngine.Proofs.AdamRelu.NullRelu
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

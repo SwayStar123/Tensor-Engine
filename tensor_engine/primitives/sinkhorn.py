@@ -6,7 +6,7 @@ from ..capture import Law
 from ..assumptions import Stated
 from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
-from ..exponents import ONE, mono_max
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import MixingBound, Primitive, RegimeRead
 
@@ -32,8 +32,26 @@ POSITIVE_EPS_TRANSFER = Stated(
     "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
 
 
+def _copy_defect(op, decay) -> Stated:
+    """What the copy rule assumes about the executed column sums of identical input copies at ``op``."""
+    iters, eps = op.attrs["iters"], op.attrs["eps"]
+    open_target = ("C and rho < 1 are unproved (open Lean target: executed Sinkhorn column-sum sensitivity <= "
+                   "eps C rho^(K-1), docs/todo.md P0.10.1)")
+    if decay.powers:
+        return Stated("declared Sinkhorn iteration growth",
+                      f"the iteration count grows with the scaling axes so that rho^(K-1) <= c prod N_axis^(-gamma_axis), "
+                      f"gamma = {{{', '.join(f'{a}: {p}' for a, p in decay.powers)}}} (Assumptions.sinkhorn_defect_decay); "
+                      f"the traced K={iters} is the model's count at the traced size and is not checked against it; on copied input streams the copy rule's "
+                      f"source-constant term takes the eps scale minus gamma; {open_target}")
+    return Stated("fixed Sinkhorn iteration count",
+                  f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
+                  f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
+                  f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {open_target}")
+
+
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
+    layout_preserving = True
     first_step_excluded = (
         "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
@@ -74,8 +92,10 @@ class Sinkhorn(Primitive):
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def stated(self, op, assumptions=None):
-        positive = (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER) if op.attrs["eps"] > 0 else ()
-        return self.assumes + positive
+        if op.attrs["eps"] == 0:
+            return self.assumes
+        decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
+        return self.assumes + (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER, _copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
@@ -155,23 +175,31 @@ class Sinkhorn(Primitive):
             mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE]))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""
+        """Propagate source-centered cotangents. Exact column sums (eps = 0) annihilate the source-constant part; with
+        eps > 0 it is the copy defect eps C rho^(K-1) times the cotangent: bounded without contraction in K for a fixed
+        iteration count, contracted by the declared growth (`Assumptions.sinkhorn_defect_decay`) otherwise."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
-        scale = (None if op.attrs["eps"] == 0 else
-                 numeric_scales.get((op.output.name, "eps"), ONE))
+        scale = None if op.attrs["eps"] == 0 else numeric_scales.get((op.output.name, "eps"), ONE)
+        decay = a.sinkhorn_defect_decay
         centered = dict.fromkeys(sym.axes[0], grads[0])
         if axis in sym.out_axes:
             part = sym.centered[axis]
-            # The proved per-column bound absorbs dimension factors only for a fixed-size matrix.
-            constant = ([] if scale is None else
-                        [grads[0]] if op.attrs["rows"].size.powers else
-                        rules._present(SINKHORN_EXECUTED, eps=scale, change=g))
+            constant = [] if scale is None else self._source_constant(op, grads[0], g, scale, decay)
             terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + constant
             centered[axis] = mono_max(terms) if terms else None
-            if scale is None:
+            if scale is None or decay.powers:
                 grads[0] = centered[axis]
         return grads, [centered]
+
+    @staticmethod
+    def _source_constant(op, grad, g, scale, decay) -> list:
+        """The copy rule's source-constant terms for eps > 0 (``scale``: the eps scale). The proved per-column bound
+        absorbs dimension factors only for a fixed-size matrix; otherwise the whole gradient bounds it. A declared
+        ``decay`` contracts the defect (and puts the eps scale on the untightened bound)."""
+        if op.attrs["rows"].size.powers:
+            return [grad + scale - decay] if decay.powers else [grad]
+        return [term - decay for term in rules._present(SINKHORN_EXECUTED, eps=scale, change=g)]
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
@@ -198,7 +226,7 @@ class Sinkhorn(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         # a smooth map of the (bounded) logits over two fixed dims: the executed iteration on the particles
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

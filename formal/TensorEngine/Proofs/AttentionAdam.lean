@@ -1,8 +1,5 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
-import TensorEngine.Proofs.AttentionAdam.MatrixInvariant
-import TensorEngine.Proofs.AttentionAdam.Run
-import TensorEngine.Proofs.AttentionAdam.Bridge
 
 namespace TensorEngine
 

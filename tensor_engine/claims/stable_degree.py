@@ -20,12 +20,9 @@ from .adam_limit import _PIVOT
 from .core import Claim, claim_exports
 
 AREA = "StableDegree"
-LEAN_IMPORTS = ("TensorEngine.Proofs.StableDegree.Defs", "TensorEngine.Proofs.Programs.Stability.Defs",
-                "TensorEngine.Proofs.Programs.Defs", "TensorEngine.Proofs.Programs.Transpose.Defs",
-                "TensorEngine.Proofs.Programs.General.Defs", "TensorEngine.Proofs.Programs.General.X.MMom",
-                "TensorEngine.Proofs.Programs.General.X.MlpDefs", "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
-                "TensorEngine.Proofs.Programs.Degenerate.Defs", "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
-                "TensorEngine.Proofs.Programs.Adam.Limit", "TensorEngine.Proofs.Programs.Adam.TanhAdam")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.TanhAdam",
+                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.StableDegree.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _DEFS = ("Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a \"width-indexed array\" "

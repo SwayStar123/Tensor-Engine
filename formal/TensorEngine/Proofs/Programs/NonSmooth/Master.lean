@@ -7,11 +7,10 @@
    and `lln_param_reg` in place of LocPL and `lln_param`; exact resampling and the row-map identity are reused
    unchanged: they need measurability only. The copy can be removed by deriving the moment master theorem from
    the piecewise one: a jointly pseudo-Lipschitz φ is a piecewise expression without steps.) -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.NonSmooth.RowReg
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
+import TensorEngine.Proofs.Programs.NonSmooth.RowReg
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
+from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
 from ..exponents import Mono
@@ -19,6 +20,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
+_TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 
 
 @contextmanager
@@ -31,6 +33,17 @@ def claims_used():
         yield log
     finally:
         _USED.reset(token)
+
+
+@contextmanager
+def claim_terms_used():
+    """Record the claim terms read inside the block: (claim, ((term index, evaluated output or None), ...))."""
+    log: list = []
+    token = _TERMS_USED.set(log)
+    try:
+        yield log
+    finally:
+        _TERMS_USED.reset(token)
 
 
 @dataclass(frozen=True)
@@ -49,6 +62,7 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule and written into the scaling doc comment.
     ``facts``: named exact consequences that non-exponent rules consume.
+    ``evaluator``: optional executable reading whose exact constants come from ``constants``.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -59,7 +73,10 @@ class Claim:
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
+    activation: str | None = None                    # executed activation instantiated by an activation-specific claim
     facts: frozenset[str] = frozenset()
+    evaluator: Callable[..., Any] | None = None
+    term_indices: tuple[int, ...] = ()
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -73,13 +90,26 @@ class Claim:
                 if coef:
                     m = m + inputs[name] * coef
             out.append(m)
+        term_log = _TERMS_USED.get()
+        if term_log is not None:
+            indices = self.term_indices or tuple(range(len(out)))
+            term_log.append((self.name, tuple(zip(indices, out))))
         return out
 
     def coef(self, term: int, name: str) -> Fraction:
+        term_log = _TERMS_USED.get()
+        if term_log is not None:
+            index = self.term_indices[term] if self.term_indices else term
+            term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
         return dict(self.terms[term]).get(name, Fraction(0))
 
     def value(self, name: str) -> Fraction:
         return dict(self.constants)[name]
+
+    def evaluate(self, **inputs: Any) -> Any:
+        if self.evaluator is None:
+            raise ValueError(f"claim {self.name} has no executable reading")
+        return self.evaluator(dict(self.constants), **inputs)
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""

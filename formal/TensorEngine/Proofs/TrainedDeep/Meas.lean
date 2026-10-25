@@ -2,9 +2,8 @@
    the input, the init matrices, the steps and the grown parts, so it is a.e.-strongly measurable when those are. Used
    for the integrability of the truncated quantities in the alpha = 1/2 argument (which integrates the change recursion)
    and in the witness. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedDeep.ThmOne
+import TensorEngine.Proofs.TrainedDeep.Net
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

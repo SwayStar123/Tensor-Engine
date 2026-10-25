@@ -75,6 +75,9 @@ class Mix(Primitive):
 
     builders = ("mix",)
 
+    def multiplicative_inputs(self, op):
+        return ((1, 0),)
+
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
             scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, keys: Mono | None = None) -> Tensor:
@@ -259,7 +262,7 @@ class Mix(Primitive):
         weights, values = xs
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
         pairs = op.attrs.get("keys") is not None
-        axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output.dims)
+        axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output)
         fn = model.fn(op)
         node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name,
                                    weighted=None if grows or pairs else 0)     # a weighted sum over fixed dims

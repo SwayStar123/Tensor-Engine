@@ -19,18 +19,24 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from scipy.stats import binom
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, Propagation, derive_for, rules
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
+                           derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import Rule, UnitInit, parameterize
+from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.route import (FROZEN_STATE, MOE_BASE, TRAINING_STATE_UPDATE, Route, moe_block,
-                                            route)
+from tensor_engine.primitives.linear import ROUTED_SIGN_COHERENCE, _positions
+from tensor_engine.primitives.route import (BALANCED_EXPOSURE, FROZEN_STATE, MOE_BASE, SPREAD_ROUTING,
+                                            TRAINING_STATE_UPDATE, Route, moe_block, route)
+from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tensor_engine.solve import evaluate
@@ -102,15 +108,16 @@ def _router_rule_graph(growing_experts: bool, names=None, growing_topk: bool = F
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts = g.dim("experts", width=1) if growing_experts else g.dim("experts")
+    experts = g.dim("experts", base_size=1, width=1) if growing_experts else g.dim("experts", base_size=1)
     ff = g.dim("ff", width=1)
-    topk = g.dim("topk", width=1) if growing_topk else g.dim("topk")
+    topk = g.dim("topk", base_size=1, width=1) if growing_topk else g.dim("topk", base_size=1)
     h = g.linear(g.input("tokens", vocab), d, names["embed"])
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
     hidden = g.act(g.grouped(x, experts, ff, names["expert_up"]), "relu", "expert_hidden")
     values = g.grouped(hidden, experts, d, names["expert_down"])
-    h = g.add(h, g.route(scores, values, experts, topk, "routed"), "res")
+    routed = g.route(scores, values, experts, topk, "routed")
+    h = g.add(h, routed, "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]))
     return g
 
@@ -245,6 +252,352 @@ def test_expert_exposure_enters_the_gradients_and_adams_eps():
     assert _along(d.forward["routed"], "experts") == 0 and _along(d.delta["routed"], "experts") == 0
 
 
+def test_mono_top_requires_and_uses_an_exact_reference_size():
+    def graph(top_base_size=None):
+        g = Graph()
+        experts = g.dim("experts", base_size=8)
+        width = g.dim("width")
+        x = g.input("x", width)
+        scores = g.input("scores", experts, encoding="dense")
+        values = g.grouped(x, experts, width, "W")
+        routed = g.route(scores, values, experts, Mono(), "routed", top_base_size=top_base_size)
+        g.loss(routed)
+        return g
+
+    with pytest.raises(ValueError, match="route routed: top_base_size must be a positive integer"):
+        graph()
+    derivation = derive_for(graph(2), ADAM)
+    rendered = parameterize(derivation, ADAM)
+    assert rendered["W"].exposure == Exposure(Mono(), Fraction(1, 4))
+    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes={})
+    assert data["parameters"]["W"]["exposure"]["constant"] == {"numerator": 1, "denominator": 4}
+
+
+def test_dim_top_requires_and_uses_exact_reference_sizes():
+    def graph(expert_base=8, top_base=2):
+        g = Graph()
+        experts = g.dim("experts", base_size=expert_base, experts=1)
+        top = g.dim("top", base_size=top_base)
+        width = g.dim("width")
+        values = g.grouped(g.input("x", width), experts, width, "W")
+        routed = g.route(g.input("scores", experts, encoding="dense"), values, experts, top, "routed")
+        g.loss(routed)
+        return g
+
+    rules = parameterize(derive_for(graph(), ADAM), ADAM)
+    assert rules["W"].exposure == Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    with pytest.raises(ValueError, match="route routed: exact reference size.*experts"):
+        graph(expert_base=None)
+    with pytest.raises(ValueError, match="route routed: exact reference size.*top"):
+        graph(top_base=None)
+
+
+def _minimal_routed_positions():
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, top=1)
+    router_x = g.input("router_x", d, encoding="dense")
+    value_x = g.input("value_x", d, encoding="dense")
+    scores = g.act(g.linear(router_x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(value_x, experts, d, "expert")
+    g.loss(g.route(scores, values, experts, top, "routed"))
+    return g
+
+
+def _op_of(graph, name):
+    return next(op for op in graph.ops if op.param is not None and op.param.name == name)
+
+
+def _signed_mean(positions, q):
+    """E[sign-weighted selected observation] for uniform weights: sqrt(2/pi) E[M^-1/2], M = 1 + Binomial(P-1, q)."""
+    extra = np.arange(positions)                                     # M - 1 ~ Binomial(P - 1, q)
+    return math.sqrt(2 / math.pi) * float(np.sum(binom.pmf(extra, positions - 1, q) / np.sqrt(extra + 1)))
+
+
+@pytest.mark.parametrize("rates,expected", [
+    ({"positions": 1, "top": 0, "experts": 2}, Mono()),
+    ({"positions": 1, "top": 1, "experts": 1}, Mono()),
+    ({"positions": 2, "top": 0, "experts": 1}, Mono.of(t=1)),
+])
+@pytest.mark.parametrize("name", ["expert", "router"])
+def test_routed_member_effective_positions_has_the_conditional_single_token_regime(rates, expected, name):
+    """A routed member's parameters (values and router alike) have P_eff ~ 1 below Pk/N = 1 and ~ Pk/N above it,
+    rather than the graph's P."""
+    assert _positions(_op_of(_minimal_routed_positions().along(rates), name)) == expected
+
+
+@pytest.mark.parametrize("rates", [
+    {"positions": 1, "top": 0, "experts": 0},
+    {"positions": 1, "top": 0, "experts": 1},
+    {"positions": 2, "top": 0, "experts": 1},
+])
+def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotically(rates):
+    """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2."""
+    op = _op_of(_minimal_routed_positions().along(rates), "expert")
+    at = {}
+    for t in (16.0, 64.0):
+        positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["support"].value({"t": t})
+        n = op.attrs["support_over"].size.value({"t": t})
+        at[t] = _positions(op).value({"t": t}), 2 / math.pi / _signed_mean(positions, k / n) ** 2
+    slope = lambda i: math.log(at[64.0][i] / at[16.0][i]) / math.log(4)    # noqa: E731
+    assert slope(1) == pytest.approx(slope(0), abs=0.1)
+
+
+def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths():
+    """The shipped block's router-dependent weights, score activation and gated experts keep the selection on every
+    routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on."""
+    block = moe_block("sqrt_softplus", shared_act="softplus")
+    rules_by_param = parameterize(derive_for(block, ADAM), ADAM)
+    for name in ("W_router", "W_gate", "W_up", "W_down"):
+        assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
+        assert {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
+    assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
+
+
+def _router_with(extra):
+    """The minimal routed graph whose router logits pass through ``extra(graph, logits, experts)`` before the score;
+    ``extra`` may also return a dense term added to the output."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    x = g.input("x", d, encoding="dense")
+    logits, dense = extra(g, g.linear(x, experts, "router"), experts)
+    scores = g.act(logits, "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed")
+    g.loss(routed if dense is None else g.add(routed, dense(scores, d), "out"))
+    return g
+
+
+@pytest.mark.parametrize("extra", [
+    lambda g, logits, experts: (logits, lambda scores, d: g.linear(scores, d, "readout")),
+    lambda g, logits, experts: (g.norm(logits, "mixed", gain=False, over=(experts,)), None),
+], ids=["second consumer", "member-mixing norm"])
+def test_router_support_needs_every_consumer_and_op_to_keep_the_selection(extra):
+    """A score read by a dense readout (or an auxiliary loss), or logits normalised over the members, give the router
+    a dense gradient: it is not routed (P_eff and exposure of the graph), while the experts stay routed."""
+    graph = _router_with(extra).along({"positions": 1, "experts": 1, "top": 0})
+    rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
+    router, expert = _op_of(graph, "router"), _op_of(graph, "expert")
+    assert "support_over" not in router.attrs and _positions(router) == Mono.of(t=1)    # the graph's P
+    assert rules_by_param["router"].exposure == Exposure()
+    assert _positions(expert) == Mono() and rules_by_param["expert"].exposure != Exposure()   # routed count 1
+
+
+def test_member_vectors_and_detached_reads_keep_routed_support():
+    """A member's bias is routed like its matrix (its gradient sums over the positions selecting the member); a
+    detached read of the scores passes them no gradient, so the router stays routed."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(x, experts, d, "expert")
+    values = g.bias(values, "expert_bias", values.dims)
+    routed = g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(scores, "detached"), d, "readout"), "out"))
+    graph = g.along({"positions": 1, "experts": 1, "top": 0})
+    derive_for(graph, ADAM)
+    for name in ("router", "expert", "expert_bias"):
+        assert _op_of(graph, name).attrs["support_over"] is graph.dims["experts"], name
+
+
+def _reshaped_values(order):
+    """A minimal route whose values are a (d, experts) projection regrouped to (experts, d)."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.reshape(g.linear(x, (d, experts), "proj"), (experts, d), "values", order=order)
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"))
+    return g
+
+
+def test_a_reshape_keeps_the_selection_only_where_it_keeps_the_member_coordinate():
+    """A permutation keeps each member's coordinate; a row-major reinterpretation of (d, experts) as (experts, d) mixes
+    the members, so the projection's gradient is dense."""
+    assert _op_of(_reshaped_values((1, 0)), "proj").attrs["support_over"].name == "experts"
+    assert "support_over" not in _op_of(_reshaped_values(None), "proj").attrs
+
+
+def _locality(build):
+    """`Primitive.local_along` of the op ``build(graph, x, experts)`` returns (a (experts, d) input x), along experts."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1)
+    x = g.grouped(g.input("x", d, encoding="dense"), experts, d, "expert")
+    op, index = build(g, x, experts)
+    return of(op).local_along(op, experts, index)
+
+
+@pytest.mark.parametrize("build,expected", [
+    (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 0), True),       # a query keeps its position
+    (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 1), False),      # a key feeds every query
+    (lambda g, x, e: (g.norm(x, "n", over=(x.dims[1],)).producer, 0), True),
+    (lambda g, x, e: (g.norm(x, "n", over=x.dims).producer, 0), False),
+    (lambda g, x, e: (g.norm(x, "n", over=(x.dims[1],), stats="batch_positions").producer, 0), None),
+    (lambda g, x, e: (g.linear(x, x.dims[1], "w").producer, 0), False),          # sums over the members
+    (lambda g, x, e: (g.rope(x, "r", x.dims[1]).producer, 0), True),
+    (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res").producer, 1), True),
+    (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res", normalized="step").producer, 1), False),
+    (lambda g, x, e: (g.expand(x, (g.dim("n", base_size=2), *x.dims), "copies").producer, 0), True),
+    (lambda g, x, e: (g.expand(g.input("y", x.dims[1], encoding="dense"), x.dims, "spread").producer, 0), False),
+    (lambda g, x, e: (g.reshape(x, (g.dim("flat", base_size=8 * 1, experts=1, width=1),), "flat").producer, 0), False),
+], ids=["contract query", "contract key", "norm over features", "norm over members", "batch statistics",
+        "linear over members", "rope", "residual", "normalised residual", "expand kept",
+        "expand new", "reshape merging members"])
+def test_primitive_locality_declarations(build, expected):
+    """Each primitive's declaration: whether a member's selected gradient keeps its support through it (None: not
+    determined, rejected on a routed path)."""
+    assert _locality(build) is expected
+
+
+def test_a_member_keeping_flatten_keeps_the_selection():
+    """(experts, h, hd) -> (experts, d) with h hd = d keeps every member's coordinate."""
+    g = Graph(positions=Mono.of(positions=1))
+    d, h, hd = g.dim("d", base_size=8, width=1), g.dim("h", base_size=2, width=1), g.dim("hd", base_size=4)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.reshape(g.grouped(x, experts, (h, hd), "expert"), (experts, d), "values")
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"))
+    assert _op_of(g, "expert").attrs["support_over"] is experts
+
+
+@pytest.mark.parametrize("read", [lambda g, v, name: v, lambda g, v, name: g.act(v, "silu", name)],
+                         ids=["direct", "through an op"])
+def test_values_reaching_two_routes_are_rejected(read):
+    """Two routes over one group reaching the same values give each member the union of two selections, whose count
+    the engine does not derive: rejected rather than read as dense."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, top=1)
+    x = g.input("x", d, encoding="dense")
+    values = g.grouped(x, experts, d, "expert")
+    g.route(g.act(g.linear(x, experts, "router_a"), "sigmoid", "a"), read(g, values, "va"), experts, top, "first")
+    with pytest.raises(ValueError, match="carries the selections of routes first and second over experts: the count"):
+        g.route(g.act(g.linear(x, experts, "router_b"), "sigmoid", "b"), read(g, values, "vb"), experts, top, "second")
+
+
+def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
+    """Whether an op keeps the selection is a primitive rule; an undeclared one fails loudly rather than reading as
+    dense."""
+    from tensor_engine.primitives.act import Act
+    monkeypatch.setattr(Act, "elementwise", False)
+    with pytest.raises(ValueError, match="does not determine whether its input 0 keeps route routed.s selection"):
+        _minimal_routed_positions()
+
+
+def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
+    """Graph P_eff = t gave lr t^-1/2; routed P_eff = 1 gives the maximal-update lr t^-1."""
+    graph = _minimal_routed_positions().along({"width": 1, "positions": 1, "experts": 2, "top": 0})
+    rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
+    assert rules_by_param["expert"].lr == Mono.of(t=-1)
+    assert rules_by_param["expert"].eps == Mono.of(t=-1)
+
+
+def _measure_sign_coherence(observe, experts, top, positions):
+    """Mean of the selected observations times the sign of the summed gradient, and its standard error."""
+    trials = 4000
+    theta = torch.zeros(trials, experts, dtype=torch.float64, requires_grad=True)
+    bias = torch.rand(trials, positions, experts, dtype=torch.float64)
+    observed = observe(theta, bias)
+    selected = bias.topk(top, dim=-1).indices
+    mask = torch.zeros_like(bias, dtype=torch.bool).scatter_(-1, selected, True)
+    observations = (observed * theta.grad.sign()[:, None, :])[mask]
+    return observations.mean().item(), observations.std().item() / math.sqrt(observations.numel())
+
+
+def _assert_matches_conditional_law(measured, standard_error, experts, top, positions):
+    assert abs(measured - _signed_mean(positions, top / experts)) < 5 * standard_error + 0.003
+    assert abs(measured - math.sqrt(2 / math.pi / positions)) > 5 * standard_error     # not the graph's P
+
+
+@pytest.mark.parametrize("experts,top,positions", [(64, 1, 8), (16, 2, 32), (8, 4, 64)])
+def test_routed_effective_positions_matches_measured_sign_coherence(experts, top, positions):
+    """With uniform weights the executed route's value gradient obeys the exact count law."""
+    torch.manual_seed(1729 + experts + positions)
+    x = torch.randn(4000, positions, experts, dtype=torch.float64)
+
+    def observe(theta, bias):
+        route(torch.ones_like(bias), (x * theta[:, None, :]).unsqueeze(-1), top, normalize=False,
+              bias=bias).sum().backward()
+        return x
+
+    measured, error = _measure_sign_coherence(observe, experts, top, positions)
+    _assert_matches_conditional_law(measured, error, experts, top, positions)
+
+
+@pytest.mark.parametrize("experts,top,positions", [(64, 1, 8), (16, 2, 32), (8, 4, 64)])
+def test_router_effective_positions_matches_measured_sign_coherence(experts, top, positions):
+    """With uniform values the executed route's score gradient obeys the exact count law."""
+    torch.manual_seed(2718 + experts + positions)
+    values = torch.randn(4000, positions, experts, 1, dtype=torch.float64)
+
+    def observe(theta, bias):
+        route(theta[:, None, :].expand(-1, positions, -1), values, top, normalize=False,
+              bias=bias).sum().backward()
+        return values[..., 0]
+
+    measured, error = _measure_sign_coherence(observe, experts, top, positions)
+    _assert_matches_conditional_law(measured, error, experts, top, positions)
+
+
+def _inverse_coherence(branch, experts, top, positions, uniform, seed, trials=1600, chunk=100, d=64):
+    """1 / kappa^2 for one member's sign update in the shipped-style executed route, and its standard error over
+    chunk replicates: scores sigmoid(x R) of the positions' own inputs select and (normalised) weight the members,
+    values silu(x U). ``branch`` "value": a scalar per (position, member) gating the value's pre-activation; "score":
+    one gating the router logit. kappa = E[o sign(sum_p o_p)] / rms(o) over the selected (position, member) summands
+    o; ``uniform`` keeps the selection but replaces the weights by 1/k (the exact-law case)."""
+    torch.manual_seed(seed)
+    estimates = []
+    for _ in range(trials // chunk):
+        x = torch.randn(chunk, positions, d, dtype=torch.float64)
+        router = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
+        up = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
+        theta = torch.ones(chunk, positions, experts, dtype=torch.float64, requires_grad=True)
+        logits, pre = x @ router, x @ up
+        bias = None
+        if uniform:     # equal scores (weights 1/k), the same selection imposed through the bias
+            bias = torch.zeros_like(logits).scatter_(-1, logits.topk(top, dim=-1).indices, 1.0)
+            logits = torch.ones_like(logits)
+        scores = torch.sigmoid(theta * logits if branch == "score" else logits)
+        values = torch.nn.functional.silu(theta * pre if branch == "value" else pre).unsqueeze(-1)
+        out = route(scores, values, top, normalize=True, bias=bias)
+        out.backward(torch.randn_like(out))         # cotangent centred given the position's input
+        o = theta.grad
+        selected = o != 0
+        coherence = (o * o.sum(1, keepdim=True).sign())[selected].mean() / o[selected].square().mean().sqrt()
+        estimates.append(1 / coherence.item() ** 2)
+    values = torch.tensor(estimates)
+    return values.mean().item(), values.std().item() / math.sqrt(len(estimates))
+
+
+def _slope(low, high, ratio):
+    """d log(1/kappa^2) / d log(axis) between two measurements, and its standard error."""
+    (a, sa), (b, sb) = low, high
+    return math.log(b / a) / math.log(ratio), math.hypot(sa / a, sb / b) / math.log(ratio)
+
+
+@pytest.mark.parametrize("branch", ["value", "score"])
+def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
+    """The executed route with router-dependent normalised weights and nonlinear value / score paths: the measured
+    effective count has the slopes of the same selection with uniform weights, and is not the graph's P (slopes 1 and
+    0). The gap of both to the count's slopes (0.12 along P, -0.98 along N) is open (findings 2026-10-24)."""
+    top, ratio = 2, 4
+    measured = {}
+    for uniform in (False, True):
+        along_p = [_inverse_coherence(branch, 64, top, positions, uniform, positions) for positions in (2, 8)]
+        along_n = [_inverse_coherence(branch, experts, top, 1024, uniform, experts) for experts in (16, 64)]
+        measured[uniform] = {"positions": _slope(*along_p, ratio), "experts": _slope(*along_n, ratio)}
+    for axis in ("positions", "experts"):
+        (routed, routed_error), (uniform, uniform_error) = measured[False][axis], measured[True][axis]
+        assert abs(routed - uniform) < 4 * math.hypot(routed_error, uniform_error), axis
+    assert measured[False]["positions"][0] < 0.5 and measured[False]["experts"][0] < -0.5     # not the graph's P
+
+
 def test_normalised_routing_shrinks_the_routed_output_with_k():
     """Normalised weights are ~1/k each: the routed output at init is k^(-1/2) of a member's (claims.ROUTE_FORWARD)."""
     d, _ = _derive(moe_block())
@@ -268,7 +621,8 @@ def test_derived_route_scale(normalize, alignment, scale):
     the scale must grow like k^(1/2) (HyperP's SqrtGate, DeepSeek's route_scale ~ sqrt(k) are this choice)."""
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts, topk = g.dim("experts", topk=1, experts=1), g.dim("topk", topk=1)
+    experts = g.dim("experts", base_size=1, topk=1, experts=1)
+    topk = g.dim("topk", base_size=1, topk=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     s = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
@@ -480,7 +834,7 @@ def test_routing_module_registers_and_round_trips_hash_table():
 
 def test_configured_route_limit_rejects_instead_of_taking_the_unbiased_top_k():
     graph = Graph()
-    experts, width, top = graph.dim("experts"), graph.dim("width", width=1), graph.dim("top")
+    experts, width, top = graph.dim("experts", base_size=2), graph.dim("width", width=1), graph.dim("top", base_size=1)
     routed = graph.route(graph.input("scores", experts), graph.input("values", (experts, width)), experts, top,
                          "routed", selection="aux_free", buffer="bias", state_step=0.1)
     with pytest.raises(NotImplementedError, match="aux_free"):
@@ -779,7 +1133,8 @@ def test_traced_repeated_routes_carry_distinct_buffer_state_per_layer(kind, upda
 
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, {"width": 1.0, "depth": 2.0}, {stream: 1 for stream in roles.blocks(traced.graph)})
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), plain_step=True)
+    param_roles = parameter_roles(traced.graph)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=param_roles[name], plain_step=True)
              for name in traced.graph.params}
     engine = traced.graph_model(source, None, rules, shape).eval()
     (x,) = example(source)
@@ -1063,6 +1418,25 @@ def test_granularity_conformance():
     assert sum(c.quantity == "delta" for c in checks) > 10
 
 
+def test_granularity_conformance_muon():
+    """Muon along granularity, except the listed quantities.
+    The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes
+    (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
+    exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
+    deviation along granularity, not covered by the theory."""
+    from tensor_engine.validate import conformance, expected_quantities, measured
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
+                         gradient_scale="init")
+    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"),
+             ("delta", "gate"), ("delta", "glu"), ("delta", "W_down"), ("delta", "routed"), ("delta", "moe"),
+             ("delta", "res")}
+    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
+    assert measured(checks) == expected_quantities(graph)
+    assert off == []
+    assert sum(c.quantity == "delta" and not c.exceeds(0.25) for c in checks) > 5
+
+
 # ----- router-score activations -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fn", ["softplus", "sqrt_softplus"])
@@ -1151,3 +1525,15 @@ def test_constant_update_flag_in_eval_updates_the_graph_state_in_both_modes(conf
     engine(None, inputs={"scores": scores, "values": values})
     assert not torch.equal(eager.configuration.bias, before)
     assert torch.equal(engine.fixed_buffer("configuration.bias", 0), eager.configuration.bias)
+
+
+def test_a_parameter_used_with_different_exposures_is_rejected():
+    g = Graph()
+    width = g.dim("width")
+    h = g.linear(g.input("x", width), width, "W")
+    g.loss(g.linear(h, width, "V", shared="W"))
+    op = g.ops[-2]
+    op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
+                    exposure_constant=Fraction(1, 2))
+    with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
+        parameterize(derive_for(g, ADAM), ADAM)

@@ -78,15 +78,15 @@ def test_bilinear_fluctuation_reads_both_sum_channels(monkeypatch):
     a = Node(Series.of(torch.ones(2), parity={"s": -1}), ("width",), (2,), "a")
     b = Node(Series.of(torch.ones(2)), ("width",), (2,), "b")
     fn = lambda x, y: (x * y).sum().reshape(1)
-    before = tape.bilinear(fn, a, b, (), moment=("width",)).value
+    before = tape.bilinear(fn, a, b, ("fixed",), moment=("width",)).value
     assert (before.lead, before.coef(Fraction(1, 2)).item()) == (Fraction(1, 2), 4.0)
 
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
-    after = tape.bilinear(fn, a, b, (), moment=("width",)).value
+    after = tape.bilinear(fn, a, b, ("fixed",), moment=("width",)).value
     assert (after.lead, after.coef(Fraction(1, 3)).item()) == (Fraction(1, 3), 4.0)
 
     even = Node(Series.of(torch.ones(2)), ("width",), (2,), "even")
-    mean = tape.bilinear(fn, even, b, (), moment=("width",)).value
+    mean = tape.bilinear(fn, even, b, ("fixed",), moment=("width",)).value
     assert (mean.lead, mean.coef(2).item()) == (2, 8.0)
 
 
@@ -138,7 +138,8 @@ def test_update_fluctuation_branches_read_the_sum_claim(monkeypatch):
 
     hyper = Hyper(None, Scalar(2.0), None, Scalar(3.0))
     pairs = AdamPairs(2, 2, 4.0, 4.0, hyper, 2, torch.Generator().manual_seed(0), unresolved)
-    pairs.add_step((torch.ones(2, 1), torch.ones(2, 1), Fraction(0), Fraction(0), {}, {}, Origin.ALGEBRAIC))
+    pairs.add_step((torch.ones(2, 1), torch.ones(2, 1), Fraction(0), Fraction(0), {}, {}, frozenset(), frozenset(),
+                    Origin.ALGEBRAIC))
     adam_out = pairs.apply(vector)
     assert adam_out.lead == Fraction(1, 3)
     # The unit gradient gives a unit first Adam direction; the update is -lr * mult.
@@ -152,7 +153,8 @@ def test_finite_rank_and_entrywise_actions_read_sum_claim(monkeypatch):
                       torch.ones(1, 1), Fraction(0), 4.0, 4.0)
     hyper = Hyper(None, Scalar(2.0), None, Scalar(3.0))
     pairs = AdamPairs(2, 2, 4.0, 4.0, hyper, 2, torch.Generator().manual_seed(0))
-    pairs.add_step((torch.ones(2, 1), torch.ones(2, 1), Fraction(0), Fraction(0), {}, {}, Origin.ALGEBRAIC))
+    pairs.add_step((torch.ones(2, 1), torch.ones(2, 1), Fraction(0), Fraction(0), {}, {}, frozenset(), frozenset(),
+                    Origin.ALGEBRAIC))
     before_rank, before_entry = rank.apply(vector), pairs.apply(vector)
     assert before_rank.lead == before_entry.lead == 1
     assert before_rank.coef(1).tolist() == [[12.0], [18.0]]
@@ -190,11 +192,11 @@ def test_initialized_weight_and_output_read_gaussian_claim(monkeypatch):
 def test_muon_norm_reads_sum_claim_for_each_growing_side(monkeypatch):
     d = x = torch.ones(2, 1, dtype=torch.float64)
     coefs = torch.ones(1, dtype=torch.float64)
-    baseline = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[1]
+    baseline = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[0][0]
                 for gi, go in ((1, 0), (0, 1), (1, 1))]
     assert baseline == [Fraction(-11, 2), Fraction(-11, 2), Fraction(-6)]
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
-    changed = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[1]
+    changed = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[0][0]
                for gi, go in ((1, 0), (0, 1), (1, 1))]
     assert changed == [Fraction(-6), Fraction(-6), Fraction(-7)]
 

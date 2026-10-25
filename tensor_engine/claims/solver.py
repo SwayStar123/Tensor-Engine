@@ -16,7 +16,7 @@ from .core import Claim, claim_exports
 
 AREA = "Solver"
 # Lean modules the generated statements import: the certificate data types and the executable checker
-LEAN_IMPORTS = ("TensorEngine.Proofs.Solver.Check",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Solver.Check",)
 
 LP_CERTIFICATE = Claim(
     name="lp_certificate",
@@ -119,13 +119,22 @@ _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransform
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
               "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
+_WITH_SEARCHES = _CERTIFIED[4:]
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
-    for theorem in ("lex_max", "unique")) + tuple(
+    for theorem in ("lex_max", "unique", "pruning_checks")) + tuple(
         f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
-        "Solver.PrenormTanhHalfSgd.search_checks",
-        "Solver.AttentionUnitScoresAdam.search_checks",
+        "Solver.searchCheck_sound",
+    ) + tuple(f"Solver.{name}.searches_sound" for name in _WITH_SEARCHES) + (
+        "Solver.Controls.accepts_pruning_trace",
+        "Solver.Controls.rejects_pruning_omitted_step",
+        "Solver.Controls.rejects_pruning_wrong_position",
+        "Solver.Controls.rejects_pruning_retargeted",
+        "Solver.Controls.rejects_pruning_foreign_lp",
+        "Solver.Controls.rejects_pruning_enlarged_base_prefix",
+        "Solver.Controls.rejects_pruning_wrong_dual",
+        "Solver.Controls.rejects_pruning_wrong_final_state",
     )
 
 # the claims, exported by name from `tensor_engine.claims`

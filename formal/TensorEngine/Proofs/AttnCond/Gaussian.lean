@@ -18,8 +18,8 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttnCond.Contract
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Elementwise
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

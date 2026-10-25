@@ -7,8 +7,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.DepthMix
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

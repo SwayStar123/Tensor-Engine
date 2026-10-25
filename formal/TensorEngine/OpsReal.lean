@@ -5,15 +5,9 @@
 
    The gap between the Float definitions (executed) and these ℝ ones is only the scalar instance:
    the same definition, with Float arithmetic rounded and ℝ arithmetic exact. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Basic.Real.Basic
 import Mathlib.Analysis.SpecialFunctions.Exponential
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
-import Mathlib.Data.Finset.Basic
-import Mathlib.Tactic.Positivity
 import TensorEngine.Ops
 
 open Finset
@@ -54,6 +48,11 @@ theorem sumFin_eq_sum {M : Type} [AddCommMonoid M] (n : ℕ) (f : Fin n → M) :
 @[simp] theorem linear_apply {m n : ℕ} (k : ℝ) (w : Fin m → Fin n → ℝ) (x : Fin n → ℝ) (i : Fin m) :
     linear k w x i = (∑ j, w i j * x j) * k := by
   simp [linear]
+
+@[simp] theorem linearWeightVjp_apply {P m n : ℕ} (k : ℝ) (δ : Fin P → Fin m → ℝ)
+    (x : Fin P → Fin n → ℝ) (i : Fin m) (j : Fin n) :
+    linearWeightVjp k δ x i j = k * ∑ q, δ q i * x q j := by
+  simp [linearWeightVjp, sumFin_eq_sum, mul_comm]
 
 @[simp] theorem linearT_apply {m n : ℕ} (k : ℝ) (w : Fin m → Fin n → ℝ) (x : Fin m → ℝ) (j : Fin n) :
     linearT k w x j = (∑ i, x i * w i j) * k := by

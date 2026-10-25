@@ -18,16 +18,11 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Blocks"
-LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Multivariate", "TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness",
-                "TensorEngine.Proofs.Blocks.FixedKV", "TensorEngine.Proofs.Blocks.Backward",
-                "TensorEngine.Proofs.Blocks.TrainWit", "TensorEngine.Proofs.Blocks.MoeGroup",
-                "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
-                "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream",
-                "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2",
-                "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad",
-                "TensorEngine.Proofs.Blocks.RandOut", "TensorEngine.Proofs.Blocks.GqaG",
-                "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeWit",
-                "TensorEngine.Proofs.Blocks.StatPw", "TensorEngine.Proofs.Blocks.MoeTrainAE")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Multivariate",
+                                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaG",
+                                 "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeTrainGrad",
+                                 "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandOut",
+                                 "TensorEngine.Proofs.Blocks.TrainGrad", "TensorEngine.Proofs.Blocks.TrainWit2")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _SETTING = (

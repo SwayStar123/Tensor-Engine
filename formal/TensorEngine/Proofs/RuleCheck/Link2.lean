@@ -10,10 +10,10 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Linarith.NNRealPreprocessor
-import TensorEngine.Proofs.RuleCheck.Link
-import TensorEngine.Proofs.RuleCheck.Forward3
-import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleCheck.Forward
+import TensorEngine.Proofs.RuleCheck.Forward2
+import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

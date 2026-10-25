@@ -8,8 +8,8 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.ActLower.CdfCheck
+import TensorEngine.Proofs.Gelu.Cdf
 
 open MeasureTheory ProbabilityTheory Set
 

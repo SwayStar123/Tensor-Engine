@@ -1,6 +1,9 @@
 /- The forward cases the bridges did not cover yet: the identity activation (the rule's fall-through), the unit-L2
    norm without a gain, a zero-initialised linear op with any update structure. -/
-import TensorEngine.Proofs.RuleCheck.PerOp6
+import TensorEngine.Proofs.RuleCheck.Delta4Basic
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.Present
+import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

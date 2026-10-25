@@ -1,18 +1,21 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 from dataclasses import replace
-from types import MethodType
+from functools import partial
+from types import MethodType, SimpleNamespace
 
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.frontend import FrontendError, Traced, _MULTIPLIERS, multiplier, trace
+from tensor_engine.frontend import FrontendError, Traced, _Builder, _MULTIPLIERS, multiplier, trace
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (UnsupportedMeasurementError, expected_quantities, measured,
-                                    module_conformance)
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
+                                    _module_measure, _rms, expected_quantities, measured, module_conformance)
 from tensor_engine.model_zoo.torch_models import GPT
+from tensor_engine.primitives.keymask import keymask, objective
 
 torch.fx.wrap("multiplier")
 
@@ -76,6 +79,321 @@ def test_user_module_conformance_reports_unobservable_attention_intermediates():
     with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
         module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
                            ratios=(4, 8, 16), seeds=1)
+
+
+@pytest.mark.slow
+def test_user_module_conformance_lists_unobservable_attention_intermediates_when_allowed():
+    build, traced, derivation, rules = _gpt_case()
+    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
+                                ratios=(4, 8, 16), seeds=1, allow_unobservable=True)
+    prefix = "scaled_dot_product_attention_"
+    listed = {(u.quantity, u.name) for u in result.unobservable}
+    assert listed == {(quantity, prefix + part) for quantity in ("forward", "grad", "delta")
+                      for part in ("scores", "probs")}
+    assert {u.op for u in result.unobservable} == {"contract", "softmax"}      # SDPA's scores and probabilities only
+    assert all(u.axis in result and u.reason for u in result.unobservable)
+    assert not measured(result["width"]) & listed
+
+
+class AuxiliaryObjective(nn.Module):
+    """A readout `aux` trained only by an `objective`-marked output, as a top-k indexer is."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.aux = nn.Linear(width, 8, bias=False)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        objective(self.aux(h.detach()))
+        return self.down(h)
+
+
+def test_module_conformance_trains_objective_marked_outputs():
+    traced = trace(AuxiliaryObjective, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    checks = module_conformance(AuxiliaryObjective, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                seeds=1)["width"]
+    assert expected_quantities(traced.graph) <= measured(checks)
+    assert {c.name for c in checks if c.quantity == "param"} >= {"aux.weight"}
+
+
+class SharedHeadsAttention(nn.Module):
+    """SDPA with one key / value head shared by every query head: layout steps and a broadcast around the kernel."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.heads = width // 8
+        self.q = nn.Linear(16, width, bias=False)
+        self.k = nn.Linear(16, 8, bias=False)
+        self.v = nn.Linear(16, 8, bias=False)
+        self.out = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q = self.q(x).view(B, T, self.heads, 8).transpose(1, 2)
+        y = F.scaled_dot_product_attention(q, self.k(x)[:, None], self.v(x)[:, None], is_causal=True, enable_gqa=True)
+        return self.out(y.transpose(1, 2).reshape(B, T, -1))
+
+
+SDPA_EXAMPLE = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
+SDPA = "scaled_dot_product_attention_"
+
+
+def test_layout_steps_of_a_fused_attention_are_measured_and_only_its_internals_and_copy_gradients_are_unobservable():
+    traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    result = module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
+                                ADAM, seeds=1, allow_unobservable=True)
+    listed = {(u.quantity, u.name) for u in result.unobservable}
+    assert listed == {(q, SDPA + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs")} | {
+        ("grad", SDPA + "key_shared"), ("grad", SDPA + "value_shared")}
+    assert {u.op for u in result.unobservable} == {"contract", "softmax", "expand"}
+    checks = measured(result["width"])
+    for name in ("key", "value"):
+        for step in ("singletons", "canonical"):
+            assert {(q, f"{SDPA}{name}_{step}") for q in ("forward", "grad", "delta")} <= checks
+        assert {("forward", f"{SDPA}{name}_shared"), ("delta", f"{SDPA}{name}_shared")} <= checks
+
+
+class SharedKeyTwice(SharedHeadsAttention):
+    """The shared key is read by two attention calls: its node's gradient sums two consumers."""
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q = self.q(x).view(B, T, self.heads, 8).transpose(1, 2)
+        k = self.k(x)[:, None]
+        y = F.scaled_dot_product_attention(q, k, self.v(x)[:, None], is_causal=True, enable_gqa=True)
+        y = y + F.scaled_dot_product_attention(q, k, k, is_causal=True, enable_gqa=True)
+        return self.out(y.transpose(1, 2).reshape(B, T, -1))
+
+
+class SharedKeyAlsoOutput(SharedHeadsAttention):
+    """The shared key is also a loss input: an engine-invisible second use of its node."""
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q = self.q(x).view(B, T, self.heads, 8).transpose(1, 2)
+        k = self.k(x)[:, None]
+        y = F.scaled_dot_product_attention(q, k, self.v(x)[:, None], is_causal=True, enable_gqa=True)
+        return self.out(y.transpose(1, 2).reshape(B, T, -1)), k
+
+
+def _projection_values(cls, name):
+    """The measured values at three widths, and the output of projection ``name`` at each width's three passes."""
+    captured = []
+
+    def build(width):
+        model = cls(width)
+
+        def keep(module, inputs, output):
+            if output.requires_grad:
+                output.retain_grad()
+            captured.append(output)
+        getattr(model, name).register_forward_hook(keep)
+        return model
+
+    traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    values = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
+                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu")
+    return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
+
+
+def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
+    traced, values, passes = _projection_values(SharedHeadsAttention, "k")
+    exact = {"singletons": ("forward", "grad", "delta"), "canonical": ("forward", "grad", "delta"),
+             "shared": ("forward", "delta")}
+    for (probe, _, after), measured_values in zip(passes, values.values()):
+        expected = {"forward": _rms([probe]), "grad": _rms([probe.grad], [probe]),
+                    "delta": _rms([after - probe.detach()])}
+        assert {key for key in measured_values if "_key_" in key[1]} == {
+            (quantity, f"{SDPA}key_{step}") for step, quantities in exact.items() for quantity in quantities}
+        for (quantity, name), value in measured_values.items():
+            if "_key_" in name:
+                assert value == pytest.approx(expected[quantity], rel=1e-5)
+
+
+class ShiftedActivation(nn.Module):
+    """The cosine is computed as a shifted copy of its input: `up + pi/2` is a layout step with an offset."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(torch.cos(self.up(x)))
+
+
+def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_not_by_value():
+    traced = trace(ShiftedActivation, EXAMPLE, (16, 32), {"x": "BF"})
+    shifted = "cos_shift"
+    assert traced.layout_nodes == {shifted: "up"}
+    assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
+    derivation = derive(traced.graph)
+    values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu")
+    held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
+    for measured_values in values.values():
+        assert ("forward", shifted) not in measured_values
+        for quantity in ("grad", "delta"):
+            assert measured_values[quantity, shifted] == pytest.approx(measured_values[quantity, held], rel=1e-5)
+
+
+class SharedKeyWithShapeReads(SharedHeadsAttention):
+    """Reads of the key's shape and a detached copy are not consumers of its gradient."""
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q = self.q(x).view(B, T, self.heads, 8).transpose(1, 2)
+        k = self.k(x)[:, None]
+        k.size(-1)
+        k.detach()
+        y = F.scaled_dot_product_attention(q, k, self.v(x)[:, None], is_causal=True, enable_gqa=True)
+        return self.out(y.transpose(1, 2).reshape(B, T, -1))
+
+
+def test_only_gradient_carrying_users_make_a_node_gradient_shared():
+    traced, values, _ = _projection_values(SharedKeyWithShapeReads, "k")
+    assert ("grad", SDPA + "key_canonical") not in traced.unobservable
+    assert all(("grad", SDPA + "key_canonical") in measured_values for measured_values in values.values())
+
+
+@pytest.mark.parametrize("cls", [SharedKeyTwice, SharedKeyAlsoOutput])
+def test_a_layout_tensor_of_a_node_with_two_consumers_has_no_measured_gradient(cls):
+    traced, values, passes = _projection_values(cls, "k")
+    for name in (SDPA + "key_singletons", SDPA + "key_canonical", SDPA + "key_shared"):
+        assert ("grad", name) in traced.unobservable
+        for (probe, _, _), measured_values in zip(passes, values.values()):
+            assert ("grad", name) not in measured_values
+            assert measured_values["forward", name] == pytest.approx(_rms([probe]), rel=1e-5)
+    assert ("grad", SDPA + "value_canonical") not in traced.unobservable
+
+
+def test_a_layout_step_aliases_its_node_only_for_the_quantities_it_keeps_exactly():
+    g = Graph()
+    f, half, copies = g.dim("f"), g.dim("half"), g.dim("copies")
+    x = g.input("x", (f,))
+    reshaped = g.reshape(x, (f,), "reshaped")
+    cut = g.slice(x, (half,), "cut", select={"f": (0, 0.5)})
+    scaled = g.scale(x, Mono.of(width="-1/2"), "scaled")
+    shifted = g.offset(x, "shifted", value=0.7)
+    repeated = g.expand(x, (copies, f), "repeated")
+    builder = SimpleNamespace(traced=SimpleNamespace(tensor_nodes={"x": "node_x"}, layout_nodes={}, unobservable={}))
+    builder.hide = partial(_Builder.hide, builder)
+    for op in g.ops:
+        _Builder.alias_layout(builder, op)
+    hidden = {name: {q for q in ("forward", "grad", "delta") if (q, name) in builder.traced.unobservable}
+              for name in builder.traced.layout_nodes}
+    assert hidden == {reshaped.name: set(), shifted.name: {"forward"}, repeated.name: {"grad"}}
+    assert all(node == "node_x" for node in builder.traced.layout_nodes.values())
+    assert cut.name not in builder.traced.layout_nodes and scaled.name not in builder.traced.layout_nodes
+
+
+def test_an_unmapped_measurable_quantity_still_raises_when_unobservable_is_allowed():
+    traced, derivation, rules = _case()
+    hidden = next(op.output.name for op in traced.graph.ops if op.kind == "linear" and op.param.name == "up.weight")
+    unmapped = replace(traced, tensor_nodes={k: v for k, v in traced.tensor_nodes.items() if k != hidden})
+    assert hidden not in unmapped.unobservable
+    with pytest.raises(UnsupportedMeasurementError, match=hidden):
+        module_conformance(BiaslessMLP, EXAMPLE, unmapped, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
+
+
+def test_module_conformance_result_starts_without_unobservable_quantities():
+    assert ModuleConformance().unobservable == []
+
+
+class TopKAttention(nn.Module):
+    """Attention over the top-2 keys of a selector that its own objective trains (the selection moves on a step)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.q = nn.Linear(16, width, bias=False)
+        self.k = nn.Linear(16, width, bias=False)
+        self.v = nn.Linear(16, width, bias=False)
+        self.index_q = nn.Linear(16, 8, bias=False)
+        self.index_k = nn.Linear(16, 8, bias=False)
+        self.out = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        scores = self.q(x) @ self.k(x).transpose(-1, -2) * 0.1
+        index = objective(self.index_q(x.detach()) @ self.index_k(x.detach()).transpose(-1, -2))
+        scores = keymask(scores, "topk", count=2, selector=index)
+        return self.out(F.softmax(scores, dim=-1) @ self.v(x))
+
+
+def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measured_step(monkeypatch):
+    example = lambda model: (torch.randn(2, 6, 16),)  # noqa: E731
+    traced = trace(TopKAttention, example, (16, 32), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    draws = []
+    mask = HeldSelection.mask
+
+    def spy(self, draw):
+        used = mask(self, draw)
+        draws.append((used, draw()))                                # (the selection used, the one drawn afresh)
+        return used
+
+    monkeypatch.setattr(HeldSelection, "mask", spy)
+    module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
+    assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
+    moved = False
+    for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
+        assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
+        moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
+    assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
+def _topk(selector):
+    return keymask(torch.zeros(1, 3), "topk", count=1, selector=selector)
+
+
+UP, DOWN = torch.tensor([[0.0, 1.0, 2.0]]), torch.tensor([[2.0, 1.0, 0.0]])
+
+
+def test_held_selection_replays_the_first_draw_and_checks_every_pass_count():
+    with HeldSelection() as held:
+        drawn = _topk(UP)
+        held.rewind()
+        assert torch.equal(_topk(DOWN), drawn)
+        held.rewind()
+        with pytest.raises(RuntimeError, match="more top-k keymask calls"):
+            _topk(DOWN)
+            _topk(DOWN)
+        held.rewind()
+        assert torch.equal(_topk(DOWN), drawn)                      # the last pass is closed by leaving the block
+    assert not torch.equal(_topk(DOWN), drawn)
+
+
+def test_held_selection_rejects_a_final_pass_with_a_different_call_count():
+    with pytest.raises(RuntimeError, match="made 0 top-k keymask calls"):
+        with HeldSelection() as held:
+            _topk(UP)
+            held.rewind()
+    with pytest.raises(RuntimeError, match="more top-k keymask calls"):
+        with HeldSelection() as held:
+            _topk(UP)
+            held.rewind()
+            _topk(UP)
+            _topk(DOWN)
+
+
+def test_nested_held_selections_restore_the_outer_hold():
+    with HeldSelection() as outer:
+        drawn = _topk(UP)
+        outer.rewind()
+        with HeldSelection():
+            assert not torch.equal(_topk(DOWN), drawn)              # the inner hold draws for itself
+        assert torch.equal(_topk(DOWN), drawn)                      # the outer hold is back
+    assert not torch.equal(_topk(DOWN), drawn)
+
+
+def test_masked_scores_do_not_move_and_do_not_make_the_change_nan():
+    before = torch.tensor([[1.0, -torch.inf, 2.0], [-torch.inf, -torch.inf, 3.0]])
+    after = before + torch.tensor([[0.5, 0.0, -0.5], [0.0, 0.0, 1.0]])
+    assert _rms([_change(after, before)]) == pytest.approx(((0.25 + 0.25 + 1.0) / 3) ** 0.5)
 
 
 @pytest.mark.slow
@@ -228,7 +546,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
             return self.conv(x)
 
     example = lambda model: (torch.randn(2, model.conv.in_channels, 4, 4),)  # noqa: E731
-    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, check=False)
+    traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"})
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=3)

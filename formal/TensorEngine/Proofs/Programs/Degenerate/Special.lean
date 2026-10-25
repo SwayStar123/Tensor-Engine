@@ -3,9 +3,7 @@
      (`zG_false_free`: a zero pivot s gives λ_s L_ss = 0, but then every later Cholesky coefficient L_ks of its
      matrix is (…)/0 = 0 too, so the term L_ks γ_s vanishes on both sides); hence the reuse master theorem holds
      without `NonDegenerate` (`netsor_master_reuse_free`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.General.Special
 

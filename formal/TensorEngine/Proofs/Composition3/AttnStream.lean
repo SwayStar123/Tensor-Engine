@@ -21,7 +21,7 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Composition3.Layer
+import TensorEngine.Proofs.Composition.Lemmas
 
 open MeasureTheory ProbabilityTheory
 

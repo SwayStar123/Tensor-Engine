@@ -1,5 +1,4 @@
 /- Regularity of the rank-S Adam map used by an attention matrix update. -/
-import TensorEngine.Proofs.AttentionAdam.OuterExec
 import TensorEngine.Proofs.Programs.Adam.AdamMap
 
 open Finset

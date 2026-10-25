@@ -14,6 +14,8 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.History
 import TensorEngine.Proofs.TrainedRules.Natural
+import TensorEngine.Proofs.UpdateActions.AdamClaims
+import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -24,7 +26,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.History
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 

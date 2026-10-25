@@ -22,8 +22,6 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
-
 variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
 
 /-- **Exact second moment of attention with independent random weights**: E z² = Σ_k Σ_k' E[P_k P_k'] E[V_k V_k']. -/

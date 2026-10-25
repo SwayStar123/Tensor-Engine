@@ -2,11 +2,8 @@
    (`gvarsT_eq_Fprog`). The revealed column of use s is W q_s = Π_opp W q_s + Σ_t q_t ⟨q_t, W q_s⟩ and
    ⟨q_t, W q_s⟩ = ⟨Wᵀ q_t, q_s⟩ = ⟨a_t, q_s⟩ (the earlier opposite use t revealed Wᵀ q_t, whose other parts are
    orthogonal to q_s); the new G-var is W x̃^k/√n = Σ_s L_ks W q_s (Gram-Schmidt of the input). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.Defs
-import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset
 

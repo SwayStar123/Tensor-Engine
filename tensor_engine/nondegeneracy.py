@@ -18,8 +18,8 @@ supplies the two engine-side pieces of that argument (docs: the nondegeneracy pl
 rows whose lower bound rests on an assumption (e.g. residual multipliers that bind only through the
 depth-coherence assumption) or is an upper bound only.
 
-Nothing here feeds a derivation: it reads the engine's LPs (via `claims.solver_certificates.capture`) and the
-graph, and reports.
+Nothing here feeds a derivation: positivity-table classification shared with the solver lives in
+``claims.attainment``; this module captures completed derivations and reports on them.
 """
 from __future__ import annotations
 
@@ -37,8 +37,10 @@ from .assumptions import DEPTH_COHERENCE
 from .claims import CLAIMS
 from .claims import core as claims_core
 from .claims import solver_certificates as sc
+from .claims import attainment
+from .claims.attainment import ClaimRef, MATCHES, attains_table
 from .exponents import ONE, Affine, Var
-from .graph import Graph, Op
+from .graph import Op
 from .lp import Polyhedron
 from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
@@ -65,15 +67,7 @@ _STABLE = re.compile(r"^(?:stream (.+) changes by O\(1\) per step"
 # Gains ("coef", "constant") are tied to a row only if they come from the same side of the weight: a term
 # carrying a parameter's update exponent (mu) takes its gain from the update action (`rules.update_gains`),
 # any other term from the other claims.
-MATCHES = ("term", "shifted", "coef", "constant")
 UPDATE_SCOPE = "update_gains"
-
-
-@dataclass(frozen=True)
-class ClaimRef:
-    claim: str
-    term: int | None
-    how: str
 
 
 @dataclass
@@ -226,7 +220,7 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
             built = build(*args, **kwargs)
         finally:
             rec.building = False
-        rows = built[0]
+        rows = built.rows
         rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted))
         return built
 
@@ -271,22 +265,6 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     return "requirement", None, (op.output.name if op else None), None
 
 
-def _match(term: Affine | None, out, same_side: bool) -> str:
-    if term is None:
-        return "used"
-    if isinstance(out, Affine) and out.coeffs:
-        diff = term - out
-        if diff.coeffs:
-            return "used"
-        return "term" if diff.const == ONE else "shifted"
-    const = out.const if isinstance(out, Affine) else out
-    if not term.coeffs:
-        return "term" if const == term.const else "used"
-    # a unit gain ties only on the update side (an update's action on a fixed-size input), not to any O(1) claim
-    unit_ok = const != ONE or any(v.kind == "mu" for v in _vars(term))
-    return "constant" if same_side and unit_ok and const == term.const else "used"
-
-
 def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
     """Claims recorded for a row's rule, each with how it relates to the row's term (most specific first)."""
     carries_update = term is not None and any(v.kind == "mu" for v in _vars(term))
@@ -297,7 +275,7 @@ def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
             how = "coef" if term_index is not None and same_side and term is not None else "used"
             refs.append(ClaimRef(claim, term_index, how))
         else:
-            refs += [ClaimRef(claim, j, _match(term, out, same_side)) for j, out in outputs]
+            refs += [ClaimRef(claim, j, attainment.match(term, out, same_side)) for j, out in outputs]
     order = {how: i for i, how in enumerate(MATCHES + ("used",))}
     best: dict[tuple, ClaimRef] = {}
     for ref in refs:
@@ -340,7 +318,7 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              channel == "F" or (channel is None and phase == "forward"),
                              str(term) if term is not None else "", refs, assumption,
-                             _symbols(term, op) if term is not None and op is not None else (),
+                             attainment.symbols(term, op) if term is not None and op is not None else (),
                              primitives.of(op).variant(op) if op is not None else None,
                              channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))
     return infos
@@ -352,78 +330,6 @@ def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:
     if term.const != ONE or len(term.coeffs) != 1 or term.coeffs[0][1] != 1:
         return ()
     return (ClaimRef("passthrough", 0, "term"),)
-
-
-def _input_of(op: Op, var: Var) -> int | None:
-    """Which input of ``op`` an F / D / S variable is the scale or change of."""
-    for i, t in enumerate(op.inputs):
-        if var.kind != "S" and t.name == var.owner:
-            return i
-        if var.kind == "S":
-            try:
-                if Graph.stream_of(t).name == var.owner:
-                    return i
-            except ValueError:
-                pass
-    return None
-
-
-def _symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
-    """The term's variables named as `claims.positivity` roles name the rule's inputs."""
-    out: dict[str, Fraction] = {}
-    for v, c in term.coeffs:
-        i = _input_of(op, v) if v.kind in ("F", "Dshared", "Dlocal", "Dprop", "S") else None
-        if i is not None:
-            name = f"x{i}" if v.kind == "F" else f"dx{i}"
-        elif v.kind in ("sigma", "mu") and op.param is not None and v.owner == op.param.name:
-            name = v.kind
-        elif v.kind == "alpha" and v.owner == op.output.name:
-            name = "factor"
-        else:
-            name = f"?{v}"
-        out[name] = out.get(name, Fraction(0)) + c
-    return tuple(sorted(out.items()))
-
-
-_ROLE_TOKEN = re.compile(r"([+-]?)(?:([0-9/]+)\*)?([A-Za-z_][A-Za-z0-9_]*|1)")
-# constants in the LP (helper gains, fixed multipliers, an input of fixed or exactly known scale) carry no variable
-_FOLDED = {"gain", "factor", "1"}
-
-
-def _role_symbols(role: str) -> tuple[str, str, dict[str, Fraction]]:
-    """(function prefix, slot prefix, symbols) of an ATTAINS role such as "relu: dx0" or "emit local: dx0+sigma"."""
-    fn = slot = ""
-    parts = [p.strip() for p in role.split(":")]
-    body = parts[-1]
-    for prefix in parts[:-1]:
-        if prefix.startswith("in") or prefix.startswith("emit"):
-            slot = prefix
-        else:
-            fn = prefix
-    symbols: dict[str, Fraction] = {}
-    for sign, coef, name in _ROLE_TOKEN.findall(body):
-        value = Fraction(coef) if coef else Fraction(1)
-        symbols[name] = symbols.get(name, Fraction(0)) + (-value if sign == "-" else value)
-    return fn, slot, symbols
-
-
-def role_matches(row: RowInfo, role: str) -> bool:
-    """Whether an ATTAINS role describes the row's term. The LP folds constants into the term's constant part, so
-    roles are compared on the variables only: helper gains, multipliers and "1" are ignored, and an input scale x<i>
-    the row does not carry (a graph input, or a norm's exactly known input scale) is ignored too. The LP uses one
-    variable mu for a parameter's step and its accumulated updates, so a role's "grown" reads as mu."""
-    fn, slot, wanted = _role_symbols(role)
-    if slot.startswith("in") or (fn and fn != row.fn) or slot.startswith("emit") != row.emitted:
-        return False
-    have = dict(row.symbols)
-    have.pop("factor", None)
-    canon: dict[str, Fraction] = {}
-    for name, c in wanted.items():
-        if name in _FOLDED or (name.startswith("x") and name not in have):
-            continue
-        name = "mu" if name == "grown" else name
-        canon[name] = canon.get(name, Fraction(0)) + c
-    return canon == have
 
 
 def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: int,
@@ -509,26 +415,6 @@ def witnesses(run, penalty: dict[str, float] | None = None):
 # Attainment table (from the lower-bound claims) and the report
 # =============================================================================================================
 
-def attains_table() -> dict[tuple, tuple[str, str]]:
-    """`claims.positivity.ATTAINS`, read as (op kind, direction, claim or "passthrough", term, role) -> (how, detail):
-    how is "exact", "lower" (detail: the lower-bound claim) or "upper_only" (detail: the reason)."""
-    from .claims import positivity
-    out = {}
-    for key, value in positivity.ATTAINS.items():
-        how, _, detail = str(value).partition(":")
-        out[key] = (how.strip(), detail.strip())
-    return out
-
-
-def _entries(table: dict, row: RowInfo, direction: str, ref: ClaimRef) -> list[tuple[str, str]]:
-    """The table entries of one cited claim term: those whose role matches the row's term (`role_matches`); if no
-    role matches, all of the claim term's entries (the role could not be resolved: e.g. a variable of another op)."""
-    prefix = (row.op_kind, direction, ref.claim, ref.term)
-    keys = [k for k in table if k[:4] == prefix]
-    matching = [k for k in keys if len(k) < 5 or role_matches(row, k[4])]
-    return [table[k] for k in (matching or keys)]
-
-
 def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]:
     """(status, basis) of a witness row, from the attainment table (`attains_table`; the row's direction is
     "forward" for init rows, "delta" for training rows). Status:
@@ -544,7 +430,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     if row.cls == "stability":
         return "target", []
     direction = "forward" if row.init else "delta"
-    found = [(ref, value) for ref in row.cited for value in _entries(table, row, direction, ref)]
+    found = [(ref, value) for ref in row.cited for value in attainment.entries(table, row, direction, ref)]
     reasons = [f"{ref.claim}#{ref.term}: {detail}" for ref, (how, detail) in found if how == "upper_only"]
     if row.cls == "desideratum":
         return "desideratum", [row.why]

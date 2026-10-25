@@ -48,9 +48,8 @@ import numpy as np
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "StepConstants"
-LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                "TensorEngine.OpsReal.Updates", "TensorEngine.OpsReal.Attention", "TensorEngine.Proofs.AdamPositions.Defs",
-                "TensorEngine.Proofs.AdamPositions.General", "TensorEngine.Proofs.AdamPositions.Structure")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
+                                 "TensorEngine.Proofs.AdamPositions.General")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # Muon's executed quintic (`torch_optim.orthogonalise`), the coefficients of claims.NEWTON_SCHULZ_SPECTRAL (the Lean text
@@ -339,6 +338,35 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
+def quintic_divided_difference(a: float, b: float, c: float, s: float, t: float) -> float:
+    """The proved divided difference of ``p(x) = a*x + b*x^3 + c*x^5``."""
+    if s == t:
+        if s <= 0:
+            raise ValueError("quintic_divided_difference repeated limit requires a positive input")
+        return a + 2 * b * s ** 2 + 3 * c * s ** 4
+    if s == -t:
+        raise ValueError("quintic_divided_difference is undefined for opposite inputs")
+    return a + b * (t ** 2 + s ** 2) + c * (t ** 4 + t ** 2 * s ** 2 + s ** 4)
+
+
+QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
+    name="quintic_divided_difference",
+    used_by=(_USED_BY_SIDE + ": `ns_divided_difference`, while composing the executed Newton--Schulz quintic"),
+    statement=("For the Newton--Schulz quintic, prove the distinct divided difference and its repeated-positive limit. "
+               "The matrix derivative, zero case, and Stein bridge remain open."),
+    terms=(),
+    formula=quintic_divided_difference,
+    lean_identity="""
+(∀ (a b c s t : ℝ), s ≠ t → s ≠ -t →
+  (t * (a * t + b * t ^ 3 + c * t ^ 5) - s * (a * s + b * s ^ 3 + c * s ^ 5)) /
+      (t ^ 2 - s ^ 2) = a + b * (t ^ 2 + s ^ 2) + c * (t ^ 4 + t ^ 2 * s ^ 2 + s ^ 4)) ∧
+(∀ (a b c s : ℝ), s ≠ 0 →
+  ((a * s + b * s ^ 3 + c * s ^ 5) + s * (a + 3 * b * s ^ 2 + 5 * c * s ^ 4)) / (2 * s)
+    = a + 2 * b * s ^ 2 + 3 * c * s ^ 4)
+""",
+)
+
+
 READOUT_COHERENCE = ConstClaim(
     name="readout_coherence",
     used_by=_USED_BY_SIDE + ": the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), "
@@ -368,7 +396,8 @@ READOUT_COHERENCE = ConstClaim(
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,
-          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE)
+          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE,
+          QUINTIC_DIVIDED_DIFFERENCE)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (

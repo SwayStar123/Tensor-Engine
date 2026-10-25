@@ -18,8 +18,8 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Composition3.Gaussian
 import TensorEngine.Proofs.Composition3.Claims
+import TensorEngine.Proofs.Composition3.Gaussian
 
 open MeasureTheory ProbabilityTheory
 

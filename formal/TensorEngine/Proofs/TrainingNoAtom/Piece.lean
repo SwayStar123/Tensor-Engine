@@ -1,8 +1,6 @@
 /- A batch SGD step with a two-slope activation is a piecewise linear map with finitely many pieces, each of the
    form I − η K_w (area TrainingNoAtom). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainingNoAtom.State
 
 open MeasureTheory ProbabilityTheory Finset

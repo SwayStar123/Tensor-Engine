@@ -12,6 +12,8 @@
    the slots (`diag_pivots`). -/
 import TensorEngine.Proofs.AdamBatch.DiagDefs
 import TensorEngine.Proofs.AdamBatch.PivotGen
+import TensorEngine.Proofs.AdamBatch.Pivots
+import TensorEngine.Proofs.Programs.Adam.IdealProg
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory Finset

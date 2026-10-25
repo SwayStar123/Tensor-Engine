@@ -13,12 +13,10 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Positivity
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Positivity.NonCancel
-import TensorEngine.Proofs.Positivity.Norm
+import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.Positivity.Elementwise
-import TensorEngine.Proofs.Composition.Gaussian
+import TensorEngine.Proofs.Positivity.Norm
 
 open MeasureTheory ProbabilityTheory
 

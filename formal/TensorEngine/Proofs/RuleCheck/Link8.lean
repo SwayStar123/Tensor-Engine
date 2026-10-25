@@ -6,7 +6,10 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.Link7
+import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+import TensorEngine.Proofs.RuleCheck.Link4Basic
+import TensorEngine.Proofs.RuleCheck.Link6
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -195,7 +198,7 @@ theorem bwdHyp_identity_of_claim {op : OpInfo}
   rcases hk with hk | hk | hk
   · exact Or.inl hk
   · exact Or.inr (Or.inr (Or.inl hk))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hk))))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hk)))
 
 /-- A sum: both inputs' gradients are the output gradient (claims.ADD_BACKWARD). -/
 theorem bwdHyp_add_of_claim {op : OpInfo} (hk : op.kind = "add") {a : Assumptions} {xs : List Exp}
@@ -213,16 +216,51 @@ theorem bwdHyp_residual_of_claim {op : OpInfo} (hk : op.kind = "residual") (hn :
     EQ_eq_mul _ Gy (fun N => kf N ^ 2) N (fun ω =>
       (residual_backward_identity_holds (n N) (kf N) (Gy N ω) 0 0 0 0).2.2))
 
-/-- A reshape (a bijection σ): the input gradient is the output gradient reindexed by σ⁻¹ (the adjoint of a
-    permutation), with the same mean square (claims.RESHAPE_FORWARD). -/
-theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {a : Assumptions} {xs : List Exp}
-    {p : Option ParamScales} {f : Option Exp} (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) ≃ Fin (n N))
+/-- An injective selection's backward scatter has mean square diluted by the selected-support ratio.  The two
+    `SizeTheta` hypotheses connect the concrete cardinalities to the logical sizes read by the executable rule. -/
+theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : Exp}
+    (hin : op.inputSizes = [xin]) {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp}
+    (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (hσ : ∀ N, Function.Injective (σ N))
+    (hmTheta : SizeTheta A r m op.outputSize) (hnTheta : SizeTheta A r n xin)
     (Gy : ∀ N, Ω N → Fin (m N) → ℝ) :
-    BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.reindex (σ N).symm (Gy N ω)] :=
-  BwdHyp.passthrough (Or.inr (Or.inr (Or.inr (Or.inl hk)))) (EQ_nonneg m Gy) 1 (fun N _ => le_of_eq
-    (EQ_eq_mul _ Gy (fun _ => 1) N (fun ω => by
-      rw [one_mul]
-      exact (reshape_forward_identity_holds (n N) (m N) (σ N).symm (Gy N ω)).2 (σ N).symm.bijective)))
+    BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.scatter (σ N) (Gy N ω)] := by
+  obtain ⟨cm, hcm, hm⟩ := hmTheta.le_rpow
+  obtain ⟨cn, hcn, hn⟩ := hnTheta.rpow_le
+  refine BwdHyp.reshape (ratio := fun N => N ^ val A r (op.outputSize.sub xin)) hk hin
+    (fun N _ => rfl) (EQ_nonneg m Gy) (cm * cn) (fun N hN => ?_)
+  have hN0 : 0 < N := by linarith
+  have hn0 : (0 : ℝ) < n N := count_pos_c hnTheta N hN
+  have heq : EQ Ω n (fun N ω => Ops.scatter (σ N) (Gy N ω)) N =
+      (m N : ℝ) / n N * EQ Ω m Gy N := by
+    apply EQ_eq_mul
+    intro ω
+    beta_reduce
+    have hid := reshape_backward_scatter_identity_holds (m N) (n N) (σ N) (Gy N ω) (hσ N)
+    rw [div_mul_eq_mul_div (m N : ℝ) (n N : ℝ) _, eq_div_iff hn0.ne']
+    linarith
+  rw [heq]
+  have hp : N ^ val A r (op.outputSize.sub xin) =
+      N ^ val A r op.outputSize / N ^ val A r xin := by
+    rw [val_sub, Real.rpow_sub hN0]
+  beta_reduce
+  rw [hp]
+  have hmN := hm N hN
+  have hnN := hn N hN
+  have hq := EQ_nonneg m Gy N hN
+  rw [div_mul_eq_mul_div (m N : ℝ) (n N : ℝ) _, div_le_iff₀ hn0]
+  calc
+    (m N : ℝ) * EQ Ω m Gy N ≤ cm * N ^ val A r op.outputSize * EQ Ω m Gy N :=
+      mul_le_mul_of_nonneg_right hmN hq
+    _ ≤ cm * cn * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * n N := by
+      have hx : 0 < N ^ val A r xin := Real.rpow_pos_of_pos hN0 _
+      calc
+        cm * N ^ val A r op.outputSize * EQ Ω m Gy N
+            = cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) *
+                N ^ val A r xin := by field_simp <;> ring
+        _ ≤ cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * (cn * n N) :=
+          mul_le_mul_of_nonneg_left hnN (mul_nonneg hcm.le (mul_nonneg
+            (div_nonneg (Real.rpow_nonneg hN0.le _) (Real.rpow_nonneg hN0.le _)) hq))
+        _ = _ := by ring
 
 /-- A product of two tensors with independent entries (every entry of the other factor with second moment so, every
     entry of dy with sg, and dy's entries independent of the other factor's), from claims.MUL_BACKWARD:

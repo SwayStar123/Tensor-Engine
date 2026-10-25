@@ -8,9 +8,9 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.ErfBridge.Series
 import TensorEngine.Proofs.ErfBridge.Erfc
 import TensorEngine.Proofs.ErfBridge.Numeric
+import TensorEngine.Proofs.ErfBridge.Series
 
 open MeasureTheory ProbabilityTheory
 

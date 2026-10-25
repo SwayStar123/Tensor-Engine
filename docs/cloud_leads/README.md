@@ -1,0 +1,95 @@
+# Cloud leads
+
+Each `N.md` in this folder is one task for a cloud lead: a Claude Code agent that spawns its own subagents and ends in
+one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
+
+| Task | State / depends on |
+|---|---|
+| 1 | done (#27, merged 2026-10-25) |
+| 2, 3, 4, 5, 7 | PRs open (#23–#26, #28–#32); landing together through 9 |
+| 9 | integration train for those PRs; start now |
+| 6 | start now (1 has merged); needs Lean |
+| 8 | after 9 merges (needs `lint()`) |
+
+3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
+
+## Read before any task, in this order
+1. `CLAUDE.md`: binding, with the overrides below.
+2. This file in full.
+3. `docs/cloud_leads/state.md`: branch / train state when the tasks were written. Check it against
+   `git log origin/...`; branches move.
+4. `README.md` (the project's, at the repo root), then the `docs/todo.md` item your task names, and `docs/findings.md`
+   for the current beliefs.
+5. The task's own reading list.
+
+## How the user works (from the lead's long-term notes)
+- **Candid critique over agreement.** If a premise of the task is wrong, say so in the PR. Don't build on it.
+- **Never lower the bar.** Reject shortcuts in your own and your subagents' work:
+  - weakened or deleted asserts;
+  - test inputs changed to hide failures;
+  - `eps = 0` hacks, name-based special cases, silent fallbacks;
+  - completeness claims without coverage.
+  An honest "open, here is why" in `docs/todo.md` beats a fake "done".
+- **Fully general.** Knowledge lives only in per-primitive and per-transform rules. Roles are derived from graph
+  structure, never from names. A growing set of hooks for one family is the warning sign.
+- **Engine first.** The engine's job ends at coefficients plus the assumptions they rest on. No tuning helpers, no
+  per-group constant estimation, nothing fitted.
+- **No backwards compatibility.** There are no users. Update callers in the same change, and never keep shims or
+  aliases.
+- **Ask only on real tradeoffs.** Strict corrections just go in. If you're blocked on a genuine design tradeoff, write
+  it up in the PR, with options and a recommendation, rather than guessing.
+- **Claims about papers** must be checked against `docs/papers/`, never stated from memory.
+
+## Rules for cloud leads (override CLAUDE.md "Agents")
+- **Claude models only; there is no Codex.** You and your Claude subagents write the code, so ignore CLAUDE.md's Codex
+  instructions.
+  - Sonnet for checkable work: implementation against tests, measurement, review.
+  - Opus for judgement calls and theory.
+  - Name the model on every subagent call.
+- **You run in the cloud, not on the user's PC.** The local-machine limits in the lead's notes (no full suite, no
+  Lake builds) don't apply to you: run the full suite and the Lean builds yourself.
+- **Review before every PR.** Use a separate subagent that has not seen your reasoning, prompted to be ruthless about:
+  - correctness, shortcuts and silent fallbacks;
+  - generality;
+  - tests that test what they claim;
+  - code quality and bloat, including overlong docs.
+  Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
+- **New Lean theorems** also get the adversarial statement review (`docs/cloud_tasks.md`, "Statement quality bar").
+- **Never regenerate `tests/golden/execution.txt`.** It is regenerated on the Windows reference machine. If your change
+  alters it, say so in the PR and list which lines change and why.
+- **Regenerate the other generated files** when your change needs it, and commit them:
+  - `python -m tensor_engine.claims --write`
+  - `python -m tensor_engine.claims.solver_certificates --write`
+  - `python -m tensor_engine.claims.coefficient_certificates --write`
+  - `python -m tests.gen_rulecheck_claims`
+  - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
+- **Lean.** Install elan (the toolchain is in `formal/lean-toolchain`) and fetch the Mathlib cache
+  (`lake exe cache get` in `formal/`). Then:
+  - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
+  - build `lake build rulecheck`;
+  - run `python tools/lean_imports.py --write` after moving declarations.
+  A build of only the touched modules has passed falsely before. If the environment really can't build Lean, say so in
+  the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
+- **Full Python suite** (`python -m pytest -n auto --dist loadfile`) before opening the PR. Paste the real summary
+  line(s) into the PR.
+- **Git.**
+  - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
+  - Commit in small pieces and push often.
+  - Never force-push, reset or rebase pushed history. Merge origin/master in; never rebase.
+  - Never push to master. The main session merges PRs.
+- **Docs, each entry as short as its content allows:**
+  - `docs/todo.md`: remove or shrink what you finished; record what's open, with the reason.
+  - `docs/done.md`: one short entry.
+  - `docs/findings.md` plus `docs/findings_log.md` (append-only, newest first): when a result refines or contradicts
+    the theory.
+- **Theory-only engine.** Rules come from graph structure, primitive rules, optimizer descriptors and stated
+  assumptions, never from fits or runs. Experiments validate; they are never an input.
+- **No GPU.** The cloud box has none. Validation is CPU-sized. Anything needing GPUs is packaged as a JUPITER Slurm
+  bundle (see `experiments/release/`) for the user to submit, and is never run.
+- **PR description:**
+  - what changed and why it is general;
+  - test summary lines;
+  - Lean status;
+  - review rounds and their outcome;
+  - what remains open;
+  - expected execution-golden changes, if any.

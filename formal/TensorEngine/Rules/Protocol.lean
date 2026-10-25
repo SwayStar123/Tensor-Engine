@@ -56,10 +56,11 @@
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
-import Mathlib.Probability.Independence.Basic
+import TensorEngine.Rules.AttnHeadDim
+import TensorEngine.Rules.Backward
 import TensorEngine.Rules.ExamplesMore
 import TensorEngine.Rules.PreNormStack
-import TensorEngine.Rules.AttnHeadDim
+import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.Rules.Protocol
 
@@ -165,6 +166,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            depth := ← opt f "depth",
            block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
+           supportOver := ← opt f "support_over",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize", sameInputs := bool f "same",
            inputSizes := ← list f "insizes",

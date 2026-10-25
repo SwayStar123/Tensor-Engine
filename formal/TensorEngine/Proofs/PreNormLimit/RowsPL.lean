@@ -3,7 +3,9 @@
    function sc Lipschitz (sc enters as a Lipschitz function of a moment coordinate; products have arbitrary degree,
    which `Plx` allows). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.PreNormLimit.RowsStab
+import TensorEngine.Proofs.PreNormLimit.Prog
+import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
+import TensorEngine.Proofs.Programs.General.X.MlpT
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

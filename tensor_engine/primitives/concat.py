@@ -13,6 +13,7 @@ from .base import SHIFTS, Primitive, passes, visible_keys
 class Concat(Primitive):
     kind = "concat"
     affine = True
+    joins_operands = True
     first_step_excluded = (
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
         "position axis: needs the joint cross-part-use law and the changed position count"
@@ -45,19 +46,19 @@ class Concat(Primitive):
             raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
 
+    def local_along(self, op, dim, index):
+        return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
+
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
         return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
 
     def capture_law(self, op, laws, scales):
-        # a part's share of the energy: its size times its squared scale (an envelope scale stays unordered)
-        return join_scaled(laws, [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
-                                  for t in op.inputs])
+        # a part's energy share is its size times its squared scale
+        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
 
     def capture_inputs(self, op, laws, scales):
-        exponents = [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
-                     for t in op.inputs]
-        return leading_indices(exponents)
+        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

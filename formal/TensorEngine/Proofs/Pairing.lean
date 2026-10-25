@@ -8,9 +8,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Pairing
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Updates
 import TensorEngine.Proofs.Pairing.Lemmas
+import TensorEngine.Proofs.Updates
 
 open MeasureTheory ProbabilityTheory
 
@@ -45,7 +44,7 @@ theorem first_step_descent_identity_holds : first_step_descent_identity := by
           refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
           rw [Finset.mul_sum, Finset.sum_mul]
           exact Finset.sum_congr rfl fun q _ => by ring
-  refine ⟨hlin η, hpair, ?_⟩
+  refine ⟨hlin η, by simpa using hpair, ?_⟩
   intro ℓ ℓ' hℓ hrep
   set y0 : Fin P → Fin m → ℝ := fun q => Ops.linear k W (x q) with hy0
   set c : Fin P → Fin m → ℝ := fun q i => -Ops.linear k D (x q) i with hc
@@ -59,7 +58,8 @@ theorem first_step_descent_identity_holds : first_step_descent_identity := by
     simpa using ((hasDerivAt_id (0 : ℝ)).smul_const c).const_add y0
   have hℓ0 : HasFDerivAt ℓ ℓ' ((fun e : ℝ => y0 + e • c) 0) := by simpa using hℓ
   have hcomp := hℓ0.comp_hasDerivAt (0 : ℝ) hγ
-  have hval : ℓ' c = -(∑ i, ∑ j, (k * ∑ q, δ q i * x q j) * D i j) := by
+  have hval : ℓ' c = -(∑ i, ∑ j, Ops.linearWeightVjp k δ x i j * D i j) := by
+    simp only [Ops.linearWeightVjp_apply]
     rw [hrep, ← hpair, ← Finset.sum_neg_distrib]
     refine Finset.sum_congr rfl fun q _ => ?_
     rw [← Finset.sum_neg_distrib]

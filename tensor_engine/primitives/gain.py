@@ -23,6 +23,8 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    elementwise = True
+    layout_preserving = True
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
@@ -44,6 +46,9 @@ class Gain(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
+    def parameter_multiplied_inputs(self, op):
+        return (0,)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])
@@ -55,7 +60,7 @@ class Gain(Primitive):
         return GAIN_BACKWARD.exponent(g=g, sigma=p.sigma)
 
     def param_activation(self, op, xs, a, factor=ONE):
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0], mean=ONE, noise=ONE), a)
+        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0], mean=ONE, noise=ONE), a, op)
 
     def homogeneous(self, op):
         return (0, "param")  # x * w
@@ -122,7 +127,7 @@ class Gain(Primitive):
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name, weighted=1)       # one weight per output entry
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

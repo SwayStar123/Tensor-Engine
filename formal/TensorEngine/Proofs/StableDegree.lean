@@ -2,11 +2,7 @@
    from `tensor_engine/claims/stable_degree.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/StableDegree/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.StableDegree
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.StableDegree.Stable
-import TensorEngine.Proofs.StableDegree.Adam
 import TensorEngine.Proofs.StableDegree.AdamFree
-import TensorEngine.Proofs.StableDegree.Domination
 
 open MeasureTheory ProbabilityTheory
 

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 from .. import rules
 from ..capture import Law
-from ..claims import RESHAPE_FORWARD
+from ..claims import RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD
+from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import POSITION, Primitive, passes
 
@@ -14,9 +16,31 @@ class Reshape(Primitive):
     kind = "reshape"
     affine = True
 
-    claims = ("RESHAPE_FORWARD",)
+    claims = ("RESHAPE_FORWARD", "RESHAPE_BACKWARD_SCATTER")
 
     builders = ("reshape", "slice")
+
+    def output_layout(self, op):
+        x = op.inputs[0]
+        layout = x.physical_layout
+        if layout is None:
+            return None
+        if op.attrs.get("physical_identity"):
+            return layout
+        if "physical_shape" in op.attrs:
+            return tuple(op.attrs["physical_shape"])
+        if "order" in op.attrs:
+            if len(op.attrs["order"]) != len(layout):
+                return None
+            return tuple(layout[index] for index in op.attrs["order"])
+        if op.attrs.get("slice"):
+            return None
+        if len(layout) < len(x.dims):
+            return None
+        if x.dims and layout[-len(x.dims):] != x.dims:
+            return None
+        prefix = layout[:-len(x.dims)] if x.dims else layout
+        return (*prefix, *op.output.dims)
 
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:
@@ -43,10 +67,39 @@ class Reshape(Primitive):
         return rules._present(RESHAPE_FORWARD, x=dxs[0])
 
     def backward(self, op, xs, g, p, factor, a):
-        return RESHAPE_FORWARD.exponent(x=g)
+        out, inp = op.output.size, op.inputs[0].size
+        if any(out.get(axis) > inp.get(axis) for axis in out.axes | inp.axes):
+            raise ValueError(f"{op.output.name}: the scatter backward needs an injective selection, but the "
+                             f"output ({out}) outgrows the input ({inp})")
+        return RESHAPE_BACKWARD_SCATTER.exponent(
+            g=g, output_size=op.output.size, input_size=op.inputs[0].size)
+
+    def local_along(self, op, dim, index):
+        x = op.inputs[0]
+        if op.attrs.get("physical_identity") or "order" in op.attrs:
+            return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
+        if op.attrs.get("slice") or "physical_index" in op.attrs:
+            return None
+        before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
+                         else (x.dims, op.output.dims))
+        if before is None or dim not in before or dim not in after:
+            return None if before is None else False
+        # a row-major regroup keeps dim's coordinate iff the extents following it have the same product
+        tails = [Counter(layout[layout.index(dim) + 1:]) for layout in (before, after)]
+        tails = [tails[0] - tails[1], tails[1] - tails[0]]              # shared dims cancel
+        if not all(isinstance(e, (Dim, int)) for t in tails for e in t):
+            return None
+        if len({sum((e.size for e in t.elements() if isinstance(e, Dim)), ONE) for t in tails}) > 1:
+            return False                                                # different growth
+        if any(isinstance(e, Dim) and e.base_size is None for t in tails for e in t):
+            return None
+        return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
+
+    def exact_quantities(self, op):
+        return ("forward", "grad", "delta") if self.keeps_entries(op) else ()
 
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
@@ -153,7 +206,8 @@ class Reshape(Primitive):
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "
                                       f"({math.prod(xs[0].shape[2:])} -> {math.prod(sizes)}): not executed")
-        return xs[0].reshape(*xs[0].shape[:2], *sizes)
+        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+        return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):
         return xs[0]
@@ -162,14 +216,12 @@ class Reshape(Primitive):
     def first_step(self, op, xs, y, sc):
         if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
             raise NotImplementedError(
-                f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
+                f"{op.output.name}: selection first-step coefficients require joint gradient moments")
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
-        if "physical_shape" in op.attrs:
-            return model.tape.linear_map(xs[0], lambda value: value, model.act_axes(op.output.dims), name)
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef

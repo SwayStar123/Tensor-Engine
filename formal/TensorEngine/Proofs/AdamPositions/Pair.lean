@@ -16,8 +16,8 @@ import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.FieldSimp
-import TensorEngine.Proofs.Updates
 import TensorEngine.Proofs.AdamPositions.Defs
+import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory
 

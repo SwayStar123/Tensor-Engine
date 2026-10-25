@@ -14,9 +14,9 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "BatchLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.Limit", "TensorEngine.Proofs.BatchLimit.GradMean",
-                                 "TensorEngine.Proofs.BatchLimit.Trained", "TensorEngine.Proofs.BatchLimit.Relu",
-                                 "TensorEngine.Proofs.BatchLimit.TanhLogistic")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BatchLimit.ReluDefs",
+                                 "TensorEngine.Proofs.BatchLimit.TanhLogistic",
+                                 "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = ("Network and program (`BatchLimit.Cfg c`: input dimension d, B ≥ 1 batch inputs x_b = (X b j)_(j<d) and E ≥ 0 "

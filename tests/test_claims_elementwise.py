@@ -14,13 +14,15 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
+from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
-                                  NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD,
+                                  NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
+                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.norm import l2_shift as _l2_shift
@@ -34,6 +36,10 @@ DX, DY = Mono.of(width=F(-1, 2), depth=F(1, 7)), Mono.of(width=F(1, 5))
 G = Mono.of(width=F(-1, 2), depth=F(1, 5))
 SIGMA, MU = Mono.of(width=F(-1, 4)), Mono.of(width=F(-1, 3), depth=F(-1, 6))
 TRAINING, INIT = rules.Assumptions(), rules.Assumptions(gradient_scale="init")
+
+
+def broadcast_mean(a, op, exponent=ONE):
+    return replace(a, broadcast_means=((op.output.name, BroadcastMean(exponent, "test statistic")),))
 
 
 def _with_terms(claim, terms):
@@ -141,6 +147,8 @@ def test_elementwise_claims_exponent_readings():
                                                        {"b": 1, "size_b": half, "total": -half}]
     assert EXPAND_FORWARD.terms == ((("x", F(1)),),)
     assert RESHAPE_FORWARD.terms == ((("x", F(1)),),)
+    assert RESHAPE_BACKWARD_SCATTER.terms == (
+        (("g", F(1)), ("output_size", F(1, 2)), ("input_size", F(-1, 2))),)
     # the sums over copies carry the same coefficients as the generic sum (claims.SUM_OF_MEAN_PLUS_NOISE)
     assert BROADCAST_BACKWARD_SUM.coef(0, "copies") == SUM_OF_MEAN_PLUS_NOISE.coef(0, "size")
     assert BROADCAST_BACKWARD_SUM.coef(1, "copies") == SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
@@ -259,7 +267,8 @@ def test_claim_exponent_equals_rule_backward():
     assert rules.backward(NORMALIZED_OP, [X, Y], G, p, DY, A) == [
         *ADD_BACKWARD.exponent(g=G), *NORMALIZED_RESIDUAL_BACKWARD.exponent(g=G, factor=DY + SIGMA)]
     assert rules.backward(CONCAT_OP, [X, Y], G, None, None, A) == [G, G]
-    assert rules.backward(RESHAPE_OP, [X], G, None, None, A) == RESHAPE_FORWARD.exponent(x=G)
+    assert rules.backward(RESHAPE_OP, [X], G, None, None, A) == RESHAPE_BACKWARD_SCATTER.exponent(
+        g=G, output_size=RESHAPE_OP.output.size, input_size=RESHAPE_OP.inputs[0].size)
     copies = EXPAND_OP.output.size - EXPAND_OP.inputs[0].size
     for assumptions, index in ((TRAINING, 0), (INIT, 1)):
         (got,) = rules.backward(EXPAND_OP, [X], G, None, None, assumptions)
@@ -267,22 +276,24 @@ def test_claim_exponent_equals_rule_backward():
 
 
 def test_claim_exponent_equals_rule_param_activation():
-    for assumptions, index in ((TRAINING, 0), (INIT, 1)):
+    for assumptions in (TRAINING, INIT):
         copies = rules._broadcast(BIAS_OP)
         assert copies != ONE and copies == Mono.of(width=1)
-        assert rules.param_activation(BIAS_OP, [X], assumptions) == \
-            BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=ONE, noise=ONE)[index]
+        assert rules.param_activation(BIAS_OP, [X], broadcast_mean(assumptions, BIAS_OP, ONE)) == copies
+        assert rules.param_activation(BIAS_OP, [X], broadcast_mean(
+            assumptions, BIAS_OP, Mono.of(width=-1))) == copies / 2
+        zero = replace(assumptions, broadcast_means=((BIAS_OP.output.name, BroadcastMean(None)),))
+        assert rules.param_activation(BIAS_OP, [X], zero) == copies / 2
         copies = rules._broadcast(GAIN_OP)
-        assert rules.param_activation(GAIN_OP, [X], assumptions) == \
-            GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)[index]
-        assert rules.param_activation(LERP_OP, [X, Y], assumptions) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(LERP_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
-        assert rules.param_activation(NORMALIZED_OP, [X, Y], assumptions) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(NORMALIZED_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
+        gain = GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)
+        assert rules.param_activation(GAIN_OP, [X], broadcast_mean(assumptions, GAIN_OP)) == gain[0].max(gain[1])
+        for op in (LERP_OP, NORMALIZED_OP):
+            expected = GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=X.max(Y), mean=ONE, noise=ONE)[0]
+            assert rules.param_activation(op, [X, Y], broadcast_mean(assumptions, op)) == expected
     # a norm's gain: the normalised input's entry scale (1 for an RMSNorm)
     norm = next(op for op in deep_transformer().ops if op.kind == "norm" and op.param is not None
                 and rules._broadcast(op) != ONE)
-    assert rules.param_activation(norm, [X], TRAINING) == GAIN_PARAM_GRADIENT.exponent(
+    assert rules.param_activation(norm, [X], broadcast_mean(TRAINING, norm)) == GAIN_PARAM_GRADIENT.exponent(
         copies=rules._broadcast(norm), x=_l2_shift(norm), mean=ONE, noise=ONE)[0]
 
 
@@ -378,17 +389,21 @@ def test_gain_delta_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_broadcast_backward_sum_claim_drives_the_rule(monkeypatch):
-    patch_claim(monkeypatch, rules, "BROADCAST_BACKWARD_SUM", _scaled(BROADCAST_BACKWARD_SUM, 0, "copies", 2))
+    changed = _scaled(BROADCAST_BACKWARD_SUM, 1, "copies", 2)
+    patch_claim(monkeypatch, rules, "BROADCAST_BACKWARD_SUM", changed)
     copies = rules._broadcast(BIAS_OP)
-    assert rules.param_activation(BIAS_OP, [X], TRAINING) == copies * 2
+    assert rules.param_activation(BIAS_OP, [X], broadcast_mean(TRAINING, BIAS_OP)) == \
+        changed.exponent(copies=copies, mean=ONE, noise=ONE)[1]
     big = EXPAND_OP.output.size - EXPAND_OP.inputs[0].size
-    assert rules.backward(EXPAND_OP, [X], G, None, None, TRAINING) == [G + big * 2]
+    assert rules.backward(EXPAND_OP, [X], G, None, None, TRAINING) == [G + big]
 
 
 # needs rule integration
 def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
-    patch_claim(monkeypatch, rules, "GAIN_PARAM_GRADIENT", _scaled(GAIN_PARAM_GRADIENT, 0, "copies", 2))
-    assert rules.param_activation(GAIN_OP, [X], TRAINING) == X + rules._broadcast(GAIN_OP) * 2
+    changed = _scaled(GAIN_PARAM_GRADIENT, 1, "copies", 2)
+    patch_claim(monkeypatch, rules, "GAIN_PARAM_GRADIENT", changed)
+    assert rules.param_activation(GAIN_OP, [X], broadcast_mean(TRAINING, GAIN_OP)) == changed.exponent(
+        copies=rules._broadcast(GAIN_OP), x=X, mean=ONE, noise=ONE)[1]
 
 
 # needs rule integration
@@ -450,7 +465,24 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
     assert rules.forward(RESHAPE_OP, [X], None, _Ctx()) == [X * 2]
     assert rules.delta(RESHAPE_OP, [X], [DX], None, _Ctx()) == [DX * 2]
+    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
+                _scaled(RESHAPE_BACKWARD_SCATTER, 0, "g", 2))
     assert rules.backward(RESHAPE_OP, [X], G, None, None, TRAINING) == [G * 2]
+    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
+                _scaled(RESHAPE_BACKWARD_SCATTER, 0, "output_size", 1))
+    graph = Graph()
+    source = graph.input("source", graph.dim("source_width", width=1))
+    selection = graph.slice(source, (graph.dim("selected"),), "selected").producer
+    assert rules.backward(selection, [X], G, None, None, TRAINING) == [
+        G + selection.output.size - selection.inputs[0].size / 2]
+
+
+def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
+    graph = Graph()
+    source = graph.input("source", graph.dim("source_width"))
+    grown = graph.slice(source, (graph.dim("grown_width", width=1),), "grown").producer
+    with pytest.raises(ValueError, match="injective selection"):
+        rules.backward(grown, [X], G, None, None, TRAINING)
 
 
 # needs rule integration

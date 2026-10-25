@@ -5,6 +5,7 @@
    K z = e_b has a solution z. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.PivotsMu
+import TensorEngine.Proofs.MuonBatch.Shift
 
 set_option linter.deprecated false
 

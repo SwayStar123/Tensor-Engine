@@ -4,6 +4,7 @@
    depth recursion (claim `attention_sublayer_bounds`): an exact telescope θ → O' → (O', V') → (O', V', Q') →
    (O', V', Q', K') → θ' for the own changes, and the prop channel's Lipschitz bound in the prefix norm. The bounds read
    a feature map only through its mean-square gain and Lipschitz constant ρ and its step's gain μ (`FeatG`, `FeatS`). -/
+import TensorEngine.Proofs.TrainedAttention.NormDet
 import TensorEngine.Proofs.TrainedStack.AttnOps
 import TensorEngine.Proofs.TrainedStack.PairStack
 

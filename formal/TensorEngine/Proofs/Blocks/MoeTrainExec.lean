@@ -10,10 +10,7 @@
    Exact identities (every width, every weight value, every stream): the step-1 logits, pre-activations, readout
    adjoint and output are the block-local maps of `MoeTrain.lean` at (c_x, f0) and the step-0 block rows
    (`mx_r1`, `mx_u1`, `mx_a1`, `mx_f1`), using the adjoint identity f = (1/n) <W_downᵀ 1/√(m N df), ĝ>. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.MoeTrainTie
 
 open MeasureTheory ProbabilityTheory Filter Topology

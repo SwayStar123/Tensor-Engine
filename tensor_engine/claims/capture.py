@@ -4,8 +4,8 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "Capture"
-LEAN_IMPORTS = ("Mathlib.Analysis.Normed.Module.Basic", "Mathlib.Analysis.SpecificLimits.Normed",
-                "TensorEngine.OpsReal.Updates")
+LEAN_IMPORTS = ( "Mathlib.Analysis.SpecificLimits.Normed",
+                "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 CAPTURE_FRAME = Claim(
@@ -38,6 +38,21 @@ CAPTURE_DESCENT = Claim(
 ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps →
   {k_lower} * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
     ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
+""",
+)
+
+LINEAR_MEAN_DECOMPOSITION = Claim(
+    name="linear_mean_decomposition",
+    used_by=("capture.certificates (rule B: decomposition of the single-use plain linear weight VJP identified by "
+             "pairing.FIRST_STEP_DESCENT into its position-mean term and centred remainder)"),
+    statement=("The shared `Ops.linearWeightVjp` for one executed plain linear op splits exactly into its "
+               "position-mean term and centred remainder."),
+    terms=(),
+    lean_identity="""
+∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
+  Ops.linearWeightVjp k y x i l =
+    (N : ℝ) * k * ((N : ℝ)⁻¹ * ∑ j, y j i) * ((N : ℝ)⁻¹ * ∑ j, x j l) +
+      k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
 """,
 )
 
@@ -110,6 +125,14 @@ def ledger(mu: float) -> float:
     return mu ** 2 / (1 - mu)
 
 
-CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND, TIED_COHERENCE)
+CLAIMS: tuple[Claim, ...] = (
+    CAPTURE_FRAME,
+    CAPTURE_DESCENT,
+    LINEAR_MEAN_DECOMPOSITION,
+    LEDGER_BOUND,
+    KEY_POSITION_NULL,
+    CONE_BOUND,
+    TIED_COHERENCE,
+)
 
 __all__ = claim_exports(globals())

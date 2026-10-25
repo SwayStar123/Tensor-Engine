@@ -16,14 +16,14 @@ from .core import Claim, claim_exports
 
 AREA = "Programs"
 # definitions the statements are about
-LEAN_IMPORTS = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.Distributions.Gaussian.Real",
-                "Mathlib.Probability.Moments.Covariance",
-                "TensorEngine.Proofs.Programs.Defs", "TensorEngine.Proofs.Programs.Transpose.Defs",
-                "TensorEngine.Ops.Elementwise", "TensorEngine.Proofs.Gelu.Pointwise",
-                "TensorEngine.Proofs.Programs.General.Defs", "TensorEngine.Proofs.Programs.Training.Defs",
-                "TensorEngine.Proofs.Programs.General.X.MMom", "TensorEngine.Proofs.Programs.General.X.MlpDefs",
-                "TensorEngine.Proofs.Programs.General.X.MlpTDefs", "TensorEngine.Proofs.Programs.Degenerate.Defs",
-                "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs")
+LEAN_IMPORTS: tuple[str, ...] = (
+                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
+                                 "TensorEngine.Proofs.Gelu.Pointwise", "TensorEngine.Proofs.Programs.Degenerate.Defs",
+                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.Programs.General.X.MMom",
+                                 "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
+                                 "TensorEngine.Proofs.Programs.Training.Defs",
+                                 "TensorEngine.Proofs.Programs.Transpose.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _PROGRAM = ("Program (`Programs.gvarsR`): M square n x n matrices W_0, ..., W_(M-1) with iid N(0, 1) entries "
@@ -1725,6 +1725,10 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.tMo_q", "Programs.GenX.tInv_succ", "Programs.GenX.tState_out", "Programs.GenX.tExec_out_limit",
     "Programs.Training.rowProg_limit", "Programs.Training.lln_LPS", "Programs.Training.LPS.jump",
     "Programs.Training.LPS.ratio", "Programs.Training.noAtom_zero", "Programs.Training.rsA_moment_bound",
+    "Programs.Training.rsA_scalar_first_moment", "Programs.Training.rsA_scalar_first_moment_coeff_nonneg",
+    "Programs.Training.rsA_scalar_second_moment", "Programs.Training.rsA_scalar_second_moment_sqrt",
+    "Programs.Training.rsA_scalar_second_moment_coeff_nonneg",
+    "Programs.Training.rsA_scalar_preactivation",
     "Programs.Training.relu_adam_feature_integral_pos", "Programs.Training.silu_adam_feature_integral_pos",
     "Programs.Training.gelu_adam_feature_integral_pos", "Programs.Training.relu_adam_feature_limit_pos",
     "Programs.Training.silu_adam_feature_limit_pos", "Programs.Training.gelu_adam_feature_limit_pos",

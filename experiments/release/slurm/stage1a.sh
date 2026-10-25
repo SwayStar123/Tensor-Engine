@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+dry=false
+[[ ${1:-} == --dry-run ]] && dry=true
+repo=$(git rev-parse --show-toplevel) || { echo "run stage1a.sh from the repository root" >&2; exit 1; }
+cd "$repo"    # the sbatch paths below are relative to the repository root
+source "$repo/experiments/release/slurm/env.sh"
+"${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase tiny
+"${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase gpuresume
+list=$RELEASE_ROOT/configs/small/stage1a.tasks
+printf -v python_command '%q ' "${release_python[@]}"
+python_command=${python_command% }
+mkdir -p "$(dirname "$list")"
+: >"$list"
+for generated in \
+    "$RELEASE_ROOT/configs/small/smoke-tiny-n1.list" \
+    "$RELEASE_ROOT/configs/small/smoke-gpuresume-n1.list"; do
+    [[ -f $generated ]] || { echo "sweep did not write $generated" >&2; exit 1; }
+    while IFS= read -r config; do
+        [[ -n $config ]] && printf '%s -m experiments.release.train %q\n' "$python_command" "$config" >>"$list"
+    done <"$generated"
+done
+for arch in llama deepseek; do
+    printf '%s -m experiments.release.coord --arch %q --out %q\n' \
+        "$python_command" "$arch" "$RELEASE_ROOT/coord/$arch.json" >>"$list"
+done
+count=$(awk 'NF && $1 !~ /^#/' "$list" | wc -l)
+elements=$(( (count + 3) / 4 ))
+if $dry; then
+    echo "stage1a: $count tasks in $elements array elements"
+else
+    job=$(sbatch --parsable --account="${ACCOUNT:?}" --array="0-$((elements - 1))" \
+        experiments/release/slurm/pack.sbatch "$list" 4)
+    echo "stage1a: $job"
+fi
+echo "collect: ${release_python[*]} -m experiments.release.collect --stage 1a --root $RELEASE_ROOT"

@@ -7,7 +7,6 @@
    Layout of the input: S n T, then η, the labels y (S), the tokens H (S x n), W_Q, W_K, W_V, W_O (n x n each), v (n).
    Output of step t = 0..T: f (S), scores (S x S), attention weights (S x S), dP = attendBackP (S x S). Loss
    Σ_p (f_p − y_p)²/2 (ℓ_p' = f − y_p), SGD learning rate η n. -/
-import TensorEngine.Ops
 import TensorEngine.Ops.Attention
 
 namespace TensorEngine.Programs.AttnNet.Gen

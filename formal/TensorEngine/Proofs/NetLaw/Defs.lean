@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
+import TensorEngine.Proofs.Programs.Adam.Defs
 
 namespace TensorEngine.Programs.GenX
 
@@ -39,3 +39,20 @@ def programNetworkWeights {M n : ℕ} (Ws : Idx M n → ℝ)
 end
 
 end TensorEngine.Programs.GenX
+
+namespace TensorEngine.Programs.AdamMlp
+
+/-- Embed network weights into Adam's executed state with zero moments. -/
+def networkState {n : ℕ}
+    (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) : Net n where
+  U := θ.1
+  W := θ.2.1
+  v := θ.2.2
+  mU := 0
+  wU := 0
+  mW := 0
+  wW := 0
+  mv := 0
+  wv := 0
+
+end TensorEngine.Programs.AdamMlp

@@ -1,5 +1,5 @@
 /- The finite-width RMS-normalisation backward row used by the executed Adam program. -/
-import TensorEngine.Proofs.NormAdam.Congr
+import TensorEngine.Proofs.NormAdam.Construction
 import TensorEngine.Proofs.NormLimit.NetGrad
 
 open Finset

@@ -8,7 +8,6 @@
    W_0 − η Σ_(r<tP) wt_r δh2_r act(h1_r)ᵀ/√n, and the output on x_b is the program moment f_(tP+b). Every width,
    every weight value. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Prog
 
 noncomputable section

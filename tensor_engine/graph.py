@@ -28,9 +28,21 @@ from .exponents import ONE, Mono, Number
 class Dim:
     name: str
     size: Mono  # how the dimension grows, e.g. Mono.of(width=1)
+    base_size: int | None = None  # exact size at the reference point (frontend traces record this)
+
+    @property
+    def extent(self) -> int | None:
+        """The exact extent at every shape: a fixed dimension's base size."""
+        return None if self.size.powers else self.base_size
 
     def __str__(self) -> str:
         return self.name
+
+    def validate_extent(self, value: int) -> None:
+        if self.extent is not None and value != self.extent:
+            raise ValueError(
+                f"dimension {self.name!r} has exact extent {self.extent}, not base size {value}"
+            )
 
 
 def total_size(dims: tuple[Dim, ...]) -> Mono:
@@ -133,6 +145,14 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
 
+    @property
+    def has_copies(self) -> bool:
+        """A parameter use whose output is larger than the extent of the parameter it uses (a bias slice is only
+        part of it), so its gradient sums over broadcast copies."""
+        if self.param is None:
+            return False
+        return self.output.size != total_size(self.attrs.get("bias_dims", self.param.out_dims))
+
     # The multiplier convention (the ``factor`` / ``free_axes`` attrs): an op has it only if its builder set
     # ``factor``; a Mono is a fixed multiplier, None one the engine derives (`Graph.free_scales`).
     @property
@@ -199,11 +219,13 @@ class Graph:
         self.position_extents: dict[tuple[str, int], int] = {}   # (graph input, axis) -> its traced position count
 
     # ----- declarations -------------------------------------------------------------
-    def dim(self, name: str, **axes: Number) -> Dim:
+    def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
         """A feature dimension; ``dim("hidden", width=1)`` grows with width, ``dim("vocab")`` is fixed."""
         if name in self.dims:
             raise ValueError(f"duplicate dim {name!r}")
-        d = Dim(name, Mono.from_dict(axes))
+        if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
+            raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
+        d = Dim(name, Mono.from_dict(axes), base_size)
         self.dims[name] = d
         return d
 
@@ -319,11 +341,48 @@ class Graph:
             param: Param | None = None, **attrs) -> Tensor:
         from .primitives import of
 
+        reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
+        if reductions:
+            if not any(op.param is param for op in self.ops):
+                del self.params[param.name]
+            reduced = ", ".join(reductions)
+            raise ValueError(
+                f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
+                "downstream parameter-gradient position counts are not represented"
+            )
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
         return op.output
+
+    @staticmethod
+    def _untracked_position_reductions(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
+        """Growing position reductions upstream of inputs, whose remaining use count is not yet represented."""
+        reductions = [op.output.name for op in Graph._upstream_ops(inputs)
+                      if (count := op.attrs.get("untracked_position_count")) is not None and count.powers]
+        return tuple(sorted(reductions))
+
+    @staticmethod
+    def _upstream_ops(inputs: tuple[Tensor, ...]):
+        pending = list(inputs)
+        seen = set()
+        while pending:
+            tensor = pending.pop()
+            if tensor in seen:
+                continue
+            seen.add(tensor)
+            op = tensor.producer
+            if op is None:
+                continue
+            yield op
+            pending.extend(op.inputs)
+
+    @staticmethod
+    def _upstream_trainable_parameters(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
+        parameters = {op.param.name for op in Graph._upstream_ops(inputs)
+                      if op.param is not None and op.param.trainable}
+        return tuple(sorted(parameters))
 
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
                         name: str | None = None) -> Mono:
@@ -363,6 +422,13 @@ class Graph:
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
         return g
+
+    @property
+    def scaling_axes(self) -> set[str]:
+        """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes) grows with."""
+        scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
+                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono))]
+        return {axis for scale in scales for axis in scale.axes}
 
     @property
     def free_scales(self) -> list[Op]:

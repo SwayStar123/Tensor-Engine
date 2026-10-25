@@ -6,15 +6,11 @@
    `AdamPositions` model with the roles of positions and logits exchanged, the norm mean), `Softmax` (the softmax backward
    map's second moment), `Chi` (the lower side of the norm mean), `Coherent` (the coherent energy of a step's change of a logit, and the Jacobian covariance), `Wishart` (the second
    moments of a Gaussian map composed after a fixed Jacobian, through the fourth-moment identity of Gaussian coordinates). The numeric enclosure of Muon's p^5(1) is proved here by exact rational arithmetic. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.StepConstants
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.StepConstants.Gain
-import TensorEngine.Proofs.StepConstants.Expect
-import TensorEngine.Proofs.StepConstants.Chi
 import TensorEngine.Proofs.StepConstants.ChiMean
 import TensorEngine.Proofs.StepConstants.Coherent
+import TensorEngine.Proofs.StepConstants.Gain
 import TensorEngine.Proofs.StepConstants.Softmax
 import TensorEngine.Proofs.StepConstants.Wishart
 
@@ -72,5 +68,22 @@ theorem step_function_space_coherent_identity_holds : step_function_space_cohere
 theorem readout_coherence_identity_holds : readout_coherence_identity := by
   intro Ω _ _ p n W hW hind A hA
   exact StepConstants.wishart_moments W hW hind A hA
+
+theorem quintic_divided_difference_identity_holds : quintic_divided_difference_identity := by
+  constructor
+  · intro a b c s t hst hneg
+    have hts : t - s ≠ 0 := sub_ne_zero.mpr (Ne.symm hst)
+    have hplus : t + s ≠ 0 := by
+      intro h
+      apply hneg
+      linarith
+    have hden : t ^ 2 - s ^ 2 ≠ 0 := by
+      rw [sq_sub_sq]
+      exact mul_ne_zero hplus hts
+    field_simp [hden]
+    ring
+  · intro a b c s hs
+    field_simp [hs]
+    ring
 
 end TensorEngine

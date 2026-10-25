@@ -1,0 +1,71 @@
+"""Claims and numerical checks for a gradient summed over positions."""
+import math
+
+import pytest
+import torch
+
+from tensor_engine.torch_precond import chain_direction
+
+
+DT = torch.float64
+
+
+def _action(delta, x, eps):
+    gradient = delta.T @ x
+    update = chain_direction("adam", gradient, {}, 1, (0.9, 0.99), eps)
+    action = x @ update.T
+    return gradient, update, action
+
+
+def test_positive_part_square_jensen_on_finite_law():
+    values = torch.tensor([-3.0, -0.5, 1.0, 7.0], dtype=DT)
+    probabilities = torch.tensor([0.1, 0.2, 0.3, 0.4], dtype=DT)
+    for cutoff in (-2.0, 0.75, 8.0):
+        left = max(0.0, (probabilities * values).sum().item() - cutoff) ** 2
+        right = (probabilities * (values - cutoff).clamp_min(0).square()).sum().item()
+        assert left <= right
+
+
+def test_fixed_gaussian_row_abs_sum_matches_closed_form():
+    samples, positions, width, scale = 100_000, 5, 7, 0.8
+    generator = torch.Generator().manual_seed(161803)
+    coefficients = torch.randn(positions, generator=generator, dtype=DT)
+    inputs = scale * torch.randn(samples, positions, width, generator=generator, dtype=DT)
+    observed = torch.einsum("k,skr->sr", coefficients, inputs).abs().sum(dim=1).mean().item()
+    expected = width * math.sqrt(2 / math.pi) * scale * coefficients.norm().item()
+    assert observed == pytest.approx(expected, rel=0.01)
+
+
+def test_large_sum_event_forces_adam_gain():
+    for total, eps, theta, variance in ((3.0, 1.0, 0.5, 4.0), (-2.0, 0.5, 0.25, 4.0)):
+        assert eps**2 <= theta * variance <= total**2
+        gain_sq = (total / (abs(total) + eps)) ** 2
+        assert gain_sq >= 0.25
+
+
+def test_deterministic_block_pairing_on_executed_elementwise_first_step():
+    generator = torch.Generator().manual_seed(2718)
+    for eps in (0.0, 0.07, 0.4):
+        delta = torch.randn(7, 3, generator=generator, dtype=DT)
+        x = torch.randn(7, 11, generator=generator, dtype=DT)
+        gradient, _, action = _action(delta, x, eps)
+        energy = delta.square().sum() * action.square().sum()
+        dense_lower = (gradient.abs().sum() - gradient.numel() * eps).clamp_min(0).square()
+        nnz_lower = (gradient.abs().sum() - gradient.count_nonzero() * eps).clamp_min(0).square()
+        assert dense_lower <= energy * (1 + 1e-12)
+        assert nnz_lower <= energy * (1 + 1e-12)
+
+
+def test_gaussian_position_bound_matches_direct_monte_carlo_at_zero_damping():
+    samples, positions, width, scale = 2000, 5, 17, 0.8
+    generator = torch.Generator().manual_seed(314159)
+    coefficients = torch.randn(positions, generator=generator, dtype=DT)
+    delta = coefficients[:, None]
+    values = []
+    for _ in range(samples):
+        x = scale * torch.randn(positions, width, generator=generator, dtype=DT)
+        _, _, action = _action(delta, x, 0.0)
+        values.append(action.square().sum())
+    estimate = torch.stack(values).mean().item()
+    lower = width ** 2 * (2 / math.pi) * scale ** 2
+    assert lower <= estimate

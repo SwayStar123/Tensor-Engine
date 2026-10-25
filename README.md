@@ -65,8 +65,9 @@ Every coefficient is an exact rational monomial or min/max envelope, zero initia
 provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
 untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
-`load_rules` reconstructs the rules and their reference sizes. A Muon parameter's rule also carries its input-capture
-certificate (`Rule.capture`, exported under `capture`).
+`load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
+(`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
+exported under `capture`).
 
 For a hand-built IR, the same path starts with a `Graph`:
 

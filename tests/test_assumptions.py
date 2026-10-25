@@ -4,8 +4,8 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import (Assumptions, Beta, Coherence, GradientScale, JointLaw, Mono, Propagation, Structure,
-                           TrainingScale)
+from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
+                           Structure, TrainingScale)
 from tensor_engine import rules
 from tensor_engine.solve import CHANNELS
 
@@ -63,6 +63,12 @@ def test_fields_format_as_the_old_strings(field):
 def test_unknown_values_raise(kwargs):
     with pytest.raises(ValueError):
         Assumptions(**kwargs)
+
+
+def test_duplicate_broadcast_means_raise():
+    with pytest.raises(ValueError, match="duplicate broadcast_means outputs.*use"):
+        Assumptions(broadcast_means=(("use", BroadcastMean(Mono())),
+                                     ("use", BroadcastMean(Mono.of(width=-1)))))
 
 
 def test_helpers_accept_strings_and_members():

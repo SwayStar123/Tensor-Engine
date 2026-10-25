@@ -3,8 +3,8 @@
    parameterization solve derives, checked by the differential test). The norm's delta divides by its input's scale,
    the concatenation's, which is attained through its first part (claims.CONCAT_FORWARD's exact size-weighted mean
    from below, the part's dominance computed on the evaluator's inputs). -/
-import TensorEngine.Proofs.RuleCheck.LowerConcat
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
+import TensorEngine.Proofs.RuleCheck.LowerConcat
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

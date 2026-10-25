@@ -1,5 +1,9 @@
 /- Soundness of the linear map's delta in every channel and for every update structure. -/
-import TensorEngine.Proofs.RuleCheck.PerOp4
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Delta4Basic
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.Present
+import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

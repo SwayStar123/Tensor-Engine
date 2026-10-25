@@ -3,7 +3,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AdamPositions.Model
 import TensorEngine.Proofs.StepConstants.Wishart
 
 open MeasureTheory ProbabilityTheory

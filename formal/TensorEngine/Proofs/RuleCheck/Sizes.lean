@@ -10,8 +10,8 @@
    The per-op theorems read sizes through `n_exact`-style real counts `N^v`; a Θ count enters a claim's hypothesis
    (a bound ms ≤ g² / n, a lower bound c n qx ≤ ...) and is converted by the bound that points the right way
    (`SizeTheta.lower_le`, `SizeTheta.le_upper`), the constants absorbed into the claim's constant. -/
-import TensorEngine.Proofs.RuleCheck.Scale
 import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
+import TensorEngine.Proofs.RuleCheck.Scale
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -88,6 +88,13 @@ theorem SizeTheta.le_rpow {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
     ∃ c : ℝ, 0 < c ∧ ∀ N : ℝ, 1 ≤ N → (n N : ℝ) ≤ c * N ^ val A r e :=
   let ⟨_, c2, _, hc2, h⟩ := h
   ⟨c2, hc2, fun N hN => (h N hN).2⟩
+
+theorem SizeTheta.rpow_le {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
+    ∃ c : ℝ, 0 < c ∧ ∀ N : ℝ, 1 ≤ N → N ^ val A r e ≤ c * n N := by
+  obtain ⟨c1, _, hc1, _, h⟩ := h
+  refine ⟨c1⁻¹, inv_pos.2 hc1, fun N hN => ?_⟩
+  rw [inv_mul_eq_div, le_div_iff₀ hc1]
+  linarith [(h N hN).1]
 
 theorem SizeTheta.mul {n m : ℝ → ℕ} {e1 e2 : Exp} (h1 : SizeTheta A r n e1) (h2 : SizeTheta A r m e2) :
     SizeTheta A r (fun N => n N * m N) (e1.add e2) := by

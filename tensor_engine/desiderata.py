@@ -20,6 +20,8 @@ class Read:
     forward_attained: bool      # the input's forward scale rests on attained claims
     change_attained: bool       # the input's change scale rests on attained claims
     parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
+    ratio: bool = False         # the read is the tensor's init scale over its trained scale (``gain`` applied)
+    diagnostic: bool = False    # report separately from derivation failures
 
     @property
     def attained(self) -> bool:
@@ -40,10 +42,14 @@ class Read:
 
     def scale(self, derivation):
         """The read's upper-bound envelope of forward/change alternatives, including its gain."""
+        if self.ratio:
+            return derivation.forward[self.tensor] - derivation.trained(self.tensor) + self.gain
         return mono_max([v for v in self._scales(derivation) if v is not None]) + self.gain
 
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
+        if self.ratio:
+            return self.scale(derivation) if self.forward_attained else None
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
@@ -69,8 +75,8 @@ class Desideratum:
 
 
 class DesiderataReport:
-    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_builder`, `desiderata_built`,
-    `uniqueness_report` are declared there): what the derivation says about the desiderata."""
+    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_builder`,
+    `desiderata_built`, `uniqueness_report` are declared there): what the derivation says about the desiderata."""
 
     @property
     def desiderata(self) -> tuple[Desideratum, ...]:
@@ -124,10 +130,18 @@ class DesiderataReport:
                 if r.enforced and ray not in (None, "unknown")}
 
     def degenerate_issues(self) -> list[str]:
-        """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
-        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
-                f"{ray_label(ray)}: the read (trained: init scale or change) {self._read(r)} vanishes there"
-                for r, ray in self.regimes().items() if ray not in (None, "unknown")]
+        """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does."""
+        return self._regime_messages(diagnostic=False)
+
+    def diagnostic_issues(self) -> list[str]:
+        """A diagnostic per unenforced read `regimes` finds vanishing, naming a ray where it does."""
+        return self._regime_messages(diagnostic=True)
+
+    def _regime_messages(self, *, diagnostic: bool) -> list[str]:
+        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
+                f"{'its trained scale' if r.ratio else 'its own O(1) scale'} on the ray {ray_label(ray)}: the read "
+                f"({'init / trained' if r.ratio else 'trained: init scale or change'}) {self._read(r)} vanishes there"
+                for r, ray in self.regimes().items() if r.diagnostic is diagnostic and ray not in (None, "unknown")]
 
     def _structure(self) -> None:
         """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
@@ -135,21 +149,24 @@ class DesiderataReport:
         if self.reads is None or self.exempt is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
             from . import solve
-            _, _, _, self.reads, self.exempt, _, _ = solve._build(
-                self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
+            built = solve._build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
+            self.reads, self.exempt = built.reads, built.exempt
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
         ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated.
         ``"coupled"`` records the rays where enforcement fell back to the order's solution, with the reason: sampled
         rays (these can be unmet even when each axis alone satisfies the requirements) and axes whose case split was
-        abandoned at its limit."""
+        abandoned at its limit. ``"conflict"`` records the rays where stability proves the stated desiderata infeasible
+        (a forced tradeoff, not a failed derivation), with the infeasibility reason."""
         self._structure()
         found = {"nondegenerate": self._nondegenerate_violations(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
             result["coupled"] = dict(self.coupled_unmet)
+        if self.desiderata_conflicts:
+            result["conflict"] = dict(self.desiderata_conflicts)
         return result
 
 
@@ -229,7 +246,8 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
             best = (key, result)
     if best is None:
         what = "stability case split" if chosen.family == "stability" else "desideratum"
-        raise solve.Infeasible(f"[{axis}] no alternative of the {what} '{chosen.why}' is attainable")
+        ray = axis if isinstance(axis, str) else ray_label(axis)
+        raise solve.Infeasible(f"[{ray}] no alternative of the {what} '{chosen.why}' is attainable")
     return best[1]
 
 

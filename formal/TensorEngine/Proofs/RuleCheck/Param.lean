@@ -1,7 +1,10 @@
 /- Soundness of the model's `param_activation` (`rules.param_activation`): the gradient of an effective parameter has
    entries (output gradient) × (this activation), so the parameter gradient's quantity has the scale g + the rule's
    exponent. -/
-import TensorEngine.Proofs.RuleCheck.Backward2
+import TensorEngine.Proofs.RuleCheck.Backward2Basic
+import TensorEngine.Proofs.RuleCheck.Delta4Basic
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Rules.Model
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

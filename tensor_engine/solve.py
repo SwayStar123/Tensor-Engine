@@ -63,9 +63,11 @@ import highspy
 import numpy as np
 
 from . import copies, primitives, rules
+from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
-from .claims.core import claims_used
+from .claims.core import claim_terms_used, claims_used
+from .claims.attainment import attains_table, forward_upper_only
 from .assumptions import (STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -108,6 +110,36 @@ class Frozen(str):
     """The reason of an LP row built from the exact forward scales of the previous solve (a rule that reads a scale
     negatively, `_LPContext.sound`): its constants are the scales of the tensors at x*, so a rescaling that moves such a
     tensor's scale is a symmetry of the derivation (`derive` re-solves its fixed point) but changes these rows."""
+
+
+@dataclass(frozen=True)
+class PruningStep:
+    """One ordered rewrite made by `_pruned`; implications are (source, target), with None meaning everywhere."""
+    kind: str
+    position: int
+    source: Desideratum
+    target: Desideratum | None
+    implications: tuple[tuple[Affine | None, Affine], ...]
+
+
+@dataclass(frozen=True)
+class Pruning:
+    before: tuple[Desideratum, ...]
+    after: tuple[Desideratum, ...]
+    steps: tuple[PruningStep, ...]
+
+
+@dataclass(frozen=True)
+class Build:
+    rows: list
+    stability: tuple[Desideratum, ...]
+    desiderata: tuple[Desideratum, ...]
+    reads: tuple[Read, ...]
+    exempt: tuple[str, ...]
+    divided: frozenset[str]
+    forward_attainment: dict
+    imposed: tuple[tuple[frozenset[str], Desideratum], ...]
+    pruning: Pruning
 
 
 @dataclass
@@ -182,8 +214,10 @@ class Derivation(DesiderataReport):
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
+    desiderata_conflicts: dict[str, str] = field(default_factory=dict)  # rays where stability proves them infeasible
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
+    pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
@@ -283,8 +317,8 @@ class _LPContext(_Channels):
         self.reads: list[tuple[Tensor | str, str, bool, Mono]] = []   # (a tensor, or the op's parameter's name, ...)
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
-        self.bounded: set[str] = set()     # tensors whose forward scale rests on an unattained claim (an upper bound)
-        self.divided: set[str] = set()     # those of them a rule reads negatively (divides by)
+        self.bounded: set[str] = set()     # tensors whose forward scale may rest on an unattained claim
+        self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
 
     def le(self, expr, bound: Mono, why: str) -> None:
         if not isinstance(expr, Affine):
@@ -329,7 +363,7 @@ class _LPContext(_Channels):
         exact = {v: self.divisors[v.owner] for v in negative if v.kind == "F" and v.owner in self.divisors}
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact}
         self.used_known = self.used_known or bool(known)
-        self.divided |= {v.owner for v in negative if v.owner in self.bounded}
+        self.divided |= {v.owner for v in negative if v.kind == "F"}
         return _substitute(expr, {**exact, **known})
 
     def saturate(self, op: Op, x, cap):
@@ -383,6 +417,57 @@ def _substitute(expr: Affine, values: dict) -> Affine:
     return out
 
 
+def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int) -> list[Affine]:
+    """The op's forward terms over symbolic inputs and parameter scales, to name each term's role."""
+    name = op.param.name if op.param else None
+    ctx = _LPContext(a, known)
+    ctx.operands, ctx.parameter = op.inputs, name
+    param = None if concrete is None else ParamScales(
+        *(Affine.var(Var(kind, name)) if getattr(concrete, kind) is not None else None
+          for kind in ("sigma", "mu", "grown")))
+    terms = rules.forward(op, [Affine.var(Var("F", t.name)) for t in op.inputs], param, ctx)
+    if len(terms) != count:
+        raise DerivationError(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
+    return [term if isinstance(term, Affine) else Affine(term) for term in terms]
+
+
+def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
+    """Divisors whose maximal forward envelope has no attained alternative in some region."""
+    attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
+
+    def value(variable: Var, use_attained: bool):
+        if variable.kind == "F":
+            return attained[variable.owner] if use_attained else d.forward[variable.owner]
+        if variable.kind == "alpha":
+            return d.evaluated_factors[variable.owner]
+        if variable.kind in ("sigma", "mu", "grown"):
+            source = d.scales[variable.owner] if variable.kind == "grown" else d.params[variable.owner]
+            scale = getattr(source, variable.kind)
+            if scale is None:     # the symbolic pass only names scales the concrete rule read, so a parameter has them
+                raise DerivationError(f"forward alternative reads absent {variable}")
+            return scale
+        raise DerivationError(f"forward alternative reads unsupported {variable}")
+
+    for op in d.graph.ops:
+        if op.output not in alternatives:
+            continue
+        all_terms = []
+        attained_terms = []
+        for term, locally_attained in alternatives[op.output]:
+            all_terms.append(_substitute(term, {v: value(v, False) for v, _ in term.coeffs}).const)
+            dependencies = [v for v, coefficient in term.coeffs if v.kind == "F" and coefficient]
+            if (locally_attained and all(v.owner in attained for v in dependencies)
+                    and all(attained[v.owner] == d.forward[v.owner]
+                            for v, coefficient in term.coeffs if v.kind == "F" and coefficient < 0)):
+                attained_terms.append(_substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
+        full = mono_max(all_terms)
+        if full != d.forward[op.output.name]:
+            raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
+        if attained_terms:
+            attained[op.output.name] = mono_max(attained_terms)
+    return frozenset(name for name in divided if attained.get(name) != d.forward[name])
+
+
 # upper-bound variables (each <= 1 by its own row): forward, trained, stream change, copy deviation, change and noise per
 # channel
 BOUND_KINDS = frozenset({"F", "T", "S", "V", *("D" + c for c in Channel), *("N" + c for c in Channel)})
@@ -404,7 +489,7 @@ def _nonpositive(expr: Affine) -> bool:
     return all(c > 0 and _bound(v) for v, c in expr.coeffs) and expr.const.le(ONE)
 
 
-def _pruned(desiderata: list[Desideratum]) -> tuple[Desideratum, ...]:
+def _pruned(desiderata: list[Desideratum]) -> Pruning:
     """The desiderata without what changes no feasible point (so neither the union of polyhedra nor its lexicographic
     maximum): an alternative another alternative of the same desideratum implies (b <= a everywhere, so a <= 0 gives
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
@@ -412,19 +497,51 @@ def _pruned(desiderata: list[Desideratum]) -> tuple[Desideratum, ...]:
     def implies(a: Affine, b: Affine) -> bool:
         return _nonpositive(b - a)
 
-    reduced = []
-    for d in desiderata:
-        alternatives = list(dict.fromkeys(d.alternatives))
+    current = list(desiderata)
+    steps = []
+    position = 0
+    while position < len(current):
+        d = current[position]
+        alternatives = list(d.alternatives)
+        seen = []
+        index = 0
+        while index < len(alternatives):
+            alternative = alternatives[index]
+            if alternative in seen:
+                del alternatives[index]
+                replacement = replace(d, alternatives=tuple(alternatives))
+                steps.append(PruningStep("duplicate", position, d, replacement, ((alternative, alternative),)))
+                current[position] = replacement
+                d = replacement
+            else:
+                seen.append(alternative)
+                index += 1
         for a in list(alternatives):
-            if any(b != a and implies(a, b) for b in alternatives):
+            target = next((b for b in alternatives if b != a and implies(a, b)), None)
+            if target is not None:
+                replacement = replace(d, alternatives=tuple(x for x in alternatives if x != a))
+                steps.append(PruningStep("alternative", position, d, replacement, ((a, target),)))
+                current[position] = replacement
+                d = replacement
                 alternatives.remove(a)
-        if not any(_nonpositive(a) for a in alternatives):
-            reduced.append(replace(d, alternatives=tuple(alternatives)))
-    kept = list(reduced)
-    for d in reduced:
-        if any(e is not d and all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives) for e in kept):
-            kept.remove(d)
-    return tuple(kept)
+        always = next((a for a in alternatives if _nonpositive(a)), None)
+        if always is not None:
+            steps.append(PruningStep("always", position, d, None, ((None, always),)))
+            del current[position]
+        else:
+            position += 1
+    position = 0
+    while position < len(current):
+        d = current[position]
+        witness = next((e for e in current if e is not d and
+                        all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
+        if witness is not None:
+            pairs = tuple((x, next(y for y in d.alternatives if implies(x, y))) for x in witness.alternatives)
+            steps.append(PruningStep("desideratum", position, d, witness, pairs))
+            del current[position]
+        else:
+            position += 1
+    return Pruning(tuple(desiderata), tuple(current), tuple(steps))
 
 
 def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
@@ -532,11 +649,8 @@ def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok
 
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False):
-    """The stability rows (each ``expr <= 0``), the desiderata the assumptions ask for (`Desideratum`; only if
-    ``with_desiderata``: they cost as much as the rows), the names of the tensors read through a saturating op and the
-    outputs of ops whose rules read an unattained claim (`Claim.unattained`: no desideratum applies to them), and the
-    tensors whose forward scale rests on such a claim that a rule divides by (`assumptions.attained_divisors`), for
-    the LP of `_solve`.
+    """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
+    forward alternatives.
 
     Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
     tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
@@ -554,6 +668,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     imposed_ancestors = _imposed_ancestors(graph)
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
+    forward_metadata: dict[Tensor, tuple[Op, list[Affine], list, bool]] = {}
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = _unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
@@ -583,16 +698,23 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
+        ctx.divided.update(op.inputs[read.input_index].name for read in primitives.of(op).regime_reads(op)
+                           if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
         claims = ExitStack()
-        used = claims.enter_context(claims_used())          # the claims this op's rules read
+        used = claims.enter_context(claims_used())
+        term_reads = claims.enter_context(claim_terms_used())
         ctx.used_known = False
-        before = len(used)
-        forward_terms = [ctx.sound(t) for t in rules.forward(op, xs, live.get(name), ctx)]
+        raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        forward_terms = [ctx.sound(t) for t in raw_forward_terms]
         ctx.operands = None
         forward_frozen = ctx.used_known
-        if _unattained_inputs(graph, op, used[before:]) or any(t.name in ctx.bounded for t in op.inputs):
+        # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
+        claims_attained = not any(claim.unattained for claim in used)
+        affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
+        forward_metadata[out] = (op, affine_terms, list(term_reads), claims_attained)
+        if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
             ctx.bounded.add(out.name)
         forward_terms_of[out] = forward_terms
         if out in imposed_ancestors:
@@ -670,6 +792,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
+        for read in primitives.of(op).regime_reads(op):
+            if read.ratio_of is not None:
+                t = read.ratio_of
+                reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
+                                  t.name not in ctx.bounded, False, ratio=True, diagnostic=read.diagnostic))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         if with_desiderata and not _in_stream(op):
             at_exact = terms
@@ -731,8 +858,26 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
-    return (ctx.rows, tuple(ctx.disjunctions), _pruned(desiderata), tuple(reads), tuple(exempt),
-            frozenset(ctx.divided), tuple(imposed))
+    relevant = set(ctx.divided)
+    role_terms_of = {}
+    for out in reversed(tuple(forward_metadata)):
+        if out.name in relevant:
+            op = forward_metadata[out][0]
+            role_terms_of[out] = _role_terms(op, live.get(op.param.name if op.param else None), a, known,
+                                             len(forward_metadata[out][1]))
+            relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
+                            if var.kind == "F" and coefficient)
+    positivity = attains_table()
+    forward_attainment = {}
+    for out, roles in role_terms_of.items():
+        op, terms, term_reads, claims_attained = forward_metadata[out]
+        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity)
+                         for term, role in zip(terms, roles)]
+        forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
+    pruning = _pruned(desiderata)
+    return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
+                 reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
+                 forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning)
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
@@ -1209,6 +1354,13 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
+        if op.param is not None and op.param.name in by_param:
+            by_param[op.param.name] = tuple(dict.fromkeys(
+                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
@@ -1231,6 +1383,26 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
         names = dict.fromkeys(op.param.name for op in block.ops if op.param is not None)
         for name in names:
             result[name] = tuple(dict.fromkeys(result.get(name, ()) + assumptions))
+    return result
+
+
+BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
+
+
+def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
+    """Data statistics read by broadcast parameter sums, grouped by parameter."""
+    means = dict(assumptions.broadcast_means or ())
+    result: dict[str, tuple[Stated, ...]] = {}
+    for op in graph.ops:
+        mean = means.get(op.output.name)
+        if (not op.has_copies or mean is None or mean.statistic is None
+                or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
+            continue
+        value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
+        stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
+                        f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
+                        "structure")
+        result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
 
@@ -1353,6 +1525,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             init: dict[str, Mono | str] | None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`)."""
+    refresh_routed_support(graph)
+    _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     pretrained = {}             # the frozen weights' pretraining derivations, which no share changes: derived once
     return _derived_propagation(
@@ -1543,6 +1717,18 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     return result
 
 
+def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
+    """Reject a supplied mean on a use without copies (the user's graph only: a resolved default re-enters equal)."""
+    from .provenance import broadcast_parameter_means     # cycle: provenance imports solve
+    inferred = dict(broadcast_parameter_means(graph))
+    supplied = dict(assumptions.broadcast_means or ())
+    for op in graph.ops:
+        name = op.output.name
+        if name in supplied and name in inferred and not op.has_copies and supplied[name] != inferred[name]:
+            raise ValueError(f"broadcast_means at {name}: the use has no broadcast copies, so there is "
+                             "no sum for a mean to enter")
+
+
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
@@ -1551,11 +1737,32 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     (`provenance.copy_common`)."""
 
     from . import roles
-    from .provenance import copy_common, init_coherence
+    from .provenance import broadcast_parameter_means, copy_common, init_coherence     # cycle: provenance imports solve
+    decay = assumptions.sinkhorn_defect_decay
+    if decay.powers:
+        if decay.axes - graph.scaling_axes:
+            raise DerivationError(f"sinkhorn_defect_decay {decay} names {sorted(decay.axes - graph.scaling_axes)}, "
+                                  f"not a scaling axis of the graph ({sorted(graph.scaling_axes)})")
+        if not any(op.kind == "sinkhorn" and op.attrs["eps"] > 0 for op in graph.ops):
+            raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
+    inferred_means = dict(broadcast_parameter_means(graph))
+    supplied_means = dict(assumptions.broadcast_means or ())
+    unknown_means = sorted(supplied_means.keys() - inferred_means.keys())
+    if unknown_means:
+        raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
+    for name, mean in supplied_means.items():
+        inferred = inferred_means[name]
+        if mean != inferred:                                  # (a resolved default re-enters unchanged)
+            if mean.statistic is None:
+                default = f"user-supplied broadcast mean at {name}"
+                mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
+            mean = replace(mean, training_only=False)
+        inferred_means[name] = mean
+    assumptions = replace(assumptions, broadcast_means=tuple(inferred_means.items()))
     if assumptions.init_coherent is None:
         contractions = init_coherence(graph)
         assumptions = replace(assumptions,
@@ -1588,12 +1795,16 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
         coherent = tuple(outputs[t.source] for t in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
-                                      for name, m in assumptions.update_ranks))   # `USES_RANK` as is
+                                      for name, m in assumptions.update_ranks),   # `USES_RANK` as is
+                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows, stability, _, reads, exempt, divided, imposed = _build(graph, assumptions, known, zero, grown)
+    built = _build(graph, assumptions, known, zero, grown)
+    rows, stability = built.rows, built.stability
+    reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
+    forward_attainment = built.forward_attainment
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
@@ -1652,6 +1863,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     # which desideratum it violates.
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
     wanted: list = []
+    pruning: list[Pruning] = []
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
         if not isinstance(axis, str):
@@ -1660,10 +1872,13 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     def desiderata() -> tuple[Desideratum, ...]:
         if not wanted:
-            wanted.append(_build(graph, assumptions, known, zero, grown, True)[2])
+            built = _build(graph, assumptions, known, zero, grown, True)
+            wanted.append(built.desiderata)
+            pruning.append(built.pruning)
         return wanted[0]
 
     abandoned: dict[str, str] = {}
+    conflicts: dict[str, str] = {}
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -1678,12 +1893,13 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                 required = mandatory(axis)
                 if required:
                     why = next(item.why for item in required)
-                    reason = getattr(error, "reason", str(error))
-                    raise DerivationError(f"{why}: imposed scale cannot be honoured ({reason})") from error
+                    raise DerivationError(f"{why}: imposed scale cannot be honoured ({_reason(error)})") from error
                 raise
             mode[axis] = "rejected"
-            if isinstance(error, CaseSplitLimitError):
+            if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error} (the desiderata are not shown unattainable)"
+            else:
+                conflicts[axis] = _conflict(error)
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -1714,11 +1930,15 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         state = {str(v): dict(values[v]) for v in order if v.kind == "S"}
         raise DerivationError(f"stream changes did not settle at their attained values; last state: {state}")
     derivation.reads, derivation.exempt = reads, exempt
-    if divided:
-        derivation.stated += (attained_divisors(divided),)
+    unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
+    if unattained_divided:
+        derivation.stated += (attained_divisors(unattained_divided),)
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
+    derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
+    desiderata()
+    derivation.pruning = pruning[0]
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
@@ -1739,7 +1959,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
     envelopes, sampled, unchecked = _couplings(graph, rows, stability, variables, order, axes, values, pins,
                                                evaluate_at, desiderata if assumptions.desiderata else None, violated,
-                                               unmet=derivation.coupled_unmet)
+                                               unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts)
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
@@ -1767,8 +1987,16 @@ def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 
 
+def _reason(error) -> str:
+    return getattr(error, "reason", str(error))
+
+
+def _conflict(error: Infeasible) -> str:
+    return f"the stated desiderata conflict with stability ({_reason(error)})"
+
+
 def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
-               desiderata=None, violated=None, unmet=None):
+               desiderata=None, violated=None, unmet=None, conflicts=None):
     """Return coupled envelopes, their certification notes, and product rules left unchecked.
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
@@ -1787,11 +2015,12 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             solution = _solve_axis(rows, variables, order, w, pins(w), stability)
         except (Infeasible, Unbounded) as error:
             failed.setdefault(frozenset(a for a, x in w.items() if x),
-                              f"{ray_label(w)} ({getattr(error, 'reason', str(error))})")
+                              f"{ray_label(w)} ({_reason(error)})")
             return None
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
             fallback = None
+            ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
                 enforced = _solve_axis(rows, variables, order, w, pins(w), stability + desiderata())
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
@@ -1802,9 +2031,12 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             except CertificateValidationError:
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded) as error:
-                fallback = getattr(error, "reason", str(error))
+                if isinstance(error, Infeasible):
+                    if conflicts is not None:
+                        conflicts[ray] = _conflict(error)
+                else:
+                    fallback = f"{_reason(error)} (the desiderata are not shown unattainable)"
             if fallback is not None and unmet is not None:
-                ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
         if certificate_list is not None:
@@ -2080,6 +2312,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     weight's transpose, `provenance.derive_propagation`) are derived for this parameterization unless given. Degenerate
     reads (`Derivation.degenerate`) are reported among its issues.
     """
+    _check_broadcast_means(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
     derivation.issues.extend(derivation.degenerate_issues())
     return derivation
@@ -2320,7 +2553,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     deviations at the gradient scale (at the init scales; the trained ones at training scale) of the per-copy parameters'
     random parts and updates (none at init, their updates at training scale, the sweep's own) and the loss's
     invariances of every tensor (`onset.invariances`)."""
-    from .onset import invariances
+    from .onset import invariances            # cycle: onset imports solve
     flows = copies.flows(graph)
     if not flows:
         return None
@@ -2427,7 +2660,9 @@ def _stated(graph: Graph, assumptions: Assumptions) -> tuple:
     order."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     return tuple(dict.fromkeys([*graph.stated, *copied,
-                                *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions))]))
+                                *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
+                                *(s for op in graph.ops for read in primitives.of(op).regime_reads(op)
+                                  for s in read.assumes)]))
 
 
 def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:

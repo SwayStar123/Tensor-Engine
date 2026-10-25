@@ -1,9 +1,7 @@
 /- Repeated inputs, tanh with the logistic loss: a batch in which every distinct sample is repeated m times trains exactly
    like the batch of the distinct samples (`Dedup`, with B'/B · m = 1 the aggregated loss derivative is the sample's own),
    so the infinite-width limit of `adam_batch_tanh_gram` holds for it although its input Gram matrix is singular. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.GramThm
 
@@ -19,6 +17,57 @@ namespace TensorEngine.Programs.AdamBatch
 open InProb
 
 variable {d : ℕ}
+
+/-- Tanh with a logistic derivative whose contribution is multiplied by the
+    sample's normalized multiplicity. -/
+def weightedTanhCfg (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+    (weight : ℕ → ℝ) (η β₁ β₂ ε : ℝ) : Cfg d where
+  B := B
+  Bpos := hB
+  xs := xs
+  act := Real.tanh
+  dact := fun x => 1 - Real.tanh x ^ 2
+  dl := fun b f => weight b * ylogistic (ys b) f
+  η := η
+  β₁ := β₁
+  β₂ := β₂
+  ε := ε
+
+/-- An expanded tanh/logistic batch deduplicates to the distinct batch with
+    normalized multiplicity weights. This is the exact finite-width identity
+    underlying weighted Adam; no Gram or limit hypothesis is needed. -/
+theorem dedup_tanh_weighted {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B')
+    (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ)
+    (hmap : ∀ b < B, σ b < B')
+    (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u).card = mult u) :
+    Dedup
+      (tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ ε)
+      (weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ ε) σ where
+  act := rfl
+  dact := rfl
+  η := rfl
+  β₁ := rfl
+  β₂ := rfl
+  ε := rfl
+  maps := hmap
+  xs := fun _ _ => rfl
+  dl := by
+    intro u hu f
+    simp only [weightedTanhCfg, tanhCfg]
+    rw [Finset.sum_congr rfl (fun b hb => by rw [(Finset.mem_filter.1 hb).2]),
+      Finset.sum_const, nsmul_eq_mul, hfiber u hu]
+    ring
+
+/-- Every step of weighted Adam on the distinct samples is exactly every step
+    on the expanded batch, at every width and from every initial state. -/
+theorem tanh_weighted_run_eq {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B')
+    (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ)
+    (hmap : ∀ b < B, σ b < B')
+    (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u).card = mult u)
+    {n : ℕ} (S : Net n d) (t : ℕ) :
+    run (weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ ε) S t =
+      run (tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ ε) S t :=
+  (dedup_tanh_weighted hB hB' σ mult ys xs η β₁ β₂ ε hmap hfiber).run_eq S t
 
 /-- The samples with σ b = u for σ b = b / m: the m consecutive indices u m, ..., u m + m − 1. -/
 lemma card_fiber_div {m B' u : ℕ} (hm : 0 < m) (hu : u < B') :
