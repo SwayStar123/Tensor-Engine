@@ -200,13 +200,16 @@ end Expanded
 
 /-! ### Non-vacuity: unequal multiplicities -/
 
-/-- Three samples in two classes of sizes 2 and 1 (σ = 0, 0, 1): the fiber hypotheses hold with unequal
-    multiplicities. -/
-theorem weighted_fiber_witness :
+/-- The standard basis of ℝ² with three samples in two classes of sizes 2 and 1 (σ = 0, 0, 1): the fiber and Gram
+    hypotheses hold with unequal multiplicities, and the expanded batch's Gram matrix is singular. -/
+theorem weighted_witness :
     let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
     let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
     (∀ b < 3, σ b < 2) ∧ (∀ u < 2, ((range 3).filter fun b => σ b = u).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
-      mult 0 ≠ mult 1 := by
-  decide
+      mult 0 ≠ mult 1 ∧ (Matrix.of fun a b : Fin 2 => ∑ j, basisXs 2 a j * basisXs 2 b j).det ≠ 0 ∧
+      (Matrix.of fun a b : Fin 3 => ∑ j, basisXs 2 ((fun b => if b < 2 then 0 else 1) (a : ℕ)) j
+        * basisXs 2 ((fun b => if b < 2 then 0 else 1) (b : ℕ)) j).det = 0 := by
+  refine ⟨by decide, by decide, by decide, by decide, gram_witness_det (by norm_num), ?_⟩
+  exact Matrix.det_zero_of_row_eq (i := 0) (j := 1) (by decide) (by funext k; simp)
 
 end TensorEngine.Programs.AdamBatch

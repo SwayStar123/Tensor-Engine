@@ -195,7 +195,7 @@ ADAM_MLP_T_STEPS_LIMIT = Claim(
 """,
 )
 
-_PIVOT = """Programs.cholRec (Programs.cls (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr)
+PIVOT = """Programs.cholRec (Programs.cls (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr)
       (Programs.GenX.gramG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1)
         (Programs.AdamMlp.idealPhi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T)) (Programs.AdamMlp.bI t)
         (Programs.GenX.thetaStarG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1)
@@ -220,7 +220,7 @@ ADAM_TRANSPOSED_PIVOTS = Claim(
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → c.η ≠ 0 → Function.Injective c.act →
   (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ f, c.dl f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
-  ∀ t < T, """ + _PIVOT + "\n",
+  ∀ t < T, """ + PIVOT + "\n",
 )
 
 ADAM_MLP_TANH_LOGISTIC = Claim(
@@ -242,7 +242,7 @@ ADAM_MLP_TANH_LOGISTIC = Claim(
     lean_identity="""
 ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
   let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
-  Programs.AdamMlp.Reg c ∧ (∀ t < T, """ + _PIVOT + """) ∧
+  Programs.AdamMlp.Reg c ∧ (∀ t < T, """ + PIVOT + """) ∧
   (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |Programs.GenX.netOut c.act
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W

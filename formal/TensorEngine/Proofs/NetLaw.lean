@@ -85,6 +85,10 @@ theorem adam_mlp_tanh_network_law_identity_holds : adam_mlp_tanh_network_law_ide
     fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
+  refine ⟨?_, ?_⟩
+  swap
+  · obtain ⟨hinj, hd, hd2, hdl, hbd⟩ := Programs.GenX.tanh_logistic_T_hyps
+    exact ⟨Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, hinj, hd, hd2, hdl, hbd⟩
   intro T μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ t ht
   exact Programs.GenX.Muon.muon_out_limit_netLaw μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd
     hμ ht

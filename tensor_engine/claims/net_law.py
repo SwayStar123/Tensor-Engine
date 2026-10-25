@@ -1,7 +1,7 @@
 """Exact network facts needed to transfer program-array limits to iid network weights."""
 from __future__ import annotations
 
-from .adam_limit import _PIVOT
+from .adam_limit import PIVOT
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
@@ -202,15 +202,11 @@ ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
                "x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypotheses (`Reg c` and the transposed pivot "
                "condition). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 "
                "pseudo-Lipschitz average of h1_t, act(h1_t), h2_t, v_t, δh2_t (`stateQ`) converges to its limit "
-               "expectation. Proof: the program's first two G-vars are the Gaussian columns of its blocks 1 and 2; "
-               "U's unused second column, filled from block 3, changes no trained quantity "
-               "(`adam_network_unused_input_column_run`); the run is measurable in the weights; the read-off of "
-               "blocks 0..3 pushes the array law forward to `netLaw` exactly "
-               "(`network_initial_weights_with_unused_column`). Non-vacuity: `adam_mlp_tanh_network_law`."),
+               "expectation. Non-vacuity: `adam_mlp_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ (c : {_A}Cfg) (T : ℕ), {_A}Reg c →
-  (∀ t < T, {_PIVOT}) →{_ADAM_NETLAW}
+  (∀ t < T, {PIVOT}) →{_ADAM_NETLAW}
 """,
 )
 
@@ -239,21 +235,22 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
                "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T "
                "executed steps (`Muon.muRun`: μP SGD on U and v, Muon on W). Same hypotheses (act, act', ℓ' "
                "Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; "
-               "μ ≠ −1; tanh with the logistic loss satisfies them). Then the output converges in probability to the "
-               "limit moment f*_t. Proof: `muState` is `muRun` from the program's arrays, whose first two G-vars are "
-               "the Gaussian columns of blocks 1 and 2; U's unused second column, filled from block 3, changes "
-               "nothing else (`muRun_replace_second`); the run is measurable (Newton–Schulz is polynomial after the "
-               "Frobenius normalisation); the read-off of blocks 0..3 pushes the array law forward to `netLaw`."),
+               "μ ≠ −1). Then the output converges in probability to the limit moment f*_t. Non-vacuity (second "
+               "conjunct): tanh with the logistic loss satisfies every activation and loss hypothesis."),
     terms=(),
     lean_identity=f"""
-∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
+(∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
   Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
   Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
   ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.GenX.netOut act {_MRUN}.2.1 {_MRUN}.1
         {_MRUN}.2.2.1 ![1, 0] - {_M}muMomStar T μ ks ({_M}nzExec ε0) act dact dl η lam (Programs.GenX.outIdx T t)|}})
-      Filter.atTop (nhds 0)
+      Filter.atTop (nhds 0)) ∧
+(Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
+  Programs.GenX.Lip Programs.GenX.dlogistic ∧ Function.Injective Real.tanh ∧ (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧
+  (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧ (∀ f, Programs.GenX.dlogistic f ≠ 0) ∧
+  (∃ B : ℝ, ∀ x, |Real.tanh x| ≤ B))
 """,
 )
 
@@ -270,8 +267,7 @@ NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
                "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), trained on x0 = (1, 0) by t ≤ T executed μP "
                "SGD steps with act = relu and act' = relu' = 1[· > 0] (`sgdRun`). Same hypotheses (ℓ' Lipschitz and "
                "never 0, e.g. the logistic loss; η ≠ 0). Then the output converges in probability to the limit "
-               "moment f*_t. Proof: the transfer of `netsor_mlp_t_steps_network_law` (`sgd_out_limit_netLaw`), which "
-               "needs only measurable act, act', ℓ'; relu' is measurable, not continuous."),
+               "moment f*_t (relu' is measurable, not continuous, which is all the transfer needs)."),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →

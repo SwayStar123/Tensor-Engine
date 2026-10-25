@@ -142,7 +142,8 @@ MUON_BATCH_LIMIT = Claim(
              "coordinate, is checked numerically, not proved), checked against torch training and the Monte Carlo "
              "limit row map"),
     statement=("Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`), for every T, ks, λ and every μ ≠ −1, and "
-               "configuration. " + _NETWORK + " " + _PROGRAM + " Hypotheses: act, act' (dact), every ℓ'_b (dl b) Lipschitz; act "
+               "configuration. " + _NETWORK + " " + _PROGRAM + " Hypotheses: act, act' (dact), every ℓ'_b (dl b) Lipschitz (for every b; only b < B are read, so this is no "
+               "restriction); act "
                "injective and bounded; act' never 0 and not constant; ℓ'_b never 0 (b < B); η ≠ 0 (round 2's hypotheses of "
                "`netsor_mlp_t_steps`; tanh with the logistic loss satisfies them, `tanh_logistic_T_hyps`); ε0 ≥ 0; "
                "μ ≠ −1; B ≥ 1; and the Gram matrix K = (⟨x_a, x_b⟩)_(a,b<B) of the training inputs is NONSINGULAR (the "
@@ -217,7 +218,7 @@ MUON_BATCH_WITNESS = Claim(
     statement=("Non-vacuity witness for `muon_batch_limit`: for EVERY number of steps T and EVERY batch size B ≥ 1 "
                "there is a configuration (T steps, batch size B, input dimension d = B, inputs the standard basis "
                "vectors e_0, ..., e_(B−1) of ℝ^B, so the Gram matrix is the identity) whose Gram matrix is nonsingular, "
-               "and tanh with the logistic loss (act = tanh, act' = 1 − tanh², ℓ' = `dlogistic`) satisfies every "
+               "and tanh with the logistic loss (act = tanh, act' = 1 − tanh², ℓ'_b = `dlogistic` for every b) satisfies every "
                "activation hypothesis of `muon_batch_limit`: act, act', ℓ' Lipschitz; act injective and bounded; act' "
                "never 0 and not constant; ℓ' never 0. The scalar hypotheses are witnessed too: ε0 = 0 (0 ≤ 0), η = 1 (1 ≠ 0), μ = 0 (0 ≠ −1), so the whole antecedent of "
                "`muon_batch_limit` is met. The hypotheses mention the batch size B only through "
@@ -227,8 +228,9 @@ MUON_BATCH_WITNESS = Claim(
     lean_identity=_l("""
 ∀ T B : ℕ, 0 < B → ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
   Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
-  Programs.GenX.Lip Programs.GenX.dlogistic ∧ Function.Injective Real.tanh ∧ (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧
-  (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧ (∀ f, Programs.GenX.dlogistic f ≠ 0) ∧
+  (∀ b : ℕ, Programs.GenX.Lip ((fun _ : ℕ => Programs.GenX.dlogistic) b)) ∧ Function.Injective Real.tanh ∧
+  (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧ (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧
+  (∀ b < C.B, ∀ f, (fun _ : ℕ => Programs.GenX.dlogistic) b f ≠ 0) ∧
   (∃ B' : ℝ, ∀ x, |Real.tanh x| ≤ B') ∧ (0 : ℝ) ≤ 0 ∧ (1 : ℝ) ≠ 0 ∧ (0 : ℝ) ≠ -1
 """),
 )
@@ -285,7 +287,7 @@ MUON_BATCH_REPEATED = Claim(
     statement=("(1) Exact, every width n, T, μ, ks, λ, η, ε0, activation and per-sample losses: an EXPANDED batch "
                "(`MuonBatch.expCfg C B σ`: the same T and d, B samples, sample b has the input x_(σ b) of the distinct "
                "batch C, B_C ≤ B) with per-sample loss derivatives ℓ'_b trains exactly like C with the aggregated "
-               "derivatives ℓ̃'_u = (B_C/B) Σ_(σ b = u) ℓ'_b (`Agg`): the batch-mean gradients agree (`mean_exp`; each "
+               "derivatives ℓ̃'_u = (B_C/B) Σ_(σ b = u) ℓ'_b (`Programs.Agg`): the batch-mean gradients agree (`mean_exp`; each "
                "per-sample gradient is linear in ℓ'_b(f_b)), so the executed state (SGD on U and v, Muon on W: they see "
                "the gradients only) after t steps from the initial arrays is the same (`muState_exp`; the expanded "
                "batch's program has more instructions, its initial arrays are those of the smaller program because the "
@@ -304,7 +306,7 @@ MUON_BATCH_REPEATED = Claim(
     terms=(),
     lean_identity=_l("""
 (∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (dl dl' : ℕ → ℝ → ℝ) (hB : 0 < C.B) (hle : C.B ≤ B),
-   §Agg C σ dl dl' (B := B) → ∀ (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+   Programs.Agg C.B B σ dl dl' → ∀ (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
    (Ws : Programs.Idx ((§expCfg C B σ).lay.tK + 1) n → ℝ) (t : ℕ),
    §muState (§expCfg C B σ) μ ks act dact dl η lam Ws ε0 t
      = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ hle) Ws) ε0 t) ∧
@@ -335,15 +337,13 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
              "weighted limit of batch Muon"),
     statement=("Configuration: B_C ≥ 1 distinct samples (inputs x_u ∈ ℝ^d with a NONSINGULAR Gram matrix, labels "
                "y_u ≠ 0), an expanded batch of B samples b with input x_(σ b) and label y_(σ b) (`expCfg C B σ`), every "
-               "class u < B_C with m_u ≥ 1 samples (unequal m_u allowed; for some m_u ≥ 2 the expanded Gram matrix is "
-               "singular), tanh with the logistic loss ℓ'_b = y_b dlogistic(y_b ·) (`ylogistic`), η ≠ 0, ε0 ≥ 0, μ ≠ −1, "
-               "any T, ks, λ. The expanded batch trains exactly like the distinct batch with the loss derivative of "
-               "class u weighted by B_C m_u / B (`muon_batch_repeated` (1), `agg_fibers`); that weighted configuration "
-               "meets every hypothesis of `muon_batch_limit` (weights > 0, labels ≠ 0), so the executed output of the "
-               "expanded batch on its sample b after t ≤ T executed Muon steps converges in probability to the limit "
+               "class u < B_C with m_u ≥ 1 samples (unequal m_u allowed), tanh with the logistic loss ℓ'_b = y_b dlogistic(y_b ·) (`ylogistic`), η ≠ 0, ε0 ≥ 0, μ ≠ −1, "
+               "any T, ks, λ. With the distinct batch's class-u loss derivative weighted by B_C m_u / B, the executed output "
+               "of the expanded batch on its sample b after t ≤ T executed Muon steps converges in probability to the limit "
                "moment of the weighted distinct batch at the class σ b. Non-vacuity (second conjunct): for every T, the "
                "standard basis of ℝ² (`witnessCfg T 2`, Gram matrix the identity) with σ = 0, 0, 1 (multiplicities 2, "
-               "1) meets the fiber and Gram hypotheses with unequal multiplicities. The statement is about the output."),
+               "1) meets the fiber and Gram hypotheses with unequal multiplicities, and its expanded Gram matrix is singular. "
+               "The statement is about the output."),
     terms=(),
     lean_identity=_l("""
 (∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
@@ -364,7 +364,8 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
   (∀ b < 3, σ b < (§witnessCfg T 2).B) ∧
     (∀ u < (§witnessCfg T 2).B, ((Finset.range 3).filter fun b => σ b = u).card = mult u) ∧
     (∀ u < (§witnessCfg T 2).B, 0 < mult u) ∧ mult 0 ≠ mult 1 ∧
-    (Matrix.of fun a b : Fin (§witnessCfg T 2).B => (§witnessCfg T 2).ker a b).det ≠ 0)
+    (Matrix.of fun a b : Fin (§witnessCfg T 2).B => (§witnessCfg T 2).ker a b).det ≠ 0 ∧
+    (Matrix.of fun a b : Fin (§expCfg (§witnessCfg T 2) 3 σ).B => (§expCfg (§witnessCfg T 2) 3 σ).ker a b).det = 0)
 """),
 )
 

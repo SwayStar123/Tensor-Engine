@@ -246,10 +246,8 @@ ADAM_BATCH_TANH_LOGISTIC = Claim(
                "quantities converges (`adam_batch_limit`): no hypothesis on η, β₁, and none on the inputs x_b beyond the "
                "forward pivot condition. The forward pivot condition is proved for DIAGONAL batches (`adam_batch_diag_pivots`, "
                "`adam_batch_tanh_diag`) and for every batch with a NONSINGULAR input Gram (`adam_batch_gram_pivots`, "
-               "`adam_batch_tanh_gram`); batches whose distinct inputs have a nonsingular Gram, with any positive "
-               "multiplicities, reach the limit through deduplication (`adam_batch_tanh_repeated`, "
-               "`adam_batch_tanh_weighted_limit`); open for linearly dependent distinct inputs, where the forward pivots "
-               "can be 0 and the condition stays a hypothesis. Not formalized: the "
+               "`adam_batch_tanh_gram`); repeated inputs with any positive multiplicities are covered by deduplication "
+               "(`adam_batch_tanh_weighted_limit`); open for linearly dependent distinct inputs. Not formalized: the "
                "initial-weight law in network form (see `adam_batch_executed`)."),
     terms=(),
     lean_identity=_l("""
@@ -444,19 +442,17 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
              "weighted pivot / limit discharge of `adam_batch_tanh_weighted`"),
     statement=("Configuration: B' ≥ 1 distinct samples (inputs x_u ∈ ℝ^d with a NONSINGULAR Gram matrix, labels y_u ≠ 0), "
                "an expanded batch of B samples b with input x_(σ b) and label y_(σ b) (`expCfg`), every class u < B' with "
-               "m_u ≥ 1 samples (unequal m_u allowed; for some m_u ≥ 2 the expanded Gram matrix is singular), tanh with the "
-               "logistic loss, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. The weighted distinct configuration `wCfg` (loss "
-               "derivative of class u multiplied by B' m_u / B > 0, `adam_batch_tanh_weighted`) is regular and its loss "
-               "derivatives never vanish, so (1) every forward and transposed pivot of its ideal program is nonzero "
-               "(`adam_batch_gram_pivots`); (2) for every T, the executed output of the EXPANDED batch on x_b after t ≤ T "
+               "m_u ≥ 1 samples (unequal m_u allowed), tanh with the logistic loss, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. "
+               "With `wCfg` the distinct configuration whose class-u loss derivative is weighted by B' m_u / B "
+               "(`adam_batch_tanh_weighted`): (1) every forward and transposed pivot of its ideal program is nonzero; (2) for every T, the executed output of the EXPANDED batch on x_b after t ≤ T "
                "μP Adam steps converges in probability to E[v*_t tanh(h2*_(t,σ b))] over the limit rows of the weighted "
                "program; (3) every degree-1 pseudo-Lipschitz average of the expanded network's executed quantities h1, "
                "tanh(h1), h2, v, δh2 (at times t ≤ T, samples b < B) converges in probability to the weighted limit "
                "expectation at the class σ b, with the δh2 coordinate divided by the class weight B' m_u / B (`dScale`: "
-               "the expanded sample's loss derivative is unweighted). Non-vacuity: the fiber hypotheses hold with unequal "
-               "multiplicities (B = 3, σ = 0, 0, 1, m = 2, 1; second conjunct) and the Gram hypothesis for the standard "
-               "basis (`gram_witness_det`). Not covered: dependent distinct inputs, B' > d, and the initial-weight law in "
-               "network form."),
+               "the expanded sample's loss derivative is unweighted). Non-vacuity (second conjunct): the standard basis of "
+               "ℝ² with σ = 0, 0, 1 meets the fiber and Gram hypotheses with multiplicities 2 and 1, and its expanded Gram "
+               "matrix is singular. Not covered: dependent distinct inputs, B' > d, and the initial-weight law in network "
+               "form."),
     terms=(),
     lean_identity=_l("""
 (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
@@ -483,7 +479,8 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
 (let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
   let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
   (∀ b < 3, σ b < 2) ∧ (∀ u < 2, ((Finset.range 3).filter fun b => σ b = u).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
-    mult 0 ≠ mult 1)
+    mult 0 ≠ mult 1 ∧ (Matrix.of fun a b : Fin 2 => ∑ j, §basisXs 2 a j * §basisXs 2 b j).det ≠ 0 ∧
+    (Matrix.of fun a b : Fin 3 => ∑ j, §basisXs 2 (σ a) j * §basisXs 2 (σ b) j).det = 0)
 """),
 )
 

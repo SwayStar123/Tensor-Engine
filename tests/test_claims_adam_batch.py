@@ -204,37 +204,67 @@ def test_weighted_claim_uses_normalized_unequal_multiplicities():
     assert "run (Programs.AdamBatch.weightedTanhCfg" in identity
 
 
-def test_weighted_limit_claim_bounds_the_expanded_run_by_the_weighted_limit():
-    """The limit is the weighted distinct batch's at the class σ b; the expanded network's unweighted δh2 is compared
-    with the weighted limit's δh2 divided by the class weight."""
-    identity = ADAM_BATCH_TANH_WEIGHTED_LIMIT.lean_identity
-    assert "let c := Programs.AdamBatch.wCfg B hB' mult" in identity
-    assert "netQ ce T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i" in identity
-    assert "dScale ((B' : ℝ) * mult (σ (sel e).2.2) / B) (sel e).1" in identity
-    assert "trainQ c (sel e).1 (sel e).2.1 (σ (sel e).2.2)" in identity
-    assert "(∀ u < B', 0 < mult u)" in identity
+SIGMA, WEIGHTS = (0, 0, 1), (4 / 3, 2 / 3)     # multiplicities 2, 1: B' m_u / B with B' = len(YS), B = len(SIGMA)
+
+
+def _weighted_init(n):
+    gen = torch.Generator().manual_seed(5)
+    return (torch.randn(n, DIM, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
+            torch.randn(n, generator=gen, dtype=D))
+
+
+def _run(init, loss, steps):
+    """`steps` shipped Adam steps on `loss` (a function of the outputs on the distinct inputs XS)."""
+    params = [p.clone().requires_grad_(True) for p in init]
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(init[2].shape[0]), params)],
+                          betas=BETAS)
+    for _ in range(steps):
+        opt.zero_grad()
+        loss(_net(*params)[1]).backward()
+        opt.step()
+    return [p.detach() for p in params]
+
+
+def _expanded_loss(f):
+    return sum(torch.log1p(torch.exp(-YS[u] * f[u])) for u in SIGMA) / len(SIGMA)
+
+
+def _weighted_loss(f):
+    return sum(w * torch.log1p(torch.exp(-y * fu)) for w, y, fu in zip(WEIGHTS, YS, f)) / len(YS)
+
+
+def _quantities(U, W, v, x, dl):
+    """h1, tanh(h1), h2, v, δh2 = ℓ'(f) v tanh'(h2) of one sample (`netQState`)."""
+    n = v.shape[0]
+    h1 = U @ torch.tensor(x, dtype=D)
+    h2 = W @ torch.tanh(h1) / math.sqrt(n)
+    f = (v * torch.tanh(h2)).sum() / n
+    return h1, torch.tanh(h1), h2, v, dl(f) * v * (1 - torch.tanh(h2) ** 2)
+
+
+def test_weighted_limit_quantities_are_the_weighted_class_quantities():
+    """`adam_batch_tanh_weighted_limit` (3): after k shipped Adam steps the expanded sample b has the h1, tanh(h1), h2, v
+    of its class σ b in the weighted distinct run, and its δh2 is the weighted class's δh2 divided by the class weight
+    (`dScale`)."""
+    init = _weighted_init(32)
+    for k in range(1, T + 1):
+        U, W, v = _run(init, _expanded_loss, k)
+        Uw, Ww, vw = _run(init, _weighted_loss, k)
+        for b, u in enumerate(SIGMA):
+            q = _quantities(U, W, v, XS[u], lambda f: -YS[u] / (1 + torch.exp(YS[u] * f)))
+            qw = _quantities(Uw, Ww, vw, XS[u], lambda f: -WEIGHTS[u] * YS[u] / (1 + torch.exp(YS[u] * f)))
+            for a, c in zip(q[:4], qw[:4]):
+                assert torch.allclose(a, c, rtol=0, atol=1e-12)
+            assert torch.allclose(q[4], qw[4] / WEIGHTS[u], rtol=0, atol=1e-12)
+            assert float(q[4].abs().max()) > 1e-3
 
 
 def test_unequal_multiplicities_train_like_the_weighted_distinct_batch():
     """`adam_batch_tanh_weighted` on the shipped optimizer: the batch (x_0, x_0, x_1) (multiplicities 2, 1) and the
     distinct batch (x_0, x_1) with loss weights B' m_u / B = 4/3, 2/3 give the same Adam run."""
-    n = 32
-    gen = torch.Generator().manual_seed(5)
-    init = (torch.randn(n, DIM, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
-            torch.randn(n, generator=gen, dtype=D))
-    sigma, weights = (0, 0, 1), (4 / 3, 2 / 3)
-
-    def run(loss):
-        params = [p.clone().requires_grad_(True) for p in init]
-        opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n), params)], betas=BETAS)
-        for _ in range(T):
-            opt.zero_grad()
-            loss(_net(*params)[1]).backward()
-            opt.step()
-        return [p.detach() for p in params]
-
-    expanded = run(lambda f: sum(torch.log1p(torch.exp(-YS[u] * f[u])) for u in sigma) / len(sigma))
-    weighted = run(lambda f: sum(w * torch.log1p(torch.exp(-y * fu)) for w, y, fu in zip(weights, YS, f)) / B)
+    init = _weighted_init(32)
+    expanded = _run(init, _expanded_loss, T)
+    weighted = _run(init, _weighted_loss, T)
     moved = max(float((p - q).abs().max()) for p, q in zip(weighted, init))
     assert moved > 1e-3
     for p, q in zip(expanded, weighted):

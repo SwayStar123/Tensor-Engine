@@ -40,7 +40,8 @@ theorem muon_batch_witness_identity_holds : muon_batch_witness_identity := by
   intro T B hB
   obtain ⟨hinj, hd, hd2, hdl, hbd⟩ := Programs.GenX.tanh_logistic_T_hyps
   exact ⟨Programs.GenX.MuonBatch.witnessCfg T B, rfl, rfl, hB, Programs.GenX.MuonBatch.witness_gram_det,
-    Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, hinj, hd, hd2, hdl, hbd,
+    Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, fun _ => Programs.GenX.lip_dlogistic, hinj, hd, hd2,
+    fun _ _ => hdl, hbd,
     le_rfl, one_ne_zero, by norm_num⟩
 
 theorem muon_rank_cap_identity_holds : muon_rank_cap_identity := by
@@ -65,7 +66,9 @@ theorem muon_batch_tanh_weighted_identity_holds : muon_batch_tanh_weighted_ident
   swap
   · have hB : (Programs.GenX.MuonBatch.witnessCfg T 2).B = 2 := rfl
     simp only [hB]
-    exact ⟨by decide, by decide, by decide, by decide, Programs.GenX.MuonBatch.witness_gram_det⟩
+    refine ⟨by decide, by decide, by decide, by decide, Programs.GenX.MuonBatch.witness_gram_det, ?_⟩
+    exact Programs.GenX.MuonBatch.gram_singular_of_eq _ (a := 0) (b := 1) (by omega) (show 0 < 3 by omega)
+      (show 1 < 3 by omega) rfl
   intro C B σ mult ys μ ks η lam ε0 hmap hfiber hmult hys hB hK hη hε hμ t ht b hb ε hε'
   exact Programs.GenX.MuonBatch.muon_tanh_weighted_output_limit hmap hfiber hmult hys hB hK hη hε hμ ht hb ε hε'
 
