@@ -1,7 +1,8 @@
 """Rounding error of the growing sums ops compute (`Primitive.accumulations`) when accumulated in a number format.
 
 Recursive summation of K terms with fl(a + b) = (a + b)(1 + delta) has the exact error sum_j delta_j t_j, t_j the exact
-sum of step j's computed operands. Relative to the result, with E t_j^2 <= (j/K) E s_K^2 (`EQUICORRELATED_PARTIAL_SUMS`):
+sum of step j's computed operands. Relative to the result, with E t_j^2 <= (j/K) E s_K^2
+(`EQUICORRELATED_PARTIAL_SUMS`):
 
 * any rounding: mean |error| <= u_r sum_j rms(t_j) <= u_r K rms(s_K) (exponent K), u_r = u for round to nearest and 2u
   for stochastic rounding (`docs/papers/connolly_higham_mary.md` (2.4b));
@@ -85,7 +86,8 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
 
 
 def _swamping_base(gain: Scale, k: Mono, base: int | None, u: float) -> float | None:
-    """u K0^rho for a gain rho K (rho exact from the exponents); None for a fixed-size sum, a piecewise gain, or no base."""
+    """u K0^rho for a gain rho K (rho exact from the exponents); None for a fixed-size sum, a piecewise gain or no
+    base."""
     if base is None or not k.powers or not isinstance(gain, Mono):
         return None
     axis, power = k.powers[0]

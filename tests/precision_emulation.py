@@ -26,8 +26,8 @@ def rounded(v: torch.Tensor, dtype: torch.dtype, stochastic: bool, generator: to
 
 def recursive_sum(terms: torch.Tensor, dtype: torch.dtype, stochastic: bool = False, seed: int = 0) -> torch.Tensor:
     """Sum each row of float64 ``terms`` (rows, K) left to right, rounding every partial sum to ``dtype``. Each
-    addition is formed in float64 first (relative error <= 2^-53), so it differs from one correctly rounded addition only
-    when the float64 sum lies within 2^-53 (relative) of a tie of ``dtype`` (double rounding)."""
+    addition is formed in float64 first (relative error <= 2^-53), so it differs from one correctly rounded addition
+    only when the float64 sum lies within 2^-53 (relative) of a tie of ``dtype`` (double rounding)."""
     generator = torch.Generator().manual_seed(seed)
     total = rounded(terms[:, 0], dtype, stochastic, generator)
     for j in range(1, terms.shape[1]):

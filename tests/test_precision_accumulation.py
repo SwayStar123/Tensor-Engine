@@ -255,8 +255,8 @@ def test_stagnation_where_predicted():
 
 
 def test_nearest_departs_early_for_terms_near_zero():
-    """Squares of Gaussians (a norm's statistic) put mass near zero: round to nearest absorbs the small ones well before a
-    typical term reaches u |sum| (`swamping` < 1), so its error outgrows sqrt(K) from u |sum| / rms(term) ~ 0.07 in
+    """Squares of Gaussians (a norm's statistic) put mass near zero: round to nearest absorbs the small ones well before
+    a typical term reaches u |sum| (`swamping` < 1), so its error outgrows sqrt(K) from u |sum| / rms(term) ~ 0.07 in
     fp16, while still under the rms bound; stochastic rounding keeps sqrt(K). The engine's swamping size is where a
     typical term is absorbed, an upper bound on where the model holds, not where it starts to fail."""
     lengths = [128, 256, 512, 1024]
@@ -271,8 +271,9 @@ def test_nearest_departs_early_for_terms_near_zero():
 
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):
+    width = Mono.of(width=1)
     op = GRAPH.tensors["ln"].producer
     monkeypatch.setattr(type(of(op)), "accumulations",
-                        lambda self, op, d: (Accumulation("mean square", Mono.of(width=1), Mono.of(width=Fraction(1, 4))),))
+                        lambda self, op, d: (Accumulation("mean square", width, width / 4),))
     with pytest.raises(ValueError, match="outside"):
         accumulation_errors(D, BF16, "nearest")
