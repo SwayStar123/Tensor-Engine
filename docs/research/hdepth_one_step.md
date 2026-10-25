@@ -772,17 +772,24 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
 - `T_j = P_(j+1)(R_(j+1)^T R_j - I)P_j (1 + O(c))`: the transport through a block's identity part, `O(c lambda)` per
   block (`R_j = exp Omega_j`, `||Omega_j|| = O(lambda)`, `Delta Omega_j = O(c lambda)`), of mixed parity (its even part
   comes from the own `W_a` update moving `h'` along `W_b sign(W_b^T u_j)`); `K^2 sum ||T_j||` is `O(L^1/2 lambda)`.
-  Summation by parts removes it: with `A_j = I + D_j`, `R_(j+1)^T R_j - I = Omega_j - Omega_(j+1) + O(||Delta
-  Omega_j|| (||Delta Omega_j|| + ||Omega_j||))` and `A_(>j) X A_(<j) - A_(>j+1) X A_(<j+1) = A_(>j+1)(D_(j+1) X - X D_j)
-  A_(<j)`, so `sum_j A_(>j)(Omega_j - Omega_(j+1))A_(<j)` equals two boundary terms (norm `<= 2 K max ||Omega|| =
-  O(lambda)`) plus `sum_j A_(>j+1)(D_(j+1) Omega_(j+1) - Omega_(j+1) D_j)A_(<j)`. Every `Delta Omega_j`, whatever its
-  parity, has telescoped away; the remaining terms are `O(c lambda)` per block with `D_j`'s leading part odd in `W_b^j`,
-  the class of `c O_j` (`O(lambda)` under (M1), (M2)); the second-order remainder is `O(c lambda^2)` per block, its
-  BCH commutator `[Delta Omega_j, Omega_j]` again odd at leading order.
+  Summation by parts removes it. Write `A_j = I + D_j`; `D_j` is `O(c)` only between neighbouring tangent spaces
+  (`A_j - I` contains `P_(j+1) P_j - I`, of norm about 1 along `e_(j+1) = h_(j+1)/|h_(j+1)|`, the range of
+  `Omega_(j+1)`). With `R_(j+1)^T R_j - I = Omega_j - Omega_(j+1) + O(||Delta Omega_j|| (||Delta Omega_j|| +
+  ||Omega_j||))` and `A_(>j) X A_(<j) - A_(>j+1) X A_(<j+1) = A_(>j+1)(D_(j+1) X - X D_j) A_(<j)`,
+  `sum_j A_(>j)(Omega_j - Omega_(j+1))A_(<j)` equals two boundary terms (norm `<= 2 K max ||Omega|| = O(lambda)`)
+  minus `sum_j A_(>j+1)(D_(j+1) Omega_(j+1) - Omega_(j+1) D_j)A_(<j)`. Every `Delta Omega_j`, whatever its parity,
+  has telescoped away. In the remaining terms scalar parts of `D_j` cancel, and the identity parts give the commutator
+  `P_(j+2)[P_(j+1), Omega_(j+1)]P_j = theta P_(j+2)(e_(j+1) d^T + d e_(j+1)^T)P_j` (`Omega_(j+1) = theta(d e^T -
+  e d^T)`), which is `O(c lambda)` because `P_(j+2) e_(j+1)` and `e_(j+1)^T P_j` are the `O(c)` block increments,
+  whose leading part `c N(F)` is odd in `W_b^(j+1)`, `W_b^j`; the `c Y_j` parts are odd likewise. These are the class
+  of `c O_j` (`O(lambda)` under (M1), (M2)). `Omega_(j+1)` depends on `W_b^j` at relative `O(c)`, a non-odd correction
+  of `O(c^2 lambda)` per block, `O(lambda)` in total. The second-order remainder is `O(c lambda^2)` per block; its BCH
+  commutator `[Delta Omega_j, Omega_j]` is odd at leading order because the even part of `Delta Omega_j` is
+  `O(lambda/L)` against `O(c lambda)`, so `[Delta Omega_even, Omega]` sums to `O(lambda^2)`.
 - Width-first heuristic, if the centred parts were asymptotically free: `B_1 ~ K^2 t^(1/2)`,
   `t = c^2 sum_j tau(O_j O_j^*)`. For ReLU flips `tau(O_j O_j^*) ~ k_j/n ~ delta` (a flip's factor is
-  `sqrt(n)/|F| = 1/RMS(F)`, measured 1.33–1.47), so `B_1 = O(lambda^(1/2))`,
-  `B_r = O(lambda^(r/2))`; smooth activations give `O(lambda^r)`.
+  `sqrt(n)/|F| = 1/RMS(F)`, 1.33–1.47: the mean recorded init branch RMS of `build_case`, n = 64, L = 16, 3 seeds),
+  so `B_1 = O(lambda^(1/2))`, `B_r = O(lambda^(r/2))`; smooth activations give `O(lambda^r)`.
 
 **Measured** (shipped α = ½ Adam path, float64, two steps, three seeds, three draws per seed for the random nulls;
 `python -m experiments.normalized_stream_transport --insertion`). Step-2 `B_1` (max over intervals): trained mean ± sd
@@ -797,15 +804,19 @@ over seeds; nulls (they keep every `||E_j||`) mean ± sd over seeds and draws; `
 |32|.5|16 / 64 / 256|7.91±1.72 / 6.25±.43 / 6.46±1.61|4.58±1.30 / 3.24±.87 / 3.45±.55|6.66 / 5.37 / 5.83|12.6 / 18.9 / 57.6|2.7 / 1.4 / 1.4|1.78 / 1.29 / 1.43 (3.8 / 6.0 / 11.8)|12.0 / 20.3 / 40.3|10.0 / 8.3 / 9.0|
 |64|.5|16 / 64 / 256|7.00±.87 / 6.75±2.77 / 4.77±.29|3.11±.24 / 2.93±.58 / 2.23±.24|6.16 / 5.70 / 4.40|8.8 / 21.0 / 34.3|2.4 / 1.4 / 1.0|1.49 / 1.33 / 1.11 (3.6 / 6.2 / 11.4)|11.5 / 21.0 / 39.2|9.3 / 8.4 / 5.5|
 
+Permuted-null sd (lr ≥ .05, L = 16 / 64 / 256): n = 32 .61 / .23 / .42 (lr .05), 1.89 / .88 / 1.38 (lr .5);
+n = 64 .10 / .38 / .06, .75 / 1.95 / .36.
 - `B_1` does not grow from L = 16 to 256 (n = 64, lr .05: slope −0.24) while `sum ||E_j||` grows like `L^0.4` and
   the coherent control like `L^0.41`–`L^0.55`.
-- At lr ≤ .05 trained exceeds the sign null in 7 of 10 cells, always within one null sd (a small, consistent excess at
-  n = 32), and matches the permutation null. At lr .5 trained is about 2× the sign null and about the permuted null (a
-  block-common component), not growing with `L`.
-- The rotation drift is lr-linear at small lr (.035 / .33 / 1.33 at n = 64, L = 64) and flat in `L` while
-  `sum ||T_j||` grows like `L^1/2`, as the summation by parts predicts. The own part falls with `L`.
-- At lr ≤ .05, `B_2 ≈ 0.2 B_1^2`; `B_1`'s lr exponent is .43 (lr .005 → .05) and .66 (.05 → .5), against ½. At lr .5,
-  `B_2 > B_1`, so `K + sum B_r` bounds nothing, although the measured products stay at 1.8–2.3.
+- At lr ≤ .05 trained exceeds the sign null in 7 of 10 cells, within one null sd except n = 64, lr .05, L = 16 (1.70
+  vs 1.50 ± .13, 1.5 sd): a small, consistent excess. It matches the permutation null. At lr .5 trained is about 2×
+  the sign null and about the permuted null (a block-common component), not growing with `L`.
+- The rotation drift's `B_1` is lr-linear at small lr (.035 / .33 / 1.33 at n = 64, L = 64) and flat in `L`, while
+  `sum ||T_j||` grows like `L^0.33`–`L^0.42` (L = 16 → 256), below the crude bound's `L^1/2`; the summation by parts
+  predicts the flat `B_1`. The own part falls with `L`.
+- At lr ≤ .05, `B_2 ≈ (0.10–0.30) B_1^2` (both max over intervals). `B_1`'s lr exponent at n = 64, L = 64 is .43
+  (lr .005 → .05) and .66 (.05 → .5), against ½. At lr .5, `B_2 > B_1`, so `K + sum B_r` bounds nothing, although the
+  products measured in the default `run_case` mode (table above) stay at 1.8–2.3.
 
 **Open.** (M1) decoupling: states, cotangents and flip sets depend on `W_b^j` at `O(c)` uniformly in depth, and the
 resulting second-variation term carries a factor of `delta` (needed for a `lambda` rate rather than `O(1)`). (M2) a

@@ -23,6 +23,8 @@ from experiments.normalized_stream_transport import (
     null_maps,
     pre_normalisation,
     relu_flips,
+    rotation_drift,
+    run_insertion_case,
     run_case,
     state_rotations,
     transported_perturbations,
@@ -193,13 +195,42 @@ def test_insertion_nulls_and_coherent_control_keep_block_norms_and_tangent_space
             assert float((states[layer + 1].reshape(-1) @ matrix).abs().max()) < 1e-12
 
 
-def test_relu_flips_count_pre_activation_sign_changes():
-    initial_model, model, initial_states, trained_states = _trained_point(8, 3, 2, 0.5)
+def test_relu_flips_count_a_hand_built_single_unit_flip():
+    model, x, _, _ = build_case(8, 3, 2, "alpha_half", 0.5)
+    _, recorded = _forward(model, x, record=True)
+    states = [state.detach() for state in _states(recorded)]
+    flipped = copy.deepcopy(model)
+    with torch.no_grad():
+        flipped.params["W_a__1"][3].neg_()
 
-    assert relu_flips(initial_model, initial_model, initial_states, initial_states) == 0
-    assert relu_flips(initial_model, model, initial_states, trained_states) > 0
+    assert relu_flips(model, model, states, states) == 0
+    assert relu_flips(model, flipped, states, states) == 1
 
 
+def test_rotation_drift_is_a_tangent_map_linear_in_a_small_lr():
+    def drift(base_lr):
+        _, _, initial_states, trained_states = _trained_point(6, 4, 3, base_lr)
+        return initial_states, rotation_drift(state_rotations(initial_states, trained_states), initial_states)
+
+    states, small = drift(1e-4)
+    _, smaller = drift(1e-5)
+    for layer, matrix in enumerate(small):
+        assert float((matrix @ states[layer].reshape(-1)).abs().max()) < 1e-12
+        assert float((states[layer + 1].reshape(-1) @ matrix).abs().max()) < 1e-12
+    ratios = [_norm(a) / _norm(b) for a, b in zip(small, smaller)]
+    assert ratios == pytest.approx([10.0] * len(ratios), rel=0.05)
+
+
+def test_run_insertion_case_reports_every_variant_and_finite_diagnostics():
+    rows = run_insertion_case(4, 3, 0, 0.05, steps=1, draws=2)
+
+    assert [(step, name, draw) for step, name, draw, *_ in rows] == [
+        (1, "trained", 0), (1, "own", 0), (1, "rotation", 0), (1, "coherent", 0),
+        (1, "sign", 0), (1, "permuted", 0), (1, "sign", 1), (1, "permuted", 1)]
+    for _, _, _, *values in rows:
+        assert len(values) == 9
+        assert all(math.isfinite(value) and value >= 0 for value in values)
+    assert rows[0][3] > 0
 def test_init_block_tangent_maps_are_rotation_equivariant():
     """The moving-frame theorem's premise: rotating every weight by Q rotates states and tangent maps by Q."""
     model, x, _, _ = build_case(6, 3, 4, "alpha_half", 0.05)
