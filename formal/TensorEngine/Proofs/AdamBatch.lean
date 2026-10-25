@@ -20,6 +20,16 @@ theorem adam_batch_tanh_weighted_identity_holds : adam_batch_tanh_weighted_ident
   intro d B B' hB hB' σ mult ys xs η β₁ β₂ e0 hmap hfiber n S t
   exact Programs.AdamBatch.tanh_weighted_run_eq hB hB' σ mult ys xs η β₁ β₂ e0 hmap hfiber S t
 
+theorem adam_batch_tanh_weighted_limit_identity_holds : adam_batch_tanh_weighted_limit_identity := by
+  refine ⟨?_, Programs.AdamBatch.weighted_fiber_witness⟩
+  intro d B B' hB hB' σ mult ys xs η β₁ β₂ e0 T hmap hfiber hmult hys hb2 hb2' he hη hb0 hb1 hK c ce
+  refine ⟨fun t ht b hb => Programs.AdamBatch.gram_pivots_weightedTanhCfg T hys
+      (fun u hu => Programs.AdamBatch.weight_ne_zero hB hB' (hmult u hu)) hb2 hb2' he hη hb0 hb1 hK t ht b hb,
+    fun t ht b hb => Programs.AdamBatch.weighted_out_limit hB hB' T hmap hfiber hmult hys hb2 hb2' he hη hb0 hb1 hK
+      ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.weighted_avg_limit hB hB' T hmap hfiber hmult hys hb2 hb2' he hη
+      hb0 hb1 hK sel hsel hselB hf⟩
+
 theorem adam_batch_gradient_identity_holds : adam_batch_gradient_identity := by
   intro d n B act dact xs ℓ dl hact hℓ W U v
   exact ⟨fun i => Programs.AdamBatch.gradV_hasDerivAt B xs hℓ W U v i,
