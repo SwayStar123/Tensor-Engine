@@ -27,4 +27,16 @@ theorem attention_adam_weights_rank_s_identity_holds : attention_adam_weights_ra
   funext i j
   simpa [Programs.AttentionAdam.State.weights, Fin.eq_zero j] using congrFun (congrFun hv i) j
 
+theorem attention_adam_t_steps_executed_identity_holds : attention_adam_t_steps_executed_identity := by
+  intro S d c T n Ws
+  exact Programs.AttentionAdam.Prog.t_steps_executed c T Ws
+
+theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_consistent_identity := by
+  intro S d c T hc
+  exact ⟨Programs.AttentionAdam.Prog.outerPL_star T hc, Programs.AttentionAdam.Prog.consistent_star c T⟩
+
+theorem attention_adam_t_steps_limit_identity_holds : attention_adam_t_steps_limit_identity := by
+  intro S d c T hc hP t ht
+  exact Programs.AttentionAdam.Prog.limits_of_pivots hc hP t ht
+
 end TensorEngine

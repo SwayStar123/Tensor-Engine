@@ -1,0 +1,112 @@
+/- The infinite-width limit of T executed μP Adam steps of softmax attention.
+
+   For the consistent Lipschitz family of limit outer functions (`Ostar`, `exists_consistent`), under `Reg c` and
+   `RankStableG` of the ideal NETSOR⊤+ program (the hypothesis of the moment master theorem: its vanishing pivots
+   stay vanishing at finite width), the executed outputs f_tp and scores ⟨Q_tp, K_tq⟩_n after t ≤ T steps, and the
+   executed attendBackP ⟨gA_tp, V_tq⟩_n for t < T, converge in probability to their expectations over the limit
+   rows (`out_limit`, `score_limit`, `backP_limit`), and the attention weights to the causal softmax of the limit
+   scores (`attn_limit`). The executed quantities are the program's moments by `t_steps_executed`. `RankStableG`
+   follows from nonzero limit pivots of the W_O uses (`rankStable_of_pivots`; `limits_of_pivots`). -/
+import TensorEngine.Proofs.AttentionAdam.CloseInd
+import TensorEngine.Proofs.AttentionAdam.Exec
+import TensorEngine.Proofs.AttentionAdam.Rank
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.AttentionAdam.Prog
+
+open Stab GenX Limits InProb Ops AttnNet
+
+variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
+
+/-- The limit of the moment of slot s: its summand's expectation over the limit rows of `Ostar`. -/
+def momLim (c : Cfg S d) (T : ℕ) (s : Slot S d) : ℝ :=
+  ∫ ξ, psiSlot c s (uStar c T (Ostar c T) ξ) (zStar c T (Ostar c T) ξ) ∂(stdPi (K S d T))
+
+variable (hc : Reg c)
+  (hRS : RankStableG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T))
+    (K S d T))
+include hc hRS
+
+/-- Every executed moment inside the program converges in probability to its limit. -/
+theorem mom_limit {s : Slot S d} (hs : IsMom s) (hK : idx s < K S d T) :
+    ToConst (mE c T s) (momLim c T s) :=
+  ToConst.of_toZero (toConst_mI hc (outerPL_star T hc) hRS s)
+    ((good_all hc (outerPL_star T hc) (consistent_star c T) hRS).mom s hs hK)
+
+/-- **The executed outputs converge in probability.** -/
+theorem out_limit {t : ℕ} (ht : t ≤ T) (p : Fin S) :
+    ToConst (fun _ Ws => nF (exRun c T Ws t).weights (Htok c T Ws) p) (momLim c T (.fm t p)) := by
+  have h := mom_limit hc hRS (s := .fm t p) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
+  refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun _ => ?_)
+  congr 1
+  ext Ws
+  simp only [Set.mem_ofPred_eq, ((t_steps_executed c T Ws).2.2 t ht).1 p]
+  rfl
+
+/-- **The executed scores converge in probability.** -/
+theorem score_limit {t : ℕ} (ht : t ≤ T) (p q : Fin S) :
+    ToConst (fun _ Ws => nSc (exRun c T Ws t).weights (Htok c T Ws) p q) (momLim c T (.sc t p q)) := by
+  have h := mom_limit hc hRS (s := .sc t p q) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
+  refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun _ => ?_)
+  congr 1
+  ext Ws
+  simp only [Set.mem_ofPred_eq, ((t_steps_executed c T Ws).2.2 t ht).2.1 p q]
+  rfl
+
+/-- **The executed attendBackP moments converge in probability** (t < T). -/
+theorem backP_limit {t : ℕ} (ht : t < T) (p q : Fin S) :
+    ToConst (fun _ Ws => bPm c.dl (exRun c T Ws t).weights (Htok c T Ws) p q) (momLim c T (.dp t p q)) := by
+  have h := mom_limit hc hRS (s := .dp t p q) trivial (idx_lt_K T (by simp only [Slot.major]; omega))
+  refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun _ => ?_)
+  congr 1
+  ext Ws
+  simp only [Set.mem_ofPred_eq, ((t_steps_executed c T Ws).2.2 t ht.le).2.2.2.2.2 ht p q]
+  rfl
+
+/-- **The executed attention weights converge in probability** to the causal softmax of the limit scores. -/
+theorem attn_limit {t : ℕ} (ht : t ≤ T) (p q : Fin S) :
+    ToConst (fun _ Ws => nP (exRun c T Ws t).weights (Htok c T Ws) p q)
+      (causalSoftmaxRow p (fun k => momLim c T (.sc t p k)) q) := by
+  have hs : ToZero (M := K S d T + 4) fun n Ws => ∑ k, |nSc (exRun c T Ws t).weights (Htok c T Ws) p k
+      - momLim c T (.sc t p k)| :=
+    toZero_sum _ fun k _ => toZero_of_le (fun _ _ => le_of_eq (abs_abs _)) (score_limit hc hRS ht p k)
+  refine toZero_of_le (fun _ Ws => ?_) (toZero_const_mul hs 2)
+  dsimp only
+  rw [nP_apply]
+  refine (AttnNet.softmaxRow_lip p q _ _).trans ?_
+  rw [abs_of_nonneg (mul_nonneg zero_le_two (sum_nonneg fun k _ => abs_nonneg _))]
+  refine mul_le_mul_of_nonneg_left ((pi_norm_le_iff_of_nonneg (sum_nonneg fun k _ => abs_nonneg _)).2 fun k => ?_)
+    zero_le_two
+  rw [Pi.sub_apply, Real.norm_eq_abs]
+  exact single_le_sum (f := fun k => |nSc (exRun c T Ws t).weights (Htok c T Ws) p k - momLim c T (.sc t p k)|)
+    (fun _ _ => abs_nonneg _) (mem_univ k)
+
+end TensorEngine.Programs.AttentionAdam.Prog
+
+namespace TensorEngine.Programs.AttentionAdam.Prog
+
+open GenX InProb AttnNet Ops
+
+variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
+
+/-- **The attention Adam limit under nonzero W_O pivots**: outputs, scores and attention weights after t ≤ T steps
+    and attendBackP for t < T converge in probability to their limits. -/
+theorem limits_of_pivots (hc : Reg c)
+    (hP : ∀ u < K S d T, IsWO S d u →
+      cholRec (cls (aMat S d T) (aTr S d)) (GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u
+        (GenX.thetaStarG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T))
+          (K S d T) u)) u u ≠ 0) (t : ℕ) (ht : t ≤ T) :
+    (∀ p, ToConst (fun _ Ws => nF (exRun c T Ws t).weights (Htok c T Ws) p) (momLim c T (.fm t p))) ∧
+    (∀ p q, ToConst (fun _ Ws => nSc (exRun c T Ws t).weights (Htok c T Ws) p q) (momLim c T (.sc t p q))) ∧
+    (∀ p q, ToConst (fun _ Ws => nP (exRun c T Ws t).weights (Htok c T Ws) p q)
+      (causalSoftmaxRow p (fun k => momLim c T (.sc t p k)) q)) ∧
+    (t < T → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c T Ws t).weights (Htok c T Ws) p q)
+      (momLim c T (.dp t p q))) := by
+  have hRS := rankStable_of_pivots hc T (outerPL_star T hc) hP
+  exact ⟨fun p => out_limit hc hRS ht p, fun p q => score_limit hc hRS ht p q,
+    fun p q => attn_limit hc hRS ht p q, fun h p q => backP_limit hc hRS h p q⟩
+
+end TensorEngine.Programs.AttentionAdam.Prog

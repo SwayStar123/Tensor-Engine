@@ -4,8 +4,8 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "AttentionAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.OuterRegular",
-                "TensorEngine.Proofs.AttentionAdam.Bridge")
+LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge",
+                "TensorEngine.Proofs.AttentionAdam.Limit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ATTENTION_ADAM_RANK_S_OUTER = Claim(
@@ -115,6 +115,109 @@ ATTENTION_ADAM_WEIGHTS_RANK_S = Claim(
 """,
 )
 
+
+_A = "Programs.AttentionAdam.Prog.aA c T Ws"
+_Z = "Programs.AttentionAdam.Prog.aZ c T Ws"
+
+ATTENTION_ADAM_T_STEPS_EXECUTED = Claim(
+    name="attention_adam_t_steps_executed",
+    used_by="`attention_adam_t_steps_limit`: T executed Adam steps of attention are a GenX program with outer events",
+    statement=("Exact, every width n and every weight value. The attention network of `attention_limit` (frozen tokens "
+               "H_p = Σ_c x_pc u_c, one causal head, W_Q, W_K, W_V, W_O with multiplier 1/√n, outputs f_p = ⟨v, Y_p⟩_n, "
+               "loss derivatives `dl p`) trained by `AttentionAdam.run` (the shipped Adam) with lr η/√n, eps ε/(n√n) on "
+               "the matrices and lr η, eps ε/n on v (`Prog.lrv`, `Prog.epsv`: the engine's μP Adam rules in this "
+               "gauge, tests/test_claims_attention_adam.py) is the GenX program `Prog.Xexec`: every G-var is the "
+               "executed op on its input, every event is its exact average over the rows (the outer averages of the "
+               "rank-S Adam updates and the moments), and after t ≤ T steps the outputs and scores are the program's "
+               "moments, the attention weights their causal softmax, Y_tp and v_t its rows, and (t < T) attendBackP "
+               "the moment ⟨gA_tp, V_tq⟩_n. The program's arrays (`Prog.W0`, `Prog.Htok`) are the weights; that they "
+               "have the iid N(0, 1) law is not formalized. The Lean update reads x/0 as 0 (torch's update when "
+               "1 − β^t ≠ 0)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S d : ℕ}} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) {{n : ℕ}}
+  (Ws : Programs.Idx (Programs.AttentionAdam.Prog.K S d T + 4) n → ℝ),
+  (∀ k, k < Programs.AttentionAdam.Prog.K S d T → ∀ i : Fin n,
+    {_A} i k = (if Programs.AttentionAdam.Prog.aTr S d k then
+        Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws (Programs.AttentionAdam.Prog.aMat S d T k))
+          (fun j => Programs.AttentionAdam.Prog.phiRow c k ({_A} j) ({_Z} j))
+      else Ops.linear (1 / Real.sqrt n) (Programs.blk Ws (Programs.AttentionAdam.Prog.aMat S d T k))
+          (fun j => Programs.AttentionAdam.Prog.phiRow c k ({_A} j) ({_Z} j))) i) ∧
+  (∀ (s : Programs.AttentionAdam.Prog.Slot S d) (i : Fin n),
+    {_Z} i (Programs.AttentionAdam.Prog.idx s) = Programs.AttentionAdam.Prog.evSlot c ({_A}) ({_Z}) s i) ∧
+  ∀ t ≤ T, let W := (Programs.AttentionAdam.Prog.exRun c T Ws t).weights
+    let H := Programs.AttentionAdam.Prog.Htok c T Ws
+    (∀ p, Programs.AttnNet.nF W H p = (∑ l, Programs.AttentionAdam.Prog.vR c ({_A} l) ({_Z} l) t
+        * Programs.AttentionAdam.Prog.yR c ({_A} l) ({_Z} l) t p) / n) ∧
+    (∀ p q, Programs.AttnNet.nSc W H p q = (∑ l, Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 0 t p
+        * Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 1 t q) / n) ∧
+    (∀ p q, Programs.AttnNet.nP W H p q = Ops.causalSoftmaxRow p (fun k =>
+        (∑ l, Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 0 t p
+          * Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 1 t k) / n) q) ∧
+    (∀ p i, Programs.AttnNet.nY W H p i = Programs.AttentionAdam.Prog.yR c ({_A} i) ({_Z} i) t p) ∧
+    (∀ i, W.v i = Programs.AttentionAdam.Prog.vR c ({_A} i) ({_Z} i) t) ∧
+    (t < T → ∀ p q, Programs.AttnNet.bPm c.dl W H p q = (∑ l, Programs.AttentionAdam.Prog.gAR c ({_A} l) ({_Z} l) t p
+        * Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 2 t q) / n)
+""",
+)
+
+ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
+    name="attention_adam_outer_consistent",
+    used_by="the ideal program of `attention_adam_t_steps_limit` exists",
+    statement=("If every ℓ_p' is Lipschitz, 0 < β₂ < 1 and ε > 0 (`Prog.Reg`), the family `Prog.Ostar` of limit outer "
+               "functions (one per outer event: the forward uses of W_Q, W_K, W_V, W_O at each step and position, the "
+               "transposed use of W_O at each step; each a function of the row's history in ℝ^(tS)) is Lipschitz "
+               "(`Prog.OuterPL`) and consistent (`Prog.Consistent`): each is the expectation of its rank-S Adam outer "
+               "form under the limit law of the ideal NETSOR⊤+ program it defines."),
+    terms=(),
+    lean_identity="""
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
+  Programs.AttentionAdam.Prog.OuterPL (Programs.AttentionAdam.Prog.Ostar c T) ∧
+    Programs.AttentionAdam.Prog.Consistent c T (Programs.AttentionAdam.Prog.Ostar c T)
+""",
+)
+
+ATTENTION_ADAM_T_STEPS_LIMIT = Claim(
+    name="attention_adam_t_steps_limit",
+    used_by="the width limit of softmax attention along T μP Adam steps (conditional on the W_O pivots)",
+    statement=("Probabilistic, n → ∞ with S, d, T fixed, the program's arrays iid N(0, 1). The run of "
+               "`attention_adam_t_steps_executed`, under `Prog.Reg` and NONZERO LIMIT PIVOTS of the W_O uses (`Prog.IsWO`: "
+               "the forward uses on A_tp and the transposed uses on v_t, in the ideal program of `Prog.Ostar`). Then "
+               "for t ≤ T the executed outputs, scores and attention weights, and for t < T the executed attendBackP, "
+               "converge in probability to `Prog.momLim` and to the causal softmax of the limit scores. The pivot "
+               "hypothesis needs linearly independent token inputs x_p (at t = 0 the W_O forward inputs have the limit "
+               "Gram (P X)(P X)ᵀ, P lower triangular with positive diagonal, so rank X < S gives a zero pivot) and "
+               "fails at a stationary point (ℓ' ≡ 0 gives v_1 = v_0, a zero transposed pivot). NOT proved: that it "
+               "holds for some configuration with T ≥ 1 (the nonzero-pivot witness is open); S → ∞; several heads; a "
+               "trained embedding."),
+    terms=(),
+    lean_identity="""
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
+  (∀ u < Programs.AttentionAdam.Prog.K S d T, Programs.AttentionAdam.Prog.IsWO S d u →
+    Programs.cholRec (Programs.cls (Programs.AttentionAdam.Prog.aMat S d T) (Programs.AttentionAdam.Prog.aTr S d))
+      (Programs.GenX.gramG (Programs.AttentionAdam.Prog.aMat S d T) (Programs.AttentionAdam.Prog.aTr S d)
+        (fun _ => 1) (Programs.AttentionAdam.Prog.idealPhi c (Programs.AttentionAdam.Prog.Ostar c T)) u
+        (Programs.GenX.thetaStarG (Programs.AttentionAdam.Prog.aMat S d T) (Programs.AttentionAdam.Prog.aTr S d)
+          (fun _ => 1) (Programs.AttentionAdam.Prog.idealPhi c (Programs.AttentionAdam.Prog.Ostar c T))
+          (Programs.AttentionAdam.Prog.idealPsi c (Programs.AttentionAdam.Prog.Ostar c T))
+          (Programs.AttentionAdam.Prog.K S d T) u)) u u ≠ 0) →
+  ∀ t ≤ T,
+    (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p)
+      (Programs.AttentionAdam.Prog.momLim c T (.fm t p))) ∧
+    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.sc t p q))) ∧
+    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c T (.sc t p k)) q)) ∧
+    (t < T → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
+""",
+)
+
 CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
-          ATTENTION_ADAM_WEIGHTS_RANK_S)
+          ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
+          ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT)
