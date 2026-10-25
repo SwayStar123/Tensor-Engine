@@ -195,10 +195,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - wire the opt-in observer (`experiments/damping_observation.py`) into both preregistered runners, then execute
        and report the committed damping-history protocol; no result is claimed;
      - the INIT reading (`broadcast_parameter_means`, `training_only`) drops the per-copy Stein term that a normaliser
-       with a coherent radial cotangent (its output read by an init-coherent contraction, e.g. a tied head) adds to a
-       broadcast gain's init gradient (findings 2026-10-25): derive its exponent (width Theta(1) relative, measured; depth
-       ~ one more branch multiplier, 6 seeds, L = 2..16) in the general rule, so `damping` stops calling the tied qk-norm
-       gains damped;
+       with a coherent radial cotangent (output read by an init-coherent contraction, e.g. a tied head) adds to a
+       broadcast gain's init gradient (findings 2026-10-25; derived; measured Theta(1) relative in width, ~L^-2 in the
+       coherent / incoherent ratio over depth, not derived). Derive the exponent in the general rule; then
+       `test_tied_qk_norm_damping_pins_the_init_reading_defect` changes;
+     - TP tests run at virtual 64 for cost; a per-copy mean of ~0.1 sd sits near that null-test floor and is detected
+       by chance (findings 2026-10-25). Other virtual-64 verdicts are not audited for such weak means;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
        built term undetermined;
      - a statistic that isolates the built term once the retained one moves (g_k - g_1 does not).
