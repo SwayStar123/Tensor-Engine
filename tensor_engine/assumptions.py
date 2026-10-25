@@ -147,8 +147,22 @@ class Stated:
     statement: str
 
 
+@dataclass(frozen=True)
+class BroadcastMean:
+    """Mean of one contribution to a broadcast parameter's summed gradient.
+
+    ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
+    loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
+    mean applies at every gradient scale.
+    """
+    exponent: Mono | None
+    statistic: str | None = None
+    training_only: bool = False
+
+
 def attained_divisors(names) -> Stated:
-    """The forward scales a rule divides by (reads negatively) that rest on an unattained claim (`solve._build`)."""
+    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve._build`)."""
     return Stated("attained divisors",
                   f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
                   "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
@@ -229,6 +243,12 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
     "moments. These joint laws preserve the recorded capture law; marginal symmetry or pairwise independence alone "
     "does not.")
 
+INDEPENDENT_CONFINEMENT_RATIOS = Stated(
+    "independent confinement ratios",
+    "The anytime detector aggregates different sphere matrices as independent under its pure-noise null; "
+    "shared minibatches can violate this assumption.",
+)
+
 
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")
@@ -237,6 +257,12 @@ SPREAD_ATTENTION = Stated(
     "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys) (a "
     "score range O(1), as at init), so the weights are ~1/keys and the softmax derivative's exponent is v - keys; "
     "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
+
+ALIGNED_HEAD_CHANGE = Stated(
+    "aligned head change",
+    "the leading trained attention-score change is shared across fixed heads, while their head-specific part remains "
+    "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
+    "horizon can depend on the O(1) step-size constant")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
@@ -415,6 +441,8 @@ class Assumptions:
         must be a scaling axis of the graph and the graph must have a Sinkhorn with eps > 0 (else `resolve_assumptions`
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
         maximum), the exponents gamma only through `Sinkhorn._source_constant`.
+    broadcast_means: per-use overrides for broadcast parameter-gradient means. Missing uses derive exact zeros from
+        loss invariances and otherwise state a Theta(1) loss/data mean (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has trained scale Theta(1)) and "non_lazy" (no computed tensor outside a
         residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
@@ -446,6 +474,7 @@ class Assumptions:
     depth_tied: tuple[str, ...] | None = None
     copy_common: tuple[str, ...] | None = None
     sinkhorn_defect_decay: Mono = Mono()
+    broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
 
     def __post_init__(self):
@@ -470,6 +499,14 @@ class Assumptions:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
+        if self.broadcast_means is not None:
+            if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):
+                raise ValueError("broadcast_means values must be BroadcastMean instances")
+            names = [name for name, _ in self.broadcast_means]
+            duplicates = sorted(name for name in set(names) if names.count(name) > 1)
+            if duplicates:
+                raise ValueError(f"duplicate broadcast_means outputs {duplicates}")
+            put("broadcast_means", tuple(sorted(dict(self.broadcast_means).items())))
         unknown = sorted(set(self.desiderata) - set(DESIDERATA))
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")

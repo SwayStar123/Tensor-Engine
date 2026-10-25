@@ -39,6 +39,9 @@ class HyperResidual(Primitive):
 
     builders = ("hyper_residual",)
 
+    def multiplicative_inputs(self, op):
+        return ((0, 1), (3, 2))
+
     def input_composition_depth(self, op, input_index):
         return op.attrs["depth"] if input_index == 1 else None
 
@@ -266,7 +269,7 @@ class HyperResidual(Primitive):
         its backward sums over the growing features, which the tape counts)."""
         from ..torch_ops import mix_streams, write_streams
         stream, mixing, write, branch = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         tape = model.tape
         mixed = tape.bilinear(mix_streams, mixing, stream, axes)
         written = tape.bilinear(write_streams, write, branch, axes)

@@ -873,4 +873,39 @@ theorem reshape_forward_identity_holds : reshape_forward_identity := by
     simp only [reindex]
     rw [hσ.sum_comp (fun j => x j ^ 2)]
 
+theorem reshape_backward_scatter_scaling_holds : reshape_backward_scatter_scaling := by
+  intro N γ output_size input_size hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
+theorem reshape_backward_scatter_identity_holds : reshape_backward_scatter_identity := by
+  intro m n σ dy hσ
+  rw [nat_mul_meanSquare, nat_mul_meanSquare]
+  simp only [scatter, sumFin_eq_sum]
+  simp_rw [← Finset.sum_filter]
+  have hfiber : ∀ j, (∑ i with σ i = j, dy i) ^ 2 = ∑ i with σ i = j, dy i ^ 2 := by
+    intro j
+    classical
+    by_cases h : ∃ i, σ i = j
+    · obtain ⟨i, hi⟩ := h
+      have hset : Finset.univ.filter (fun b => σ b = j) = {i} := by
+        ext b
+        simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton]
+        constructor
+        · intro hb
+          exact hσ (hb.trans hi.symm)
+        · rintro rfl
+          exact hi
+      rw [hset]
+      simp
+    · simp only [not_exists] at h
+      have hset : Finset.univ.filter (fun i => σ i = j) = ∅ := by
+        ext i
+        simp [h i]
+      rw [hset]
+      simp
+  simp_rw [hfiber]
+  exact Finset.sum_fiberwise Finset.univ σ (fun i => dy i ^ 2)
+
 end TensorEngine

@@ -12,8 +12,8 @@ Theory (claims.SINK_SOFTMAX_NORMALISATION, claims.BLOCK_SOFTMAX_DERIVATIVE): wit
 ~ 1/(keys + 1), so the forward reading is softmax's, -keys; the scores' gradient and the weights' change from a score
 change are the softmax derivative (v - keys); a sink change moves each weight by -p_k p_sink db (db - 2 keys). The sink
 logit's gradient is -p_sink times the weights' gradient averaged with the weights over the keys (a convex-like
-combination, claims.CONVEX_MEAN_PLUS_NOISE: aligned in training, independent terms at init): -keys + g (training) or
--3 keys / 2 + g (init). The sink is a vector parameter (no fan-in), a logit: O(1) at init and O(1) per step at most.
+combination, claims.CONVEX_MEAN_PLUS_NOISE); its mean is resolved with the other broadcast parameter sums. The sink is
+a vector parameter (no fan-in), a logit: O(1) at init and O(1) per step at most.
 Spread attention is assumed (`assumptions.SPREAD_ATTENTION`); a dominant sink (p_sink -> 1) is the regime the readings
 do not cover.
 """
@@ -22,7 +22,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
+from ..assumptions import SPREAD_ATTENTION
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -32,6 +32,7 @@ from .softmax import MASKS, softmax_keys
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    layout_preserving = True
     first_step_excluded = (
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
@@ -56,6 +57,9 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
+    def local_along(self, op, dim, index):
+        return True       # normalises a query's scores over its keys: the query position is kept
+
     def regime_reads(self, op):
         return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))
 
@@ -100,9 +104,7 @@ class SinkSoftmax(Primitive):
         # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
         keys = op.attrs["keys"]
         (weight,) = SINK_SOFTMAX_NORMALISATION.exponent(keys=keys)
-        training = a.gradient_scale == GradientScale.TRAINING
-        common = -rules._effective_count(keys, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
-        return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE + common, noise=ONE), a)
+        return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE, noise=ONE), a, op)
 
     def visible_keys(self, op):
         return op.attrs["keys"]

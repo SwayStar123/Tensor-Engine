@@ -14,6 +14,8 @@ from .base import Primitive
 
 class Lerp(Primitive):
     kind = "lerp"
+    elementwise = True
+    layout_preserving = True
     affine = True
     sums_operands = True
 
@@ -31,6 +33,9 @@ class Lerp(Primitive):
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
+
+    def parameter_multiplied_inputs(self, op):
+        return (0, 1)
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
@@ -76,7 +81,7 @@ class Lerp(Primitive):
 
     def param_activation(self, op, xs, a, factor=ONE):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
-                                                        noise=ONE), a)
+                                                        noise=ONE), a, op)
 
     def carried(self, op):
         return op.inputs
@@ -165,7 +170,7 @@ class Lerp(Primitive):
         from ..tp.series import Scalar
         tape = model.tape
         a, b = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
                              tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
         return tape.add(a, step, name)

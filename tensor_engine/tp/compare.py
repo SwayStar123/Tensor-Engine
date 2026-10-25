@@ -337,11 +337,26 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 if r.quantity == "grad" else None
     if trace.crossover is not None:
         out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
-                       f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; norm radial terms "
-                       "remain retained (`updates.take_unreached`)"))
+                       f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; the damped "
+                       "(epsilon-dominated) Muon / Adam regimes remain retained (`updates.take_unreached`)"))
     out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
                    f"Gaussian bases span up to {trace.fill:.2f} of a side's particles "
                    "(`GaussianMatrix.fill`)"))
+    for matrix, records in trace.zdot_raw_moment_standard_errors.items():
+        for record in records:
+            if record.standard_errors is None:
+                out.append(Row("Z-dot raw moment SEM", matrix, 0, None, None, float("nan"), "agree",
+                               f"{record.direction} application {record.application}; unavailable because independent "
+                               "coordinate samples are not identified"))
+                continue
+            flat = record.standard_errors.flatten()
+            index = int(flat.argmax())
+            column_count = record.standard_errors.shape[1]
+            term = int(record.regression_terms[index // column_count])
+            column = index % column_count
+            out.append(Row("Z-dot raw moment SEM", matrix, 0, None, None, float(flat[index]), "agree",
+                           f"{record.direction} application {record.application}, regression term {term}, "
+                           f"output column {column}; pre-whitening cross-product mean only"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
     return out

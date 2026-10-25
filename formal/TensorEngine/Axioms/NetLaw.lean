@@ -8,6 +8,7 @@ namespace TensorEngine
 
 #print axioms network_unused_input_column_identity_holds
 #print axioms network_unused_input_column_run_identity_holds
+#print axioms adam_network_unused_input_column_run_identity_holds
 #print axioms network_initial_weights_joint_law_identity_holds
 #print axioms network_program_initial_columns_identity_holds
 #print axioms network_law_event_transport_identity_holds

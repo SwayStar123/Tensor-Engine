@@ -73,11 +73,10 @@ regression E[W_ij G_j] = (s^2 delta_i / E u^2) E[u G] (u = W^T delta), so ms(W G
 (Jensen; equality when the incoherent part vanishes). E[u G] by the source's step and the activation F between:
 identity (SGD, Adam: sqrt and pi only: the norm gain of a transformer), relu (SGD: the orthant probability 1/4 +
 arctan(sqrt(v) / tau) / (2 pi), the arctan atom; Adam: the Gaussian tail 1 - Phi(L / sqrt(v)), the Phi atom) and the
-increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), and any smooth F (silu, gelu; tanh and
-sigmoid under SGD) as first order minus a Taylor remainder, positive for a small base lr (the certificate's box says how
-small: `smooth_shift_taylor`). Derivations in the comment above
-`_readout_coefficient`; the formulas are validated numerically (tests/test_claims_coefficients.py), the Lean kernel
-certifies their arithmetic.
+increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), SiLU / exact GELU under SGD
+(the activation-specific smooth-readout bracket claim, uniform at every step size), and the remaining smooth cases as
+first order minus a Taylor remainder, positive for a small base lr (the certificate's box says how small). The
+`ShiftExp` claims prove these expectation bounds; the certificate checks their instantiated arithmetic.
 
 Configuration: one sample and one loss position (assumption `one_sample_one_position`: the gradient of a weight is
 rank one), the executed defaults for multipliers (1), norm gains (ones) and init (base gains), and boxes for the
@@ -117,12 +116,16 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..exponents import Mono
-from ..graph import Graph, Op
-from ..rules import init_coherent
+from ..activations import ACTIVATIONS
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
+from .core import Claim
+
+if TYPE_CHECKING:
+    from ..graph import Graph, Op
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
@@ -137,7 +140,8 @@ NS_BAND = (Fraction(17, 25), Fraction(121, 100))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
 # sup |phi'| of the activations with Gaussian derivative brackets, from the proved claim `activation_derivative_sups`
 # (upper bounds: tanh 1 and sigmoid 1/4 are attained, silu' peaks at 1.0998 and gelu' at 1.129)
-SUP_DERIVATIVE = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1") for fn in ("tanh", "sigmoid", "silu", "gelu")}
+SUP_DERIVATIVE = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1")
+                  for fn in ("tanh", "sigmoid", "silu", "gelu")}
 SUP_PROVED = {fn: ACTIVATION_DERIVATIVE_SUPS.name for fn in SUP_DERIVATIVE}   # the claim proving each sup
 # activations whose Gaussian moments are bracketed at EVERY variance v (z ~ N(0, v), symmetric): E phi(z)^2 in
 # [lo v, hi v] (act_silu_lower, act_gelu_lower), so a lower / upper bound on the pre-activation's variance gives one
@@ -181,7 +185,8 @@ ONE_E = lit(1)
 def _may_vanish(e: Expr) -> bool:
     """A constant whose box contains 0 (e.g. eps): x * x^-1 = 1 fails at x = 0 (Lean's 0^-1 = 0), so its positive
     and negative powers are kept apart, never cancelled."""
-    return e[0] == "theta" and BOXES[kind_of(e[1])][0] <= 0
+    box = BOXES.get(kind_of(e[1])) if e[0] == "theta" else None
+    return box is not None and box[0] <= 0
 
 
 def _positive(e: Expr) -> bool:
@@ -206,7 +211,8 @@ def _positive(e: Expr) -> bool:
 
 def _nonnegative(e: Expr) -> bool:
     """e is nonnegative over its default box (a constant whose box starts at 0, e.g. eps, or a positive expression)."""
-    return (e[0] == "theta" and BOXES[kind_of(e[1])][0] >= 0) or _positive(e)
+    box = BOXES.get(kind_of(e[1])) if e[0] == "theta" else None
+    return (box is not None and box[0] >= 0) or _positive(e)
 
 
 def _structural_interval(e: Expr):
@@ -215,7 +221,7 @@ def _structural_interval(e: Expr):
     if kind == "lit":
         return e[1], e[1]
     if kind == "theta":
-        return BOXES[kind_of(e[1])]
+        return BOXES.get(kind_of(e[1]))
     if kind == "pi":
         return PI_INTERVAL
     if kind in ("add", "mul"):
@@ -321,6 +327,36 @@ def sub(a: Expr, b: Expr) -> Expr:
 
 def sqrt(a: Expr) -> Expr:
     return mul(("sqrt", a, None)) if _is_root(("sqrt", a, None)) else ("sqrt", a, None)
+
+
+def render_lean(e: Expr, variables: dict[str, str]) -> str:
+    """Render an arithmetic expression used by a generated claim."""
+    op = e[0]
+    if op == "lit":
+        q = e[1]
+        return str(q.numerator) if q.denominator == 1 else f"({q.numerator} / {q.denominator} : ℝ)"
+    if op == "theta":
+        try:
+            return variables[e[1]]
+        except KeyError as exc:
+            raise ValueError(f"missing Lean rendering for expression symbol {e[1]!r}") from exc
+    if op == "add":
+        if e[2][0] == "neg":
+            return f"({render_lean(e[1], variables)} - {render_lean(e[2][1], variables)})"
+        return f"({render_lean(e[1], variables)} + {render_lean(e[2], variables)})"
+    if op == "mul":
+        if e[2][0] == "inv":
+            return f"({render_lean(e[1], variables)} / {render_lean(e[2][1], variables)})"
+        return f"({render_lean(e[1], variables)} * {render_lean(e[2], variables)})"
+    if op == "neg":
+        return f"(-{render_lean(e[1], variables)})"
+    if op == "inv":
+        return f"({render_lean(e[1], variables)})⁻¹"
+    if op == "sqrt":
+        return f"Real.sqrt ({render_lean(e[1], variables)})"
+    if op == "pi":
+        return "Real.pi"
+    raise ValueError(f"cannot render certificate expression operation {op!r} in Lean")
 
 
 def thetas(e: Expr, out: list | None = None) -> list[str]:
@@ -821,6 +857,7 @@ def _unsupported_norm(kind: str) -> str:
 
 
 def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
+    from ..rules import init_coherent
     stream_hi = stream_hi or {}
     k, p = op.kind, op.param.name if op.param is not None else None
     # a residual's lower bound reads only its stream (the branch is orthogonal at init) and attend's only its values
@@ -951,6 +988,7 @@ def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
     coordinate is N(0, v), v a lower bound of the coordinates' variance (at the Theta(1) scale; the coordinates of a linear
     map's output are iid N(0, v) given its input: `gp_limit`). Upper bound: the ratio is below 1, so ms <= g^2. The
     output is not Gaussian (x_i / sqrt(r + eps)): no law, no E|.|."""
+    from ..graph import Graph
     over = op.attrs["over"]
     if any(d.size.axes for d in over):
         return Unavailable(f"{op.output.name}: norm over a mix of growing and fixed dims")
@@ -985,6 +1023,8 @@ def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
     """Readings of every tensor at init. A stream's typical-layer reading is a centred Gaussian only if every branch
     added to it is one; the branches come after the stream in the graph, so the readings are recomputed with the
     streams that have another branch marked (monotone: at most one pass per stream)."""
+    from ..graph import Graph
+
     non_gaussian: set[str] = set()
     while True:
         out = _forward_pass(cfg, frozenset(non_gaussian))
@@ -1003,6 +1043,8 @@ def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
     E out^2 = start + a^2 sum over the L blocks of the branch moments (`residual_forward`, branches mean zero and
     uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. Depth-decaying terms
     are lifted to their supremum over N >= 1; a growing term still gives no bound."""
+    from ..graph import Graph
+
     out: dict[str, Q] = {}
     for op in cfg.graph.ops:
         if op.kind != "stream":
@@ -1474,7 +1516,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
 #     eps / k (b_+ <= F'), E b >= E F'^2 / sup F' - L S2 / 2 (F'^2 <= sup F' F'): so
 #     -E[u G] >= L (k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps) / k, E[F'(s)^2] a Gaussian-moment atom (tanh_d,
 #     sigmoid_d).
-#   * any smooth F (silu, gelu under SGD / Adam; tanh, sigmoid under SGD), bias: G = F(s + d) - F(s), d the shift, Taylor
+#   * SiLU or exact GELU under SGD: Gaussian integration by parts in u gives
+#       -E[u G] = c E[u^2] E[F'(s) F'(s - c F'(s) u)] >= c E[u^2] / 16
+#     (the activation-specific bracket claim), uniformly for every c and both Gaussian variances, including zero.
+#   * the other smooth cases (and SiLU / GELU under Adam), bias: G = F(s + d) - F(s), d the shift, Taylor
 #     |G - F'(s) d| <= S2 d^2 / 2, so -u G >= -u F'(s) d - |u| S2 d^2 / 2 pointwise, s independent of u:
 #       SGD: d = -c F'(s) u (c = eta k^2): -u F'(s) d = c F'(s)^2 u^2, d^2 = c^2 F'(s)^2 u^2, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2):
 #         -E[u G] >= c E[F'(s)^2] E u^2 (1 - S2 sqrt(2/pi) c sqrt(E u^2))
@@ -1486,7 +1531,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
 #     the first-order term (G can have the sign of u where the shifted point crosses a stationary point of F).
 # Lean proves the Gaussian regression (`gaussian_regression`, with an independent variable), the Adam step bounds
 # (`adam_step_lower`, `adam_step_half`) and the relu tail bound (`relu_shift_tail_lower`); the remaining steps (the
-# first-step formulas, the pointwise monotone / Taylor reductions, Jensen, the identification of the network's weights
+# first-step formulas and the pointwise monotone / Taylor reductions, Jensen, the identification of the network's weights
 # with the lemmas' Gaussians) are assumptions of the certificate, validated numerically
 # (tests/test_claims_coefficients.py); the Lean kernel certifies the arithmetic (the atoms, the enclosures).
 
@@ -1512,14 +1557,6 @@ ASSUMPTION_TEXT = {
     "relu_shift_lower_bound": "Adam on a relu bias: -E[uG] >= E[|u| K(u)], K >= H(|m|), H(m) = E[1[s>0] min(m,s)] "
                               "nondecreasing, |m| >= k eta / 2 where |g| >= eps (`adam_step_half`), L the box's lower end "
                               "of k eta / 2; the tail bound is `relu_shift_tail_lower`",
-    "monotone_shift_taylor": "increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ "
-                             "(|G| monotone in the step m; Taylor with S2 = sup |F''|, `activation_derivative_sups`: the sups are Lean-proved, "
-                             "the pointwise inequality and its expectation are not), and E F' >= E F'^2 / sup F'",
-    "smooth_shift_taylor": "the pointwise inequality of `smooth_shift_lower` (Lean) holds with S2 = sup |F''| "
-                           "(`activation_derivative_sups`, Lean), and its expectation over the independent Gaussians s (the pre-activation) and u "
-                           "(the gradient of the readout's input) is taken with E u^2 = tau^2, E|u|^3 = 2 sqrt(2/pi) tau^3, "
-                           "E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup|F'| (init_independence); the first-order term "
-                           "exceeds the remainder on average only for a small base lr (the certified side condition)",
     "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
@@ -1571,6 +1608,8 @@ def _readout_source(op: Op):
 def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, t: Target) -> None:
     """Entries of target ``t`` = the readout's init constant that binds through its input's shared change (see the
     derivation above); sets ``t.reason`` where a piece is not available."""
+    from . import CLAIMS, shift_exp
+
     src, chain = _readout_source(op)
     if src is None or src.kind not in ("bias", "norm") or src.param is None:
         t.reason = f"readout {op.output.name}: the shifted input has no elementwise parameter source"
@@ -1609,15 +1648,28 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         return
     fn = chain[0] if len(chain) == 1 else None
     smooth = fn in SUP_SECOND and transform == "adam"        # increasing F, Adam: |G| monotone in the step (first order)
-    taylor = fn in {**SUP_SECOND, **TAYLOR_SECOND} and not smooth         # any smooth F: first order + Taylor remainder
-    if chain not in ([], ["relu"]) and not (smooth or taylor):
+    bracket_facts = ACTIVATIONS[fn].readout_bracket if fn in ACTIVATIONS else None
+    bracket_claim_name = f"smooth_readout_bracket_{fn}" if bracket_facts is not None else None
+    bracket_claim = CLAIMS.get(bracket_claim_name) if bracket_claim_name is not None else None
+    if bracket_claim_name is not None and not isinstance(bracket_claim, Claim):
+        raise ValueError(f"activation {fn!r}: unknown readout bracket claim {bracket_claim_name!r}")
+    if bracket_claim is not None and bracket_claim.activation != fn:
+        raise ValueError(f"activation {fn!r}: readout bracket claim {bracket_claim.name!r} proves "
+                         f"activation {bracket_claim.activation!r}")
+    bracket = bracket_claim is not None and transform == "sgd"
+    if transform == "sgd" and fn in TAYLOR_SECOND and bracket_facts is None:
+        t.reason = (f"readout {op.output.name} through {fn}: activation {fn!r} lacks proved uniform readout "
+                    "bracket facts")
+        return
+    taylor = fn in {**SUP_SECOND, **TAYLOR_SECOND} and not (smooth or bracket)  # remaining smooth F: Taylor remainder
+    if chain not in ([], ["relu"]) and not (smooth or bracket or taylor):
         t.reason = (f"readout {op.output.name} through {'+'.join(chain)}: E[u G] is a two-variable Gaussian integral of "
                     f"the shifted {chain[0]} with no bracketed closed form here: only relu (a Gaussian CDF / orthant "
                     "probability), the smooth activations tanh / sigmoid / silu / gelu (first order and a Taylor "
                     "remainder, small base lr) and the identity are covered")
         return
     if chain and (src.kind != "bias" or pre.law != "gaussian" or pre.ms.x != Mono()
-                  or ((smooth or (taylor and fn not in FLAT_DERIVATIVE)) and not pre.exact)):
+                  or ((smooth or bracket or (taylor and fn not in FLAT_DERIVATIVE)) and not pre.exact)):
         t.reason = (f"readout {op.output.name} through {chain[0]}: needs a bias source with an exact-scale centred "
                     "Gaussian input")
         return
@@ -1631,6 +1683,10 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         if chain == []:
             mean = c * (C(1) if x is None else x.ms) * ms_u                # c ms(x) E u^2
             exact = u.exact and (x is None or x.exact)
+        elif bracket:
+            mean = c * u.ms * Q(lit(bracket_claim.value("lower")))
+            exact = False
+            cites = cites + ("gaussian_stein", bracket_claim.name)
         elif taylor:
             # -E[u G] >= c E[F'(s)^2] (E u^2 - S2 sqrt(2/pi) c (E u^2)^(3/2)): the first-order term -u F'(s) d = c F'(s)^2 u^2
             # for d = -c F'(s) u, minus |u| S2 d^2 / 2 (Taylor), s independent of u, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2)
@@ -1639,14 +1695,18 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             if tau.x != Mono():
                 t.reason = f"the shift c u is not Theta(1) against its Taylor remainder (c sqrt(E u^2) scale {tau.x})"
                 return
-            slope = mul(lit(TAYLOR_OR_SUP[fn]), sqrt(mul(lit(2), inv(PI))))     # S2 sqrt(2/pi)
-            factor = Q(sub(ONE_E, mul(slope, tau.e)))
+            bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
+            gaussian_abs = C(2).sqrt() * Q(inv(sqrt(PI)))
+            factor = q_sub(C(1), C(bound.derivative_lipschitz) * gaussian_abs * tau)
+            assert factor is not None
             side.append(Entry(f"{t.target} side: 1 - S2 sqrt(2/pi) c sqrt(E u^2) > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
-            mean = c * ms_u * moment * factor
+            mean = shift_exp.sgd_expectation_bound(
+                c=c, tau=ms_u.sqrt(), moment=moment,
+                derivative_lipschitz=C(bound.derivative_lipschitz), gaussian_abs=gaussian_abs)
             exact = False
-            cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name)
-            assumptions = assumptions + ("smooth_shift_taylor",)
+            cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name,
+                                           "shift_sgd_expectation")
         else:
             ratio = pre.ms * (c.sq() * ms_u).inv()                           # v / (c^2 E u^2)
             if ratio.x != Mono():
@@ -1684,7 +1744,12 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             if shift.x != Mono():
                 t.reason = f"the update of {p} is not Theta(1) against the pre-activation (scale {shift.x})"
                 return
-            factor = Q(sub(mul(lit(1 / SUP_DERIVATIVE[fn]), moment.e), mul(lit(TAYLOR_OR_SUP[fn] / 2), shift.e)))
+            bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
+            factor = q_sub(moment * C(bound.derivative_sup).inv(),
+                           C(bound.derivative_lipschitz) * shift.scale(Fraction(1, 2)))
+            assert factor is not None
+            bracket = q_sub(k * u.abs * factor, C(0) if eps is None else eps)
+            assert bracket is not None
             side.append(Entry(f"{t.target} side: E[F'(s)^2] / sup F' - S2 k eta / 2 > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
             signal = k * u.abs * factor
@@ -1694,13 +1759,18 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             # derivation above: -E[u G] >= L (k E|u| (E F'^2 / sup F' - L S2 / 2) - eps) / k
             sup1, s2nd = SUP_DERIVATIVE[chain[0]], SUP_SECOND[chain[0]]
             moment = Q(gauss(act_lower.MOMENTS[chain[0]][1], pre.ms.e))              # E F'(s)^2
-            factor = Q(sub(mul(lit(1 / sup1), moment.e), lit(s2nd * low / 2)))
+            bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
+            factor = q_sub(moment * C(sup1).inv(), C(low) * C(s2nd).scale(Fraction(1, 2)))
+            assert factor is not None
             signal = k * u.abs * factor
+            bracket = q_sub(signal, C(0) if eps is None else eps)
+            assert bracket is not None
             what_side = "k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps > 0 (Adam step 1 sign-like where the entries matter)"
         else:
             signal = k * u.abs * a_x
             what_side = "k E|u| E|x| - eps > 0 (Adam step 1 sign-like on the gradient entries)"
-        bracket = signal if eps is None else q_sub(signal, eps)
+        if not chain or not (taylor or smooth):
+            bracket = signal if eps is None else q_sub(signal, eps)
         if bracket is None:
             t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
             return
@@ -1711,18 +1781,26 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             mean = eta * bracket                                           # eta (k E|x| E|u| - eps)
         else:
             if taylor:
-                mean = eta * bracket                                        # eta (k E|u| (...) - eps)
-                cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name)
-                assumptions = assumptions + ("smooth_shift_taylor",)
+                mean = shift_exp.adam_expectation_bound(
+                    k=k, eta=eta, eps=C(0) if eps is None else eps, tau=ms_u.sqrt(),
+                    moment=moment, derivative_sup=C(bound.derivative_sup),
+                    derivative_lipschitz=C(bound.derivative_lipschitz),
+                    gaussian_abs=C(2).sqrt() * Q(inv(sqrt(PI))))
+                cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name,
+                                               "shift_adam_expectation")
             elif chain == ["relu"]:
                 tail = Q(sub(ONE_E, cdf(mul(lit(low), inv(sqrt(pre.ms.e))))))    # P(s >= L), s ~ N(0, v), v >= pre.ms
                 mean = Q(lit(low)) * tail * bracket * k.inv()
                 cites = cites + ("normal_cdf_brackets", "relu_shift_tail_lower")
                 assumptions = assumptions + ("relu_shift_lower_bound",)
             else:
-                mean = Q(lit(low)) * bracket * k.inv()
+                mean = shift_exp.monotone_expectation_bound(
+                    k=k, eps=C(0) if eps is None else eps, tau=ms_u.sqrt(),
+                    moment=moment, derivative_sup=C(bound.derivative_sup),
+                    derivative_lipschitz=C(bound.derivative_lipschitz), selected_l=C(low),
+                    gaussian_abs=C(2).sqrt() * Q(inv(sqrt(PI))))
                 cites = cites + ("act_gaussian_brackets", ACTIVATION_DERIVATIVE_SUPS.name)
-                assumptions = assumptions + ("monotone_shift_taylor",)
+                cites = cites + ("shift_monotone_pointwise", "shift_monotone_expectation")
         cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (
             ("adam_step_lower",) if chain == [] or taylor else ("adam_step_half",))
     else:
@@ -1928,7 +2006,7 @@ def boxes_override(overrides: dict | None):
         BOXES.update(saved)
 
 
-def certify_derivation(run, optimizer, gauge, eta_range=(Fraction(1, 10 ** 4), Fraction(1, 4))):
+def certify_derivation(run, optimizer, gauge, eta_range=BOXES["eta"]):
     """Certify a derivation callable under an optimizer and gauge.
 
     eta_range declares the covered base-lr domain; every side condition must be certified positive on it.

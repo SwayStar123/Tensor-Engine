@@ -16,8 +16,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamBatch"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Dedup", "TensorEngine.Proofs.AdamBatch.Grad",
-                                 "TensorEngine.Proofs.AdamBatch.GramThm")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.DedupThm", "TensorEngine.Proofs.AdamBatch.Grad")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det",)
 
 
@@ -414,6 +413,28 @@ ADAM_BATCH_DEDUP_QUANTITIES = Claim(
 """),
 )
 
+ADAM_BATCH_TANH_WEIGHTED = Claim(
+    name="adam_batch_tanh_weighted",
+    used_by="unequal-multiplicity batches trained by Adam",
+    statement=("Exact at every width and for every number of steps: if σ maps each example in an expanded batch "
+               "to one of B' distinct inputs and the fiber over u has multiplicity m_u, Adam on the expanded "
+               "batch equals Adam on the distinct inputs with logistic loss derivative weighted by B' m_u / B. "
+               "Thus the effective mean-loss weight is m_u / B. This finite-width statement has no Gram, "
+               "regularity, or Gaussian hypothesis; its fiber hypotheses are satisfiable (e.g. B = 3, fibers 2 and "
+               "1). A limit conclusion remains conditional on proving the weighted configuration's "
+               "pivot hypotheses."),
+    terms=(),
+    lean_identity=_l("""
+∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ)
+  (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ),
+  (∀ b < B, σ b < B') →
+  (∀ u < B', ((Finset.range B).filter fun b => σ b = u).card = mult u) →
+  ∀ {n : ℕ} (S : §Net n d) (t : ℕ),
+    §run (§weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ e0) S t =
+      §run (§tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ e0) S t
+"""),
+)
+
 _CP = "(§tanhCfg B' hB' ys xs η β₁ β₂ e0)"
 _CM = "(§tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0)"
 
@@ -483,7 +504,7 @@ ADAM_BATCH_TANH_REPEATED_AVG = Claim(
 CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
                              ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP,
-                             ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_TANH_REPEATED,
+                             ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_REPEATED,
                              ADAM_BATCH_TANH_REPEATED_AVG)
 
 __all__ = claim_exports(globals())

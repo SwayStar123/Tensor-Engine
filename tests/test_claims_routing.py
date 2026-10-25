@@ -34,7 +34,7 @@ def test_area_and_claim_names():
     assert AREA == "Routing"
     assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
                                         "route_weight_change", "sparse_rms", "sparse_aligned_sum",
-                                        "act_softplus_forward", "act_softplus_lipschitz", "act_softplus_backward"]
+                                        "routed_effective_positions", "act_softplus_forward", "act_softplus_lipschitz", "act_softplus_backward"]
 
 
 def test_readings():
@@ -56,8 +56,8 @@ def test_readings():
 
 def _route_op(normalize=True):
     g = Graph()
-    e, d = g.dim("experts", experts=1, k=1), g.dim("d", width=1)
-    k = g.dim("topk", k=1)                 # k may not outgrow the group (`Graph.route` checks)
+    e, d = g.dim("experts", base_size=1, experts=1, k=1), g.dim("d", width=1)
+    k = g.dim("topk", base_size=1, k=1)    # k may not outgrow the group (`Graph.route` checks)
     s = g.input("s", e, encoding="dense")
     v = g.input("v", (e, d), encoding="dense")
     return g.route(s, v, e, k, "out", normalize=normalize).producer

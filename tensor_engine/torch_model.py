@@ -44,7 +44,12 @@ class Shape:
 
     def size(self, graph: Graph, dim_name: str) -> int:
         d = graph.dims[dim_name]
+        d.validate_extent(self.base[dim_name])
         return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
+
+    def validate(self, graph: Graph) -> None:
+        for d in graph.dims.values():
+            d.validate_extent(self.base[d.name])
 
     def blocks(self, graph: Graph, stream: str) -> int:
         """Number of blocks of a stream: its base depth scaled by the stream's own depth (`Graph.stream`'s
@@ -89,6 +94,7 @@ class GraphModel(torch.nn.Module):
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
+        shape.validate(graph)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
 
         def validate_lineage(value, op):
@@ -250,7 +256,9 @@ class GraphModel(torch.nn.Module):
 
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
-        shape = op.attrs.get("parameter_shape", [self.shape.size(self.graph, d.name) for d in op.param.shape])
+        shape = op.attrs.get("parameter_shape", op.param.shape)
+        shape = [self.shape.size(self.graph, extent.name) if hasattr(extent, "name") else extent
+                 for extent in shape]
         scale = self._init_scale(op)
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
@@ -374,4 +382,6 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:
     (y,) = logits
-    return F.cross_entropy(y.flatten(0, 1), targets.flatten())
+    if targets.shape != y.shape[:-1]:
+        raise ValueError(f"targets shape {tuple(targets.shape)} does not match logits prefix {tuple(y.shape[:-1])}")
+    return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1))

@@ -385,6 +385,8 @@ _HYPER_DELTA = {
 
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- mix: s sum_i w_i x_i -----
+    ("mix", "forward", "weighted_sum_coherent", 0, "factor+x0+x1"):
+        "upper_only: coherent weighted terms can cancel unless their common contribution is nonzero",
     # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x0+x1"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED

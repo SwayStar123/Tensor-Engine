@@ -42,7 +42,7 @@ def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypat
     copies_dim, features = graph.dim("n"), graph.dim("d", width=1)
     shared = graph.expand(graph.input("x", features, encoding="dense"), (copies_dim, features), "copies")
     mixed = graph.add(shared, graph.input("z", (copies_dim, features), encoding="dense"), "mixed")
-    reduced = graph.feature_reduce(mixed, copies_dim, features, "mean", "mean", (0,), False)
+    reduced = graph.feature_reduce(mixed, copies_dim, features, "mean", "mean", (2,), False)
     graph.loss(graph.linear(reduced, graph.dim("out"), "W_out"))
 
     seen = []
@@ -157,7 +157,7 @@ def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monk
     a = graph.expand(graph.input("a0", features, encoding="dense"), (features, copies_dim), "a")
     b = graph.expand(graph.input("b0", features, encoding="dense"), (features, copies_dim), "b")
     mixed = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,))
-    reduced = graph.feature_reduce(mixed, copies_dim, features, "mean", "mean", (1,), False)
+    reduced = graph.feature_reduce(mixed, copies_dim, features, "mean", "mean", (3,), False)
     graph.loss(graph.linear(reduced, graph.dim("out"), "W_out"))
 
     seen = []
@@ -181,7 +181,7 @@ def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monk
     [
         pytest.param("depth_stack", 1, False, [None], [Mono.of(width=-1)], id="depth-stack"),
         pytest.param("depth_push", 2, False, [None, None], [Mono.of(width=-1)] * 2, id="depth-push"),
-        pytest.param("position_mean", 1, False, [None], [Mono.of(width=-1)], id="position-mean"),
+        pytest.param("position_reduce", 1, False, [None], [Mono.of(width=-1)], id="position-reduce"),
         pytest.param("spatial_transform", 1, False, [None], [Mono.of(width=-1)], id="spatial-transform"),
         pytest.param("stop_gradient", 1, False, [None], [None], id="stop-gradient"),
         pytest.param("zero", 1, False, [None], [None], id="zero"),
@@ -196,7 +196,10 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
     tensors = tuple(graph.input(f"x{i}", copy_dim, encoding="dense") for i in range(inputs))
     attrs = {"kernel": graph.dim("kernel")} if kind == "shortconv" else {}
     param = graph._param("w", (copy_dim, attrs["kernel"])) if parameter else None
-    op = graph._op(kind, tensors, copy_dim, "y", param=param, **attrs).producer
+    if kind == "position_reduce":
+        op = graph.position_reduce(tensors[0], "y", operation="sum").producer
+    else:
+        op = graph._op(kind, tensors, copy_dim, "y", param=param, **attrs).producer
     weight = Mono.of(width=Fraction(-1, 2))
     scales = ParamScales(weight, None) if parameter else None
     axes = (frozenset({"n"}),) * inputs
@@ -416,7 +419,7 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
     stream_changes = {"stream": {Channel.PROP: ONE, Channel.PROP_GROWN: ONE}}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, stream_changes))
-    ctx = solve._sweep_changes(graph, {}, solve.Assumptions(), {}, None, {})[0]
+    ctx = solve._sweep_changes(graph, {}, solve.resolve_assumptions(graph, solve.Assumptions()), {}, None, {})[0]
     assert any("stream changes did not reach a fixed point" in issue and "last state:" in issue for issue in ctx.issues)
 
 

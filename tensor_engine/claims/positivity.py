@@ -527,6 +527,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
+    # sin has no claim: (2/pi)|z| <= |sin z| for |z| <= pi/2 (activations.py), attained at an O(1) input
+    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'exact',
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
@@ -537,6 +539,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
@@ -545,6 +549,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):
+        "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
@@ -583,6 +589,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('bias', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('bias', 'forward', 'add_forward', 1, 'grown'): 'upper_only: a zero-init bias is exactly 0 at init; ' + _GROWN,
     ('bias', 'forward', 'add_forward', 1, 'sigma'): 'exact',
+    ('bias', 'forward', 'add_bound', 1, 'grown'): "upper_only: a pretrained bias's accumulated update: " + _GROWN,
     ('bias', 'delta', 'add_bound', 0, 'dx0'): 'upper_only: ' + _TIES,
     ('bias', 'delta', 'add_bound', 1, 'mu'):
         ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
@@ -688,6 +695,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'gradients on padded entries or windows of a dropped stride are discarded'),
     # ----- gain -----
     ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
+    ('gain', 'forward', 'gain_delta', 1, 'grown+x0'):
+        "upper_only: a pretrained gain's accumulated update acting on the input: " + _GROWN,
     ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: ' + _TIES,
     ('gain', 'delta', 'gain_delta', 1, 'mu+x0'):
         ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
@@ -758,7 +767,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
         ('upper_only: zero init: exactly 0 at init; '
          + _GROWN),
+    ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
+    ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'):
+        'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
         ('upper_only: zero init: exactly 0 at init; '
          + _GROWN),
@@ -875,6 +887,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- norm -----
     ('norm', 'forward', 'l2_norm_output', 0, '1'): 'lower: l2_norm_output_lower',
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
+    ('norm', 'forward', 'passthrough', 0, 'grown'): "upper_only: a pretrained norm gain's accumulated update: " + _GROWN,
     ('norm', 'forward', 'rms_norm_output', 0, '1'): 'lower: rms_norm_output_lower',
     ('norm', 'forward', 'rms_norm_output', 0, 'sigma'): 'lower: rms_norm_output_lower',
     ('norm', 'delta', 'l2_norm_output', 0, '1'):
@@ -919,11 +932,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- reshape -----
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
-    ('reshape', 'backward', 'reshape_forward', 0, 'in0: g'): 'exact',
-    # ----- position mean -----
-    ('position_mean', 'forward', 'passthrough', 0, 'x0'): 'exact',
-    ('position_mean', 'delta', 'passthrough', 0, 'dx0'): 'exact',
-    ('position_mean', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
+    # ----- position reduce -----
+    ('position_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
+    ('position_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('position_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
+        'upper_only: the coherent count rests on trained changes aligning across the reduced positions',
+    ('position_reduce', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain'):
+        'upper_only: the coherent count rests on trained changes aligning across the reduced positions',
+    ('position_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
     # attained (both terms of the sum model have size sqrt(n))
@@ -937,6 +954,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps and coordinatewise stream/branch '
          'orthogonality is not stated or derived; h can cancel for c = 1/2, b = -x'),
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
+    ('residual', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
+        ("upper_only: a pretrained step's accumulated update times the stream, summed over depth "
+         '(the stated depth-coherence policy); '
+         + _GROWN),
+    ('residual', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x1'):
+        ("upper_only: a pretrained step's accumulated update times the branch, summed over depth "
+         '(the stated depth-coherence policy); '
+         + _GROWN),
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):

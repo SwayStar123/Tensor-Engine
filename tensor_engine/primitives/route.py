@@ -18,24 +18,26 @@ Theory (claims in `claims/routing.py`):
   the selected set is held fixed over a step (stated);
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
-  B k / N enters the members' parameter gradients, Adam's eps and SGD's lr, with no rule of its own; the scores'
-  gradient is c <g, v_e - u> / S over the value coordinates (CLT at init, aligned in training) on the selected members
-  (claims.SPARSE_RMS over the N members).
+  B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; a sign-like update sums over the positions
+  selecting the member (claims.ROUTED_EFFECTIVE_POSITIONS); the scores' gradient is c <g, v_e - u> / S over the value
+  coordinates (CLT at init, aligned in training) on the selected members (claims.SPARSE_RMS over the N members).
 
-The builder marks the upstream broadcast `grouped` ops whose outputs carry ``over`` with their ``active`` count k
-(walking upstream through the ops whose outputs carry the ``over`` dim: derived from dims, never names), which their
-backward sum over the members reads.
+`refresh_routed_support` marks the matrix parameters whose output gradient the route supports on its selected members
+(derived from the dims, the consumers and each primitive's `local_along`, never names) with the count k, which their
+backward sum over the members and their sign-update P_eff read.
 """
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor
+from ..graph import Dim, Graph, Op, Tensor
+from ..sde import Exposure
 from .base import Primitive
 
 SPREAD_ROUTING = Stated(
@@ -62,9 +64,11 @@ BALANCED_EXPOSURE = Stated(
     "balanced exposure",
     "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
     "quantile balancing enforces it): the values' gradient RMS over the members then gives each member's gradient "
-    "with exposure k / N. Unbalanced routing gives members different exposures (each its own lr / eps requirement), "
-    "not modelled; nor is the per-member dilution of sign-like updates: a member's gradient sums P k / N positions, "
-    "while its update structure reads the graph's P_eff")
+    "with exposure k / N. Selections at different positions are independent given the router (as the P_eff positions "
+    "are), so a member's parameter gradient sums over 1 + Binomial(P - 1, k / N) of them "
+    "(claims.ROUTED_EFFECTIVE_POSITIONS); routers that specialise by sequence or domain correlate the selections and "
+    "raise that count. Unbalanced routing gives members different exposures (each its own lr / eps requirement), not "
+    "modelled.")
 
 
 class Route(Primitive):
@@ -81,14 +85,18 @@ class Route(Primitive):
 
     builders = ("route",)
 
+    def multiplicative_inputs(self, op):
+        return ((1, 0),)
+
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
-              free_axes: tuple[str, ...] | None = None) -> Tensor:
+              free_axes: tuple[str, ...] | None = None, top_base_size: int | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
-        ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k; e.g.
-        ``graph.dim("topk", granularity=1)``) or a `Mono` (how k grows; derivation only). ``normalize``: weights
+        ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
+        `Mono` (how k grows; derivation only, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
+        Dim need an exact ``base_size``: the exposure is k/N, constant ``top_base/over_base``. ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5)."""
         if scores.dims != (over,):
@@ -99,10 +107,31 @@ class Route(Primitive):
         k = top.size if isinstance(top, Dim) else top
         if not k.le(over.size):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
-        mark_active(values, over, k)
-        mark_active(scores, over, k)
-        return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
+        if top_dim is None:
+            if isinstance(top_base_size, bool) or not isinstance(top_base_size, int) or top_base_size <= 0:
+                raise ValueError(f"route {name}: top_base_size must be a positive integer when top is a Mono, "
+                                 f"got {top_base_size!r}")
+            support_base = top_base_size
+        else:
+            if top_base_size is not None:
+                raise ValueError(f"route {name}: top_base_size is derived from the top Dim")
+            support_base = top_dim.base_size
+        missing = [dim.name for dim in (over, top_dim) if dim is not None and dim.base_size is None]
+        if over.base_size is None or support_base is None:
+            if over.base_size is None and over.name not in missing:
+                missing.append(over.name)
+            raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
+        if support_base > over.base_size:
+            raise ValueError(f"route {name}: reference k = {support_base} exceeds {over} = {over.base_size}")
+        exposure = Exposure(k - over.size, Fraction(support_base, over.base_size))
+        out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
+                        normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
+                        exposure_scale=exposure.scale, exposure_constant=exposure.constant)
+        refresh_routed_support(graph)
+        return out
+
+    def local_along(self, op, dim, index):
+        return dim != op.inputs[0].dims[0]          # sums over its group's members
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -139,7 +168,7 @@ class Route(Primitive):
         return [t + ctx.factor(op) for t in rules._product_delta(weight, dweight, xs[1], dvalue, gain)]
 
     def backward(self, op, xs, g, p, factor, a):
-        top, over = op.attrs["top"], op.inputs[0].size
+        top, over = op.attrs["top"], op.inputs[0].size     # inputs[0] has the one dim `over` (checked in `route`)
         weight, normaliser = self.weights(op, xs[0])
         d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
@@ -196,12 +225,12 @@ class Route(Primitive):
         if ties:
             model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
                         "member index)")
-        selected = tape.linear_map(scores, lambda a: a * keep, scores.axes)
+        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes)
         if op.attrs["normalize"]:
             weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
         else:
             weights = selected
-        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output.dims))
+        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output))
         f = model.factor(op)
         return tape.scale(out, Scalar(op.attrs["base_scale"] * f.coef, f.exp), name)
 
@@ -246,24 +275,77 @@ class Route(Primitive):
 
 
 
-def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
-    """Mark the ops upstream of ``t`` whose outputs carry ``over`` and that sum their output gradient over it in their
-    backward (a matrix parameter: a broadcast `grouped` member sum, a linear map's fan-out) with ``support_over`` =
-    over and ``support`` = k:
-    their output gradient is supported on the k selected of the ``over`` members. Walks upstream through the ops whose
-    outputs carry the ``over`` dim (from the dims only)."""
-    seen, stack = set(), [t]
-    while stack:
-        t = stack.pop()
-        if id(t) in seen or t.producer is None or over not in t.dims:
-            continue
-        seen.add(id(t))
-        op = t.producer
-        if op.param is not None and op.param.is_matrix:
-            if op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k:
-                raise ValueError(f"{op.output.name} is routed twice with different supports")
-            op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
-        stack.extend(op.inputs)
+ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+DENSE = "dense"
+
+
+def refresh_routed_support(graph: Graph) -> None:
+    """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
+    (`carried_selections`) with ``support_over`` = the group, ``support`` = k and the route's exposure, from the whole
+    graph (`solve.derive` re-runs it, so a consumer added after the route counts)."""
+    groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
+    for op in graph.ops:
+        if op.kind != Route.kind and op.attrs.get("support_over") in groups:
+            for attr in ROUTED_ATTRS:
+                op.attrs.pop(attr, None)
+    for over in groups:
+        carried = carried_selections(graph, over)
+        for op in graph.ops:
+            route = carried.get(id(op.output))
+            if op.param is None or over not in op.param.shape or not isinstance(route, Op):
+                continue
+            if "support_over" in op.attrs:
+                raise ValueError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
+                                 f"and {over}: nested routing is not derived")
+            op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
+                                               route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+
+
+def support_stated(op: Op) -> tuple[Stated, ...]:
+    """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count)
+    and spread weights."""
+    return (BALANCED_EXPOSURE, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+
+
+def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
+    """For each tensor whose gradient is reached, the route over ``over`` whose selection that gradient is supported on,
+    or DENSE (by tensor id). A route gives its scores and values its selection (whatever reaches its output); an op
+    local along the group (`Primitive.local_along`) passes on its output's; a loss, a tensor without the group, or a
+    member- or position-mixing op makes it dense; dense joined with a selection is dense, two routes' selections (a
+    union) are rejected; an op that passes no gradient (`Primitive.backward_zero`) contributes nothing."""
+    from . import of
+    consumers: dict[int, dict] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            consumers.setdefault(id(t), {})[op] = None
+    losses = {id(t) for t in graph.loss_inputs}
+    carried: dict[int, Op | str] = {}
+    for op in reversed(graph.ops):
+        t = op.output
+        reaching = {DENSE} if id(t) in losses else set()
+        for user in consumers.get(id(t), ()):
+            blocked = of(user).backward_zero(user, [False] * len(user.inputs), None if user.param is None else False)[0]
+            out = carried.get(id(user.output))
+            for index, x in enumerate(user.inputs):
+                if x is not t or blocked[index]:
+                    continue
+                if user.kind == Route.kind and user.inputs[0].dims[0] == over:
+                    reaching.add(user)
+                    continue
+                if out is None:
+                    continue
+                local = out is not DENSE and of(user).local_along(user, over, index)
+                if local is None:
+                    raise ValueError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
+                                     f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")
+                reaching.add(out if local else DENSE)
+        routes = sorted((r for r in reaching if r is not DENSE), key=lambda r: r.output.name)
+        if len(routes) > 1 and DENSE not in reaching:
+            raise ValueError(f"{t.name} carries the selections of routes {routes[0].output.name} and "
+                             f"{routes[1].output.name} over {over}: the count of a union of selections is not derived")
+        if reaching:
+            carried[id(t)] = routes[0] if len(reaching) == 1 and routes and over in t.dims else DENSE
+    return carried
 
 
 def members_sum(weights, values):
@@ -316,9 +398,8 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
 # measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
-# seq 16. The granularity axis is measured by tests/test_routing.py (its changes are second order in the maximal-update
-# reading: the experts' hidden activations start at granularity^(-1/2), so da db dominates the glu's change, which a
-# first step at a small lr does not reach).
+# seq 16. The granularity axis is measured by tests/test_routing.py, with its own open Muon deviation in the experts'
+# changes.
 MOE_EXPECTED: tuple = (
     (("delta", "routed"),
      "discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and (k+1)-th "
@@ -334,7 +415,7 @@ MOE_EXPECTED: tuple = (
     (("delta", "W_down"),
      "a member's change is coherent only at the positions routed to it (its update is built from them): the RMS over "
      "all members and positions mixes in the incoherent change at the others, whose share 1 - k / N grows with N "
-     "(Muon -0.31, Adam -0.15); stated: balanced exposure, the per-member P_eff is not modelled"),
+     "(Muon -0.31, Adam -0.15); stated: balanced exposure"),
     (("delta", "glu"), "as delta W_down: the members' hidden change, averaged over the positions not routed to them"),
     (("delta", "W_router"),
      "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
@@ -351,8 +432,9 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
-    experts = g.dim("experts", experts=1, granularity=1)
-    topk = g.dim("topk", granularity=1)
+    # base sizes 1: the exact exposure constant k/N is for the unit reference point
+    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
+    topk = g.dim("topk", base_size=1, granularity=1)
     shared_ff = g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")

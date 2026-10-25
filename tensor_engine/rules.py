@@ -308,14 +308,22 @@ def _present(claim, **inputs) -> list:
 def _present_terms(claim, indices, **inputs) -> list:
     """Selected claim terms whose inputs are all present."""
     present = {name: value for name, value in inputs.items() if value is not None}
-    kept = tuple(claim.terms[index] for index in indices
+    kept = tuple((index, claim.terms[index]) for index in indices
                  if all(name in present for name, _ in claim.terms[index]))
-    return replace(claim, terms=kept).exponent(**present)
+    return replace(claim, terms=tuple(term for _, term in kept),
+                   term_indices=tuple(index for index, _ in kept)).exponent(**present)
 
 
-def _pick(terms: list, a: "Assumptions"):
-    """Of a sum's coherent (training) and independent (CLT) terms, the one the assumptions select."""
-    return terms[0] if a.gradient_scale == GradientScale.TRAINING else terms[1]
+def _pick(terms: list, a: "Assumptions", op: Op):
+    """Read a broadcast parameter sum from its graph-derived per-use mean."""
+    means = dict(a.broadcast_means or ())
+    if op.output.name not in means:
+        raise DerivationError(f"{op.kind} op {op.output.name!r}, parameter {op.param.name!r}: "
+                              "broadcast gradient mean was not resolved")
+    mean = means[op.output.name]
+    if mean.exponent is None or (mean.training_only and a.gradient_scale == GradientScale.INIT):
+        return terms[1]
+    return (terms[0] + mean.exponent).max(terms[1])
 
 
 def pick_copy_sum(terms: list, a: "Assumptions", name: str):
@@ -333,6 +341,22 @@ def _product_delta(a, da, b, db, gain: Mono) -> list:
 
 # ----- rules: dispatched to the op's primitive ------------------------------------------------------------------
 
+class _PureForwardContext:
+    """Reject context access by a forward rule whose Lean certificate is effect-free."""
+
+    def __init__(self, op: Op, theorem: str):
+        object.__setattr__(self, "message", (
+            f"{op.kind} {op.output.name}: forward rule accesses context, inconsistent with {theorem}"))
+
+    def __getattribute__(self, name):
+        if name == "message":
+            return object.__getattribute__(self, name)
+        raise RuntimeError(object.__getattribute__(self, "message"))
+
+    def __setattr__(self, name, value):
+        raise RuntimeError(object.__getattribute__(self, "message"))
+
+
 def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms of the output's scale at init (their max), from the inputs' scales ``xs`` (`Primitive.forward`).
 
@@ -347,7 +371,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
+    theorem = primitives.forward_homogeneity_theorem(op)
     for read in primitive.regime_reads(op):
+        if read.ratio_of is not None:
+            continue
         if read.input_index is None:
             if p is None:
                 raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
@@ -359,13 +386,15 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         else:
             operand = xs[read.input_index]
         _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
-    terms = primitive.forward(op, xs, p, ctx)
+    forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
+    terms = primitive.forward(op, xs, p, forward_ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED
         try:
             terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx)
         finally:
             ctx.channel = channel
+    primitives.check_forward_homogeneity(op, xs, terms)
     return terms
 
 

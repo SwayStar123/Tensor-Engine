@@ -609,7 +609,7 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     assert factor == n * F(-1, 2) and n * F(-1, 2) + factor == d.factors["scores"]
     clipped = _attention(n * F(-1, 2) + factor)
     e2 = evaluate(clipped, scales, _for(clipped, MUON, Assumptions()))
-    assert e2.trained("scores") == ONE and not any("scores" in i for i in e2.issues)
+    assert e2.trained("scores") == ONE and not any("scores changes" in i for i in e2.issues)
     assert clip_factor(Mono.of(width=-1)) == ONE
     from tensor_engine.score_clip import ScoreClip
     assert ScoreClip.assumes == (CLIP_AS_MULTIPLIER,)

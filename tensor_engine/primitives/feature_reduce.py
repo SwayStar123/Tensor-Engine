@@ -1,12 +1,14 @@
 """Fixed linear reductions over feature axes."""
 from __future__ import annotations
 
+from collections import Counter
 import math
 
 from .. import rules
 from ..assumptions import Stated
+from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
-from ..graph import Graph, Tensor, as_dims, total_size
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from .base import Primitive, passes
 
 
@@ -16,34 +18,91 @@ INDEPENDENT_COORDINATES = Stated(
     "changes may align and therefore add coherently")
 
 
+def linear_reduction_forward(x, size, factor):
+    return rules._prune([x + gain + factor for gain in rules.sum_gains(size, "independent")])
+
+
+def linear_reduction_delta(dx, size, factor):
+    if dx is None:
+        return []
+    return rules._prune([dx + gain + factor for gain in rules.sum_gains(size, "aligned")])
+
+
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
+    claims = ("EQUICORRELATED_SUM",)
     affine = True
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
 
+    def local_along(self, op, dim, index):
+        return dim not in op.attrs["over"]
+
+    def output_layout(self, op):
+        layout = op.inputs[0].physical_layout
+        if layout is None:
+            return None
+        reduced = {axis % len(layout) for axis in op.attrs["reduce_axes"]}
+        feature_slots = sum(isinstance(axis, Dim) and (op.attrs["keepdim"] or index not in reduced)
+                            for index, axis in enumerate(layout))
+        if feature_slots != len(op.output.dims):
+            return None
+        outputs = iter(op.output.dims)
+        result = []
+        for index, axis in enumerate(layout):
+            if index in reduced and not op.attrs["keepdim"]:
+                continue
+            result.append(next(outputs) if isinstance(axis, Dim) else axis)
+        return tuple(result)
+
     @staticmethod
     def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: str,
                        axes: tuple[int, ...], keepdim: bool) -> Tensor:
         over = as_dims(over)
+        out = as_dims(out)
         if operation not in ("mean", "sum"):
             raise ValueError(f"{name}: unsupported feature reduction {operation}")
         if any(dim not in x.dims for dim in over):
             raise ValueError(f"{name}: reduced dimensions {over} are not all in {x.dims}")
+        layout = x.physical_layout
+        if layout is None:
+            raise ValueError(f"{name}: feature reduction has no verified physical layout for {x.name}")
+        if any(not -len(layout) <= axis < len(layout) for axis in axes):
+            raise ValueError(f"{name}: feature reduction axis outside input rank {len(layout)} in {axes}")
+        reduced = tuple(axis % len(layout) for axis in axes)
+        if len(set(reduced)) != len(reduced):
+            raise ValueError(f"{name}: duplicate feature reduction axes {axes}")
+        selected = tuple(layout[index] for index in reduced)
+        if any(not isinstance(dim, Dim) for dim in selected) or Counter(selected) != Counter(over):
+            raise ValueError(
+                f"{name}: feature reduction axes {reduced} select physical dimensions {selected}, "
+                f"not declared feature dimensions {over} of {x.name}"
+            )
+        retained = tuple(dim for index, dim in enumerate(layout)
+                         if isinstance(dim, Dim) and index not in reduced)
+        if keepdim:
+            expected_out = tuple((None if index in reduced else dim)
+                                 for index, dim in enumerate(layout) if isinstance(dim, Dim))
+            valid_out = len(out) == len(expected_out) and all(
+                actual.extent == 1 if expected_dim is None else actual == expected_dim
+                for actual, expected_dim in zip(out, expected_out)
+            )
+        else:
+            valid_out = out == retained
+        if not valid_out:
+            raise ValueError(f"{name}: feature reduction output {out} does not describe retained dimensions {retained}")
         factor = -total_size(over) if operation == "mean" else ONE
-        return graph._op(FeatureReduce.kind, (x,), as_dims(out), name, over=over, factor=factor,
+        return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
 
     def forward(self, op, xs, p, ctx):
         size = total_size(op.attrs["over"])
-        return rules._prune([xs[0] + gain + ctx.factor(op) for gain in rules.sum_gains(size, "independent")])
+        return linear_reduction_forward(xs[0], size, ctx.factor(op))
 
     def delta(self, op, xs, dxs, p, ctx):
-        if dxs[0] is None:
-            return []
         size = total_size(op.attrs["over"])
-        return rules._prune([dxs[0] + gain + ctx.factor(op) for gain in rules.sum_gains(size, "aligned")])
+        return linear_reduction_delta(dxs[0], size, ctx.factor(op))
 
     def backward(self, op, xs, g, p, factor, a):
         return [g + factor]
@@ -92,7 +151,7 @@ class FeatureReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent + model.factor(op).exp, coef * abs(model.factor(op).coef)
@@ -113,7 +172,7 @@ class FeatureReduce(Primitive):
 def conformance_graph():
     g = Graph()
     width = g.dim("width", width=1)
-    one = g.dim("one")
+    one = g.dim("one", base_size=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     mean = g.feature_reduce(h, width, one, "mean", "mean", (2,), True)
     total = g.feature_reduce(h, width, one, "sum", "sum", (2,), True)

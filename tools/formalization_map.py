@@ -21,14 +21,17 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
-5. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
+5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
+   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
+   the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
+6. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
-6. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
+7. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
    numeric test).
-7. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
+8. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
    rule model.
-8. ``research``: a claim nothing reads or cites.
-9. ``unreached``: declarations no root uses.
+9. ``research``: a claim nothing reads or cites.
+10. ``unreached``: declarations no root uses.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -38,11 +41,13 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 import pkgutil
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -52,10 +57,17 @@ FORMAL = ROOT / "formal"
 DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
-ORDER = ("rule", "executor", "rule model", "ops", "TP", "cited", "extra", "research", "unreached")
+ORDER = ("rule", "executor", "rule model", "ops", "certificate", "TP", "cited", "extra", "research", "unreached")
+CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
+    # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
+    ("tools.solver_certificates",
+     ("tests/test_claims_solver.py::test_certified_optima_are_the_engines",)),
+    ("tools.coefficient_certificates",
+     ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
+      "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
 MODEL_BRIDGE = "rule model"
-ENGINE = ("rule", "executor", "rule model", "ops")          # verifies something the engine computes
+ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "walk", "adam_noise",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
@@ -69,6 +81,7 @@ BRIDGE_TEXT = {
     "executor": "claims -> executor (the training code reads the claim)",
     "rule model": "Lean rule model (and theorems whose statements are about it) + differential test against `rules.py`",
     "ops": "executable ops + differential test against `torch_ops.py`",
+    "certificate": "generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound)",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "cited": "cited in `used_by` only (no code reads it; at best a numeric test)",
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
@@ -79,7 +92,6 @@ BRIDGE_TEXT = {
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
     "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated",
-    "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -91,11 +103,16 @@ INTENTIONAL_RULE_GAPS = {
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
+    "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
     "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
+    "position-reduction initialization independence and trained-change coherence":
+        "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
@@ -122,6 +139,7 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
     "grown-map coherent reading": "stated note — the coherent grown-map depth sum is the Cauchy-Schwarz worst case; the looser independent reading is unproved",
     "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
+    "independent confinement ratios": "conditional modelling assumption — the anytime detector's pure-noise null treats sphere matrices as independent; shared minibatches correlate them",
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
@@ -135,7 +153,8 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
-    "gradient mean share": "conditional modelling assumption — the input mean-energy bound, cotangent share and centred-cross-term remainder bound are data-dependent",
+    "cotangent mean share": "conditional modelling assumption — the cotangent position mean can vanish or decay with width",
+    "centred-gradient remainder dominance": "conditional modelling assumption — the centred gradient can dominate its rank-one mean term",
     "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
     "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
     "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
@@ -148,6 +167,7 @@ ASSUMPTION_DISPOSITIONS = {
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
+    "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate after training",
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
@@ -166,7 +186,7 @@ ASSUMPTION_DISPOSITIONS = {
 }
 
 RESEARCH_AREA_REASONS = {
-    "Solver": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
     "Limits": "limit-theorem infrastructure, not a shipped rule",
@@ -174,8 +194,11 @@ RESEARCH_AREA_REASONS = {
     "RuleCheck": "model metatheory counts only when its statement calls a model function",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
+    "AttnBall": "attention backward small-ball research for the coefficient certificates; not yet consumed by them",
+    "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
+    "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",
-    "Coefficients": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
     "NetLaw": "initial-weight-law transport research, not a shipped rule",
@@ -282,6 +305,56 @@ def _cites_live_code(used_by: str) -> bool:
 
 # ------------------------------------------------------------------------------------------------ Lean side
 
+def _certified_names(generator: str) -> tuple[str, ...]:
+    return tuple(importlib.import_module(generator).CERTIFIED)
+
+
+_COLLECT = """
+import json, sys, pytest
+class Names:
+    found = {}
+    def pytest_collection_modifyitems(self, items):
+        for item in items:
+            params = getattr(item, "callspec", None) and item.callspec.params
+            if params and "name" in params:
+                self.found.setdefault(item.nodeid.split("[")[0], []).append(params["name"])
+plugin = Names()
+pytest.main(["--collect-only", "-q", "-p", "no:xdist", *sys.argv[1:]], plugins=[plugin])
+print(json.dumps(plugin.found))
+"""
+
+
+def collect_declared(bridges=None) -> dict[str, set[str]]:
+    """Node id -> the `name` parameters of the tests pytest collects for the declared node ids (one subprocess; a
+    missing node id makes pytest collect nothing)."""
+    node_ids = [node for _, nodes in (CERTIFICATE_BRIDGES if bridges is None else bridges) for node in nodes]
+    run = subprocess.run([sys.executable, "-c", _COLLECT, *node_ids], cwd=ROOT, capture_output=True, text=True)
+    return {node: set(names) for node, names in json.loads(run.stdout.splitlines()[-1]).items()}
+
+
+def uncovered_certificates(bridges=None, collected=None) -> list[str]:
+    """Problems with the declared certificate bridges: a certified name no collected test is parametrized by, or a
+    missing generated module. Empty: every certified name is tied to the engine by a declared, existing test."""
+    bridges = CERTIFICATE_BRIDGES if bridges is None else bridges
+    collected = collect_declared(bridges) if collected is None else collected
+    problems = []
+    for generator, node_ids in bridges:
+        module = importlib.import_module(generator)
+        covered = set().union(*(collected.get(node, set()) for node in node_ids))
+        for name in _certified_names(generator):
+            if name not in covered:
+                problems.append(f"{generator}: {name} has no declared test among {node_ids}")
+            if not (module.CERT_DIR / f"{name}.lean").exists():
+                problems.append(f"{generator}: {name} has no generated module")
+    return problems
+
+
+def certificate_modules() -> set[str]:
+    """The Lean modules of every certified name of a declared bridge."""
+    return {(importlib.import_module(generator).CERT_DIR / f"{name}.lean").relative_to(FORMAL).with_suffix("")
+            .as_posix().replace("/", ".")
+            for generator, _ in CERTIFICATE_BRIDGES for name in _certified_names(generator)}
+
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
     from tensor_engine.claims import AREAS
@@ -295,6 +368,7 @@ def roots() -> list[tuple[str, str, str]]:
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
+    out += [(f"module:{m}", "certificate", "-") for m in sorted(certificate_modules())]
     return out
 
 
@@ -388,11 +462,14 @@ def file_areas() -> dict[str, str]:
     return out
 
 
-def line_categories(deps) -> dict[str, dict[int, str]]:
-    """Module -> line -> the best category of the declarations covering it."""
+def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
+    """Module -> line -> the best category of the declarations covering it. Only generated modules (by default
+    `is_generated`) take the certificate category: the hand-written modules a certificate imports are not credited."""
+    generated = is_generated if generated is None else generated
     rank = {c: i for i, c in enumerate(ORDER)}
     lines: dict[str, dict[int, str]] = defaultdict(dict)
     for module, start, end, categories in deps:
+        categories = [c for c in categories if c != "certificate" or generated(module)]
         best = min(categories, key=rank.__getitem__, default="unreached")
         for line in range(start, end + 1):
             old = lines[module].get(line)
@@ -416,11 +493,12 @@ def report(deps_file: Path | None = None) -> str:
     readers = claim_readers()
 
     table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    generated: dict[str, int] = defaultdict(int)
+    generated: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for module, by_line in lines.items():
         area = areas.get(module, "-")
         if is_generated(module):
-            generated[area] += len(by_line)
+            for category in by_line.values():
+                generated[area][category] += 1
             continue
         for category in by_line.values():
             table[area][category] += 1
@@ -430,6 +508,8 @@ def report(deps_file: Path | None = None) -> str:
     rule_model = sum(v["rule model"] for v in table.values())
     engine = sum(v[c] for v in table.values() for c in ENGINE)
     with_tp = engine + sum(v["TP"] for v in table.values())
+    generated_total = sum(sum(v.values()) for v in generated.values())
+    generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
     def bridge(area, c):
         return claim_bridge(c, area, readers.get(c.name, set()), model_roots)
@@ -444,9 +524,10 @@ def report(deps_file: Path | None = None) -> str:
            f"differential test (sampled, not proved): "
            f"{100 * rule_model / total:.0f}%** ({rule_model} of {total} lines).",
            f"The line volume is dominated by a few large files. All bridge figures describe code reachable from "
-           f"roots, not a fraction of engine behavior proved. The four engine-related bridges total "
-           f"{100 * engine / total:.0f}%; {100 * with_tp / total:.0f}% including TP. Generated Lean is not counted: "
-           f"{sum(generated.values())} lines.", ""]
+           f"roots, not a fraction of engine behavior proved. The five engine-related bridges total "
+           f"{100 * engine / total:.0f}%; {100 * with_tp / total:.0f}% including TP. Generated Lean is not counted "
+           f"in those hand-written shares: {generated_total} lines, of which {generated_certificates} are "
+           f"verified by a certificate bridge.", ""]
 
     out += ["### Volume by bridge", "", "| bridge | lines | share | what ties it to the engine |", "|---|---:|---:|---|"]
     for c in ORDER:
@@ -458,7 +539,7 @@ def report(deps_file: Path | None = None) -> str:
             "Lines are the lines hand-written declarations span (their doc comments included; file headers, section comments and imports excluded); a line counts for the best "
             "bridge of the roots that use it. Claims: read by the engine (rule or executor) / total. Readers: the "
             "engine modules whose code names one of the area's claims.", "",
-            "| area | lines | verifies engine | main bridge | claims read | readers | generated lines |",
+            "| area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |",
             "|---|---:|---:|---|---:|---|---:|"]
     for area in sorted(table, key=lambda a: -sum(table[a].values())):
         counts = table[area]
@@ -474,7 +555,7 @@ def report(deps_file: Path | None = None) -> str:
         else:
             claims_read, reader_text = "-", "-"
         out.append(f"| {area} | {n} | {100 * eng / n:.0f}% | {main} | {claims_read} | {reader_text} | "
-                   f"{generated.get(area, 0)} |")
+                   f"{sum(generated[area].values())} ({generated[area]['certificate']}) |")
     out.append("")
 
     out += ["### Claims by bridge", "",

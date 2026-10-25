@@ -13,7 +13,7 @@ import pytest
 import torch
 
 from tensor_engine.provenance import source
-from tensor_engine.tp.series import Series, Term, bilinear
+from tensor_engine.tp.series import Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Tape
 
@@ -46,7 +46,7 @@ def test_parts_survive_linear_maps_and_products():
     doubled = (-series).scale(2.0).map(lambda c: c.reshape(1, n))
     assert len(doubled.terms[Fraction(0)].parts()) == 2
     product = bilinear(lambda a, b: a * b, series, Series.of(particles(n, 3), 0, source("V")))
-    odd = sorted(sorted(k for k in p if not k.endswith("~")) for _, p in product.terms[Fraction(0)].parts())
+    odd = sorted(sorted(k for k in p if not k.endswith("~")) for _, p, _ in product.terms[Fraction(0)].parts())
     assert odd == [["U", "V"], ["V", "W"]]
 
 
@@ -197,6 +197,78 @@ def test_gaussian_matrix_gram_residue_stays_at_the_order_of_the_vector_it_acts_o
     out, _ = matrix.apply(small, {})
     ratio = out.pow(2).mean().sqrt() / small.pow(2).mean().sqrt()
     assert ratio == pytest.approx(1.0, abs=6 / n ** 0.5)
+
+
+def test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it():
+    """Only structurally independent repeated inputs omit Z-dot."""
+    from tensor_engine.tp.gaussian import GaussianMatrix
+    n = 64
+    gen = torch.Generator().manual_seed(7)
+    matrix = GaussianMatrix("W", n, n, 1.0, gen)
+    x = particles(n, 8)
+    y, y_parity = matrix.apply(x, {})
+    matrix.apply_t(y, y_parity)
+    for seed in range(12):
+        matrix.apply(particles(n, seed + 20), {})
+    original = matrix._zdot
+    matrix._zdot = lambda *args: (_ for _ in ()).throw(AssertionError("independent input reached Z-dot"))
+    repeated = matrix.parts(x.clone(), {}, dependencies=frozenset())
+    assert len(repeated) == 1
+    called = False
+
+    def sentinel(*args):
+        nonlocal called
+        called = True
+        return torch.ones_like(x), {}, frozenset()
+
+    matrix._zdot = sentinel
+    kept = matrix.parts(x.clone(), {}, dependencies={matrix.family(True)})
+    matrix._zdot = original
+    assert called
+    assert len(kept) == 2
+
+
+def test_zdot_inherits_fed_dependencies_before_reuse_by_another_matrix():
+    """A fed vector's family dependence follows a Z-dot through a second matrix application."""
+    from tensor_engine.tp.gaussian import GaussianMatrix
+    n = 64
+    gen = torch.Generator().manual_seed(31)
+    a = GaussianMatrix("A", n, n, 1.0, gen)
+    b = GaussianMatrix("B", n, n, 1.0, gen)
+    seed = particles(n, 32)
+    a_leaf = a.parts(particles(n, 34), {}, transpose=True, dependencies=frozenset())[0]
+    b_leaf = b.parts(seed, {}, transpose=True, dependencies=frozenset())[0]
+    a.parts(b_leaf[0], b_leaf[1], transpose=True, dependencies=b_leaf[2])
+    a_parts = a.parts(a_leaf[0] + 0.1 * particles(n, 33), a_leaf[1], dependencies=a_leaf[2])
+    assert len(a_parts) == 2
+    zdot, zdot_parity, zdot_dependencies = a_parts[1]
+    assert b.family(True) in zdot_dependencies
+
+    reused = zdot + 0.1 * b_leaf[0]
+    reused_parity = par_merge(zdot_parity, b_leaf[1])
+    first = b.parts(reused, reused_parity, dependencies=zdot_dependencies)
+    kept = b.parts(reused.clone(), reused_parity, dependencies=zdot_dependencies)
+    assert len(first) == 2
+    assert len(kept) == 2
+
+
+def test_zdot_raw_moment_sems_match_repeated_monte_carlo_variation():
+    from tensor_engine.tp.gaussian import GaussianMatrix
+    estimates, errors = [], []
+    for seed in range(48):
+        gen = torch.Generator().manual_seed(seed)
+        matrix = GaussianMatrix("W", 512, 512, 1.0, gen, independent_coordinate_samples=True)
+        x0 = torch.randn(512, 1, generator=gen, dtype=torch.float64)
+        y = torch.randn(512, 1, generator=gen, dtype=torch.float64)
+        leaf, parity = matrix.apply_t(y, {})
+        matrix.parts(x0 + 0.01 * leaf, parity, dependencies={matrix.family(True)})
+        record = matrix.zdot_raw_moment_standard_errors[-1]
+        assert (record.direction, record.application) == ("forward", 0)
+        estimates.append(float(record.estimates[0, 0]))
+        errors.append(float(record.standard_errors[0, 0]))
+    empirical = torch.tensor(estimates).std()
+    reported = torch.tensor(errors).square().mean().sqrt()
+    assert float(empirical / reported) == pytest.approx(1.0, abs=0.3)
 
 
 def test_an_input_against_itself_is_never_a_null_sum():

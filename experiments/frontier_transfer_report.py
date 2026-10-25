@@ -30,17 +30,14 @@ SIZE_AXES = ("width", "depth", "experts")
 
 
 def load(patterns: list[str]) -> list[dict]:
-    """All records of the files matching the patterns (records without ``axis`` / ``value`` swept width)."""
+    """Load all records from files matching ``patterns``."""
     paths = sorted({p for pattern in patterns for p in (glob.glob(pattern) or [pattern])})
     rows = []
     for path in paths:
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
-                    r = json.loads(line)
-                    r.setdefault("axis", "width")
-                    r.setdefault("value", r.get("width"))
-                    rows.append(r)
+                    rows.append(json.loads(line))
     return rows
 
 

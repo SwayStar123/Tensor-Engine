@@ -31,7 +31,7 @@ from .mul import Mul
 from .norm import Norm
 from .offset import Offset
 from .pool import Pool
-from .position_mean import PositionMean
+from .position_reduce import PositionReduce
 from .reshape import Reshape
 from .residual import Residual
 from .rope import Rope
@@ -52,7 +52,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
-    DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionMean(),
+    DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
     FeatureReduce(), Zero())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
@@ -69,6 +69,41 @@ def of(op) -> Primitive:
         return PRIMITIVES[op.kind]
     except KeyError:
         raise NotImplementedError(f"no primitive for op kind {op.kind!r}") from None
+
+
+FORWARD_HOMOGENEITY_CERTIFICATES = tuple(
+    (kind, theorem) for kind, primitive in PRIMITIVES.items()
+    if (theorem := getattr(primitive.forward, "forward_homogeneity_theorem", None)) is not None)
+
+
+def forward_homogeneity_certificates() -> tuple[tuple[str, str], ...]:
+    return FORWARD_HOMOGENEITY_CERTIFICATES
+
+
+def forward_homogeneity_theorem(op) -> str | None:
+    """Return and validate the Lean theorem attached to a shipped forward rule (linked, and reading no regime)."""
+    certificates = dict(forward_homogeneity_certificates())
+    if op.kind not in certificates:
+        return None
+    declared = getattr(PRIMITIVES[op.kind].forward, "forward_homogeneity_theorem", None)
+    if declared != certificates[op.kind]:
+        raise RuntimeError(
+            f"{op.kind} {op.output.name}: forward homogeneity linkage is stale; "
+            f"expected {certificates[op.kind]}, found {declared}")
+    if PRIMITIVES[op.kind].regime_reads(op):
+        raise RuntimeError(f"{op.kind} {op.output.name}: certified forward rule declares regime reads, "
+                           f"inconsistent with {declared}")
+    return declared
+
+
+def check_forward_homogeneity(op, inputs, terms) -> None:
+    """Reject a certified Python rule that no longer has the identity shape proved in Lean."""
+    theorem = forward_homogeneity_theorem(op)
+    if theorem is None:
+        return
+    if len(inputs) != 1 or terms != [inputs[0]]:
+        raise RuntimeError(
+            f"{op.kind} {op.output.name}: forward rule is inconsistent with {theorem}")
 
 
 def stream_kinds() -> tuple[str, ...]:

@@ -70,9 +70,9 @@ def test_dense_growing_input_and_image_stems():
     cifar = lambda m: (torch.randn(2, 3, 32, 32),)        # noqa: E731
     torch.manual_seed(0)
     vit = trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
-                stacks={"blocks": "depth"}, check=False).graph
+                stacks={"blocks": "depth"}).graph
     resnet = trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},
-                   stacks={"blocks": "depth"}, check=False).graph
+                   stacks={"blocks": "depth"}).graph
     for graph, stem in ((vit, "patch_embed.weight"), (resnet, "stem.weight")):
         g = param_geometry(graph)[stem]
         assert str(g) == "RMS[1]\u2192RMS[n]"

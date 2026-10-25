@@ -21,6 +21,22 @@ class Expand(Primitive):
 
     builders = ("expand",)
 
+    def local_along(self, op, dim, index):
+        x = op.inputs[0]
+        if dim not in x.dims or dim not in op.output.dims:
+            return False
+        return copy_map(x.dims, op.output.dims)[op.output.dims.index(dim)] == x.dims.index(dim)   # not repeated
+
+    def output_layout(self, op):
+        x = op.inputs[0]
+        layout = x.physical_layout
+        if layout is None or len(layout) < len(x.dims):
+            return None
+        if x.dims and layout[-len(x.dims):] != x.dims:
+            return None
+        prefix = layout[:-len(x.dims)] if x.dims else layout
+        return (*prefix, *op.output.dims)
+
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
         """Repeat x's features into more copies (e.g. key/value heads shared by several query heads
@@ -67,6 +83,9 @@ class Expand(Primitive):
         new = frozenset(op.output.dims[j].name for j in self.copy_axes(op))
         return super().copy_flow(op, copies) | new
 
+    def exact_quantities(self, op):
+        return ("forward", "delta")     # copies; the gradient sums over them
+
     def copy_axes(self, op, repeated=False):
         ins, outs = op.inputs[0].dims, op.output.dims
         return tuple(j for j, src in enumerate(copy_map(ins, outs))
@@ -98,7 +117,7 @@ class Expand(Primitive):
         dims_in = op.inputs[0].dims
         copies = tuple(d for d, src in zip(op.output.dims, copy_map(dims_in, op.output.dims))
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name, sums=copies)
+        return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
 
 
 def copy_map(in_dims: tuple, out_dims: tuple) -> list:

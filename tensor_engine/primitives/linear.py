@@ -5,14 +5,13 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
-                           GradientScale, Structure)
+                           GradientScale, Stated, Structure)
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
-                      LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
+                      LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, ROUTED_EFFECTIVE_POSITIONS, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from .base import POSITION, Primitive, base_std, passes, weight_std
-
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -28,6 +27,18 @@ def summed_side(op) -> tuple:
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
 
 
+def executes_plain_linear(op) -> bool:
+    """Whether this primitive use takes the ``torch_ops.linear`` execution branch."""
+    return op.kind == Linear.kind and op.attrs.get("kernel") is None and "embedding" not in op.attrs
+
+
+ROUTED_SIGN_COHERENCE = Stated(
+    "routed sign coherence",
+    "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
+    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
+    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+
+
 class Linear(Primitive):
     kind = "linear"
     equivariant = True
@@ -36,22 +47,27 @@ class Linear(Primitive):
     applies_matrix = True
 
     claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_LOOKUP",
-              "LINEAR_BACKWARD_RANDOM", "LINEAR_BACKWARD_ALIGNED", "SPARSE_ALIGNED_SUM")
+              "LINEAR_BACKWARD_RANDOM", "LINEAR_BACKWARD_ALIGNED", "SPARSE_ALIGNED_SUM", "ROUTED_EFFECTIVE_POSITIONS")
 
     builders = ("linear", "conv")
 
     def output_layout(self, op):
         x = op.inputs[0]
         layout = x.physical_layout
-        if ("kernel" not in op.attrs and layout is not None and len(layout) == 2 + len(x.dims)
-                and layout[0] == "batch" and isinstance(layout[1], Mono) and layout[2:] == x.dims):
-            return (*layout[:2], *op.output.dims)
+        if layout is not None and len(layout) >= len(x.dims):
+            feature_start = len(layout) - len(x.dims)
+            if layout[feature_start:] == x.dims:
+                return (*layout[:feature_start], *op.output.dims)
         return None
+
+    def local_along(self, op, dim, index):
+        return dim not in summed_side(op)
 
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
-        update = ((TESTED_USE_NONCANCELLATION,)
-                  if assumptions is not None and _structure(op, assumptions) == Structure.SIGN else ())
+        update = ()
+        if assumptions is not None and _structure(op, assumptions) == Structure.SIGN:
+            update = (TESTED_USE_NONCANCELLATION,) + ((ROUTED_SIGN_COHERENCE,) if "support_over" in op.attrs else ())
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
@@ -63,7 +79,7 @@ class Linear(Primitive):
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
                positions: Mono | None = None, uses: Mono | None = None,
-               over: tuple[Dim, ...] | None = None) -> Tensor:
+               over: tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
         """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
         ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
@@ -85,10 +101,12 @@ class Linear(Primitive):
         uses = graph._parameter_uses(x, over, uses, name)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
-            return graph._op(Linear.kind, (x,), prefix + p.out_dims, name, param=p, transpose=False,
+            return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
                              factor=scale, free_axes=free_axes, positions=positions, uses=uses)
         p = graph.params[shared]
-        if (p.out_dims, p.in_dims) == (out, over):
+        if parameter_transpose is not None:
+            transpose = parameter_transpose
+        elif (p.out_dims, p.in_dims) == (out, over):
             transpose = False
         elif (p.in_dims, p.out_dims) == (out, over):
             transpose = True
@@ -231,16 +249,18 @@ class Linear(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        transpose = op.attrs.get("execution_transpose", op.attrs.get("transpose"))
         if op.attrs.get("kernel") is not None:
             spatial = op.attrs.get("spatial")
             if spatial is None:
                 raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
             return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
         if "embedding" in op.attrs:
-            return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(op.attrs.get("transpose")),
+            return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(transpose),
                                        **op.attrs.get("embedding", {}))
+        assert executes_plain_linear(op)
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
-                                transpose=bool(op.attrs.get("transpose")))
+                                transpose=bool(transpose))
 
     def predict(self, op, xs, ctx):
         x, rho = xs[0]
@@ -312,7 +332,8 @@ def _product(op, model, x, layer: int, name: str):
     p = op.param
     transpose = bool(op.attrs.get("transpose"))
     out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
-    axes = model.act_axes(op.output.dims)
+    model.validate_axes(x, op.inputs[0], op, name)
+    axes = model.act_axes(op.output)
     w = model.param(op, layer)
     if model.is_grown(w):
         return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))
@@ -336,8 +357,16 @@ def _structure(op, a):
 
 
 def _positions(op):
-    """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
-    return op.attrs.get("action_positions", op.attrs.get("positions", ONE))
+    """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates): a routed
+    member's parameter sums over the positions selecting it (claims.ROUTED_EFFECTIVE_POSITIONS)."""
+    if "action_positions" in op.attrs:
+        return op.attrs["action_positions"]
+    positions = op.attrs.get("positions", ONE)
+    over = op.attrs.get("support_over")
+    if over is None:
+        return positions
+    return mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=positions, top=op.attrs["support"],
+                                                        members=over.size))
 
 
 def _backward_positions(op):

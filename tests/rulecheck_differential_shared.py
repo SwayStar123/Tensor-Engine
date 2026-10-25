@@ -216,13 +216,13 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
 
 def route_graph(*, normalize: bool = True) -> Graph:
     g = Graph()
-    members = g.dim("members", experts=1)
+    members = g.dim("members", base_size=1, experts=1)
     top = Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
     values = g.linear(source, (members, hidden), "W_values")
-    routed = g.route(scores, values, members, top, "routed", normalize=normalize,
+    routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
@@ -433,6 +433,8 @@ def _op_fields(op) -> dict:
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
+    over = at.get("support_over") if op.kind in {"linear", "grouped"} else None
+    f["support_over"] = "_" if over is None else _m(over.size)
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = "|".join(at["slots"]) if op.kind == "delta_rule" else "-"
     f["key_size"] = _m(op.inputs[0].dims[-1].size) if op.kind == "delta_rule" else "_"

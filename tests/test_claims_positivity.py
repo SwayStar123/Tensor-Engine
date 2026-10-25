@@ -30,8 +30,11 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
+from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.route import moe_block
+from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tests.patching import patch_everywhere
 
 F = Fraction
@@ -352,8 +355,10 @@ def _param_variants(op):
         return [None]
     s, m, gr = _sym("sigma"), _sym("mu"), _sym("grown")
     variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
-    if op.kind in ("linear", "bias"):
+    if op.kind in ("linear", "bias") or op.param.zero_init:
         variants.append(rules.ParamScales(None, m, gr))       # zero init
+    if op.param.pretrained:
+        variants.append(rules.ParamScales(s, None, gr))       # frozen after training: its grown part acts as an update
     return variants
 
 
@@ -382,12 +387,16 @@ def _calls(op):
 
 
 def rule_keys(ops) -> dict:
-    """Every (op kind, direction, source, term index, role) the rules return on these ops, with an example op."""
+    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
+    the assumptions resolve on the op's graph."""
     keys = {}
-    for op in ops:
+    for op, graph in ops:
         n = len(op.inputs)
         xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
-        for a in SYM_ASSUMPTIONS:
+        assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        if op.kind in ("linear", "mix"):
+            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+        for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
                     dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
@@ -423,7 +432,7 @@ def rule_keys(ops) -> dict:
 
 def _structural() -> Graph:
     """Ops the reference models do not use: conv, sigmoid, tanh, identity, concat, expand, a zero-initialised matrix, a
-    fixed multiplier, offset, a broadcast gain."""
+    fixed multiplier, offset, a broadcast gain, sin."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     kv, grp, kernel = g.dim("kv", width=1), g.dim("grp"), g.dim("kernel")
@@ -435,7 +444,7 @@ def _structural() -> Graph:
     flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
     z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
     gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")
-    y = g.gain(g.mul(z, gate, "zg"), "gain", (n,))
+    y = g.act(g.gain(g.mul(z, gate, "zg"), "gain", (n,)), "sin", "sn")
     g.loss(g.linear(g.act(g.add(y, h1, "sum"), "identity", "id"), d_out, "Wout"))
     return g
 
@@ -461,7 +470,42 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
+GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
+GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
+
+
+@pytest.mark.slow
+def test_forward_attainment_classifies_supported_graphs_during_derivation():
+    """Every supported primitive and representative shared parameter route is classified fail-closed."""
+    from tensor_engine import ADAM, derive_for
+
+    graphs = [case.graph() for case in primitives.conformance_cases().values()]
+    graphs += [M.deep_transformer(tied=True), M.deep_transformer(modern=True, tied=True)]
+    for graph in graphs:
+        derive_for(graph, ADAM)
+
+
+@pytest.mark.parametrize("optimizer", ["SGD", "ADAM", "MUON"])
+@pytest.mark.parametrize("graph", [pretrained_deep, pretrained_ngpt])     # their norms divide by grown terms
+def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, monkeypatch):
+    """A frozen trained weight's grown part acts through its update rule, whose claims (also read by `Claim.coef`)
+    classify the term as an upper bound (a training statement); derivation used to fail with an unclassified
+    passthrough term."""
+    import tensor_engine
+    from tensor_engine import solve
+    from tensor_engine.claims.attainment import symbols
+    seen = []
+    classify = solve.forward_upper_only
+
+    def recorded(op, term, role_term, records, table):
+        upper = classify(op, term, role_term, records, table)
+        if any(name == "grown" for name, _ in symbols(role_term, op)):
+            seen.append((op.output.name, upper))
+        return upper
+    monkeypatch.setattr(solve, "forward_upper_only", recorded)
+    tensor_engine.derive_for(graph(), getattr(tensor_engine, optimizer))
+    assert seen and all(upper for _, upper in seen), seen
 
 
 def op_signature(op) -> tuple:
@@ -475,16 +519,16 @@ def op_signature(op) -> tuple:
 
 
 def distinct_ops(ops) -> list:
-    """The first op of each signature, in order."""
+    """The first (op, graph) pair of each op signature, in order."""
     first = {}
-    for op in ops:
-        first.setdefault(op_signature(op), op)
+    for op, graph in ops:
+        first.setdefault(op_signature(op), (op, graph))
     return list(first.values())
 
 
 @pytest.fixture(scope="module")
 def returned():
-    return rule_keys(distinct_ops(op for make in GRAPHS for op in make().ops))
+    return rule_keys(distinct_ops((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops))
 
 
 def test_every_returned_term_is_attributed(returned):

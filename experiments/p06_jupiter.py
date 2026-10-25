@@ -69,7 +69,7 @@ def _matrix() -> dict[str, tuple[Task, ...]]:
                     for seed in SEEDS:
                         out["frontier"].append(_task("frontier_transfer", "--model", "deepseek_v4",
                             "--arm", arm, "--axis", axis, "--values", value, "--width", 64,
-                            "--lrs", lrs, "--steps", steps, "--seeds", seed))
+                            "--lrs", lrs, "--steps", steps, "--seeds", seed, "--shard"))
     for arm in ("engine", "published"):
         for depth in (1, 2, 4, 8, 16):
             for steps in (600, 2000):

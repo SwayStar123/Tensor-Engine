@@ -175,6 +175,10 @@ def _mono(d):
 RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
+def _role_json(role) -> dict:
+    return {"key": list(role.role_key), "gates": list(role.gates)}
+
+
 def _write_frozen_rules(frozen) -> None:
     """Write frozen rule data with one parameter rule per line."""
     GOLDEN.mkdir(parents=True, exist_ok=True)
@@ -213,7 +217,7 @@ def freeze_rules() -> None:
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
                     "numeric_scales": [[op, attribute, _mono_json(scale), reason]
                                        for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
-                    "rules": {n: {"shape": r.shape, "plain_step": r.plain_step,
+                    "rules": {n: {"shape": r.shape, "plain_step": r.plain_step, "role": _role_json(r.role),
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
                 }
@@ -227,13 +231,15 @@ def format_frozen_rules() -> None:
 
 def _load_frozen():
     from tensor_engine.parameterize import Rule
+    from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
     for key, entry in raw.items():
         if "error" in entry:
             out[key] = entry["error"]
             continue
-        rules = {n: Rule(n, r["shape"], plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS})
+        rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
+                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS})
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
@@ -330,15 +336,15 @@ def traced_section() -> list[str]:
         "llama_gqa": lambda: trace(lambda w: Llama(w, kv_heads=max(1, w // 32)), llama_tokens, (32, 64),
                                     {"idx": "BT"}),
         "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}),
+        # check=False (all three hdit entries): HDiT's sliced-feature physical reshape has no executable rule (todo P0.10.1).
         "hdit": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False),
         "hdit_stacks": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"},
                                      stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False),
         "hdit_axes": lambda: trace(HDiT, images, None, {"x": "BCHW", "c_noise": "BF"},
                                    axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False),
         # the cross-architecture suite's models (experiments/models), one block per stack
-        # ViT requires mean-pool execution.
         "vit": lambda: trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
-                             stacks={"blocks": "depth"}, check=False),
+                             stacks={"blocks": "depth"}),
         "resnet": lambda: trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},
                                 stacks={"blocks": "depth"}),
         "lora": lambda: trace(lambda w: lora_gpt(w, 8, n_layer=1, block_size=32, head_dim=32), lora_tokens, (64, 128),

@@ -3,6 +3,58 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
+
+A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections
+independent across positions (both stated), the count is 1 + Binomial(P - 1, k/N) (`routed_effective_positions`: Lean
+mean and variance); spread routing weights keep the selected summands within constant factors, so P_eff =
+Theta(1 + P k/N), exponent max(0, p + k - n), for every routed parameter whose gradient path keeps the selection
+(values and router alike), with router-dependent weights. Measured on the executed route (sigmoid scores of the
+positions' own inputs, normalised weights, SiLU value and score paths, d = 64, k = 2; 3 seeds): router-dependent and
+uniform weights on the same selection give the same slopes within error; along P (N = 64, P = 2-8, P k/N < 1)
+0.05-0.09 (count 0.12, graph P 1); along N (P = 1024, N = 16-64) -0.93 to -0.97 (count -0.98, graph P 0). The small gap
+to the count's slope is shared by uniform weights, so it is not the weights; the input-dependent selection or finite
+size may explain it (open). Supersedes the next entry: its uniform-weight premise only fixes constants.
+
+## 2026-10-22 — Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet
+
+For `P` positions selecting `k` of `N` members independently and uniformly, a member's gradient sums over
+`M = 1 + Binomial(P - 1, k/N)` positions, so with uniform, input-independent cotangent weights its effective position
+count has exponent `max(0, p + k - n)` (`P_eff` -> 1 when `P k/N` -> 0, -> `P k/N` when it grows); balanced exposure
+alone does not give this. The engine applies it only when the law is declared on the route and the route operand is the
+parameter's matrix action itself. The shipped `moe_block` declares nothing (its routing weights depend on the router
+input), so its Adam lr (and the weight decay derived from it) is undetermined; eps does not depend on `P_eff`.
+
+## 2026-10-22 — Routed exposure changes each parameter's SDE moment clock
+
+Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$; the horizons and step count cancel
+$e$, so only the moments and hence lr, eps and weight decay move. The exact constant enters only the numeric
+fixed-offset certificate. Declared memory clocks are read at $B+e$, $D+e$ too, so only a clock that is not a power of
+the horizon moves.
+
+## 2026-10-22 — Memory clocks do not determine response laws
+
+Declared per-moment clocks pass through to 1-beta (checked only against the memory class); lr and decay follow the
+declared mean-response and integrated-covariance law, so the engine derives no clock-to-response map. External,
+unverified (`docs/research/adam_clock_rule.md`): a sub-horizon clock giving $\eta\sim\sqrt{h\delta}$, raw-second-moment
+Adam keeping its two-moment rows by correlation-time cancellation, and zero-state bias correction for longer-than-horizon
+clocks. Gradient-coupled L2 has coefficient scale $a/r$ (mean force over parameter scale) under a stated force balance,
+slow and hybrid memory only; distinct from AdamW product decay.
+
+## 2026-10-22 — Growing position reductions require parameter-gradient count lineage
+
+A trainable parameter before a growing reduction accumulates the reduction's backward count, which the current
+parameter-use representation does not carry. Such reductions now reject trainable parameters reachable on either
+side; only their parameter-free CLT forward scaling is numerically established.
+
+## 2026-10-22 — Growing position sums and means have distinct CLT and LLN scales
+
+For a pooled count n and positions pairwise orthogonal in uncentered second moment at initialisation, a sum's RMS
+scale gains n^(1/2), while a mean gains n^(-1/2). Assuming the relevant trained changes are coherently aligned across
+the growing reduced positions, the sum's change gains n and the mean's change is Theta(1); their per-input gradients
+gain 1 and n^(-1), respectively. This is conditional on
+the stated orthogonality and alignment assumptions. A maximum over a growing count depends on the input law's tail (bounded, Gaussian or heavy-tailed inputs
+differ), and no tail law is stated, so growing maxima remain rejected rather than being assigned exponent zero.
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
@@ -43,6 +95,64 @@ random per-copy linear) are not symmetric anyway. Without a declared iteration g
 spectral_view.md 1.5) and keeps the gradient scale as the upper bound; the declaration contracts it by the stated
 exponents. The reads stay `unknown`; a conditional nondegenerate reading (cross-ratio premise) was considered and never shipped.
 
+## 2026-10-15 — A symmetric Adam shift does not by itself give the readout coefficient
+
+For damping `rho > 0`, Gaussian integration by parts gives the Adam readout coefficient
+`a tau^2 E[f(s) f(s + Y) rho / (|f(s)u| + rho)^2]`; the weight, even in `u`, depends on `s` through `|f(s)|`, so the
+unweighted bracket `E[f(S) f(S + Y)] >= 1/16` cannot be paired at `s` and `-s`. At `rho = 0` the coefficient is
+`(E|u|/2) E[sign(f(s)) (F(s + a) - F(s - a))]`. Positivity needs a direct reflected inequality (unequal radii for
+`rho > 0`; mismatched signs `sign(f)`, `sign(1 - f)` at `rho = 0`), not the 1/16 bound.
+
+## 2026-10-15 — The smooth SGD readout bracket is uniform in the shift
+
+For executed SiLU and exact GELU, `E[F'(s) F'(s - c F'(s)u)] >= 1/16` for every real `c` and all centred Gaussian
+variances (Dirac cases included). By Gaussian integration by parts the SGD hidden-update readout coefficient is positive
+at every base lr; the shipped SiLU/SGD certificate covers its box eta in [1e-4, 10] (was <= 1/4). Adam remains open.
+
+## 2026-10-22 — Repeated singular values require the continuous divergence weight
+
+The spectral divergence used zero for a repeated positive singular value because both sides of its divided difference
+vanished. Its continuous Daleckii--Krein value is `(f(s) + s f'(s)) / (2s)`; using it agrees with autograd on a
+full-rank matrix with a repeated spectrum. The matrix derivative and Stein bridge remain unproved.
+
+## 2026-10-22 — Confinement aggregation requires an independence assumption
+
+An arbitrary-covariance bound prevents the shipped anytime detector from firing. The detector retains inverse-variance
+aggregation under an explicit zero-cross-matrix-covariance null assumption; shared-minibatch gradients can violate it.
+
+## 2026-10-22 — Broadcast parameter sums use per-use stated means
+
+Broadcast gradients combine a per-use structural-zero or stated mean with their noise term before shared uses are
+aggregated, and the summed gradient is the larger of the mean and noise terms (the old training reading kept the mean
+term alone). Nonzero means remain explicit loss/data assumptions; the default Theta(1) mean is a training-time
+statement, so `init_grads` reads the noise term alone unless the user supplies a mean. No golden row changes.
+
+## 2026-10-22 — Feedback reachability does not yet imply rule-B failure
+
+Feedback reachability selects DeepSeek-V4's four in-block mHC projections, but no theorem yet connects that property
+to rule-B failure. The model-zoo graph currently gives them and the controls the same conditional `FRAME` capture.
+
+## 2026-10-22 — Step-4 trained-logit slope depends on the base learning rate
+
+Uncalibrated step-4 SGD measurements of the trained-logit slope over head dimension changed with the base learning
+rate (no reproducing artifact is kept, so no numbers are recorded). Theory does not fix this O(1) constant, so structure
+alone does not determine the finite-step aligned regime. Selecting justified constants, calibration through
+`finite_trace`, optimizer classification and later-step onset remain open.
+
+## 2026-10-22 — Growing head dimension collapses the attend score distinction
+
+For muP's `1 / head_dim` score scale, when head dimension grows while head count is fixed, the head-specific
+initialization part is `head_dim^-1/2` relative to the Theta(1) aligned trained part. `attend` now reports that vanishing
+distinction as an unenforced nondegeneracy read. This is the engine's conditional aligned-change prediction, not an
+empirical optimizer classification. Only its SGD specialization corresponds to the head-collapse argument of Bordelon
+et al., which treats transformer SGD at infinite head dimension (`docs/papers/multihead_limits.md` [N:1708-1765]).
+
+## 2026-10-22 — Structural Gaussian independence removes exact Z-dot terms
+
+Z-dot is omitted exactly when an input order is structurally independent of the opposite Gaussian family; mixed-dependency
+orders remain conservative, and pretrained lazy LoRA remains unresolved because structured samples lack an uncertainty
+estimate.
+
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
@@ -82,6 +192,10 @@ number of optimizer steps, not merely bounded forward states or expected growth 
 engine-law Gaussian initialization or Adam-path counterexample and has no engine formal claim. The trained Gaussian
 MLP and attention width-first suffix-operator lemma remains open.
 
+## 2026-10-22 — Non-uniform RMS gains invalidate the proposed unweighted attention spread bound
+
+With `q=(1,1)`, gain `(1,2)` and cotangent `(1,1/2)` the executed zero-epsilon RMSNorm VJP is zero while the unweighted tangent projection has squared norm `1/8`, so coordinatewise gain bounds do not give the proposed A4 bound.
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
@@ -97,6 +211,13 @@ denser maps reject with the operation, degree, gap, window, budget degree and nu
 
 `bounded_decay` caps supported floating outputs so their float32 conversion is at most `1 - 2^-24`; execution tests
 cover saturation, infinities, and gradients.
+
+## 2026-10-22 — Injective feature selection dilutes backward moments by its support fraction
+
+For an injective selection of $m$ entries from an $n$-entry tensor, scatter backward is zero off the selected support
+and has mean square exactly $m/n$ times the selected gradient's mean square. Logical size exponents therefore supply
+the sparse backward exponent for fixed-entry growing-feature selections. Duplicate indices, reconvergence and
+growing-position selection need additional covariance rules and remain unsupported.
 
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
@@ -122,6 +243,7 @@ constant times `sum_k (A_k x)^2`. With `r` independent Gaussian rows this is a s
 fixed `r` the requested Gaussian law is false (except degenerate zero scales). Lean proves the two-step algebra and
 Gaussian squared-norm pushforward. Identifying its moments or named chi-square law, deriving the displayed gradients
 from a loss, and proving changing-loss or Adam histories remain open.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
@@ -222,6 +344,7 @@ VJP for RoPE on an axis distinct from its rotary dimension and for lerp with n^-
 corresponding whole VJP stays constant. On the rotary axis the rotations vary between coordinates, so RoPE retains
 the whole-gradient bound. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`,
 `pool`, `depth_read`).
+
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
@@ -869,7 +992,6 @@ but leave a rescaled force √D·G. Counterexamples show fixed-task duration tra
 further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Sufficient for process transfer: convergence of the rescaled drift
 and the effective batch covariance; for optimal-constant transfer, in addition uniform objective / argmin control. `ISO_HORIZON` narrowed; shipped-path validation remains open.
 
-
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
@@ -1203,7 +1325,6 @@ A fixed RMSNorm gain multiplies both the predicted forward RMS and its first-ste
 when a learned gain is present. The executor already applied both gains; prediction now uses their product rather
 than choosing the learned gain and silently discarding the fixed one.
 
-
 ## 2026-10-07 — A scalar on one use of a shared tensor must not be fused into its producer
 
 Fuse a scalar only when its tensor's complete alias closure has one external consumer. Shared-use scalars remain separate.
@@ -1213,7 +1334,6 @@ Fuse a scalar only when its tensor's complete alias closure has one external con
 **Prediction:** Structural lookup preserves coherent unit-gauge rules: tied embedding init/multiplier 1, head multiplier n⁻¹; shared-QK projection multiplier n⁻¹/², score multiplier n⁻¹. Both outputs have exponent zero.
 
 **Result:** Across widths 32/64/128 and three seeds, shipped-path slopes were −0.277 (logits) and −0.228 (scores). Forced CLT scores gave +0.272, the predicted ½ difference. Propagation exponents are unchanged.
-
 
 ## 2026-10-07 — A norm gain's first Adam step has stable logits, not only stable hidden RMS
 
@@ -1248,7 +1368,6 @@ orthogonal to the cotangent. The engine rule is unchanged; no gain special case 
 open; finite-width, multi-step and shared-base-LR effects are untested. Cross-entropy is also open: its cotangent
 determines the initialized softmax probabilities, so the conditional Gaussian argument above does not apply.
 
-
 ## 2026-10-07 — Depthwise convolution is vector-like along channel width
 
 **Finding.** A grouped convolution is a stack of independent maps. Each output channel contracts only
@@ -1262,7 +1381,6 @@ MobileNet or layer-role special case; the frontend test checks the fixed fan-in 
 ## 2026-10-07 — Pure-noise walk predictions are functions of shape, not cache history
 
 **Finding.** Confirmed that pure-noise walks are bitwise invariant under shape order and intervening map refinement.
-
 
 ## 2026-10-07 — Router scaling is a fan geometry question; fixed and growing expert counts select different rules
 
@@ -1282,7 +1400,6 @@ dimension's monomial changes the generic linear-map derivation.
 engine, but gives SGD LR $1$ and Adam epsilon $M^{-1}$, rather than the engine's $n^{-1/2}$ for each when $M\asymp n$.
 This is not yet evidence that either derivation is wrong: MSSP Regime III jointly grows $M,K,N,N_e$, whereas this
 comparison grows the expert count and widths but holds top-k fixed. Compare the full joint-scaling graph in P0.11.4.
-
 
 ## 2026-10-06 — Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum
 
@@ -1355,7 +1472,6 @@ describe these transforms on the batch / duration axes. Width and depth, where �
 `tests/test_weight_decay.py::test_sde_weight_decay_is_the_same_principle` checks the exponent arithmetic only, not
 this premise. Next: derive the SDE limit of normalised momentum (the injected noise per unit SDE time with β
 scaled), or state "β fixed" as the assumption for such transforms. No rule changed.
-
 
 ## 2026-10-06 — Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed
 
@@ -4079,7 +4195,6 @@ noise / signal ratio.
     the two agree.
 - **Undetermined by the theory:** the O(1) base rate, and its dependence on data repetition.
 
-
 ## 2026-10-03 — Correction: the rule-level theorems with growing sizes were vacuous (size convention)
 
 Found by a round-4 reviewer and machine-checked (`size_unsat`): the rule-level Lean layer (round 3's
@@ -4417,7 +4532,6 @@ represent the fixed-rank CLT intermediate A x (its LLN limit is 0, so in the lim
 evaluation now says "did not reach a fixed point within 20 sweeps" instead of "grows without bound"; a contrived
 graph needing ~40 sweeps (`tests/test_stream_sweeps.py`) gives a stream change short by n^5/2 at 20.
 
-
 ## 2026-10-02 — Pretrained frozen parameters; upstream-first order inside a representative block
 
 **Change.** `Graph.freeze(*names, pretrained=True)` (or `pretrained=<optimizer>`, the optimizer it was trained
@@ -4520,7 +4634,6 @@ fresh-frozen rules (`xarch_common.engine` traces without `pretrained`); free mul
 fine-tuning graph although for a pretrained network they are part of its function (none occur in the traced models);
 `rules.forward` ignores a pretrained random-init weight's grown part, so the pretrained head's init logits are reported
 n^-1/2 (they are O(1)).
-
 
 ## 2026-10-02 — Frozen parameters
 
@@ -5747,7 +5860,6 @@ then t* every 100 steps, smoothed in log space; 2000 steps, seed 0):
   factored into `EngineOptimizer._direction`, bit-identical to before (max |diff| 0 on HyperP and muP,
   momentum and schedule-free).
 
-
 **The recipe is in the engine**: `EngineOptimizer(schedule_free=True, lr_free=True)` reproduces the
 experiment's estimator exactly (identical angle trajectory and eval loss, 100-step check).
 
@@ -5959,7 +6071,6 @@ shipped `EngineOptimizer` instead of a private optimizer (see "Hypersphere optim
 for the re-run: HyperP at x1, width 128, 1.4159 old script / 1.4142 new). Only that configuration was re-run; the ArchScale-init,
 zero-embedding and width-512 rows were not.
 
-
 ## 2026-09-30 — Equal per-step relative change does not set the constants, on the sphere either
 
 `experiments/sphere_relative.py` (HyperP, engine init) measures each group's relative output
@@ -6037,7 +6148,6 @@ Re-run, width 128, 2 seeds, old script vs new script:
 
 The table reproduces on the shipped path within seed noise (2 seeds, so the same caveat as above).
 The MuonH row and the engine-Adam row were not re-run.
-
 
 ## 2026-09-30 — Per-group lr constants matter (~0.05 nats) and transfer across width
 
