@@ -101,7 +101,7 @@ $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
   $\sum w=1$: $\sum_jw_ju_j^2\ge\frac14(\sum_jw_j\min(|g_j|/\epsilon,1))^2$ (`adam_first_step_magnitude`).
 - **C (step-1 pairing):** $\sum g_ju_j\ge\sum|g_j|-n\epsilon$ (claim `adam_first_step_pairing`).
 - **D (later pairing):** $\hat m_t=\omega_tg_t+(1-\omega_t)\hat m_{t-1}$, $\omega_t=\frac{1-\beta_1}{1-\beta_1^t}\ge1-\beta_1$
-  (`adam_momentum_hat_step`). Under the cone condition
+  (`adam_momentum_hat_step`, `adam_momentum_hat_weights_sum`, `adam_momentum_hat_weight_ge`). Under the cone condition
   $(1-\omega_t)\sum g_t\hat m_{t-1}/D\ge-(1-\theta)\omega_t\sum g_t^2/D$ and persistence
   $\sum_{j:|g_{t,j}|\ge\rho(G_j+\epsilon)}|g_{t,j}|\ge\varphi\sum|g_{t,j}|$: $\sum g_tu_t\ge\theta\rho\varphi\omega_t\sum|g_t|$
   (`adam_late_pairing`). Some condition is necessary (claim `momentum_late_step_no_pairing`).
