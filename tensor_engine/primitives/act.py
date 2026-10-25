@@ -186,7 +186,8 @@ class Act(Primitive):
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
             gu = sc.uses_of(g)
-            within, across = with_unit_diagonal(gu.within * hd(z.within)), gu.across_matrix * hd(z.across_matrix)
+            # (a use's fn' factor is fully correlated with itself: the gradient's own diagonal, its position variances, stays)
+            within, across = gu.within * with_unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
             return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
                             kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within),
                             rho_across=float(across.mean()),

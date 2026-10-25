@@ -162,6 +162,16 @@ def acts_graph():
     return g
 
 
+def position_reductions():
+    """A mean and a sum over a fixed count of positions, after a learned map and before another."""
+    g = Graph(seq=ONE, positions=ONE)
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    y = g.add(g.position_reduce(x, "average", keepdim=True), g.position_reduce(x, "total", keepdim=True,
+                                                                              operation="sum"), "both")
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
 def norms_graph():
     """Every normalisation kind, with and without a learned gain, summed."""
     g = Graph()
@@ -371,7 +381,7 @@ def corpus():
            ("lookup_mlp", lambda: models.lookup_mlp(tied=True), None), ("multi_stream", models.multi_stream, None),
            ("gated_residual", models.gated_residual, None), ("dropout_attention", models.dropout_attention, HEADS),
            ("cat_norm", models.cat_norm, {"cat": 12}), ("fixed_maps", fixed_maps, None),
-           ("acts", acts_graph, None), ("norms", norms_graph, None),
+           ("acts", acts_graph, None), ("norms", norms_graph, None), ("position_reductions", position_reductions, None),
            ("delta_rules", delta_rules_graph, {"heads": 2, "hv": 12}),
            ("moe_every_member", lambda: moe_block(normalize=False), None),
            ("moe_normalized_every_member", moe_block, None), ("norm_without_eps", norm_without_eps, None),
@@ -459,6 +469,8 @@ def test_traced_convolution_bounds_hold():
 UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
+    "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
+                            "which the certificate's context does not carry"},
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: batch statistics couple the slots, whose count is not in the "
                           "shape"},
@@ -523,6 +535,7 @@ VARIANTS = {
     "offset": (lambda op, ctx: next(n for n in ("buffer", "table_value", "value") if n in op.attrs),
                {"buffer", "table_value", "value"}),
     "pool": (lambda op, ctx: "overlap" if op.attrs["overlap"] else "block", {"overlap", "block"}),
+    "position_reduce": (lambda op, ctx: op.attrs["operation"], {"mean"}),
     "reshape": (_flags("physical_identity", "order", "physical_index", "position_index", "physical_shape", "select"),
                 {"plain", "physical_identity", "order", "physical_index", "position_index", "physical_shape",
                  "select"}),

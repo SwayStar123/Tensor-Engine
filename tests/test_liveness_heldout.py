@@ -290,3 +290,32 @@ def test_unrouted_expert_slice_dead(seed):
         assert live.dead_slices(name) == {experts: [3]}, name
     assert list(live.dead_slices("router.weight__0").values()) == [[3]]
     confirm()
+
+
+# ----- 6. norms over executed axes ------------------------------------------------------------------------------------
+
+class ChannelNorm(nn.Module):
+    """A channel-first sequence normalised over its channels (BatchNorm1d: with the batch and positions; or
+    F.normalize(dim=1): per position), read out at the first position."""
+
+    def __init__(self, width, batch_norm):
+        super().__init__()
+        self.batch_norm = batch_norm
+        self.p, self.bn, self.head = nn.Linear(3, width, bias=False), nn.BatchNorm1d(width), nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        h = self.p(x).transpose(1, 2)
+        h = self.bn(h) if self.batch_norm else F.normalize(h, dim=1)
+        return self.head(h.transpose(1, 2)[:, 0])
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("batch_norm", [True, False], ids=["batch_norm", "l2"])
+def test_a_norm_over_executed_axes_demands_what_its_statistic_reads(batch_norm, seed):
+    """Batch statistics read every position, so the projection is needed at all of them; a per-position l2 norm over the
+    channels keeps the read-out position alone."""
+    live, confirm = analyse(lambda w: ChannelNorm(w, batch_norm), lambda m: (torch.randn(2, SEQ, 3),), {"x": "BTF"},
+                            seed)
+    assert live.dead == []
+    assert positions(live, "p.weight") == (list(range(SEQ)) if batch_norm else [0])
+    confirm()
