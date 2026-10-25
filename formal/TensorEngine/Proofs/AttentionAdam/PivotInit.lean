@@ -17,7 +17,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.AttentionAdam.Prog
 
-open GenX
+open GenX Ops
 
 variable {S d : ℕ}
 
@@ -262,5 +262,190 @@ theorem pivot_fwV : ∀ q : Fin S, pPiv c T (idx (.fw 2 q : Slot S d)) := by
   exact ih r (by rw [← hqk]; exact hrq) r rfl
 
 end FwV
+
+/-! ### The step-0 W_O uses -/
+
+section Fo0
+
+lemma softmax_diag_pos (p : Fin S) (sc : Fin S → ℝ) : 0 < causalSoftmaxRow p sc p := by
+  rw [causalSoftmaxRow_eq]
+  simp only [le_refl, ↓reduceIte]
+  refine div_pos (Real.exp_pos _) (lt_of_lt_of_le (by simpa using Real.exp_pos (sc p))
+    (Finset.single_le_sum (f := fun j => if j ≤ p then Real.exp (sc j) else 0)
+      (fun j _ => by split_ifs <;> positivity) (Finset.mem_univ p)))
+
+lemma sum_fin_lt {u k : ℕ} (hk : k ≤ u) (F : ℕ → ℝ) :
+    ∑ s : Fin k, F s = ∑ j : Fin u, if (j : ℕ) < k then F j else 0 := by
+  rw [Fin.sum_univ_eq_sum_range F k, Fin.sum_univ_eq_sum_range (fun j => if j < k then F j else 0) u,
+    ← Finset.sum_filter]
+  congr 1
+  ext j
+  simp only [Finset.mem_range, Finset.mem_filter]
+  omega
+
+variable (c : Cfg S d) (T : ℕ)
+
+/-- The coefficient of the coordinate j in the limit W_V G-var of position r at stage u. -/
+def coefZ (u : ℕ) (r : Fin S) (j : Fin u) : ℝ :=
+  (if (j : ℕ) < idx (.fw 2 r : Slot S d) ∧ cls (aMat S d T) (aTr S d) j = cls (aMat S d T) (aTr S d)
+      (idx (.fw 2 r : Slot S d)) then GenX.pg (pTh c T u) 0 (idx (.fw 2 r : Slot S d)) j else 0)
+    + if (j : ℕ) = idx (.fw 2 r : Slot S d) then
+      GenX.pg (pTh c T u) 0 (idx (.fw 2 r : Slot S d)) (idx (.fw 2 r : Slot S d)) else 0
+
+/-- The step-0 limit attention weights at stage u. -/
+def Pc (u : ℕ) (q r : Fin S) : ℝ := causalSoftmaxRow q (fun k => pMom c T u (idx (.sc 0 q k : Slot S d))) r
+
+/-- The coefficients of the step-0 limit input of the W_O use at q, A_0q = Σ_r P_qr V_0r. -/
+def aO (u s : ℕ) : Fin u → ℝ := fun j =>
+  if h : ∃ q : Fin S, s = idx (.fo 0 q : Slot S d) then ∑ r, Pc c T u h.choose r * coefZ c T u r j else 0
+
+lemma aO_fo (u : ℕ) (q : Fin S) (j : Fin u) :
+    aO c T u (idx (.fo 0 q : Slot S d)) j = ∑ r, Pc c T u q r * coefZ c T u r j := by
+  have h : ∃ q' : Fin S, idx (.fo 0 q : Slot S d) = idx (.fo 0 q' : Slot S d) := ⟨q, rfl⟩
+  have hq : h.choose = q := by
+    have := idx_inj h.choose_spec
+    simp only [Slot.fo.injEq, true_and] at this
+    exact this.symm
+  simp only [aO, h, ↓reduceDIte]
+  rw [hq]
+
+variable {c} (hc : Reg c)
+include hc
+
+/-- The limit W_V G-var of position r is linear in the coordinates of the W_V uses. -/
+lemma row_fwV {u : ℕ} (hu : u ≤ K S d T) (r : Fin S) (hr : idx (.fw 2 r : Slot S d) < u) (ξ : Fin u → ℝ) :
+    pRow c T u ξ (idx (.fw 2 r : Slot S d)) = ∑ j, coefZ c T u r j * ξ j := by
+  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  simp only [eg, hr, ↓reduceDIte]
+  rw [GenX.zG_decomp (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T)) hφ hu hr ξ]
+  have hopp : ∀ t : ℕ, cls (aMat S d T) (aTr S d) t ≠ oppClass (aMat S d T) (aTr S d) (idx (.fw 2 r : Slot S d)) := by
+    intro t ht
+    obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 ht
+    rw [aTr_fw] at htr
+    have htt : aTr S d t = true := by simpa using htr
+    unfold aTr at htt
+    rcases hd : dec (S := S) (d := d) t with _ | v
+    · simp [hd] at htt
+    · cases v with
+      | bo t' =>
+          rw [← idx_of_dec hd, aMat_bo, aMat_fw] at hm
+          exact absurd (congrArg Fin.val hm) (by simp)
+      | _ => simp [hd] at htt
+  simp only [hopp, ↓reduceIte, Finset.sum_const_zero, add_zero]
+  rw [sum_fin_lt hr.le (fun s => if cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d)
+    (idx (.fw 2 r : Slot S d)) then GenX.pg (pTh c T u) 0 (idx (.fw 2 r : Slot S d)) s * eg ξ s else 0)]
+  simp only [coefZ, add_mul, Finset.sum_add_distrib]
+  congr 1
+  · refine Finset.sum_congr rfl fun j _ => ?_
+    simp only [eg, j.isLt, ↓reduceDIte, Fin.eta]
+    by_cases h1 : (j : ℕ) < idx (.fw 2 r : Slot S d) <;>
+      by_cases h2 : cls (aMat S d T) (aTr S d) j = cls (aMat S d T) (aTr S d) (idx (.fw 2 r : Slot S d)) <;>
+      simp [h1, h2]
+  · rw [Finset.sum_eq_single ⟨_, hr⟩ (fun j _ hj => by
+      simp only [show ¬ ((j : ℕ) = idx (.fw 2 r : Slot S d)) from fun h => hj (Fin.ext h), ↓reduceIte, zero_mul])
+      (by simp)]
+    simp [eg, hr]
+
+omit hc in
+lemma z_sc {u : ℕ} (v : ℕ → ℝ) (q k : Fin S) :
+    idealZ c (Ostar c T) v (pMom c T u) (idx (.sc 0 q k : Slot S d)) = pMom c T u (idx (.sc 0 q k : Slot S d)) := by
+  rw [idealZ_eq]
+  simp only [evIdeal, dec_idx, evIdealSlot]
+
+omit hc in
+lemma z_zf0 {u : ℕ} (v : ℕ → ℝ) (μ : Fin 4) (r : Fin S) :
+    idealZ c (Ostar c T) v (pMom c T u) (idx (.zf μ 0 r : Slot S d)) = 0 := by
+  rw [idealZ_eq]
+  simp only [evIdeal, dec_idx, evIdealSlot]
+  exact Ostar_zero c T _ _
+
+/-- The step-0 limit input of the W_O use at q is linear in the coordinates of the W_V uses. -/
+lemma inp_fo0 {u : ℕ} (hu : u ≤ K S d T) (q : Fin S) (hs : idx (.fo 0 q : Slot S d) ≤ u) (ξ : Fin u → ℝ) :
+    GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u (idx (.fo 0 q : Slot S d))
+        (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) ξ)
+      = ∑ j, aO c T u (idx (.fo 0 q : Slot S d)) j * ξ j := by
+  have hr : ∀ r : Fin S, idx (.fw 2 r : Slot S d) < u := fun r =>
+    lt_of_lt_of_le (idx_lt_idx (by simp [Slot.major])) hs
+  rw [inp_stage c T hs]
+  simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR, z_sc, z_zf0, mul_zero, sub_zero, Fin.isValue]
+  simp only [aO_fo, Finset.sum_mul]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun r _ => ?_
+  rw [row_fwV T hc hu r (hr r), Finset.mul_sum]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  simp only [Pc]
+  ring
+
+omit hc in
+/-- On the coordinate of the W_V use at p, only the step-0 W_O input at p has a nonzero coefficient. -/
+lemma aO_sep {u : ℕ} {p q : Fin S} (hqp : q ≤ p) (hp : idx (.fw 2 p : Slot S d) < u) :
+    aO c T u (idx (.fo 0 q : Slot S d)) ⟨_, hp⟩ = if q = p then Pc c T u p p
+      * GenX.pg (pTh c T u) 0 (idx (.fw 2 p : Slot S d)) (idx (.fw 2 p : Slot S d)) else 0 := by
+  rw [aO_fo, Finset.sum_eq_single p]
+  · simp only [coefZ, lt_irrefl, false_and, ↓reduceIte, zero_add]
+    split_ifs with h
+    · subst h; rfl
+    · simp only [Pc]
+      rw [causalSoftmaxRow_masked _ _ _ (fun h' => h (le_antisymm hqp h')), zero_mul]
+  · intro r _ hrp
+    rcases lt_or_gt_of_ne hrp with h | h
+    · have h1 : ¬ ((idx (.fw 2 p : Slot S d) : ℕ) < idx (.fw 2 r : Slot S d)) := by
+        simp only [idx, base, Slot.major, Slot.minor]; omega
+      have h2 : ¬ ((idx (.fw 2 p : Slot S d) : ℕ) = idx (.fw 2 r : Slot S d)) := fun e => hrp (by
+        have := idx_inj e; simp only [Slot.fw.injEq, true_and] at this; exact this.symm)
+      simp only [coefZ, h1, false_and, ↓reduceIte, h2, add_zero, mul_zero]
+    · simp only [Pc]
+      rw [causalSoftmaxRow_masked _ _ _ (fun h' => absurd (lt_of_le_of_lt hqp h) (not_lt.2 h')), zero_mul]
+  · simp
+
+variable (hx : LinearIndependent ℝ c.x)
+include hx
+
+/-- **The pivots of the step-0 forward uses of W_O are nonzero** when the token inputs x_p are linearly
+    independent. -/
+theorem pivot_fo_init : ∀ p : Fin S, pPiv c T (idx (.fo 0 p : Slot S d)) := by
+  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
+  suffices h : ∀ k, ∀ p : Fin S, (p : ℕ) = k → pPiv c T (idx (.fo 0 p : Slot S d)) from fun p => h _ p rfl
+  intro k
+  induction k using Nat.strong_induction_on with
+  | _ k ih =>
+  intro p hpk
+  set u := idx (.fo 0 p : Slot S d) with hu_def
+  have hu : u < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
+  have hp : idx (.fw 2 p : Slot S d) < u := idx_lt_idx (by simp [Slot.major])
+  have hX : ∀ s ≤ u, cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) u → ∀ ξ : Fin u → ℝ,
+      GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u s
+        (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) ξ)
+        = ∑ j, aO c T u s j * id ξ j := by
+    intro s hs hcl ξ
+    obtain ⟨q, rfl⟩ : ∃ q : Fin S, s = idx (.fo 0 q : Slot S d) := by
+      rcases hs.lt_or_eq with h | h
+      · obtain ⟨q, -, hq⟩ := cls_fo0 h hcl
+        exact ⟨q, hq⟩
+      · exact ⟨p, h⟩
+    exact inp_fo0 T hc hu.le q hs ξ
+  have ha : aO c T u u ∉ Submodule.span ℝ (aO c T u '' {s | s < u ∧ cls (aMat S d T) (aTr S d) s =
+      cls (aMat S d T) (aTr S d) u}) := by
+    intro hmem
+    have hle : Submodule.span ℝ (aO c T u '' {s | s < u ∧ cls (aMat S d T) (aTr S d) s =
+        cls (aMat S d T) (aTr S d) u}) ≤ LinearMap.ker (LinearMap.proj (R := ℝ) (φ := fun _ : Fin u => ℝ) ⟨_, hp⟩) := by
+      rw [Submodule.span_le]
+      rintro _ ⟨s, ⟨hs, hcl⟩, rfl⟩
+      obtain ⟨q, hqp, rfl⟩ := cls_fo0 hs hcl
+      simp only [SetLike.mem_coe, LinearMap.mem_ker, LinearMap.coe_proj, Function.eval]
+      rw [aO_sep T hqp.le hp]
+      simp only [ne_of_lt hqp, ↓reduceIte]
+    have h0 := hle hmem
+    simp only [LinearMap.mem_ker, LinearMap.coe_proj, Function.eval] at h0
+    rw [aO_sep T le_rfl hp] at h0
+    simp only [↓reduceIte] at h0
+    exact mul_ne_zero (softmax_diag_pos p _).ne' (slope_ne hφ hp (pivot_fwV hc T hx p)) h0
+  refine GenX.pivot_ne_of_linear (aMat S d T) (aTr S d) (fun _ => 1) (idealPsi c (Ostar c T)) hφ hu
+    (fun s hs hcl => ?_) id Function.surjective_id (aO c T u) hX ha
+  obtain ⟨q, hqp, rfl⟩ := cls_fo0 hs hcl
+  rw [stage_piv hφ hs]
+  exact ih q (by rw [← hpk]; exact hqp) q rfl
+
+end Fo0
 
 end TensorEngine.Programs.AttentionAdam.Prog
