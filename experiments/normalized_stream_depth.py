@@ -292,6 +292,40 @@ def bootstrap_fits(rows, *, resamples=2000, seed=0):
             "power_win_fraction": power_wins / resamples}
 
 
+def classify_series(rows, width_ok, *, resamples=2000, seed=0):
+    """Preregistered verdict for one width and base lr (fits, bootstrap fractions, verdict)."""
+    fits = movement_fits([row["depth"] for row in rows], [row["means"]["movement_1"] for row in rows])
+    bootstrap = bootstrap_fits(rows, resamples=resamples, seed=seed)
+    finite = (fits["finite_holdout_error"] <= 0.5 * fits["power_holdout_error"] and
+              fits["finite_limit"] > 0 and width_ok and bootstrap["finite_win_fraction"] >= 0.9)
+    power = (fits["power_holdout_error"] <= 0.5 * fits["finite_holdout_error"] and
+             abs(fits["power_exponent"]) > 0.03 and bootstrap["power_win_fraction"] >= 0.9)
+    verdict = "finite-depth correction" if finite else "genuine depth dependence" if power else "inconclusive"
+    return fits, bootstrap, verdict
+
+
+def verdict_calibration(depths, means, sds, seeds, *, trials=200, resamples=1000, seed=0):
+    """Verdict frequencies on synthetic per-seed data from each null law, matching depths, seed count and noise sd.
+
+    Each law is fitted to ``means`` on all depths but the largest, so it is the null the verdict must recover.
+    The width criterion is taken as met (the synthetic series has no width dependence).
+    """
+    depths_array = np.asarray(depths, dtype=float)
+    fits = movement_fits(depths, means)
+    laws = {"finite-depth correction": fits["finite_limit"] + fits["finite_coefficient"] * depths_array ** -0.5,
+            "genuine depth dependence": fits["power_coefficient"] * depths_array ** fits["power_exponent"]}
+    rng = np.random.default_rng(seed)
+    frequencies = {}
+    for truth, law in laws.items():
+        counts = {"finite-depth correction": 0, "genuine depth dependence": 0, "inconclusive": 0}
+        for trial in range(trials):
+            samples = law[:, None] + np.asarray(sds)[:, None] * rng.standard_normal((len(depths), seeds))
+            rows = [_depth_row(depth, {"movement_1": list(values)}) for depth, values in zip(depths, samples)]
+            counts[classify_series(rows, True, resamples=resamples, seed=trial)[2]] += 1
+        frequencies[truth] = {verdict: count / trials for verdict, count in counts.items()}
+    return frequencies
+
+
 def analyse_drift(results, *, resamples=2000, seed=0):
     """Apply the preregistered decision rule to measurement JSON records."""
     series = {}
@@ -330,16 +364,9 @@ def analyse_drift(results, *, resamples=2000, seed=0):
             verdicts.append({**record, "verdict": "inconclusive",
                              "reason": "need at least four depths including a held-out largest depth"})
             continue
-        fits = movement_fits([row["depth"] for row in rows],
-                             [row["means"]["movement_1"] for row in rows])
-        bootstrap = bootstrap_fits(rows, resamples=resamples, seed=seed)
         same_lr_ratios = [ratio for other, ratio in ratios_256_16.items() if other[1] == key[1]]
         width_ok = len(same_lr_ratios) >= 2 and max(same_lr_ratios) - min(same_lr_ratios) < 0.1
-        finite = (fits["finite_holdout_error"] <= 0.5 * fits["power_holdout_error"] and
-                  fits["finite_limit"] > 0 and width_ok and bootstrap["finite_win_fraction"] >= 0.9)
-        power = (fits["power_holdout_error"] <= 0.5 * fits["finite_holdout_error"] and
-                 abs(fits["power_exponent"]) > 0.03 and bootstrap["power_win_fraction"] >= 0.9)
-        verdict = "finite-depth correction" if finite else "genuine depth dependence" if power else "inconclusive"
+        fits, bootstrap, verdict = classify_series(rows, width_ok, resamples=resamples, seed=seed)
         verdicts.append({**record, "rows": rows, "fits": fits, "bootstrap": bootstrap,
                          "width_criterion": width_ok, "verdict": verdict})
     return verdicts
@@ -418,6 +445,7 @@ def main():
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lr", type=float, default=BASE_LR)
     parser.add_argument("--drift", action="store_true")
+    parser.add_argument("--out", type=argparse.FileType("w"), help="with --drift: write the records (per-seed samples) as JSON")
     parser.add_argument("--analyse", type=argparse.FileType("r"), nargs="+")
     parser.add_argument("--tp-compare", type=argparse.FileType("r"), nargs="+")
     args = parser.parse_args()
@@ -439,6 +467,8 @@ def main():
     if args.drift:
         results = drift_measurement(args.n, args.depths, args.seeds, [args.base_lr])
         print_measurement(results)
+        if args.out:
+            json.dump(results, args.out)
     else:
         print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
 

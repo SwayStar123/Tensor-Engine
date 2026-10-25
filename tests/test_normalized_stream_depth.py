@@ -203,3 +203,13 @@ def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):
     comparison = experiment.compare_width_limit(record, seeds=2)
     assert calls == [(16, 0.05, 0), (16, 0.05, 1), (32, 0.05, 0), (32, 0.05, 1)]
     assert comparison[0] == pytest.approx({"depth": 16, "measured": 0.15, "tp_mean": 0.15, "tp_sd": 0.1 * 2 ** 0.5 / 2})
+
+
+def test_verdict_calibration_fires_correctly_on_clean_nulls_and_not_on_noise():
+    means = [0.8 + 0.4 / math.sqrt(depth) for depth in DEPTHS]
+    clean = experiment.verdict_calibration(DEPTHS, means, [1e-6] * len(DEPTHS), 4, trials=5, resamples=50)
+    assert clean["finite-depth correction"]["finite-depth correction"] == 1.0
+    assert clean["genuine depth dependence"]["genuine depth dependence"] == 1.0
+    noisy = experiment.verdict_calibration(DEPTHS, means, [0.2] * len(DEPTHS), 3, trials=20, resamples=50)
+    assert all(row["inconclusive"] > 0.5 for row in noisy.values())
+    assert all(sum(row.values()) == pytest.approx(1.0) for row in noisy.values())
