@@ -1,4 +1,9 @@
 # Done
+- **P0.5 growing-output TP fluctuations (2026-10-25).** A zero-LLN forward moment keeps its CLT term per output
+  coordinate; its parity keeps only the sources varying along the output's growing axes (derived sources), so a later
+  sum is a CLT along them and an LLN along shared ones (U_j B_i). The Gaussian part of a grown matrix sums over every
+  growing input dim. Checked against finite sums (1024 draws, z = 4) and a growing-heads attention at init.
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

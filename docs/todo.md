@@ -184,11 +184,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
-   - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
-     limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
-     and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
-     `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
-     mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;
+   - r^-1/2 fluctuation corrections after init: zero-LLN forward moments keep their CLT term for fixed and growing
+     outputs (2026-10-25; `Layout.collapsed`: the term stays odd only in sources varying along its own output axes).
+     Open: a nonzero LLN moment's own relative r^-1/2 correction (dropped); zero means parity cannot see (a centred
+     even factor fresh along the output) are read as the LLN, as in every forward moment; backward and update CLT terms
+     (`Tape._summed`, `_split_null`, `FiniteRank` / `AdamPairs.apply`) still drop all parity (`{}`), losing e.g. D's in
+     D G; reshape renames drop a source's axes (`Layout.along` matches dim names); grown matrices with several growing
+     dims on one side are init-only (updates sum one power of r per side and now raise);
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:

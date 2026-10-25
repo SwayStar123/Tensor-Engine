@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-25 — Growing-output CLT terms need only per-source output axes
+
+A zero-LLN moment Y_i = sum_j f_ij is, per coordinate, a global variable of the draws it sums over. A source enters it
+freshly only along output axes the source itself varies along; along any other axis Y is shared. Re-keying each source
+of the CLT term to those axes (dropping it when none remain) makes a later sum a CLT along fresh axes and an LLN along
+shared ones, including mixed U_j B_i; separate per-term coordinate provenance (the parked 2026-10-22 attempt) is not
+needed. Finite sums at n = 32 and 256 match the limit's leads (1, 3/2, 1) for S_ij x_j, U_j (1 + B_i) and U_j B_i.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

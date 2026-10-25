@@ -11,8 +11,8 @@ Orders: the leading term is the limit after dividing by r^lead; lower terms are 
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
-moment whose LLN limit is exactly zero and whose output has fixed dimension (a LoRA's A x, a readout's
-logits) *is* its fluctuation, a Gaussian random variable of the limit, kept as a term (`bilinear`,
+moment whose LLN limit is exactly zero (a LoRA's A x, a readout's logits, per-head scores over growing heads)
+*is* its fluctuation, a Gaussian random variable of the limit per output coordinate, kept as a term (`bilinear`,
 ``fluctuation``; `LimitModel(fluctuations=False)` drops it again).
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
@@ -255,7 +255,7 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bool = False,
-             fluctuation: tuple | None = None, along=None) -> Series:
+             fluctuation: tuple | None = None, along=None, collapse=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over a width-growing dim (an inner product): pairs whose integrand is odd
@@ -268,18 +268,20 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     is that of the particles, so every use of the same sum sees the same sample, with the joint covariances of the
     particles (A x and A x' are jointly Gaussian with covariance E[x x'] a^2).
 
-    It is a *global* variable (a function of all the particles it sums over): a later law of large numbers over other
-    coordinates sees it as a constant factor, so its parity there is even (``{}``): a coordinate-wise moment
+    Per output coordinate it is a *global* variable (a function of all the particles it sums over): a later law of large
+    numbers over other coordinates sees it as a constant factor, so its parity there is even (``collapse``, default
+    ``{}``; a growing output keeps the sources fresh along its own axes, `tape.Layout.collapsed`): a coordinate-wise moment
     sum_j G h_j = G sum_j h_j is zero exactly when sum_j h_j is, whatever source G depends on (each coordinate j moves G
     by O(n^-1/2), negligible in the LLN). Mixed parity (the earlier choice) sampled every such moment, a Monte Carlo
     residue of N^-1/2 that a growth factor r then amplified; odd would zero e.g. sum_i sign(g_i u) g_i =
     sign(u) sum_i |g_i| (the sign of u enters through a nonlinear function of the *product* g_i u, whose own parity the
     smooth rule makes mixed in g's sources). Only odd pairs get a fluctuation: for any other pair it is a relative
-    r^-1/2 correction to a nonzero LLN term (not represented, see the module docstring). For an output of fixed
-    dimension (a LoRA's rank, a head's logits) it is the leading behaviour of the product."""
+    r^-1/2 correction to a nonzero LLN term (not represented, see the module docstring). It is the leading behaviour of
+    the product, for a fixed-dimension output (a LoRA's rank, a head's logits) and coordinatewise for a growing one."""
     out = Series()
     shift = Fraction(shift)
     along = along or (lambda parity: parity)
+    collapse = collapse or (lambda parity: {})
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if not moment:
@@ -297,8 +299,8 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
                         out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb),
                                      derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)
                     elif fluctuation is not None:
-                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1], {},
-                                     Origin.CLT, dependencies=da | db)
+                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1],
+                                     collapse(par_mul(pa, pb)), Origin.CLT, dependencies=da | db)
     return out.prune()
 
 

@@ -22,7 +22,9 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
+from .tp_checks import limit_vs_finite
+from .tp_models import (attention_graph, attention_growing_heads_and_dim, executor_features, mlp_zero_readout,
+                        unit)
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
@@ -599,3 +601,15 @@ def test_update_null_tests_run_on_the_update_sums(opt):
     rows = compare(g, d, rules, opt, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                    test_updates=True)
     assert [str(r) for r in _bad(rows)] == []
+
+
+def test_growing_output_fluctuation_matches_finite_width_at_init():
+    """Per-head scores over growing heads are each a CLT fluctuation (r^-1/2): the LLN-only reading made them zero (the
+    finite scores' RMS is 0.36 at r = 8). W_o's Gaussian part sums over both growing input dims (r^-1 without it)."""
+    tokens = torch.randint(0, 16, (2, 4), generator=torch.Generator().manual_seed(0))
+    cmp = limit_vs_finite(attention_growing_heads_and_dim(), SGD, {"vocab": 16, "d_model": 4, "heads": 2, "head_dim": 2},
+                          tokens, tokens.roll(1, 1), 0, ratios=(8, 32), virtual=8, limit_seeds=3, finite_seeds=4)
+    for r in (8, 32):
+        checked = {key[1][0] for key, *_ in cmp.errors(r)}
+        assert {"scores", "probs", "attn"} <= checked and not cmp.failures(r), (r, cmp.failures(r))
+    assert "W_o" in {key[1][0] for key, *_ in cmp.errors(32)}

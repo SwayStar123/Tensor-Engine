@@ -64,6 +64,30 @@ class Layout:
         return {k: v for k, v in parity.items()
                 if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
 
+    def collapsed(self, parity: dict, kept) -> dict:
+        """The parity of the CLT fluctuation of a sum with output axes ``kept``: a random variable of the
+        limit per output coordinate, which a source enters through draws shared by the sum's coordinates. It stays a
+        source only along the output's growing axes it varies along (a derived source with those dims, so that a later
+        sum over them is again a CLT) and is dropped when none remain (a global constant, `series.bilinear`);
+        unregistered sources are dropped."""
+        out_names = {d.name for d in kept if isinstance(d, Dim) and self.grows(d)}
+        out = {}
+        for key, value in parity.items():
+            base = key.removesuffix(OWN)
+            dims = self.sources.get(base)
+            if dims is None:
+                continue
+            remaining = dims & out_names
+            if not remaining:
+                continue
+            if remaining == dims:
+                out[key] = value
+            else:
+                derived = f"{base}@{','.join(sorted(remaining))}"
+                self.sources[derived] = frozenset(remaining)
+                out[derived + key[len(base):]] = value
+        return out
+
     def vsize(self, d: Dim) -> int:
         return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
 
@@ -313,18 +337,18 @@ class Tape:
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "",
                  weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
-        sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and with a fixed-size
-        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead. ``weighted``: fn
+        sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and their CLT
+        fluctuation (a random variable of the limit per output coordinate, `series.bilinear`) is kept instead. ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
         coef, power = self.layout.sum_factor(moment)
-        fixed_output = not any(self.layout.grows(d) for d in axes if isinstance(d, Dim))
         fluctuation = (Fraction(shift) + sum_power(power, zero_mean=True), math.sqrt(coef)) \
-            if moment and fixed_output and self.fluctuations else None
+            if moment and self.fluctuations else None
         value = series_bilinear(fn, a.value, b.value,
                                 shift=Fraction(shift) + sum_power(power, zero_mean=False), rescale=coef,
-                                moment=bool(moment),
-                                fluctuation=fluctuation, along=lambda p: self.layout.along(p, moment))
+                                moment=bool(moment), fluctuation=fluctuation,
+                                along=lambda p: self.layout.along(p, moment),
+                                collapse=lambda p: self.layout.collapsed(p, axes))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         operands = (a, b)
