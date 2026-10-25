@@ -31,11 +31,17 @@ def test_gain_split_is_a_gauge_of_the_trained_function():
     assert (logits[0] - logits[2]).abs().max() > 1e-2
 
 
+LAYERS = 4
+
+
+def path_keys(model) -> list[str]:
+    return [model._key(op, layer) for op in experiment.score_path(GRAPH) if op.param is not None
+            for layer in range(LAYERS)]
+
+
 def test_own_change_isolates_the_score_path():
     """The own change is zero at init and nonzero after steps, and zero when only the score path's parameters are
     reset to their step-0 values, while the drift (rerun minus init) is not: it sees the score path's parameters only."""
-    path_keys = lambda model: [model._key(op, layer) for op in experiment.score_path(GRAPH) if op.param is not None
-                               for layer in range(4)]
     own, reset, drift, init = [], [], [], []
 
     def change(record, rerun):
@@ -53,7 +59,7 @@ def test_own_change_isolates_the_score_path():
         reset.append(change(record, rerun))
         drift.append((torch.stack(rerun["probs"]) - init[0]).abs().max().item())
 
-    experiment.train(GRAPH, derive_for(GRAPH, ADAM), 4, 0, 2, observe=observe)
+    experiment.train(GRAPH, derive_for(GRAPH, ADAM), LAYERS, 0, 2, observe=observe)
     assert own[0] == 0.0 and all(value > 1e-4 for value in own[1:])
     assert reset == [0.0] * 3
     assert drift[0] == 0.0 and all(value > 1e-4 for value in drift[1:])

@@ -534,7 +534,8 @@ are observations, not a proof; exact all-pairs SVD is quadratic in depth.
 1. *Split gauge, product not* (proof; conformance `tests/test_half_depth_scores.py`). Scores see the gains only
    through g_q ⊙ g_k. By the Adam scaling identity (W = sV: lr × s, ε / s, weight decay / s, so lr·wd fixed),
    (g_q, g_k) → (c g_q, g_k / c) leaves training unchanged; the engine's L^-1/4 split transforms all four, and its
-   logits after 3 steps with decay match the derived split to 3e-15 at L = 9 (unit gains: 1.05). The product sets the
+   logits after 3 steps (decay 0.1, d_model 16, L = 9) match the derived split to 1.8e-15 (unit
+   gains: 0.51). The product sets the
    score scale, softmax is not scale-invariant. Without q/k norms the L^-1/2 lands on W_k.
 2. *Input-independent bound* (proof). RMSNorm gives |q̂|, |k̂| ≤ √d_h, so |s| ≤ m d_h max_c |g_q,c g_k,c| for every
    input (m = d_h^-1/2, so m d_h = 4 here); Adam's bounded per-coordinate step gives max|g_q g_k| ≤ L^-1/2 (1 + C η₀ t)². So
@@ -557,12 +558,13 @@ RMS over the mask's support; nulls average 8 draws per corner). L = 4/16/64/256:
 |:--|:--|:--|
 | RMS(probs − uniform), init / null softmax(cZ), c = score RMS or 1 | .080/.086, .040/.044, .021/.023, .011/.011 | .15/.16 at every L |
 | own Δscores, 3 steps | .62, .31, .17, .081 | .68, .36, .20, .098 |
-| own Δprobs, 3 steps (null softmax(s₀ + cZ) − softmax(s₀), c = own Δscores: 0.7-0.8×) | .13, .068, .037, .018 | .14, .082, .048, .024 |
+| own Δprobs, 3 steps (the null softmax(s₀ + cZ) − softmax(s₀), c = own Δscores, is 0.7-0.8× of it) | .13, .068, .037, .018 | .14, .082, .048, .024 |
 | own Δprobs − J Δscores, relative | .30, .15, .076, .037 | .42, .21, .12, .061 |
 | drift Δprobs (rerun at step-0 q/k params − init), 3 steps | .060, .030, .016, .0078 | .11, .11, .12, .12 |
 
 Own change: the trained score path minus the same path rerun with step-0 parameters on the trained stream. Init
 deviation is within ~15% of its null at both corners. Own Δscores and Δprobs halve per 4× depth at both corners and
-their linearisation residual falls with them: consistent with L^-1/2 and linear at both, not a fit. The drift is what
+their linearisation residual falls with them (still .30/.42 at L = 4): linear for L ≥ 64; the L^-1/2 reading rests
+on halving over four depths, not a fit. The drift is what
 separates the corners. At L = 256 the score RMS grows 1.49× in 3 steps while the gain product grows 1.06×: the growth
 is q̂·k̂ alignment, inside item 2's bound (4 × .066 = .27, ~3× slack); this is not a tightness test.

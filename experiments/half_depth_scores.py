@@ -22,7 +22,7 @@ STEPS = 3
 T = 8
 LR = 0.01
 NULL_DRAWS = 8
-KEYS = -2   # probs are (..., query, key, head)
+KEY_AXIS = -2   # probs are (..., query, key, head)
 COLUMNS = ("score_rms", "dev", "null_dev", "null_dev_1", "own_dscores", "own_dprobs", "null_own", "lin_resid",
            "drift_dprobs", "gain_prod")
 
@@ -43,7 +43,9 @@ def score_path(graph) -> list:
 
 def gain_ops(graph) -> list:
     """The ops whose outputs the softmax's input contracts (the Q/K norms, with their gains)."""
-    return [t.producer for t in softmax_op(graph).inputs[0].producer.inputs]
+    ops = [t.producer for t in softmax_op(graph).inputs[0].producer.inputs]
+    assert all(op is not None and op.kind == "norm" and op.param is not None for op in ops), "scores need Q/K gains"
+    return ops
 
 
 @contextmanager
@@ -88,16 +90,16 @@ def rms(x: torch.Tensor, support: torch.Tensor) -> float:
 
 
 def masked_softmax(scores, support):
-    return scores.masked_fill(~support, -torch.inf).softmax(KEYS)
+    return scores.masked_fill(~support, -torch.inf).softmax(KEY_AXIS)
 
 
 def statistics(record, rerun, probs0, support) -> list[float]:
     probs, scores = torch.stack(record["probs"]), torch.stack(record["scores"])
     shadow_probs, shadow_scores = torch.stack(rerun["probs"]), torch.stack(rerun["scores"])
-    uniform = support / support.sum(KEYS, keepdim=True)
+    uniform = support / support.sum(KEY_AXIS, keepdim=True)
     score_rms = rms(scores, support)
     own_probs, own_scores = probs - shadow_probs, scores - shadow_scores
-    linear = shadow_probs * (own_scores - (shadow_probs * own_scores).sum(KEYS, keepdim=True))
+    linear = shadow_probs * (own_scores - (shadow_probs * own_scores).sum(KEY_AXIS, keepdim=True))
     own_rms, own_probs_rms = rms(own_scores, support), rms(own_probs, support)
 
     def null(base, scale, centre):
@@ -107,7 +109,7 @@ def statistics(record, rerun, probs0, support) -> list[float]:
     zero = torch.zeros_like(scores)
     return [score_rms, rms(probs - uniform, support), null(zero, score_rms, uniform), null(zero, 1.0, uniform),
             own_rms, own_probs_rms, null(shadow_scores, own_rms, shadow_probs),
-            rms(own_probs - linear, support) / own_probs_rms if own_probs_rms else 0.0,
+            rms(own_probs - linear, support) / own_probs_rms if own_probs_rms else float("nan"),
             rms(shadow_probs - probs0, support)]
 
 
@@ -165,7 +167,7 @@ def main() -> None:
     for depth in DEPTHS:
         for label, derivation in corners(graph).items():
             runs = np.stack([run(graph, derivation, depth, seed) for seed in SEEDS])
-            mean, sd = runs.mean(0), runs.std(0)
+            mean, sd = np.nanmean(runs, 0), np.nanstd(runs, 0)
             for step in range(STEPS + 1):
                 cells = "  ".join(f"{m:.4f}+-{s:.4f}" for m, s in zip(mean[step], sd[step]))
                 print(f"{label:7s} {depth:3d}  {step}  {cells}", flush=True)
