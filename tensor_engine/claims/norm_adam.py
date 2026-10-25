@@ -12,7 +12,8 @@ from .core import Claim, claim_exports
 AREA = "NormAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Moments",
                 "TensorEngine.Proofs.NormAdam.Observables",
-                "TensorEngine.Proofs.NormAdam.Limit")
+                "TensorEngine.Proofs.NormAdam.Limit",
+                "TensorEngine.Proofs.NormAdam.Rank")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 P = "Programs.NormAdamExec"
@@ -29,15 +30,7 @@ def _row(f: str, i: str, t: str = "t") -> str:
     return f"{P}.{f} c ({_A} {i}) ({_Z} {i}) {t}"
 
 
-def _piv(u: str) -> str:
-    return (f"Programs.cholRec (Programs.cls ({P}.aMat T) {P}.aTr)\n"
-            f"      (Programs.GenX.gramG ({P}.aMat T) {P}.aTr (fun _ => 1) ({P}.idealPhi c {_FG}) ({u})\n"
-            f"        (Programs.GenX.thetaStarG ({P}.aMat T) {P}.aTr (fun _ => 1) ({P}.idealPhi c {_FG})\n"
-            f"          ({P}.idealPsi c {_FG}) ({P}.K T) ({u}))) ({u}) ({u}) ≠ 0")
-
-
-_PIVOTS = (f"(∀ t : ℕ, t ≤ T → {_piv(f'{P}.fI t')}) ∧\n"
-           f"    (∀ t < T, {_piv(f'{P}.bI t')})")
+_PIVOTS = f"{P}.AllPivots c T {_FG}"
 
 _LIMITS = f"""(∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw ({P}.K T + 1) n {{Ws | ε ≤ |Programs.NormNet.netOutN c.act c.εNorm c.γ
@@ -85,7 +78,8 @@ NORM_MLP_ADAM_T_STEPS_EXECUTED = Claim(
                "ms(act(h1_t)) is the event μ_t, the executed RMSNorm output is x1_t, the second layer is h2_t, the "
                "readout weights are v_t and the backprop signal at h2 is δh2_t; for t < T the signal at x1 is δx1_t "
                "and the executed norm backward `Ops.rmsnormGainVjp` is dA_t; all are row functions of the program's "
-               "rows and events. Proof invariant (as `adam_mlp_t_steps_executed`): W_t x/√n = W_0 x/√n − η (1/n) Σ_j "
+               "rows and events. The event identities are stated for the steps the program covers (μ_t, yF_t, f_t "
+               "for t ≤ T; yB_t, τ_t for t < T). Proof invariant (as `adam_mlp_t_steps_executed`): W_t x/√n = W_0 x/√n − η (1/n) Σ_j "
                "(Σ_(s<t) qW_ij(s)) x_j and its transpose, and every Adam moment of U_i0, W_ij, v_i is the EMA of its "
                "gradient history scaled by 1/n, 1/(n√n), 1/n. Not formalized: that U = [A𝟙/√n, 0], v = C𝟙/√n (row "
                "sums of iid N(0, 1) matrices) have iid N(0, 1) entries."),
@@ -97,12 +91,12 @@ NORM_MLP_ADAM_T_STEPS_EXECUTED = Claim(
         Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws ({P}.aMat T k)) (fun j => {P}.phiRow c k ({_A} j) ({_Z} j))
       else Ops.linear (1 / Real.sqrt n) (Programs.blk Ws ({P}.aMat T k))
         (fun j => {P}.phiRow c k ({_A} j) ({_Z} j))) i) ∧
-  (∀ (i : Fin n) (t : ℕ),
+  (∀ (i : Fin n) (t : ℕ), t ≤ T →
     {_Z} i (5 * t) = (∑ j, {_row("aa", "j")} ^ 2) / n ∧
     {_Z} i (5 * t + 1) = (∑ j, (∑ s : Fin t, {P}.qW c ({_A}) ({_Z}) i j s) * {_row("x1", "j")}) / n ∧
     {_Z} i (5 * t + 2) = (∑ l, {_row("vv", "l")} * c.act ({_row("h2", "l")})) / n ∧
-    {_Z} i (5 * t + 3) = (∑ l, (∑ s : Fin t, {P}.qW c ({_A}) ({_Z}) l i s) * {_row("dd", "l")}) / n ∧
-    {_Z} i (5 * t + 4) = (∑ j, c.γ * {_row("dx", "j")} * {_row("aa", "j")}) / n) ∧
+    (t < T → {_Z} i (5 * t + 3) = (∑ l, (∑ s : Fin t, {P}.qW c ({_A}) ({_Z}) l i s) * {_row("dd", "l")}) / n ∧
+      {_Z} i (5 * t + 4) = (∑ j, c.γ * {_row("dx", "j")} * {_row("aa", "j")}) / n)) ∧
   (∀ t : ℕ, t ≤ T →
     Programs.NormNet.netOutN c.act c.εNorm c.γ {_S}.W {_S}.U {_S}.v {_X0}
         = (∑ l, {_row("vv", "l")} * c.act ({_row("h2", "l")})) / n ∧
@@ -123,7 +117,7 @@ NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
     name="norm_mlp_adam_outer_consistent",
     used_by=("the limit outer functions of `norm_mlp_adam_t_steps_limit` exist (its ideal program is well defined)"),
     statement=("For every configuration with " + _HYP + " and every T, the pair of limit outer functions "
-               "(`NormAdamExec.Fstar`, `Gstar`, defined by recursion over the events, `outerRec`) is Lipschitz "
+               "(`NormAdamExec.Fstar`, `Gstar`, defined by recursion over the events, `AdamMlp.recPair`) is Lipschitz "
                "(`AdamMlp.OuterPL`) and CONSISTENT (`NormAdamExec.Consistent`): Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t] "
                "and Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] (`Outer.outerLim` of the Adam outer forms `AdamMlp.QF`, `QG`, "
                "Uf_t(p) = Σ_(s<t) adS(p_0..p_s)), where (X1_r, Δ_r) = (x1_r, δh2_r) of the limit row (`uStar`, "
@@ -146,22 +140,20 @@ NORM_MLP_ADAM_T_STEPS_LIMIT = Claim(
              "and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): the engine's μP Adam rules keep a "
              "normalised network's training dynamics finite and width-independent; that the limit moves (Θ(1) "
              "feature learning) is not proved here"),
-    statement=(_NET + " Hypotheses: " + _HYP + "; and every use of W in the ideal program of the consistent pair "
-               "(`norm_mlp_adam_outer_consistent`) has a nonzero limit pivot (`cholRec` of the stage limit Gram "
-               "matrix): the forward uses fI t, t ≤ T, and the transposed uses bI t, t < T. Unlike "
-               "`adam_mlp_t_steps_limit`, the forward pivots are needed too: the normalised input x1_t reads the "
-               "moment μ_t, so the forward uses are not moment-free. The pivots imply `GenX.RankStableG`, the "
-               "hypothesis of the NETSOR⊤+ moment master theorem (`NormAdamExec.rankStable_of_pivots`), and are "
-               "discharged by `norm_mlp_adam_pivots` (tanh with the logistic loss: `norm_mlp_adam_tanh_logistic`). "
-               "Then (1) the executed output on x0 after t ≤ T steps converges in probability to E[v*_t act(h2*_t)] "
-               "over the limit rows (`uStar`, `zStar`; ξ ~ N(0, I_K)); (2) every degree-1 pseudo-Lipschitz average "
-               "(1/n) Σ_i f(q_i) of the executed network's trained quantities q ∈ {h1_t = netH1, x1_t = netX1 (the "
-               "executed RMSNorm output), h2_t = netH2N, v_t, δh2_t = netDelta2N : t ≤ T} (`NormAdamExec.netQ`) "
-               "converges in probability to E f(q(limit row)) (`trainQ`). Proof: as `adam_mlp_t_steps_limit` "
-               "(executed and ideal programs on the same matrices, induction over the instructions with "
-               "`Stab.gvars_msClose'`), with the averages μ_t, f_t, τ_t handled as converging random scalars "
-               "(`NormAdamExec.CQ_ev_mul`: s(μ_t), ℓ'(f_t) and τ_t multiply rows whose ideal versions have bounded "
-               "moments). Not covered: ε_norm = 0, a learned or per-coordinate gain, ε_Adam → 0, relu, batch > 1."),
+    statement=("For the network and programs of `norm_mlp_adam_t_steps_executed`, the consistent pair of "
+               "`norm_mlp_adam_outer_consistent`, " + _HYP + ", and `NormAdamExec.AllPivots` (every use of W in the "
+               "ideal program has a nonzero limit pivot: forward fI t for t ≤ T, transposed bI t for t < T; a named "
+               "def rather than the expanded `cholRec` clause of `adam_mlp_t_steps_limit` because four claims share "
+               "it). The forward pivots are needed, unlike for `adam_mlp_t_steps_limit`, because x1_t reads the "
+               "moment μ_t; they give `GenX.RankStableG` (`NormAdamExec.rankStable_of_pivots`) and are discharged by "
+               "`norm_mlp_adam_pivots`. Then (1) the executed output after t ≤ T steps converges in probability to "
+               "E[v*_t act(h2*_t)] over the limit rows (`uStar`, `zStar`; ξ ~ N(0, I_K)); (2) every degree-1 "
+               "pseudo-Lipschitz average of the network's h1_t = netH1, x1_t = netX1, h2_t = netH2N, v_t and "
+               "δh2_t = netDelta2N (t ≤ T, `NormAdamExec.netQ`) converges in probability to its limit expectation "
+               "(`trainQ`). Not among the converging averages: δx1_t, dA_t, and the trained W or its updates (the "
+               "proof makes their program rows close to the ideal ones, but no averages of them are stated). Proof: "
+               "as `adam_mlp_t_steps_limit`, with μ_t, f_t, τ_t as converging random scalars "
+               "(`NormAdamExec.CQ_ev_mul`). Not covered: ε_norm = 0, a learned gain, ε_Adam → 0, relu, batch > 1."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {P}.Reg c →
@@ -173,15 +165,12 @@ NORM_MLP_ADAM_T_STEPS_LIMIT = Claim(
 NORM_MLP_ADAM_PIVOTS = Claim(
     name="norm_mlp_adam_pivots",
     used_by="discharges the pivot hypothesis of `norm_mlp_adam_t_steps_limit` (with `norm_mlp_adam_tanh_logistic`)",
-    statement=("For the ideal NormAdam program of the consistent pair (`norm_mlp_adam_outer_consistent`), every use "
-               "of W has a nonzero limit pivot (forward fI t, t ≤ T; transposed bI t, t < T) under: " + _HYP +
-               "; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant; ℓ' never 0; 0 ≤ β₁ < 1 "
-               "(`NormAdamExec.allPivots_star`). Proof (the argument of `adam_transposed_pivots`): fI 0 and bI 0 are "
-               "first uses of their class (x1_0 = γ act(ξ_0) s(μ*_0) ≠ 0 somewhere since γ ≠ 0 and s > 0; δh2_0 ≠ 0); "
-               "from step 1 on they are later-use pivots: x1_t depends on the Gaussian coordinate of bI (t − 1) "
-               "through h1_t (the newest entry act'(h1) (γ δx1 s − act(h1) τ s³) of Adam's U history is affine in "
-               "that coordinate with slope act'(h1) γ s ≠ 0, Adam separates g from −g when 0 ≤ β₁ < 1, act "
-               "injective and γ s ≠ 0), and δh2_t depends on that of fI t through act'(h2_t)."),
+    statement=("`NormAdamExec.AllPivots` holds for the consistent pair of `norm_mlp_adam_outer_consistent` under "
+               + _HYP + ", η ≠ 0, γ ≠ 0, act injective, act' never 0 and not constant, ℓ' never 0, 0 ≤ β₁ < 1 "
+               "(`NormAdamExec.allPivots_star`). Proof as `adam_transposed_pivots`: fI 0, bI 0 are first uses "
+               "(x1_0 ≠ 0 somewhere since γ ≠ 0, s > 0); later x1_t depends on the coordinate of bI (t − 1) through "
+               "Adam's newest U-gradient entry, affine with slope act'(h1) γ s ≠ 0, and δh2_t on that of fI t through "
+               "act'(h2_t)."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {P}.Reg c → c.η ≠ 0 → c.γ ≠ 0 → Function.Injective c.act →
@@ -194,19 +183,14 @@ NORM_MLP_ADAM_TANH_LOGISTIC = Claim(
     name="norm_mlp_adam_tanh_logistic",
     used_by=("non-vacuity of `norm_mlp_adam_t_steps_limit`: for tanh with the logistic loss its conclusions hold "
              "under hyperparameter ranges only"),
-    statement=("Configuration c = (tanh, 1 − tanh², ℓ' of the logistic loss (`GenX.dlogistic`), η, β₁, β₂, ε_Adam, "
-               "ε_norm, γ) with η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0: `Reg c` holds, every "
-               "pivot of a use of W is nonzero (`norm_mlp_adam_pivots`: tanh injective, tanh' > 0 and not constant, "
-               "ℓ' < 0), and so for every T the executed output of the RMS-normalised network after t ≤ T μP Adam "
-               "steps converges in probability to E[v*_t tanh(h2*_t)] over the limit rows, and every degree-1 "
-               "pseudo-Lipschitz average of its trained quantities converges (`norm_mlp_adam_t_steps_limit`). Not "
-               "formalized: the iid N(0, 1) law of the initial U and v (the network starts from the program's "
-               "Gaussian arrays, `NormAdamExec.init`)."),
+    statement=("For c = (tanh, 1 − tanh², `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ) with η ≠ 0, γ ≠ 0, "
+               "0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0: `Reg c`, `AllPivots`, and both conclusions of "
+               "`norm_mlp_adam_t_steps_limit` hold. Not formalized: the iid N(0, 1) law of the initial U and v."),
     terms=(),
     lean_identity=f"""
 ∀ (η β₁ β₂ εA εN γ : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
   let c := Programs.NormAdam.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ εA εN γ
-  {P}.Reg c ∧ ({_PIVOTS}) ∧
+  {P}.Reg c ∧ {_PIVOTS} ∧
   {_LIMITS}
 """,
 )

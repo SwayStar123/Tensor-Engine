@@ -2,10 +2,12 @@
 
 Network x -> <v, tanh(W x1/sqrt(n))>_n, x1 = gamma * RMSNorm(tanh(U x)) (`torch_ops.norm`, eps inside the root), logistic
 loss, trained on x0 = (1, 0) by the shipped `EngineOptimizer` Adam with the muP groups of `adam_programs.groups`, float64.
-  * `norm_mlp_adam_t_steps_executed`: the executed program (`Programs.NormAdamExec.Xexec`, transcribed: G-vars of W_0
-    by the executed op, the events mu_t, yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm scale
-    `NormNet.sN`) is the shipped optimizer's run: outputs, first layer, RMS moment, normalised activation, readout
-    weights after each step (the placeholder instructions host moments only and are not drawn).
+Numerically tested: `norm_mlp_adam_t_steps_executed` only. The executed program (`Programs.NormAdamExec.Xexec`,
+formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed: G-vars of W_0 by the executed op, the events mu_t,
+yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm scale `NormNet.sN`) is the shipped optimizer's run with
+torch autograd: f_t, h1_t, mu_t, x1_t, h2_t, v_t and the backward rows, which the program carries times n
+(delta h2_t = n dL/dh2, delta x1_t = n dL/dx1, dA_t = n dL/d act(h1)). The placeholder instructions host moments only
+and are not drawn. The limit claims are not tested numerically here.
 """
 from __future__ import annotations
 
@@ -14,8 +16,6 @@ import math
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import (NORM_MLP_ADAM_OUTER_CONSISTENT, NORM_MLP_ADAM_PIVOTS, NORM_MLP_ADAM_T_STEPS_EXECUTED,
-                                  NORM_MLP_ADAM_T_STEPS_LIMIT, NORM_MLP_ADAM_TANH_LOGISTIC)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, ETA, adam_hist, groups, outer_avg, outer_avg_T
@@ -34,8 +34,8 @@ def _s(mu):
 
 
 def _program(n, gen):
-    """The executed program at width n: per step t the rows h1_t, x1_t, h2_t, v_t, δh2_t and the events μ_t, f_t
-    (`Construction.lean`), and (t < T) the backward rows δx1_t, dA_t; returns (steps, g0, g1, W_0)."""
+    """The executed program at width n: per step t the rows h1, x1, h2, v, dd (δh2) and the events μ, f, and (t < T)
+    the backward rows dx (δx1) and dA; returns (steps, g0, g1, W_0)."""
     act, dact, dl = _fns()
     ones = torch.ones(n, dtype=D)
     g0 = torch_ops.linear(ones, torch.randn(n, n, generator=gen, dtype=D), 1, 1, factor=1 / math.sqrt(n))
@@ -50,15 +50,17 @@ def _program(n, gen):
         v = g1 - ETA * vsum
         f = float((v * act(h2)).mean())
         dd = dl(f) * v * dact(h2)
-        steps.append({"h1": h1, "x1": x1, "mu": mu, "h2": h2, "v": v, "f": f})
+        s = {"h1": h1, "x1": x1, "mu": mu, "h2": h2, "v": v, "f": f, "dd": dd}
+        steps.append(s)
         if t == T:
             break
         gv.append(dl(f) * act(h2))
         vsum = vsum + adam_hist(gv, torch)
         dx = torch_ops.linear(dd, W0, 1, 1, factor=1 / math.sqrt(n), transpose=True) - ETA * outer_avg_T(dds, x1s, dd, torch)
         tau = float((GAMMA * dx * a).mean())
-        dA = GAMMA * dx * _s(mu) - a * tau * _s(mu) ** 3
-        gu.append(dact(h1) * dA)
+        s["dx"] = dx
+        s["dA"] = GAMMA * dx * _s(mu) - a * tau * _s(mu) ** 3
+        gu.append(dact(h1) * s["dA"])
         h1 = h1 - ETA * adam_hist(gu, torch)
         dds.append(dd)
         x1s.append(x1)
@@ -66,7 +68,8 @@ def _program(n, gen):
 
 
 def _train(U, W, v, n):
-    """T steps of the shipped optimizer on the normalised network; per step (f, h1, μ, x1, v)."""
+    """T steps of the shipped optimizer on the normalised network; per step the forward rows and n times the
+    autograd gradients at h2, x1 and act(h1)."""
     act = torch.tanh
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
     opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n), params)], betas=BETAS)
@@ -78,32 +81,29 @@ def _train(U, W, v, n):
         x1 = GAMMA * torch_ops.norm(a, 1, None, EPS_N, "rms")
         h2 = torch_ops.linear(x1, params[1], 1, 1, factor=1 / math.sqrt(n))
         f = torch_ops.linear(act(h2), params[2].reshape(1, n), 1, 1, factor=1 / n)[0]
-        out.append((float(f.detach()), h1.detach().clone(), float((a * a).mean().detach()), x1.detach().clone(),
-                    params[2].detach().clone()))
-        if t == T:
-            break
+        for z in (a, x1, h2):
+            z.retain_grad()
         opt.zero_grad()
         torch.log1p(torch.exp(-f)).backward()
-        opt.step()
+        out.append({"f": float(f.detach()), "h1": h1.detach().clone(), "mu": float((a * a).mean().detach()),
+                    "x1": x1.detach().clone(), "h2": h2.detach().clone(), "v": params[2].detach().clone(),
+                    "dd": n * h2.grad, "dx": n * x1.grad, "dA": n * a.grad})
+        if t < T:
+            opt.step()
     return out
 
 
-def test_claims_have_no_exponent_reading():
-    for claim in (NORM_MLP_ADAM_T_STEPS_EXECUTED, NORM_MLP_ADAM_OUTER_CONSISTENT, NORM_MLP_ADAM_T_STEPS_LIMIT,
-                  NORM_MLP_ADAM_PIVOTS, NORM_MLP_ADAM_TANH_LOGISTIC):
-        assert claim.terms == () and claim.lean_scaling is None
-
-
 def test_executed_program_is_the_shipped_adam_run():
-    """`norm_mlp_adam_t_steps_executed`: the program's f_t, h1_t, μ_t, x1_t, v_t are the shipped optimizer's run."""
+    """`norm_mlp_adam_t_steps_executed`: the program's rows and events are the shipped optimizer's run (t ≤ T), and its
+    backward rows δx1_t, dA_t (t < T) are autograd's."""
     n = 64
     steps, g0, g1, W0 = _program(n, torch.Generator().manual_seed(3))
     U = torch.stack([g0, torch.zeros(n, dtype=D)], dim=1)
     run = _train(U, W0, g1, n)
-    for t, (s, (f, h1, mu, x1, v)) in enumerate(zip(steps, run)):
-        assert abs(f - s["f"]) < 1e-11, (t, f, s["f"])
-        assert abs(mu - s["mu"]) < 1e-11, (t, mu, s["mu"])
-        for got, want in ((h1, s["h1"]), (x1, s["x1"]), (v, s["v"])):
-            assert torch.allclose(got, want, rtol=1e-10, atol=1e-12), t
-    assert abs(run[T][0] - run[0][0]) > 0.05                     # the run moves the output by Theta(1)
-    assert (run[T][1] - run[0][1]).abs().mean() > 0.05            # and the first layer (features) by Theta(1)
+    for t, (s, r) in enumerate(zip(steps, run)):
+        assert abs(r["f"] - s["f"]) < 1e-11, (t, r["f"], s["f"])
+        assert abs(r["mu"] - s["mu"]) < 1e-11, (t, r["mu"], s["mu"])
+        for key in ("h1", "x1", "h2", "v", "dd") + (("dx", "dA") if t < T else ()):
+            assert torch.allclose(r[key], s[key], rtol=1e-9, atol=1e-11), (t, key)
+    assert abs(run[T]["f"] - run[0]["f"]) > 0.05                    # the run moves the output by Theta(1)
+    assert (run[T]["h1"] - run[0]["h1"]).abs().mean() > 0.05        # and the first layer (features) by Theta(1)

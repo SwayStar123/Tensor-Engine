@@ -14,8 +14,8 @@ namespace TensorEngine
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_t_steps_executed_identity_holds : norm_mlp_adam_t_steps_executed_identity := by
   intro c T n Ws
-  refine ⟨fun k hk i => aA_col c T Ws hk i, fun i t => ⟨aZ_mu c T Ws i t, aZ_fwd c T Ws i t, aZ_out c T Ws i t,
-    aZ_bwd c T Ws i t, aZ_tau c T Ws i t⟩, fun t ht => ?_⟩
+  refine ⟨fun k hk i => aA_col c T Ws hk i, fun i t _ => ⟨aZ_mu c T Ws i t, aZ_fwd c T Ws i t, aZ_out c T Ws i t,
+    fun _ => ⟨aZ_bwd c T Ws i t, aZ_tau c T Ws i t⟩⟩, fun t ht => ?_⟩
   exact run_identity (c := c) (T := T) (Ws := Ws) ht
 
 theorem norm_mlp_adam_outer_consistent_identity_holds : norm_mlp_adam_outer_consistent_identity := by
