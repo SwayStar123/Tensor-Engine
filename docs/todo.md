@@ -818,8 +818,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 11. **Paper-reference follow-ups.** Every `PAPER_CLAIM_RECORDS` field has TeX evidence (findings 2026-10-25). Open:
     deriving Adafactor's own geometry (factored moment, relative step, clipping, β₂ schedule); its rules state the
     reading they rest on (`ADAFACTOR_ENTRYWISE`, `docs/papers/adafactor.md` 9b). `primitives/sinkhorn.py:1` calls its
-    last step a column step without saying its matrix is mHC's H_res transposed. Papers that README and findings cite only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi
-    Linear, ViT, ResNet, LayerNorm, GELU, HDiT, SambaY) have no notes; no rule is attributed to any of them.
+    last step a column step without saying its matrix is mHC's H_res transposed. Papers that README and findings cite
+    only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear, ViT, ResNet, LayerNorm, GELU, HDiT,
+    SambaY) have no notes; no rule is attributed to any of them.
     3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise
        (`docs/research/gain_cotangent_nondegeneracy.md`). Open: derive it, including a bound for the actual
        coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and
