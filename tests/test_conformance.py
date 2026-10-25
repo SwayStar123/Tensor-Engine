@@ -109,14 +109,17 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
-@pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()] + [DUAL], ids=lambda o: o.name)
-def test_mlp_width(opt):
+@pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
+                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal")],
+                         ids=lambda v: getattr(v, "name", v))
+def test_mlp_width(opt, init_law):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
-    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02)."""
+    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). Orthogonal init changes no exponent
+    (`init_law`)."""
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4)
+                         batch=1, seq=1, seeds=4, init_law=init_law)
     assert measured(checks) == expected_quantities(mlp())
     assert off(checks, 0.15) == []
 
@@ -131,19 +134,24 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
+ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow)]
+
+
+@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
 @pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
-def test_transformer_width(opt):
+def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
     # the head's per-step change approaches its width-independent limit only from below at these
     # small widths (as the MLP's W_out does, flat by width ~1000)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert off(checks, 0.3, expected={("delta", "unembed")}) == []
 
 
-def test_transformer_depth():
+@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
+def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=4)
+                         base_depth={"stream": 2}, batch=2, seq=8, seeds=4, init_law=init_law)
     # the stream's total per-step change decays with depth: propagated changes add incoherently while
     # the engine bounds them as coherent (docs/findings.md, depth coherence)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))

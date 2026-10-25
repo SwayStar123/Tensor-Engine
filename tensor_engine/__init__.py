@@ -13,6 +13,7 @@ from .assumptions import (Assumptions, Beta, BroadcastMean, Coherence, GradientS
                           Structure)
 from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
+from .init_law import InitLaw
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep,
                        MemoryClass, MemoryClocks, Optimizer,
@@ -41,7 +42,7 @@ __all__ = [
     "Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
     "Rule", "LoadedRules", "Envelope", "Mono",
-    "Graph", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
+    "Graph", "InitLaw", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate", "lipschitz",
 ]
 

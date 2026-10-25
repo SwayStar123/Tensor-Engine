@@ -26,6 +26,38 @@ The end goal is **learning-rate-free training**. Once the engine fixes every *re
 parameter-free method only has to estimate one width-independent O(1) quantity, instead of one global scale
 for tensors whose natural scales differ by powers of the width.
 
+## Scaling rules in plain language
+
+What the engine assumes (modelling choices are `Assumptions` fields; the stated assumptions a derivation read are in
+`Derivation.stated`):
+
+1. **At init, a weight and its input are independent.** A sum of n independent terms grows like √n (CLT).
+2. **Training aligns.** A gradient is a sum of outer products of the backward signal with the layer's inputs, so an
+   update acts on later inputs like n aligned terms and grows like n (LLN). This is the largest action any update of
+   a given entry size can have (Cauchy–Schwarz). Declaring weaker coherence, such as an effective position count
+   `Graph(positions=...)`, gives larger rates under `derive_for` (e.g. Adam's sign reading), valid only if the
+   declaration is true.
+3. **A change of a weight's input built through its own transpose acts coherently with the weight.**
+   Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
+   only for its variance at init (`Assumptions.propagation`).
+4. **Every update moves its output by Θ(1), and each of L residual blocks by Θ(1/L).** The blocks' own updates add
+   coherently over depth (`depth coherence policy`).
+5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
+   for Adam, Lion and Muon.
+
+What they imply for the `model_zoo` graphs (derived, not looked up):
+
+- **Width.** A hidden matrix starts at std n^-½. A readout to a fixed number of outputs starts at n^-1: it is sized
+  for the aligned input of rule 3, so its output starts at n^-½ and grows in training. Under Adam, hidden and readout
+  rates scale as n^-1 and the input layer's as 1 (μP); under Muon with its own update structure
+  (`derive_for(graph, MUON)`) the hidden rate is width-independent.
+- **Depth.** Each residual branch is multiplied by L^-1 (CompleteP's α = 1). Adam's block rates are then
+  depth-independent and its ε scales as L^-1.
+- **Attention.** When the head dimension grows, the logits are scaled by 1/d_head, not 1/√d_head: training aligns
+  queries with keys (`Assumptions.activation_alignment`; declaring them independent gives 1/√d_head). When only the
+  number of heads grows, no factor is needed. The rules also assume spread attention (Θ(keys) effective keys); sharp
+  heads or sinks break it.
+
 ## Library workflow
 
 The primary path is **trace → inspect/export coefficients → apply them → validate → transfer**. The engine derives
@@ -121,6 +153,10 @@ assert not failures, "\n".join(map(str, failures))
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
 
+`init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
+Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the
+same for both laws (`tests/test_init_law.py`). Pass the same `init_law` to `validate.module_conformance` and
+`codegen.generate`.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained

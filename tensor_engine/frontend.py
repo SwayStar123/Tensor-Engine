@@ -80,6 +80,7 @@ from .activations import traced_functions, traced_methods, traced_modules, trace
 from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
+from .init_law import InitLaw, matrices, orthogonal_
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.stop_gradient import StopGradient
@@ -359,42 +360,58 @@ class Traced:
         return groups
 
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float]) -> None:
-        """Re-initialise fresh parameters with the scaled base-model init.
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> None:
+        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``init_law``.
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, scale):
+        for name, kind, value in self.init_plan(model, rules, scale, init_law):
             p = params[name]
             if kind == "zero":
                 p.zero_()
             elif kind == "const":
                 p.fill_(value)
+            elif kind == "orthogonal":
+                orthogonal_(p, *value)
             else:
                 p.normal_(0.0, value)
 
-    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule],
-                  scale: Mapping[str, float]) -> list[tuple[str, str, float]]:
-        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
-        ratios = self.ratios(scale, self._axes(rules, ("init_std",)))
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
+        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
+        ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
+        law = InitLaw(init_law)
+        ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | {
+            axis for param in self.graph.params.values() for dim in param.shape for axis in dim.size.axes})
+
+        def numel(dims):
+            return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
+
         plan = []
-        for stored_name, _ in model.named_parameters():
+        for stored_name, p in model.named_parameters():
             name = original_parameter_name(stored_name)
-            graph_param = self.graph.params.get(self.engine_name(name))
+            engine = self.engine_name(name)
+            graph_param = self.graph.params.get(engine)
             if graph_param is not None and graph_param.pretrained:
                 continue
-            kind, value = self.base_init[self.engine_name(name)]
+            kind, value = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
-            rule = rules[self.engine_name(name)]
+            rule = rules[engine]
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scale = rule.init_std.value(ratios)
-            plan.append((name, kind, value * scale))
+            scaled = value * rule.init_std.value(ratios)
+            if kind == "normal" and numel(graph_param.shape) != p.numel():
+                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
+            if kind == "normal" and law == InitLaw.ORTHOGONAL:
+                plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
+            else:
+                plan.append((name, kind, scaled))
         return plan
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],

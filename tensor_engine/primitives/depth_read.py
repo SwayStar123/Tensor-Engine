@@ -226,10 +226,6 @@ class DepthRead(Primitive):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""
         return 1 / math.sqrt(math.prod(ctx.base_size(dim) for dim in op.output.dims))
 
-    def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.randn(shape) * base_std(op, ctx) * scale
-
     def limit(self, op, model, xs, layer, name):
         """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,
         their keys (each source RMS-normalised over the features: a smooth map of degree 0), the logits (a moment over

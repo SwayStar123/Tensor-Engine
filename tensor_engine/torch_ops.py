@@ -19,6 +19,7 @@ import torch.nn.functional as F
 
 from .activations import torch_functions
 from .graph import Dim, Op
+from .init_law import InitLaw
 from .primitives.base import Moments
 
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
@@ -302,6 +303,7 @@ class Context:
     runtime_size: Callable[[str, int], int] | None = None  # source input axis extent during execution
     constant: Callable[[Op, str], float] | None = None     # transferred numeric op attribute
     buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
+    init_law: InitLaw = InitLaw.GAUSSIAN          # how random parameters are drawn (`init_law`)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
