@@ -94,6 +94,12 @@ HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
     "The first-moment filter has fixed memory, the running second moment has a B/D clock, and their joint limit exists.",
 )
+UPDATE_NOISE_RESPONSE = Stated(
+    "linear update-noise response",
+    "Each step's batch noise reaches the update through the transform's susceptibility (its output over its "
+    "filtered first moment, by homogeneity), integrated over the momentum filter; a fixed or declared response "
+    "uses its integrated covariance.",
+)
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
     "Across a regime change, kappa1 * Delta_s >= 1/2 log D + log(|m0|/sigma).",
@@ -233,6 +239,8 @@ class ScheduleExponents:
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     exposure: Exposure
+    update: Mono | Undetermined         # executed per-step update size: lr times the transform output
+    update_noise: Mono | Undetermined   # per-step batch-noise std of the update (`UPDATE_NOISE_RESPONSE`)
     assumes: tuple[Stated, ...] = field(repr=False)
     response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
@@ -364,7 +372,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
                                  one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
-                                 assumes=tuple(assumptions),
+                                 update=unknown, update_noise=unknown, assumes=tuple(assumptions),
                                  response_source=("underived" if explicitly_undetermined
                                                   else "moment dominance"),
                                  corrector_status=scale.corrector_status,
@@ -431,17 +439,20 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()
         decay = m if not moment_error else Mono()
+        noise = gamma / 2 if not moment_error else Mono()
     else:
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
+        noise = u - filter_a + SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     if moment_error:
         unknown = Undetermined(moment_error)
-        lr = decay = unknown
+        lr = decay = update = update_noise = unknown
         eps = unknown if damping is not None else None
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
+        update, update_noise = lr + u, lr + noise
         decoupled = horizon
         coupled_l2 = None
         if parameter_scale is not None:
@@ -454,6 +465,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
+                             update=update, update_noise=update_noise,
                              assumes=tuple(assumptions), response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
