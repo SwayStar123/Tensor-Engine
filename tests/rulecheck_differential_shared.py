@@ -581,8 +581,7 @@ def _bounded(op, merged: tuple, lean: tuple) -> tuple:
     """``merged``, flagged `_AtLeast` (carrying ``lean``) where it is above the Lean model's answer."""
     if merged == lean:
         return merged
-    # each Lean term is bounded by a merged one (a coherent depth sum replaces Lean's independent one: bigger, not more);
-    # the real guards are the kind list below and the exact comparison of Lean with `lean`
+    # each Lean term is bounded by a merged one (a coherent depth sum replaces Lean's independent one: bigger, not more)
     assert all(any(t.le(m) for m in merged[0]) for t in lean[0]) and all(c in merged[1] for c in lean[1]) and (
         lean[2] == merged[2]), ("the merged answer must bound the Lean model's", lean, merged)
     assert op.kind in LEAN_BELOW_MERGED, f"{op.kind}: the merged answer is above the Lean model's; add a reason"

@@ -16,7 +16,8 @@ large source cannot dominate the weights), values the raw sources. With n = the 
   uniform mixture, the stack's change (summed over the blocks with each channel's depth coherence where the entries are
   written, `depth_push`; spread weights change it by a constant, claims.depthmix_spread_weights); the partial sum adds
   its change times its weight 1/n. The second is the weights' change from the logits' change dl (the query's update on
-  the unit keys, as a readout: `QUERY_UPDATE`): dalpha ~ dl / n (claims.depthmix_spread_weights), summed over the
+  the unit keys, as a readout: `QUERY_UPDATE`; and its init and grown parts on a changed key, at most unit, routed as
+  maps acting on a change, `rules.parameter_dx_terms`): dalpha ~ dl / n (claims.depthmix_spread_weights), summed over the
   sources with the activation alignment (as attention's learned weights). The logits' change must be O(1).
 * backward: each source gets its weight times the read's gradient (1/n); a stack entry is read by every later read,
   so the gradient a read sends to the stack sums over its copies in later blocks (`solve._repeated_reads`). The path
