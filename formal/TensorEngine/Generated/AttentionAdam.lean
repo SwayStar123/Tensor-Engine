@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AttentionAdam.lean. -/
 import TensorEngine.Proofs.AttentionAdam.OuterRegular
 import TensorEngine.Proofs.AttentionAdam.Bridge
+import TensorEngine.Proofs.AttentionAdam.Rows
 
 namespace TensorEngine
 
@@ -81,5 +82,32 @@ def attention_adam_weights_rank_s_identity : Prop :=
     (fun i _ ↦ current.v i) = Programs.AttentionAdam.trained ({ c with ε := eps 4 })
       (fun i _ ↦ W₀.v i) (fun r : Fin t ↦ Programs.AttentionAdam.readoutLeft dl H (hist r))
       (fun _ : Fin t ↦ Programs.AttentionAdam.unitRight) (lr 4)
+
+/-- Exact, every width n, every weight value. Network: the attention network of `attention_limit` (`Programs.AttnNet`: S positions, frozen tokens H_p = Σ_c x_pc u_c from the embedding G-vars, one causal head, W_Q, W_K, W_V, W_O with multiplier 1/√n, scores ⟨Q_p, K_q⟩_n, outputs f_p = ⟨v, Y_p⟩_n, loss derivatives ℓ_p' = `dl p`), trained by `AttentionAdam.run` (the shipped entrywise Adam, `Training.adamUpd`, on every matrix and the readout, each with its own moments) with lr η/√n, eps ε/(n√n) on the four matrices and lr η, eps ε/n on v (`Prog.lrv`, `Prog.epsv`: the engine's μP Adam rules, W init n^-1/2 with lr, eps ∝ 1/n and readout init 1/n with lr ∝ 1/n, eps Θ(1), in the multiplier gauge, tests/test_claims_attention_adam.py). The program (`Prog.Xexec`, a `GenX` program with an abstract input map; layout `Prog.Slot`: one slot per instruction and event, index major·R + minor; matrices 0-3 = W_Q, W_K, W_V, W_O, every other slot its own matrix with input 1): G-vars W_Q/K/V H_p/√n, W_O A_tp/√n, W_Oᵀ gy_tp/√n (t < T); events: the OUTER averages zf_(μ,t,p),i = (1/n) Σ_j (Σ_(s<t) qM_ij(s)) rgt_tp,j and za_tp,j = (1/n) Σ_l (Σ_(s<t) qM_lj(s)) gy_tp,l with qM_ij(s) = adS(Σ_p lft_rp,i rgt_rp,j, r ≤ s) (an entrywise nonlinearity of two rows: lft = gQ, gK, gV, gy, rgt = H, H, H, A), and the moments ⟨Q_tp, K_tq⟩_n, f_tp = ⟨v_t, Y_tp⟩_n and ⟨gA_tp, V_tq⟩_n. Starting from the program's arrays (`Prog.W0`, `Prog.Htok`, zero Adam moments), every G-var is the executed op on its input, every event is its exact average over the rows, and after t ≤ T executed steps (`Prog.exRun`) the outputs are the output moments, the scores the score moments, the attention weights their causal softmax, the attention outputs Y_tp and readout v_t the program rows, and (t < T) the executed attendBackP is ⟨gA_tp, V_tq⟩_n. Proof: induction on the entry form W_t = W_0 − (η/√n) Σ_(s<t) qM(s) (`Prog.EF`); the executed gradients are the program's outer products over n√n (n for v, `Prog.grad_of_ef`) and Adam's width factors cancel (`Prog.adS_scale`). No hypothesis: the Lean update reads x/0 as 0, so it is torch's update when 1 − β₁^t ≠ 0 and 1 − β₂^t ≠ 0 (e.g. 0 ≤ β₁ < 1, 0 < β₂ < 1). Not formalized: that the arrays have the iid N(0, 1) law of the weights.
+    Used by: the executed half of the Adam attention limit: T executed Adam steps of attention are a GenX program with outer events (the consistency, limit and pivot halves are open). -/
+def attention_adam_t_steps_executed_identity : Prop :=
+  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) {n : ℕ}
+    (Ws : Programs.Idx (Programs.AttentionAdam.Prog.K S d T + 4) n → ℝ),
+    (∀ k, k < Programs.AttentionAdam.Prog.K S d T → ∀ i : Fin n,
+      Programs.AttentionAdam.Prog.aA c T Ws i k = (if Programs.AttentionAdam.Prog.aTr S d k then
+          Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws (Programs.AttentionAdam.Prog.aMat S d T k))
+            (fun j => Programs.AttentionAdam.Prog.phiRow c k (Programs.AttentionAdam.Prog.aA c T Ws j) (Programs.AttentionAdam.Prog.aZ c T Ws j))
+        else Ops.linear (1 / Real.sqrt n) (Programs.blk Ws (Programs.AttentionAdam.Prog.aMat S d T k))
+            (fun j => Programs.AttentionAdam.Prog.phiRow c k (Programs.AttentionAdam.Prog.aA c T Ws j) (Programs.AttentionAdam.Prog.aZ c T Ws j))) i) ∧
+    (∀ (s : Programs.AttentionAdam.Prog.Slot S d) (i : Fin n),
+      Programs.AttentionAdam.Prog.aZ c T Ws i (Programs.AttentionAdam.Prog.idx s) = Programs.AttentionAdam.Prog.evSlot c (Programs.AttentionAdam.Prog.aA c T Ws) (Programs.AttentionAdam.Prog.aZ c T Ws) s i) ∧
+    ∀ t ≤ T, let W := (Programs.AttentionAdam.Prog.exRun c T Ws t).weights
+      let H := Programs.AttentionAdam.Prog.Htok c T Ws
+      (∀ p, Programs.AttnNet.nF W H p = (∑ l, Programs.AttentionAdam.Prog.vR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) t
+          * Programs.AttentionAdam.Prog.yR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) t p) / n) ∧
+      (∀ p q, Programs.AttnNet.nSc W H p q = (∑ l, Programs.AttentionAdam.Prog.xR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) 0 t p
+          * Programs.AttentionAdam.Prog.xR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) 1 t q) / n) ∧
+      (∀ p q, Programs.AttnNet.nP W H p q = Ops.causalSoftmaxRow p (fun k =>
+          (∑ l, Programs.AttentionAdam.Prog.xR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) 0 t p
+            * Programs.AttentionAdam.Prog.xR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) 1 t k) / n) q) ∧
+      (∀ p i, Programs.AttnNet.nY W H p i = Programs.AttentionAdam.Prog.yR c (Programs.AttentionAdam.Prog.aA c T Ws i) (Programs.AttentionAdam.Prog.aZ c T Ws i) t p) ∧
+      (∀ i, W.v i = Programs.AttentionAdam.Prog.vR c (Programs.AttentionAdam.Prog.aA c T Ws i) (Programs.AttentionAdam.Prog.aZ c T Ws i) t) ∧
+      (t < T → ∀ p q, Programs.AttnNet.bPm c.dl W H p q = (∑ l, Programs.AttentionAdam.Prog.gAR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) t p
+          * Programs.AttentionAdam.Prog.xR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) 2 t q) / n)
 
 end TensorEngine

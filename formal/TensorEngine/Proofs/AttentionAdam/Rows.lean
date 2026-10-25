@@ -15,7 +15,6 @@
    for W_O transposed, and the moments (1/n) Σ_l psi(row l): the scores, the outputs f_tp and ⟨gA_tp, V_tq⟩_n. -/
 import TensorEngine.Proofs.AttentionAdam.Layout
 import TensorEngine.Proofs.AttentionAdam.Run
-import TensorEngine.Proofs.Programs.General.X.Base
 
 open Finset
 

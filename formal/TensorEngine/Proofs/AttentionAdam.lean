@@ -1,5 +1,6 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
+import TensorEngine.Proofs.AttentionAdam.Exec
 
 namespace TensorEngine
 
@@ -26,5 +27,9 @@ theorem attention_adam_weights_rank_s_identity_holds : attention_adam_weights_ra
   refine ⟨hQ, hK, hV, hO, ?_⟩
   funext i j
   simpa [Programs.AttentionAdam.State.weights, Fin.eq_zero j] using congrFun (congrFun hv i) j
+
+theorem attention_adam_t_steps_executed_identity_holds : attention_adam_t_steps_executed_identity := by
+  intro S d c T n Ws
+  exact Programs.AttentionAdam.Prog.t_steps_executed c T Ws
 
 end TensorEngine
