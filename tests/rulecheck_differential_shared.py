@@ -581,8 +581,6 @@ LEAN_BELOW_MERGED = {
     "residual": "PROP_GROWN adds the blocks' changes coherently over depth (aligned sum), Lean independently",
     "depth_push": "PROP_GROWN adds the pushed changes coherently over depth (aligned sum), Lean independently",
     "hyper_residual": "PROP_GROWN sums the writes and the mixing's change coherently over depth, Lean independently",
-    "depth_read": "the PROP run emits the grown query's aligned dl term (grown + gain + dx) into PROP_GROWN as an output "
-                  "term, and the PROP_GROWN run the init query's dl term into PROP; Lean has only the derived terms",
 }
 
 

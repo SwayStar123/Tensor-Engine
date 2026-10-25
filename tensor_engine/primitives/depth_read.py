@@ -137,13 +137,21 @@ class DepthRead(Primitive):
             terms.append(dxs[0])
         if _partial(op) and dxs[1] is not None:
             terms.append(dxs[1] + weight)            # the partial sum's weight times its change
-        for dl in _logit_change(op, dxs, p, ctx):
-            ctx.require_le(dl, ONE, f"{op.output.name}: the mixture's logits change by O(1) per step")
-            (dw,) = DEPTHMIX_SPREAD_WEIGHTS.exponent(dl=dl, sources=n)
-            # sum_s dalpha_s v_s: over the entries with the activation alignment (as attention's weights), the partial
-            terms.append(dw + xs[0] + rules.aligned_gain(n, a.activation_alignment))
-            if _partial(op):
-                terms.append(dw + xs[1])
+
+        def read(dls):          # sum_s dalpha_s v_s for each logit change; every one must be O(1)
+            out = []
+            for dl in dls:
+                ctx.require_le(dl, ONE, f"{op.output.name}: the mixture's logits change by O(1) per step")
+                (dw,) = DEPTHMIX_SPREAD_WEIGHTS.exponent(dl=dl, sources=n)
+                # over the entries with the activation alignment (as attention's weights), the partial sum's too
+                out.append(dw + xs[0] + rules.aligned_gain(n, a.activation_alignment))
+                if _partial(op):
+                    out.append(dw + xs[1])
+            return out
+
+        update, init, grown = _logit_change(op, dxs, p, ctx)
+        # the init- and grown-query parts route as maps acting on the sources' changes (`rules.parameter_dx_terms`)
+        terms += read(update) + rules.parameter_dx_terms(ctx, read(init), read(grown), decorrelates=True)
         return terms
 
     def backward(self, op, xs, g, p, factor, a):
@@ -247,19 +255,17 @@ class DepthRead(Primitive):
         return attnres_case(axes=("width",))
 
 
-def _logit_change(op, dxs, p, ctx) -> list:
-    """Update, init-map and grown-map logit-change terms."""
+def _logit_change(op, dxs, p, ctx) -> tuple[list, list, list]:
+    """The logit-change terms of the query's update, of its init part and of its grown part on the sources' changes."""
     a = ctx.assumptions
     # A pseudo-query is a readout: its scalar output makes every flat update rank one regardless of its use count.
     gains = rules.update_gains(op.output.size, ONE, _structure(op, a), op.attrs.get("positions", ONE))
-    update = []
-    if p is not None and p.mu is not None:
-        update = [p.mu + gain for gain in gains]
+    update = [] if p is None or p.mu is None else [p.mu + gain for gain in gains]
     changed = [dx for dx in dxs if dx is not None]       # a term per changed source: their maximum is the largest's
     gain = rules.propagation_gain(op.output.size, ONE, rules.built_share(a, op))
     init = [] if p is None or p.sigma is None else [p.sigma + gain + dx for dx in changed]
     grown = [] if p is None or p.grown is None else [p.grown + g + dx for g in gains for dx in changed]
-    return update + rules.parameter_dx_terms(ctx, init, grown, decorrelates=True)
+    return update, init, grown
 
 
 def source_keys(values, features: tuple, eps: float = 1e-12):

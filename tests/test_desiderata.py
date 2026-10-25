@@ -25,7 +25,7 @@ F = Fraction
 OFF = Assumptions(desiderata=())
 CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
 NORMALIZED_DECISIVE = {
-    "stream stream changes by O(1) per step",
+    "stream stream's grown-map change is O(1) per step",
     "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')",
     "probs's own change is not below its init scale",
     "saturated change of res_attn_norm",
@@ -330,7 +330,7 @@ def _search_leaves(node):
     ("normalized", True, NORMALIZED_DECISIVE),
     ("normalized", False, NORMALIZED_DECISIVE),
     ("prenorm", True, {
-        "stream stream changes by O(1) per step",
+        "stream stream's grown-map change is O(1) per step",
         "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
         "ln_mlp's own change is not below its init scale",
     }),

@@ -236,7 +236,7 @@ def test_grown_propagation_rows_retain_delta_claim_and_input_role():
     assert row.cls == "prop"
     assert row.symbols == (("dx0", Fraction(1)),)
     assert [(ref.claim, ref.term, ref.how) for ref in row.cited] == [("act_lipschitz", 0, "term")]
-    assert nd.role_matches(row, "relu: dx0")
+    assert attainment.role_matches(row, "relu: dx0")
 
 
 def test_capture_does_not_change_the_derivation(results):

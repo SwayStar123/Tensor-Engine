@@ -239,7 +239,7 @@ def test_depth_read_routes_init_and_grown_queries_acting_on_a_change(channel, te
 
 def test_solver_keeps_init_and_grown_stream_recurrences_separate():
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
-    rows, *_ = solve._build(graph, Assumptions(), {}, set(), {})
+    rows = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}).rows
     init_rows = [row for row, why in rows if str(why).startswith("init-map change of stream")]
     grown_rows = [row for row, why in rows if str(why).startswith("grown-map change of stream")]
 
@@ -365,5 +365,41 @@ def test_depth_read_logit_change_has_a_term_per_changed_source():
     ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
     big = Mono.of(width="1/2")
 
-    assert depth_read._logit_change(op, [Mono.of(width="-1/2"), big], scales, ctx) == [Mono.of(width=1) + Mono.of(width="-1/2"), Mono.of(width=1) + big]
-    assert depth_read._logit_change(op, [None, None], scales, ctx) == []
+    assert depth_read._logit_change(op, [Mono.of(width="-1/2"), big], scales, ctx) == (
+        [], [Mono.of(width=1) + Mono.of(width="-1/2"), Mono.of(width=1) + big], [])
+    assert depth_read._logit_change(op, [None, None], scales, ctx) == ([], [], [])
+
+
+class _CheckingContext(_DeltaContext):
+    def __init__(self, channel):
+        super().__init__(channel)
+        self.requires = []
+
+    def require_le(self, expr, bound, why):
+        self.requires.append(expr)
+
+
+@pytest.mark.parametrize(("channel", "kept", "moved"), [(rules.Channel.PROP, "init", "grown"),
+                                                         (rules.Channel.PROP_GROWN, "grown", "init")])
+def test_depth_read_routes_its_output_change_and_checks_every_logit_change(channel, kept, moved):
+    # the query's init and grown parts act on the sources' changes: the read's output terms they cause route to PROP /
+    # PROP_GROWN, never the raw logit changes, and every logit change is required O(1) in the channel it is computed in
+    graph = Graph()
+    feature = graph.dim("feature", width=1)
+    x = graph.input("x", feature, encoding="dense")
+    stack = graph.depth_stack(x, "stack", depth=Mono.of(depth=1))
+    op = graph.depth_read(stack, "map", zero_init=False).producer
+    scales = rules.ParamScales(Mono.of(width=-1), None, Mono.of(width="-3/2"))
+    dx = Mono.of(depth=-1)
+    ctx = _CheckingContext(channel)
+    ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
+    logits = dict(zip(("update", "init", "grown"), depth_read._logit_change(op, [dx], scales, ctx)))
+    reads = {k: [dl - Mono.of(depth=1) + Mono() + rules.aligned_gain(Mono.of(depth=1), ctx.assumptions.activation_alignment)
+                 for dl in v] for k, v in logits.items()}
+    assert logits["init"] and logits["grown"] and not logits["update"]
+
+    terms = rules.delta(op, [Mono()], [dx], scales, ctx)
+
+    assert terms == [dx, *reads[kept]]
+    assert ctx.emitted == [(rules.Channel.PROP if moved == "init" else rules.Channel.PROP_GROWN, t) for t in reads[moved]]
+    assert sorted(ctx.requires, key=str) == sorted(logits["init"] + logits["grown"], key=str)
