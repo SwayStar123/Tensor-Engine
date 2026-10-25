@@ -83,15 +83,12 @@
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
   Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
 
-- **P0.7.4 forced response, conditional (2026-10-22).** The generated engine claim proves a depth-uniform response
-  when the stated full operator norm relative to identity has per-block exponent at most -1.
-
-- **P0.7.4 propagation split, partial (2026-10-15).** Zero-init residual branches derive at alpha = 1/2;
-  parameter-on-change terms route by the executed init map (decorrelating init actions separate from grown actions), and
-  each reading states its own assumption. The positivity inventory covers both channels; the differential protocol compares Lean's
-  merged `prop` (max of the two, read independently over depth: below the engine on residual, depth_push, hyper_residual
-  and depth_read), so the routing is verified in Python only; evidence and limitations:
-  findings 2026-10-15.
+- **P0.7.4 propagation split, partial (2026-10-25).** Zero-init residual branches derive at alpha = 1/2;
+  parameter-on-change terms route by the acting map (init map: PROP, independent over depth; grown map: PROP_GROWN,
+  coherent), each reading with its own assumption; depth_read routes its output terms, and checks every logit change.
+  A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
+  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
+  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
 
 - **P0.10.1(d) desiderata pruning certificates (2026-10-22).** Generated certificates replay every indexed rewrite
   against separately supplied generated base rows; Lean checks exact prefix equality and derives semantic equivalence

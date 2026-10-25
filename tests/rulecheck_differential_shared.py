@@ -585,11 +585,12 @@ LEAN_BELOW_MERGED = {
 
 
 def _bounded(op, merged: tuple, lean: tuple) -> tuple:
-    """``merged``, flagged `_AtLeast` (carrying ``lean``) where it strictly exceeds the Lean model's answer."""
+    """``merged``, flagged `_AtLeast` (carrying ``lean``) where it is above the Lean model's answer."""
     if merged == lean:
         return merged
-    assert all(t in merged[0] for t in lean[0]) and all(c in merged[1] for c in lean[1]) and lean[2] == merged[2], (
-        "the merged answer must contain the Lean model's", lean, merged)
+    # each Lean term is bounded by a merged one (a coherent depth sum replaces Lean's independent one: bigger, not more)
+    assert all(any(t.le(m) for m in merged[0]) for t in lean[0]) and all(c in merged[1] for c in lean[1]) and (
+        lean[2] == merged[2]), ("the merged answer must bound the Lean model's", lean, merged)
     assert op.kind in LEAN_BELOW_MERGED, f"{op.kind}: the merged answer is above the Lean model's; add a reason"
     flagged = _AtLeast(merged)
     flagged.lean = lean
@@ -1482,9 +1483,18 @@ def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkey
     real = getattr(rules, direction)
 
     def wrong(op, *args):
-        result = real(op, *args)
         if op.kind != kind:
-            return result
+            return real(op, *args)
+        if direction == "delta":        # emitted terms too: a routing emit moves a term, it is still the rule's result
+            ctx = args[-1]
+            emit = ctx.emit
+            ctx.emit = lambda channel, term: emit(channel, term + Mono.of(width=1))
+            try:
+                result = real(op, *args)
+            finally:
+                ctx.emit = emit
+        else:
+            result = real(op, *args)
         if direction == "param_activation":
             return result + Mono.of(width=1)
         if direction == "backward":
@@ -2570,7 +2580,7 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
     answers = [ERROR if line.startswith("error ") else _parse_answer(line) for line in _run_lean(queries)]
     for i, (key, calls) in enumerate(pairs):
         actual = answers[2 * i:2 * i + 2]
-        expected = [answer for _, answer in calls]
+        expected = [answer.lean if isinstance(answer, _AtLeast) else answer for _, answer in calls]
         assert actual == expected, (key, calls, actual)
         assert actual[0] != actual[1], key
 

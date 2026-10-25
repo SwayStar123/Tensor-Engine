@@ -370,8 +370,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
         - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, its
           positivity inventory, and checked formal term selection are implemented and regression-tested. Open: derive the stated full operator-norm
-          premise from the residual transform; an aligned action scale alone does not imply it. The RuleCheck soundness
-          proof (`delta_residual_sound`) covers the shared / local / prop channels, not the grown-map branch. Separately, establish
+          premise from the residual transform; an aligned action scale alone does not imply it. Lean does not model the
+          grown-map routing (decision B; gap in `docs/formalization.md`). Separately, establish
           the propagated-channel policy for general gradient histories beyond the finite one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
           histories, remains a separate stated assumption.
