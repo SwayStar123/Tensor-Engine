@@ -207,6 +207,14 @@ MOMENTUM_NONCANCELLATION = Stated(
     "coefficients of different steps do not cancel.",
 )
 
+ATTAINED_STEP_MAGNITUDE = Stated(
+    "attained step magnitude",
+    "A damped update's size is read as attained, though its damping claims are upper bounds: on coordinates of its "
+    "normalisation basis carrying a fixed fraction of the energy the update acts on (for an entrywise multiplier, the "
+    "input energy each entry multiplies; otherwise all entries), the gradient is not below its damping and the momentum "
+    "numerator does not cancel. Otherwise the derived change is an upper bound only "
+    "(`docs/research/gain_cotangent_nondegeneracy.md`).")
+
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
     "The covariance-based P_eff reading for a sign-like update assumes conditionally Gaussian coordinates. "

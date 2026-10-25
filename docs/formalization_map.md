@@ -197,6 +197,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - adam_eps_above_noise — conditional numerical regime — finite-width gradient noise can exceed Adam's damping: `assumptions.ADAM_EPS_ABOVE_NOISE`, `calculus.ADAM_EPS_ABOVE_NOISE`
 - aligned head change — conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants: `assumptions.ALIGNED_HEAD_CHANGE`, `primitives.attend.ALIGNED_HEAD_CHANGE`
 - aligned members — conditional modelling assumption — routed members' update directions depend on training data and state: `primitives.grouped.ALIGNED_MEMBERS`, `primitives.grouped.Grouped.assumes`
+- attained step magnitude — conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain, trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md): `assumptions.ATTAINED_STEP_MAGNITUDE`, `calculus.ATTAINED_STEP_MAGNITUDE`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router: `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
 - balanced_flat_spectrum — conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient: `update_norms.BALANCED_FLAT_SPECTRUM`
 - bounded radial share — conditional modelling assumption — the radial component depends on the current input and update: `primitives.norm.Norm.assumes`

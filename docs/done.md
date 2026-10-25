@@ -1,4 +1,9 @@
 # Done
+- **Gain lr attainment (2026-10-25).** `attained step magnitude` stated by damped `Elementwise` (every onset) and
+  `Rotated`; init alignment and step-1 attainment proved for any readout scale, Adam magnitude / pairing lemmas in
+  Lean (`Training/AdamStep.lean`); the trained reference-cotangent premise refuted
+  (`docs/research/gain_cotangent_nondegeneracy.md`).
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

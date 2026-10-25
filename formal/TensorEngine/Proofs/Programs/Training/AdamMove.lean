@@ -5,7 +5,7 @@
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.Training.ActTail
 import TensorEngine.Proofs.Programs.Training.AdamCont
-import TensorEngine.Proofs.Programs.Training.AdamLimit
+import TensorEngine.Proofs.Programs.Training.AdamLargeInit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

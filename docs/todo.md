@@ -822,11 +822,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     `init_std`; `COMPLETE_D_P_TRANSFORMER` `q_norm0` lr and eps; the two MSSP router multipliers;
     `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
     `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`.
-    3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise
-       (`docs/research/gain_cotangent_nondegeneracy.md`). Open: derive it, including a bound for the actual
-       coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and
-       accumulated-moment conditions Adam needs; an engine-checkable form needs the graph IR to identify the reference
-       cotangent. The gain-only GPU transfer sweep needs a JUPITER Slurm bundle.
+    3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated
+       (`attained step magnitude`, every damped elementwise / rotated update), not on cotangent alignment
+       (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any readout
+       scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Open: trained
+       nonvanishing $P(Z^{g_T}\ne0)>0$ (M1/M2); the Kronecker / Orthogonal analogue; the batch delocalisation ratio; the
+       gain-only GPU sweep (JUPITER Slurm bundle).
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
       measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22).

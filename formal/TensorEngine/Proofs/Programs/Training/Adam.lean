@@ -323,9 +323,22 @@ lemma deriv_support_pos_of_integral {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measu
 
 /-! ### Finite-step scalar reduction -/
 
-/-- For `B = d = 1`, unfold one `rsA` hidden-coordinate Adam step. -/
-private theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ)
-    (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+/-- A zero-initialised EMA `y (s + 1) = b y s + (1 - b) a s` is the weighted history of `a`. -/
+theorem ema_unroll {b : ℝ} {y a : ℕ → ℝ} (h0 : y 0 = 0) (h : ∀ s, y (s + 1) = b * y s + (1 - b) * a s)
+    (t : ℕ) : y t = ∑ s ∈ range t, (1 - b) * b ^ (t - 1 - s) * a s := by
+  induction t with
+  | zero => simp [h0]
+  | succ t ih =>
+      rw [h t, ih, sum_range_succ, Finset.mul_sum]
+      simp only [Nat.add_sub_cancel, Nat.sub_self, pow_zero, mul_one]
+      congr 1
+      refine sum_congr rfl fun s hs => ?_
+      rw [show t - s = (t - 1 - s) + 1 by have := mem_range.1 hs; omega, pow_succ]
+      ring
+
+/-- For `B = d = 1`, one `rsA` hidden-coordinate Adam step: the moments and the pre-activation increment
+    `−η · (m̂ / (N̂ + ε)) · x`. -/
+theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
     let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
     let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
     let S' := rsA φ φ' η ε β₁ β₂ 1 ξ (t + 1) θ r
@@ -334,18 +347,11 @@ private theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
     S'.m 0 = β₁ * S.m 0 + (1 - β₁) * (H * x) ∧
       S'.N 0 = Real.sqrt (β₂ * S.N 0 ^ 2 + (1 - β₂) * (H * x) ^ 2) ∧
       hu S'.u (ξ 0) - Z =
-        -η * (((β₁ * S.m 0 + (1 - β₁) * (H * x)) / (1 - β₁ ^ (t + 1))) /
-          (Real.sqrt (β₂ * S.N 0 ^ 2 + (1 - β₂) * (H * x) ^ 2) /
-            Real.sqrt (1 - β₂ ^ (t + 1)) + ε)) * x := by
+        -η * (((S'.m 0) / (1 - β₁ ^ (t + 1))) / (S'.N 0 / Real.sqrt (1 - β₂ ^ (t + 1)) + ε)) * x := by
   dsimp only
   simp only [rsA, hu, Fin.sum_univ_one, Fin.isValue, Nat.cast_one, Real.sqrt_one,
-    mul_one, div_one, sum_range_one, Nat.add_zero, add_zero]
-  constructor
-  · ring
-  constructor
-  · congr 1
-    ring
-  · ring
+    mul_one, div_one, sum_range_one, add_zero]
+  exact ⟨by ring, by congr 1; ring, by ring⟩
 
 /-- For the scalar (`B = d = 1`) recursion, the first moment is the finite
 nonnegative-coefficient EMA of all realised scalar hidden gradients. -/
@@ -355,22 +361,9 @@ theorem rsA_scalar_first_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
     (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).m 0 =
       ∑ s ∈ Finset.range t, (1 - β₁) * β₁ ^ (t - 1 - s) *
         (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
-          φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) := by
-  dsimp only
-  induction t with
-  | zero => simp [rsA]
-  | succ t ih =>
-      rw [rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r |>.1]
-      rw [ih, sum_range_succ]
-      simp only [Nat.add_sub_cancel, pow_zero, mul_one]
-      rw [Finset.mul_sum]
-      apply congrArg₂ (· + ·)
-      · apply Finset.sum_congr rfl
-        intro s hs
-        have hst : s < t := Finset.mem_range.mp hs
-        rw [show t - s = (t - 1 - s) + 1 by omega, pow_succ]
-        ring
-      · simp
+          φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) :=
+  ema_unroll (y := fun s => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).m 0) (by simp [rsA])
+    (fun s => (rsA_scalar_step φ φ' η ε β₁ β₂ x s θ r).1) t
 
 /-- The coefficients in `rsA_scalar_first_moment` are nonnegative on the
 executable Adam domain. -/
@@ -388,25 +381,15 @@ theorem rsA_scalar_second_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
     (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).N 0 ^ 2 =
       ∑ s ∈ Finset.range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
         (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
-          φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) ^ 2 := by
-  dsimp only
-  induction t with
-  | zero => simp [rsA]
-  | succ t ih =>
-      rw [rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r |>.2.1]
-      rw [Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂0.le (sq_nonneg _))
-        (mul_nonneg (sub_nonneg.mpr hβ₂1.le) (sq_nonneg _))), ih, sum_range_succ]
-      simp only [Nat.add_sub_cancel]
-      rw [Finset.mul_sum]
-      apply congrArg₂ (· + ·)
-      · apply Finset.sum_congr rfl
-        intro s hs
-        have hst : s < t := Finset.mem_range.mp hs
-        rw [show t - s = (t - 1 - s) + 1 by omega, pow_succ]
-        ring
-      · simp
+          φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) ^ 2 :=
+  ema_unroll (y := fun s => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).N 0 ^ 2) (by simp [rsA])
+    (fun s => by
+      rw [(rsA_scalar_step φ φ' η ε β₁ β₂ x s θ r).2.1]
+      exact Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂0.le (sq_nonneg _))
+        (mul_nonneg (sub_nonneg.mpr hβ₂1.le) (sq_nonneg _)))) t
 
-private theorem rsA_scalar_second_moment_nonneg (φ φ' : ℝ → ℝ)
+/-- The scalar second-moment accumulator is nonnegative. -/
+theorem rsA_scalar_second_moment_nonneg (φ φ' : ℝ → ℝ)
     (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
     let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
     0 ≤ (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).N 0 := by
@@ -414,7 +397,7 @@ private theorem rsA_scalar_second_moment_nonneg (φ φ' : ℝ → ℝ)
   cases t with
   | zero => simp [rsA]
   | succ t =>
-      rw [rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r |>.2.1]
+      rw [(rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r).2.1]
       exact Real.sqrt_nonneg _
 
 /-- In the scalar recursion, the denominator accumulator is the nonnegative
@@ -437,6 +420,53 @@ theorem rsA_scalar_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 < β₂
     0 ≤ (1 - β₂) * β₂ ^ (t - 1 - s) :=
   mul_nonneg (sub_nonneg.2 hβ₂1.le) (pow_nonneg hβ₂0.le _)
 
+/-- One scalar readout step: the moments and the readout increment. -/
+theorem rsA_scalar_readout_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ)
+    (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
+    let S' := rsA φ φ' η ε β₁ β₂ 1 ξ (t + 1) θ r
+    S'.mv = β₁ * S.mv + (1 - β₁) * (θ t * φ (hu S.u (ξ 0))) ∧
+      S'.Nv = Real.sqrt (β₂ * S.Nv ^ 2 + (1 - β₂) * (θ t * φ (hu S.u (ξ 0))) ^ 2) ∧
+      S'.v - S.v = -η * ((S'.mv / (1 - β₁ ^ (t + 1))) /
+        (S'.Nv / Real.sqrt (1 - β₂ ^ (t + 1)) + ε)) := by
+  dsimp only
+  simp only [rsA, Nat.cast_one, mul_one, div_one, sum_range_one, Nat.add_zero, true_and]
+  ring
+
+/-- The readout first moment is the EMA of the realised readout gradients. -/
+theorem rsA_scalar_readout_first_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ)
+    (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).mv =
+      ∑ s ∈ range t, (1 - β₁) * β₁ ^ (t - 1 - s) *
+        (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0))) :=
+  ema_unroll (y := fun s => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).mv) (by simp [rsA])
+    (fun s => (rsA_scalar_readout_step φ φ' η ε β₁ β₂ x s θ r).1) t
+
+/-- The readout second moment is the square root of the EMA of the squared readout gradients. -/
+theorem rsA_scalar_readout_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (hβ₂ : 0 < β₂)
+    (hβ₂' : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).Nv =
+      Real.sqrt (∑ s ∈ range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
+        (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0))) ^ 2) := by
+  dsimp only
+  have hsq : ∀ t, (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) t θ r).Nv ^ 2 =
+      ∑ s ∈ range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
+        (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).u (fun _ => x))) ^ 2 :=
+    ema_unroll (y := fun s => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).Nv ^ 2) (by simp [rsA])
+      fun s => by
+        rw [(rsA_scalar_readout_step φ φ' η ε β₁ β₂ x s θ r).2.1]
+        exact Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂.le (sq_nonneg _))
+          (mul_nonneg (sub_nonneg.mpr hβ₂'.le) (sq_nonneg _)))
+  rw [← hsq t, Real.sqrt_sq]
+  cases t with
+  | zero => simp [rsA]
+  | succ t =>
+      rw [(rsA_scalar_readout_step φ φ' η ε β₁ β₂ x t θ r).2.1]
+      exact Real.sqrt_nonneg _
+
 /-- For `B = d = 1`, telescope the pre-activation increments through step `t`. -/
 private theorem rsA_scalar_preactivation_telescope (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
     (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
@@ -449,23 +479,8 @@ private theorem rsA_scalar_preactivation_telescope (φ φ' : ℝ → ℝ) (η ε
           ((rsA φ φ' η ε β₁ β₂ 1 ξ (s + 1) θ r).N 0 /
             Real.sqrt (1 - β₂ ^ (s + 1)) + ε))) * x := by
   dsimp only
-  induction t with
-  | zero => simp
-  | succ t ih =>
-      let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
-      let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
-      let S' := rsA φ φ' η ε β₁ β₂ 1 ξ (t + 1) θ r
-      obtain ⟨hm, hN, hZ⟩ := rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r
-      have hinc : hu S'.u (ξ 0) - hu S.u (ξ 0) =
-          (-η * ((S'.m 0 / (1 - β₁ ^ (t + 1))) /
-            (S'.N 0 / Real.sqrt (1 - β₂ ^ (t + 1)) + ε))) * x := by
-        rw [hm, hN]
-        exact hZ
-      rw [sum_range_succ]
-      change hu S'.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0) = _
-      rw [show hu S'.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0) =
-        (hu S.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0)) +
-          (hu S'.u (ξ 0) - hu S.u (ξ 0)) by ring, ih, hinc]
+  rw [← sum_range_sub (fun s => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).u (fun _ => x))]
+  exact sum_congr rfl fun s _ => (rsA_scalar_step φ φ' η ε β₁ β₂ x s θ r).2.2
 
 /-- L1: on the executable Adam domain, the scalar pre-activation displacement
 is the sum of bias-corrected directions written entirely in finite gradient

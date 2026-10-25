@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-25--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
 
@@ -293,10 +294,9 @@ The six-input batch construction has exact population first-step orthogonality; 
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
 
-The constant Adam gain lr survives initialized cross-entropy: the proved sign-flip bound is $O_p(n^{-1/3})$ and the
-induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
-finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
-Three reset-moment Adam steps are finite-width evidence only.
+The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
+readout scale, stated (`attained step magnitude`) for every damped update; trained attainment reduces to a nonvanishing
+width limit, open. The reference-cotangent premise fails for trained weights ([log](findings_log.md#2026-10-25--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)).
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 Injective fixed-entry feature selection has backward moment exponent equal to its output/input logical-size ratio;

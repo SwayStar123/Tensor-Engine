@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-25 — Gain lr rests on attained step magnitude, not cotangent alignment
+
+Refines 2026-10-15 "Cross-entropy gain-lr correction leaves trained weights open". No coefficient reads cotangent
+alignment: the gain lr needs the Adam step to attain its size on the input's energy (A1). The engine read every damped
+step bound as attained without saying so (`ADAM_STEP_BOUND` is an upper bound; `solve` attains an update with its
+gradient); it now states `attained step magnitude` for damped elementwise and rotated updates. Proved: at init, for any
+readout scale ($R_{ij}=\Theta(n^{-1/2})$ included) and any logit-function cotangent, $\sum|g_j|\ge(\sqrt{2/\pi}\kappa-o(1))
+\|q\|\|h\|$ and step-1 (A1), with $O_p(n^{-1/2})$ errors (supersedes the $n^{-1/3}$ sign-flip route). Contradicts its
+premise: $\langle e,h\rangle$ equals the trained cross-entropy gap minus its init value, so a trained cotangent is not a
+small perturbation of the reference one whenever that gap is Θ(1). Open: the trained width limit's nonvanishing, the
+spectral (Kronecker / Orthogonal) analogue, the batch ratio (`docs/research/gain_cotangent_nondegeneracy.md`).
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

@@ -36,8 +36,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated,
-                          Structure)
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
+                          Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -509,12 +509,11 @@ class Elementwise(Transform):
 
     @property
     def assumes(self):
-        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-        return assumptions + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
+        return self.assumptions_for(1) + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
 
     def assumptions_for(self, first_update: int | None) -> tuple:
         if first_update == 1:
-            return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+            return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + ((ATTAINED_STEP_MAGNITUDE,) if self.damped else ())
         return self.assumes
 
     @property
@@ -1011,11 +1010,11 @@ class Rotated(Transform):
     @property
     def assumes(self):
         if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
-            return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
+            return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, ATTAINED_STEP_MAGNITUDE
         derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
         if self.left and self.right and self._spreads == (0, 0):  # rank one: one nonzero rotated coordinate
-            return derived + (DAMPING_ABOVE_ROUNDOFF,)
-        return derived
+            derived += (DAMPING_ABOVE_ROUNDOFF,)
+        return derived + (ATTAINED_STEP_MAGNITUDE,)              # Adam's damping in the rotated basis
 
     @property
     def executable(self):

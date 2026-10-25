@@ -4,9 +4,9 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                                       SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
-                                       VANISHING_Z_DOT)
+from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE,
+                                       CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, SIMPLE_GIA_CHECK, STATED_DESIDERATA,
+                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT)
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import param_geometry
@@ -381,11 +381,13 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
                                         POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
-    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
-    assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    adam = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
+    assert Elementwise().assumes == (*adam, ADAM_EPS_ABOVE_NOISE)
+    assert Elementwise(power=2).assumes == adam
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (*adam, ADAM_EPS_ABOVE_NOISE, *orthogonal)
+    assert ATTAINED_STEP_MAGNITUDE in Rotated().assumes and ATTAINED_STEP_MAGNITUDE in Rotated(rank="full").assumes
+    assert ATTAINED_STEP_MAGNITUDE not in Kronecker().assumes + Orthogonal().assumes   # open: the note's section 5
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         d = derive_for(mlp(), optimizer)
@@ -394,13 +396,11 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated
                      if s not in primitive | capture and not s.name.startswith(BROADCAST_MEAN_PREFIX))
 
-    assert transforms(MUON) == (
-        *orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
-    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, *adam)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (*adam, POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
+    assert transforms(ADAM) == adam
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    assert transforms(Chain(Kronecker())) == adam
 
 
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():

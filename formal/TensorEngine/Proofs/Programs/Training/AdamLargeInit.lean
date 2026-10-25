@@ -1,7 +1,5 @@
-/- The scalar Adam row at large initial pre-activation (`B = d = 1`): the engine's Adam hidden-layer lr assumes hidden
-   features keep moving at every step (feature learning). `rsA` is the width limit of the executed μP Adam run
-   `trajA`; as Z₀ = R → ∞ with φ(z)/z → 1 and φ' → 1, the pre-activations diverge, the readout tends to `vLim` (ε-free
-   Adam on θ) and the hidden first moment tends to `mLim`. -/
+/- The scalar Adam row at large initial pre-activation (`B = d = 1`), for `adam_moving_event`: as `R → ∞` the readout
+   tends to `vLim` and the hidden first moment to `mLim`. -/
 import TensorEngine.Proofs.Programs.Training.AdamDrift
 import TensorEngine.Proofs.Programs.Training.AdamTail
 
@@ -80,7 +78,9 @@ private lemma rsA_scalar_large_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x 
       ((rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) (q + 1) θ ![R / x, v₀]).mv / (1 - β₁ ^ (q + 1))) /
         ((rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) (q + 1) θ ![R / x, v₀]).Nv /
           Real.sqrt (1 - β₂ ^ (q + 1)) + ε)) atTop (𝓝 (tailA β₁ β₂ θ q)) := by
-  set F := fun j R => φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x)) / R
+  set Z : ℕ → ℝ → ℝ := fun j R =>
+    hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x) with hZdef
+  set F := fun j R => φ (Z j R) / R with hFdef
   have hF : ∀ j, Tendsto (F j) atTop (𝓝 1) := fun j =>
     rsA_scalar_large_ratio hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ hφ j
   have hM : Tendsto (fun R => ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * F j R)) atTop
@@ -103,7 +103,7 @@ private lemma rsA_scalar_large_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x 
       simpa [hc.ne', (pow_pos hβ₂ _).ne'] using this
     refine tendsto_const_nhds.congr fun R => ?_
     have hm := rsA_scalar_readout_first_moment φ φ' η ε β₁ β₂ x (q + 1) θ ![R / x, v₀]
-    simp only at hm
+    dsimp only at hm
     rw [hm, sum_eq_zero fun j hj => by rw [hz j hj]; ring, tailA,
       show tailP β₁ θ q = 0 from sum_eq_zero fun j hj => by rw [hz j hj, mul_zero]]
     simp
@@ -114,26 +114,26 @@ private lemma rsA_scalar_large_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x 
   rw [add_zero] at hden
   have h := (hM.div_const (1 - β₁ ^ (q + 1))).div hden (div_pos (Real.sqrt_pos.2 hD) hb).ne'
   refine h.congr' ((eventually_gt_atTop 0).mono fun R hR => ?_)
-  have hm := rsA_scalar_readout_first_moment φ φ' η ε β₁ β₂ x (q + 1) θ ![R / x, v₀]
-  have hn := rsA_scalar_readout_second_moment_sqrt φ φ' η ε β₁ β₂ x hβ₂ hβ₂' (q + 1) θ ![R / x, v₀]
-  simp only [Nat.add_sub_cancel] at hm hn
+  have hm : (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) (q + 1) θ ![R / x, v₀]).mv =
+      ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * φ (Z j R)) := by
+    have := rsA_scalar_readout_first_moment φ φ' η ε β₁ β₂ x (q + 1) θ ![R / x, v₀]
+    simpa only [Nat.add_sub_cancel] using this
+  have hn : (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) (q + 1) θ ![R / x, v₀]).Nv =
+      Real.sqrt (∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) * (θ j * φ (Z j R)) ^ 2) := by
+    have := rsA_scalar_readout_second_moment_sqrt φ φ' η ε β₁ β₂ x hβ₂ hβ₂' (q + 1) θ ![R / x, v₀]
+    simpa only [Nat.add_sub_cancel] using this
   simp only [Pi.div_apply, id, hm, hn]
   have hnum : ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * F j R) =
-      (∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) *
-        (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x)))) / R := by
+      (∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * φ (Z j R))) / R := by
     rw [Finset.sum_div]
     exact sum_congr rfl fun j _ => by simp only [F]; ring
   have hsq : ∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) * (θ j * F j R) ^ 2 =
-      (∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) *
-        (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x))) ^ 2) /
-          R ^ 2 := by
+      (∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) * (θ j * φ (Z j R)) ^ 2) / R ^ 2 := by
     rw [Finset.sum_div]
     exact sum_congr rfl fun j _ => by simp only [F]; field_simp
   rw [hnum, hsq, Real.sqrt_div' _ (sq_nonneg R), Real.sqrt_sq hR.le]
-  set A := ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) *
-    (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x)))
-  set B := Real.sqrt (∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) *
-    (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x))) ^ 2)
+  set A := ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * φ (Z j R))
+  set B := Real.sqrt (∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) * (θ j * φ (Z j R)) ^ 2)
   rw [show A / R / (1 - β₁ ^ (q + 1)) = A / (1 - β₁ ^ (q + 1)) / R by ring,
     show B / R / Real.sqrt (1 - β₂ ^ (q + 1)) + ε / R = (B / Real.sqrt (1 - β₂ ^ (q + 1)) + ε) / R by ring,
     div_div_div_cancel_right₀ hR.ne']
@@ -152,7 +152,7 @@ theorem rsA_scalar_large_readout {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x : �
   rw [e] at h
   refine h.congr fun R => ?_
   have ht := rsA_scalar_readout_telescope φ φ' η ε β₁ β₂ x s θ ![R / x, v₀]
-  simp only at ht
+  dsimp only at ht
   rw [(rsA_scalar_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).2] at ht
   linarith
 

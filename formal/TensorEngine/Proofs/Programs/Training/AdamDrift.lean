@@ -1,7 +1,5 @@
-/- Bounded Adam drift of the scalar row (`B = d = 1`): the engine's Adam hidden-layer lr assumes hidden features keep
-   moving at every step (feature learning). `rsA` is the width limit of the executed μP Adam run `trajA`; here the
-   bias-corrected step size is bounded independently of the gradients (`rsA_moment_bound`), so the pre-activation and
-   readout drift by at most η Σ C(q+1), and the readout moments and telescope are explicit histories. -/
+/- Bounded Adam drift of the scalar row (`B = d = 1`) for `adam_moving_event`: the bias-corrected step is at most `adamC`
+   independently of the gradients, so the pre-activation and readout drift by at most `η Σ adamC`. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.Adam
@@ -13,12 +11,13 @@ noncomputable section
 
 namespace TensorEngine.Programs.Training
 
-/-- The gradient-free bound on the bias-corrected Adam step size at step `s`. -/
+/-- The gradient-free bound on the bias-corrected Adam step size at step `s`, read off the `rsA` moment bound `momK`
+    (cruder than `UpdateActions.adamCS`, whose use would need the `rsA` state matched to an `adamDir` history). -/
 def adamC (β₁ β₂ : ℝ) (s : ℕ) : ℝ := momK β₁ β₂ s * Real.sqrt (1 - β₂ ^ s) / (1 - β₁ ^ s)
 
 /-- The bias-corrected Adam step is bounded by `adamC` whenever `|m| ≤ momK · N`. -/
 theorem rsA_scalar_step_bound {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
-    (hε : 0 ≤ ε) {m N : ℝ} (hN : 0 ≤ N) (hm : |m| ≤ momK β₁ β₂ s * N) (hs : 1 ≤ s) :
+    (hε : 0 ≤ ε) {s : ℕ} {m N : ℝ} (hN : 0 ≤ N) (hm : |m| ≤ momK β₁ β₂ s * N) (hs : 1 ≤ s) :
     |(m / (1 - β₁ ^ s)) / (N / Real.sqrt (1 - β₂ ^ s) + ε)| ≤ adamC β₁ β₂ s := by
   have ha : 0 < 1 - β₁ ^ s := sub_pos.2 (pow_lt_one₀ hβ₁ hβ₁' (by omega))
   have hb : 0 < Real.sqrt (1 - β₂ ^ s) :=
@@ -40,34 +39,6 @@ theorem rsA_scalar_step_bound {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ
           mul_le_mul_of_nonneg_left hND hK
       _ = _ := by field_simp
 
-/-- One scalar hidden step: the pre-activation moves by `−η · ratio · x`. -/
-private theorem rsA_scalar_hidden_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ)
-    (r : Fin 2 → ℝ) :
-    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
-    let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
-    let S' := rsA φ φ' η ε β₁ β₂ 1 ξ (t + 1) θ r
-    hu S'.u (ξ 0) - hu S.u (ξ 0) =
-      -η * (((S'.m 0) / (1 - β₁ ^ (t + 1))) /
-        (S'.N 0 / Real.sqrt (1 - β₂ ^ (t + 1)) + ε)) * x := by
-  dsimp only
-  simp only [rsA, hu, Fin.sum_univ_one, Fin.isValue, Nat.cast_one, Real.sqrt_one, mul_one, div_one,
-    sum_range_one, add_zero]
-  ring
-
-/-- One readout step. -/
-private theorem rsA_scalar_readout_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ)
-    (r : Fin 2 → ℝ) :
-    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
-    let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
-    let S' := rsA φ φ' η ε β₁ β₂ 1 ξ (t + 1) θ r
-    S'.mv = β₁ * S.mv + (1 - β₁) * (θ t * φ (hu S.u (ξ 0))) ∧
-      S'.Nv = Real.sqrt (β₂ * S.Nv ^ 2 + (1 - β₂) * (θ t * φ (hu S.u (ξ 0))) ^ 2) ∧
-      S'.v - S.v = -η * ((S'.mv / (1 - β₁ ^ (t + 1))) /
-        (S'.Nv / Real.sqrt (1 - β₂ ^ (t + 1)) + ε)) := by
-  dsimp only
-  simp only [rsA, Nat.cast_one, mul_one, div_one, sum_range_one, Nat.add_zero, true_and]
-  ring
-
 /-- The pre-activation and readout of the scalar row drift by at most `η Σ adamC` (times `|x|`). -/
 theorem rsA_scalar_drift (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (x : ℝ) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
     (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
@@ -81,7 +52,7 @@ theorem rsA_scalar_drift (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (x : �
   constructor
   · rw [← Finset.sum_range_sub (fun q => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) q θ r).u (fun _ => x)), Finset.mul_sum]
     refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun q _ => ?_)
-    rw [rsA_scalar_hidden_step φ φ' η ε β₁ β₂ x q θ r, abs_mul, abs_mul, hη']
+    rw [(rsA_scalar_step φ φ' η ε β₁ β₂ x q θ r).2.2, abs_mul, abs_mul, hη']
     have h1 := rsA_scalar_step_bound hβ₁ hβ₁' hβ₂ hβ₂' hε (s := q + 1) ((hb (q + 1) θ r).1 0).1
       ((hb (q + 1) θ r).1 0).2 (Nat.le_add_left 1 q)
     calc η * |_| * |x| = η * |x| * |_| := by ring
@@ -91,53 +62,6 @@ theorem rsA_scalar_drift (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (x : �
     rw [(rsA_scalar_readout_step φ φ' η ε β₁ β₂ x q θ r).2.2, abs_mul, hη']
     exact mul_le_mul_of_nonneg_left (rsA_scalar_step_bound hβ₁ hβ₁' hβ₂ hβ₂' hε (s := q + 1) (hb (q + 1) θ r).2.1
       (hb (q + 1) θ r).2.2 (Nat.le_add_left 1 q)) hη
-
-/-- The readout first moment is the EMA of the realised readout gradients. -/
-theorem rsA_scalar_readout_first_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ)
-    (r : Fin 2 → ℝ) :
-    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
-    (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).mv =
-      ∑ s ∈ range t, (1 - β₁) * β₁ ^ (t - 1 - s) *
-        (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0))) := by
-  dsimp only
-  induction t with
-  | zero => simp [rsA]
-  | succ t ih =>
-      rw [(rsA_scalar_readout_step φ φ' η ε β₁ β₂ x t θ r).1, ih, sum_range_succ]
-      simp only [Nat.add_sub_cancel]
-      rw [Finset.mul_sum]
-      apply congrArg₂ (· + ·)
-      · apply Finset.sum_congr rfl
-        intro s hs
-        have hst : s < t := Finset.mem_range.mp hs
-        rw [show t - s = (t - 1 - s) + 1 by omega, pow_succ]
-        ring
-      · simp
-
-/-- The readout second moment is the square root of the EMA of the squared readout gradients. -/
-theorem rsA_scalar_readout_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (hβ₂ : 0 < β₂)
-    (hβ₂' : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
-    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
-    (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).Nv =
-      Real.sqrt (∑ s ∈ range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
-        (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0))) ^ 2) := by
-  dsimp only
-  induction t with
-  | zero => simp [rsA]
-  | succ t ih =>
-      rw [(rsA_scalar_readout_step φ φ' η ε β₁ β₂ x t θ r).2.1, ih,
-        Real.sq_sqrt (sum_nonneg fun s _ => mul_nonneg (mul_nonneg (sub_nonneg.2 hβ₂'.le)
-          (pow_nonneg hβ₂.le _)) (sq_nonneg _)), sum_range_succ]
-      congr 1
-      simp only [Nat.add_sub_cancel]
-      rw [Finset.mul_sum]
-      apply congrArg₂ (· + ·)
-      · apply Finset.sum_congr rfl
-        intro s hs
-        have hst : s < t := Finset.mem_range.mp hs
-        rw [show t - s = (t - 1 - s) + 1 by omega, pow_succ]
-        ring
-      · simp
 
 /-- The readout moves by the telescoping sum of its bias-corrected Adam steps. -/
 theorem rsA_scalar_readout_telescope (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ)
