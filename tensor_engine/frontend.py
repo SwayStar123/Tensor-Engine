@@ -239,6 +239,12 @@ IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "view", "reshape", *IDENTITY_METHODS}
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
               "new_empty", "uniform_"}
+FEATURE_MAP_USE = ("a feature map of integer inputs (e.g. a sinusoidal timestep embedding) enters the network only "
+                   "through a linear map")
+EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
+                        "an embedding reads")
+FIXED_INDEX_EMBEDDING = ("an embedding read at a fixed index table (e.g. relative-position buckets) is a learned "
+                         "position bias; added to attention scores it needs a score-bias rule the engine does not have")
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -1754,7 +1760,8 @@ class _Builder:
             elif (isinstance(source, fx.Node) and source.op == "call_method"
                   and source.target == "size" and len(source.args) == 1):
                 shape_source = source.args[0]
-        elif value.op == "call_method" and value.target == "size" and len(value.args) == 2:
+        elif (value.op == "call_method" and value.target == "size"
+              or value.target is torch.ops.aten.sym_size.int) and len(value.args) == 2:
             shape_source, axis = value.args
         shaped = self.values.get(shape_source.name) if isinstance(shape_source, fx.Node) else None
         if isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes:
@@ -2172,8 +2179,7 @@ class _Builder:
                 feature_map or integer and any(v.kind == "const" for v in values)):
             return Value(None, [], "feature_map")
         if feature_map and n1.target is not F.linear:
-            raise FrontendError(f"{n1.name}: a feature map of integer inputs (e.g. a sinusoidal timestep embedding) "
-                                "enters the network only through a linear map")
+            raise FrontendError(f"{n1.name}: {EMBEDDED_FEATURE_MAP if n1.target is F.embedding else FEATURE_MAP_USE}")
         positions = [v for v in values if v.kind == "ids" and v.encoding == "position_index"]
         tables = [v for v in values if v.kind == "const"]
         # A function of position indices and fixed tables only is a fixed table (a causal or window mask, rotary
@@ -2190,9 +2196,7 @@ class _Builder:
                 return self.tuple_value(n1)
             return tuple(r[n1.name] for r in self.records)
         if n1.target is F.embedding and isinstance(tensor_args[0], Value) and tensor_args[0].kind == "const":
-            raise FrontendError(f"{n1.name}: an embedding read at a fixed index table (e.g. relative-position "
-                                "buckets) is a learned position bias; added to attention scores it needs a score-bias "
-                                "rule the engine does not have")
+            raise FrontendError(f"{n1.name}: {FIXED_INDEX_EMBEDDING}")
         if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
             params = sorted({v.param for v in values if v.kind == "param"})
             if len(params) > 1:
@@ -2455,10 +2459,16 @@ class _Builder:
         mod = self.modules[0][n.target]
         x = self.val(n.args[0])
         path = n.target
+        if isinstance(x, Value) and x.kind == "feature_map":
+            if not isinstance(mod, nn.Linear):
+                raise FrontendError(f"{path}: {EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE}")
+            x = self.feature_input(n.args[0])
         if isinstance(mod, nn.MultiheadAttention):
             return self.multihead_attention(n, mod)
         s1 = self.shapes(n)[0]
         if isinstance(mod, nn.Embedding):
+            if x.kind == "const":
+                raise FrontendError(f"{path}: {FIXED_INDEX_EMBEDDING}")
             builds = [m[n.target] for m in self.modules]
             if any(b.max_norm is not None for b in builds):
                 raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
@@ -3938,7 +3948,8 @@ class _Builder:
                     group_out.append(j)
                     p_out = mul(p_out, outs[j])
             parts = [x.axes[k] for k in group_in]
-            if (len(group_out) == 1 and len(parts) > 1 and parts[0].role == "batch" and parts[0].merged is None
+            if (x.kind == "float" and len(group_out) == 1 and len(parts) > 1 and parts[0].role == "batch"
+                    and parts[0].merged is None
                     and all(axis.role == "pos" and axis.merged is None for axis in parts[1:])):
                 axes.append(Axis("batch", merged=tuple((axis, ins[k]) for axis, k in zip(parts, group_in))))
                 flattened = True
@@ -3972,7 +3983,7 @@ class _Builder:
             # tokens flattened into rows (or restored) for row-wise maps: the executor keeps its layout
             tokens = max(axes, x.axes, key=len)
             roles = tuple(axis.role for role in ("batch", "pos", "feat") for axis in tokens if axis.role == role)
-            if x.kind != "float" or self.feat_dims(axes) != self.feat_dims(x.axes) or x.storage_axes != roles \
+            if self.feat_dims(axes) != self.feat_dims(x.axes) or x.storage_axes != roles \
                     or x.physical_axes not in (None, list(roles)):
                 raise FrontendError(f"{n.name}: flattening batch and positions needs a canonical token layout "
                                     "with unchanged features")

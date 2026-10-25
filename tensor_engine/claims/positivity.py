@@ -527,10 +527,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
+    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'):
+        "upper_only: gelu_tanh has no claim; its lower bound at an O(1) input (as gelu's) is not stated",
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
     # sin has no claim: (2/pi)|z| <= |sin z| for |z| <= pi/2 (activations.py), attained at an O(1) input
     ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'exact',
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'):
@@ -545,6 +549,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'):
+        "upper_only: act_backward_lower does not cover gelu_tanh (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',

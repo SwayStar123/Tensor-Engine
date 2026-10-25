@@ -316,7 +316,9 @@ def test_keyword_runtime_id_comparison_is_rejected(operation, operand, all_keywo
             mask = compare(input=positions, other=ids) if all_keywords else compare(positions, other=ids)
             return self.embed(ids) * mask.unsqueeze(-1)
 
-    with pytest.raises(FrontendError, match=rf"unsupported op.*{operation}"):
+    # against a buffer the comparison is a feature map of the ids (`frontend.FEATURE_MAP_USE`)
+    reason = rf"unsupported op.*{operation}" if operand == "positions" else "only through a linear map"
+    with pytest.raises(FrontendError, match=reason):
         trace(RuntimeMask, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
 
 
@@ -328,7 +330,7 @@ def test_sym_size_on_physical_layout_is_metadata_only():
 
         def forward(self, x):
             height = torch.ops.aten.sym_size.int(x, 2)
-            return x * height
+            return x.reshape(x.shape[0], x.shape[1], height, -1)
 
     trace(SpatialSize, lambda _: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
 
@@ -2389,8 +2391,9 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
 
 
 @pytest.mark.parametrize("operation, dtype, reason", [
-    ("ones_like", torch.bfloat16, "not an elementwise map"),
-    ("ones_like", torch.float64, "not an elementwise map"),
+    # ones_like reads only the parameter's shape: a fixed table, growing with width
+    ("ones_like", torch.bfloat16, "table that grows with a scaling axis"),
+    ("ones_like", torch.float64, "table that grows with a scaling axis"),
     ("softmax_dtype", torch.bfloat16, "parameter view of 'weight'.*executable"),
         ("ones_buffer", torch.bfloat16, "requires a fixed O\\(1\\) initial constant"),
     ("to_int", torch.float32, "not an elementwise map"),
@@ -2451,7 +2454,7 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
     traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
                    check=False)  # GraphModel does not execute stateful buffer mutation.
     assert not traced.constant_parameter_maps
-    assert len(records) == 2
+    assert len(records) == 4          # two builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
         assert torch.equal(model.buf, before)
     for values, snapshots in records:
@@ -4460,7 +4463,8 @@ def test_non_token_layout_scalar_multiplication_executes_exactly():
 
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["add", "multiply"])
-def test_equal_shape_width_dependent_table_rejects(check, operation):
+def test_equal_shape_width_dependent_table_rejects_or_scales(check, operation):
+    """Added, a width-dependent table is no fixed offset; multiplied, a one-element table is a scalar constant."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -4471,8 +4475,12 @@ def test_equal_shape_width_dependent_table_rejects(check, operation):
             y = self.proj(x)
             return y + self.table if operation == "add" else y * self.table
 
-    with pytest.raises(FrontendError, match="fixed table values differ"):
-        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+    if operation == "add":
+        with pytest.raises(FrontendError, match="fixed table values differ"):
+            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+    else:
+        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+        assert [op.attrs["factor"] for op in traced.graph.ops if op.kind == "scale"] == [n(1)]
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -4719,7 +4727,7 @@ def test_fixed_table_products_execute_or_reject_reciprocal(operation, check, val
         def __init__(self, width):
             super().__init__()
             self.proj = nn.Linear(3, width)
-            self.register_buffer("table", torch.tensor([value]))
+            self.register_buffer("table", torch.full((3, 1), value))      # one entry per position
 
         def forward(self, x):
             y = self.proj(x)

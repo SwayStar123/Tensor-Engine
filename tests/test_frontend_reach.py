@@ -1,0 +1,296 @@
+"""Frontend rules for the code paths current community models trace through (`test_community_model_corpus.py`):
+runtime-built masks, hand-written norms and activations, KV-cache and GQA shapes, token flattening, Dynamo-inlined
+modules and integer-input feature maps. Every trace runs the graph-equals-model check."""
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import Mono
+from tensor_engine.frontend import FrontendError, trace
+
+TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
+
+
+class _Block(nn.Module):
+    """A projection followed by ``body(self, y)``, read out by a linear map."""
+
+    def __init__(self, width, body):
+        super().__init__()
+        self.width = width
+        self.body = body
+        self.proj = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        return self.out(self.body(self, self.proj(x)))
+
+
+def _trace(body, **options):
+    return trace(lambda width: _Block(width, body), TOKENS, (8, 16), {"x": "BTF"}, **options)
+
+
+def _kinds(traced):
+    return [op.kind for op in traced.graph.ops]
+
+
+def _attention(mask_of):
+    def body(self, y):
+        b, t, _ = y.shape
+        q = k = v = y.view(b, t, 2, -1).transpose(1, 2)
+        positions = torch.arange(t)
+        mask = mask_of(positions[None, None, :, None], positions[None, None, None, :]).expand(b, -1, t, t)
+        return F.scaled_dot_product_attention(q, k, v, attn_mask=mask).transpose(1, 2).reshape(b, t, -1)
+    return body
+
+
+def test_runtime_built_causal_mask_is_a_fixed_causal_table():
+    traced = _trace(_attention(lambda q, k: k <= q))
+    assert next(op for op in traced.graph.ops if op.kind == "softmax").attrs["mask"] == "causal"
+
+
+def test_runtime_built_window_mask_is_a_keymask():
+    """transformers' sliding window: ``kv > q - window`` and ``kv <= q``, combined with ``&``."""
+    traced = _trace(_attention(lambda q, k: (k > q - 2) & (k <= q)))
+    assert next(op for op in traced.graph.ops if op.kind == "keymask").attrs["count"] == 2
+
+
+def test_position_index_arithmetic_is_a_fixed_table():
+    """Rotary angles: position indices times a frequency buffer, through cos."""
+    def body(self, y):
+        angles = torch.arange(y.shape[1])[:, None].float() * torch.full((1,), 0.5)
+        return y * angles.cos()
+    traced = _trace(body)
+    assert any(op.kind == "scale" and "table_value" in op.attrs for op in traced.graph.ops)
+
+
+@pytest.mark.parametrize("spelling", ["rsqrt", "sqrt", "square", "self_product"])
+def test_hand_written_rms_norm_is_an_rms_norm(spelling):
+    def body(self, y):
+        z = y.to(torch.float32)
+        square = z.square() if spelling == "square" else z * z if spelling == "self_product" else z.pow(2)
+        variance = square.mean(-1, keepdim=True) + 1e-6
+        return z / torch.sqrt(variance) if spelling == "sqrt" else z * torch.rsqrt(variance)
+    traced = _trace(body)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["norm_kind"] == "rms" and norm.attrs["eps"] == 1e-6
+
+
+def test_mean_square_without_keepdim_is_not_an_rms_norm():
+    def body(self, y):
+        return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
+    with pytest.raises(FrontendError, match="pow"):
+        _trace(body)
+
+
+def test_concatenating_an_empty_cache_is_the_identity():
+    def body(self, y):
+        b, t, _ = y.shape
+        q = y.view(b, t, 2, -1).transpose(1, 2)
+        k = torch.cat([torch.tensor([]), q], dim=-2)
+        return F.scaled_dot_product_attention(q, k, k).transpose(1, 2).reshape(b, t, -1)
+    assert "concat" not in _kinds(_trace(body))
+
+
+def test_grouped_query_heads_copied_per_query_head():
+    """transformers' ``repeat_kv``: each of width / 8 key heads copied to the 2 query heads of its group."""
+    class Grouped(_Block):
+        def __init__(self, width):
+            super().__init__(width, Grouped.attend)
+            self.key = nn.Linear(width, width // 2, bias=False)
+
+        @staticmethod
+        def attend(self, y):
+            b, t, _ = y.shape
+            q = y.view(b, t, -1, 4).transpose(1, 2)
+            k = self.key(y).view(b, t, -1, 4).transpose(1, 2)
+            k = k[:, :, None].expand(b, k.shape[1], 2, t, 4).reshape(b, -1, t, 4)
+            return F.scaled_dot_product_attention(q, k, k).transpose(1, 2).reshape(b, t, -1)
+
+    traced = trace(Grouped, TOKENS, (8, 16), {"x": "BTF"})
+    assert "expand" in _kinds(traced)
+
+
+def test_copies_over_a_runtime_extent_stay_ambiguous():
+    def body(self, y):
+        return y.transpose(1, 2)[:, :, None, :].expand(-1, -1, y.shape[1], -1).sum(2).transpose(1, 2)
+    with pytest.raises(FrontendError, match="ambiguous"):
+        _trace(body)
+
+
+def test_check_computes_through_explicit_float32_casts():
+    """The module computes in float32 inside a float64 check; the graph models casts as identity."""
+    def body(self, y):
+        return torch.tanh(y.to(torch.float32) * 0.3).to(y.dtype)
+    _trace(body)
+
+
+def test_one_element_buffer_is_a_scalar_constant():
+    """Gemma's embedding scale: a 0-d buffer sqrt(width)."""
+    class Scaled(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y * self.scale)
+            self.register_buffer("scale", torch.tensor(width ** 0.5))
+
+    traced = trace(Scaled, TOKENS, (8, 16), {"x": "BTF"})
+    linear = next(op for op in traced.graph.ops if op.param is traced.graph.params["proj.weight"])
+    assert linear.attrs["factor"] == Mono.of(width=Fraction(1, 2))
+
+
+def test_width_dependent_table_rejects_with_its_reason():
+    class Rotated(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y * self.table)
+            self.register_buffer("table", torch.linspace(0.5, 1.0, width))
+
+    with pytest.raises(FrontendError, match="table that grows with a scaling axis"):
+        trace(Rotated, TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("form", ["function", "module"])
+def test_tanh_gelu_option_selects_its_activation(form):
+    class Gelu(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: F.gelu(y, approximate="tanh") if form == "function"
+                             else self.gelu(y))
+            self.gelu = nn.GELU(approximate="tanh")
+
+    traced = trace(Gelu, TOKENS, (8, 16), {"x": "BTF"})
+    assert next(op for op in traced.graph.ops if op.kind == "act").attrs["fn"] == "gelu_tanh"
+
+
+def test_unregistered_activation_option_rejects():
+    with pytest.raises(FrontendError, match="select no registry activation"):
+        _trace(lambda self, y: F.softplus(y, beta=2.0))
+
+
+def test_hand_written_tanh_gelu_is_its_activation():
+    """GPT-2's ``gelu_new``, operands in another order than the registry formula."""
+    def body(self, y):
+        inner = (y + torch.pow(y, 3.0) * 0.044715) * math.sqrt(2.0 / math.pi)
+        return y * 0.5 * (torch.tanh(inner) + 1.0)
+    traced = _trace(body)
+    assert [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"] == ["gelu_tanh"]
+
+
+def test_formula_with_a_shared_intermediate_is_not_rewritten():
+    def body(self, y):
+        cube = torch.pow(y, 3.0)
+        gelu = 0.5 * y * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (y + 0.044715 * cube)))
+        return gelu + cube
+    with pytest.raises(FrontendError, match="pow"):
+        _trace(body)
+
+
+class _Patches(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 2, stride=2)
+        self.cls = nn.Parameter(torch.randn(1, 1, width))
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, image):
+        image = self.conv(image).flatten(2).transpose(1, 2)    # rebinds the argument name, as diffusers does
+        image = torch.cat((self.cls.expand(image.shape[0], -1, -1), image), dim=1)
+        return self.out(F.scaled_dot_product_attention(image, image, image))
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+def test_patches_with_a_class_token_trace_under_fx_and_dynamo(use_export):
+    """Dynamo inlines the Conv2d into torch.conv2d (refolded to the module) and names values after variables."""
+    traced = trace(_Patches, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"},
+                   use_export=use_export)
+    assert any("spatial" in op.attrs for op in traced.graph.ops)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["source_extent"][1] == 1          # the class token, not the patch count
+
+
+def test_addmm_with_flattened_tokens_is_a_linear_map():
+    """GPT-2's Conv1D: rows of flattened tokens times a stored (in, out) weight."""
+    class Conv1D(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.weight = nn.Parameter(torch.randn(width, 2 * width) * 0.1)
+            self.bias = nn.Parameter(torch.zeros(2 * width))
+            self.out = nn.Linear(2 * width, 3, bias=False)
+
+        def forward(self, x):
+            rows = torch.addmm(self.bias, x.view(-1, x.size(-1)), self.weight)
+            return self.out(rows.view(x.size()[:-1] + (2 * self.width,)))
+
+    traced = trace(Conv1D, TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
+    assert [op.kind for op in traced.graph.ops][:2] == ["linear", "bias"]
+
+
+def test_only_row_wise_maps_read_flattened_tokens():
+    def body(self, y):
+        return y.view(-1, y.shape[-1]).softmax(0).view(y.shape)
+    with pytest.raises(FrontendError):
+        _trace(body)
+
+
+class _Timestep(nn.Module):
+    def __init__(self, width, consume=False):
+        super().__init__()
+        self.consume = consume
+        self.register_buffer("frequencies", torch.exp(-torch.arange(4) / 4.0))
+        self.embed = nn.Linear(8, width)
+        self.proj = nn.Linear(8, width)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, x, timestep):
+        angles = timestep[None].float()[:, None] * self.frequencies[None]
+        features = torch.cat([angles.sin(), angles.cos()], dim=-1)
+        if self.consume:
+            return self.out(self.proj(x) + features.sum())
+        return self.out(self.proj(x) + self.embed(features)[:, None])
+
+
+def test_integer_input_feature_map_enters_through_a_linear_map():
+    """A diffusion timestep's sinusoidal embedding is a dense input of the time-embedding linear map."""
+    example = lambda m: (torch.randn(1, 4, 8), torch.tensor(7))  # noqa: E731
+    traced = trace(_Timestep, example, (8, 16), {"x": "BTF", "timestep": ""})
+    assert any(s.name == "integer-input feature map" for s in traced.graph.stated)
+    with pytest.raises(FrontendError, match="only through a linear map"):
+        trace(lambda width: _Timestep(width, consume=True), example, (8, 16), {"x": "BTF", "timestep": ""})
+
+
+def test_identity_dropout_reads_any_layout():
+    class Pooled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1)
+            self.drop = nn.Dropout(0.0)
+            self.out = nn.Linear(width, 3)
+
+        def forward(self, image):
+            return self.out(self.drop(self.conv(image).mean((2, 3))))
+
+    trace(Pooled, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"})
+
+
+def test_runtime_extent_selector_of_a_fixed_table_rejects():
+    """SD3's cropped position table: the crop's bounds are computed from the input's size."""
+    class Cropped(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.table[: y.shape[1] // 2 * 2])
+            self.register_buffer("table", torch.linspace(-1.0, 1.0, 8)[:, None])
+
+    with pytest.raises(FrontendError, match="selector computed from a runtime extent"):
+        trace(Cropped, TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_embedding_at_a_fixed_index_table_rejects():
+    """T5's relative-position bias."""
+    class Relative(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda self, y: y + self.bias(
+                torch.arange(y.shape[1])[:, None] - torch.arange(y.shape[1])[None] + 4).mean(1))
+            self.bias = nn.Embedding(8, 1)
+
+    with pytest.raises(FrontendError, match="learned position bias"):
+        trace(Relative, TOKENS, (8, 16), {"x": "BTF"})
