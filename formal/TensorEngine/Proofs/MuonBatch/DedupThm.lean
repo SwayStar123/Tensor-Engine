@@ -33,7 +33,7 @@ include ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ
 theorem muon_exp_output_limit {B : ℕ} {σ : ℕ → ℕ} {dl : ℕ → ℝ → ℝ} (hle : C.B ≤ B) (hagg : Agg C.B B σ dl dl')
     {t b : ℕ} (ht : t ≤ C.T) (hb : b < B) (ε : ℝ) (hε' : 0 < ε) :
     Tendsto (fun n => Programs.matsLaw ((expCfg C B σ).lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.1
+      {Ws | ε ≤ |BatchLimit.netOut act (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.1
           (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).1
           (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((expCfg C B σ).x b)
         - muMomStar C μ ks (nzExec ε0) act dact dl' η lam (C.lay.outIdx (t * C.B + σ b))|}) atTop (𝓝 0) := by
@@ -47,7 +47,7 @@ theorem muon_exp_output_limit {B : ℕ} {σ : ℕ → ℕ} {dl : ℕ → ℝ →
 theorem muon_rep_output_limit {m : ℕ} (hm : 0 < m) {t b : ℕ} (ht : t ≤ C.T) (hb : b < m * C.B) (ε : ℝ)
     (hε' : 0 < ε) :
     Tendsto (fun n => Programs.matsLaw ((repCfg m C).lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState (repCfg m C) μ ks act dact (fun b => dl' (b / m)) η lam Ws ε0 t).2.1
+      {Ws | ε ≤ |BatchLimit.netOut act (muState (repCfg m C) μ ks act dact (fun b => dl' (b / m)) η lam Ws ε0 t).2.1
           (muState (repCfg m C) μ ks act dact (fun b => dl' (b / m)) η lam Ws ε0 t).1
           (muState (repCfg m C) μ ks act dact (fun b => dl' (b / m)) η lam Ws ε0 t).2.2.1 ((repCfg m C).x b)
         - muMomStar C μ ks (nzExec ε0) act dact dl' η lam (C.lay.outIdx (t * C.B + b / m))|}) atTop (𝓝 0) :=
@@ -70,7 +70,7 @@ include hmap hfiber hmult hys hB hK hη hε hμ
     whose loss derivative of class u is weighted by B_C m_u / B. -/
 theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B) (ε : ℝ) (hε' : 0 < ε) :
     Tendsto (fun n => Programs.matsLaw ((expCfg C B σ).lay.tK + 1) n
-      {Ws | ε ≤ |nOut Real.tanh (muState (expCfg C B σ) μ ks Real.tanh (fun y => 1 - Real.tanh y ^ 2)
+      {Ws | ε ≤ |BatchLimit.netOut Real.tanh (muState (expCfg C B σ) μ ks Real.tanh (fun y => 1 - Real.tanh y ^ 2)
             (fun b => ylogistic (ys (σ b))) η lam Ws ε0 t).2.1
           (muState (expCfg C B σ) μ ks Real.tanh (fun y => 1 - Real.tanh y ^ 2)
             (fun b => ylogistic (ys (σ b))) η lam Ws ε0 t).1

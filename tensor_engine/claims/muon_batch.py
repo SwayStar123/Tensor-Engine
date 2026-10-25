@@ -36,9 +36,9 @@ def _l(text: str) -> str:
 _NETWORK = (
     "Network (`Programs.GenX.MuonBatch`, configuration `Cfg` = (T steps, batch size B, input dimension d, inputs "
     "x_b ∈ ℝ^d for b < B; only b < B are used)): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n computed with `Ops.linear` "
-    "(U : n x d, W : n x n stored with multiplier 1/√n, v : n; readout multiplier 1/n: `nH1`, `nH2`, `nOut`), trained on "
+    "(U : n x d, W : n x n stored with multiplier 1/√n, v : n; readout multiplier 1/n: `BatchLimit.netH1`, `BatchLimit.netH2`, `BatchLimit.netOut`), trained on "
     "the fixed batch x_0, ..., x_(B−1) with the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) (per-sample losses: "
-    "labels, sample weights; ℓ'_b = `dl b`). Backward maps per sample (`nDelta2`, `nDx1`): δh2_b = ℓ'_b(f_b) v "
+    "labels, sample weights; ℓ'_b = `dl b`). Backward maps per sample (`BatchLimit.netDelta2`, `BatchLimit.netDx1`): δh2_b = ℓ'_b(f_b) v "
     "act'(h2_b), δx1 = `Ops.linearT (1/√n) W δh2`; the batch gradients (`bGradW`, `bGradU`, `bGradV`) are their batch "
     "means, namely ∂L/∂W = (1/B) Σ_b δh2_b act(h1_b)ᵀ/(n√n), ∂L/∂U = (1/B) Σ_b (δx1_b ⊙ act'(h1_b)) x_bᵀ/n, "
     "∂L/∂v = (1/B) Σ_b ℓ'_b(f_b) act(h2_b)/n; they are the coordinate derivatives of L (`muon_batch_gradient`, act' "
@@ -83,12 +83,12 @@ MUON_BATCH_GRADIENT = Claim(
   (∀ b f, HasDerivAt (ℓ b) (dl b f) f) →
   ∀ {n : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ),
     (∀ i, HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
-        ℓ b (§nOut act W U (fun k => v k + if k = i then t else 0) (C.x b))) (§bGradV C act dl W U v i) 0) ∧
+        ℓ b (BatchLimit.netOut act W U (fun k => v k + if k = i then t else 0) (C.x b))) (§bGradV C act dl W U v i) 0) ∧
     (∀ i j, HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
-        ℓ b (§nOut act (fun k l => W k l + if k = i ∧ l = j then t else 0) U v (C.x b)))
+        ℓ b (BatchLimit.netOut act (fun k l => W k l + if k = i ∧ l = j then t else 0) U v (C.x b)))
       (§bGradW C act dact dl W U v i j) 0) ∧
     (∀ i (j : Fin C.d), HasDerivAt (fun t => 1 / (C.B : ℝ) * ∑ b : Fin C.B,
-        ℓ b (§nOut act W (fun k l => U k l + if k = i ∧ l = j then t else 0) v (C.x b)))
+        ℓ b (BatchLimit.netOut act W (fun k l => U k l + if k = i ∧ l = j then t else 0) v (C.x b)))
       (§bGradU C act dact dl W U v i j) 0)
 """),
 )
@@ -113,14 +113,14 @@ MUON_BATCH_EXECUTED = Claim(
     lean_identity=_l("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
   (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), 0 < C.B → ∀ t ≤ C.T, ∀ b < C.B,
-  §nOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
+  BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
       (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
     = §muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws (C.lay.outIdx (t * C.B + b)) ∧
-  (∀ i, §nH1 (§muState C μ ks act dact dl η lam Ws ε0 t).1 (C.x b) i
+  (∀ i, BatchLimit.netH1 (§muState C μ ks act dact dl η lam Ws ε0 t).1 (C.x b) i
     = §h1B C μ ks (Programs.GenX.Muon.nzExec ε0) act dact η lam
         (§muRw C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)
         (§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws) (t * C.B + b)) ∧
-  (∀ i, §nH2 act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
+  (∀ i, BatchLimit.netH2 act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
       (C.x b) i
     = §h2B C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam
         (§muRw C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)
@@ -205,7 +205,7 @@ MUON_BATCH_LIMIT = Claim(
         Filter.atTop (nhds 0)) ∧
     (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-          |§nOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
+          |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
               (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
             - """ + _MS + """ (C.lay.outIdx (t * C.B + b))|})
         Filter.atTop (nhds 0))
@@ -317,7 +317,7 @@ MUON_BATCH_REPEATED = Claim(
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
   ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw ((§repCfg m C).lay.tK + 1) n {Ws | ε ≤
-        |§nOut act (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.1
+        |BatchLimit.netOut act (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.2.1 ((§repCfg m C).x b)
           - """ + _MS + """ (C.lay.outIdx (t * C.B + b / m))|})
@@ -352,7 +352,7 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
   η ≠ 0 → 0 ≤ ε0 → μ ≠ -1 →
   ∀ t ≤ C.T, ∀ b < B, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw ((§expCfg C B σ).lay.tK + 1) n {Ws | ε ≤
-        |§nOut Real.tanh """ + _EXP + """.2.1 """ + _EXP + """.1
+        |BatchLimit.netOut Real.tanh """ + _EXP + """.2.1 """ + _EXP + """.1
             """ + _EXP + """.2.2.1 ((§expCfg C B σ).x b)
           - §muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) """ + _TANH + """
               (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (ys u) f) η lam

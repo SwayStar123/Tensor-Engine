@@ -75,7 +75,7 @@ theorem muon_exec_limit_full (hμ : μ ≠ -1) :
               (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ) ∂(Programs.stdPi C.lay.tK)|})
         atTop (𝓝 0)) ∧
     (∀ t ≤ C.T, ∀ b < C.B, ∀ ε > 0, Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-        |nOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1 (muState C μ ks act dact dl η lam Ws ε0 t).1
+        |BatchLimit.netOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1 (muState C μ ks act dact dl η lam Ws ε0 t).1
           (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b) - MS (C.lay.outIdx (t * C.B + b))|})
         atTop (𝓝 0)) := by
   have hτ := tau_exec_pos (ks := ks) (lam := lam) ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ

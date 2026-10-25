@@ -281,7 +281,7 @@ def test_repeated_average_claim_selects_executed_representatives():
 def test_dedup_quantities_includes_loss_dependent_backward_signal():
     """The exact deduplication claim includes δh2, rather than only the loss-independent forward quantities."""
     identity = ADAM_BATCH_DEDUP_QUANTITIES.lean_identity
-    assert "bDelta2 c'.act c'.dact (c'.dl (σ b))" in identity
+    assert "BatchLimit.netDelta2 c'.act c'.dact (c'.dl (σ b))" in identity
     assert "c'.dl (σ b) = c.dl b" in identity
 
 
@@ -320,8 +320,8 @@ def test_batch_mean_gradient_is_autograd():
         h2 = (W @ torch.tanh(h1)) / rn
         f = (v * torch.tanh(h2)).sum() / n
         dl = -YS[b] / (1.0 + math.exp(YS[b] * float(f)))
-        delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # bDelta2
-        dx1 = (W.T @ delta2) / rn                                        # bDx1
+        delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # netDelta2
+        dx1 = (W.T @ delta2) / rn                                        # netDx1
         gv += dl * (1 / n) * torch.tanh(h2) / B
         gW += (1 / n) * torch.outer(delta2, torch.tanh(h1)) / rn / B
         gU += (1 / n) * torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), x) / B

@@ -107,7 +107,7 @@ lemma wCfg_netQState {n : ℕ} (S : Net n d) {b : ℕ} (hw : (B' : ℝ) * mult (
     dScale ((B' : ℝ) * mult (σ b) / B) k * netQState (wCfg B hB' mult ys xs η β₁ β₂ ε) S k (σ b) i =
       netQState (expCfg hB σ ys xs η β₁ β₂ ε) S k b i := by
   have hm : (mult (σ b) : ℝ) ≠ 0 := fun h => hw (by simp [h])
-  fin_cases k <;> simp [dScale, netQState, weightedTanhCfg, tanhCfg, bDelta2_apply]
+  fin_cases k <;> simp [dScale, netQState, weightedTanhCfg, tanhCfg, netDelta2_apply]
   field_simp
 
 variable (T : ℕ) (hmap : ∀ b < B, σ b < B')
@@ -130,7 +130,7 @@ lemma rankStable_wCfg : RankStableG (aMat B' d T) (aTr d) (fun _ => 1)
     t ≤ T μP Adam steps it converges in probability to E[v*_t tanh(h2*_(t,σ b))] of the weighted distinct batch. -/
 theorem weighted_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
     ToConst (M := K B d T + 1)
-      (fun n Ws => bOut Real.tanh
+      (fun n Ws => BatchLimit.netOut Real.tanh
         (run (expCfg hB σ ys xs η β₁ β₂ ε) (init (expCfg hB σ ys xs η β₁ β₂ ε) T Ws) t).W
         (run (expCfg hB σ ys xs η β₁ β₂ ε) (init (expCfg hB σ ys xs η β₁ β₂ ε) T Ws) t).U
         (run (expCfg hB σ ys xs η β₁ β₂ ε) (init (expCfg hB σ ys xs η β₁ β₂ ε) T Ws) t).v (xs (σ b)))

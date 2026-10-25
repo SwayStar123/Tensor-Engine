@@ -219,7 +219,7 @@ def test_claims_statements():
     assert "NonDegenerateG" not in ident and "nzClip" not in ident
     hyps, concl = ident.split("μ ≠ -1 →")
     assert "tauB" not in hyps and "(∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in concl
-    assert "Programs.GenX.Muon.nzExec ε0" in ident and "Programs.GenX.MuonBatch.nOut act" in ident
+    assert "Programs.GenX.Muon.nzExec ε0" in ident and "BatchLimit.netOut act" in ident
     assert "NONSINGULAR" in MUON_BATCH_LIMIT.statement and "0.0028" in MUON_BATCH_LIMIT.statement
     # non-vacuity: every T and B >= 1 has a configuration with a nonsingular Gram matrix (the standard basis) and
     # tanh / logistic meet the activation hypotheses
@@ -249,11 +249,11 @@ def test_backward_maps_are_batch_mean_gradients():
             h2 = W @ torch.tanh(h1) / sn
             f = (v * torch.tanh(h2)).sum() / n
             dl = -ws[b] * ys[b] / (1 + torch.exp(ys[b] * f))
-            delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # nDelta2
-            dx1 = W.T @ delta2 / sn                                           # nDx1
-            gW += torch.outer(delta2, torch.tanh(h1)) / (n * sn) / B          # nGradW
-            gU += torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), X[b]) / n / B  # nGradU
-            gV += dl * torch.tanh(h2) / n / B                                 # nGradV
+            delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # netDelta2
+            dx1 = W.T @ delta2 / sn                                           # netDx1
+            gW += torch.outer(delta2, torch.tanh(h1)) / (n * sn) / B          # netGradW
+            gU += torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), X[b]) / n / B  # netGradU
+            gV += dl * torch.tanh(h2) / n / B                                 # netGradV
     assert torch.allclose(W.grad, gW, atol=1e-14) and torch.allclose(U.grad, gU, atol=1e-14)
     assert torch.allclose(v.grad, gV, atol=1e-14)
 

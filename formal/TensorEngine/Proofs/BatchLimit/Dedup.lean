@@ -55,32 +55,6 @@ lemma tRw_init (Ws : Idx (c.K + 1) n → ℝ) {k : ℕ} (hk : k ≤ c.d) (i : Fi
 
 end Cfg
 
-section Linear
-
-variable (act dact dl : ℝ → ℝ) {n d : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
-  (x : Fin d → ℝ)
-
-/-- The per-example gradients are linear in the loss derivative at the output. -/
-lemma netGradW_dl (i j : Fin n) :
-    netGradW act dact dl W U v x i j = dl (netOut act W U v x) * netGradW act dact (fun _ => 1) W U v x i j := by
-  unfold netGradW netDelta2
-  ring
-
-lemma netGradU_dl (i : Fin n) (k : Fin d) :
-    netGradU act dact dl W U v x i k = dl (netOut act W U v x) * netGradU act dact (fun _ => 1) W U v x i k := by
-  unfold netGradU netDx1 netDelta2
-  rw [Ops.linearT_apply, Ops.linearT_apply, show ∑ l, dl (netOut act W U v x) * v l * dact (netH2 act W U x l) * W l i
-      = dl (netOut act W U v x) * ∑ l, 1 * v l * dact (netH2 act W U x l) * W l i by
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun l _ => by ring]
-  ring
-
-lemma netGradV_dl (i : Fin n) :
-    netGradV act dl W U v x i = dl (netOut act W U v x) * netGradV act (fun _ => 1) W U v x i := by
-  unfold netGradV
-  ring
-
-end Linear
 
 namespace Cfg
 
@@ -92,7 +66,6 @@ include hE hle h
     are those of the smaller program, restricted from the larger). -/
 lemma tState_exp {n : ℕ} (Ws : Idx ((c.expCfg hB σ dl).K + 1) n → ℝ) (t : ℕ) :
     (c.expCfg hB σ dl).tState Ws t = c.tState (resWs (c.K_mono hB σ dl hE hle) Ws) t := by
-  have hmean := mean_agg c.hB hle h
   induction t with
   | zero =>
     have hcol : ∀ (i : Fin n) (k : ℕ), k ≤ c.d →
@@ -114,26 +87,17 @@ lemma tState_exp {n : ℕ} (Ws : Idx ((c.expCfg hB σ dl).K + 1) n → ℝ) (t :
       show S.1 i k - c.η * n * ((1 / (B : ℝ)) * ∑ b : Fin B, netGradU c.act c.dact (dl b) S.2.1 S.1 S.2.2
           (c.inp (σ b)) i k) = S.1 i k - c.η * n * ((1 / (c.B : ℝ)) * ∑ u : Fin c.B,
           netGradU c.act c.dact (c.dl u) S.2.1 S.1 S.2.2 (c.inp u) i k)
-      rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradU_dl c.act c.dact (dl b) S.2.1 S.1 S.2.2 _ i k),
-        Finset.sum_congr rfl (fun (u : Fin c.B) _ => netGradU_dl c.act c.dact (c.dl u) S.2.1 S.1 S.2.2 _ i k),
-        hmean (fun u => netOut c.act S.2.1 S.1 S.2.2 (c.inp u))
-          (fun u => netGradU c.act c.dact (fun _ => 1) S.2.1 S.1 S.2.2 (c.inp u) i k)]
+      rw [meanGradU_agg c.act c.dact c.hB hle h c.inp S.2.1 S.1 S.2.2 i k]
     · funext i j
       show S.2.1 i j - c.η * n * ((1 / (B : ℝ)) * ∑ b : Fin B, netGradW c.act c.dact (dl b) S.2.1 S.1 S.2.2
           (c.inp (σ b)) i j) = S.2.1 i j - c.η * n * ((1 / (c.B : ℝ)) * ∑ u : Fin c.B,
           netGradW c.act c.dact (c.dl u) S.2.1 S.1 S.2.2 (c.inp u) i j)
-      rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradW_dl c.act c.dact (dl b) S.2.1 S.1 S.2.2 _ i j),
-        Finset.sum_congr rfl (fun (u : Fin c.B) _ => netGradW_dl c.act c.dact (c.dl u) S.2.1 S.1 S.2.2 _ i j),
-        hmean (fun u => netOut c.act S.2.1 S.1 S.2.2 (c.inp u))
-          (fun u => netGradW c.act c.dact (fun _ => 1) S.2.1 S.1 S.2.2 (c.inp u) i j)]
+      rw [meanGradW_agg c.act c.dact c.hB hle h c.inp S.2.1 S.1 S.2.2 i j]
     · funext i
       show S.2.2 i - c.η * n * ((1 / (B : ℝ)) * ∑ b : Fin B, netGradV c.act (dl b) S.2.1 S.1 S.2.2
           (c.inp (σ b)) i) = S.2.2 i - c.η * n * ((1 / (c.B : ℝ)) * ∑ u : Fin c.B,
           netGradV c.act (c.dl u) S.2.1 S.1 S.2.2 (c.inp u) i)
-      rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradV_dl c.act (dl b) S.2.1 S.1 S.2.2 _ i),
-        Finset.sum_congr rfl (fun (u : Fin c.B) _ => netGradV_dl c.act (c.dl u) S.2.1 S.1 S.2.2 _ i),
-        hmean (fun u => netOut c.act S.2.1 S.1 S.2.2 (c.inp u))
-          (fun u => netGradV c.act (fun _ => 1) S.2.1 S.1 S.2.2 (c.inp u) i)]
+      rw [meanGradV_agg c.act c.hB hle h c.inp S.2.1 S.1 S.2.2 i]
 
 /-- **The expanded batch's executed output has the distinct batch's limit at the class σ b.** -/
 theorem exp_out_limit {L : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hdB : ∀ x, |c.dact x| ≤ L)

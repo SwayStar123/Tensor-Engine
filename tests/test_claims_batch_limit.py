@@ -22,7 +22,7 @@ import torch
 from tensor_engine import SGD, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_EXECUTED_FREE,
                                   BATCH_MLP_T_STEPS_FREE, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TRAINED_AVERAGES,
-                                  BATCH_RELU_MLP_T_STEPS)
+                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_MLP_T_STEPS)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
@@ -233,7 +233,7 @@ def _inputs_case(T=2):
 def test_claims_statements():
     for claim in (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                   BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS,
-                  BATCH_MLP_TANH_LOGISTIC):
+                  BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
     # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
@@ -254,6 +254,55 @@ def test_claims_statements():
     assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz φ" in BATCH_MLP_TRAINED_AVERAGES.statement
     ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
     assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
+    # the weighted claim: the exact identity for every aggregation, the limit at the class σ b, the tanh instance
+    ident = BATCH_MLP_TANH_WEIGHTED.lean_identity
+    assert "Programs.Agg c.B B σ dl c.dl" in ident and "c.momLim (c.outIdx (t * c.P + σ b))" in ident
+    assert "(B' : ℝ) * mult u / B" in ident and "NonDegenerate" not in ident
+
+
+def _sgd_run(X, labels, weights, init, n, T):
+    """T shipped `EngineOptimizer` SGD steps (lr η n) on Σ_s weights[s] softplus(-y_s f(x_s)); the weights and the
+    outputs on every input after each step."""
+    params = [p.clone().requires_grad_(True) for p in init]
+    opt = EngineOptimizer([dict(params=[p], lr=ETA * n, direction="sgd", betas=(0.0, 0.0)) for p in params])
+    x, y, w = torch.tensor(X, dtype=D), torch.tensor(labels, dtype=D), torch.tensor(weights, dtype=D)
+    record = []
+    for _ in range(T):
+        opt.zero_grad()
+        (w * torch.nn.functional.softplus(-y * _forward(None, *params, x)[2])).sum().backward()
+        opt.step()
+        record.append(([p.detach().clone() for p in params], _forward(None, *params, x)[2].detach()))
+    return record
+
+
+def _weighted_vs_expanded(weights_of):
+    """Multiplicities (1, 2, 3): the expanded batch's run vs the distinct batch's with per-class loss weights."""
+    xs, ys, mult = [[1.0, 0.3, -0.2], [-0.4, 0.9, 0.5], [0.3, -0.7, 1.1]], [1.0, -1.0, 1.0], (1, 2, 3)
+    sigma = [u for u, m in enumerate(mult) for _ in range(m)]
+    n, B, T = 24, len(sigma), 3
+    gen = torch.Generator().manual_seed(3)
+    init = (torch.randn(n, 3, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
+            torch.randn(n, generator=gen, dtype=D))
+    expanded = _sgd_run([xs[u] for u in sigma], [ys[u] for u in sigma], [1 / B] * B, init, n, T)
+    distinct = _sgd_run(xs, ys, weights_of(mult, B), init, n, T)
+    return init, sigma, expanded, distinct
+
+
+def _agree(sigma, expanded, distinct):
+    return all(torch.allclose(a, b, rtol=0, atol=1e-11) for (pe, _), (pd, _) in zip(expanded, distinct)
+               for a, b in zip(pe, pd)) and all(
+        torch.allclose(fe, fd[sigma], rtol=0, atol=1e-11) for (_, fe), (_, fd) in zip(expanded, distinct))
+
+
+def test_unequal_multiplicities_train_like_the_weighted_distinct_batch():
+    """`batch_mlp_tanh_weighted` (1): with multiplicities (1, 2, 3) the shipped SGD run on the expanded batch is the run
+    on the distinct batch with class-u loss weight B' m_u / B (mean over B'), at every step: weights and outputs."""
+    init, sigma, expanded, distinct = _weighted_vs_expanded(lambda mult, B: [m / B for m in mult])
+    assert _agree(sigma, expanded, distinct)
+    assert max(float((a - b).abs().max()) for a, b in zip(expanded[-1][0], init)) > 1e-3
+    # mutation: uniform class weights (the plain distinct batch) give a different run
+    _, sigma, expanded, uniform = _weighted_vs_expanded(lambda mult, B: [1 / len(mult)] * len(mult))
+    assert not _agree(sigma, expanded, uniform)
 
 
 def test_lean_batch_step_is_torch_batch_mean_sgd():

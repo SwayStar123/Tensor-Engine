@@ -185,7 +185,7 @@ theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ 
               (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ) ∂(Programs.stdPi C.lay.tK)|})
         atTop (𝓝 0)) ∧
     (∀ t ≤ C.T, ∀ b < C.B, ∀ ε > 0, Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-        |nOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1 (muState C μ ks act dact dl η lam Ws ε0 t).1
+        |BatchLimit.netOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1 (muState C μ ks act dact dl η lam Ws ε0 t).1
           (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
           - muMomStar C μ ks (nzClip κ ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b))|}) atTop (𝓝 0)) := by
   obtain ⟨hG, hM⟩ := muon_clip_limit (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hl hκ hε hND

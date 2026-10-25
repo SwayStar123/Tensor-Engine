@@ -56,18 +56,18 @@ section Linear
 
 variable {n : ℕ}
 
-lemma bDelta2_apply (act dact dlb : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
+lemma netDelta2_apply (act dact dlb : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
     (x : Fin d → ℝ) (i : Fin n) :
-    bDelta2 act dact dlb W U v x i = dlb (bOut act W U v x) * (v i * dact (bH2 act W U x i)) := by
-  simp only [bDelta2]; ring
+    BatchLimit.netDelta2 act dact dlb W U v x i = dlb (BatchLimit.netOut act W U v x) * (v i * dact (BatchLimit.netH2 act W U x i)) := by
+  simp only [BatchLimit.netDelta2]; ring
 
 /-- δx1 is linear in the loss derivative at the output. -/
-lemma bDx1_eq (act dact dlb : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
+lemma netDx1_eq (act dact dlb : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
     (x : Fin d → ℝ) (i : Fin n) :
-    bDx1 act dact dlb W U v x i = dlb (bOut act W U v x)
-      * ((∑ l, v l * dact (bH2 act W U x l) * W l i) * (1 / Real.sqrt n)) := by
-  rw [bDx1_apply]
-  simp only [bDelta2_apply]
+    BatchLimit.netDx1 act dact dlb W U v x i = dlb (BatchLimit.netOut act W U v x)
+      * ((∑ l, v l * dact (BatchLimit.netH2 act W U x l) * W l i) * (1 / Real.sqrt n)) := by
+  rw [BatchLimit.netDx1_apply]
+  simp only [netDelta2_apply]
   rw [← mul_assoc, Finset.mul_sum]
   congr 1
   exact Finset.sum_congr rfl fun l _ => by ring
@@ -84,12 +84,12 @@ lemma Dedup.gradV_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ)
   funext i
   unfold gradV
   rw [h.act]
-  have e : ∀ b ∈ range c.B, c.dl b (bOut c.act W U v (c.xs b)) * (1 / (n : ℝ)) * c.act (bH2 c.act W U (c.xs b) i)
-      = c.dl b (bOut c.act W U v (c'.xs (σ b))) * ((1 / (n : ℝ)) * c.act (bH2 c.act W U (c'.xs (σ b)) i)) := by
+  have e : ∀ b ∈ range c.B, c.dl b (BatchLimit.netOut c.act W U v (c.xs b)) * (1 / (n : ℝ)) * c.act (BatchLimit.netH2 c.act W U (c.xs b) i)
+      = c.dl b (BatchLimit.netOut c.act W U v (c'.xs (σ b))) * ((1 / (n : ℝ)) * c.act (BatchLimit.netH2 c.act W U (c'.xs (σ b)) i)) := by
     intro b hb
     rw [h.xs b (mem_range.1 hb)]; ring
   rw [Finset.sum_congr rfl e,
-    h.mean_eq (fun u => bOut c.act W U v (c'.xs u)) (fun u => (1 / (n : ℝ)) * c.act (bH2 c.act W U (c'.xs u) i))]
+    h.mean_eq (fun u => BatchLimit.netOut c.act W U v (c'.xs u)) (fun u => (1 / (n : ℝ)) * c.act (BatchLimit.netH2 c.act W U (c'.xs u) i))]
   congr 1
   exact Finset.sum_congr rfl fun u _ => by ring
 
@@ -98,36 +98,36 @@ lemma Dedup.gradW_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ)
   funext i j
   unfold gradW
   rw [h.act, h.dact]
-  have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * bDelta2 c.act c.dact (c.dl b) W U v (c.xs b) i * c.act (bH1 U (c.xs b) j)
+  have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDelta2 c.act c.dact (c.dl b) W U v (c.xs b) i * c.act (BatchLimit.netH1 U (c.xs b) j)
         * (1 / Real.sqrt n)
-      = c.dl b (bOut c.act W U v (c'.xs (σ b))) * (1 / (n : ℝ) * (v i * c.dact (bH2 c.act W U (c'.xs (σ b)) i))
-          * c.act (bH1 U (c'.xs (σ b)) j) * (1 / Real.sqrt n)) := by
+      = c.dl b (BatchLimit.netOut c.act W U v (c'.xs (σ b))) * (1 / (n : ℝ) * (v i * c.dact (BatchLimit.netH2 c.act W U (c'.xs (σ b)) i))
+          * c.act (BatchLimit.netH1 U (c'.xs (σ b)) j) * (1 / Real.sqrt n)) := by
     intro b hb
-    rw [h.xs b (mem_range.1 hb), bDelta2_apply]; ring
+    rw [h.xs b (mem_range.1 hb), netDelta2_apply]; ring
   rw [Finset.sum_congr rfl e,
-    h.mean_eq (fun u => bOut c.act W U v (c'.xs u))
-      (fun u => 1 / (n : ℝ) * (v i * c.dact (bH2 c.act W U (c'.xs u) i)) * c.act (bH1 U (c'.xs u) j) * (1 / Real.sqrt n))]
+    h.mean_eq (fun u => BatchLimit.netOut c.act W U v (c'.xs u))
+      (fun u => 1 / (n : ℝ) * (v i * c.dact (BatchLimit.netH2 c.act W U (c'.xs u) i)) * c.act (BatchLimit.netH1 U (c'.xs u) j) * (1 / Real.sqrt n))]
   congr 1
-  exact Finset.sum_congr rfl fun u _ => by rw [bDelta2_apply]; ring
+  exact Finset.sum_congr rfl fun u _ => by rw [netDelta2_apply]; ring
 
 lemma Dedup.gradU_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) :
     gradU c'.act c'.dact c'.B c'.xs c'.dl W U v = gradU c.act c.dact c.B c.xs c.dl W U v := by
   funext i j
   unfold gradU
   rw [h.act, h.dact]
-  have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * bDx1 c.act c.dact (c.dl b) W U v (c.xs b) i * c.dact (bH1 U (c.xs b) i)
+  have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDx1 c.act c.dact (c.dl b) W U v (c.xs b) i * c.dact (BatchLimit.netH1 U (c.xs b) i)
         * c.xs b j
-      = c.dl b (bOut c.act W U v (c'.xs (σ b))) * (1 / (n : ℝ)
-          * ((∑ l, v l * c.dact (bH2 c.act W U (c'.xs (σ b)) l) * W l i) * (1 / Real.sqrt n))
-          * c.dact (bH1 U (c'.xs (σ b)) i) * c'.xs (σ b) j) := by
+      = c.dl b (BatchLimit.netOut c.act W U v (c'.xs (σ b))) * (1 / (n : ℝ)
+          * ((∑ l, v l * c.dact (BatchLimit.netH2 c.act W U (c'.xs (σ b)) l) * W l i) * (1 / Real.sqrt n))
+          * c.dact (BatchLimit.netH1 U (c'.xs (σ b)) i) * c'.xs (σ b) j) := by
     intro b hb
-    rw [h.xs b (mem_range.1 hb), bDx1_eq]; ring
+    rw [h.xs b (mem_range.1 hb), netDx1_eq]; ring
   rw [Finset.sum_congr rfl e,
-    h.mean_eq (fun u => bOut c.act W U v (c'.xs u))
-      (fun u => 1 / (n : ℝ) * ((∑ l, v l * c.dact (bH2 c.act W U (c'.xs u) l) * W l i) * (1 / Real.sqrt n))
-        * c.dact (bH1 U (c'.xs u) i) * c'.xs u j)]
+    h.mean_eq (fun u => BatchLimit.netOut c.act W U v (c'.xs u))
+      (fun u => 1 / (n : ℝ) * ((∑ l, v l * c.dact (BatchLimit.netH2 c.act W U (c'.xs u) l) * W l i) * (1 / Real.sqrt n))
+        * c.dact (BatchLimit.netH1 U (c'.xs u) i) * c'.xs u j)]
   congr 1
-  exact Finset.sum_congr rfl fun u _ => by rw [bDx1_eq]; ring
+  exact Finset.sum_congr rfl fun u _ => by rw [netDx1_eq]; ring
 
 end Gradients
 
@@ -149,7 +149,7 @@ lemma Dedup.run_eq (S0 : Net n d) (t : ℕ) : run c' S0 t = run c S0 t := by
 
 /-- The network's output on the input of sample b of c is the output of c' on its class's input. -/
 lemma Dedup.out_eq (S : Net n d) {b : ℕ} (hb : b < c.B) :
-    bOut c'.act S.W S.U S.v (c'.xs (σ b)) = bOut c.act S.W S.U S.v (c.xs b) := by
+    BatchLimit.netOut c'.act S.W S.U S.v (c'.xs (σ b)) = BatchLimit.netOut c.act S.W S.U S.v (c.xs b) := by
   rw [h.act, h.xs b hb]
 
 /-- Every selectable trained quantity agrees on a sample and its deduplicated class when the network state agrees. -/
@@ -231,15 +231,15 @@ lemma Dedup.observable_event_le (F : ∀ n, Net n d → ℝ) {n : ℕ} (ε L : �
 
 /-- The output deviation-event bound is the observable bound specialized using equal inputs. -/
 lemma Dedup.event_le {n b : ℕ} (hb : b < c.B) (ε L : ℝ) :
-    matsLaw (K c.B d T + 1) n {Ws | ε ≤ |bOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    matsLaw (K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b) - L|}
-      ≤ matsLaw (K c'.B d T + 1) n {Ws | ε ≤ |bOut c'.act (run c' (init c' T Ws) t).W (run c' (init c' T Ws) t).U
+      ≤ matsLaw (K c'.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W (run c' (init c' T Ws) t).U
         (run c' (init c' T Ws) t).v (c'.xs (σ b)) - L|} := by
   simpa only [h.out_eq _ hb] using
-    h.observable_event_le hle T t (fun n S => bOut c.act S.W S.U S.v (c.xs b)) ε L
+    h.observable_event_le hle T t (fun n S => BatchLimit.netOut c.act S.W S.U S.v (c.xs b)) ε L
 
 /-- **Convergence in probability of every trained-network observable transfers from a deduplicated batch.**
-    Taking `F` to be an empirical pseudo-Lipschitz average of `bH1`, `bH2`, or `v` gives the corresponding
+    Taking `F` to be an empirical pseudo-Lipschitz average of `BatchLimit.netH1`, `BatchLimit.netH2`, or `v` gives the corresponding
     non-output limits for a repeated batch. -/
 theorem Dedup.observable_toConst (F : ∀ n, Net n d → ℝ) {L : ℝ}
     (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (run c' (init c' T Ws) t)) L) :
@@ -264,11 +264,11 @@ theorem Dedup.trajectory_toConst (F : ∀ n, (ℕ → Net n d) → ℝ) {L : ℝ
 /-- **Convergence in probability transfers from the deduplicated batch to the repeated one**: if the executed output of
     c' on the input of the class of sample b converges in probability to L, so does the executed output of c on x_b. -/
 theorem Dedup.toConst {b : ℕ} (hb : b < c.B) {L : ℝ}
-    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => bOut c'.act (run c' (init c' T Ws) t).W
+    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W
         (run c' (init c' T Ws) t).U (run c' (init c' T Ws) t).v (c'.xs (σ b))) L) :
-    ToConst (M := K c.B d T + 1) (fun n Ws => bOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    ToConst (M := K c.B d T + 1) (fun n Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b)) L := by
-  apply h.observable_toConst hle T t (fun n S => bOut c.act S.W S.U S.v (c.xs b))
+  apply h.observable_toConst hle T t (fun n S => BatchLimit.netOut c.act S.W S.U S.v (c.xs b))
   simpa only [h.out_eq _ hb] using hL
 
 end Transfer
