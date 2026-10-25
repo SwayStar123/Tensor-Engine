@@ -62,10 +62,11 @@ from typing import TYPE_CHECKING, Any
 
 from ..assumptions import Stated
 from ..capture import Law
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, Scale
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
+    from ..solve import Derivation
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -107,6 +108,16 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
     of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
     return ALL if ANY in out else out & frozenset(kinds)
+
+
+@dataclass(frozen=True)
+class Accumulation:
+    """A sum an op computes over ``length`` terms (K), whose result is ``gain`` larger than one term's RMS (exponents:
+    K/2 for independent terms, K for aligned ones; `rules.sum_gains`). `precision.accumulation` reads its rounding
+    error."""
+    what: str
+    length: Mono
+    gain: Scale
 
 
 @dataclass(frozen=True)
@@ -450,6 +461,10 @@ class Primitive:
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
 
+    def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
+        """The sums the op computes, their gains read off the derivation ``d``; default: none."""
+        return ()
+
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
         for an op that sums over no growing dim."""
@@ -526,6 +541,11 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def derived_factor(op: Op, d: Derivation) -> Mono:
+    """The op's multiplier exponent: its fixed one, else the derivation's."""
+    return op.factor if op.factor is not None else d.evaluated_factors[op.output.name]
 
 
 # ----- shared execution helpers -------------------------------------------------------------------------------------

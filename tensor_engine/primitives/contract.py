@@ -9,7 +9,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import KEYS, POSITION, Primitive, count_attrs, finite_keys, passes
+from .base import KEYS, POSITION, Accumulation, Primitive, derived_factor, count_attrs, finite_keys, passes
 
 
 class Contract(Primitive):
@@ -86,6 +86,12 @@ class Contract(Primitive):
 
     def homogeneous(self, op):
         return (0, 1)  # bilinear
+
+    def accumulations(self, op, d):
+        """The inner product over ``over``, at the derivation's trained scales."""
+        a, b = op.inputs
+        gain = d.trained(op.output.name) - derived_factor(op, d) - d.trained(a.name) - d.trained(b.name)
+        return (Accumulation("contraction", total_size(op.attrs["over"]), gain),)
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

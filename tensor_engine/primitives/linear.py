@@ -11,7 +11,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import POSITION, Primitive, base_std, passes, weight_std
+from .base import POSITION, Accumulation, Primitive, base_std, derived_factor, passes, weight_std
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -244,6 +244,27 @@ class Linear(Primitive):
         reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
+
+    def accumulations(self, op, d):
+        """W x over fan-in, W^T g over fan-out and the weight gradient over its uses. A one-hot input selects a column
+        (no sum); its gradient's scatter over the positions holding each token is not declared."""
+        if _selects(op):
+            return ()
+        fi, fo = read_fans(op)
+        x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
+        entry = mono_max([scale for scale in (s.sigma, s.grown) if scale is not None])  # the weight's trained entries
+        factor = derived_factor(op, d)
+        sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x))]
+        if d.grad.get(x) is not None:
+            p = d.params[op.param.name]
+            contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
+            sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out))
+        if op.param.trainable:
+            uses = op.attrs.get("uses", ONE)
+            init = d.assumptions.gradient_scale == GradientScale.INIT
+            sums.append(Accumulation("weight gradient", uses,
+                                     mono_max(rules.effective_sum_gains(uses, uses if init else _positions(op)))))
+        return tuple(sums)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

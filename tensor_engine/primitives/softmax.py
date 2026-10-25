@@ -6,11 +6,11 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_ATTENTION
+from ..assumptions import SPREAD_ATTENTION, Coherence
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, visible_keys
+from .base import KEYS, Accumulation, Primitive, RegimeRead, count_attrs, finite_keys, passes, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -77,6 +77,11 @@ class Softmax(Primitive):
 
     def visible_keys(self, op):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
+
+    def accumulations(self, op, d):
+        """The normaliser: a sum of positive exponentials over the keys (aligned)."""
+        keys = op.attrs["keys"]
+        return (Accumulation("denominator", keys, rules.aligned_gain(keys, Coherence.ALIGNED)),)
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates

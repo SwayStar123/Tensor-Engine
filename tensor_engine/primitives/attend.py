@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from .base import Primitive, RegimeRead, count_attrs, finite_keys, visible_keys
+from .base import Accumulation, Primitive, RegimeRead, count_attrs, finite_keys, visible_keys
 
 
 class Attend(Primitive):
@@ -98,6 +98,12 @@ class Attend(Primitive):
 
     def homogeneous(self, op):
         return (1,)  # sum_k p_k v_k: linear in the values
+
+    def accumulations(self, op, d):
+        """The weighted sum of the values over the keys, at the derivation's trained scales."""
+        probs, v = op.inputs
+        return (Accumulation("values", op.attrs["keys"],
+                             d.trained(op.output.name) - d.trained(probs.name) - d.trained(v.name)),)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

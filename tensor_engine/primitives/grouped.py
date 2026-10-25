@@ -69,6 +69,10 @@ class Grouped(Linear):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
+    def accumulations(self, op, d):
+        raise NotImplementedError(f"grouped {op.output.name}: its sums (per member, and a broadcast use's input gradient "
+                                  "over the members) are not declared")
+
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):
         if op.attrs["batched"]:

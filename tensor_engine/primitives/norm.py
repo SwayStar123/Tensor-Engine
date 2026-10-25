@@ -5,12 +5,12 @@ import math
 from fractions import Fraction
 
 from .. import rules
-from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
+from .base import SCALE, Accumulation, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
@@ -131,6 +131,17 @@ class Norm(Primitive):
 
     def homogeneous(self, op):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
+
+    def accumulations(self, op, d):
+        """The statistics over the normalised dims: a mean square of nonnegative terms (aligned), and for a LayerNorm
+        the mean of zero-mean iid coordinates (independent, `LAYER_NORM_IID`)."""
+        if op.attrs.get("stats", "features") != "features":
+            raise NotImplementedError(f"norm {op.output.name}: batch-position statistics have no declared sum length")
+        size = total_size(op.attrs["over"])
+        square = Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED))
+        if op.attrs.get("norm_kind", "rms") != "layer":
+            return (square,)
+        return Accumulation("mean", size, rules.init_gain(size)), square
 
     def carried(self, op):
         return op.inputs

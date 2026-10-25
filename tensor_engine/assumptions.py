@@ -275,6 +275,21 @@ LAYER_NORM_IID = Stated(
     "by 1 - 1/n; nonzero means and correlations, including those created by an earlier LayerNorm, violate this law")
 
 
+# stated by `precision.accumulation`
+MEAN_INDEPENDENT_ROUNDING = Stated(
+    "mean-independent rounding",
+    "round-to-nearest accumulation errors satisfy Connolly-Higham-Mary's Model 4.7: each addition's relative error "
+    "delta (|delta| <= u) has zero mean given the earlier ones and the operands. Round to nearest is deterministic, so "
+    "this is a model; it fails for repeated terms and once terms fall below half the spacing at the partial sum "
+    "(stagnation), `docs/papers/higham_mary.md`")
+
+EQUICORRELATED_PARTIAL_SUMS = Stated(
+    "equicorrelated partial sums",
+    "a sum of K terms is computed recursively in an order independent of the terms' values, so each partial sum of j "
+    "terms has second moment at most j/K of the whole sum's (exchangeable terms with nonnegative pairwise "
+    "correlation, the `rules.sum_gains` model)")
+
+
 @dataclass(frozen=True)
 class DataLaw:
     """The data's own laws, a structural input of the first-step constants (`step_constants.step_constants`): not derivable
