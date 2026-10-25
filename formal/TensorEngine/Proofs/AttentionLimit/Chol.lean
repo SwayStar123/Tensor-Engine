@@ -28,22 +28,44 @@ local notation "Row" => Fin (nIns (numbering S d T)) → ℝ
 
 /-! ### Linear forms in the coordinates -/
 
-/-- The linear form with coefficient vector α in the Gaussian coordinates. -/
-def ev (α : Tag S d T → ℝ) (ζ : Row) : ℝ := ∑ c, α c * XX c ζ
+/-- The linear functional F applied to a coefficient vector. -/
+def lin (F α : Tag S d T → ℝ) : ℝ := ∑ c, α c * F c
 
-lemma ev_bs (b : Tag S d T) (ζ : Row) : ev (bs b) ζ = XX b ζ := by
-  simp [ev, bs, Pi.single_apply]
+lemma lin_bs (F : Tag S d T → ℝ) (b : Tag S d T) : lin F (bs b) = F b := by
+  simp [lin, bs, Pi.single_apply]
 
-lemma ev_add (α β : Tag S d T → ℝ) (ζ : Row) : ev (α + β) ζ = ev α ζ + ev β ζ := by
-  simp [ev, add_mul, Finset.sum_add_distrib]
+lemma lin_add (F α β : Tag S d T → ℝ) : lin F (α + β) = lin F α + lin F β := by
+  simp [lin, add_mul, Finset.sum_add_distrib]
 
-lemma ev_smul (r : ℝ) (α : Tag S d T → ℝ) (ζ : Row) : ev (r • α) ζ = r * ev α ζ := by
-  simp [ev, Finset.mul_sum, mul_assoc]
+lemma lin_sub (F α β : Tag S d T → ℝ) : lin F (α - β) = lin F α - lin F β := by
+  simp [lin, sub_mul, Finset.sum_sub_distrib]
 
-lemma ev_sum {ι : Type*} (s : Finset ι) (α : ι → Tag S d T → ℝ) (ζ : Row) :
-    ev (∑ i ∈ s, α i) ζ = ∑ i ∈ s, ev (α i) ζ := by
-  simp only [ev, Finset.sum_apply, Finset.sum_mul]
+lemma lin_smul (F : Tag S d T → ℝ) (r : ℝ) (α : Tag S d T → ℝ) : lin F (r • α) = r * lin F α := by
+  simp [lin, Finset.mul_sum, mul_assoc]
+
+lemma lin_sum {ι : Type*} (F : Tag S d T → ℝ) (s : Finset ι) (α : ι → Tag S d T → ℝ) :
+    lin F (∑ i ∈ s, α i) = ∑ i ∈ s, lin F (α i) := by
+  simp only [lin, Finset.sum_apply, Finset.sum_mul]
   exact Finset.sum_comm
+
+lemma lin_comm (α β : Tag S d T → ℝ) : lin β α = lin α β := by
+  simp only [lin]
+  exact Finset.sum_congr rfl fun c _ => mul_comm _ _
+
+/-- The linear form with coefficient vector α in the Gaussian coordinates. -/
+def ev (α : Tag S d T → ℝ) (ζ : Row) : ℝ := lin (fun c => XX c ζ) α
+
+lemma bs_apply (a c : Tag S d T) : bs a c = if c = a then 1 else 0 := Pi.single_apply a 1 c
+
+/-- The coefficient of an injective family's member in a combination of that family. -/
+lemma sum_fam_apply {ι : Type*} [Fintype ι] (g : ι → Tag S d T) (hg : Function.Injective g) (f : ι → ℝ) (j : ι) :
+    (∑ q, f q • bs (g q)) (g j) = f j := by
+  simp only [Finset.sum_apply, Pi.smul_apply, bs_apply, smul_eq_mul, mul_ite, mul_one, mul_zero]
+  rw [Finset.sum_eq_single j (fun b _ hb => if_neg fun e => hb (hg e).symm) (by simp), if_pos rfl]
+
+lemma sum_fam_apply_ne {ι : Type*} [Fintype ι] (g : ι → Tag S d T) (f : ι → ℝ) (c : Tag S d T)
+    (hc : ∀ q, c ≠ g q) : (∑ q, f q • bs (g q)) c = 0 := by
+  simp [Finset.sum_apply, bs_apply, hc]
 
 /-- The coefficient of c in a sum of basis forms. -/
 lemma sum_bs_apply (s : Finset (Tag S d T)) (f : Tag S d T → ℝ) (c : Tag S d T) :
@@ -115,18 +137,21 @@ lemma Z_ph (a : Tag S d T) (h : attnUse a = none) (ζ : Row) : ZA x η dl a ζ =
   rw [ZA_decomp x η dl hl a ζ, hs, ho, hd]
   simp
 
-/-- **A G-var is a linear form** once the directions of its opposite class are. -/
+/-- **A G-var is a linear form** once the directions of its opposite class that it reads are. -/
 lemma Z_ev (a : Tag S d T) (δ : Tag S d T → Tag S d T → ℝ)
-    (hδ : ∀ b ∈ oppBefore x η dl a, ∀ ζ, DA x η dl b ζ = ev (δ b) ζ) (ζ : Row) :
+    (hδ : ∀ b ∈ oppBefore x η dl a, cxA x η dl a b ≠ 0 → ∀ ζ, DA x η dl b ζ = ev (δ b) ζ) (ζ : Row) :
     ZA x η dl a ζ = ev (∑ b ∈ sameBefore x η dl a, LA x η dl a b • bs b + LA x η dl a a • bs a
       + ∑ b ∈ oppBefore x η dl a, cxA x η dl a b • δ b) ζ := by
-  rw [ZA_decomp x η dl hl a ζ, ev_add, ev_add, ev_sum, ev_sum, ev_smul, ev_bs]
+  rw [ZA_decomp x η dl hl a ζ, ev, lin_add, lin_add, lin_sum, lin_sum, lin_smul, lin_bs]
   congr 1
   · congr 1
     refine Finset.sum_congr rfl fun b _ => ?_
-    rw [ev_smul, ev_bs]
+    rw [lin_smul, lin_bs]
   · refine Finset.sum_congr rfl fun b hb => ?_
-    rw [ev_smul, hδ b hb ζ]
+    rw [lin_smul]
+    by_cases h : cxA x η dl a b = 0
+    · rw [h, zero_mul, zero_mul]
+    · rw [hδ b hb h ζ, ev]
 
 /-! ### A family with a lower-triangular Gram factor -/
 
