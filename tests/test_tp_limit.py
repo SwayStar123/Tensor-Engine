@@ -520,24 +520,97 @@ def test_tied_head_through_a_projection_is_clt_at_init():
     assert logits.quantity == "forward*" and logits.tp == Fraction(-1, 2)      # from `Trace.fluctuations`
 
 
+def _dropout_compare(robust: int):
+    from tensor_engine.model_zoo.models import dropout_mlp
+    g = dropout_mlp(p=0.2)
+    d = derive_for(g, ADAM)
+    gen = torch.Generator().manual_seed(0)
+    x = torch.randn(4, 1, 8, generator=gen)
+    return compare(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4},
+                   torch.zeros(4, 1, dtype=torch.long), torch.randint(0, 4, (4, 1), generator=gen), 2, base_lr=0.02,
+                   virtual=64, sample=256, noise=True, robust=robust, inputs={"x": x})
+
+
 def test_dropout_noise_orders_agree_with_the_engine():
     """The fresh-mask noise of every tensor after training (two forward passes with independent masks, `compare(noise=True)`)
     has the engine's order (`Derivation.noise`): Theta(1) for the hidden tensors, n^-1/2 at the muP logits. The logits'
     limit moment is exactly zero (the new mask is independent of everything the readout has seen); the sample of
-    particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean)."""
-    from tensor_engine.model_zoo.models import dropout_mlp
-    g = dropout_mlp(p=0.2)
-    d = derive_for(g, ADAM)
-    x = torch.randn(4, 1, 8)
-    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
-                   torch.randint(0, 4, (4, 1)), 2, base_lr=0.02, virtual=64, sample=256, noise=True, robust=True,
-                   inputs={"x": x})
+    particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean; its RMS
+    over 12 seeds is 0.076, 0.041, 0.022 at 16, 64, 256 particles per unit), read here as an order-0 term."""
+    rows = _dropout_compare(0)
     noise = {r.name: r for r in rows if r.quantity == "noise"}
     assert {n for n, r in noise.items() if r.verdict == "agree"} == {"drop0", "W_h1", "h1", "drop1"}
-    # (the residue is ~0.04-0.05 of an O(1) tensor; the 4x-fewer-particles detector, threshold 1.4 on a ratio that is 2 +- 1,
-    # misses it in about a quarter of the seeds, so the claim is its size, not the label)
-    assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].coef < 0.1
+    assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].tp == 0 and noise["W_out"].coef < 0.1
     assert [r for r in rows if r.quantity != "noise" and r.verdict != "agree"] == []     # mean field: no change differs
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_flags_the_dropout_residue():
+    """The particle-noise test (`compare(robust=...)`, `nulltest.particle_dominated`) fires on the logits' known residue
+    (above) at the family-wise level, and on nothing else of the run. Its power at 16 seed pairs is about 0.9 for this
+    residue (a Gaussian model of its seeds' spread), so the test fixes its inputs."""
+    rows = _dropout_compare(16)
+    flagged = {(r.quantity, r.name) for r in rows if r.verdict.startswith("noise")}
+    assert flagged == {("noise", "W_out")}
+    (summary,) = [r for r in rows if r.quantity == "limit" and r.name == "particle noise"]
+    assert summary.note.startswith("1 of ")
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_keeps_real_seed_random_terms():
+    """Null calibration at the recorded operating point (`propagation_cases.tp_rows`: LoRA under SGD, 128 particles per
+    unit, a 512-coordinate sample): the adapters' changes are real terms whose law is random over seeds (A x's kept CLT
+    fluctuation, `tp.program`; their RMS over 16 seeds does not shrink from 32 to 2048 particles per unit), which the old
+    single-pair 1.4x coefficient cutoff called noise in ~14% of seed pairs. Over disjoint groups of 4 seed pairs, each row
+    tested alone at level 0.2, the empirical false-alarm rate on the run's rows does not exceed 0.2."""
+    from tensor_engine import Assumptions
+    from tensor_engine.tp.compare import FEWER, tp_orders
+    from tensor_engine.tp.nulltest import particle_dominated
+    from experiments.tp_engine_check import LR, data
+    from tests import propagation_cases as P
+    case = {c.name: c for c in P.CASES}["lora"]
+    g, opt = case.build(), P.OPTIMIZERS["sgd"]
+    d = P.derive_for(g, opt, Assumptions(**case.assumptions), init_independent_of=("depth",))
+    rules = parameterize(d, opt)
+    tokens, targets = data(g, case.base)
+
+    def seed_rows(seed: int, fewer: int) -> list:
+        model = LimitModel(g, d, rules, opt, case.base, case.base_depth, base_lr=LR["sgd"], virtual=128 // fewer,
+                           sample=512 // fewer, seed=seed, training=False)
+        return tp_orders(model.train(tokens, targets, 3), 3)
+
+    pairs, groups = 4, 4
+    full = [seed_rows(seed, 1) for seed in range(pairs * groups)]
+    fewer = [seed_rows(100 + seed, FEWER) for seed in range(pairs * groups)]
+    keyed = [{(q, n, t): (e, c) for q, n, t, e, c in rows} for rows in full + fewer]
+
+    def at(seed: int, key, e) -> float:
+        e2, c2 = keyed[seed][key]
+        assert e2 is None or e2 <= e, key       # no seed leads at a larger order (every row is testable)
+        return c2 if e2 == e else 0.0
+    trials = alarms = 0
+    for group in range(groups):
+        members = range(group * pairs, (group + 1) * pairs)
+        for q, n, t, e, c in full[group * pairs]:
+            if e is not None:
+                trials += 1
+                alarms += particle_dominated([at(k, (q, n, t), e) for k in members],
+                                             [at(len(full) + k, (q, n, t), e) for k in members], FEWER, 1, 0.2)
+    assert trials >= 200 and alarms / trials <= 0.2, (alarms, trials)
+
+
+def test_particle_dominated_has_its_level_at_the_null_boundary():
+    """At the boundary of the null (theta = w / N: mean squares theta + w / N and theta + 4 w / N at N and N / 4) with
+    Gaussian seed spread, the test calls the term particle error at its nominal rate; a residue (theta = 0) it calls so."""
+    from tensor_engine.tp.nulltest import particle_dominated
+    gen = torch.Generator().manual_seed(0)
+    trials, level = 4000, 0.2
+    q = (2.0 + 0.1 * torch.randn(trials, 4, generator=gen)).sqrt()
+    p = (5.0 + 0.25 * torch.randn(trials, 4, generator=gen)).sqrt()
+    rate = sum(particle_dominated(a.tolist(), b.tolist(), 4, 1, level) for a, b in zip(q, p)) / trials
+    assert abs(rate - level) < 4 * (level * (1 - level) / trials) ** 0.5
+    residue = (1.0 + 0.02 * torch.randn(4, generator=gen)).sqrt(), (4.0 + 0.08 * torch.randn(4, generator=gen)).sqrt()
+    assert particle_dominated(residue[0].tolist(), residue[1].tolist(), 4, 50)
 
 
 def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():

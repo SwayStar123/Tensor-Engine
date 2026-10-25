@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-25 — The 1.4x noise cutoff called real seed-random terms noise
+
+`compare(robust=...)` flagged a row as Monte Carlo noise when one rerun at a quarter of the particles had a 1.4x larger
+coefficient. A real term can be random over seeds (LoRA's kept A x fluctuation): the LoRA SGD changes of `y` and
+`W_out` (recorded as noise at steps 1-2 in `propagation_preregistered.json`) keep their RMS over 16 seeds from 32 to
+2048 particles per unit (0.030, 0.024, 0.018, 0.036 for `y` at step 1), and the cutoff fires on 14% of single seed
+pairs of the run's real rows. The dropout logits' fresh-mask residue does shrink like N^-1/2 (0.076, 0.041, 0.022 at
+16, 64, 256). The replacement (`nulltest.particle_dominated`: null "the limit's mean square at least the particle
+error's at N", seed pairs at N and N/4, Student t at family-wise ALPHA) raised no alarm on 848 LoRA row tests at a
+per-test level 0.2 and flags the dropout residue with 16 seed pairs (not with 4: t = -2.4 against 10.1). The tied
+transformers' recorded `unembed` step-2 noise verdict (coefficient 1.28 at 64, 1.99 at 16 particles; Richardson
+estimate of its limit mean square 0.86 of 1.64) is not re-run (16 pairs of 7-minute runs).
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

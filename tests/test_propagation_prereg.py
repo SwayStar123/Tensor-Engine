@@ -295,15 +295,16 @@ def test_posthoc_changes_are_explained(key):
 def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
     """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
     differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused) and the derived
-    reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / noise / the
-    known zero-from-step-2 notes fails)."""
+    reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / the known
+    zero-from-step-2 notes fails; without the particle-noise test, whose seed pairs would multiply the run's cost, no row
+    is excused as noise)."""
     case = {c.name: c for c in P.CASES}[name]
     from tensor_engine import Assumptions
-    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), **({"virtual": 64, "sample": 256}
-                                                                   if "stream" in case.base_depth else {}))
+    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), robust=0, **({"virtual": 64, "sample": 256}
+                                                                             if "stream" in case.base_depth else {}))
     verdicts = [str(row[5]) for row in rows]
     assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
-    bad = [v for v in verdicts if not (v == "agree" or "noise" in v or "agree" in v or "exactly zero" in v)]
+    bad = [v for v in verdicts if not (v == "agree" or "agree" in v or "exactly zero" in v)]
     assert bad == [], bad
 
 

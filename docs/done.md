@@ -1,4 +1,10 @@
 # Done
+- **Null-calibrated particle-noise verdict (2026-10-25).** `compare(robust=K)` replaces the single-rerun 1.4x cutoff
+  with K independent seed pairs at N and N/4 and a Student t on (lam + 1) q(N) - 2 q(N/lam), null "a resolved term"
+  (limit mean square >= particle error's at N), family-wise ALPHA over the run's rows; a summary row reports it. Tests:
+  level at the null boundary, no alarms on LoRA's real seed-random rows, fires on the dropout residue (16 pairs).
+  `experiments/tp_lora_limit.py` uses the same test.
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
