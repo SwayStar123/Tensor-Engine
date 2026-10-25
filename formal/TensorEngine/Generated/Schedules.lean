@@ -33,7 +33,7 @@ def sde_gradient_noise_scaling : Prop :=
 
 /-- Averaging independent, identically scaled centred noise over n observations divides its root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence premise is the one stated by sde_gradient_noise; this claim records the arithmetic used for both the duration-averaged first moment and batch-averaged root second moment.
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
-    Read by (generated): sde.TrainingScale.moments. -/
+    Read by (generated): sde.schedule, sde.TrainingScale.moments. -/
 def sde_moment_candidate_identity : Prop :=
   ∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
 
@@ -105,6 +105,16 @@ def sde_step_rms_identity : Prop :=
 def sde_step_rms_scaling : Prop :=
   ∀ (N l x y : ℝ), 0 < N →
     N ^ l * (N ^ x * N ^ y) = N ^ ((1 : ℝ) * l + (1 : ℝ) * x + (1 : ℝ) * y)
+
+/-- One step's batch noise xi enters an exponential filter with weight 1 - beta and reaches the parameter over all later steps; the weights (1 - beta) beta^k sum to one, so its lifetime displacement is lr times the response to xi: p_b b + noise for an update linear in the filtered first moment (any memory class), sqrt of the integrated covariance for a fixed or declared response. Exponent reading: step_diffusion = lr + response, the response passed already summed.
+    Used by: sde.schedule (step_diffusion = lr + response: one step's batch noise carried over its lifetime).
+    Read by (generated): sde.schedule. -/
+def sde_step_diffusion_identity : Prop :=
+  ∀ (β : ℝ), 0 ≤ β → β < 1 → ∑' k : ℕ, (1 - β) * β ^ k = 1
+
+/-- Exponent reading of `sde_step_diffusion_identity` (coefficients generated from the engine). -/
+def sde_step_diffusion_scaling : Prop :=
+  ∀ (N l r : ℝ), 0 < N → N ^ l * N ^ r = N ^ ((1 : ℝ) * l + (1 : ℝ) * r)
 
 /-- Anchored rendering: h(t)=h(t0)(t/t0)^p, where p is the rule's tokens exponent; this assumes adiabatic tracking and is not an optimal-prefix claim.
     Used by: sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses the hyperparameters of a planned run of length t, anchored at the value h(t0)).

@@ -180,6 +180,23 @@ SDE_STEP_RMS = Claim(
 """,
 )
 
+SDE_STEP_DIFFUSION = Claim(
+    name="sde_step_diffusion",
+    used_by="sde.schedule (step_diffusion = lr + response: one step's batch noise carried over its lifetime)",
+    statement=("One step's batch noise xi enters an exponential filter with weight 1 - beta and reaches the "
+               "parameter over all later steps; the weights (1 - beta) beta^k sum to one, so its lifetime "
+               "displacement is lr times the response to xi: p_b b + noise for an update linear in the filtered "
+               "first moment (any memory class), sqrt of the integrated covariance for a fixed or declared "
+               "response. Exponent reading: step_diffusion = lr + response, the response passed already summed."),
+    terms=((("lr", F(1)), ("response", F(1))),),
+    lean_identity="""
+∀ (β : ℝ), 0 ≤ β → β < 1 → ∑' k : ℕ, (1 - β) * β ^ k = 1
+""",
+    lean_scaling="""
+∀ (N l r : ℝ), 0 < N → N ^ l * N ^ r = N ^ ({c0_lr} * l + {c0_response} * r)
+""",
+)
+
 ANYTIME_RULE = Claim(
     name="anytime_rule",
     used_by=("sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses "
@@ -605,7 +622,7 @@ SPHERE_WALK_COSINE = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, SDE_STEP_RMS, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
+    SDE_HORIZON_RESPONSE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
     GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )

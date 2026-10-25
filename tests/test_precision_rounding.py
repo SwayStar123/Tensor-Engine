@@ -1,6 +1,7 @@
-"""Stochastic rounding as a noise source (`precision.rounding`): the exact law against a torch SR on the bf16 / fp16
-grids (Monte Carlo, tolerances from the standard error), the bound's factor, the round-to-nearest null, the schedule's
-update-noise exponents and the record's exponents on model-zoo graphs."""
+"""Stochastic rounding as a noise source (`precision.rounding`): the shipped torch SR on the bf16 / fp16 grids against
+the exact law (Monte Carlo, tolerances from the standard error), the bound's factor, the round-to-nearest null, the
+expected variance under the stated laws, the schedule's step-diffusion exponents, the accumulated ratio under an lr
+schedule, and the record's exponents on model-zoo graphs."""
 import math
 from fractions import Fraction
 
@@ -11,34 +12,14 @@ from tensor_engine import ADAM, SGD, Mono, derive
 from tensor_engine.calculus import Elementwise, Identity
 from tensor_engine.formats import BF16, FP16, Format
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
-from tensor_engine.precision.rounding import neighbours, rounding_noise, sr_variance
+from tensor_engine.precision.rounding import (expected_variance, neighbours, rounding_noise, rounding_variance,
+                                              sr_variance, stochastic_round)
+from tensor_engine.precision.stagnation import StepLaw
 from tensor_engine.sde import StationaryResponse, TrainingScale, Undetermined, schedule
 
 DTYPES = {BF16.name: torch.bfloat16, FP16.name: torch.float16}
 SAMPLES = 20000
 Z = 5.0     # per-value z bound: P(|z| > 5) ~ 6e-7 per value under the null
-
-
-def grid(x: torch.Tensor, fmt: Format) -> tuple[torch.Tensor, torch.Tensor]:
-    """(a, b - a): the grid magnitude a <= |x| < b and the spacing, in float64 (exact for float32 inputs)."""
-    magnitude = x.double().abs()
-    _, exponent = torch.frexp(magnitude)
-    spacing = torch.ldexp(torch.ones_like(magnitude), exponent - fmt.significand_bits)
-    spacing = spacing.clamp(min=float(fmt.min_subnormal))
-    return torch.floor(magnitude / spacing) * spacing, spacing
-
-
-def stochastic_round(x: torch.Tensor, fmt: Format, generator: torch.Generator) -> torch.Tensor:
-    """SR of each entry to ``fmt``: the magnitude rounds up with probability (|x| - a) / (b - a)."""
-    low, spacing = grid(x, fmt)
-    up = torch.rand(x.shape, generator=generator, dtype=torch.float64) < (x.double().abs() - low) / spacing
-    return torch.sign(x.double()) * (low + up * spacing)
-
-
-def sr_variance_torch(x: torch.Tensor, fmt: Format) -> torch.Tensor:
-    low, spacing = grid(x, fmt)
-    magnitude = x.double().abs()
-    return (magnitude - low) * (low + spacing - magnitude)
 
 
 def _values(fmt: Format, n: int = 400) -> torch.Tensor:
@@ -53,15 +34,25 @@ def _values(fmt: Format, n: int = 400) -> torch.Tensor:
     return values.float()
 
 
+def _spacing(x: torch.Tensor, fmt: Format) -> torch.Tensor:
+    return torch.tensor([float(b - a) for a, b in (neighbours(fmt, Fraction(v)) for v in x.tolist())],
+                        dtype=torch.float64)
+
+
+def _chi_square_ok(z: torch.Tensor) -> bool:
+    """Mean of z^2 within 3 SE of 1 (normal approximation, so callers keep >= 20 expected events per value)."""
+    return abs(float(z.square().mean()) - 1) < 3 * math.sqrt(2 / len(z))
+
+
 @pytest.mark.parametrize("fmt", [BF16, FP16])
-def test_torch_grid_is_the_format_grid_and_the_exact_variance(fmt):
+def test_torch_sr_lands_on_the_format_grid_with_the_exact_variance(fmt):
     x = _values(fmt)
-    low, spacing = grid(x, fmt)
-    for value, a, step, var in zip(x.tolist(), low.tolist(), spacing.tolist(), sr_variance_torch(x, fmt).tolist()):
-        assert neighbours(fmt, Fraction(value)) == (Fraction(a), Fraction(a) + Fraction(step))
+    for value, var in zip(x.tolist(), rounding_variance(x, fmt).tolist()):
         assert sr_variance(fmt, Fraction(value)) == Fraction(var)
     rounded = stochastic_round(x, fmt, torch.Generator().manual_seed(1))
     assert torch.equal(rounded.to(DTYPES[fmt.name]).double(), rounded)
+    low = torch.tensor([float(neighbours(fmt, Fraction(v))[0]) for v in x.tolist()], dtype=torch.float64)
+    assert torch.all((rounded.abs() == low) | (rounded.abs() == low + _spacing(x, fmt)))
 
 
 @pytest.mark.parametrize("fmt", [BF16, FP16])
@@ -69,22 +60,18 @@ def test_sr_is_unbiased_with_the_predicted_variance(fmt):
     x = _values(fmt)
     gen = torch.Generator().manual_seed(2)
     samples = torch.stack([stochastic_round(x, fmt, gen) for _ in range(SAMPLES)])
-    var = sr_variance_torch(x, fmt)
-    live = var > 0
+    var = rounding_variance(x, fmt)
+    theta_var = var / _spacing(x, fmt) ** 2                       # theta (1 - theta)
+    live = theta_var * SAMPLES >= 20
     mean_z = (samples.mean(0) - x.double())[live] / (var[live] / SAMPLES).sqrt()
-    low, spacing = grid(x, fmt)
-    theta = ((x.double().abs() - low) / spacing)[live]
     # about the known mean, the variance estimate has variance theta(1 - theta)(1 - 2 theta)^2 ulp^4 / N exactly
-    spread = theta * (1 - theta) * (1 - 2 * theta) ** 2 * spacing[live] ** 4
-    estimate = (samples - x.double()).square().mean(0)[live]
-    resolved = (1 - 2 * theta).abs() > 0.01         # at theta = 1/2 every sample sits ulp/2 away: no spread
-    var_z = ((estimate - var[live]) / (spread / SAMPLES).sqrt())[resolved]
-    assert torch.allclose(estimate[~resolved], var[live][~resolved], rtol=1e-3, atol=0)
+    spread = var * (1 - 4 * theta_var) * _spacing(x, fmt) ** 2
+    estimate = (samples - x.double()).square().mean(0)
+    resolved = live & (1 - 4 * theta_var > 1e-4)          # at theta = 1/2 every sample sits ulp/2 away
+    var_z = (estimate - var)[resolved] / (spread[resolved] / SAMPLES).sqrt()
     assert mean_z.abs().max() < Z and var_z.abs().max() < Z
-    # calibrated against the null: the z statistics have unit second moment (chi-square mean, 3 SE)
-    for z in (mean_z, var_z):
-        assert abs(float(z.square().mean()) - 1) < 3 * math.sqrt(2 / len(z))
-    assert torch.equal(samples[:, ~live], x.double()[~live].expand(SAMPLES, -1))
+    assert _chi_square_ok(mean_z) and _chi_square_ok(var_z)
+    assert torch.equal(samples[:, var == 0], x.double()[var == 0].expand(SAMPLES, -1))
 
 
 @pytest.mark.parametrize("fmt", [BF16, FP16])
@@ -105,37 +92,63 @@ def test_variance_bound_on_a_stored_step_and_its_factor(fmt):
 
 
 @pytest.mark.parametrize("fmt", [BF16, FP16])
-def test_round_to_nearest_null_has_zero_variance_and_drops_small_updates(fmt):
+def test_round_to_nearest_null_drops_small_updates_and_sr_keeps_them(fmt):
     dtype = DTYPES[fmt.name]
     gen = torch.Generator().manual_seed(4)
     w = (1.25 + torch.rand(2000, generator=gen) * 0.5).to(dtype).float()    # away from powers of two
-    _, spacing = grid(w, fmt)
-    delta = ((torch.rand(2000, generator=gen) - 0.5) * 0.98 * spacing).float()    # |delta| < ulp / 2
+    delta = ((torch.rand(2000, generator=gen) - 0.5) * 0.98 * _spacing(w, fmt)).float()    # |delta| < ulp / 2
     x = w + delta
     applied = x.double() - w.double()                                          # the update as float32 holds it
-    nearest = x.to(dtype).double()
-    assert torch.equal(nearest, x.to(dtype).double())                         # deterministic: zero variance
-    assert torch.equal(nearest - x.double(), -applied)                        # predicted bias: the update is lost
+    assert torch.equal(x.to(dtype).double() - x.double(), -applied)            # predicted bias: the update is lost
     sr = torch.stack([stochastic_round(x, fmt, gen) for _ in range(SAMPLES)]).mean(0) - w.double()
-    z = (sr - applied) / (sr_variance_torch(x, fmt) / SAMPLES).sqrt()
-    assert z.abs().max() < Z and abs(float(z.square().mean()) - 1) < 3 * math.sqrt(2 / len(z))    # SR keeps it
+    var = rounding_variance(x, fmt)
+    live = var / _spacing(x, fmt) ** 2 * SAMPLES >= 20
+    z = (sr - applied)[live] / (var[live] / SAMPLES).sqrt()
+    assert z.abs().max() < Z and _chi_square_ok(z)                             # SR keeps it in expectation
+
+
+@pytest.mark.parametrize("law, step", [(StepLaw.GAUSSIAN, 1e-6), (StepLaw.GAUSSIAN, 1e-4), (StepLaw.GAUSSIAN, 3e-3),
+                                       (StepLaw.CONSTANT, 1e-6), (StepLaw.CONSTANT, 1e-4)])
+def test_expected_variance_against_monte_carlo(law, step):
+    """Gaussian weights (RMS 0.05) on the bf16 grid, independent steps from ``law``: the small-update (|Δ| << ulp),
+    crossover and large-update regimes (the last for the Gaussian law only: `ROUNDING_POSITION`). The tolerance is
+    5 SE of the entry mean."""
+    gen = torch.Generator().manual_seed(5)
+    n = 400_000
+    w = stochastic_round(torch.randn(n, generator=gen) * 0.05, BF16, gen)
+    signs = torch.where(torch.rand(n, generator=gen) < 0.5, -1.0, 1.0).double()
+    magnitude = torch.randn(n, generator=gen).double().abs() if law is StepLaw.GAUSSIAN else torch.ones(n).double()
+    x = (w + signs * magnitude * step).float()
+    var = rounding_variance(x, BF16)
+    expected = expected_variance(BF16, 0.05, step, law)
+    assert abs(float(var.mean()) - expected) <= 5 * float(var.std()) / math.sqrt(n)
+    u = float(BF16.unit_roundoff)
+    assert expected <= min(2 * u * 0.05 * step, (u * 0.05) ** 2)
 
 
 WEAK = TrainingScale.weak_force()
 CENTRED = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
                         mean_noise_ratio=0.5, stationary_response=StationaryResponse.CENTRED)
+H = Mono.of(batch=1, tokens=-1)
 
 
-@pytest.mark.parametrize("transform, scale", [(Identity(), WEAK), (Elementwise(), WEAK),
-                                              (Elementwise(memory_class="fixed"), CENTRED),
-                                              (Elementwise(power=1, damped=False, memory_class="fixed"), CENTRED)])
-def test_batch_noise_diffusion_is_iso_horizon(transform, scale):
-    """Under the matched schedule the accumulated batch-noise diffusion T * noise^2 is batch- and duration-free and
-    the per-step update is the horizon h's (slow memory) or sqrt(h)'s (fixed memory)."""
+@pytest.mark.parametrize("transform, scale, update", [
+    (Identity(), WEAK, H), (Elementwise(), WEAK, H), (Elementwise(memory_class="hybrid"), WEAK, H / 2),
+    (Elementwise(memory_class="fixed"), CENTRED, H / 2),
+    (Elementwise(power=1, damped=False, memory_class="fixed"), CENTRED, H / 2)])
+def test_step_diffusion_is_iso_horizon(transform, scale, update):
+    """Under the matched schedule the accumulated batch diffusion T * diffusion^2 is batch- and duration-free; one step
+    is h (slow memory, whose filter spreads a step's noise over the horizon) or sqrt(h)."""
     s = schedule(transform, scale)
-    h = Mono.of(batch=1, tokens=-1)
-    assert s.steps + s.update_noise * 2 == Mono()
-    assert s.update == (h / 2 if transform.memory_class == "fixed" else h)
+    assert s.steps + s.step_diffusion * 2 == Mono()
+    assert s.update == update
+
+
+def test_slow_sign_step_diffusion_is_undetermined():
+    """A degree-0 (sign) update of a slow first moment is not linear in it: no susceptibility is derived."""
+    s = schedule(Elementwise(power=1, damped=False, memory_class="slow"), WEAK)
+    assert isinstance(s.lr, Mono) and isinstance(s.step_diffusion, Undetermined)
+    assert "not linear" in s.step_diffusion.reason
 
 
 def test_undetermined_schedule_propagates():
@@ -162,13 +175,30 @@ def test_ratio_exponents_on_model_zoo(graph, optimizer):
         assert record.crossings("width", 64) is None
 
 
+BASE = {"width": 1, "batch": 1, "tokens": 1}
+
+
 def test_mup_hidden_matrix_values_and_crossings():
     record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (0.05, 1e-4, 3e-4)})["W_h1"]
     assert record.exponents == (Mono.of(width="1/2"), Mono.of(width=1, tokens=1, batch=-1))
     u = 2.0 ** -8
     small, large = 2 * u * 0.05 * 1e-4 / 9e-8, (u * 0.05 / 3e-4) ** 2
-    assert record.ratio({"width": 1, "batch": 1, "tokens": 1}) == pytest.approx(min(small, large), rel=1e-12)
+    assert record.ratio(BASE) == pytest.approx(min(small, large), rel=1e-12)
     (width,) = record.crossings("width", 64)
     assert width == pytest.approx(64 / small ** 2, rel=1e-12)          # the small-update piece reaches 1 first
     assert record.crossings("tokens", 1e6) == ()                       # it saturates at small < 1 along tokens
     assert record.crossings("width", 64, threshold=large) == (64.0,)
+
+
+@pytest.mark.parametrize("weight", [0.05, 1e-4])
+def test_accumulated_ratio_under_a_linear_decay(weight):
+    """lr ~ s = 1 - tau: the accumulated ratio is int min(S s, L) / int s^2 (S, L the constant-lr small- and
+    large-update pieces): 3S/2 when S <= L, else 3(L - L^2/(2S)); the local ratio grows like S/s in the tail."""
+    record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (weight, 1e-6, 3e-6)})["W_h1"]
+    u = 2.0 ** -8
+    small, large = 2 * u * weight * 1e-6 / 9e-12, (u * weight / 3e-6) ** 2
+    accumulated = record.accumulated(BASE, lambda tau: 1 - tau, points=100_000)
+    exact = 1.5 * small if small <= large else 3 * (large - large ** 2 / (2 * small))
+    assert accumulated == pytest.approx(exact, rel=1e-6)
+    tail = [record.ratio(BASE, lr_scale=s) * s for s in (1e-6, 1e-8)]
+    assert tail[0] == pytest.approx(small, rel=1e-12) and tail[1] == pytest.approx(small, rel=1e-12)

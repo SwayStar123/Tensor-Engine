@@ -3,6 +3,7 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Schedules.lean` checks they use no
    `sorry`. -/
 import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.SpecificLimits.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -125,6 +126,17 @@ theorem sde_step_rms_identity_holds : sde_step_rms_identity := by
 theorem sde_step_rms_scaling_holds : sde_step_rms_scaling := by
   intro N l x y hN
   rw [← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1
+  ring
+
+theorem sde_step_diffusion_identity_holds : sde_step_diffusion_identity := by
+  intro β h0 h1
+  rw [tsum_mul_left, tsum_geometric_of_lt_one h0 h1]
+  exact mul_inv_cancel₀ (sub_ne_zero.mpr h1.ne')
+
+theorem sde_step_diffusion_scaling_holds : sde_step_diffusion_scaling := by
+  intro N l r hN
+  rw [← Real.rpow_add hN]
   congr 1
   ring
 

@@ -9,8 +9,8 @@ from fractions import Fraction
 from .assumptions import Choice, Stated
 from .calculus import MemoryClass, MemoryClocks, Transform, TransformRuleData, transform_rule_data
 from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_RMS,
-                     SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION,
+                     SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
 from .graph import Graph
 
@@ -94,11 +94,11 @@ HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
     "The first-moment filter has fixed memory, the running second moment has a B/D clock, and their joint limit exists.",
 )
-UPDATE_NOISE_RESPONSE = Stated(
-    "linear update-noise response",
-    "Each step's batch noise reaches the update through the transform's susceptibility (its output over its "
-    "filtered first moment, by homogeneity), integrated over the momentum filter; a fixed or declared response "
-    "uses its integrated covariance.",
+STEP_DIFFUSION_RESPONSE = Stated(
+    "linear step-diffusion response",
+    "A step's batch noise reaches the parameter through the update's response to its filtered first moment, "
+    "linear for an update linear in it (lifetime weight one, claim sde_step_diffusion); a fixed or declared "
+    "response carries it through its integrated covariance.",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -240,8 +240,7 @@ class ScheduleExponents:
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     exposure: Exposure
-    update: Mono | Undetermined         # executed per-step update size: lr times the transform output
-    update_noise: Mono | Undetermined   # per-step batch-noise std of the update (`UPDATE_NOISE_RESPONSE`)
+    step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
     assumes: tuple[Stated, ...] = field(repr=False)
     response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
@@ -373,7 +372,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
                                  one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
-                                 update=unknown, update_noise=unknown, assumes=tuple(assumptions),
+                                 step_diffusion=unknown, assumes=tuple(assumptions),
                                  response_source=("underived" if explicitly_undetermined
                                                   else "moment dominance"),
                                  corrector_status=scale.corrector_status,
@@ -440,20 +439,21 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()
         decay = m if not moment_error else Mono()
-        noise = gamma / 2 if not moment_error else Mono()
+        response = gamma / 2 if not moment_error else Mono()
     else:
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
-        noise = u - filter_a + SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
+        response = (output[1] * b + SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
+                    if output[0] == 1 else
+                    Undetermined(f"step diffusion: transform {transform} is not linear in its filtered first moment"))
     if moment_error:
         unknown = Undetermined(moment_error)
-        lr = decay = update = update_noise = unknown
+        lr = decay = unknown
         eps = unknown if damping is not None else None
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
-        update, update_noise = lr + u, lr + noise
         decoupled = horizon
         coupled_l2 = None
         if parameter_scale is not None:
@@ -464,17 +464,20 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = a - parameter_scale
     if isinstance(lr, Undetermined):
-        update = lr
+        update = step_diffusion = lr
     elif custom_clocks:
         update = Undetermined("step RMS: the filtered states' RMS is derived for the default memory clocks only")
+        step_diffusion = Undetermined("step diffusion: derived for the default memory clocks only")
     else:
         # a slow first moment averages its noise over the horizon to the scale of a (`moments`); a fixed one keeps b
         update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * (a if memory is MemoryClass.SLOW else b),
                                        second_contribution=output[1] * b)[0]
+        step_diffusion = (response if isinstance(response, Undetermined)
+                          else SDE_STEP_DIFFUSION.exponent(lr=lr, response=response)[0])
     return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
-                             update=update, update_noise=update_noise,
+                             step_diffusion=step_diffusion,
                              assumes=tuple(assumptions), response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
