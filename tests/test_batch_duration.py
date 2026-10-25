@@ -9,7 +9,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
-                                    TransformRuleData)
+                                    TransformRuleData, transform_rule_data)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
@@ -556,3 +556,41 @@ def test_fixed_memory_ignores_unused_first_moment_crossing():
     result = schedule(Identity(memory_class="fixed"), scale)
     assert not isinstance(result.lr, Undetermined)
     assert result.lr == Mono.of(batch="1/2", tokens="-1/2")
+
+
+WEAK = TrainingScale.weak_force()      # A ~ D^-1/2, noise dominant at the base: a = -D/2, b = -B/2
+MEAN = TrainingScale(Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=4)    # a = b = A = 0
+HALF = Mono.of(batch="1/2", tokens="-1/2")
+DRIFT = Mono.of(batch=1, tokens=-1)
+
+
+@pytest.mark.parametrize("transform, scale, lr, update", [
+    # slow Adam (p = (1, -1)): lr = h - (a - b) = B/2 - D/2; the slow first moment's RMS is a, so update = lr + a - b
+    (Elementwise(), WEAK, HALF, DRIFT),
+    # slow SGD (p = (1, 0)): lr = h - a = B - D/2, update = lr + a
+    (Identity(), WEAK, Mono.of(batch=1, tokens="-1/2"), DRIFT),
+    # hybrid Adam: the drift reads a (lr = h - (a - b)) but its fixed first moment's RMS is b: update = lr + b - b,
+    # where drift and noise exponents differ the step RMS is not the mean response
+    (Elementwise(memory_class="hybrid"), WEAK, HALF, HALF),
+    # with the mean dominant a = b = 0, so drift and RMS agree: update = lr = h
+    (Elementwise(memory_class="hybrid"), MEAN, DRIFT, DRIFT),
+    (Elementwise(), MEAN, DRIFT, DRIFT),
+    # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
+    (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
+                                                      mean_noise_ratio=0.5, stationary_response="centred"),
+     HALF, HALF),
+])
+def test_step_rms_hand_derived(transform, scale, lr, update):
+    exps = schedule(transform, scale)
+    assert (exps.lr, exps.update) == (lr, update)
+
+
+def test_step_rms_undetermined():
+    # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
+    exps = schedule(Elementwise(memory_class="fixed"), MEAN)
+    assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
+    # nondefault clocks: the filtered states' RMS is not derived, although the declared response fixes lr
+    data = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT))
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5,
+                                        stationary_mean_response=HALF, integrated_covariance=Mono()))
+    assert exps.lr == HALF and isinstance(exps.update, Undetermined) and "memory clocks" in exps.update.reason

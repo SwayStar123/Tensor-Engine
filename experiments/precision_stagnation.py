@@ -1,15 +1,17 @@
 """Update stagnation in real bf16 / fp16 storage against `tensor_engine.precision.stagnation`.
 
-An engine-ruled MLP computes one optimizer step on a float64 master (torch.optim.Adam or SGD on the engine's lr groups;
-low-precision optimizer state is a range question, rule 3). Torch's own in-place add applies that step to the weights
-stored in the format (in fp32 arithmetic, as a mixed-precision update does) and to an fp32 copy, the null. Per group and width, the fraction of stored entries left unchanged
-is compared with the theory twice: "local" (the formula at that width's measured weight RMS and step law) checks the
-per-entry probability; "transfer" (base width only: its weight RMS and step law, each scaled along width by the
-engine's exponents) checks the exponent and the crossing. Both scales are needed, not only their ratio: for a step law
-with an atom (Adam's first step is +-lr) the stalled fraction is a staircase in log2(step / weight). The base lr is set to k * u_F so each format's crossing falls
-inside the width range.
+An engine-ruled MLP computes one optimizer step on a float64 master (torch Adam or SGD on the engine's lr groups;
+low-precision optimizer state is rule 3). Torch's in-place add applies it to the weights stored in the format (fp32
+arithmetic, as a mixed-precision update) and to an fp32 copy, the null. Every width sees the same batch. Per group and
+width, the stalled fraction is checked (5 pooled binomial standard errors) against:
+- local: the formula at that width's measured weight RMS and step law (all runs; fp32 null too);
+- transfer: base width only, weight and step each scaled by the engine's exponents; its error also carries the base
+  step law's sampling error (binomial over the base entries, large for the 128-entry head); a step / weight ratio
+  more than 10% off its transfer is printed as a NOTE (SGD's fc1, about +20%: its constant settles past width 64);
+- onset: the first width where half the hidden matrix's entries stall, predicted by `stagnation` (constant law) for two
+  base lrs a factor 2 apart, whose onsets must differ (4x in width).
 
-    python -m experiments.precision_stagnation [--widths 64,...] [--seeds 3] [--out results/precision_stagnation.json]
+    python -m experiments.precision_stagnation [--seeds 3] [--out results/precision_stagnation.json]
 """
 import argparse
 import copy
@@ -24,11 +26,16 @@ from torch import nn
 from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
-from tensor_engine.precision.stagnation import ratio, stagnation, threshold, unchanged_fraction
+from tensor_engine.precision.stagnation import StepLaw, ratio, stagnation, unchanged_fraction
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
-# engine optimizer, torch optimizer, base lr in units of u_F (puts the hidden matrix's crossing inside the widths)
-OPTIMIZERS = {"adam": (ADAM, torch.optim.Adam, 1.3), "sgd": (SGD, torch.optim.SGD, 80.0)}
+WIDTHS = (64, 128, 256, 512, 1024, 2048, 4096)
+LEVEL = 0.5
+TOLERANCE = 5     # standard errors
+# label, engine optimizer, torch optimizer, format, base lr in units of u_F (puts the hidden crossing inside WIDTHS)
+RUNS = (("adam", ADAM, torch.optim.Adam, BF16, 1.3), ("adam lr x2", ADAM, torch.optim.Adam, BF16, 2.6),
+        ("adam", ADAM, torch.optim.Adam, FP16, 1.3), ("sgd", SGD, torch.optim.SGD, BF16, 80.0),
+        ("sgd", SGD, torch.optim.SGD, FP16, 80.0))
 
 
 class MLP(nn.Module):
@@ -43,13 +50,13 @@ class MLP(nn.Module):
 
 
 def _step(traced, rules, torch_optimizer, base_lr, width, seed, dtype):
-    """name -> (stored before, after, fp32 before, after, intended step) for one step: the step is computed on a float64
-    master (so the step law is not censored by any storage) and added in fp32 to the format (torch's own kernel)."""
+    """name -> (stored before, after, fp32 before, after, intended step) for one step on the seed's shared batch."""
+    data = torch.Generator().manual_seed(1000 + seed)
+    x, y = torch.randn(32, 8, generator=data), torch.randn(32, 2, generator=data)
     torch.manual_seed(seed)
     model = MLP(width)
     scale = {"width": width}
     traced.init_(model, rules, scale)
-    x, y = torch.randn(32, 8), torch.randn(32, 2)
     (model(x) - y).square().mean().backward()
     master = copy.deepcopy(model).double()
     for p, source in zip(master.parameters(), model.parameters()):
@@ -73,42 +80,38 @@ def _rms(t):
     return t.double().square().mean().sqrt().item()
 
 
-def run(kind, fmt, widths, seeds):
-    engine_optimizer, torch_optimizer, lr_units = OPTIMIZERS[kind]
-    base_lr = lr_units * float(fmt.unit_roundoff)
+def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
     torch.manual_seed(0)    # the traced base init std is read off a randomly initialised base module
     traced = trace(MLP, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
     derivation = derive_for(traced.graph, engine_optimizer)
     rules = parameterize(derivation, engine_optimizer)
     exponents = {name: exponent for name, (exponent, _) in ratio(derivation, engine_optimizer).items()}
-    rows, crossings = [], []
+    rows, onsets = [], []
     for seed in seeds:
         base = {}
-        for width in widths:
-            for name, (stored, after, fp32, fp32_after, step) in _step(
-                    traced, rules, torch_optimizer, base_lr, width, seed, DTYPES[fmt]).items():
+        for width in WIDTHS:
+            steps = _step(traced, rules, torch_optimizer, lr_units * float(fmt.unit_roundoff), width, seed, DTYPES[fmt])
+            for name, (stored, after, fp32, fp32_after, step) in steps.items():
                 law, weight = _law(step), _rms(stored)
                 w0, s0, law0 = base.setdefault(name, (weight, _rms(step), law))
-                ratios = {"width": width / widths[0]}
-                # every group here is randomly initialised, so its stored weight scales as its init std
-                weight_factor = rules[name].init_std.value(ratios)
+                ratios = {"width": width / WIDTHS[0]}
+                weight_factor = rules[name].init_std.value(ratios)    # every group here is randomly initialised
                 factor = exponents[name].value(ratios)
                 rows.append({
-                    "optimizer": kind, "format": fmt.name, "seed": seed, "width": width, "param": name,
-                    "entries": stored.numel(),
-                    "ratio_transfer": s0 / w0 * factor, "ratio_measured": _rms(step) / weight,
-                    "unchanged_measured": (after == stored).double().mean().item(),
-                    "unchanged_local": unchanged_fraction(fmt, weight, law),
-                    "unchanged_transfer": unchanged_fraction(fmt, w0 * weight_factor,
-                                                             lambda x: law0(x / (factor * weight_factor))),
-                    "fp32_unchanged_measured": (fp32_after == fp32).double().mean().item(),
-                    "fp32_unchanged_local": unchanged_fraction(FP32, _rms(fp32), law)})
-        records = stagnation(derivation, engine_optimizer, fmt, {name: (w, s) for name, (w, s, _) in base.items()},
-                             {"width": widths[0]})
-        crossings += [{"optimizer": kind, "format": fmt.name, "seed": seed, "param": r.param,
-                       "crossing_width": r.crossings["width"],
-                       "fp32_crossing_width": r.fix_crossings["fp32 master weights"]["width"]} for r in records]
-    return rows, crossings
+                    "run": label, "format": fmt.name, "seed": seed, "width": width, "param": name,
+                    "entries": stored.numel(), "ratio_transfer": s0 / w0 * factor, "ratio_measured": _rms(step) / weight,
+                    "measured": (after == stored).double().mean().item(),
+                    "local": unchanged_fraction(fmt, weight, law),
+                    "transfer": unchanged_fraction(fmt, w0 * weight_factor,
+                                                   lambda x: law0(x / (factor * weight_factor))),
+                    "fp32_measured": (fp32_after == fp32).double().mean().item(),
+                    "fp32_local": unchanged_fraction(FP32, _rms(fp32), law)})
+        record = next(r for r in stagnation(derivation, engine_optimizer, fmt, StepLaw.CONSTANT, LEVEL,
+                                            {name: (w, s) for name, (w, s, _) in base.items()}, {"width": WIDTHS[0]})
+                      if r.param == "fc2.weight")
+        onsets.append({"run": label, "format": fmt.name, "seed": seed, "predicted": record.crossings["width"],
+                       "guaranteed": record.guaranteed["width"]})
+    return rows, onsets
 
 
 def _pooled(rows, key):
@@ -118,37 +121,66 @@ def _pooled(rows, key):
     return p, math.sqrt(max(p * (1 - p), 1 / n) / n)
 
 
+def _check(rows, onsets):
+    failures = []
+    print("run format param width | ratio transfer/measured | stalled measured +- se | local | transfer | fp32 "
+          "measured / local")
+    for key in sorted({(r["run"], r["format"], r["param"], r["width"]) for r in rows}):
+        group = [r for r in rows if (r["run"], r["format"], r["param"], r["width"]) == key]
+        measured, se = _pooled(group, "measured")
+        local, transfer = _pooled(group, "local")[0], _pooled(group, "transfer")[0]
+        fp32_measured, fp32_se = _pooled(group, "fp32_measured")
+        fp32_local = _pooled(group, "fp32_local")[0]
+        ratio_transfer = sum(r["ratio_transfer"] for r in group) / len(group)
+        ratio_measured = sum(r["ratio_measured"] for r in group) / len(group)
+        print(f"{key[0]} {key[1]} {key[2]:11} {key[3]:5} | {ratio_transfer:.3g}/{ratio_measured:.3g} | "
+              f"{measured:.4f} +- {se:.4f} | {local:.4f} | {transfer:.4f} | {fp32_measured:.2g} / {fp32_local:.2g}")
+        if abs(measured - local) > TOLERANCE * se:
+            failures.append(f"local {key}: {measured:.4f} vs {local:.4f}")
+        if abs(fp32_measured - fp32_local) > TOLERANCE * fp32_se:
+            failures.append(f"fp32 null {key}: {fp32_measured:.2g} vs {fp32_local:.2g}")
+        if abs(ratio_measured / ratio_transfer - 1) > 0.1:      # reported, not asserted: a base-constant question
+            print(f"  NOTE step/weight ratio {ratio_measured / ratio_transfer - 1:+.0%} off its transfer from width "
+                  f"{WIDTHS[0]}: the O(1) constant has not settled at the base width")
+        base_entries = sum(r["entries"] for r in rows if (r["run"], r["format"], r["param"], r["width"])
+                           == (*key[:3], WIDTHS[0]))
+        base_se = math.sqrt(max(transfer * (1 - transfer), 1 / base_entries) / base_entries)
+        if abs(measured - transfer) > TOLERANCE * math.hypot(se, base_se):
+            failures.append(f"transfer {key}: {measured:.4f} vs {transfer:.4f} (step ratio {ratio_measured:.3g} "
+                            f"measured vs {ratio_transfer:.3g} transferred)")
+    measured_onset = {}
+    for label in sorted({o["run"] for o in onsets if o["format"] == "bf16" and o["run"].startswith("adam")}):
+        group = [r for r in rows if r["run"] == label and r["format"] == "bf16" and r["param"] == "fc2.weight"]
+        stalled = {w: _pooled([r for r in group if r["width"] == w], "measured")[0] for w in WIDTHS}
+        measured_onset[label] = next((w for w in WIDTHS if stalled[w] >= LEVEL), None)
+        predicted = sorted(o["predicted"] for o in onsets if o["run"] == label and o["format"] == "bf16")
+        median = predicted[len(predicted) // 2]
+        expected = next((w for w in WIDTHS if w >= median), None)
+        print(f"onset {label} bf16: half of fc2 stalls from width {measured_onset[label]}; predicted crossing "
+              f"{', '.join(f'{p:.0f}' for p in predicted)} (first grid width {expected})")
+        if measured_onset[label] != expected:
+            failures.append(f"onset {label}: measured {measured_onset[label]}, predicted {expected}")
+    if len(set(measured_onset.values())) != len(measured_onset):
+        failures.append(f"onsets do not separate: {measured_onset}")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--widths", default="64,128,256,512,1024,2048,4096")
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--out", default="results/precision_stagnation.json")
     args = parser.parse_args()
-    widths = [int(w) for w in args.widths.split(",")]
-    rows, crossings = [], []
-    for kind in OPTIMIZERS:
-        for fmt in DTYPES:
-            kind_rows, kind_crossings = run(kind, fmt, widths, range(args.seeds))
-            rows += kind_rows
-            crossings += kind_crossings
+    rows, onsets = [], []
+    for spec in RUNS:
+        run_rows, run_onsets = run(*spec, range(args.seeds))
+        rows += run_rows
+        onsets += run_onsets
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text(json.dumps({"rows": rows, "crossings": crossings}, indent=1))
-    print(f"threshold u/2: bf16 {float(threshold(BF16)):.3g}, fp16 {float(threshold(FP16)):.3g}")
-    for c in crossings:
-        if c["crossing_width"] is not None:
-            print(f"{c['optimizer']} {c['format']} seed {c['seed']} {c['param']}: ratio reaches u/2 at width "
-                  f"{c['crossing_width']:.0f} (fp32: {c['fp32_crossing_width']:.3g})")
-    print("optimizer format param width | ratio transfer/measured | unchanged measured +- se | local | transfer "
-          "| fp32 measured / local")
-    for key in sorted({(r["optimizer"], r["format"], r["param"], r["width"]) for r in rows}):
-        group = [r for r in rows if (r["optimizer"], r["format"], r["param"], r["width"]) == key]
-        measured, se = _pooled(group, "unchanged_measured")
-        local, transfer = _pooled(group, "unchanged_local")[0], _pooled(group, "unchanged_transfer")[0]
-        fp32 = _pooled(group, "fp32_unchanged_measured")[0], _pooled(group, "fp32_unchanged_local")[0]
-        transfer_ratio = sum(r["ratio_transfer"] for r in group) / len(group)
-        measured_ratio = sum(r["ratio_measured"] for r in group) / len(group)
-        print(f"{key[0]} {key[1]} {key[2]:11} {key[3]:5} | {transfer_ratio:.3g}/{measured_ratio:.3g} | "
-              f"{measured:.4f} +- {se:.4f} | {local:.4f} | {transfer:.4f} | {fp32[0]:.2g} / {fp32[1]:.2g}")
+    Path(args.out).write_text(json.dumps({"rows": rows, "onsets": onsets}, indent=1))
+    failures = _check(rows, onsets)
+    if failures:
+        raise SystemExit("FAILED\n" + "\n".join(failures))
+    print("all checks passed")
 
 
 if __name__ == "__main__":
