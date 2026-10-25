@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AttentionAdam.lean. -/
 import TensorEngine.Proofs.AttentionAdam.OuterRegular
 import TensorEngine.Proofs.AttentionAdam.Bridge
-import TensorEngine.Proofs.AttentionAdam.Rows
+import TensorEngine.Proofs.AttentionAdam.Consistent
 
 namespace TensorEngine
 
@@ -109,5 +109,12 @@ def attention_adam_t_steps_executed_identity : Prop :=
       (∀ i, W.v i = Programs.AttentionAdam.Prog.vR c (Programs.AttentionAdam.Prog.aA c T Ws i) (Programs.AttentionAdam.Prog.aZ c T Ws i) t) ∧
       (t < T → ∀ p q, Programs.AttnNet.bPm c.dl W H p q = (∑ l, Programs.AttentionAdam.Prog.gAR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) t p
           * Programs.AttentionAdam.Prog.xR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) 2 t q) / n)
+
+/-- For every problem with Lipschitz loss derivatives ℓ_p', 0 < β₂ < 1 and ε > 0 (`Prog.Reg`) and every T, the family of limit outer functions `Prog.Ostar` (one per outer event of `attention_adam_t_steps_executed`: the forward uses of W_Q, W_K, W_V, W_O and the transposed use of W_O at each step t and position p, each a function of the row's flattened history in ℝ^(tS); defined by recursion over the event index, `Prog.outerRec`) is Lipschitz (`Prog.OuterPL`) and CONSISTENT (`Prog.Consistent`): Of_(o,t,p)(a) = E[Q_t(a, Φ_(o,t,p))] with Q_t(u, w) = Uf_t(u ⊙ w) w_c the accumulated rank-S Adam update acting on the summed row (`Prog.Q`, `Outer.Regular` by `Prog.regular_Q`) and Φ_(o,t,p) the limit row of the event (`Prog.PhiRow`: the master theorem's limit row map of the ideal NETSOR⊤+ program `Prog.idealPhi`, `Prog.idealPsi`, in which every outer average is replaced by Of of the row and every moment event by the program's moment; jointly pseudo-Lipschitz, `Prog.jointPL_idealPhi`). Well-founded because the limit law of the instructions an event reads depends only on the earlier outer functions (`Prog.star_fam`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`).
+    Used by: the limit outer functions of the attention Adam program exist (its ideal program is well defined); non-vacuity of the consistency hypothesis of the attention Adam limit. -/
+def attention_adam_outer_consistent_identity : Prop :=
+  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
+    Programs.AttentionAdam.Prog.OuterPL (Programs.AttentionAdam.Prog.Ostar c T) ∧
+      Programs.AttentionAdam.Prog.Consistent c T (Programs.AttentionAdam.Prog.Ostar c T)
 
 end TensorEngine

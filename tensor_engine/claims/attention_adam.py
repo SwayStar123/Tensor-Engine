@@ -6,7 +6,7 @@ from .core import Claim
 AREA = "AttentionAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.OuterRegular",
                 "TensorEngine.Proofs.AttentionAdam.Bridge",
-                "TensorEngine.Proofs.AttentionAdam.Rows")
+                "TensorEngine.Proofs.AttentionAdam.Consistent")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ATTENTION_ADAM_RANK_S_OUTER = Claim(
@@ -175,6 +175,31 @@ ATTENTION_ADAM_T_STEPS_EXECUTED = Claim(
 """,
 )
 
+ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
+    name="attention_adam_outer_consistent",
+    used_by=("the limit outer functions of the attention Adam program exist (its ideal program is well defined); "
+             "non-vacuity of the consistency hypothesis of the attention Adam limit"),
+    statement=("For every problem with Lipschitz loss derivatives ℓ_p', 0 < β₂ < 1 and ε > 0 (`Prog.Reg`) and every T, "
+               "the family of limit outer functions `Prog.Ostar` (one per outer event of `attention_adam_t_steps_executed`: "
+               "the forward uses of W_Q, W_K, W_V, W_O and the transposed use of W_O at each step t and position p, "
+               "each a function of the row's flattened history in ℝ^(tS); defined by recursion over the event "
+               "index, `Prog.outerRec`) is Lipschitz (`Prog.OuterPL`) and CONSISTENT (`Prog.Consistent`): Of_(o,t,p)(a) "
+               "= E[Q_t(a, Φ_(o,t,p))] with Q_t(u, w) = Uf_t(u ⊙ w) w_c the accumulated rank-S Adam update acting on "
+               "the summed row (`Prog.Q`, `Outer.Regular` by `Prog.regular_Q`) and Φ_(o,t,p) the limit row of the "
+               "event (`Prog.PhiRow`: the master theorem's limit row map of the ideal NETSOR⊤+ program `Prog.idealPhi`, "
+               "`Prog.idealPsi`, in which every outer average is replaced by Of of the row and every moment event by the "
+               "program's moment; jointly pseudo-Lipschitz, `Prog.jointPL_idealPhi`). Well-founded because the limit "
+               "law of the instructions an event reads depends only on the earlier outer functions "
+               "(`Prog.star_fam`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`)."),
+    terms=(),
+    lean_identity="""
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
+  Programs.AttentionAdam.Prog.OuterPL (Programs.AttentionAdam.Prog.Ostar c T) ∧
+    Programs.AttentionAdam.Prog.Consistent c T (Programs.AttentionAdam.Prog.Ostar c T)
+""",
+)
+
 CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
-          ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED)
+          ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
+          ATTENTION_ADAM_OUTER_CONSISTENT)

@@ -32,4 +32,8 @@ theorem attention_adam_t_steps_executed_identity_holds : attention_adam_t_steps_
   intro S d c T n Ws
   exact Programs.AttentionAdam.Prog.t_steps_executed c T Ws
 
+theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_consistent_identity := by
+  intro S d c T hc
+  exact ⟨Programs.AttentionAdam.Prog.outerPL_star T hc, Programs.AttentionAdam.Prog.consistent_star c T⟩
+
 end TensorEngine
