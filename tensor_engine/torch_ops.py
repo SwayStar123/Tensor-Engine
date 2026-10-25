@@ -233,8 +233,11 @@ def residual(x: torch.Tensor, branch: torch.Tensor, factor: float = 1.0) -> torc
     return x + factor * branch
 
 
+NORMALIZED_EPS = 1e-12      # `normalized_residual`'s renormalisation
+
+
 def normalized_residual(x: torch.Tensor, branch: torch.Tensor, step: torch.Tensor, factor: float = 1.0,
-                        eps: float = 1e-12, n_over: int = 1) -> torch.Tensor:
+                        eps: float = NORMALIZED_EPS, n_over: int = 1) -> torch.Tensor:
     """nGPT: h = x + factor * step * (branch - x), renormalised (RMS over the trailing ``n_over`` dims: all
     of the stream's feature dims)."""
     h = x + factor * step * (branch - x)

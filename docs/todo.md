@@ -800,8 +800,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       with the plain derived exponents as the expert mode;
     - a release README section in the style of Modula's "golden rules": the assumptions in plain language, then
       what they imply for width, depth and attention;
-    - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
-      spectral-norm ball);
+    - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
+      (Modula's manifold Muon, a tangent-space dual ascent) is open;
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
         max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias
@@ -809,9 +809,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
         unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
         dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
-      - *Lipschitz certificates.* Per-primitive sensitivity bounds composed over the graph give input- and
-        weight-Lipschitz constants under the derived norms. They are exact under projected weights, and a stated
-        function of the weight norms otherwise. The composition is Lean-checked.
+      - *Lipschitz certificates* (`lipschitz`, done). Open:
+        - transformers' certificates grow with the number of heads (worst-case inputs concentrate in one head,
+          `findings_log.md` 2026-10-24); a typical-input certificate would need a stated alignment premise;
+        - Sinkhorn's 4^iters (a contraction argument needs more than the bound algebra's sums, products, min and max);
+        - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
+          norms; no finite bound: top-k routing and key masks;
+        - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 

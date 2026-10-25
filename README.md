@@ -218,13 +218,24 @@ In lr-free training, free-group decay stays constant before the anytime switch; 
 position correlation, attention `K_eff`, Muon rank, SOAP spectral decay) from ordinary forward/backward passes,
 like shapes and never fitted to losses. See [`docs/probes.md`](docs/probes.md).
 
+### Lipschitz certificates
+
+`lipschitz.certify(model, seq_len)` (or `lipschitz.certify_module(traced, module, scale, seq_len)`) bounds a model's
+output and its Lipschitz constants in every input and every parameter, per position in RMS. Each primitive states its
+own bound; the composition multiplies along paths and adds over branches (Lean-proved). Constants are functions of the
+weight norms: evaluate them at `lipschitz.weight_norms(...)`, or at `lipschitz.projected_norms(...)`, which bounds
+every matrix kept on a `Sphere`, `Stiefel` manifold or `SpectralBall` by its radius for the whole run. An op without a
+finite bound (top-k routing) is reported unbounded with its reason. A norm's global constant is 1/sqrt(eps); stating
+a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it. Under the derived rules with
+`Stiefel` weights an MLP's certified constants do not grow with width.
+
 ## What it covers
 
 | | |
 |---|---|
 | **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
-| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, Modula's dualisation without per-layer choices. `Sphere(...)` puts any of them on a hypersphere. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
+| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, Modula's dualisation without per-layer choices. `Sphere(...)` puts any of them on a hypersphere; `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
 | **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |

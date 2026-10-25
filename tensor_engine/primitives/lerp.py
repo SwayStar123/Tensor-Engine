@@ -9,6 +9,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound
 from .base import Primitive
 
 
@@ -100,6 +101,19 @@ class Lerp(Primitive):
         return provenance.par_merge(xs[0], xs[1])
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # y - y' = (1 - w)(a - a') + w (b - b') + (w - w')(b' - a') entrywise, with |w| <= W (its largest entry)
+        a, b = xs
+        norm = "max" if a.norm == b.norm == "max" else "rms"
+
+        def size(n):
+            return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
+        return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
+                       weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
+
+    def weight_norm(self, op, w, ctx):
+        return w.abs().max().item()
+
     def run(self, op, xs, w, ctx):
         return xs[0] + w * (xs[1] - xs[0])
 

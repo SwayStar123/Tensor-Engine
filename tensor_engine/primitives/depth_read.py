@@ -37,6 +37,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, normaliser
 from .base import Primitive, base_std
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
@@ -53,6 +54,9 @@ QUERY_UPDATE = Stated(
     "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
     "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
     "diluted action, including its independent fluctuation term")
+
+
+KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
 
 
 def sources(op) -> Mono:
@@ -185,6 +189,25 @@ class DepthRead(Primitive):
         return provenance.par_generic(*xs)
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz
+        # `lipschitz.normaliser` in RMS, so |dz_s| <= sqrt(N) (|dw| + |w| RMS(dv_s) normaliser) (l2 norm of w); with a
+        # fixed, h moves by at most each source's RMS change; a logit change moves it by Cov_a(dz, v), at most
+        # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest
+        n = math.sqrt(ctx.numel(op.output.dims))
+        size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
+        lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
+        return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
+                       also={"max": sum((x.size_in("max") for x in xs[1:]), xs[0].size_in("max"))})
+
+    def normalised_rms(self, op, xs, w, ctx):
+        import torch
+        values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
+        return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
+
+    def weight_norm(self, op, w, ctx):
+        return w.pow(2).sum().sqrt().item()        # l2 norm of the pseudo-query
+
     def run(self, op, xs, w, ctx):
         return depth_read(xs[0], w, xs[1] if _partial(op) else None)
 
@@ -265,7 +288,7 @@ def _logit_change(op, dxs, p, ctx) -> list:
     return out
 
 
-def source_keys(values, features: tuple, eps: float = 1e-12):
+def source_keys(values, features: tuple, eps: float = KEY_EPS):
     """Each source RMS-normalised over the feature dims (``features``: their positions in ``values``)."""
     import torch
     return values * torch.rsqrt(values.pow(2).mean(features, keepdim=True) + eps)
@@ -277,7 +300,7 @@ def mix_sources(alpha, values):
     return (alpha.reshape(*alpha.shape, *([1] * (values.dim() - alpha.dim()))) * values).sum(2)
 
 
-def depth_read(stack, query, partial=None, eps: float = 1e-12):
+def depth_read(stack, query, partial=None, eps: float = KEY_EPS):
     """sum_s softmax_s(query . RMSNorm(v_s)) v_s over the entries v_s of ``stack`` (batch, positions, entries,
     *features) and, if given, ``partial`` (batch, positions, *features) as one more source; ``query`` has the features'
     shape. The torch-level function a model calls; the frontend traces it to a depth_read op."""

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..exponents import ONE
+from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from .base import Primitive, passes
 
 
@@ -57,6 +58,22 @@ class SpatialTransform(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if _inserts_constant(op.attrs["transform"]) else xs[0]
+
+    def lipschitz_layouts(self, op):
+        return True                    # checks its channel axis
+
+    def lipschitz(self, op, xs, weight, ctx):
+        transform, shape = op.attrs["transform"], op.attrs["input_shape"]
+        if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
+            return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
+        if transform[0] == "pad" and len(transform[1]) > 2 * (len(shape) - 2):
+            return no_rule(op, "no bound derived: it pads the channel axis")
+        # each output slot copies an input slot (a nearest resize, a crop) or holds the pad constant in every channel
+        x = xs[0]
+        v = abs(transform[2]) if _inserts_constant(transform) else 0.0
+        norm = x.norm if x.norm in ("rms", "max") else "rms"
+        return OpBound((norm,), (const(1.0),), largest(x.size_in(norm), v), norm,
+                       also={"max": largest(x.size_in("max"), v)})
 
     def run(self, op, xs, w, ctx):
         import torch.nn.functional as F

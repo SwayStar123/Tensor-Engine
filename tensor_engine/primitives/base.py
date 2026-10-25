@@ -514,6 +514,33 @@ class Primitive:
         states why in ``first_step_excluded``."""
         raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
 
+    # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
+    def lipschitz(self, op: Op, xs: list, weight, ctx):
+        """The op's `lipschitz.OpBound` on the balls of its inputs' magnitude bounds, from the inputs'
+        `lipschitz.Measured` ``xs`` and its parameter's norm symbol ``weight`` (a `lipschitz.Bound`, None without one;
+        the norm `weight_norm` measures). ``ctx``: the execution context at the shape (with ``seq_len``). A variant
+        without a finite bound returns `lipschitz.no_rule` with its reason."""
+        raise NotImplementedError(f"{self.kind}: no Lipschitz rule")
+
+    def weight_norm(self, op: Op, w, ctx) -> float:
+        """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64)."""
+        raise NotImplementedError(f"{self.kind} has no parameter")
+
+    def normalised_rms(self, op: Op, xs: list, w, ctx):
+        """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
+        parameter as used (torch), what its premise symbol bounds from below (`lipschitz.measured_floors`)."""
+        raise NotImplementedError(f"{self.kind} normalises nothing")
+
+    def lipschitz_layouts(self, op: Op) -> bool:
+        """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
+        them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""
+        return False
+
+    def spectral_factor(self, op: Op, ctx) -> float | None:
+        """c with `weight_norm` <= c times the largest spectral norm of the parameter's (out, in) member matrices, as
+        stored (`lipschitz.projected_norms`); None: not a matrix norm."""
+        return None
+
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:
         """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the

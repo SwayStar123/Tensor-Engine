@@ -12,6 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
+from ..lipschitz import OpBound, least
 from .base import Primitive, RegimeRead, count_attrs, finite_keys, visible_keys
 
 
@@ -114,6 +115,16 @@ class Attend(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
+        # sum_h max_k ||u_kh||^2 <= H max_k ||u_k||^2: RMS at most sqrt(H) ||p|| RMS(u); entrywise at most ||p|| max |u|.
+        # dout = dp v + p' dv
+        p, v = xs
+        heads = ctx.numel(op.inputs[0].dims)
+        mass, values = p.size_in("keys_l1"), least(math.sqrt(heads) * v.size_in("rms"), v.size_in("max"))
+        return OpBound(("keys_l1", "rms"), (values, math.sqrt(heads) * mass), mass * values,
+                       also={"max": mass * v.size_in("max")})
 
     def run(self, op, xs, w, ctx):
         return attend(*xs)

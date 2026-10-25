@@ -23,6 +23,7 @@ from .. import rules
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive, forward_homogeneous
 
 
@@ -98,6 +99,9 @@ class DepthStack(Primitive):
         return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)
+
     def run(self, op, xs, w, ctx):
         return depth_stack(xs[0])
 

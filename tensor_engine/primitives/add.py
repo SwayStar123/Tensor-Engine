@@ -6,6 +6,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const
 from .base import SHIFTS, Primitive, mix, passes
 
 
@@ -62,6 +63,13 @@ class Add(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
+
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        norm = xs[0].norm if xs[0].norm == xs[1].norm and xs[0].norm != "l1" else "rms"     # the triangle inequality
+        return OpBound((norm, norm), (const(1.0), const(1.0)), xs[0].size_in(norm) + xs[1].size_in(norm), norm, keys=xs[0].keys)
 
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]

@@ -346,15 +346,18 @@ class GraphModel(torch.nn.Module):
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
+    def used_parameter(self, op: Op, layer: int):
+        """The op's parameter at ``layer`` as the op uses it: multiplier x stored, then any parameter map."""
+        w = self.params[self._key(op, layer)] * self.use_multiplier(op)
+        if op.attrs.get("parameter_detached"):
+            w = w.detach()
+        return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
+
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            w = self.params[self._key(op, layer)] * self.use_multiplier(op)
-            if op.attrs.get("parameter_detached"):
-                w = w.detach()
-            if "parameter_map" in op.attrs:
-                w = op.attrs["parameter_map"].apply(w)
+            w = self.used_parameter(op, layer)
         ctx = replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer))
         out = of(op).run(op, xs, w, ctx)
         if (op, layer) in self.op_scale:

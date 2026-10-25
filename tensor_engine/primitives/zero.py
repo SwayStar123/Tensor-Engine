@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive
 
 
@@ -46,6 +47,12 @@ class Zero(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        return scaled(xs[0], 0.0)                     # a constant output
 
     def run(self, op, xs, w, ctx):
         return xs[0].new_zeros(xs[0].shape)

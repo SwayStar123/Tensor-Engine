@@ -14,6 +14,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
+from ..lipschitz import OpBound, const, normaliser
 from .base import POSITION, Primitive, mix, passes
 
 
@@ -208,6 +209,28 @@ class Residual(Primitive):
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return not _normalized(op)     # entrywise; the normalised variant normalises the trailing axes
+
+    def lipschitz(self, op, xs, weight, ctx):
+        x, b = (t.size_in("rms") for t in xs)
+        k = abs(ctx.factor(op))
+        if not _normalized(op):
+            return OpBound(("rms", "rms"), (const(1.0), const(k)), x + k * b)
+        # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
+        # whose output has RMS at most 1
+        from ..torch_ops import NORMALIZED_EPS
+        renorm = normaliser(op, NORMALIZED_EPS)
+        return OpBound(("rms", "rms"), ((1 + k * weight) * renorm, k * weight * renorm), const(1.0),
+                       weight=k * (x + b) * renorm)
+
+    def normalised_rms(self, op, xs, w, ctx):
+        x, b = xs
+        return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
+
+    def weight_norm(self, op, w, ctx):
+        return w.abs().max().item()        # the step multiplies entrywise
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if _normalized(op):

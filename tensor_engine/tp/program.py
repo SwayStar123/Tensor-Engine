@@ -85,7 +85,7 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     if manifold is not None:
         raise NotImplementedError(
             f"limit of {optimizer.name}: parameter {param.name!r} uses the unsupported "
-            f"{manifold.per} sphere with {manifold.step} steps")
+            f"{manifold.description}")
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
     transform.limit_rule()
     return transform

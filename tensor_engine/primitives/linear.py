@@ -11,6 +11,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
+from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
 def read_fans(op) -> tuple:
@@ -249,6 +250,43 @@ class Linear(Primitive):
         reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
+
+    # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
+    def lipschitz_layouts(self, op):
+        return True                    # checks a convolution's channel axis
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # u: x, or a convolution's patch of K slots (zero padded), RMS(u) <= RMS(x); stacked matrices: each member's
+        if op.attrs.get("kernel") is not None:
+            if op.param.group_dims:
+                return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
+                                   "one channel axis, which no layout places")
+            if feature_axes(op.inputs[0]) != (-3,) or feature_axes(op.output) != (-3,):
+                return no_rule(op, "no bound derived: no layout places its channels on the axis conv2d reads")
+        elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
+            return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
+        k, read = abs(ctx.factor(op)), "l1" if _selects(op) else "rms"
+        x = xs[0].size_in(read)
+        return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
+
+    def weight_norm(self, op, w, ctx):
+        import torch
+        groups, n_out = len(op.param.group_dims), len(op.param.out_dims)
+        # (members, out, in), as stored
+        matrices = w.reshape(math.prod(w.shape[:groups]), math.prod(w.shape[groups:groups + n_out]), -1)
+        if op.attrs.get("transpose"):
+            matrices = matrices.transpose(1, 2)
+        if _selects(op):
+            return matrices.pow(2).mean(1).sqrt().max().item()
+        rows, cols = matrices.shape[1:]
+        return math.sqrt(cols / rows) * torch.linalg.matrix_norm(matrices, ord=2).max().item()
+
+    def spectral_factor(self, op, ctx):
+        rows, cols = ctx.numel(op.param.out_dims), ctx.numel(op.param.in_dims)
+        if op.attrs.get("transpose"):
+            rows, cols = cols, rows
+        # a column's l2 norm is at most the spectral norm
+        return 1 / math.sqrt(rows) if _selects(op) else math.sqrt(cols / rows)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

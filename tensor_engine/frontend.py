@@ -2172,6 +2172,8 @@ class _Builder:
         roles = [axis.role for axis in axes]
         if not self.standard_layout(value) and roles != ["batch", "feat"]:
             value.physical_axes = [axis.role for axis in axes]
+            value.tensor.layout = tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
+                                        else axis.runtime_position for axis in axes)
         return value
 
     # ----- modules ------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
+from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -166,6 +167,30 @@ class Norm(Primitive):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # checks its layout: it keeps its input's
+
+    def lipschitz(self, op, xs, weight, ctx):
+        if op.attrs.get("stats") == "batch_positions":
+            return no_rule(op, "no bound derived: batch statistics couple the slots, whose count is not in the shape")
+        if feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
+            return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
+        # the normaliser (`lipschitz.normaliser`; mean removal first for layer, a projection) per normalised group,
+        # output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
+        c = abs(op.attrs.get("constant_gain", 1.0))
+        unit = 1 / math.sqrt(ctx.numel(op.attrs["over"])) if op.attrs["norm_kind"] == "l2" else 1.0
+        g = const(1.0) if weight is None else weight
+        return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
+                       weight=None if weight is None else const(c * unit))
+
+    def normalised_rms(self, op, xs, w, ctx):
+        dims = tuple(range(-len(op.attrs["over"]), 0))
+        x = xs[0] - xs[0].mean(dims, keepdim=True) if op.attrs["norm_kind"] == "layer" else xs[0]
+        return x.pow(2).mean(dims).sqrt()
+
+    def weight_norm(self, op, w, ctx):
+        return w.abs().max().item()
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.norm(xs[0], len(op.attrs["over"]), w, eps=_eps(op, ctx),

@@ -1,5 +1,8 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
+import math
+
 from .. import provenance, rules
+from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from .base import passes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
@@ -102,6 +105,25 @@ class SpatialPool(Reshape):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
+
+    def lipschitz_layouts(self, op):
+        return True                    # checks its channel axis
+
+    def lipschitz(self, op, xs, weight, ctx):
+        if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
+            return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
+        config, x = op.attrs["spatial_pool"], xs[0]
+        window = x.numel if config["kind"].startswith("adaptive") else math.prod(_pair(config["kernel_size"]))
+        if "max" in config["kind"]:
+            # per channel |max_j u_j - max_j v_j| <= max_j |u_j - v_j| over the m window positions, and
+            # sum_c max_j u_jc^2 is at most min(m, C) times a position's sum of squares (adaptive: m unknown, C)
+            spread = math.sqrt(min(window, x.numel))
+            return OpBound(("rms",), (const(spread),), least(spread * x.size_in("rms"), x.size_in("max")),
+                           also={"max": x.size_in("max")})
+        # an average: nonnegative weights over the window's positions summing to at most 1 (padding counts as zero),
+        # a convex combination of slots in every per-slot norm; a divisor override d: weights summing to m / d
+        override = config.get("divisor_override")
+        return scaled(x, window / override if override else 1.0)
 
     def run(self, op, xs, w, ctx):
         import torch.nn.functional as F

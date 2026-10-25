@@ -68,6 +68,20 @@ and grouped cases, but for grouped W_o along the heads axis at the case's 4-16 h
 -0.10, +0.01, -0.04 up to 256; Muon alike). The crossover does not depend on positions per step (the same at 32 and 512). DUAL's steeper
 crossover enters through the embedding's unit-RMS-column step (Muon with only that step swapped: -0.23). Its cause is
 open.
+## 2026-10-24 — Lipschitz certificates under the derived rules
+
+`lipschitz.certify` on CPU graph models:
+
+- A 3-layer MLP under the engine's Adam rules, with every matrix on a `Stiefel` manifold: every certified input- and
+  weight-Lipschitz constant is read off the radii (`projected_norms`) and moves by less than 15% from width 32 to 256
+  (`test_mup_stiefel_certificates_do_not_grow_with_width`, one seed). The derived init makes each layer's RMS -> RMS
+  norm width-independent, Modula's "well-normed" condition, here derived rather than chosen.
+- Pre-norm models: without a premise a norm contributes its global constant 1/sqrt(eps) (1e6 at eps = 1e-12), so
+  certificates are vacuous; with the normalisers' input-RMS floors measured on a batch (`measured_floors`) they are
+  finite (one-seed probes, not a regression test).
+- With heads growing with width at a fixed head size, attention's certified constants grow with width even at fixed
+  weight norms: an input in one head's row space puts all of the queries' energy in that head, so its scores can
+  reach Theta(width) given only operator norms. Typical-input transfer does not see this worst case.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

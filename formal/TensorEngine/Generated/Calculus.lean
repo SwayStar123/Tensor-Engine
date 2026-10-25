@@ -78,7 +78,7 @@ def dual_step_scaling : Prop :=
 
 /-- If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values equal, the 'comparable singular values' assumption), then s = ||G||_F / sqrt(r) (exact; this is `spectral_entry_scale` read the other way). Exponent: sing = frob - rank/2. The equal-singular-value hypothesis is an assumption of the rule: the identity says nothing about a general spectrum. About the mathematical matrix, not an executable op.
     Used by: calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values).
-    Read by (generated): calculus._singular. -/
+    Read by (generated): calculus._singular, calculus._check_spectral_cap. -/
 def flat_singular_value_identity : Prop :=
   ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : ℝ),
     0 < r → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →

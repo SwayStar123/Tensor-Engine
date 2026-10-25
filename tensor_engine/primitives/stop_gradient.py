@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from .. import rules
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive, forward_homogeneous
 
 
@@ -69,6 +70,12 @@ class StopGradient(Primitive):
         return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        return scaled(xs[0])                          # the identity forward
+
     def run(self, op, xs, w, ctx):
         return xs[0].detach()
 
