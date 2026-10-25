@@ -90,4 +90,9 @@ theorem adam_mlp_tanh_network_law_identity_holds : adam_mlp_tanh_network_law_ide
   exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hRS ht,
     fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
 
+theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
+  intro T μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ t ht
+  exact Programs.GenX.Muon.muon_out_limit_netLaw μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd
+    hμ ht
+
 end TensorEngine

@@ -85,9 +85,9 @@ MUON_MLP_T_STEPS_EXECUTED = Claim(
                "first layer is h1_t, the second layer is h2_t, the readout weights are v_t, all evaluated on the "
                "program's G-vars (`muRw`) and moments (`muMo`). The proof's invariant (`Programs.GenX.Muon.muInv`) "
                "also gives the buffer M_t = Σ_(s<t) μ^(t−1−s) G_s and W_t x/√n = W_0 x/√n − λ Σ_(w<t) A_w R_w "
-               "B_wᵀ x/n (by `muon_orthogonalise_core` with the Gram matrices equal to the program's moments). Not "
-               "formalized: that the first column of U (A1/√n) and v (C1/√n) have iid N(0, 1) entries (U's second "
-               "column is 0 and never read). Division by 0 reads as 0 in the Lean op: at ε0 = 0 and a zero momentum "
+               "B_wᵀ x/n (by `muon_orthogonalise_core` with the Gram matrices equal to the program's moments). The iid "
+               "N(0, 1) network initialization: `muon_mlp_t_steps_network_law`. Division by 0 reads as 0 in the "
+               "Lean op: at ε0 = 0 and a zero momentum "
                "input torch's orthogonalise returns NaN (0/0) where `Ops.orthogonalise` returns 0 (a null event "
                "under the Gaussian law)."),
     terms=(),
@@ -150,8 +150,8 @@ MUON_MLP_T_STEPS_LIMIT = Claim(
                "of the Nesterov input; the proved band [0.68, 1.21] after 5 steps (`newton_schulz_band`) needs each "
                "normalised singular value ≥ 7/2500 = 0.0028, and at step 1 of the test configuration the second one "
                "is only 0.0084 (lifted to 0.71); with more aligned gradients or longer horizons a direction can stay "
-               "below the band. Not formalized: that the first column of the network's initial U (A1/√n) and v (C1/√n) "
-               "(the program's arrays) have iid N(0, 1) entries (U's second column is 0)."),
+               "below the band. From iid N(0, 1) network weights instead of the program's arrays: "
+               "`muon_mlp_t_steps_network_law`."),
     terms=(),
     lean_identity="""
 ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),

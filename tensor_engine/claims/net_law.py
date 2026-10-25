@@ -5,7 +5,7 @@ from .adam_limit import _PIVOT
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -228,6 +228,34 @@ ADAM_MLP_TANH_NETWORK_LAW = Claim(
 """,
 )
 
+_M = "Programs.GenX.Muon."
+_MRUN = f"({_M}muRun μ ks act dact dl η lam ε0 θ t)"
+
+MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
+    name="muon_mlp_t_steps_network_law",
+    used_by="the output limit of `muon_mlp_t_steps_limit` for the network's own iid-Gaussian initialization",
+    statement=("The output conclusion of `muon_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T "
+               "executed steps (`Muon.muRun`: μP SGD on U and v, Muon on W). Same hypotheses (act, act', ℓ' "
+               "Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; "
+               "μ ≠ −1; tanh with the logistic loss satisfies them). Then the output converges in probability to the "
+               "limit moment f*_t. Proof: `muState` is `muRun` from the program's arrays, whose first two G-vars are "
+               "the Gaussian columns of blocks 1 and 2; U's unused second column, filled from block 3, changes "
+               "nothing else (`muRun_replace_second`); the run is measurable (Newton–Schulz is polynomial after the "
+               "Frobenius normalisation); the read-off of blocks 0..3 pushes the array law forward to `netLaw`."),
+    terms=(),
+    lean_identity=f"""
+∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
+  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
+  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
+  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.GenX.netOut act {_MRUN}.2.1 {_MRUN}.1
+        {_MRUN}.2.2.1 ![1, 0] - {_M}muMomStar T μ ks ({_M}nzExec ε0) act dact dl η lam (Programs.GenX.outIdx T t)|}})
+      Filter.atTop (nhds 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NETWORK_UNUSED_INPUT_COLUMN,
     NETWORK_UNUSED_INPUT_COLUMN_RUN,
@@ -240,5 +268,6 @@ CLAIMS: tuple[Claim, ...] = (
     NETSOR_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_TANH_NETWORK_LAW,
+    MUON_MLP_T_STEPS_NETWORK_LAW,
 )
 __all__ = claim_exports(globals())
