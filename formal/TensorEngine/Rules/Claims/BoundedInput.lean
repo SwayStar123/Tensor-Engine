@@ -3,6 +3,6 @@
 namespace TensorEngine.Rules.Claims
 
 /-- `graph.BOUNDED_INPUT`: the activations that need an O(1) input. -/
-def BOUNDED_INPUT : List String := ["bounded_decay", "gelu", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]
+def BOUNDED_INPUT : List String := ["bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]
 
 end TensorEngine.Rules.Claims

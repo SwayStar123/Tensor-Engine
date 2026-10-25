@@ -10,7 +10,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Mono
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.frontend import FrontendError, _exact_record, _symbolic_trace, trace
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
@@ -67,13 +67,14 @@ def test_position_index_arithmetic_is_a_fixed_table():
     assert any(op.kind == "scale" and "table_value" in op.attrs for op in traced.graph.ops)
 
 
-@pytest.mark.parametrize("spelling", ["rsqrt", "sqrt", "square", "self_product"])
+@pytest.mark.parametrize("spelling", ["rsqrt", "sqrt", "square", "self_product", "eps_first", "positional"])
 def test_hand_written_rms_norm_is_an_rms_norm(spelling):
     def body(self, y):
         z = y.to(torch.float32)
         square = z.square() if spelling == "square" else z * z if spelling == "self_product" else z.pow(2)
-        variance = square.mean(-1, keepdim=True) + 1e-6
-        return z / torch.sqrt(variance) if spelling == "sqrt" else z * torch.rsqrt(variance)
+        mean = torch.mean(square, -1, True) if spelling == "positional" else square.mean(-1, keepdim=True)
+        variance = 1e-6 + mean if spelling == "eps_first" else mean + 1e-6
+        return z / torch.sqrt(variance) if spelling == "sqrt" else torch.rsqrt(variance) * z
     traced = _trace(body)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
     assert norm.attrs["norm_kind"] == "rms" and norm.attrs["eps"] == 1e-6
@@ -226,13 +227,6 @@ def test_addmm_with_flattened_tokens_is_a_linear_map():
     assert [op.kind for op in traced.graph.ops][:2] == ["linear", "bias"]
 
 
-def test_only_row_wise_maps_read_flattened_tokens():
-    def body(self, y):
-        return y.view(-1, y.shape[-1]).softmax(0).view(y.shape)
-    with pytest.raises(FrontendError):
-        _trace(body)
-
-
 class _Timestep(nn.Module):
     def __init__(self, width, consume=False):
         super().__init__()
@@ -294,3 +288,24 @@ def test_embedding_at_a_fixed_index_table_rejects():
 
     with pytest.raises(FrontendError, match="learned position bias"):
         trace(Relative, TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_constant_minus_a_tensor_rejects_as_an_unsupported_op():
+    with pytest.raises(FrontendError, match="unsupported op .*sub"):
+        _trace(lambda self, y: 1 - torch.sigmoid(y))
+
+
+def test_exact_record_computes_default_dtype_factories_in_float64():
+    """A float32 table built in forward meets the float64 module of the exact records."""
+    class Projected(nn.Module):
+        def forward(self, x):
+            return x @ torch.full((3, 3), 0.5)
+
+    gm = _symbolic_trace(Projected())
+    record = _exact_record(gm, (torch.randn(2, 3),))
+    assert record["matmul"].dtype == torch.float64
+
+
+def test_softmax_over_flattened_tokens_rejects():
+    with pytest.raises(FrontendError, match="flattened batch and position"):
+        _trace(lambda self, y: y.view(-1, y.shape[-1]).softmax(0).view(y.shape))

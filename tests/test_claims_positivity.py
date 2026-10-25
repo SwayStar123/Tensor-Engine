@@ -458,6 +458,7 @@ def _l2_gained() -> Graph:
 
 
 GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.mlp(2, zero_bias=False),
+          lambda: M.mlp(2, "gelu_tanh"),
           lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
           lambda: M.deep_transformer(), lambda: M.deep_transformer(stream="normalized", logit_scale=True),
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),

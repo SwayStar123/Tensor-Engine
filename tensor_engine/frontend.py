@@ -1017,10 +1017,14 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
         if isinstance(kwargs.get("dtype"), torch.dtype) and kwargs["dtype"].is_floating_point:
             kwargs["dtype"] = self.dtype
         result = func(*args, **kwargs)
-        if func in self.CASTS and isinstance(result, torch.Tensor) and result.is_floating_point() \
-                and result.dtype != self.dtype:
+        if not isinstance(result, torch.Tensor) or not result.is_floating_point() or result.dtype == self.dtype:
+            return result
+        if func in self.CASTS:
             return args[0].to(device=result.device, dtype=self.dtype)
-        return result
+        floating = []
+        torch.utils._pytree.tree_map(lambda value: floating.append(value) if isinstance(value, torch.Tensor)
+                                     and value.is_floating_point() else None, (args, kwargs))
+        return result if floating else result.to(self.dtype)      # a factory in the default dtype
 
 
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
@@ -1214,9 +1218,10 @@ def _canonical_activations(gm: fx.GraphModule) -> None:
         activation = ACTIVATIONS[name]
         template = fx.symbolic_trace(formula).graph
         root = next(node for node in template.nodes if node.op == "output").args[0]
+        erased = set()
         for node in list(gm.graph.nodes):
             binding = {}
-            if node.graph is not gm.graph or not _computes(root, node, binding):
+            if node in erased or not _computes(root, node, binding):
                 continue
             (source,) = binding.values()
             inner, pending = set(), [node]
@@ -1230,8 +1235,9 @@ def _canonical_activations(gm: fx.GraphModule) -> None:
             with gm.graph.inserting_before(node):
                 call = gm.graph.call_function(resolve(activation.functions[0]), (source,), dict(activation.options))
             node.replace_all_uses_with(call)
-            for dead in sorted(inner, key=lambda current: -list(gm.graph.nodes).index(current)):
+            for dead in [current for current in reversed(gm.graph.nodes) if current in inner]:
                 gm.graph.erase_node(dead)
+            erased |= inner
     gm.recompile()
 
 
@@ -1268,24 +1274,21 @@ def _identity_root(node):
 
 
 def _rms_statistic(node, record):
-    """``(x, trailing axis count, eps)`` when ``node`` computes ``mean(x ** 2, trailing axes, keepdim=True) + eps``."""
-    if not (isinstance(node, fx.Node) and node.target in (operator.add, torch.add) or node.target == "add") \
-            or len(node.args) != 2:
+    """``(x, trailing axis count, eps, nodes read)`` when ``node`` computes ``mean(x ** 2, trailing axes, keepdim=True)
+    + eps``."""
+    if not isinstance(node, fx.Node) or _op_key(node) != "add" or len(node.args) != 2 or node.kwargs:
         return None
     variance, eps = node.args if isinstance(node.args[1], numbers.Real) else node.args[::-1]
     if not isinstance(eps, numbers.Real) or isinstance(eps, bool) or not isinstance(variance, fx.Node) \
-            or variance.target not in ("mean", torch.mean) or not variance.kwargs.get("keepdim", False):
+            or _op_key(variance) != "mean" or variance.kwargs.keys() - {"dim", "keepdim"}:
         return None
-    square = variance.args[0]
-    dims = variance.kwargs.get("dim", variance.args[1] if len(variance.args) > 1 else None)
-    if not isinstance(square, fx.Node) or dims is None:
+    square, *options = variance.args
+    dims = variance.kwargs.get("dim", options[0] if options else None)
+    keepdim = variance.kwargs.get("keepdim", options[1] if len(options) > 1 else False)
+    if not isinstance(square, fx.Node) or dims is None or keepdim is not True or square.kwargs:
         return None
-    if square.target in ("pow", torch.pow, operator.pow) and square.args[1:] == (2,):
-        x = square.args[0]
-    elif square.target in ("square", torch.square) and len(square.args) == 1:
-        x = square.args[0]
-    elif square.target in (operator.mul, torch.mul, "mul") and len(square.args) == 2 \
-            and square.args[0] is square.args[1]:
+    if _op_key(square) == "pow" and square.args[1:] == (2,) or _op_key(square) == "square" and len(square.args) == 1 \
+            or _op_key(square) == "mul" and len(square.args) == 2 and square.args[0] is square.args[1]:
         x = square.args[0]
     else:
         return None
@@ -1293,7 +1296,7 @@ def _rms_statistic(node, record):
     dims = {d % rank for d in (dims if isinstance(dims, (tuple, list)) else (dims,))}
     if dims != set(range(rank - len(dims), rank)):
         return None
-    return x, len(dims), float(eps)
+    return x, len(dims), float(eps), (node, variance, square)
 
 
 def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
@@ -1301,30 +1304,25 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     RMS norm, to the identical ``F.rms_norm``; x may be read through identity casts. Returns whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
-        if node.target in (operator.mul, torch.mul, "mul") and len(node.args) == 2:
-            pairs = (node.args, node.args[::-1])
-            root = ("rsqrt", torch.rsqrt)
-        elif node.target in (operator.truediv, torch.div, "div") and len(node.args) == 2:
-            pairs = (node.args,)
-            root = ("sqrt", torch.sqrt)
+        if _op_key(node) == "mul" and len(node.args) == 2:
+            pairs, root = (node.args, node.args[::-1]), "rsqrt"
+        elif _op_key(node) in ("truediv", "div") and len(node.args) == 2:
+            pairs, root = (node.args,), "sqrt"
         else:
             continue
         for value, scale in pairs:
-            if not (isinstance(scale, fx.Node) and scale.target in root and len(scale.args) == 1):
+            if not (isinstance(scale, fx.Node) and _op_key(scale) == root and len(scale.args) == 1):
                 continue
             statistic = _rms_statistic(scale.args[0], record)
             if statistic is None or _identity_root(statistic[0]) is not _identity_root(value):
                 continue
-            x, count, eps = statistic
+            x, count, eps, read = statistic
             with gm.graph.inserting_before(node):
                 norm = gm.graph.call_function(
                     F.rms_norm, (x, tuple(record[x.name].shape[-count:]), None, eps))
             node.replace_all_uses_with(norm)
-            chain = [node, scale, scale.args[0]]
-            chain += [chain[-1].args[0] if chain[-1].args[0] is not chain[-1].args[1] else None]
-            chain += [chain[-1].args[0]] if chain[-1] is not None else []
-            for dead in chain:
-                if dead is not None and not dead.users:
+            for dead in (node, scale, *read):
+                if not dead.users:
                     gm.graph.erase_node(dead)
             rewritten = True
             break
@@ -3173,7 +3171,8 @@ class _Builder:
             return self.repeat(n1, args[0])
         if t in (operator.add, torch.add, operator.iadd) or t == "add":
             return self.add(n1, args)
-        if t in (operator.sub, torch.sub) and args[0].kind == "ids" and isinstance(n1.args[1], numbers.Number):
+        if t in (operator.sub, torch.sub) and isinstance(args[0], Value) and args[0].kind == "ids" \
+                and isinstance(n1.args[1], numbers.Number):
             return args[0]                  # shifted ids stay ids (`add_constant`)
         if t in (operator.mul, torch.mul, operator.truediv, torch.div) or t in ("mul", "div"):
             return self.multiply(n1, args, divide=t in (operator.truediv, torch.div) or t == "div")
@@ -3184,6 +3183,8 @@ class _Builder:
         if t in (F.softmax, torch.softmax) or t == "softmax":
             dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else -1)
             x = args[0]
+            if x.axes[dim].merged is not None:
+                raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
             if x.axes[dim].role != "pos":
                 raise FrontendError(f"{n1.name}: softmax over a feature axis (e.g. router scores over experts) is not "
                                     "supported; top-k routing traces through the route primitive")
@@ -3607,7 +3608,7 @@ class _Builder:
         tables = self.fixed_table_values(n, table_node)
         output = self.g.offset(x.tensor, n.name, table=table_node.name)
         output.producer.attrs["table_value"] = self.executor_table(n, x, tables[0]).tolist()
-        output.producer.attrs["table_dtype"] = str(tables[0].dtype).removeprefix("torch.")
+        output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix("torch.")
         return replace(x, tensor=output)
 
     def multiply(self, n, args, divide: bool) -> Value:
@@ -3641,7 +3642,8 @@ class _Builder:
                 table = self.executor_table(n, x, table)
                 output = self.g.scale(x.tensor, Mono(), n.name)
                 output.producer.attrs["table_value"] = table.detach().cpu().tolist()
-                output.producer.attrs["table_dtype"] = str(table.dtype).removeprefix("torch.")
+                output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix(
+                    "torch.")
                 if divide:
                     output.producer.attrs["table_divide"] = True
                 return replace(x, tensor=output)
@@ -4480,6 +4482,12 @@ class _Builder:
                 return tuple(resolve(item, record) for item in value)
             return value
 
+        tensor_indices = []
+        fx.map_arg(n.args[1], lambda node: tensor_indices.append(node)
+                   if isinstance(self.records[0][node.name], torch.Tensor) else None)
+        if tensor_indices:
+            raise FrontendError(f"{n.name}: indexing with a tensor of indices (e.g. a padding mask gathered per key) "
+                                "is not supported; a runtime attention mask needs a stated visible-count law")
         per_build = [expand(resolve(node.args[1], record))
                      for node, record in zip(self.groups[n.name], self.records)]
         raw_items = expand(n.args[1])
