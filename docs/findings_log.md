@@ -22,6 +22,14 @@ every row agrees at 8 of 8. Layer coefficients at virtual 128-256 are 0.016-0.02
 0.012). The engine's training-scale rules (r^0) are right. Its INIT reading (`training_only` broadcast means) is
 wrong here, so `damping` still calls these gains damped (todo item 5; pinned by `tests/test_damping.py`).
 
+## 2026-10-25 — The 1.4x noise cutoff called real seed-random terms noise
+
+The robust rerun called a row noise when one run at N/4 particles had a 1.4x larger coefficient. A real term can be
+random over seeds (LoRA's kept A x fluctuation), so a single pair is no test: the recorded LoRA SGD noise verdicts
+(`delta` of `y`, `W_out`, steps 1-2) are false alarms and agree on re-run. Its replacement (`nulltest.particle_dominated`)
+raises at most one alarm in 6 independent 16-pair runs of that case, fires on the dropout logits' fresh-mask residue in 6
+of 12 input draws (`test_tp_limit`), and overrides agreeing rows too: an unresolved term is no evidence of agreement.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

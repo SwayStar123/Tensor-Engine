@@ -27,10 +27,21 @@ centered Bernoulli variable with unequal probabilities is zero mean but not sign
 
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
+
+A second test reads whole rows (`compare`'s ``robust``): is a row's leading term the limit's, or particle error? Its
+mean-square coefficient at N particles has E q(N) = theta + w / N + O(1 / N^2) (theta the limit's, 0 for a residue).
+The null is a resolved term, theta >= w / N (a smaller theta is not told from a residue at this N by any test). Over K
+independent seed pairs at N and N / lam, L = (lam + 1) q(N) - 2 q(N / lam) has E L = (lam - 1)(theta - w / N); the row
+is particle error when L's one-sided Student t falls below the t_(K-1) quantile at ALPHA / (rows tested). Conditions:
+independent seeds, L near Gaussian (an approximation for few-entry rows), and the O(1 / N^2) term negligible (at lam = 4
+a positive u / N^2 adds -27 u / N^2 to E L: anti-conservative; the LoRA calibration in `test_tp_limit` bounds the
+shipped rate).
 """
 from __future__ import annotations
 
 import math
+
+from scipy.stats import t as student
 
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
@@ -42,6 +53,21 @@ def threshold(tests: int, alpha: float) -> float:
     of independent symmetric terms exceeds it with probability at most alpha / tests, so with probability at least
     1 - alpha none does (union bound). It grows like sqrt(2 ln(tests / alpha)): 5.9 for 1e6 tests at alpha = 0.05."""
     return math.sqrt(2 * math.log(2 * max(tests, 1) / alpha))
+
+
+def particle_dominated(full: list[float], fewer: list[float], lam: float, tests: int, alpha: float = ALPHA) -> bool:
+    """Whether the particle error is told to dominate a row's term (module docstring): ``full`` and ``fewer`` its
+    coefficients over independent seeds at N and N / ``lam`` particles, ``tests`` the rows tested with it."""
+    stats = [(lam + 1) * a * a - 2 * b * b for a, b in zip(full, fewer, strict=True)]
+    k = len(stats)
+    if k < 2:
+        raise ValueError("the particle-noise test needs at least two seed pairs")
+    mean = sum(stats) / k
+    if mean >= 0:
+        return False
+    spread = math.sqrt(sum((x - mean) ** 2 for x in stats) / (k - 1))
+    # a negative mean the seeds agree on exactly (no spread) has t = -infinity
+    return spread == 0 or mean / (spread / math.sqrt(k)) < -student.ppf(1 - alpha / tests, k - 1)
 
 
 def resolution_floor(z: float, terms: int) -> float:

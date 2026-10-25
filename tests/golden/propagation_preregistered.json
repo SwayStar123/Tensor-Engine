@@ -6278,7 +6278,7 @@
      1,
      "0",
      "0",
-     "noise (shrinks like N^-1/2)"
+     "agree"
     ],
     [
      "delta",
@@ -6286,7 +6286,7 @@
      1,
      "0",
      "0",
-     "noise (shrinks like N^-1/2)"
+     "agree"
     ],
     [
      "delta",
@@ -6302,7 +6302,7 @@
      2,
      "0",
      "0",
-     "noise (shrinks like N^-1/2)"
+     "agree"
     ],
     [
      "delta",
@@ -6310,7 +6310,7 @@
      2,
      "0",
      "0",
-     "noise (shrinks like N^-1/2)"
+     "agree"
     ],
     [
      "delta",
@@ -6332,6 +6332,70 @@
      "delta",
      "W_out",
      3,
+     "0",
+     "0",
+     "agree"
+    ],
+    [
+     "grad",
+     "h",
+     1,
+     "-1/2",
+     "-1/2",
+     "agree"
+    ],
+    [
+     "grad",
+     "A",
+     1,
+     "0",
+     "0",
+     "agree"
+    ],
+    [
+     "grad",
+     "y",
+     1,
+     "-1",
+     "-1",
+     "agree"
+    ],
+    [
+     "grad",
+     "W_out",
+     1,
+     "0",
+     "0",
+     "agree"
+    ],
+    [
+     "grad",
+     "h",
+     2,
+     "-1/2",
+     "-1/2",
+     "agree"
+    ],
+    [
+     "grad",
+     "A",
+     2,
+     "0",
+     "0",
+     "agree"
+    ],
+    [
+     "grad",
+     "y",
+     2,
+     "-1",
+     "-1",
+     "agree"
+    ],
+    [
+     "grad",
+     "W_out",
+     2,
      "0",
      "0",
      "agree"
@@ -6361,12 +6425,44 @@
      "agree"
     ],
     [
+     "grad",
+     "h",
+     0,
+     "-1/2",
+     "-1",
+     "TP smaller; engine's order from step 1"
+    ],
+    [
+     "grad",
+     "A",
+     0,
+     "0",
+     null,
+     "TP smaller (exactly zero); engine's order from step 1"
+    ],
+    [
+     "grad",
+     "y",
+     0,
+     "-1",
+     "-1",
+     "agree"
+    ],
+    [
+     "grad",
+     "W_out",
+     0,
+     "0",
+     "0",
+     "agree"
+    ],
+    [
      "summary",
      "all",
      0,
      null,
      null,
-     "39/51 agree"
+     "52/57 agree"
     ]
    ]
   },

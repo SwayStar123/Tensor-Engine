@@ -520,24 +520,83 @@ def test_tied_head_through_a_projection_is_clt_at_init():
     assert logits.quantity == "forward*" and logits.tp == Fraction(-1, 2)      # from `Trace.fluctuations`
 
 
+def _dropout_compare(robust: int, seed: int = 0):
+    from tensor_engine.model_zoo.models import dropout_mlp
+    g = dropout_mlp(p=0.2)
+    d = derive_for(g, ADAM)
+    gen = torch.Generator().manual_seed(seed)
+    x = torch.randn(4, 1, 8, generator=gen)
+    return compare(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4},
+                   torch.zeros(4, 1, dtype=torch.long), torch.randint(0, 4, (4, 1), generator=gen), 2, base_lr=0.02,
+                   virtual=64, sample=256, noise=True, robust=robust, inputs={"x": x})
+
+
 def test_dropout_noise_orders_agree_with_the_engine():
     """The fresh-mask noise of every tensor after training (two forward passes with independent masks, `compare(noise=True)`)
     has the engine's order (`Derivation.noise`): Theta(1) for the hidden tensors, n^-1/2 at the muP logits. The logits'
     limit moment is exactly zero (the new mask is independent of everything the readout has seen); the sample of
-    particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean)."""
-    from tensor_engine.model_zoo.models import dropout_mlp
-    g = dropout_mlp(p=0.2)
-    d = derive_for(g, ADAM)
-    x = torch.randn(4, 1, 8)
-    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
-                   torch.randint(0, 4, (4, 1)), 2, base_lr=0.02, virtual=64, sample=256, noise=True, robust=True,
-                   inputs={"x": x})
+    particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean; its RMS
+    over 12 seeds is 0.076, 0.041, 0.022 at 16, 64, 256 particles per unit), read here as an order-0 term."""
+    rows = _dropout_compare(0)
     noise = {r.name: r for r in rows if r.quantity == "noise"}
     assert {n for n, r in noise.items() if r.verdict == "agree"} == {"drop0", "W_h1", "h1", "drop1"}
-    # (the residue is ~0.04-0.05 of an O(1) tensor; the 4x-fewer-particles detector, threshold 1.4 on a ratio that is 2 +- 1,
-    # misses it in about a quarter of the seeds, so the claim is its size, not the label)
-    assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].coef < 0.1
+    assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].tp == 0 and noise["W_out"].coef < 0.1
     assert [r for r in rows if r.quantity != "noise" and r.verdict != "agree"] == []     # mean field: no change differs
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_flags_the_dropout_residue():
+    """The particle-noise test (`compare(robust=...)`, `nulltest.particle_dominated`) can fire: at 16 seed pairs it
+    flags the logits' known residue (above) at the family-wise level for 6 of the input draws 0-11 (its power on this
+    weak residue is about 1/2), and nothing else of any run."""
+    fired = 0
+    for seed in range(12):
+        rows = _dropout_compare(16, seed)
+        flagged = {(r.quantity, r.name) for r in rows if r.verdict.startswith("noise")}
+        assert flagged <= {("noise", "W_out")}, (seed, flagged)
+        fired += bool(flagged)
+    assert fired >= 6, fired
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_keeps_real_seed_random_terms():
+    """Null calibration on the shipped path at the recorded operating point (`propagation_cases.tp_rows`: LoRA under SGD,
+    128 particles per unit, a 512-coordinate sample, 16 seed pairs as `tools/propagation_prereg.py`): the adapters'
+    changes are real terms whose law is random over seeds (A x's kept CLT fluctuation, `tp.program`), which the old
+    single-pair 1.4x cutoff called noise. Over independent runs (disjoint seeds) the rate of runs with any row called
+    noise is the family-wise false-alarm rate: at most ALPHA, here bounded by ALPHA + 3 standard errors."""
+    from tensor_engine import Assumptions
+    from tensor_engine.tp.nulltest import ALPHA
+    from experiments.tp_engine_check import LR, data
+    from tests import propagation_cases as P
+    case = {c.name: c for c in P.CASES}["lora"]
+    g, opt = case.build(), P.OPTIMIZERS["sgd"]
+    d = P.derive_for(g, opt, Assumptions(**case.assumptions), init_independent_of=("depth",))
+    tokens, targets = data(g, case.base)
+    runs, pairs = 6, 16
+    alarms = 0
+    for run in range(runs):
+        rows = compare(g, d, parameterize(d, opt), opt, case.base, tokens, targets, 3, base_depth=case.base_depth,
+                       robust=pairs, base_lr=LR["sgd"], virtual=128, sample=512, seed=2 * pairs * run)
+        (summary,) = [r for r in rows if r.name == "particle noise"]
+        assert int(summary.note.split()[2]) >= 50          # "f of m rows ...": every row of the run is tested
+        alarms += any(r.verdict.startswith("noise") for r in rows)
+    assert alarms / runs <= ALPHA + 3 * (ALPHA * (1 - ALPHA) / runs) ** 0.5, alarms
+
+
+def test_particle_dominated_has_its_level_at_the_null_boundary():
+    """The t test itself (not the operating point): at the boundary of the null (theta = w / N: mean squares
+    theta + w / N and theta + 4 w / N at N and N / 4) with Gaussian seed spread it calls the term particle error at its
+    nominal rate, and it calls a residue (theta = 0) so."""
+    from tensor_engine.tp.nulltest import particle_dominated
+    gen = torch.Generator().manual_seed(0)
+    trials, level = 4000, 0.2
+    q = (2.0 + 0.1 * torch.randn(trials, 4, generator=gen)).sqrt()
+    p = (5.0 + 0.25 * torch.randn(trials, 4, generator=gen)).sqrt()
+    rate = sum(particle_dominated(a.tolist(), b.tolist(), 4, 1, level) for a, b in zip(q, p)) / trials
+    assert abs(rate - level) < 4 * (level * (1 - level) / trials) ** 0.5
+    residue = (1.0 + 0.02 * torch.randn(4, generator=gen)).sqrt(), (4.0 + 0.08 * torch.randn(4, generator=gen)).sqrt()
+    assert particle_dominated(residue[0].tolist(), residue[1].tolist(), 4, 50)
 
 
 def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():

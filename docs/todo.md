@@ -224,8 +224,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and the executed positive-epsilon row residual still needs a growing-axis scale;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
-     - the robust rerun's "noise (shrinks like N^-1/2)" verdict in `tp/compare.py` uses an uncalibrated 1.4x
-       coefficient cutoff; it needs a null-calibrated test at the operating point;
+     - the particle-noise verdict is null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25). Open: a
+       distribution-free bound at few pairs (it rests on a Gaussian approximation and neglects O(1/N^2)); power ~1/2 on a
+       weak residue at 16 pairs; re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of
+       7-minute runs);
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
        re-measure the DeepSeek replicas; check Muon's rank structure against `Structure.FLAT` (class D is a documented
        convention);
