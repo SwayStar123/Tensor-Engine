@@ -99,6 +99,8 @@ def _exponent(tokens, symbols):
             value /= Fraction(tokens.pop(0))
         total += sign * value
         sign, expect_value = 1, False
+    if expect_value:
+        raise ValueError("an exponent ends without a value")
     return total
 
 
@@ -171,8 +173,9 @@ def _cell(text, index):
 
 
 def _occurrences(text, term):
-    """How often `term` occurs in `text` not followed by more digits (so `a=0` does not match `a=0.5`)."""
-    return len(re.findall(re.escape(term) + r"(?![\d.])", text))
+    """How often `term` occurs in `text` as a whole token (so `a=0` matches neither `a=0.5`, `a=0/2` nor `ba=0`)."""
+    start = r"(?<![A-Za-z\\])" if term[0].isalpha() else ""
+    return len(re.findall(start + re.escape(term) + r"(?![\d/]|\.\d)", text))
 
 
 def _number(root, number):
@@ -311,6 +314,10 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
     assert parse(r"$A^{a}$ and $a=1/2$", term="A^{a}", bind=half) == Mono.of(width="1/2")
     with pytest.raises(ValueError, match="not unique"):  # a truncated number does not match
         parse(r"$A^{a}$ and $a=1/25$", term="A^{a}", bind=half)
+    with pytest.raises(ValueError, match="not unique"):
+        parse(r"$A^{a}$ and $a=1/2$", term="A^{a}", bind=width + (("a", ref.Number("f.md", "t:1", "a=1")),))
+    with pytest.raises(ValueError, match="ends without a value"):
+        parse(r"$A^{1/2+}$", bind=width)
     with pytest.raises(ValueError, match="without an operator"):
         parse(r"$A^{2a}$", bind=width + (("a", Fraction(1, 2)),))
     with pytest.raises(ValueError, match="subscripted symbol"):
