@@ -1,4 +1,8 @@
 # Done
+- **Paper references sourced (2026-10-25).** All 202 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
+  depth-coherence claims as checked quotes); `UNSOURCED_PAPER_CLAIMS` is gone. New records: spectral parametrization,
+  Moonlight's Muon, Modula, nGPT. New notes: Lion, Adafactor, Shampoo, Hyper-Connections, mHC.
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

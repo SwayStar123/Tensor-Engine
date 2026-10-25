@@ -815,13 +815,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 
-11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
-    checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have
-    evidence parsed from literal TeX excerpts in `docs/papers` (strict parser: an undefined symbol is an error), the
-    other 25 carry a reason in `UNSOURCED_PAPER_CLAIMS` and are pinned in the test: `MUON_SPECTRAL` and `POWER_LINES_ADAMW` (all fields); `TP5_TABLE3` input and bias
-    `init_std`; `COMPLETE_D_P_TRANSFORMER` `q_norm0` lr and eps; the two MSSP router multipliers;
-    `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
-    `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`.
+11. **Paper-reference follow-ups.** Every `PAPER_CLAIM_RECORDS` field has TeX evidence (findings 2026-10-25). Open:
+    the engine's Adafactor descriptor omits the factored moment, relative step and clipping (`docs/papers/adafactor.md`
+    9b); README lists "Hyper-connections" but `hyper_residual` builds only mHC's Sinkhorn mixing
+    (`docs/papers/hyper_connections.md` 9b); `docs/research` mHC notes call the engine's last Sinkhorn step a column
+    step without saying the engine's matrix is the transpose of the paper's H_res (`docs/papers/mhc.md` 9b). Papers
+    README / findings cite only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear, ViT, ResNet,
+    LayerNorm, GELU, HDiT, SambaY) have no notes; none has a rule attributed to it.
     3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise
        (`docs/research/gain_cotangent_nondegeneracy.md`). Open: derive it, including a bound for the actual
        coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and

@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
 
@@ -451,6 +452,11 @@ before they are relied on.
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
+  - Moonlight's RMS-matched Muon (0.2·√max(A,B) at a shared lr) gives hidden steps n^½ above the engine's; nGPT's
+    s_scale = 1/√d_model makes its scaling vectors' lr n^½ (not n) times the matrices'. Both are equal-RMS / equal-rate
+    heuristics tuned per size, not width rules (2026-10-25).
+  - The engine's Adafactor descriptor is Adam with ε on g²: it drops the factored second moment (exact only for a
+    rank-one g² mean), the relative step and update clipping (2026-10-25).
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
@@ -515,7 +521,7 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
-- **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
+- **mHC under DeepSeek's depth-independent gate init** (learned α, initialised to 0.01; `docs/papers/mhc.md`): the engine's `hyper_stream_deviation` reading is an upper bound
   (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
   with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not

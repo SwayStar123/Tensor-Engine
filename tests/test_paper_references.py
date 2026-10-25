@@ -178,7 +178,7 @@ def _parse_exponents(source, root):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCED_FIELDS = 202  # the count docs/todo.md states
+SOURCED_FIELDS = 202  # the count findings 2026-10-25 states
 
 
 def _check_coverage(records, evidence):
