@@ -3,7 +3,6 @@
 import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.RouteNormalizer
-import TensorEngine.Rules.Claims.RoutedEffectivePositions
 import TensorEngine.Rules.Gains
 import TensorEngine.Rules.Op
 
@@ -32,10 +31,8 @@ def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
 def positionsOf (op : OpInfo) : Exp :=
   match op.actionPositions, op.support, op.supportOver with
   | some p, _, _ => p
-  | none, some k, some n =>     -- claims.ROUTED_EFFECTIVE_POSITIONS: max of its terms (term 0 is constant)
-    let c := ROUTED_EFFECTIVE_POSITIONS
-    ((((op.positions.getD Exp.one).smul (c.coef 1 "positions")).add (k.smul (c.coef 1 "top"))).add
-      (n.smul (c.coef 1 "members"))).max Exp.one
+  | none, some k, some n =>     -- claims.ROUTED_EFFECTIVE_POSITIONS: max of its terms (term 0 is constant); the rule's terms
+    Exp.one.max (((Exp.one.add (op.positions.getD Exp.one)).add k).add (n.smul (-1)))
   | none, _, _ => op.positions.getD Exp.one
 
 def backwardPositionsOf (op : OpInfo) : Exp := op.backwardActionPositions.getD (positionsOf op)
@@ -66,6 +63,13 @@ def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   match a.propagation.shares.find? (·.1 == op.outputName) with
   | some (_, s) => s
   | none => a.propagation.default
+
+/-- `rules.broadcast_mean`: the mean a broadcast parameter sum reads at the op's use (none: exactly zero, or built by
+    training alone while the gradient scale is the init one). -/
+def broadcastMeanOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) :=
+  match a.broadcastMeans.find? (·.1 == op.outputName) with
+  | none => throw s!"broadcast gradient mean of {op.outputName} was not resolved"
+  | some (_, mean, trainingOnly) => pure (if trainingOnly && a.gradientScale == "init" then none else mean)
 
 /-- `rules.concat_total`: the largest part's size, which must be one of the parts' sizes. -/
 def concatTotal (op : OpInfo) : RuleM Exp := do

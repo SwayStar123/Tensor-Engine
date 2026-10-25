@@ -66,7 +66,7 @@ def linearDensePositions : Expr :=
 
 /-- `primitives.linear.POSITIONS` -/
 def linearPositions : Expr :=
-  (.orElse (.attr .actionPositions) (.ite (.not (.absent (.var .supportOverSize))) (.maxOf (.claim Claims.ROUTED_EFFECTIVE_POSITIONS (.cons "positions" linearDensePositions (.cons "top" (.attr .support) (.cons "members" (.var .supportOverSize) .nil))) false)) linearDensePositions))
+  (.orElse (.attr .actionPositions) (.ite (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))) (.maxOf (.claim Claims.ROUTED_EFFECTIVE_POSITIONS (.cons "positions" linearDensePositions (.cons "top" (.attr .support) (.cons "members" (.var .supportOverSize) .nil))) false)) linearDensePositions))
 
 /-- `primitives.linear.BACKWARD_POSITIONS` -/
 def linearBackwardPositions : Expr :=

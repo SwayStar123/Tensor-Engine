@@ -3,6 +3,7 @@
    lemma here shows the generated expression computes exactly that. The definitions are specifications for the proofs,
    not part of the model: the model runs `Gen.*` (`Rules/Model.lean`). -/
 import TensorEngine.Proofs.RuleCheck.Exp
+import TensorEngine.Rules.Claims.RoutedEffectivePositions
 import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
@@ -107,9 +108,16 @@ theorem eval_linearUsedFanIn (env : Env) :
   cases hs : env.op.selects <;> cases ht : env.op.transpose <;>
     simp [Gen.linearFanOut, eval, holds, Env.flag, Env.var, hs, ht, fans]
 
-@[simp] theorem eval_linearPositions (env : Env) : eval env Gen.linearPositions = pure [positionsOf env.op] := by
-  cases ha : env.op.actionPositions <;> cases hp : env.op.positions <;>
-    simp [Gen.linearPositions, eval, Env.attr, ha, hp, positionsOf]
+private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
+
+@[simp] theorem eval_linearPositions (env : Env) :
+    eval env Gen.linearPositions = pure [positionsOf env.op] := by
+  cases ha : env.op.actionPositions with
+  | some p => simp [Gen.linearPositions, eval, Env.attr, ha, positionsOf]
+  | none =>
+    cases hs : env.op.support <;> cases ho : env.op.supportOver <;> cases hp : env.op.positions <;>
+      simp_all [Gen.linearPositions, Gen.linearDensePositions, eval, Env.attr, Env.var, positionsOf, combinations,
+        ROUTED_EFFECTIVE_POSITIONS, Claim.exponent, Claim.termValue, Exp.maxList, neg_one_ne_one]
 
 @[simp] theorem eval_linearBackwardPositions (env : Env) :
     eval env Gen.linearBackwardPositions = pure [backwardPositionsOf env.op] := by
@@ -138,6 +146,10 @@ theorem eval_linearUsedFanIn (env : Env) :
       simp [Gen.normL2Shift, eval, holds, Env.str, hl, ho, Env.var, evalArgs, claimTerms, combinations, l2Shift, need,
         L2_NORM_OUTPUT, Claim.exponent, Claim.termValue, nth]
   · simp [Gen.normL2Shift, eval, holds, Env.str, hl, l2Shift]
+
+@[simp] theorem eval_normL2Length (env : Env) :
+    eval env Gen.normL2Length = (do return [Exp.one.sub (← l2Shift env.op)]) := by
+  simp [Gen.normL2Length, eval, oneTerm_singleton]
 
 @[simp] theorem eval_normOutput (env : Env) : eval env Gen.normOutput = (do return [← normOutput env.op env.p]) := by
   cases hp : env.p with
