@@ -65,8 +65,9 @@ Every coefficient is an exact rational monomial or min/max envelope, zero initia
 provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
 untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
-`load_rules` reconstructs the rules and their reference sizes. A Muon parameter's rule also carries its input-capture
-certificate (`Rule.capture`, exported under `capture`).
+`load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
+(`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
+exported under `capture`).
 
 For a hand-built IR, the same path starts with a `Graph`:
 
@@ -285,7 +286,7 @@ open questions, such as the duration exponent γ, are in [`docs/findings.md`](do
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 22 of the 40 primitives (linear, act, norm, residual, softmax and the elementwise / structural ops)
+- **The rule model:** 21 of the 40 primitives (linear, act, norm, residual, softmax and the elementwise / structural ops)
   write their rules once in a small rule language (`tensor_engine/rulelang`), run in Python and generated into the
   Lean model; the rest of the Lean model is hand-written. Both are checked differentially against the Python on
   about 155k queries. The solver's symbolic affine minimum and its LP constraints are Python-only; Lean's `Saturate` is

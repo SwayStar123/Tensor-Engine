@@ -397,6 +397,16 @@ def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient)
     assert opt.param_groups[1]["weight_decay"] == 0.3 * anytime(opt.duration_rules, 4, 3)["weight_decay"]
 
 
+def test_anytime_refuses_gradient_coupled_l2():
+    sphere = torch.nn.Parameter(torch.ones(4, 4))
+    free = torch.nn.Parameter(torch.ones(4))
+    groups = [{"params": [sphere], "lr": 1.0, "sphere": True, "direction": "adam"},
+              {"params": [free], "lr": 0.5, "direction": "sgd", "weight_decay": 0.3, "gradient_coupled_l2": True}]
+    with pytest.raises(ValueError, match="gradient-coupled L2"):
+        EngineOptimizer(groups, lr_free=True, anytime=True, window=10, check_every=5)
+    EngineOptimizer(groups, lr_free=True, window=10, check_every=5)
+
+
 def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
     from tensor_engine import ManifoldPer, ManifoldStep
 

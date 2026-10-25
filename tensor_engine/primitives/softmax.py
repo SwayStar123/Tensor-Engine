@@ -18,6 +18,7 @@ VISIBLE = Need(Attr("keys"), "attrs[keys]")
 
 class Softmax(Primitive):
     kind = "softmax"
+    layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
 
     builders = ("softmax",)
@@ -35,6 +36,9 @@ class Softmax(Primitive):
                          **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def local_along(self, op, dim, index):
+        return True       # normalises a query's scores over its keys: the query position is kept
+
     rule_set = rulelang.RuleSet(
         "softmax",
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)

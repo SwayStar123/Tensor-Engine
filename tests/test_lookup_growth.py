@@ -110,3 +110,20 @@ def test_the_lookup_encodings_are_one_list():
     from tensor_engine.torch_ops import ENCODINGS
     assert set(ENCODINGS) == set(INPUT_ENCODINGS)
     assert {name for name, encoding in ENCODINGS.items() if encoding.selects} == set(LOOKUP_ENCODINGS)
+
+
+def test_lookup_role_key_ignores_vocabulary_growth_but_not_a_dense_read():
+    """A lookup reads one column (read fan-in ONE), so growing or fixed vocab share a role key; a dense read of the
+    same shape does not."""
+    from tensor_engine import Graph
+    from tensor_engine.roles import parameter_roles
+
+    grows = parameter_roles(lookup_mlp(vocab_grows=True))["embed"]
+    fixed = parameter_roles(lookup_mlp(vocab_grows=False))["embed"]
+    assert grows.role_key == fixed.role_key
+
+    g = Graph()
+    vocab, n = g.dim("vocab", width=1), g.dim("hidden", width=1)
+    g.loss(g.linear(g.input("x", vocab, encoding="dense"), n, "embed"))
+    dense = parameter_roles(g)["embed"]
+    assert dense.role_key != grows.role_key

@@ -3,6 +3,7 @@
 import TensorEngine.Rules.Claims.ConcatForward
 import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.RouteNormalizer
+import TensorEngine.Rules.Claims.RoutedEffectivePositions
 import TensorEngine.Rules.Gains
 import TensorEngine.Rules.Op
 
@@ -28,7 +29,14 @@ def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
     | some (_, s) => s
     | none => a.updateAlignment
 
-def positionsOf (op : OpInfo) : Exp := op.actionPositions.getD (op.positions.getD Exp.one)
+def positionsOf (op : OpInfo) : Exp :=
+  match op.actionPositions, op.support, op.supportOver with
+  | some p, _, _ => p
+  | none, some k, some n =>     -- claims.ROUTED_EFFECTIVE_POSITIONS: max of its terms (term 0 is constant)
+    let c := ROUTED_EFFECTIVE_POSITIONS
+    ((((op.positions.getD Exp.one).smul (c.coef 1 "positions")).add (k.smul (c.coef 1 "top"))).add
+      (n.smul (c.coef 1 "members"))).max Exp.one
+  | none, _, _ => op.positions.getD Exp.one
 
 def backwardPositionsOf (op : OpInfo) : Exp := op.backwardActionPositions.getD (positionsOf op)
 

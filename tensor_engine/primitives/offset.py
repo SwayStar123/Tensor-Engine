@@ -12,6 +12,8 @@ from .base import Primitive
 
 class Offset(Primitive):
     kind = "offset"
+    elementwise = True
+    layout_preserving = True
     equivariant = True
     affine = True
 
@@ -41,6 +43,9 @@ class Offset(Primitive):
 
     def keeps_entries(self, op):
         return True
+
+    def exact_quantities(self, op):
+        return ("grad", "delta")        # x + c: the same change and gradient, not the same value
 
     def added_table(self, op):
         return op.attrs.get("table")
@@ -93,8 +98,15 @@ class Offset(Primitive):
         import torch
         from ..tp.series import Series
         from ..tp.tape import Node
-        shape = (1,) * len(xs[0].shape)
-        constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
+        if "table_value" in op.attrs:
+            value = torch.as_tensor(op.attrs["table_value"], dtype=model.dtype)
+            if value.ndim > len(xs[0].axes):
+                raise ValueError(f"offset {op.output.name}: table rank {value.ndim} exceeds input rank {len(xs[0].axes)}")
+            axes = xs[0].axes[-value.ndim:] if value.ndim else ()
+            constant = Node(Series.of(value), axes, tuple(value.shape))
+        else:
+            shape = (1,) * len(xs[0].shape)
+            constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
         return model.tape.add(xs[0], constant, name)
 
 

@@ -38,6 +38,12 @@ def _active_members(env):
     return op.attrs["support"]
 
 
+def _support_over_size(env):
+    """The size of the group a routed use selects its members from (`Graph.route`'s ``support_over``)."""
+    over = env.op.attrs.get("support_over")
+    return None if over is None else over.size
+
+
 def _required(value, what):
     if value is None:
         raise KeyError(what)
@@ -60,10 +66,12 @@ VARS: dict[str, Callable] = {
     "input_size": lambda env: env.op.inputs[0].size,
     "over_size": lambda env: total_size(env.op.attrs["over"]),
     "routed_output": _routed_output,
+    "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
     "active_members": _active_members,
     "rank": lambda env: rules.update_rank(env.op, env.a),
     "share": lambda env: rules.built_share(env.a, env.op),
+    "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys")
 STRS: dict[str, Callable] = {

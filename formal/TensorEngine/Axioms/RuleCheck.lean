@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.RuleCheck
+import TensorEngine.Generated.RuleCheckHomogeneity
 
 namespace TensorEngine
 
@@ -14,6 +15,7 @@ namespace TensorEngine
 #print axioms rule_model_pretrained_head_nonvacuous_identity_holds
 #print axioms rule_language_sound_identity_holds
 #print axioms rule_language_forward_graph_sound_identity_holds
+#print axioms rule_model_certified_forward_homogeneity
 #print axioms Rules.act_forward_reads
 #print axioms Rules.linear_init_forward_reads
 #print axioms Rules.Exp.get_build
@@ -120,7 +122,8 @@ namespace TensorEngine
 #print axioms Rules.backward_residual_normalized_sound
 #print axioms Rules.delta_residual_normalized_sound
 #print axioms Rules.delta_softmax_sound
-#print axioms Rules.backward_shape_sound
+#print axioms Rules.backward_reshape_sound
+#print axioms Rules.backward_shape_passthrough_sound
 #print axioms Rules.forward_contract_coherent_sound
 #print axioms Rules.forwardNode_localSound
 #print axioms Rules.forward_graph_sound_of_claims

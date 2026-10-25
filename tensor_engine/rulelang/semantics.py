@@ -9,8 +9,8 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..exponents import ONE, Mono, mono_max
-from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Flag, If, Input, IsMono,
+from ..exponents import ONE, Mono
+from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input, IsMono,
                IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
                Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
@@ -161,8 +161,13 @@ def _eval_Cat(node, env) -> list:
     return [t for part in node.parts for t in evaluate(part, env)]
 
 
+def _max(terms: list):
+    """The max of the terms (None for none): the scale's own `max`, as a hand-written rule took it."""
+    return functools.reduce(lambda a, b: a.max(b), terms) if terms else None
+
+
 def _eval_MaxOf(node, env) -> list:
-    return _terms(mono_max(evaluate(node.e, env)))
+    return _terms(_max(evaluate(node.e, env)))
 
 
 def _eval_Saturate(node, env) -> list:
@@ -228,6 +233,10 @@ def _eval_Require(node, env) -> list:
     return []
 
 
+def _eval_Fail(node, env) -> list:
+    raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name))
+
+
 def _eval_Regime(node, env) -> list:
     gain = _one(evaluate(node.gain, env), "regime gain")
     if node.input_index is None and env.p is None:
@@ -286,6 +295,7 @@ _EVALUATORS = {
     Let: _eval_Let,
     Ref: _eval_Ref,
     Require: _eval_Require,
+    Fail: _eval_Fail,
     Regime: _eval_Regime,
     Emit: _eval_Emit,
     Do: _eval_Do,
@@ -351,7 +361,8 @@ def regime_reads(rs: RuleSet, op) -> tuple:
         return ()
     recorder = _Recorder()
     forward(rs, op, [ONE] * len(op.inputs), None if op.param is None else rules.ParamScales(ONE, ONE, ONE), recorder)
-    return tuple(RegimeRead(*read) for read in recorder.reads)
+    divisors = {(n.input_index, n.what) for n in walk(rs.forward) if isinstance(n, Regime) and n.divisor}
+    return tuple(RegimeRead(*read, divisor=read[:2] in divisors) for read in recorder.reads)
 
 
 def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:
@@ -366,7 +377,7 @@ def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
 
 def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
-    return [mono_max(evaluate(e, env)) for e in rs.backward]
+    return [_max(evaluate(e, env)) for e in rs.backward]
 
 
 def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):

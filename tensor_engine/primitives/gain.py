@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
-from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Var, claim, pick, present
+from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Var, broadcast_pick, claim, present
 from .base import POSITION, Primitive, mapped_parameter, passes
 
 
@@ -22,6 +22,8 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    elementwise = True
+    layout_preserving = True
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
@@ -41,12 +43,15 @@ class Gain(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
+    def parameter_multiplied_inputs(self, op):
+        return (0,)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
         delta=present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
-        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
 
     def homogeneous(self, op):
@@ -114,7 +119,7 @@ class Gain(Primitive):
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name, weighted=1)       # one weight per output entry
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

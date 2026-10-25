@@ -41,6 +41,21 @@ CAPTURE_DESCENT = Claim(
 """,
 )
 
+LINEAR_MEAN_DECOMPOSITION = Claim(
+    name="linear_mean_decomposition",
+    used_by=("capture.certificates (rule B: decomposition of the single-use plain linear weight VJP identified by "
+             "pairing.FIRST_STEP_DESCENT into its position-mean term and centred remainder)"),
+    statement=("The shared `Ops.linearWeightVjp` for one executed plain linear op splits exactly into its "
+               "position-mean term and centred remainder."),
+    terms=(),
+    lean_identity="""
+∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
+  Ops.linearWeightVjp k y x i l =
+    (N : ℝ) * k * ((N : ℝ)⁻¹ * ∑ j, y j i) * ((N : ℝ)⁻¹ * ∑ j, x j l) +
+      k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
+""",
+)
+
 LEDGER_BOUND = Claim(
     name="momentum_ledger",
     used_by="capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), `ledger`)",
@@ -110,6 +125,14 @@ def ledger(mu: float) -> float:
     return mu ** 2 / (1 - mu)
 
 
-CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND, TIED_COHERENCE)
+CLAIMS: tuple[Claim, ...] = (
+    CAPTURE_FRAME,
+    CAPTURE_DESCENT,
+    LINEAR_MEAN_DECOMPOSITION,
+    LEDGER_BOUND,
+    KEY_POSITION_NULL,
+    CONE_BOUND,
+    TIED_COHERENCE,
+)
 
 __all__ = claim_exports(globals())

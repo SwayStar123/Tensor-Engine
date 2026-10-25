@@ -24,6 +24,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
   activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
+* ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
+  Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 
 `at_zero` evaluates phi(0) == 0 and phi'(0) == 0 on the executed function, for the test that the declared facts
 match it.
@@ -157,6 +159,16 @@ def _hardswish(x):
 
 
 @dataclass(frozen=True)
+class ReadoutBracketFacts:
+    """Lean names proving the hypotheses of the generic smooth-readout bracket theorem."""
+    derivative: str
+    measurable: str
+    reflection: str
+    nonnegative_halfline: str
+    abs_bound: str
+
+
+@dataclass(frozen=True)
 class Activation:
     scale: str
     torch: Callable | str
@@ -172,6 +184,7 @@ class Activation:
     second_moment_claim: str | None = None
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
+    readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
@@ -215,10 +228,18 @@ ACTIVATIONS: dict[str, Activation] = {
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True),
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       readout_bracket=ReadoutBracketFacts(
+                           "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
+                           "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
+                       gaussian_mean_nonzero=True),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True),
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       readout_bracket=ReadoutBracketFacts(
+                           "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
+                           "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
+                       gaussian_mean_nonzero=True),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,

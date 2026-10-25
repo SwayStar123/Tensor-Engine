@@ -27,7 +27,8 @@ from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
                                   ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
                                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_DIAG, ADAM_BATCH_TANH_GRAM,
-                                  ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_TANH_REPEATED_AVG)
+                                  ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_TANH_REPEATED_AVG,
+                                  ADAM_BATCH_TANH_WEIGHTED)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T
@@ -191,8 +192,16 @@ def _train(U, W, v, group_list):
 def test_claims_have_no_exponent_reading():
     for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
-                  ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_TANH_REPEATED_AVG):
+                  ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_TANH_REPEATED_AVG,
+                  ADAM_BATCH_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
+
+
+def test_weighted_claim_uses_normalized_unequal_multiplicities():
+    identity = ADAM_BATCH_TANH_WEIGHTED.lean_identity
+    assert "(B' : ℝ) * mult u / B" in identity
+    assert "filter fun b => σ b = u" in identity
+    assert "run (Programs.AdamBatch.weightedTanhCfg" in identity
 
 
 def test_repeated_average_claim_selects_executed_representatives():

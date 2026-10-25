@@ -89,6 +89,23 @@ def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
 
+/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, stated by the route primitive): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (spread routing weights, stated by the route primitive; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
+    Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`).
+    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
+def routed_effective_positions_identity : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
+    (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
+    Pairwise (fun i j => IndepFun (B i) (B j)) →
+    ∫ ω, (1 + ∑ i, B i ω) = 1 + n * q ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
+  (∀ (n : ℕ) (q : ℝ), 0 ≤ q → q ≤ 1 →
+    max 1 (((n : ℝ) + 1) * q) ≤ 1 + n * q ∧ 1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
+
+/-- Exponent reading of `routed_effective_positions_identity` (coefficients generated from the engine). -/
+def routed_effective_positions_scaling : Prop :=
+  ∀ (N π κ ν : ℝ), 0 < N →
+    max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ((1 : ℝ) * π + (1 : ℝ) * κ + (-1 : ℝ) * ν))
+
 /-- softplus z = log(1 + e^z) and sqrt_softplus z = sqrt(softplus z), as executed. Per entry: softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). The output's scale is O(1) (exponent 0) whatever the input's scale, like the sigmoid's: softplus 0 = log 2, it does not shrink with a small input. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
     Read by (generated): primitives.act.Act.rule_set.forward. -/

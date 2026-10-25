@@ -73,6 +73,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = base_eps * rule.eps.value(ratios)
         if base_weight_decay is not None:
             group["weight_decay"] = 0.0 if rule.weight_decay is None else base_weight_decay * rule.weight_decay.value(ratios)
+            group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
             group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
@@ -93,7 +94,9 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps and so does a sided transform
     (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims)}
+    config = {**update_config(optimizer, param, geometry, side),
+              "memory_clocks": optimizer.memory_clocks_for(param, geometry),
+              "group_ndim": len(param.group_dims)}
     if not transposed:
         return {**config, "out_ndim": len(param.out_dims)}
     if param.group_dims:

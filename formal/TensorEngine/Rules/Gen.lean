@@ -36,6 +36,7 @@ import TensorEngine.Rules.Claims.MulBackward
 import TensorEngine.Rules.Claims.MulForward
 import TensorEngine.Rules.Claims.NormalizedResidualBackward
 import TensorEngine.Rules.Claims.NormalizedResidualForward
+import TensorEngine.Rules.Claims.ReshapeBackwardScatter
 import TensorEngine.Rules.Claims.ReshapeForward
 import TensorEngine.Rules.Claims.ResidualBackward
 import TensorEngine.Rules.Claims.ResidualDepthBound
@@ -59,9 +60,13 @@ def groupedMembers : Expr :=
 def groupedActive : Expr :=
   (.need (.var .activeMembers) "the members a routed group's gradient reaches")
 
+/-- `primitives.linear.DENSE_POSITIONS` -/
+def linearDensePositions : Expr :=
+  (.orElse (.attr .positions) .unit)
+
 /-- `primitives.linear.POSITIONS` -/
 def linearPositions : Expr :=
-  (.orElse (.attr .actionPositions) (.orElse (.attr .positions) .unit))
+  (.orElse (.attr .actionPositions) (.ite (.not (.absent (.var .supportOverSize))) (.maxOf (.claim Claims.ROUTED_EFFECTIVE_POSITIONS (.cons "positions" linearDensePositions (.cons "top" (.attr .support) (.cons "members" (.var .supportOverSize) .nil))) false)) linearDensePositions))
 
 /-- `primitives.linear.BACKWARD_POSITIONS` -/
 def linearBackwardPositions : Expr :=
@@ -150,7 +155,7 @@ def softmaxVisible : Expr :=
   forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) "grown")) .nil)) false)
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) (.cons "b" (.ite (.flag .hasParam) (.var .mu) .none) .nil)) true)
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
-  paramActivation := some (.ite (.strIn (.var .gradientScale) ["training"]) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))
+  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))))
 
 /-- `expand` -/
 @[simp] def expand : RuleSet where
@@ -164,7 +169,7 @@ def softmaxVisible : Expr :=
   forward := (.claim Claims.GAIN_FORWARD (.cons "sigma" (.need (.var .sigma) "sigma") (.cons "x" (.input 0) .nil)) false)
   delta := (.claim Claims.GAIN_DELTA (.cons "sigma" (.var .sigma) (.cons "dx" (.change 0) (.cons "mu" (.var .mu) (.cons "x" (.input 0) (.cons "grown" (.var .grown) .nil))))) true)
   backward := [(.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.need (.var .sigma) "sigma") .nil)) false)]
-  paramActivation := some (.ite (.strIn (.var .gradientScale) ["training"]) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))
+  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.input 0) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
 
 /-- `grouped` -/
 @[simp] def grouped : RuleSet where
@@ -185,7 +190,7 @@ def softmaxVisible : Expr :=
   forward := (.claim Claims.LERP_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "sigma" (.need (.var .sigma) "sigma") .nil))) false)
   delta := (.claim Claims.LERP_DELTA (.cons "da" (.change 0) (.cons "db" (.change 1) (.cons "sigma" (.var .sigma) (.cons "mu" (.var .mu) (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "grown" (.var .grown) .nil))))))) true)
   backward := [(.maxOf (.cat (.var .grad) lerpToEnd)), lerpToEnd]
-  paramActivation := some (.ite (.strIn (.var .gradientScale) ["training"]) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))
+  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
 
 /-- `linear` -/
 @[simp] def linear : RuleSet where
@@ -206,7 +211,7 @@ def softmaxVisible : Expr :=
   forward := (.seq (.regime (.input 0) normL2Length false) normOutput)
   delta := (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ref "gain"))) (.ite (.flag .hasParam) (.var .mu) .none)))
   backward := [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))]
-  paramActivation := some (.ite (.strIn (.var .gradientScale) ["training"]) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))
+  paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))))
 
 /-- `offset` -/
 @[simp] def offset : RuleSet where
@@ -215,18 +220,11 @@ def softmaxVisible : Expr :=
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
 
-/-- `position_mean` -/
-@[simp] def position_mean : RuleSet where
-  forward := (.input 0)
-  delta := (.change 0)
-  backward := [(.var .grad)]
-  paramActivation := none
-
 /-- `reshape` -/
 @[simp] def reshape : RuleSet where
   forward := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.input 0) .nil) false)
   delta := (.claim Claims.RESHAPE_FORWARD (.cons "x" (.change 0) .nil) true)
-  backward := [(.claim Claims.RESHAPE_FORWARD (.cons "x" (.var .grad) .nil) false)]
+  backward := [(.ite (.le (.var .outputSize) (.var .inputSize)) (.claim Claims.RESHAPE_BACKWARD_SCATTER (.cons "g" (.var .grad) (.cons "output_size" (.var .outputSize) (.cons "input_size" (.var .inputSize) .nil))) false) (.fail "{name}: the scatter backward needs an injective selection, but the output outgrows the input"))]
   paramActivation := none
 
 /-- `residual` -/
@@ -234,7 +232,7 @@ def softmaxVisible : Expr :=
   forward := (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_FORWARD .nil false) (.letE "kept" (.term (.claim Claims.RESIDUAL_FORWARD (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false) 0 (some 2)) (.seq (.require (.ite (.flag .depthTied) (.sub (.sum (.sum (.var .factor) (.sumGains (.attr .depth) (.lit "aligned"))) (.input 1)) (.input 0)) (.claim Claims.RESIDUAL_DEPTH_BOUND (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false))) (.ref "kept"))))
   delta := (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.cat (.change 0) (.sum (.sum residualBranchFactor (.ref "over_depth")) (.change 1))) (.sum (.sum (.sum (.var .factor) (.ite (.flag .hasParam) (.var .mu) .none)) (.ref "over_depth")) (.cat (.input 0) (.input 1)))))
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false) (.claim Claims.RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false))]
-  paramActivation := some (.sum (.var .factor) (.ite (.strIn (.var .gradientScale) ["training"]) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none)))
+  paramActivation := some (.sum (.var .factor) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none)))))
 
 /-- `rope` -/
 @[simp] def rope : RuleSet where
@@ -289,9 +287,9 @@ def softmaxVisible : Expr :=
 @[simp] def forwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_mean", position_mean), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -299,9 +297,9 @@ def softmaxVisible : Expr :=
 @[simp] def deltaTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_mean", position_mean), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -309,9 +307,9 @@ def softmaxVisible : Expr :=
 @[simp] def backwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_mean", position_mean), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("softmax", softmax),
+   ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient),
+   ("stream", stream)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

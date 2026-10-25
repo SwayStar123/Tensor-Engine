@@ -287,7 +287,7 @@ class DeltaRule(Primitive):
         state = zero(slot_shape, ("B", "S") + lead_axes + (dk,))
 
         def at(x, t):
-            return tape.linear_map(x, lambda a: a[:, t], ("B",) + tuple(x.axes[2:]))
+            return model.fixed_map(x, lambda a: a[:, t], ("B",) + tuple(x.axes[2:]))
 
         out = None
         for t in range(T):
@@ -299,12 +299,12 @@ class DeltaRule(Primitive):
                 if beta is not None:
                     proj = tape.bilinear(head_gate, at(beta, t), proj, proj.axes)
                 state = tape.add(state, tape.scale(tape.bilinear(key_write, proj, kt, state.axes), Scalar(-1.0)))
-            state = tape.add(state, tape.linear_map(kt, lambda a, t=t: place_source(a, t, T), state.axes))
+            state = tape.add(state, model.fixed_map(kt, lambda a, t=t: place_source(a, t, T), state.axes))
             scores = tape.bilinear(key_read, qt, state, ("B", "S") + lead_axes, moment=key_moment)
             if beta is not None:
                 scores = tape.bilinear(source_gate, beta, scores, scores.axes)
             read = tape.bilinear(read_sources, scores, v, ("B",) + lead_axes + (dv,))
-            part = tape.linear_map(read, lambda a, t=t: place_position(a, t, T), model.act_axes(op.output.dims))
+            part = model.fixed_map(read, lambda a, t=t: place_position(a, t, T), model.act_axes(op.output))
             out = part if out is None else tape.add(out, part)
         out.name = name
         return out

@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, Fail, If, Input, IsMono, Le, Let, MaxOf,
                                     Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
 from tensor_engine.rulelang.semantics import delta as run_delta
@@ -49,7 +49,7 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
 _PORTED = {"act", "add", "bias", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset",
-           "position_mean", "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "spatial_transform",
+           "reshape", "residual", "rope", "scale", "softmax", "spatial_pool", "spatial_transform",
            "stop_gradient", "stream"}
 _PARAMS = {"bias", "gain", "grouped", "lerp", "linear", "norm", "residual"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
@@ -194,6 +194,14 @@ def test_is_mono_separates_the_solvers_symbolic_exponents():
     rs = RuleSet("t", If(IsMono(Input(0)), ONE_, NOTHING), NOTHING, ())
     assert run_forward(rs, _Op(), [W], None, _Ctx()) == [Mono()]
     assert run_forward(rs, _Op(), [Affine.var(LPVar("s", "p"))], None, _Ctx()) == []
+
+
+def test_a_failing_rule_raises_its_message():
+    rs = RuleSet("t", If(Le(Input(0), Input(1)), Input(0), Fail("{kind} {name}: the first read outgrows the second")),
+                 NOTHING, ())
+    assert run_forward(rs, _Op(), [L, W + L], None, _Ctx()) == [L]
+    with pytest.raises(ValueError, match="the first read outgrows the second"):
+        run_forward(rs, _Op(), [W + L, W], None, _Ctx())
 
 
 def test_the_branches_taken_are_recorded_by_arm():

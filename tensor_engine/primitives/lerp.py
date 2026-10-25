@@ -8,7 +8,7 @@ from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
-from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Cat, Change, Input, MaxOf, Term, Var, claim, pick, present
+from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick, claim, present
 from .base import Primitive
 
 
@@ -18,6 +18,8 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 class Lerp(Primitive):
     kind = "lerp"
+    elementwise = True
+    layout_preserving = True
     affine = True
     sums_operands = True
 
@@ -34,6 +36,9 @@ class Lerp(Primitive):
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
+    def parameter_multiplied_inputs(self, op):
+        return (0, 1)
+
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
@@ -43,7 +48,7 @@ class Lerp(Primitive):
         delta=present("LERP_DELTA", da=DX, db=Change(1), sigma=Var("sigma"), mu=Var("mu"), a=X, b=Input(1),
                       grown=Var("grown")),
         backward=(MaxOf(Cat(G, TO_END)), TO_END),
-        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
                                     noise=ONE_)))
     claims = rule_set.claims()
 
@@ -153,7 +158,7 @@ class Lerp(Primitive):
         from ..tp.series import Scalar
         tape = model.tape
         a, b = xs
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
                              tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
         return tape.add(a, step, name)

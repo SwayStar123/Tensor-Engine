@@ -1,8 +1,8 @@
 # Done
-- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 22 of 40 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 21 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
-  and position_mean / spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in
+  and spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in
   Python (the piecewise minimum, an Envelope for unordered monomials) and is the ordered choice in Lean: equal on
   ordered inputs, an upper bound otherwise; the symbolic affine branch (`_LPContext.minimum`), including the LP rows and
   disjunction, remains Python-only and outside `LangSound`. A negative `Scale` of a multi-term argument raises in
@@ -11,14 +11,21 @@
   `GenFwdHyp` for every activation and every identity rule.
   Remaining: todo P0.8.2.
 
-- **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
-  axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
-  imports only when another direct external import reaches the same module; the full built tree passes it. The rule
-  model is split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
-  (`docs/formalization.md`). Rebuild sizes, modules
-  (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
-  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
-  Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
+- **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
+  takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
+  coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
+  reads it (`supportOver`). Routed support needs every consumer and op on the path to keep the selection
+  (`Primitive.local_along`, per input; position-mixing ops densify), one reverse pass per group
+  (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
+  and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
+
+- **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
+  stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject
+  until parameter-gradient count lineage is tracked, and the reference execution golden records the new primitive.
+  P0.10.3 remains open for maxima and trained-change validation.
+
+- **P0.10.1 parameter views, partial (2026-10-22).** Execute indexed and axis-preserving views, including composed
+  singleton reshapes at new scaling sizes, exactly; reject matrix views whose raw-axis lineage is unknown.
 
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
@@ -34,6 +41,31 @@
   source's (11)/(12) on the shipped normalised residual (max ratios 0.1930 / 0.001897 on a finite grid); the Lean
   formalization is parked because the per-block estimate (16) was not proved.
 
+- **P0.10.4 rule exposure (2026-10-23).** `Rule.exposure` and JSON export expose each parameter clock's exact
+  graph-derived exposure (1 dense, $k/N$ routed).
+
+- **P0.10 structural parameter roles (2026-10-23).** `Rule.role` (also in the JSON): a key from graph structure alone
+  (geometry, stream side, primitive paths to each stream write or output, the structure feeding the last projection
+  before a write; embeddings keep their input encoding; stream axes apart from other axes, heads and experts not told
+  apart) and the trainable groups gating a group's output: factor operands of multiplicative primitives and the own
+  parameter of norms, gains, lerps, a normalised residual (`parameter_multiplied_inputs`), transitive
+  to the stream; a plain linear / conv weight is a path, not a gate, and a depth read's query
+  (weights over stream tensors) gates nothing.
+  Stream axes are `s` (decided by the base-size scalings the user declares), other axes `o`.
+
+- **P0.9 GPU experiment preparation (2026-10-22).** Added shipped-path, three-seed GPU harnesses with CPU smoke modes
+  for LoRA and pretrained-base coordinates, dropout and frontier transfer; runs remain open.
+
+- **P0.7.5 forward symmetry, partial (2026-10-22).** Lean proves relational forward homogeneity for the shipped
+  `stream`, `depth_stack`, and `stop_gradient` rules; generated metadata links those proofs to runtime identity-rule
+  checks, including their absence of regime reads and context effects. The remaining forward rules and all delta and
+  backward rules remain open.
+
+- **P0.10.6 memory and decay laws (partial, 2026-10-22).** The general schedule takes user-declared per-moment clocks
+  (checked against the memory class, passed through to 1-beta) and a user-declared response/covariance law (checked for
+  joint matching); lr / weight decay follow the declared response, so the clock-to-response map is not derived.
+  Gradient-coupled L2 (slow / hybrid memory) follows the force-over-parameter scale under a stated force balance;
+  fixed memory or a declared response leaves it undetermined.
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 
@@ -54,13 +86,78 @@
   resumable DDP / FSDP2 trainer, streaming preprocessing, sweeps, gates, and JUPITER Slurm bundles; unvalidated
   until Stage 1 runs on JUPITER.
 
+- **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
+  axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
+  imports only when another direct external import reaches the same module; the full built tree passes it. The rule
+  model is split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
+  (`docs/formalization.md`). Rebuild sizes, modules
+  (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
+  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
+  Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
+
+- **P0.10.1(d) desiderata pruning certificates (2026-10-22).** Generated certificates replay every indexed rewrite
+  against separately supplied generated base rows; Lean checks exact prefix equality and derives semantic equivalence
+  of the complete pre-state and solver post-state from an accepted replay.
+
+- **Attention step-2 Gram evaluator** (2026-10-22): `Chain` consumes the evaluator `gramEntry`, proved equal to the limit
+  Gram `Ch.GT` (`gramEntry_sound`); one `decide +kernel` example over Rat, no Rat-to-Real cast lemma. The limit theorem
+  and evaluator stay S = T = 2 (general S has only the closed form); y0 = 0, Adam and a rate remain open.
+
+- **P0.3 smooth SGD readout certificate (2026-10-15).** The executed SiLU and exact-GELU derivative bracket is at least
+  1/16 for every shift and Gaussian variance; the shipped SiLU/SGD certificate covers its eta <= 10 box. GELU/Adam
+  remains open.
+
+- **P0.7.6.7 spectral divergence, partial (2026-10-22).** The executed quintic's scalar divided differences use the
+  StepConstants claim, with distinct and repeated-positive formulas proved; the matrix derivative,
+  Stein bridge, population gradient, and invariance sweep remain open.
+
+- **P0.8.4(c) certificate bridges (2026-10-22).** `CERTIFICATE_BRIDGES` declares per generator the tests tying each
+  certified name to the engine (Solver: exact against a fresh solve; Coefficients: measured bound against the executed
+  first step); the map test fails on a missing test or uncovered name. Only generated per-name modules are credited.
+
+- **P0.4 unequal-multiplicity Adam, partial (2026-10-23).** The expanded tanh/logistic batch is proved exactly equal at every width and step to the distinct batch with normalized multiplicity-weighted loss; the weighted limit remains open.
+
+- **P0.4 Adam iid-network transport, partial (2026-10-23).** Proved that arbitrary replacement of the unused input column preserves the complete finite-step zero-moment Adam run state (apart from that column) and output.
+
+- **P0.3 attention-init groundwork, partial (2026-10-23).** `AttnBall` proves, over the executed ops, the W_v row-energy bound, K=1 / d=1 zero witnesses, the scalar-gain RMS VJP projection, a non-uniform-gain counterexample, Gaussian moments, Paley--Zygmund, fixed and conditional matrix small ball, the score bound, the softmax-backward trace inequality, the spread decomposition and the reverse-Markov/radius-Markov event; not wired to the certificates (todo P0.3 lists the missing lemmas).
+
+- **P0.3 position pairing, partial (2026-10-22).** Proved the deterministic dense/nnz block bounds, fixed-row Gaussian
+  l1 mean, positive-part-square Jensen step, fixed-delta damped and zero-damping bounds with a product-Gaussian witness,
+  and the pointwise 1/4 gain lemma. Random-delta/product-law and Paley–Zygmund bounds remain open; none is wired into
+  certificates.
+
+- **P0.7.1 per-use broadcast-gradient aggregation (2026-10-22).** Axis-compatible structural zeros and stated means
+  combine with noise per use before shared-use aggregation; deriving nonzero loss/data means remains open in todo P0.7.1.
+
+- **P0.10.8 rule-B single-use decomposition (2026-10-22).** The executed non-transposed, non-embedding,
+  non-convolutional linear VJP is split exactly into its position-mean rank-one term and centred remainder for one
+  parameter use; other matrix operations, shared-parameter sums and the two quantitative bounds remain open.
+
+- **P0.8.6 search soundness (2026-10-22).** `searchCheck` now proves real feasibility and lexicographic maximality, or
+  real infeasibility, for the complete disjunctive LP; every advertised search collection is nondegenerate, and a
+  boundary-capture test matches each retained certificate to the solver request. Statement review: it concerns the
+  solver model and has no probabilistic hypotheses.
+
+- **P0.3 shift expectations (2026-10-22).** Proved the executed smooth activations’ derivative-Lipschitz bounds, Gaussian moments, SGD/Adam product-law shift bounds, monotone tanh/sigmoid Adam bounds, and positive witnesses; coefficient certificates cite these claims. The assumptions introduced specifically by readout composition are `init_independence`, `readout_mean_lower_bound`, and `readout_term_noncancellation`.
+
+- **P0.9 structural Z-dot zeros (2026-10-22).** Propagated Gaussian-family provenance, conservatively retained Z-dot
+  for mixed-provenance same-order sums, and exposed raw-moment uncertainty; pretrained lazy LoRA remains open.
+
+- **P0.10.1 divisor and capture assumptions (2026-10-23).** `assumptions.attained_divisors` now classifies each
+  divisor by the positivity tables (`claims/attainment.py`): a division by a term whose maximal forward envelope has no
+  attained alternative, including `upper_only` terms such as `normalized_residual_forward`, is stated. Capture-law
+  joins order exactly comparable piecewise scales and keep genuinely crossing parts.
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
+
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
+
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
   non-conventional hyper-residual copy deviation once its changing tensors and trained parameter updates reach their
   fixed points, or reports it unavailable with the missing dependency; frozen parameters contribute only their init
   deviation. The hyper-residual fixture agrees on all reported copy deviations except `xh` at step 1, and reports the
   residual-gate gradient disagreement.
+
 - **P0.5 damping observation and preregistration (2026-10-22).** An opt-in observer records each active Adam group's
   `sqrt(v_hat) / eps` from executed state (zero epsilon: not evaluated) with a history validator; the
   damping-history protocol is committed. Runner wiring and execution remain open. The validator also rejects negative
@@ -72,6 +169,12 @@
   steps are not a general requirement.
 
 - **P0.7.5 executed decay gap (2026-10-22).** Done; see [findings](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap).
+
+- **Sparse backward for selections (2026-10-22).** `reshape_backward_scatter` (injective selection: output gradient
+  scattered into the input, mean square diluted by m/n) drives `Reshape.backward` from the logical sizes, which
+  covers growing-axis unbind; the exponent is checked against executed module gradients. A non-injective
+  selection raises. The Lean link (`bwdHyp_reshape_of_claim`, `backward_reshape_sound`) builds with the
+  merge train. Selection first-step coefficients still reject (todo P0.10.1).
 
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
@@ -86,6 +189,7 @@
 
 - **Pinned residual/init certificates (2026-10-22).** Exact generated Python and Lean certificates cover the
   pretrained adapter stack with its residual multiplier frozen and adapter init overrides.
+
 
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
@@ -131,9 +235,14 @@
 - **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
   correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
 
+- **P0.9 D6 confinement spread execution (2026-10-22).** The detector reads the claim-owned per-matrix first-order
+  Wishart spread. Positive spreads use inverse-variance aggregation under stated zero cross-matrix covariance;
+  degenerate spreads are rejected pending a higher-order bound. The stale aggregate `null_spread` path is removed.
+
 - **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
   rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
   reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.
+
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
@@ -158,6 +267,10 @@
 - **P0.10.6 core two-moment rule (2026-10-15).** Derived duration schedules from declared transform homogeneity
   and memory, with log-space dominance boundaries and explicit provenance for stated, transform-declared and
   underived fixed-memory responses; formal claims cover exponent readings and the AdamW change of variables only.
+
+- **P0.10.3 TP physical layouts (2026-10-22).** TP primitives validate and preserve traced physical axis order;
+  noncanonical value/VJP tests cover layout-preserving and layout-transforming operations, and exact feature extents
+  distinguish retained singleton reduction axes from arbitrary fixed-size dimensions.
 
 - **P0.11 Power Lines decay assumption (2026-10-15).** Stated the constant horizon as trajectory matching; external,
   unverified theory makes final-loss optimality conditional on spectral matching.
@@ -356,8 +469,8 @@
 - **P0.10.1 (2026-10-12).** Coefficient-certificate diagnostics distinguish LayerNorm from L2 normalisation.
 
 - **Desiderata conflict at attention (2026-10-12).** Nondegeneracy is asked of the trained scale, not init. Under the
-  aligned-change assumption the symbolic exponent is zero; SGD and Muon support it, while Adam remains open in
-  `todo.md` (findings 2026-10-12).
+  aligned-change assumption the symbolic exponent is zero. Finite-step classification remains open because it depends
+  on the O(1) base learning-rate constant.
 
 - **P0.7.6.5 first-step diagnostics (2026-10-12).** Restricted visibility, sink attention, concat and pool now state
   their missing laws and position-count gaps explicitly.
@@ -386,10 +499,10 @@
 - **P0.11 SDE post-filter normalisation (partial, 2026-10-10).** Fixed-β coefficients implemented; calibrated transfer validation remains open.
 
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections
-  by op name; executor-gradient regressions cover unbind, tuple slices, feature and position indexing.
+  through the shipped constants path; the executor-gradient regression covers feature selections.
 
-- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Reject growing-axis unbind and position
-  indexing; gradient dilution and rejection regressions added. Fixed-axis corpus selectors remain supported.
+- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Growing position indexing rejects; growing-axis
+  unbind is supported (sparse backward above), while first-step coefficients reject.
 
 - **P0.10.3 keyword tuple inputs (2026-10-10):** Fixed keyword-only unbind, chunk, and tensor_split
   source resolution; all four tuple operations have keyword-input execution coverage.
@@ -794,6 +907,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
+  Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
+  scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
+  enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
+  (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
+  only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
@@ -953,9 +1071,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
 
+- **P0.9 growing-head collapse (2026-10-22).** With fixed head count, `attend` reports a vanishing head-specific score
+  part in the diagnostic channel as head dimension grows; this unenforced read is conditional on the stated
+  aligned-change regime.
+
+- **P0.11.6 partial (2026-10-22): Adam scalar moment histories.** For `B = d = 1`, a constant input and any gradient
+  sequence θ, the `rsA` first moment and N² (N the square-root accumulator) are finite EMA sums with nonnegative
+  coefficients. L1 telescopes the pre-activation displacement with both histories substituted and the denominator
+  rewritten as the nonnegative square root of the second-moment history; all executed denominators are positive.
+  The item is parked; the drift bound remains open.
+
 - **P0.5 norm epsilon, assumptions and diagnostics (2026-10-22):** fixed-output norms retain epsilon radial terms
   exactly and report the smallest leading-monomial crossover (computed per slice); rules schema 11 exports validated `Derivation.assumed`
   values; frontier reports preserve the run configuration and measured fill without treating fill as a validity gate.
+- **P0.5 TP frontier (2026-10-23):** fixed recorded offset tables have width-zero limits; Muon retains epsilon-dominated series beyond `updates.REACH` and reports their crossover.
 
 - **P0.11 paper-reference fixes (partial) (2026-10-22):** Content-checked the repaired note citations and
   parser-checked 163/188 paper-claim fields against anchored TeX excerpts; the remaining 25 unsourced fields are

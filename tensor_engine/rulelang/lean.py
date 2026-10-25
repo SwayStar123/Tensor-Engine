@@ -5,7 +5,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, And, Attr, Case, Cat, Change, Claim, Do, Else, Emit, Expr, Flag, If, Input,
+from . import (DIRECTIONS, Absent, And, Attr, Case, Cat, Change, Claim, Do, Else, Emit, Expr, Fail, Flag, If, Input,
                IsMono, IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
@@ -90,6 +90,8 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.ref {_string(n.name)})"
     if isinstance(n, Require):
         return f"(.require {expr(n.e, names)})"
+    if isinstance(n, Fail):
+        return f"(.fail {_string(n.what)})"
     if isinstance(n, Regime):
         operand = "(.var .sigma)" if n.input_index is None else f"(.input {n.input_index})"
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"

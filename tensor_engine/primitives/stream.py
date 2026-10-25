@@ -9,8 +9,10 @@ from .base import Primitive
 
 class Stream(Primitive):
     kind = "stream"
+    layout_preserving = True
     equivariant = True
     affine = True
+    elementwise = True
     stream_role = "start"
 
     builders = ("stream",)
@@ -29,7 +31,7 @@ class Stream(Primitive):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
 
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
-    rule_set = rulelang.identity("stream")
+    rule_set = rulelang.identity("stream", forward_homogeneity="forwardPrim_stream_homogeneous")
 
     def stream_depth(self, op):
         return op.attrs["depth"]

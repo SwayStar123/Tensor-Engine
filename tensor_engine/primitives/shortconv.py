@@ -39,6 +39,9 @@ class ShortConv(Primitive):
 
     builders = ("shortconv",)
 
+    def local_along(self, op, dim, index):
+        return True                             # depthwise over a fixed window of positions
+
     @staticmethod
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
         """Causal depthwise convolution of every channel of x over its last ``kernel`` positions (zero padding), with
@@ -150,7 +153,7 @@ class ShortConv(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name)
 
     def base_gain(self, op, ctx):

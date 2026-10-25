@@ -74,7 +74,6 @@ from tensor_engine.primitives.sink_softmax import conformance_graph as sink_soft
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
-from tensor_engine.primitives.position_mean import conformance_graph as position_mean_graph
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.rulelang import NOTHING, Input, Regime, RuleSet, semantics, vocabulary
@@ -238,13 +237,13 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
 
 def route_graph(*, normalize: bool = True) -> Graph:
     g = Graph()
-    members = g.dim("members", experts=1)
+    members = g.dim("members", base_size=1, experts=1)
     top = Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
     values = g.linear(source, (members, hidden), "W_values")
-    routed = g.route(scores, values, members, top, "routed", normalize=normalize,
+    routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
@@ -311,7 +310,6 @@ GRAPHS = {
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
     "frontier_hyper_residual": hyper_residual_graph,
-    "frontier_position_mean": position_mean_graph,
     "frontier_spatial_pool": spatial_pool_graph,
     "frontier_spatial_transform": spatial_transform_graph,
     **SHARED_GRAPHS,
@@ -426,7 +424,9 @@ def _assumption_fields(a: Assumptions) -> dict:
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != USES_RANK) or "-",
             "uru": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == USES_RANK) or "-", "ic": ic,
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
-            "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-"}
+            "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
+            "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
+            or "-"}
 
 
 def _dims(d) -> tuple:
@@ -462,6 +462,8 @@ def _op_fields(op) -> dict:
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
+    over = at.get("support_over") if op.kind in {"linear", "grouped"} else None
+    f["support_over"] = "_" if over is None else _m(over.size)
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = "|".join(at["slots"]) if op.kind == "delta_rule" else "-"
     f["key_size"] = _m(op.inputs[0].dims[-1].size) if op.kind == "delta_rule" else "_"

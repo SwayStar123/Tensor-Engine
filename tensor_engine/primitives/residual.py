@@ -13,7 +13,7 @@ from ..capture import factor_scale, join, join_scaled, leading_indices, renormal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
-                        Require, Str, Sub, Sum, SumGains, Term, Var, claim, pick)
+                        Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim)
 from .base import POSITION, Primitive, mix, passes
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
@@ -28,6 +28,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
@@ -56,11 +57,14 @@ class Residual(Primitive):
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
         # the learned step of a normalised residual
-        param_activation=Sum(K, pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(STREAM, BRANCH)),
-                                            mean=ONE_, noise=ONE_))))
+        param_activation=Sum(K, broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(STREAM, BRANCH)),
+                                                   mean=ONE_, noise=ONE_))))
     claims = rule_set.claims()
 
     builders = ("residual",)
+
+    def local_along(self, op, dim, index):
+        return not _normalized(op)              # nGPT's normalisation mixes the features
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
@@ -151,6 +155,9 @@ class Residual(Primitive):
     def parameter_scaled_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
+    def parameter_multiplied_inputs(self, op):
+        return (1,) if _normalized(op) else ()
+
     def own_through(self, op, ins, fwd, scales, ctx):
         stream, branch = ins
         return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
@@ -220,7 +227,7 @@ class Residual(Primitive):
         import torch
 
         from .. import torch_ops
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         diff = tape.add(branch, tape.scale(x, Scalar(-1.0)))
         moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes), f)
         h = tape.add(x, moved)

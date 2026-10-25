@@ -283,6 +283,50 @@ theorem sparse_aligned_sum_scaling_holds : sparse_aligned_sum_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
+/-! ### routed_effective_positions -/
+
+theorem routed_effective_positions_identity_holds : routed_effective_positions_identity := by
+  refine ⟨?_, ?_⟩
+  · intro Ω _ _ n q B hm h01 hq hind
+    have hbd : ∀ i ω, ‖B i ω‖ ≤ 1 := fun i ω => by
+      rcases h01 i ω with h | h <;> simp [h]
+    have hL2 : ∀ i, MemLp (B i) 2 volume := fun i =>
+      MemLp.of_bound (hm i).aestronglyMeasurable 1 (Filter.Eventually.of_forall (hbd i))
+    have hint : ∀ i, Integrable (B i) volume := fun i => (hL2 i).integrable one_le_two
+    have hsum : (fun ω => 1 + ∑ i, B i ω) = fun ω => (∑ i, B i) ω + 1 := by
+      ext ω
+      simp [Finset.sum_apply, add_comm]
+    refine ⟨?_, ?_⟩
+    · rw [integral_add (integrable_const _) (integrable_finsetSum _ fun i _ => hint i),
+        integral_finsetSum _ fun i _ => hint i]
+      simp [hq]
+    · rw [hsum, variance_add_const (Finset.aestronglyMeasurable_sum _ fun i _ => (hm i).aestronglyMeasurable),
+        IndepFun.variance_sum (fun i _ => hL2 i) (fun i _ j _ hij => hind hij)]
+      have hv : ∀ i, variance (B i) volume = q - q ^ 2 := fun i => by
+        have hsq : (B i) ^ 2 = B i := by
+          ext ω
+          rcases h01 i ω with h | h <;> simp [h]
+        rw [variance_eq_sub (hL2 i), hsq]
+        simp only [hq]
+      simp [hv]
+      ring
+  · intro n q hq0 hq1
+    have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
+    have hnq : 0 ≤ (n : ℝ) * q := mul_nonneg hn hq0
+    have hle : ((n : ℝ) + 1) * q ≤ 1 + n * q := by nlinarith
+    refine ⟨max_le (by linarith) hle, ?_⟩
+    rcases le_total 1 (((n : ℝ) + 1) * q) with h | h
+    · rw [max_eq_right h]
+      nlinarith
+    · rw [max_eq_left h]
+      nlinarith
+
+theorem routed_effective_positions_scaling_holds : routed_effective_positions_scaling := by
+  intro N π κ ν hN
+  rw [Real.rpow_zero, ← Real.rpow_sub hN, ← Real.rpow_add hN]
+  congr 2
+  ring
+
 /-! ### act_softplus_forward -/
 
 theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := by

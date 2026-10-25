@@ -59,7 +59,8 @@ from .assumptions import DataLaw, SpectralProbe, Stated
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
-                     MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
+                     MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
+                     STEP_NORM_MEAN)
 
 
 def sign_mean() -> float:
@@ -535,6 +536,23 @@ def ns_derivative(steps: int, t: float) -> float:
     return d
 
 
+def ns_divided_difference(steps: int, s: float, t: float) -> float:
+    """Compose the Newton--Schulz quintic's proved scalar divided difference ``steps`` times."""
+    from .newton_schulz import NEWTON_SCHULZ
+
+    a, b, c = NEWTON_SCHULZ
+    fs, ft = s, t
+    divided, companion = 1.0, 0.0
+    for _ in range(steps):
+        local = a if fs == ft == 0 else QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, fs, ft)
+        local_companion = fs * ft * (b + c * (fs ** 2 + ft ** 2))
+        divided, companion = (local * divided + local_companion * companion,
+                              local * companion + local_companion * divided)
+        fs = a * fs + b * fs ** 3 + c * fs ** 5
+        ft = a * ft + b * ft ** 3 + c * ft ** 5
+    return divided
+
+
 def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     """The relative eigenvalues (mean 1) of the covariance of ``stat``'s ``n`` feature coordinates: the probe's measured
     spectrum when it has one for this many features, else flat (independent coordinates)."""
@@ -584,7 +602,8 @@ def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
     return s * (frob / np.linalg.norm(s)), frob
 
 
-def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bool) -> tuple[np.ndarray, np.ndarray]:
+def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bool,
+                        divided_difference: Callable | None = None) -> tuple[np.ndarray, np.ndarray]:
     """The partial divergence of a spectral map F(G) = U f(S) V^T (with ``normalised``, f(S / ||G||_F), as Newton-Schulz
     after its normalisation): the n x n matrix D_jl = Sum_i dF_ij / dG_il, which Stein's lemma turns into the part of a step's
     output coherent with its own backward signals (`stein_shared`). It is diagonal in G's right singular basis, D = V diag(c)
@@ -597,24 +616,40 @@ def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bo
     r = min(m, n)
     s = s[:r]
     norm = float(np.linalg.norm(s)) if normalised else 1.0
+    if normalised and norm == 0.0:
+        raise ValueError("spectral_divergence cannot normalise a zero matrix")
     t = s / norm
     fs, dfs = f(t), df(t) / norm                  # f and its derivative in s
-    sf = s * fs
     c = np.zeros(n)
-    tiny = 1e-300
+    zero = s == 0
+    if np.any(zero) and (not np.all(np.isfinite(dfs[zero])) or np.any(fs[zero] != 0)):
+        raise ValueError(
+            "spectral_divergence requires f(0) = 0 and finite f'(0) at a zero singular value"
+        )
     for k in range(r):
-        den = s ** 2 - s[k] ** 2
-        others = np.arange(r) != k
-        safe = np.where(np.abs(den[others]) > tiny, den[others], tiny)
-        c[k] = dfs[k] + np.sum((sf[others] - sf[k]) / safe) + (m - r) * fs[k] / max(s[k], tiny)
+        terms = []
+        for ell in range(r):
+            if ell == k:
+                continue
+            if divided_difference is not None:
+                terms.append(divided_difference(float(t[k]), float(t[ell])) / norm)
+            elif s[ell] == s[k]:
+                terms.append(dfs[k] if s[k] == 0 else (fs[k] + s[k] * dfs[k]) / (2.0 * s[k]))
+            else:
+                terms.append((s[ell] * fs[ell] - s[k] * fs[k]) / (s[ell] ** 2 - s[k] ** 2))
+        radial = dfs[k] if s[k] == 0 else fs[k] / s[k]
+        c[k] = dfs[k] + sum(terms) + (m - r) * radial
         if normalised:
-            c[k] -= t[k] ** 2 * df(t[k:k + 1])[0] / norm
+            c[k] -= t[k] ** 2 * dfs[k]
     if n > r:
-        c[r:] = np.sum(fs / np.maximum(s, tiny))
+        ratios = dfs.copy()
+        np.divide(fs, s, out=ratios, where=~zero)
+        c[r:] = np.sum(ratios)
     return vt.T, c
 
 
-def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool) -> tuple[float | None, tuple]:
+def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
+                 divided_difference: Callable | None = None) -> tuple[float | None, tuple]:
     """The coherence ratio R = K tr((S_D M)^2) / tr(S_D M)^2 of a spectral step's uses (as `use_kernels.Coherence.shared`, with
     the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial divergence, `spectral_divergence`): by Stein's
     lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u) times the Jacobian of use u
@@ -628,7 +663,7 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool) 
     a, b = _gradient_draw(law, np.random.default_rng(0))
     if b is None or coh is None:
         return None, (None, None)
-    v, c = spectral_divergence(a @ b.T, f, df, normalised)
+    v, c = spectral_divergence(a @ b.T, f, df, normalised, divided_difference)
     xv = v.T @ b
     s_d = xv.T @ (c[:, None] * xv)
     gram = law.delta.gram if law.delta.gram is not None else coh.signals
@@ -652,7 +687,8 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     p = np.array([ns_iterate(steps, float(t)) for t in s / frob]) if frob > 0 else np.zeros(0)
     gain = float(np.sum(s * p))
     shared, template = stein_shared(law, lambda t: np.array([ns_iterate(steps, float(x)) for x in t]),
-                                    lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True)
+                                    lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True,
+                                    divided_difference=lambda s, t: ns_divided_difference(steps, s, t))
     return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
 
 

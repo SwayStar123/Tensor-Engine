@@ -26,6 +26,21 @@ def network_unused_input_column_run_identity : Prop :=
       Programs.GenX.netOut act b.2.1 b.1 b.2.2 ![1, 0]
         = Programs.GenX.netOut act a.2.1 a.1 a.2.2 ![1, 0]
 
+/-- For x0 = (1, 0), replacing U's unused second column in a zero-moment Adam state changes the executed run only in that column: all other parameters, all moments and the output agree at every finite step. No hypothesis on the configuration (Lean's total division; the shipped Adam needs eps > 0, beta < 1).
+    Used by: the iid-network-law transport for executed Adam runs of `AdamMlp`. -/
+def adam_network_unused_input_column_run_identity : Prop :=
+  ∀ (c : Programs.AdamMlp.Cfg) {n : ℕ}
+      (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
+      (z : Fin n → ℝ) (t : ℕ),
+    let a := Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t
+    let b := Programs.AdamMlp.run c
+      (Programs.AdamMlp.networkState (Programs.GenX.replaceSecond θ.1 z, θ.2)) t
+    b.U = Programs.GenX.replaceSecond a.U z ∧ b.W = a.W ∧ b.v = a.v ∧
+      b.mU = a.mU ∧ b.wU = a.wU ∧ b.mW = a.mW ∧ b.wW = a.wW ∧
+      b.mv = a.mv ∧ b.wv = a.wv ∧
+      Programs.GenX.netOut c.act b.W b.U b.v Programs.AdamMlp.x0 =
+        Programs.GenX.netOut c.act a.W a.U a.v Programs.AdamMlp.x0
+
 /-- Three distinct Gaussian driving blocks map exactly to the product law of two iid standard-Gaussian vectors and one iid standard-Gaussian matrix. Distinctness is the only hypothesis; the full product law is nondegenerate rather than a marginal witness.
     Used by: transporting program-array limits to iid network initialization. -/
 def network_initial_weights_joint_law_identity : Prop :=

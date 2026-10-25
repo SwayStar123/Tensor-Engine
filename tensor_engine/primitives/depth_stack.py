@@ -23,7 +23,7 @@ from .. import rules
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, forward_homogeneous
 
 
 def stack_start(t: Tensor):
@@ -60,6 +60,7 @@ class DepthStack(Primitive):
         return laws[0]
 
     # ----- theory: the first entry; what it is read as is `depth_read`'s ---------------------------------------------
+    @forward_homogeneous("forwardPrim_depthStack_homogeneous")
     def forward(self, op, xs, p, ctx):
         return [xs[0]]
 
@@ -105,7 +106,7 @@ class DepthStack(Primitive):
         return xs[0]
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
+        return model.fixed_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

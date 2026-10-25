@@ -42,6 +42,29 @@ NETWORK_UNUSED_INPUT_COLUMN_RUN = Claim(
 """,
 )
 
+ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN = Claim(
+    name="adam_network_unused_input_column_run",
+    used_by="the iid-network-law transport for executed Adam runs of `AdamMlp`",
+    statement=("For x0 = (1, 0), replacing U's unused second column in a zero-moment Adam state changes the "
+               "executed run only in that column: all other parameters, all moments and the output agree at "
+               "every finite step. No hypothesis on the configuration (Lean's total division; the shipped Adam "
+               "needs eps > 0, beta < 1)."),
+    terms=(),
+    lean_identity="""
+∀ (c : Programs.AdamMlp.Cfg) {n : ℕ}
+    (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
+    (z : Fin n → ℝ) (t : ℕ),
+  let a := Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t
+  let b := Programs.AdamMlp.run c
+    (Programs.AdamMlp.networkState (Programs.GenX.replaceSecond θ.1 z, θ.2)) t
+  b.U = Programs.GenX.replaceSecond a.U z ∧ b.W = a.W ∧ b.v = a.v ∧
+    b.mU = a.mU ∧ b.wU = a.wU ∧ b.mW = a.mW ∧ b.wW = a.wW ∧
+    b.mv = a.mv ∧ b.wv = a.wv ∧
+    Programs.GenX.netOut c.act b.W b.U b.v Programs.AdamMlp.x0 =
+      Programs.GenX.netOut c.act a.W a.U a.v Programs.AdamMlp.x0
+""",
+)
+
 NETWORK_INITIAL_WEIGHTS_JOINT_LAW = Claim(
     name="network_initial_weights_joint_law",
     used_by="transporting program-array limits to iid network initialization",
@@ -158,6 +181,7 @@ NETSOR_MLP_T_STEPS_NETWORK_LAW = Claim(
 CLAIMS: tuple[Claim, ...] = (
     NETWORK_UNUSED_INPUT_COLUMN,
     NETWORK_UNUSED_INPUT_COLUMN_RUN,
+    ADAM_NETWORK_UNUSED_INPUT_COLUMN_RUN,
     NETWORK_INITIAL_WEIGHTS_JOINT_LAW,
     NETWORK_PROGRAM_INITIAL_COLUMNS,
     NETWORK_LAW_EVENT_TRANSPORT,

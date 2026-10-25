@@ -146,6 +146,12 @@ class Ref(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Fail(Expr):
+    """The rule does not apply to this op: it raises ``what`` (which may name {kind}, {name})."""
+    what: str
+
+
+@dataclass(frozen=True, eq=False)
 class Require(Expr):
     """``ctx.require_le(term, ONE, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}."""
     e: Expr
@@ -163,6 +169,7 @@ class Regime(Expr):
     what: str
     saturates: bool = True
     gain: Expr = Unit()
+    divisor: bool = False       # a reciprocal read, even when the rule's change term is inactive (`RegimeRead.divisor`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -277,6 +284,13 @@ def pick(e: Expr, also: Cond | None = None) -> If:
     return If(training if also is None else And(also, training), Term(e, 0), Term(e, 1))
 
 
+def broadcast_pick(e: Expr) -> If:
+    """Of a broadcast sum's coherent and independent terms, the independent one when the use's mean vanishes (or is
+    not yet built, at init), else the larger of it and the coherent one shifted by that mean (`rules._pick`)."""
+    mean = Var("broadcast_mean")
+    return If(Absent(mean), Term(e, 1), MaxOf(Cat(Sum(Term(e, 0), mean), Term(e, 1))))
+
+
 # ----- rule sets ---------------------------------------------------------------------------------------------------
 
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -291,6 +305,7 @@ class RuleSet:
     delta: Expr
     backward: tuple[Expr, ...]
     param_activation: Expr | None = None
+    forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
 
     def roots(self) -> list[tuple[str, tuple]]:
         return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", self.backward),
@@ -303,9 +318,9 @@ class RuleSet:
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
 
-def identity(name: str) -> RuleSet:
+def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     """The rules of an op whose output is its input at the exponent level: forward, change and gradient pass."""
-    return RuleSet(name, forward=X, delta=DX, backward=(G,))
+    return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
 def walk(node):

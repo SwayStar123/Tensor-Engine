@@ -6,16 +6,21 @@ from fractions import Fraction
 from .. import rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
-from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, claim, pick, present
-from .base import ALL, POSITION, SHIFTS, Primitive, passes
+from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
+from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
 
 
 class Bias(Primitive):
     kind = "bias"
+    elementwise = True
+    layout_preserving = True
     equivariant = True
     affine = True
 
     builders = ("bias",)
+
+    def output_layout(self, op):
+        return op.inputs[0].physical_layout
 
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
@@ -68,7 +73,7 @@ class Bias(Primitive):
         "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
         delta=present("ADD_BOUND", a=DX, b=If(Flag("has_param"), Var("mu"), NOTHING)),
         backward=(claim("ADD_BACKWARD", g=G),),
-        param_activation=pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
 
     def carried(self, op):
@@ -80,7 +85,14 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        return [passes(out, SHIFTS), ALL if POSITION in out else passes(out)]
+        from . import of                  # cycle: primitives imports bias
+        producer = op.inputs[0].producer
+        implicit_keys = producer is not None and of(producer).bilinear_score
+        # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
+        # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
+        key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
+        invisible = POSITION in out or (KEYS in out and key_constant)
+        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz
@@ -131,7 +143,7 @@ class Bias(Primitive):
             size = model.shape.size(model.graph, op.param.out_dims[0].name)
             expected = model.shape.size(model.graph, op.attrs["bias_dims"][0].name)
             lo, hi = self._slice_bounds(op, size, expected)
-            parameter = model.tape.linear_map(parameter, lambda value: value[lo:hi],
+            parameter = model.fixed_map(parameter, lambda value: value[lo:hi],
                                               (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
         return model.tape.add(xs[0], parameter, name)
 

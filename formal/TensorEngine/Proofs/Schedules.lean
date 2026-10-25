@@ -474,134 +474,138 @@ lemma sum_sq_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume 
         simp only [hcross, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
 
 theorem confinement_null_spread_identity_holds : confinement_null_spread_identity := by
-  intro Ω _ _ D v X hlaw hind
-  have hX2 : ∀ i, Integrable (fun ω => (X i ω) ^ 2) := fun i => by
-    have := (hlaw i).integrable_comp (f := fun x : ℝ => x ^ 2) (sched_gauss_int (v i) 2)
-    simpa [Function.comp_def] using this
-  have hX4 : ∀ i, Integrable (fun ω => (X i ω) ^ 4) := fun i => by
-    have := (hlaw i).integrable_comp (f := fun x : ℝ => x ^ 4) (sched_gauss_int (v i) 4)
-    simpa [Function.comp_def] using this
-  have hmom2 : ∀ i, ∫ ω, (X i ω) ^ 2 = v i := fun i => by
-    have := (hlaw i).integral_comp (f := fun x : ℝ => x ^ 2) (by fun_prop)
-    simpa [Function.comp_def, sched_gauss_sq] using this
-  have hmom4 : ∀ i, ∫ ω, (X i ω) ^ 4 = 3 * (v i : ℝ) ^ 2 := fun i => by
-    have := (hlaw i).integral_comp (f := fun x : ℝ => x ^ 4) (by fun_prop)
-    simpa [Function.comp_def, sched_gauss_fourth] using this
-  set Z : Fin D → Ω → ℝ := fun i ω => (X i ω) ^ 2 - (v i : ℝ) with hZ
-  have hZind : iIndepFun Z := hind.comp (fun i x => x ^ 2 - (v i : ℝ)) (fun i => by fun_prop)
-  have hZmeas : ∀ i, AEStronglyMeasurable (Z i) := fun i =>
-    (hX2 i).aestronglyMeasurable.sub aestronglyMeasurable_const
-  have hZexp : ∀ i, (fun ω => (Z i ω) ^ 2)
-      = fun ω => ((X i ω) ^ 4 - 2 * (v i : ℝ) * (X i ω) ^ 2) + (v i : ℝ) ^ 2 := fun i => by
-    funext ω
-    simp only [hZ]
-    ring
-  have hZ2int : ∀ i, Integrable (fun ω => (Z i ω) ^ 2) := fun i => by
-    rw [hZexp i]
-    exact ((hX4 i).sub ((hX2 i).const_mul _)).add (integrable_const _)
-  have hZL2 : ∀ i, MemLp (Z i) 2 := fun i => (memLp_two_iff_integrable_sq (hZmeas i)).mpr (hZ2int i)
-  have hZmean : ∀ i, ∫ ω, Z i ω = 0 := fun i => by
-    simp only [hZ]
-    rw [integral_sub (hX2 i) (integrable_const _), hmom2 i]
-    simp
-  have hZvar : ∀ i, ∫ ω, (Z i ω) ^ 2 = 2 * (v i : ℝ) ^ 2 := fun i => by
-    have hint1 : Integrable (fun ω => (X i ω) ^ 4 - 2 * (v i : ℝ) * (X i ω) ^ 2) :=
-      (hX4 i).sub ((hX2 i).const_mul _)
-    have e : ∫ ω, ((X i ω) ^ 4 - 2 * (v i : ℝ) * (X i ω) ^ 2)
-        = 3 * (v i : ℝ) ^ 2 - 2 * (v i : ℝ) * (v i : ℝ) := by
-      rw [integral_sub (hX4 i) ((hX2 i).const_mul _), integral_const_mul, hmom4 i, hmom2 i]
-    rw [hZexp i, integral_add hint1 (integrable_const _), e]
-    simp
-    ring
-  have hA : ∫ ω, ∑ i, (X i ω) ^ 2 = ∑ i, (v i : ℝ) := by
-    rw [integral_finsetSum _ fun i _ => hX2 i]
-    exact Finset.sum_congr rfl fun i _ => hmom2 i
-  have hsum : ∀ ω, ∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ) = ∑ i, Z i ω := fun ω => by
-    simp only [hZ, Finset.sum_sub_distrib]
-  have hB : ∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2 = (2 : ℝ) * ∑ i, (v i : ℝ) ^ 2 := by
-    simp_rw [hsum]
-    rw [sum_sq_indep D Z hZL2 hZind hZmean]
-    simp_rw [hZvar]
-    rw [Finset.mul_sum]
-  -- round 3: tails (`Proofs/Sched3/LowerTail.lean`)
-  have hlow : 0 < ∑ i, (v i : ℝ) ^ 2 → ∀ t : ℝ, 0 ≤ t →
-      (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ ∑ i, (v i : ℝ) - t}
-        ≤ Real.exp (-(t ^ 2) / (4 * ∑ i, (v i : ℝ) ^ 2)) := fun hpos t ht =>
-    Sched3.gauss_sq_lower_tail v X hlaw hind hpos t ht
-  have hop : 0 < ∑ i, (v i : ℝ) ^ 2 → D ≠ 0 →
-      (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
-        ≤ Real.exp (-(9 * (∑ i, (v i : ℝ)) ^ 2 / (2 * D * ∑ i, (v i : ℝ) ^ 2))) := by
-    intro hpos hD
-    have hDpos : (0 : ℝ) < D := by exact_mod_cast Nat.pos_of_ne_zero hD
-    have hμ : 0 ≤ ∑ i, (v i : ℝ) := Finset.sum_nonneg fun i _ => (v i).coe_nonneg
-    set μ := ∑ i, (v i : ℝ)
-    set t := 3 * Real.sqrt ((2 : ℝ) / D) * μ with htdef
-    have ht : 0 ≤ t := by positivity
-    have hset : {ω | ∑ i, (X i ω) ^ 2 ≤ μ * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
-        = {ω | ∑ i, (X i ω) ^ 2 ≤ μ - t} := by
-      ext ω; simp only [Set.mem_ofPred_eq, htdef]; constructor <;> intro h <;> linarith
-    rw [hset]
-    refine (hlow hpos t ht).trans (le_of_eq ?_)
-    congr 1
-    have hs : Real.sqrt ((2 : ℝ) / D) ^ 2 = 2 / D := Real.sq_sqrt (by positivity)
-    rw [htdef, mul_pow, mul_pow, hs]
-    field_simp
-    ring
-  have hopeq : ∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
-      (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
-        ≤ Real.exp (-(9 / 2)) := by
-    intro w hw hvw hD
-    have hw' : (0 : ℝ) < w := lt_of_le_of_ne w.coe_nonneg (by exact_mod_cast (Ne.symm hw))
-    have hDpos : (0 : ℝ) < D := by exact_mod_cast Nat.pos_of_ne_zero hD
-    have h1 : ∑ i, (v i : ℝ) = D * w := by simp [hvw]
-    have h2 : ∑ i, (v i : ℝ) ^ 2 = D * w ^ 2 := by simp [hvw]
-    have hpos : 0 < ∑ i, (v i : ℝ) ^ 2 := by rw [h2]; positivity
-    refine (hop hpos hD).trans (le_of_eq ?_)
-    rw [h1, h2]
-    congr 1
-    field_simp
-  have hup : ∀ δ : ℝ, 0 < δ →
-      (volume : Measure Ω).real {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
-        ≤ (2 : ℝ) * ∑ i, (v i : ℝ) ^ 2 / δ ^ 2 := by
-    intro δ hδ
-    have hfint : Integrable (fun ω => (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) := by
-      have hS : MemLp (fun ω => ∑ i, Z i ω) 2 := by
-        have := memLp_finsetSum' (s := Finset.univ) (fun i _ => hZL2 i)
-        convert this using 1
-        funext ω
-        simp [Finset.sum_apply]
-      have := hS.integrable_sq
-      simpa [hsum] using this
-    have hM := mul_meas_ge_le_integral_of_nonneg (μ := volume)
-      (Filter.Eventually.of_forall fun ω => sq_nonneg (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ))) hfint (δ ^ 2)
-    rw [hB] at hM
-    have hsub : {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
-        ⊆ {ω | δ ^ 2 ≤ (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2} := by
-      intro ω hω
-      simp only [Set.mem_ofPred_eq] at hω ⊢
-      have h0 : δ ≤ ∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ) := by linarith
-      exact pow_le_pow_left₀ hδ.le h0 2
-    have hmono := measureReal_mono (μ := volume) hsub
-    have hδ2 : 0 < δ ^ 2 := by positivity
-    rw [← Finset.sum_div]
-    rw [show (2 : ℝ) * ((∑ i, (v i : ℝ) ^ 2) / δ ^ 2) = (2 * ∑ i, (v i : ℝ) ^ 2) / δ ^ 2 by ring,
-      le_div_iff₀ hδ2]
-    nlinarith [hmono, hM]
-  refine ⟨hA, hB, ?_, ?_, hlow, hop, hopeq, hup⟩
-  · intro hne hD
-    have hDpos : (0 : ℝ) < D := lt_of_le_of_ne (Nat.cast_nonneg D) (Ne.symm hD)
-    have hS : 0 < ∑ i, (v i : ℝ) :=
-      lt_of_le_of_ne (Finset.sum_nonneg fun i _ => (v i).coe_nonneg) (Ne.symm hne)
-    rw [hB, div_le_div_iff₀ hDpos (pow_pos hS 2)]
-    have := sq_sum_le_card_mul_sum_sq (s := (Finset.univ : Finset (Fin D))) (f := fun i => (v i : ℝ))
-    simp only [Finset.card_univ, Fintype.card_fin] at this
-    nlinarith
-  · intro w hw hvw hD
-    rw [hB]
-    simp only [hvw, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    have hw' : (w : ℝ) ≠ 0 := by exact_mod_cast hw
-    field_simp
+  exact (by
+    intro Ω _ _ D v X hlaw hind
+    have hX2 : ∀ i, Integrable (fun ω => (X i ω) ^ 2) := fun i => by
+      have := (hlaw i).integrable_comp (f := fun x : ℝ => x ^ 2) (sched_gauss_int (v i) 2)
+      simpa [Function.comp_def] using this
+    have hX4 : ∀ i, Integrable (fun ω => (X i ω) ^ 4) := fun i => by
+      have := (hlaw i).integrable_comp (f := fun x : ℝ => x ^ 4) (sched_gauss_int (v i) 4)
+      simpa [Function.comp_def] using this
+    have hmom2 : ∀ i, ∫ ω, (X i ω) ^ 2 = v i := fun i => by
+      have := (hlaw i).integral_comp (f := fun x : ℝ => x ^ 2) (by fun_prop)
+      simpa [Function.comp_def, sched_gauss_sq] using this
+    have hmom4 : ∀ i, ∫ ω, (X i ω) ^ 4 = 3 * (v i : ℝ) ^ 2 := fun i => by
+      have := (hlaw i).integral_comp (f := fun x : ℝ => x ^ 4) (by fun_prop)
+      simpa [Function.comp_def, sched_gauss_fourth] using this
+    set Z : Fin D → Ω → ℝ := fun i ω => (X i ω) ^ 2 - (v i : ℝ) with hZ
+    have hZind : iIndepFun Z := hind.comp (fun i x => x ^ 2 - (v i : ℝ)) (fun i => by fun_prop)
+    have hZmeas : ∀ i, AEStronglyMeasurable (Z i) := fun i =>
+      (hX2 i).aestronglyMeasurable.sub aestronglyMeasurable_const
+    have hZexp : ∀ i, (fun ω => (Z i ω) ^ 2)
+        = fun ω => ((X i ω) ^ 4 - 2 * (v i : ℝ) * (X i ω) ^ 2) + (v i : ℝ) ^ 2 := fun i => by
+      funext ω
+      simp only [hZ]
+      ring
+    have hZ2int : ∀ i, Integrable (fun ω => (Z i ω) ^ 2) := fun i => by
+      rw [hZexp i]
+      exact ((hX4 i).sub ((hX2 i).const_mul _)).add (integrable_const _)
+    have hZL2 : ∀ i, MemLp (Z i) 2 := fun i => (memLp_two_iff_integrable_sq (hZmeas i)).mpr (hZ2int i)
+    have hZmean : ∀ i, ∫ ω, Z i ω = 0 := fun i => by
+      simp only [hZ]
+      rw [integral_sub (hX2 i) (integrable_const _), hmom2 i]
+      simp
+    have hZvar : ∀ i, ∫ ω, (Z i ω) ^ 2 = 2 * (v i : ℝ) ^ 2 := fun i => by
+      have hint1 : Integrable (fun ω => (X i ω) ^ 4 - 2 * (v i : ℝ) * (X i ω) ^ 2) :=
+        (hX4 i).sub ((hX2 i).const_mul _)
+      have e : ∫ ω, ((X i ω) ^ 4 - 2 * (v i : ℝ) * (X i ω) ^ 2)
+          = 3 * (v i : ℝ) ^ 2 - 2 * (v i : ℝ) * (v i : ℝ) := by
+        rw [integral_sub (hX4 i) ((hX2 i).const_mul _), integral_const_mul, hmom4 i, hmom2 i]
+      rw [hZexp i, integral_add hint1 (integrable_const _), e]
+      simp
+      ring
+    have hA : ∫ ω, ∑ i, (X i ω) ^ 2 = ∑ i, (v i : ℝ) := by
+      rw [integral_finsetSum _ fun i _ => hX2 i]
+      exact Finset.sum_congr rfl fun i _ => hmom2 i
+    have hsum : ∀ ω, ∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ) = ∑ i, Z i ω := fun ω => by
+      simp only [hZ, Finset.sum_sub_distrib]
+    have hB : ∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2 = (2 : ℝ) * ∑ i, (v i : ℝ) ^ 2 := by
+      simp_rw [hsum]
+      rw [sum_sq_indep D Z hZL2 hZind hZmean]
+      simp_rw [hZvar]
+      rw [Finset.mul_sum]
+    -- round 3: tails (`Proofs/Sched3/LowerTail.lean`)
+    have hlow : 0 < ∑ i, (v i : ℝ) ^ 2 → ∀ t : ℝ, 0 ≤ t →
+        (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ ∑ i, (v i : ℝ) - t}
+          ≤ Real.exp (-(t ^ 2) / (4 * ∑ i, (v i : ℝ) ^ 2)) := fun hpos t ht =>
+      Sched3.gauss_sq_lower_tail v X hlaw hind hpos t ht
+    have hop : 0 < ∑ i, (v i : ℝ) ^ 2 → D ≠ 0 →
+        (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
+          ≤ Real.exp (-(9 * (∑ i, (v i : ℝ)) ^ 2 / (2 * D * ∑ i, (v i : ℝ) ^ 2))) := by
+      intro hpos hD
+      have hDpos : (0 : ℝ) < D := by exact_mod_cast Nat.pos_of_ne_zero hD
+      have hμ : 0 ≤ ∑ i, (v i : ℝ) := Finset.sum_nonneg fun i _ => (v i).coe_nonneg
+      set μ := ∑ i, (v i : ℝ)
+      set t := 3 * Real.sqrt ((2 : ℝ) / D) * μ with htdef
+      have ht : 0 ≤ t := by positivity
+      have hset : {ω | ∑ i, (X i ω) ^ 2 ≤ μ * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
+          = {ω | ∑ i, (X i ω) ^ 2 ≤ μ - t} := by
+        ext ω; simp only [Set.mem_ofPred_eq, htdef]; constructor <;> intro h <;> linarith
+      rw [hset]
+      refine (hlow hpos t ht).trans (le_of_eq ?_)
+      congr 1
+      have hs : Real.sqrt ((2 : ℝ) / D) ^ 2 = 2 / D := Real.sq_sqrt (by positivity)
+      rw [htdef, mul_pow, mul_pow, hs]
+      field_simp
+      ring
+    have hopeq : ∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
+        (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
+          ≤ Real.exp (-(9 / 2)) := by
+      intro w hw hvw hD
+      have hw' : (0 : ℝ) < w := lt_of_le_of_ne w.coe_nonneg (by exact_mod_cast (Ne.symm hw))
+      have hDpos : (0 : ℝ) < D := by exact_mod_cast Nat.pos_of_ne_zero hD
+      have h1 : ∑ i, (v i : ℝ) = D * w := by simp [hvw]
+      have h2 : ∑ i, (v i : ℝ) ^ 2 = D * w ^ 2 := by simp [hvw]
+      have hpos : 0 < ∑ i, (v i : ℝ) ^ 2 := by rw [h2]; positivity
+      refine (hop hpos hD).trans (le_of_eq ?_)
+      rw [h1, h2]
+      congr 1
+      field_simp
+    have hup : ∀ δ : ℝ, 0 < δ →
+        (volume : Measure Ω).real {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
+          ≤ (2 : ℝ) * ∑ i, (v i : ℝ) ^ 2 / δ ^ 2 := by
+      intro δ hδ
+      have hfint : Integrable (fun ω => (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) := by
+        have hS : MemLp (fun ω => ∑ i, Z i ω) 2 := by
+          have := memLp_finsetSum' (s := Finset.univ) (fun i _ => hZL2 i)
+          convert this using 1
+          funext ω
+          simp [Finset.sum_apply]
+        have := hS.integrable_sq
+        simpa [hsum] using this
+      have hM := mul_meas_ge_le_integral_of_nonneg (μ := volume)
+        (Filter.Eventually.of_forall fun ω => sq_nonneg (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ))) hfint (δ ^ 2)
+      rw [hB] at hM
+      have hsub : {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
+          ⊆ {ω | δ ^ 2 ≤ (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2} := by
+        intro ω hω
+        simp only [Set.mem_ofPred_eq] at hω ⊢
+        have h0 : δ ≤ ∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ) := by linarith
+        exact pow_le_pow_left₀ hδ.le h0 2
+      have hmono := measureReal_mono (μ := volume) hsub
+      have hδ2 : 0 < δ ^ 2 := by positivity
+      rw [← Finset.sum_div]
+      rw [show (2 : ℝ) * ((∑ i, (v i : ℝ) ^ 2) / δ ^ 2) = (2 * ∑ i, (v i : ℝ) ^ 2) / δ ^ 2 by ring,
+        le_div_iff₀ hδ2]
+      nlinarith [hmono, hM]
+    refine ⟨hA, hB, ?_, ?_, ?_, hop, hopeq, hup⟩
+    · intro hne hD
+      have hDpos : (0 : ℝ) < D := lt_of_le_of_ne (Nat.cast_nonneg D) (Ne.symm hD)
+      have hS : 0 < ∑ i, (v i : ℝ) :=
+        lt_of_le_of_ne (Finset.sum_nonneg fun i _ => (v i).coe_nonneg) (Ne.symm hne)
+      rw [hB, div_le_div_iff₀ hDpos (pow_pos hS 2)]
+      have := sq_sum_le_card_mul_sum_sq (s := (Finset.univ : Finset (Fin D))) (f := fun i => (v i : ℝ))
+      simp only [Finset.card_univ, Fintype.card_fin] at this
+      nlinarith
+    · intro w hw hvw hD
+      rw [hB]
+      simp only [hvw, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+      have hw' : (w : ℝ) ≠ 0 := by exact_mod_cast hw
+      field_simp
+    · convert hlow using 1
+      all_goals norm_num
 
+  )
 /-! ### torch_optim.py: random walk on the sphere -/
 
 lemma cos_le_exp_aux (x : ℝ) (h0 : 0 ≤ x) (h1 : x < Real.pi / 2) : Real.cos x ≤ Real.exp (-(x ^ 2) / 2) := by

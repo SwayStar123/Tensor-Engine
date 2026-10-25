@@ -8,6 +8,7 @@ namespace TensorEngine
 
 #print axioms capture_frame_identity_holds
 #print axioms capture_descent_identity_holds
+#print axioms linear_mean_decomposition_identity_holds
 #print axioms momentum_ledger_identity_holds
 #print axioms key_position_null_identity_holds
 #print axioms depth_cone_identity_holds

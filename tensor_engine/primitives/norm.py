@@ -10,7 +10,7 @@ from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor, total_size
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
-                        Sum, Term, Var, claim, pick, str_eq)
+                        Sum, Term, Var, broadcast_pick, claim, str_eq)
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -34,6 +34,7 @@ def _eps(op, ctx):
 
 class Norm(Primitive):
     kind = "norm"
+    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
@@ -43,7 +44,7 @@ class Norm(Primitive):
 
     rule_set = rulelang.RuleSet(
         "norm",
-        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH), OUTPUT),
+        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), OUTPUT),
         # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
         # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
         # output bounds any change of it): the relative change where it is below that on every axis, else the
@@ -58,8 +59,8 @@ class Norm(Primitive):
         backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
                      claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))),),
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
-                                    x=L2_SHIFT, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
+                                              x=L2_SHIFT, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
 
     builders = ("norm",)
@@ -116,9 +117,17 @@ class Norm(Primitive):
             return Law.UNKNOWN
         return laws[0]
 
+    def local_along(self, op, dim, index):
+        if op.attrs.get("stats", "features") != "features":
+            return None             # the statistics' gradient adds a small dense part at every position: not derived
+        return dim not in op.attrs["over"]
+
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
         return [passes(out) | {SCALE}] + [passes(out)] * (op.param is not None)
+
+    def parameter_multiplied_inputs(self, op):
+        return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def homogeneous(self, op):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
@@ -227,7 +236,7 @@ class Norm(Primitive):
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
 
         def normalise(a):
             return self.run(op, [a], None, model.ctx)

@@ -54,7 +54,7 @@
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), uru (the names whose update rank cap is
      the sentinel `USES_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
-     `_` None).
+     `_` None), bm (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.AttnHeadDim
@@ -126,6 +126,12 @@ def parseRank (item : String) : Except String (String × Exp) :=
   | [n, m] => do pure (n, ← parseMono m)
   | _ => throw s!"bad update rank '{item}'"
 
+/-- `name>mean>trainingOnly` (a mean is a mono or `_`: exactly zero). -/
+def parseBroadcastMean (item : String) : Except String (String × Option Exp × Bool) :=
+  match item.splitOn ">" with
+  | [n, m, t] => do pure (n, ← parseOpt m, t == "1")
+  | _ => throw s!"bad broadcast mean '{item}'"
+
 /-- `name>share` (a share is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
 def parseShare (item : String) : Except String (String × Option Exp) :=
   match item.splitOn ">" with
@@ -145,6 +151,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let cc := str f "cc" "_"
   let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
+  let bm := str f "bm" "-"
+  let broadcastMeans ← if bm == "-" then pure [] else (bm.splitOn "|").mapM parseBroadcastMean
   let pr := str f "pr" "-"
   let shares ← if pr == "-" then pure [] else (pr.splitOn "|").mapM parseShare
   let default ← match lookupField f "prd" with
@@ -152,7 +160,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon }
+           valueIndependence := str f "vi" "1", updateRanks, usesRank, initCoherent, depthTied, copyCommon,
+           broadcastMeans }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
@@ -167,6 +176,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            depth := ← opt f "depth",
            block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
+           supportOver := ← opt f "support_over",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",

@@ -18,6 +18,8 @@ from .base import Primitive
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    elementwise = True
+    layout_preserving = True
     affine = True
 
     builders = ("stop_gradient",)
@@ -31,7 +33,8 @@ class StopGradient(Primitive):
         return laws[0]
 
     # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
-    rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=())
+    rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=(),
+                                forward_homogeneity="forwardPrim_stopGradient_homogeneous")
 
     def carried(self, op):
         return op.inputs

@@ -24,6 +24,7 @@ structure Assumptions where
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
+  broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it
 
 /-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
 structure ParamScales where
@@ -56,7 +57,8 @@ structure OpInfo where
   targets : Option Exp := none       -- mix: total_size(attrs["targets"]) (none: no target dims)
   kernel : Option Exp := none        -- shortconv: number of taps
   group : Option Exp := none         -- grouped: number of independent matrices
-  support : Option Exp := none       -- grouped: active routed blocks
+  support : Option Exp := none       -- linear / grouped: active routed blocks (attrs["support"])
+  supportOver : Option Exp := none   -- linear / grouped: attrs["support_over"].size, the routed group
   batched : Bool := false            -- grouped: inputs carry the group coordinate
   routedGroup : Nat := 0             -- grouped routing: 0 absent, 1 over group, 2 invalid
   routedOutput : Option Exp := none  -- grouped routing over a contracted output dimension

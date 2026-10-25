@@ -15,7 +15,7 @@ namespace TensorEngine.Rules
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
-  | routedOutput | group | activeMembers | rank | share
+  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -58,6 +58,7 @@ inductive Expr
   | letE (name : String) (value body : Expr)
   | ref (name : String)
   | require (e : Expr)
+  | fail (what : String)
   | regime (operand gain : Expr) (saturates : Bool)
   | emit (channel : String) (e : Expr)
   | seq (effect next : Expr)
@@ -127,6 +128,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .inputSize => do return [← nth env.op.inputSizes 0 "inputs[0]"]
   | .overSize => do return [← need env.op.over "attrs[over]"]
   | .routedOutput => pure env.op.routedOutput.toList
+  | .supportOverSize => pure env.op.supportOver.toList
   | .group => pure env.op.group.toList
   | .activeMembers => match env.op.routedGroup with
     | 0 => pure env.op.group.toList
@@ -134,6 +136,12 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
     | _ => throw "invalid grouped routing"
   | .rank => do return (← rankOf env.op env.ctx.assumptions).toList
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
+  | .broadcastMean => do
+    let a := env.ctx.assumptions
+    match a.broadcastMeans.find? (·.1 == env.op.outputName) with
+    | none => throw s!"broadcast gradient mean of {env.op.outputName} was not resolved"
+    | some (_, mean, trainingOnly) =>
+      return if trainingOnly && a.gradientScale == "init" then [] else mean.toList
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -233,6 +241,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     eval { env with bound := (name, v) :: env.bound } body
   | .ref name => need ((env.bound.find? (·.1 == name)).map (·.2)) s!"bound {name}"
   | .require e => do requireAll (← eval env e); return []
+  | .fail what => throw what
   | .regime operand gain saturates => do
     let x ← oneTerm (← eval env operand)
     let g ← oneTerm (← eval env gain)

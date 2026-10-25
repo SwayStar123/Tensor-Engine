@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, TIED_COHERENCE, ledger
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE, ledger
 from .exponents import ONE, Mono, mono_max
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ def join(*laws: Law) -> Law:
 def _leading(values, exponents):
     """Retain values whose exponents are not strictly dominated."""
     def dominated(e):
-        return any(isinstance(e, Mono) and isinstance(f, Mono) and e.le(f) and e != f for f in exponents)
+        return any(e.le(f) and not f.le(e) for f in exponents)
     return [value for value, exponent in zip(values, exponents) if not dominated(exponent)]
 
 
@@ -124,10 +124,15 @@ OWN_FRAME_GAP = Stated(
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
-GRADIENT_MEAN_SHARE = Stated(
-    "gradient mean share",
-    "The input mean satisfies ||mu||^2 >= q0 tr C, the backward cotangent's position mean b has a width-uniform "
-    "Theta(1) RMS share, and the centred cross term satisfies ||R||_F <= e ||b|| ||mu|| for e < 1.")
+COTANGENT_MEAN_SHARE = Stated(
+    "cotangent mean share",
+    "For N positions with cotangents y_j, define b = N^-1 sum_j y_j. There is a width-uniform c > 0 such "
+    "that ||b|| >= c (N^-1 sum_j ||y_j||^2)^1/2.")
+CENTERED_REMAINDER = Stated(
+    "centred-gradient remainder dominance",
+    "For inputs x_j and cotangents y_j, define mu = N^-1 sum_j x_j, b = N^-1 sum_j y_j, and "
+    "R = k sum_j y_j (x_j - mu)^T. There is a width-uniform e < 1 such that "
+    "||R||_F <= e |N k| ||b|| ||mu||.")
 KEY_CONTRAST = Stated(
     "key-contrast witness",
     "The shared mean's projection varies across positions by a Theta(1) relative amount.")
@@ -229,7 +234,14 @@ def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
     return own.min(fo), own
 
 
-def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated) -> Obligation:
+def _uses_executed_linear(uses) -> bool:
+    """Whether one use executes the plain ``torch_ops.linear`` weight VJP covered by rule B."""
+    from .primitives.linear import executes_plain_linear
+    return len(uses) == 1 and executes_plain_linear(uses[0])
+
+
+def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated,
+             single_plain_linear_use: bool) -> Obligation:
     if frame.le(r):
         if flat:
             return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
@@ -245,10 +257,18 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
         return Obligation(Outcome.UNDETERMINED, "if the diffuse-law premise holds, fewer directions than the frame "
                                                 "and rule C suggests the listed lr correction",
                           (DIFFUSE_LAW,), correction)
+    if law is Law.MEAN and not single_plain_linear_use:
+        return Obligation(
+            Outcome.UNDETERMINED,
+            "rule B's proved mean decomposition covers one plain linear use, not convolutional, embedding, or "
+            "multiple use-site VJPs")
     if law is Law.MEAN and not null:
-        return Obligation(Outcome.CONDITIONAL, "rule B needs a mean-energy bound, cotangent mean share, and "
-                          "centred-cross-term remainder bound",
-                          (GRADIENT_MEAN_SHARE,))
+        return Obligation(
+            Outcome.CONDITIONAL,
+            f"rule B: the mean law derives the input mean-energy bound and {LINEAR_MEAN_DECOMPOSITION.name} gives "
+            "G = (N k) b mu^T + R for one linear use; "
+            "the cotangent mean share and centred remainder dominance remain stated",
+            (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER))
     if law is Law.MEAN:
         return Obligation(Outcome.UNDETERMINED, f"blind to position-constant inputs: rule B needs a key contrast, "
                                                 f"else rule C (lr exponent +{correction})", (KEY_CONTRAST, DIFFUSE_LAW),
@@ -304,7 +324,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     trained = {t: d.trained(t) for t in graph.tensors}
     law_stated = {}
     laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
-    kinds, _ = invariances(graph)
+    kinds, _, _ = invariances(graph)
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
     out = {}
@@ -335,8 +355,9 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         else:
             r, frame = ranks
             flat = FLAT_SPECTRUM in stated
-            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP)
-            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP)
+            single_plain_linear_use = _uses_executed_linear(uses)
+            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
+            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
             stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
             decay = momentum_filter(transform)[2] if stated_filter else None
             persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)
