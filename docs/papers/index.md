@@ -104,6 +104,13 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | token_horizons | 2409.19913v3 | Scaling Optimal LR Across Token Horizons |
 | shallow_horizons | 2609.35029v1 | Fast Learning Rate Transfer in Shallow Linear Networks at Growing Training Horizons |
 
+## Numerical precision
+
+| slug | source | paper |
+|---|---|---|
+| higham_mary | MIMS EPrint 2018.33 (PDF) | A New Approach to Probabilistic Rounding Error Analysis |
+| connolly_higham_mary | MIMS EPrint 2020.12 (PDF) | Stochastic Rounding and its Probabilistic Backward Error Analysis |
+
 ## Mixture of experts
 
 | slug | arXiv | paper |
