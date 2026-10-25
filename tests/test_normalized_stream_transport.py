@@ -1,6 +1,7 @@
 import copy
 import functools
 import itertools
+import math
 
 import pytest
 import torch
@@ -8,18 +9,22 @@ import torch
 from experiments.normalized_stream_depth import _block_values, _forward, _states, build_case
 from experiments.normalized_stream_transport import (
     _flat_block,
+    _minimal_rotation,
     _project,
     _transport_statistics,
     block_tangent_jacobians,
     coherent_control,
-    insertion_nulls,
+    init_statistics,
     insertion_norms,
-    relu_flips,
+    insertion_nulls,
+    mean_map_scale,
     measure_model,
+    moving_frame_maps,
+    null_maps,
     pre_normalisation,
+    relu_flips,
     run_case,
     state_rotations,
-    tangent_rotation,
     transported_perturbations,
 )
 from tensor_engine import torch_ops
@@ -193,3 +198,104 @@ def test_relu_flips_count_pre_activation_sign_changes():
 
     assert relu_flips(initial_model, initial_model, initial_states, initial_states) == 0
     assert relu_flips(initial_model, model, initial_states, trained_states) > 0
+
+
+def test_init_block_tangent_maps_are_rotation_equivariant():
+    """The moving-frame theorem's premise: rotating every weight by Q rotates states and tangent maps by Q."""
+    model, x, _, _ = build_case(6, 3, 4, "alpha_half", 0.05)
+    rotation, _ = torch.linalg.qr(torch.randn(6, 6, generator=torch.Generator().manual_seed(0), dtype=x.dtype))
+    rotated = copy.deepcopy(model)
+    with torch.no_grad():
+        for name, value in rotated.params.items():
+            if name.startswith(("W_e", "W_b")):
+                value.copy_(rotation @ value)
+            elif name.startswith("W_a"):
+                value.copy_(value @ rotation.T)
+    _, recorded = _forward(model, x, record=True)
+    _, rotated_recorded = _forward(rotated, x, record=True)
+    states, rotated_states = _states(recorded), _states(rotated_recorded)
+
+    for state, rotated_state in zip(states, rotated_states, strict=True):
+        assert torch.allclose(rotated_state.reshape(-1), rotation @ state.reshape(-1), rtol=1e-12, atol=1e-12)
+    for jacobian, rotated_jacobian in zip(block_tangent_jacobians(model, states),
+                                          block_tangent_jacobians(rotated, rotated_states), strict=True):
+        assert torch.allclose(rotated_jacobian, rotation @ jacobian @ rotation.T, rtol=1e-10, atol=1e-12)
+
+
+def test_minimal_rotation_is_the_plane_rotation_between_two_directions():
+    generator = torch.Generator().manual_seed(1)
+    left, right, other = torch.randn(3, 5, generator=generator, dtype=torch.float64)
+    rotation = _minimal_rotation(left, right)
+    plane = torch.stack([left, right]).T
+    complement = other - plane @ torch.linalg.lstsq(plane, other).solution
+
+    assert torch.allclose(rotation.T @ rotation, torch.eye(5, dtype=torch.float64), atol=1e-12)
+    assert torch.allclose(rotation @ (left / left.norm()), right / right.norm(), atol=1e-12)
+    assert torch.allclose(rotation @ complement, complement, atol=1e-12)
+    with pytest.raises(ValueError, match="antipodal"):
+        _minimal_rotation(left, -2 * left)
+
+
+def _init_maps(model, x):
+    _, recorded = _forward(model, x, record=True)
+    states = _states(recorded)
+    jacobians = block_tangent_jacobians(model, states)
+    return jacobians, moving_frame_maps(jacobians, states)
+
+
+def test_moving_frame_maps_carry_every_suffix_norm_and_define_the_mean_map():
+    model, x, _, _ = build_case(8, 4, 1, "alpha_half", 0.05)
+    jacobians, frame_maps = _init_maps(model, x)
+    maximum, endpoint, _, mean_map, _ = init_statistics(model, x)
+
+    for start in range(4):
+        product, frame_product = torch.eye(8, dtype=x.dtype), torch.eye(7, dtype=x.dtype)
+        for stop in range(start, 4):
+            product = jacobians[stop].detach() @ product
+            frame_product = frame_maps[stop] @ frame_product
+            assert float(torch.linalg.matrix_norm(frame_product, ord=2)) == pytest.approx(
+                float(torch.linalg.matrix_norm(product, ord=2)), rel=1e-10)
+        if start == 0:
+            full = product
+    assert endpoint == pytest.approx(float(torch.linalg.matrix_norm(full, ord=2)), rel=1e-12)
+    assert maximum == pytest.approx(_transport_statistics(jacobians)[0], rel=1e-12)
+    assert mean_map == pytest.approx(math.prod(float(torch.trace(a)) / 7 for a in frame_maps), rel=1e-12)
+
+
+def test_shipped_moving_frame_map_has_a_scalar_mean():
+    """Schur: E Ã = lambda I. Weights are redrawn from the shipped init law; each block gives one Ã sample."""
+    width, depth = 4, 16
+    model, x, _, _ = build_case(width, depth, 0, "alpha_half", 0.05)
+    samples = []
+    for draw in range(40):
+        torch.manual_seed(draw)
+        with torch.no_grad():
+            for name, value in model.params.items():
+                if name.startswith(("W_a", "W_b")):
+                    value.normal_(0.0, width ** -0.5)
+        samples.extend(_init_maps(model, x)[1])
+    samples = torch.stack(samples)
+    mean = samples.mean(0)
+    standard_error = samples.std(0) / samples.shape[0] ** 0.5
+    diagonal = torch.diagonal(mean)
+    off_diagonal = ~torch.eye(width - 1, dtype=torch.bool)
+    diagonal_spread = diagonal - diagonal.mean()
+
+    assert bool((mean[off_diagonal].abs() < 5 * standard_error[off_diagonal]).all())
+    assert bool((diagonal_spread.abs() < 5 * torch.diagonal(standard_error)).all())
+    assert float(diagonal.mean()) > 0.9
+
+
+def test_ginibre_null_has_the_stated_mean_and_covariance():
+    width, depth = 5, 4
+    c = depth ** -0.5
+    maps = torch.stack([block for seed in range(400) for block in null_maps(width, depth, seed, "ginibre")])
+    radius = (1 - 2 * c + 2 * c * c) ** 0.5
+    centred = (maps - mean_map_scale(c) * torch.eye(width - 1, dtype=maps.dtype)) * radius / c
+    off_diagonal = ~torch.eye(width - 1, dtype=torch.bool)
+    count = maps.shape[0]
+
+    assert float(centred.mean(0).abs().max()) < 5 * (2 / width / count) ** 0.5
+    assert float(centred[:, off_diagonal].var(0).sub(1 / width).abs().max()) < 5 * 2 ** 0.5 / width / count ** 0.5
+    assert float(torch.diagonal(centred, dim1=1, dim2=2).var(0).sub(2 / width).abs().max()) < (
+        5 * 2 ** 0.5 * 2 / width / count ** 0.5)

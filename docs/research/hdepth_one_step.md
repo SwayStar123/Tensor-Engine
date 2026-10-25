@@ -253,9 +253,8 @@ first followed by the exact ReLU kernel).  Thus the input overlap is exactly `A^
 `log A=-s²/2-s³+O(s⁴)`, it is `exp(-1/2-L^-1/2+O(L^-1))`.  The trained recursion is not a covariance recursion: a
 matrix-gradient coordinate is a product of its input and cotangent coordinates, and Adam applies `g/(|g|+epsilon)`
 before the updated matrix is reused, so the weight, input, and cotangent law is non-Gaussian (in engine units
-`epsilon=BASE_EPS L^-1/2/n`). The shipped TP calculator (`LimitModel`) is the width-first executor for this law; what
-is still missing is a closed-form prediction of `m(L)` (its limit `m∞` and coefficient `C`). The round-one claim that
-low-dimensional Gaussian quadrature was exact was incorrect.
+`epsilon=BASE_EPS L^-1/2/n`). The shipped TP calculator (`LimitModel`) is the width-first executor for this law; the
+first-order closed form of `m(L)` is in "Closed form of the drift" below.
 
 Measured first-step movement of the final stream (five seeds, mean±sd, `drift_measurement`):
 
@@ -310,7 +309,101 @@ measurements, about 2.5 standard errors, and keeps falling (0.160, 0.131, 0.132,
 3 standard errors) while the measurements are flat from L=256: a small TP/finite difference at large L is not excluded,
 and three calculator seeds at virtual width 128 cannot separate it from noise or a calculator bias. They also cannot
 say whether TP flattens to `m∞+C/√L`. That the drift is not a finite-width effect rests on the measured n-independence
-above, not on TP. The preregistered bootstrap verdict stays inconclusive.
+above, not on TP. The preregistered bootstrap verdict stays inconclusive; the closed form below explains the drift (heuristic, first order;
+see below).
+
+### Closed form of the drift (2026-10-25, this repo's own derivation)
+
+This section is the repo's own derivation, not part of the external transcription.
+
+Verdict: the drift is a finite-depth correction to a positive limit that does not depend on depth, so the α = ½ rules
+miss no exponent or log. The verdict rests on:
+- a heuristic width-first Z-dot calculation (sign and the ReLU mask are not pseudo-Lipschitz);
+- first order in the base lr λ, for the batch-1, single-token first step;
+- numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024.
+
+The lr non-linearity is measured only at L ≤ 64 and not derived, so a depth-growing O(λ²) term is not excluded.
+
+`m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
+
+**Exact at finite n.** `BASE_EPS = 1e-12` makes the first `EngineOptimizer` step `−lr·sign(g)`; the shipped step
+matches it to 1e-13, with 0 where g = 0. So an ε crossover cannot be the cause. With batch 1, every matrix gradient
+is rank one: `sign(δ xᵀ) = sign δ · sign xᵀ`, so `ΔW x' = −η⟨sign x, x'⟩ sign δ`. The Adam map of the
+input × cotangent product therefore factors, and no 2-D product law is needed:
+- `ΔW_b r = −λs(2π)^-½ sign G_{l+1}`;
+- `ΔW_a h = −λs√(2/π)·1[U>0] sign Q`.
+
+**Width-first (heuristic).** This uses the Z-dot calculus. `sign` and the ReLU mask are not pseudo-Lipschitz, so the
+TP master theorems in `docs/papers/tp3.md` do not cover the step. At init:
+- `H_{l+1} = A H_l + B Z_l` and `G_l = A G_{l+1} + B X_l`, all standard Gaussians.
+- Forward and backward are independent. The backward Z-dot terms vanish at init, so GIA holds here.
+
+To first order:
+`δH_{l+1} = A δH_l + B(N_l + γ_l G_{l+1} − λs π^-½ S_l) − (λs²/ρ)|Z_l − H_l| S_l`,
+with:
+- `S_l = sign G_{l+1}`;
+- `N_l` fresh Gaussian noise with variance `E δH_l² + 2γ_l² + (2/π − 4/π²)λ²s²`;
+- `γ_l = c_l − √2λs/π`.
+
+The two Z-dot terms are leading order, and dropping them lowers m(4) by 57%:
+- `W_b` acting on `1[U>0] sign Q` gives `−√2λs/π·G_{l+1}` (Stein).
+- `W_a` acting on `δh_l` gives `√2 c_l·1[U>0] Q̄`, with `c_l = E[δH_l X_l] = −4√2λs³l/(πρ²)`. This is exact within the
+  first-order recursion, because `A² + B² = 1`.
+
+The non-Gaussian pieces enter the second moment only through `(2/π)arcsin` for sign–sign pairs, `E|X||Y|`, and Stein.
+`movement_slope_recursion` evaluates the result exactly in O(L²).
+
+**Depth limit.** Write `K(u,w) = (2/π²)(1+4u)(1+4w)r + (√2/π)(2+4u+4w)κr + (5/π + 2E|X||Y|_{r/2})(2/π)arcsin r`, with
+`r = e^{−|u−w|/2}` and `κ = 3√2/π`. The coherent part is `coh(t) = ∫∫_{[0,t]²} e^{−(2t−u−w)/2} K`. The fresh-noise
+part f obeys `f' = coh`, so `m∞²/λ² = coh(1) + ∫₀¹ coh` (`movement_slope_depth_limit`). The two coefficients come
+from different routes:
+- **L^-1/2 coefficient (3.1767):** the s-derivative of the continuum with the O(s) coefficient corrections.
+- **1/L coefficient (2.90):** a fit to the recursion at L = 1024–8192.
+
+The recursion's fitted L^-1/2 coefficient (L = 1024–4096) is 3.17662, against 3.17665 from the continuum; the test
+asserts agreement to 2e-4. Every L^-1/2 term comes from the normalisation `ρ = |(1−s)h + sb| = 1 − s + O(s²)`. The
+shares below are the s-derivatives of `movement_slope_depth_limit` with one correction switched on
+(`corrections=("amplitude",)` and so on); they sum to C:
+
+| source of the L^-1/2 term | contribution |
+|---|---|
+| per-layer amplitudes `B = s/ρ` and `s²/ρ` (`amplitude`) | +2.411 |
+| Z-dot accumulation `∝ ρ^-2` (`zdot`) | +1.514 |
+| fresh-noise weight `B²` (`fresh`) | +0.593 |
+| init overlap `A^L = e^{−½−s}` (`overlap`) | −1.311 |
+| correlation of `\|Z−H\|` (`abs_correlation`) | −0.031 |
+
+C/m∞ = 1.32 is large, which is why L = 16 sits 33% above the limit. The second-order curvature term enters only
+through the lr non-linearity, which is small and roughly depth-flat. The ratio m(0.05)/m(0.005) is 0.963±0.022 over
+18 paired seeds (n = 256/512, L = 4/16/64; means 0.955, 0.962, 0.972 by depth). It is not derived.
+
+**Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
+
+| L | theory | n=256 | n=512 | n=1024 | n=2048 |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 3.485 | 3.509±0.191 (8) | — | — | 3.503±0.070 (8) |
+| 4 | 4.010 | 4.00±0.42 (8) | 3.76±0.17 (3) | 4.00±0.25 (6) | 4.04±0.19 (8) |
+| 16 | 3.358 | 3.63±0.46 (3) | 3.34±0.05 (3) | 3.32±0.11 (6) | — |
+| 64 | 2.852 | 3.05±0.27 (3) | 2.92±0.10 (3) | — | — |
+
+- Every cell is within 2.5 standard errors.
+- The seed sd shrinks like n^-½: 2.7× from n = 256 to 2048 at L = 2. Its constant grows with depth.
+- The per-layer profiles agree too. For example, the first five states at L = 16, n = 512 measure 0.185, 0.356, 0.531,
+  0.718, 0.911 against theory 0.188, 0.353, 0.523, 0.701, 0.885.
+
+**Against the drift table (base lr 0.05).** Theory λ·slope, first order (×0.963 for the measured non-linearity):
+
+| L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 | ∞ |
+|---|---|---|---|---|---|---|---|---|
+| theory | .168 (.162) | .153 (.147) | .143 (.137) | .136 (.131) | .131 (.126) | .128 (.123) | .126 (.121) | .121 (.116) |
+
+- The measurements (n = 64–512) and the TP values in the tables above are within about 2 standard errors of this
+  curve, apart from TP at L = 512 (0.108±0.011).
+- The theory ratio for L = 256/16 is 0.780; the measured ratio is 0.74–0.79. The earlier 0.70 (n = 64/128, three
+  seeds, 2026-10-14) is about one standard error of the ratio (≈ 0.07) below it, so within noise.
+- The measured bootstrap was inconclusive because the two laws differ by only 0.007 at L = 1024, about one or two
+  measurement standard errors. The two-parameter finite fit is also biased by the 1/L term (m∞ = 0.119 on the theory
+  curve, against 0.1206).
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
@@ -509,19 +602,142 @@ depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `m
 |32|64|.05|init|3.318 ± .578|2.480 ± .403|3.152 ± .627|.027 ± .007|
 |32|64|.05|step 1 / 2|3.285 ± .806 / 3.140 ± .604|2.468 ± .421 / 2.374 ± .284|3.164 ± .814 / 3.025 ± .587|.032 ± .008 / .032 ± .008|
 |32|64|.5|step 1 / 2|2.348 ± .381 / 1.926 ± .074|1.659 ± .156 / 1.481 ± .168|2.097 ± .216 / 1.807 ± .024|.045 ± .025 / .028 ± .007|
+|32|256|.05|init|3.474 ± .822|2.399 ± .136|3.362 ± .650|.005 ± .001|
+|32|256|.05|step 1 / 2|3.561 ± .746 / 3.548 ± .572|2.558 ± .221 / 2.593 ± .273|3.400 ± .511 / 3.356 ± .304|.006 ± .001 / .007 ± .001|
+|32|256|.5|step 1 / 2|2.891 ± .429 / 2.370 ± .413|1.755 ± .242 / 1.400 ± .136|2.254 ± .400 / 1.788 ± .262|.006 ± .001 / .006 ± .002|
 |64|16|.05|init|3.225 ± .521|2.304 ± .234|3.143 ± .653|.099 ± .036|
 |64|16|.05|step 1 / 2|3.111 ± .408 / 2.999 ± .444|2.199 ± .151 / 2.122 ± .131|2.993 ± .610 / 2.896 ± .587|.097 ± .037 / .098 ± .029|
 |64|16|.5|step 1 / 2|2.162 ± .250 / 1.855 ± .070|1.429 ± .093 / 1.227 ± .094|1.652 ± .068 / 1.552 ± .150|.113 ± .029 / .333 ± .208|
 |64|64|.05|init|3.408 ± .974|2.340 ± .585|3.291 ± 1.084|.025 ± .004|
 |64|64|.05|step 1 / 2|3.408 ± .964 / 3.361 ± .878|2.316 ± .562 / 2.317 ± .680|3.287 ± 1.090 / 3.221 ± 1.020|.023 ± .001 / .023 ± .001|
 |64|64|.5|step 1 / 2|2.225 ± .304 / 1.866 ± .187|1.628 ± .363 / 1.412 ± .240|1.923 ± .537 / 1.640 ± .242|.020 ± .004 / .024 ± .006|
+|64|256|.05|init|2.600 ± .210|2.007 ± .011|2.527 ± .187|.004 ± .000|
+|64|256|.05|step 1 / 2|2.668 ± .187 / 2.698 ± .220|2.032 ± .025 / 1.977 ± .056|2.550 ± .216 / 2.543 ± .249|.004 ± .000 / .005 ± .001|
+|64|256|.5|step 1 / 2|2.008 ± .069 / 1.723 ± .036|1.526 ± .062 / 1.309 ± .035|1.705 ± .046 / 1.534 ± .080|.006 ± .002 / .008 ± .002|
 |128|16|.05|init|3.447 ± .110|2.619 ± .153|3.447 ± .110|.077 ± .002|
 |128|16|.05|step 1 / 2|3.371 ± .209 / 3.286 ± .192|2.617 ± .181 / 2.606 ± .187|3.364 ± .206 / 3.278 ± .186|.092 ± .019 / .087 ± .013|
 |128|16|.5|step 1 / 2|2.276 ± .129 / 1.926 ± .211|1.667 ± .108 / 1.508 ± .081|1.822 ± .075 / 1.640 ± .071|.095 ± .026 / .148 ± .076|
+|128|64|.05|init|2.823 ± .143|2.114 ± .067|2.730 ± .090|.019 ± .004|
+|128|64|.05|step 1 / 2|2.786 ± .167 / 2.721 ± .190|2.104 ± .028 / 2.050 ± .037|2.708 ± .145 / 2.623 ± .148|.018 ± .004 / .021 ± .004|
+|128|64|.5|step 1 / 2|2.077 ± .084 / 1.799 ± .027|1.519 ± .064 / 1.351 ± .008|1.633 ± .095 / 1.557 ± .044|.022 ± .001 / .038 ± .004|
+|128|256|.05|init|2.977 ± .356|2.311 ± .332|2.958 ± .364|.005 ± .001|
+|128|256|.05|step 1 / 2|2.903 ± .384 / 2.862 ± .238|2.310 ± .320 / 2.260 ± .331|2.874 ± .385 / 2.799 ± .262|.005 ± .001 / .004 ± .000|
+|128|256|.5|step 1 / 2|1.961 ± .049 / 1.708 ± .028|1.559 ± .153 / 1.309 ± .047|1.688 ± .111 / 1.511 ± .053|.005 ± .000 / .007 ± .001|
 
-On this finite grid (n <= 64 at L = 64; n = 128 only at L = 16; L = 256 unrun) the supremum does not grow from L = 16 to
-64 at widths 32 and 64. At lr .05 the trained endpoints stay within init seed variation; lr .5 reduces the norms. These
-are observations, not a proof; exact all-pairs SVD is quadratic in depth.
+On the full grid (2 CPU threads, about 1.5 h; exact all-pairs SVD, code unchanged) the supremum does not grow from
+L = 16 to 64 at widths 32 and 64. From L = 64 to 256, difference of means / pooled SE (three seeds) of `max`:
+n = 32: +.27 (init), +.85 (lr .05 step 2), +1.83 (lr .5 step 2); n = 64: -1.4, -1.3, -1.3; n = 128: +.7, +.8, -4.1
+(a decrease; tiny sd). No width grows beyond the seed spread, and per-block `growth` falls ~1/L, so the supremum is
+flat in L. At lr .05 trained endpoints stay within init seed variation; lr .5 reduces the norms. Boundedness in L at init is
+proved at fixed n for stream ε = 0 (next section; item 3 is a proof sketch); the shipped ε is open. The numbers are
+observations (three seeds).
+
+### Init suffix bound (2026-10-25)
+
+Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i.i.d., `c = L^-1/2 < 1/2`, branch-norm
+`ε > 0`, stream and embedding renormalisation with `ε = 0` (states exactly on the radius-√n sphere, so
+`|z|^2/n >= (1-2c)^2`). The shipped `1e-12` there differs at O(ε): it makes the radius vary, so the blocks are only
+Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not proved for it.
+`A_j` is block `j`'s tangent map, `T_{m<-l} = A_{m-1}...A_l`.
+
+1. **Moving frame (proof).** The block law is O(n)-equivariant (tested; a non-constant `a` breaks it). With
+   `Q_{j+1} = R_j Q_j`, `R_j` the minimal rotation from `h_j` to `h_{j+1}`, the maps `Ã_j = Q_{j+1}^T A_j Q_j` on
+   `e_1^⊥` are i.i.d., `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all `l < m`, and Schur over `O(n-1)` gives
+   `E Ã = λ I` (the norm identity and the scalar mean are tested on the shipped path; independence is not). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
+   `|Ãe|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
+2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
+   `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
+   `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
+   `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
+3. **Per-block moments (proof sketch).** `W_b -> -W_b` flips the first-order term `c(<e, Db e> - ρ)`
+   (`ρ = <h, b>/n`); the second `c`-derivative (including that of `R_j`) is dominated by a polynomial `K(n, ε)` in
+   `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(K c^2)` and, with `L c^2 = 1`,
+   `E sup_{l<m} ||T_{m<-l}||^2 <= 16 max(1, λ^2L) λ^-2L (n-1)(E|Ãe|^2)^L <= 16 (n-1) e^{O(K(n, ε))}` for all
+   `L >= 5` (the `λ^2L` factor for `λ > 1` is absorbed). The constant is qualitative at `ε = 1e-12`.
+
+**Scope.** At each fixed n, for stream ε = 0, boundedness in L at init is a theorem (modulo item 3's remainder);
+the shipped 1e-12 is open. This does **not**
+settle the width-first, n-uniform claim of the stated assumption: the constant grows with n, and whether an
+n-uniform bound needs some n(L) is open. Leading terms (sketch, n → ∞): `λ = (1-c)/√(1-2c+2c^2)`, `λ^L → e^-1/2`,
+cancelled in mean square (`|Ãe| → 1` at every `c`): one tangent vector is moved almost isometrically, and the O(1)
+operator norm is the singular-value spread of a Ginibre multiplicative walk at time `L c^2 = 1`.
+
+Where finite width enters:
+- **Branch RMS:** `ρ_u^2 = (|relu(x)|^2/n)(χ²_n/n)`, i.i.d. over blocks, so a depth-uniform lower bound needs
+  `n >= C(δ) log L`; it fails at fixed n as L → ∞.
+- **Degenerate ReLU patterns:** two active units (probability `~n² 2^-(n+1)`) give `P(||Db|| > t) ~ t^-2`, with
+  `E||Db||^2 ~ log 1/ε`: fixed-width tails are polynomial.
+- **Batch:** the MLP Jacobian is block-diagonal over per-sample spheres, so the norm is a max of B single-sample laws
+  (union bound with item 2); the probe's flattened projection is exact only for `B = 1`.
+
+Open: an n-uniform `E||T_{L<-0}||^2`; the shipped stream ε; the trained case.
+
+`--init-only` (shipped path, float64; mean ± sd, seeds 0–2). `drift` is `sum_j (||A_j||_F^2/(n-1) - 1)`, an
+estimate of `L(E|Ãe|^2 - 1)`. Nulls on `R^(n-1)`: the large-n block `((1-c+cξ)I + cG)/√(1-2c+2c²)` with the shipped
+first-order covariance and `E|Av|^2 = 1` exactly, at `c = L^-1/2` (`ginibre`) and at `c = 1/4` (`fixed_step`, an α = 0 analogue).
+
+| n | L | sup over intervals | drift | λ̂^L (closed form) | min branch RMS (predicted median) | null ginibre | null fixed_step |
+|--:|--:|--:|--:|--:|--:|--:|--:|
+|16|16|3.69 ± 1.49|0.31 ± 1.06|0.44 ± 0.20 (0.43)|0.36 ± 0.14 (0.31)|3.16 ± 1.65|3.16 ± 1.65|
+|16|64|3.43 ± 0.50|0.25 ± 0.73|0.51 ± 0.24 (0.52)|0.24 ± 0.08 (0.22)|2.98 ± 0.60|6.81 ± 2.87|
+|16|256|3.82 ± 2.77|0.47 ± 1.17|0.68 ± 0.40 (0.57)|0.16 ± 0.00 (0.15)|3.07 ± 0.93|22.44 ± 23.94|
+|32|16|3.70 ± 0.80|0.32 ± 0.69|0.46 ± 0.09 (0.43)|0.39 ± 0.09 (0.42)|2.87 ± 0.64|2.87 ± 0.64|
+|32|64|3.32 ± 0.58|0.19 ± 0.50|0.55 ± 0.12 (0.52)|0.36 ± 0.05 (0.35)|2.52 ± 0.10|4.17 ± 0.43|
+|32|256|3.47 ± 0.82|0.49 ± 0.30|0.67 ± 0.10 (0.57)|0.26 ± 0.02 (0.30)|2.48 ± 0.35|8.86 ± 3.91|
+|64|16|3.22 ± 0.52|0.03 ± 0.14|0.44 ± 0.02 (0.43)|0.53 ± 0.04 (0.51)|2.90 ± 0.43|2.90 ± 0.43|
+|64|64|3.41 ± 0.97|0.16 ± 0.53|0.56 ± 0.15 (0.52)|0.43 ± 0.07 (0.45)|2.72 ± 0.47|5.03 ± 1.68|
+|64|256|2.60 ± 0.21|-0.18 ± 0.23|0.50 ± 0.06 (0.57)|0.40 ± 0.02 (0.41)|2.90 ± 0.28|11.22 ± 3.27|
+|128|16|3.45 ± 0.11|0.26 ± 0.18|0.49 ± 0.07 (0.43)|0.57 ± 0.03 (0.56)|3.59 ± 0.40|3.59 ± 0.40|
+|128|64|2.82 ± 0.14|-0.15 ± 0.13|0.49 ± 0.04 (0.52)|0.54 ± 0.02 (0.52)|3.22 ± 0.22|6.55 ± 0.53|
+|128|256|2.98 ± 0.36|0.02 ± 0.17|0.57 ± 0.04 (0.57)|0.50 ± 0.02 (0.49)|2.72 ± 0.05|10.18 ± 0.17|
+
+The supremum stays at 2.6–3.8 from L = 16 to 256 at every width, while the fixed-c null grows. λ̂^L tracks the closed
+form, and the minimum branch RMS falls with L at fixed n as its per-block law predicts. At n >= 64 the shipped supremum is within or
+below the ginibre null's seed spread (n = 128, L = 64: 2.82 ± .14 vs 3.22 ± .22). At n = 32 it is 29–40% above; at
+n = 16 the gap is inside the seed sd. The drift column is not significantly nonzero with three seeds.
+
+## The L^-1/2 score read at α = ½ is real (2026-10-25)
+
+`deep_transformer(stream="normalized", branch_scale=L^-1/2)`, Adam: the derived gains (q init/lr 1, k L^-1/2) leave
+`scores` at L^-1/2 and `probs` degenerate. That is one corner of a forced tradeoff, not a gauge artifact.
+
+1. *Split gauge, product not* (proof; conformance `tests/test_half_depth_scores.py`). Scores see the gains only
+   through g_q ⊙ g_k. By the Adam scaling identity (W = sV: lr × s, ε / s, weight decay / s, so lr·wd fixed),
+   (g_q, g_k) → (c g_q, g_k / c) leaves training unchanged; the engine's L^-1/4 split transforms all four, and its
+   logits after 3 steps (decay 0.1, d_model 16, L = 9) match the derived split to 1.8e-15 (unit
+   gains: 0.51). The product sets the
+   score scale, softmax is not scale-invariant. Without q/k norms the L^-1/2 lands on W_k.
+2. *Input-independent bound* (proof). RMSNorm gives |q̂|, |k̂| ≤ √d_h, so |s| ≤ m d_h max_c |g_q,c g_k,c| for every
+   input (m = d_h^-1/2, so m d_h = 4 here); Adam's bounded per-coordinate step gives max|g_q g_k| ≤ L^-1/2 (1 + C η₀ t)². So
+   scores reach Θ(1) only after t ~ L^1/4 steps (derived, not measured), never in Θ(1) steps.
+3. *Forced tradeoff, no dominance* (sketch). Engine rows, not independently derived: with the L blocks' own changes
+   coherent, each block's own change pre-multiplier (`res_attn_norm`, before × L^-1/2) is ≤ L^-1/2; through the value
+   path (no cancellation) and the softmax Jacobian (Θ(1) at a fixed key count, off its row-constant kernel) so are own
+   Δprobs and own Δscores. Nondegenerate scores are then Θ(1) by init (q/k lazy); non-lazy scores are ≲ L^-1/2, so
+   degenerate (by 2). Both corners linearise the learned change; derived learns the score map at its own scale, unit
+   gains keep a Θ(1) random pattern that moves Θ(1) with the stream drift.
+4. *Choice.* non_lazy fails for the branch interior at both corners (the checked witness), so enforcement falls back
+   to the upstream-first order: W_q's lr first, then the gain product shrinks. A convention, not a derived priority;
+   the witness is not the tradeoff of 3. `desiderata=("nondegenerate",)` also keeps the degenerate point although unit
+   gains attain it (relaxation reads loose change bounds, read from the LP; todo item 1).
+
+Measured (`experiments/half_depth_scores.py`, float64, d_model 64, T 8, base lr 0.01, seeds 0-2, mean, seed sd ≤ 13%;
+RMS over the mask's support; nulls average 8 draws per corner). L = 4/16/64/256:
+
+| statistic | derived | unit gains |
+|:--|:--|:--|
+| RMS(probs − uniform), init / null softmax(cZ), c = score RMS or 1 | .080/.086, .040/.044, .021/.023, .011/.011 | .15/.16 at every L |
+| own Δscores, 3 steps | .62, .31, .17, .081 | .68, .36, .20, .098 |
+| own Δprobs, 3 steps (the null softmax(s₀ + cZ) − softmax(s₀), c = own Δscores, is 0.7-0.8× of it) | .13, .068, .037, .018 | .14, .082, .048, .024 |
+| own Δprobs − J Δscores, relative | .30, .15, .076, .037 | .42, .21, .12, .061 |
+| drift Δprobs (rerun at step-0 q/k params − init), 3 steps | .060, .030, .016, .0078 | .11, .11, .12, .12 |
+
+Own change: the trained score path minus the same path rerun with step-0 parameters on the trained stream. Init
+deviation is within ~15% of its null at both corners. Own Δscores and Δprobs halve per 4× depth at both corners and
+their linearisation residual falls with them (still .30/.42 at L = 4): linear for L ≥ 64; the L^-1/2 reading rests
+on halving over four depths, not a fit. The drift is what
+separates the corners. At L = 256 the score RMS grows 1.49× in 3 steps while the gain product grows 1.06×: the growth
+is q̂·k̂ alignment, inside item 2's bound (4 × .066 = .27, ~3× slack); this is not a tightness test.
 
 ### Trained weighted-insertion lemma (2026-10-25)
 

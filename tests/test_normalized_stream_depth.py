@@ -203,3 +203,35 @@ def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):
     comparison = experiment.compare_width_limit(record, seeds=2)
     assert calls == [(16, 0.05, 0), (16, 0.05, 1), (32, 0.05, 0), (32, 0.05, 1)]
     assert comparison[0] == pytest.approx({"depth": 16, "measured": 0.15, "tp_mean": 0.15, "tp_sd": 0.1 * 2 ** 0.5 / 2})
+
+
+def _slope_derivative(corrections=experiment.DEPTH_CORRECTIONS, h=1e-4):
+    f = experiment.movement_slope_depth_limit
+    return (f(h, corrections=corrections) - f(-h, corrections=corrections)) / (2 * h)
+
+
+def test_movement_slope_recursion_has_its_depth_limit_and_half_power_correction():
+    limit = experiment.movement_slope_depth_limit()
+    coefficient = _slope_derivative()
+    assert limit == pytest.approx(2.41112, abs=1e-5)
+    assert coefficient == pytest.approx(3.17665, abs=1e-4)
+    depths = np.array([1024.0, 2048.0, 4096.0])
+    s = depths ** -0.5
+    excess = [experiment.movement_slope_recursion(int(depth))[-1] - limit for depth in depths]
+    fitted, inverse_depth = np.linalg.lstsq(np.c_[s, s * s], excess, rcond=None)[0]
+    assert fitted == pytest.approx(coefficient, abs=2e-4)
+    assert 2.5 < inverse_depth < 3.3
+    shares = [_slope_derivative((name,)) for name in experiment.DEPTH_CORRECTIONS]
+    assert sum(shares) == pytest.approx(coefficient, abs=1e-6)
+    with pytest.raises(ValueError, match="unknown corrections"):
+        experiment.movement_slope_depth_limit(corrections=("width",))
+
+
+@pytest.mark.parametrize("n, depth, seeds, rel", [(1024, 4, 2, 0.12), (512, 16, 3, 0.08)])
+def test_movement_slope_recursion_matches_the_shipped_path(n, depth, seeds, rel):
+    """Small lr, every stream state. rel is about 2.5 standard errors of the seed mean: the measured seed sd of m is
+    about 6% at L=4, n=1024 and 3% at L=16, n=512. Dropping the Z-dot terms lowers m by 57% at L=4 and 55% at L=16."""
+    predicted = experiment.movement_slope_recursion(depth)
+    measured = np.mean([experiment.movement_profile(n, depth, seed, 0.005) for seed in range(seeds)], axis=0)
+    assert measured[0] == 0
+    assert measured[1:] == pytest.approx(predicted[1:], rel=rel)
