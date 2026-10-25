@@ -1,0 +1,172 @@
+/- The scalar Adam row at large initial pre-activation (`B = d = 1`): the engine's Adam hidden-layer lr assumes hidden
+   features keep moving at every step (feature learning). `rsA` is the width limit of the executed μP Adam run
+   `trajA`; as Z₀ = R → ∞ with φ(z)/z → 1 and φ' → 1, the pre-activations diverge, the readout tends to `vLim` (ε-free
+   Adam on θ) and the hidden first moment tends to `mLim`. -/
+import TensorEngine.Proofs.Programs.Training.AdamDrift
+import TensorEngine.Proofs.Programs.Training.AdamTail
+
+open Finset Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.Programs.Training
+
+/-- The scalar row starts at pre-activation `R` and readout `v₀`. -/
+private lemma rsA_scalar_large_init (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) {x : ℝ} (hx : x ≠ 0) (θ : ℕ → ℝ)
+    (v₀ R : ℝ) :
+    hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) 0 θ ![R / x, v₀]).u (fun _ => x) = R ∧
+      (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) 0 θ ![R / x, v₀]).v = v₀ := by
+  simp only [rsA, hu, vrow, Fin.init, Fin.sum_univ_one, Nat.cast_one, Real.sqrt_one, div_one, mul_one]
+  refine ⟨?_, rfl⟩
+  simp only [Fin.castSucc_zero, Matrix.cons_val_zero]
+  field_simp
+
+/-- The pre-activation stays within `η|x| Σ adamC` of `R`. -/
+private lemma rsA_scalar_large_near {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x : ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (s : ℕ) (R : ℝ) :
+    |hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ ![R / x, v₀]).u (fun _ => x) - R| ≤
+      η * |x| * ∑ q ∈ range s, adamC β₁ β₂ (q + 1) := by
+  have h := (rsA_scalar_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hε hη s θ ![R / x, v₀]).1
+  rwa [(rsA_scalar_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).1] at h
+
+/-- As `R → ∞` every pre-activation of the scalar row tends to `+∞`. -/
+theorem rsA_scalar_large_preactivation {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x : ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (s : ℕ) :
+    Tendsto (fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ ![R / x, v₀]).u (fun _ => x)) atTop
+      atTop := by
+  refine tendsto_atTop_mono (fun R => ?_)
+    (tendsto_atTop_add_const_right _ (-(η * |x| * ∑ q ∈ range s, adamC β₁ β₂ (q + 1))) tendsto_id)
+  have := rsA_scalar_large_near (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ s R
+  rw [abs_le] at this
+  simp only [id]
+  linarith
+
+/-- As `R → ∞`, `φ(Z_s) / R → 1`. -/
+private lemma rsA_scalar_large_ratio {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x : ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (s : ℕ) :
+    Tendsto (fun R => φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ ![R / x, v₀]).u (fun _ => x)) / R)
+      atTop (𝓝 1) := by
+  set Z := fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ ![R / x, v₀]).u (fun _ => x)
+  set C := η * |x| * ∑ q ∈ range s, adamC β₁ β₂ (q + 1)
+  have hZ := rsA_scalar_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ s
+  have hside : ∀ c : ℝ, Tendsto (fun R : ℝ => (R + c) / R) atTop (𝓝 1) := fun c => by
+    have h := tendsto_const_nhds (x := (1 : ℝ)).add (tendsto_const_nhds (x := c).div_atTop tendsto_id)
+    rw [add_zero] at h
+    refine h.congr' ((eventually_gt_atTop 0).mono fun R hR => ?_)
+    simp only [id]
+    field_simp
+  have hZR : Tendsto (fun R => Z R / R) atTop (𝓝 1) := by
+    refine tendsto_of_tendsto_of_tendsto_of_le_of_le' (hside (-C)) (hside C)
+      ((eventually_gt_atTop 0).mono fun R hR => ?_) ((eventually_gt_atTop 0).mono fun R hR => ?_)
+    all_goals
+      have := rsA_scalar_large_near (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ s R
+      rw [abs_le] at this
+      gcongr
+      linarith
+  have h := (hφ.comp hZ).mul hZR
+  rw [one_mul] at h
+  refine h.congr' ((hZ.eventually_gt_atTop 0).mono fun R hR => ?_)
+  simp only [Function.comp, Z]
+  field_simp
+
+/-- As `R → ∞` each readout step tends to the ε-free Adam direction `tailA`. -/
+private lemma rsA_scalar_large_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x : ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ)
+    (v₀ : ℝ) (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (q : ℕ) :
+    Tendsto (fun R =>
+      ((rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) (q + 1) θ ![R / x, v₀]).mv / (1 - β₁ ^ (q + 1))) /
+        ((rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) (q + 1) θ ![R / x, v₀]).Nv /
+          Real.sqrt (1 - β₂ ^ (q + 1)) + ε)) atTop (𝓝 (tailA β₁ β₂ θ q)) := by
+  set F := fun j R => φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x)) / R
+  have hF : ∀ j, Tendsto (F j) atTop (𝓝 1) := fun j =>
+    rsA_scalar_large_ratio hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ hφ j
+  have hM : Tendsto (fun R => ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * F j R)) atTop
+      (𝓝 ((1 - β₁) * tailP β₁ θ q)) := by
+    have h := tendsto_finsetSum (range (q + 1)) fun j _ =>
+      ((hF j).const_mul (θ j)).const_mul ((1 - β₁) * β₁ ^ (q - j))
+    simpa [tailP, Finset.mul_sum, mul_assoc] using h
+  have hN : Tendsto (fun R => Real.sqrt (∑ j ∈ range (q + 1),
+      (1 - β₂) * β₂ ^ (q - j) * (θ j * F j R) ^ 2)) atTop (𝓝 (Real.sqrt (tailD β₂ θ q))) := by
+    have h := tendsto_finsetSum (range (q + 1)) fun j _ =>
+      (((hF j).const_mul (θ j)).pow 2).const_mul ((1 - β₂) * β₂ ^ (q - j))
+    simp only [mul_one] at h
+    exact h.sqrt
+  have hc := sub_pos.2 hβ₂'
+  have hterm : ∀ j, 0 ≤ (1 - β₂) * β₂ ^ (q - j) * θ j ^ 2 := fun j => by positivity
+  rcases (sum_nonneg fun j _ => hterm j : 0 ≤ tailD β₂ θ q).eq_or_lt with hD | hD
+  · -- θ vanishes up to q: the readout gradients and the limit direction are both zero
+    have hz : ∀ j ∈ range (q + 1), θ j = 0 := fun j hj => by
+      have := (sum_eq_zero_iff_of_nonneg fun j _ => hterm j).1 hD.symm j hj
+      simpa [hc.ne', (pow_pos hβ₂ _).ne'] using this
+    refine tendsto_const_nhds.congr fun R => ?_
+    have hm := rsA_scalar_readout_first_moment φ φ' η ε β₁ β₂ x (q + 1) θ ![R / x, v₀]
+    simp only at hm
+    rw [hm, sum_eq_zero fun j hj => by rw [hz j hj]; ring, tailA,
+      show tailP β₁ θ q = 0 from sum_eq_zero fun j hj => by rw [hz j hj, mul_zero]]
+    simp
+  have hb : 0 < Real.sqrt (1 - β₂ ^ (q + 1)) :=
+    Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂.le hβ₂' q.succ_ne_zero))
+  have hden := (hN.div_const (Real.sqrt (1 - β₂ ^ (q + 1)))).add
+    (tendsto_const_nhds (x := ε).div_atTop tendsto_id)
+  rw [add_zero] at hden
+  have h := (hM.div_const (1 - β₁ ^ (q + 1))).div hden (div_pos (Real.sqrt_pos.2 hD) hb).ne'
+  refine h.congr' ((eventually_gt_atTop 0).mono fun R hR => ?_)
+  have hm := rsA_scalar_readout_first_moment φ φ' η ε β₁ β₂ x (q + 1) θ ![R / x, v₀]
+  have hn := rsA_scalar_readout_second_moment_sqrt φ φ' η ε β₁ β₂ x hβ₂ hβ₂' (q + 1) θ ![R / x, v₀]
+  simp only [Nat.add_sub_cancel] at hm hn
+  simp only [Pi.div_apply, id, hm, hn]
+  have hnum : ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * F j R) =
+      (∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) *
+        (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x)))) / R := by
+    rw [Finset.sum_div]
+    exact sum_congr rfl fun j _ => by simp only [F]; ring
+  have hsq : ∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) * (θ j * F j R) ^ 2 =
+      (∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) *
+        (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x))) ^ 2) /
+          R ^ 2 := by
+    rw [Finset.sum_div]
+    exact sum_congr rfl fun j _ => by simp only [F]; field_simp
+  rw [hnum, hsq, Real.sqrt_div' _ (sq_nonneg R), Real.sqrt_sq hR.le]
+  set A := ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) *
+    (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x)))
+  set B := Real.sqrt (∑ j ∈ range (q + 1), (1 - β₂) * β₂ ^ (q - j) *
+    (θ j * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) j θ ![R / x, v₀]).u (fun _ => x))) ^ 2)
+  rw [show A / R / (1 - β₁ ^ (q + 1)) = A / (1 - β₁ ^ (q + 1)) / R by ring,
+    show B / R / Real.sqrt (1 - β₂ ^ (q + 1)) + ε / R = (B / Real.sqrt (1 - β₂ ^ (q + 1)) + ε) / R by ring,
+    div_div_div_cancel_right₀ hR.ne']
+
+/-- As `R → ∞` the readout after `s` steps tends to `vLim` (ε-free Adam on θ). -/
+theorem rsA_scalar_large_readout {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x : ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (s : ℕ) :
+    Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ ![R / x, v₀]).v) atTop
+      (𝓝 (vLim η β₁ β₂ θ v₀ s)) := by
+  have h := tendsto_const_nhds (x := v₀).add (tendsto_finsetSum (range s) fun q _ =>
+    (rsA_scalar_large_step (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ hφ q).const_mul (-η))
+  have e : v₀ + ∑ q ∈ range s, -η * tailA β₁ β₂ θ q = vLim η β₁ β₂ θ v₀ s := by
+    rw [vLim, ← Finset.mul_sum]
+    ring
+  rw [e] at h
+  refine h.congr fun R => ?_
+  have ht := rsA_scalar_readout_telescope φ φ' η ε β₁ β₂ x s θ ![R / x, v₀]
+  simp only at ht
+  rw [(rsA_scalar_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).2] at ht
+  linarith
+
+/-- As `R → ∞` the hidden first moment after `t` steps tends to `mLim`. -/
+theorem rsA_scalar_large_limit {φ φ' : ℝ → ℝ} {η ε β₁ β₂ x : ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (hφ' : Tendsto φ' atTop (𝓝 1)) (t : ℕ) :
+    Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) t θ ![R / x, v₀]).m 0) atTop
+      (𝓝 (mLim η β₁ β₂ θ x v₀ t)) := by
+  have h := tendsto_finsetSum (range t) fun s _ =>
+    have hv := rsA_scalar_large_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ hφ s
+    have hZ := rsA_scalar_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ s
+    (((hv.const_mul (θ s)).mul (hφ'.comp hZ)).mul_const x).const_mul ((1 - β₁) * β₁ ^ (t - 1 - s))
+  simp only [mul_one] at h
+  exact h.congr fun R => (rsA_scalar_first_moment φ φ' η ε β₁ β₂ x t θ ![R / x, v₀]).symm
+
+end TensorEngine.Programs.Training
