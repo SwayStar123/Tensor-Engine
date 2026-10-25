@@ -13,6 +13,7 @@ from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, Gradient
 from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
+from tensor_engine.roles import ParamRole
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -41,6 +42,12 @@ def test_rules_json_round_trip_hand_graphs(graph):
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
     assert loaded.derivation_rests_on == derivation.stated
+    for name in rules:
+        assert raw["parameters"][name]["exposure"] == {
+            "scale": {"kind": "mono", "exponents": {}},
+            "constant": {"numerator": 1, "denominator": 1},
+        }
+        assert loaded.rules[name].exposure == rules[name].exposure
     assert loaded.derivation_assumed == tuple(derivation.assumed)
     for ratio in ({"width": 1}, {"width": 2}, {"width": 17}):
         for name in rules:
@@ -182,7 +189,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 11
+    assert data["schema_version"] == 12
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -214,6 +221,26 @@ def test_malformed_rational_names_coefficient():
     data["parameters"]["out"]["entries"]["lr"]["expression"]["exponents"]["width"] = "bad"
     with pytest.raises(ValueError, match=r"out\.lr\.width: malformed rational"):
         load_rules(data)
+
+
+def test_structural_roles_round_trip_and_reject_malformed_gate_references():
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+    assert data["parameters"]["in"]["role"] == {
+        "key": list(rules["in"].role.role_key), "gates": list(rules["in"].role.gates)}
+    assert load_rules(json.loads(json.dumps(data))).rules["in"].role == rules["in"].role
+    changed = replace(rules["in"], role=ParamRole(("different",)))
+    assert changed != rules["in"]
+
+    malformed = json.loads(json.dumps(data))
+    malformed["parameters"]["in"]["role"]["key"] = []
+    with pytest.raises(ValueError, match=r"in\.role\.key"):
+        load_rules(malformed)
+    unknown = json.loads(json.dumps(data))
+    unknown["parameters"]["in"]["role"]["gates"] = ["not-a-parameter"]
+    with pytest.raises(ValueError, match=r"in\.role\.gates: unknown parameters"):
+        load_rules(unknown)
 
 
 def test_coupled_envelope_round_trip():
@@ -557,3 +584,21 @@ def test_multivalued_knobs_enumerate_every_other_value(field, vocabulary):
         alternatives = [getattr(assumptions, field) for label, assumptions in _ablations(baseline)
                         if label.startswith(f"assumption:{field}:")]
         assert alternatives == [member for member in vocabulary if member != value]
+
+
+@pytest.mark.parametrize("bad", [True, 1.0])
+def test_exposure_constant_must_be_integer_rational(bad):
+    derivation = derive(_hand_graph())
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data["parameters"]["out"]["exposure"]["constant"]["numerator"] = bad
+    with pytest.raises(ValueError, match=r"out\.exposure\.constant: malformed rational"):
+        load_rules(data)
+
+
+def test_export_never_serializes_a_rule_without_a_derived_role():
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    name = next(iter(rules))
+    rules = {**rules, name: replace(rules[name], role=None)}
+    with pytest.raises(ValueError, match="do not match the derivation"):
+        export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})

@@ -135,8 +135,20 @@ def test_certificate_files_are_current(name):
         f"{path.name} is stale: run `python -m tensor_engine.claims.coefficient_certificates --write`"
 
 
+def test_shift_bracket_supporting_lemmas_are_audited_directly():
+    from tensor_engine.claims import coefficients
+
+    expected = {
+        "Coefficients.siluD_neg", "Coefficients.siluD_ge_half", "Coefficients.siluD_le_five_quarters",
+        "Coefficients.geluD_neg", "Coefficients.geluD_ge_half", "Coefficients.geluD_le_five_quarters",
+        "Coefficients.gaussianPDFReal_reflect_le", "Coefficients.reflected_shift_pair_lower",
+    }
+    assert expected <= set(coefficients.EXTRA_THEOREMS)
+
+
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean"} | {f"{name}.lean" for name in CERTIFIED}
+    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean",
+                "ShiftBracket.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in cc.CERT_DIR.glob("*.lean")} == expected
 
 
@@ -497,16 +509,16 @@ def test_mlp_coefficients_match_the_executed_first_step(name):
             assert ratio >= 0.95, (target, ratio)
 
 
-@pytest.mark.parametrize("depth", [1.0, 8.0])
-def test_transformer_coefficients_lower_bound_the_executed_model(depth):
+@pytest.mark.parametrize("name,depth", [("DeepTransformerAdam", 1.0), ("DeepTransformerAdam", 8.0)])
+def test_transformer_coefficients_lower_bound_the_executed_model(name, depth):
     """Deep transformer (Adam): 16 positions, loss at the last one, base width 64 (heads of size 1), 10 tokens, width
     ratio 4, depth ratio 1 (2 layers) and 8 (16 layers: the residual factor 1/8, the depth limit the stream's upper bound
     and the summed gradient are read in). Every certified coefficient is a lower bound (or exact) on the measured mean
     square of the LAST layer's step-1 change (its gradient is rank one)."""
     base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
-    measured = _measure("DeepTransformerAdam", seeds=4, base=base, ratios={"width": 4.0, "depth": depth},
+    measured = _measure(name, seeds=4, base=base, ratios={"width": 4.0, "depth": depth},
                         base_depth={"stream": 2}, loss_at_last=True, vocab_in=10, positions=16)
-    for target, (pred, exact) in _predicted("DeepTransformerAdam").items():
+    for target, (pred, exact) in _predicted(name).items():
         assert measured[target] / pred >= 0.95, (target, measured[target], pred)
 
 
@@ -981,3 +993,17 @@ def test_scores_reach_a_nonzero_theta_one_scale(head_dim):
         _, rec = model(torch.randint(0, 10, (8, 32)), record=True)
     measured = rec["scores"][0].pow(2).mean().item()
     assert 0.8 < predicted < 0.82 and predicted <= measured <= 1.15
+
+
+def test_readout_shift_bounds_are_claims_not_stated_assumptions():
+    expected = {
+        "MlpSiluSgd": "smooth_readout_bracket_silu",
+        "MlpGeluAdam": "shift_adam_expectation",
+        "MlpTanhAdam": "shift_monotone_expectation",
+        "MlpSigmoidMuon": "shift_monotone_expectation",
+    }
+    for name, claim in expected.items():
+        targets = CERTS[name][2]
+        target = next(t for t in targets if t.target == "sigma[W_out]")
+        assert claim in target.cites
+        assert not {"smooth_shift_taylor", "monotone_shift_taylor"} & set(target.assumptions)

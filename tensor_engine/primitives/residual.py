@@ -23,6 +23,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
@@ -31,6 +32,9 @@ class Residual(Primitive):
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("residual",)
+
+    def local_along(self, op, dim, index):
+        return not _normalized(op)              # nGPT's normalisation mixes the features
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
@@ -157,7 +161,7 @@ class Residual(Primitive):
 
     def param_activation(self, op, xs, a, factor=ONE):          # the learned step of a normalised residual
         activation = rules._pick(GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE, noise=ONE), a)
+            copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE, noise=ONE), a, op)
         return rules._sum(factor, activation)
 
     def carried(self, op):
@@ -167,6 +171,9 @@ class Residual(Primitive):
         return op.param is not None         # a normalised residual's step is the branch multiplier
 
     def parameter_scaled_inputs(self, op):
+        return (1,) if _normalized(op) else ()
+
+    def parameter_multiplied_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
     def own_through(self, op, ins, fwd, scales, ctx):
@@ -238,7 +245,7 @@ class Residual(Primitive):
         import torch
 
         from .. import torch_ops
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         diff = tape.add(branch, tape.scale(x, Scalar(-1.0)))
         moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes), f)
         h = tape.add(x, moved)

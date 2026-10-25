@@ -26,7 +26,7 @@ from collections import deque
 
 import torch
 
-from .claims import CONFINEMENT_NULL_SPREAD
+from .assumptions import INDEPENDENT_CONFINEMENT_RATIOS
 from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform,
                        transform_rule_data, with_settings)
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -103,9 +103,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       Each matrix's angle^2 is divided by its own exact pure-noise expectation at the executed step angles
       (`walk.window_null`: the walk on its sphere followed exactly; the flat walk bent by
       arccos(exp(-Theta^2 / 2)) has a fourth-order error of -0.4%), and the ratios
-      are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). It fires 3
-      null standard deviations below 1, the sd derived from each matrix's own spread (normalised,
-      momentum-coherent steps fluctuate less than sqrt(2 / D)); sqrt(sd^2 + floor^2) with the null's own accuracy
+      are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). Its reported null sd
+      assumes independent per-matrix ratios (`confinement_assumptions`); shared-minibatch gradients can violate this
+      stated assumption. It fires
+      3 null standard deviations below 1, the sd derived from each
+      matrix's own spread (normalised, momentum-coherent steps fluctuate less than sqrt(2 / D));
+      sqrt(sd^2 + floor^2) with the null's own accuracy
       floor (`confinement_floor`: it does not tighten below what the null resolves as the model grows). Without the sphere's curvature a pure
       random walk reads as confined at real angles (audit). Measured onset: steps ~100-250, varying
       with width, batch and task (findings).
@@ -131,12 +134,15 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     momentum, ``window``, ``check_every``, ``average_power`` and ``measure_every``: a mismatch raises.
     """
 
+    confinement_assumptions = (INDEPENDENT_CONFINEMENT_RATIOS,)
+
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
                  r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0,
                  window: int | None = None, check_every: int | None = None, score_clip=None):
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
-                        per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0)
+                        per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
+                        memory_clocks=None, gradient_coupled_l2=False)
         super().__init__(groups, defaults)
         execution_scale = TrainingScale.weak_force()
         self.beta_duration_rules = []
@@ -146,6 +152,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             data = transform_rule_data(
                 transform, memory_class=group["memory_class"],
                 normalised_after_filter=normalised_sphere,
+                memory_clocks=group["memory_clocks"],
             )
             self.beta_duration_rules.append(schedule(data, execution_scale, betas=group["betas"]))
         self.lr_free = lr_free
@@ -210,14 +217,13 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.null_device = self.anchors[0][0].device
             # the first window starts at 0 when every transform's null is exact from the init, else after one memory
             self.first_start = first_window_start(check_every, [g["transform"] for g in self.param_groups if g["sphere"]])
-            # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
-            # (a lower bound when the matrices' step sizes differ). The detector uses each matrix's own spread
-            # (`confinement_null`) instead: exactly normalised, momentum-coherent steps fluctuate less
-            self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
         self.anytime = anytime
         if anytime:
             if not lr_free:
                 raise ValueError("anytime needs lr_free")
+            if any(g["gradient_coupled_l2"] for g in self.param_groups):
+                raise ValueError("anytime rescales decoupled decay only; gradient-coupled L2 follows a different "
+                                 "duration law (`weight_decay_gradient_coupled`), not rendered anytime")
             self.duration_rules = schedule(Elementwise(), execution_scale)
             self.base_betas = [tuple(group["betas"]) for group in self.param_groups]
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
@@ -265,6 +271,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         betas = self.base_betas if self.anytime else [tuple(g["betas"]) for g in self.param_groups]
         config = {"ratios": list(self.ratios), "measure_every": self.measure_every, "anytime": self.anytime,
                   "groups": [{"betas": tuple(base), "transform": repr(g["transform"]),
+                              "memory_clocks": repr(g["memory_clocks"]),
                               "per": g["per"], "side": g["side"], "out_ndim": g["out_ndim"],
                               "eps": g["eps"], "sphere": g["sphere"], "step": g["step"],
                               "shapes": [tuple(p.shape) for p in g["params"]]}
@@ -452,7 +459,25 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         views, null = self._confinement_views()
         errors = [map_error(views.get(shape, null_correlation_map(*shape, device=self.null_device)))
                   for _, shape, *_ in self.null_models]
-        return confinement_floor([1 / rel_var for _, rel_var, _ in null], [s for _, _, s in null], errors)
+        weights, _ = EngineOptimizer._confinement_weights([rel_var for _, rel_var, _ in null])
+        return confinement_floor(weights, [s for _, _, s in null], errors)
+
+    @staticmethod
+    def _confinement_weights(relative_variances: list[float]) -> tuple[list[float], float]:
+        """Return inverse-variance aggregation weights and SD."""
+        if not relative_variances:
+            raise ValueError("confinement aggregation needs at least one matrix")
+        degenerate = [
+            index for index, variance in enumerate(relative_variances)
+            if not math.isfinite(variance) or variance <= 0
+        ]
+        if degenerate:
+            raise ValueError(
+                "confinement aggregation needs positive finite first-order relative variance "
+                f"for every matrix; degenerate matrix indices {degenerate} in {relative_variances}"
+            )
+        weights = [1 / relative_variance for relative_variance in relative_variances]
+        return weights, math.sqrt(1 / sum(weights))
 
     def _confinement_views(self):
         cached = getattr(self, "_confinement_view_cache", None)
@@ -461,15 +486,15 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         views = {}
         for _ in range(3):
             null = self._window_nulls(views)
-            weights = [1 / rel_var for _, rel_var, _ in null]
-            total, sd = sum(weights), math.sqrt(1 / sum(weights))
+            weights, sd = EngineOptimizer._confinement_weights([rel_var for _, rel_var, _ in null])
+            total = sum(weights)
             impact = {}
             for (_, shape, *_), weight, (_, _, sensitivity) in zip(self.null_models, weights, null):
                 impact[shape] = impact.get(shape, 0.0) + weight / total * sensitivity
             changed = False
             for shape, sensitivity in impact.items():
                 source = null_correlation_map(*shape, device=self.null_device)
-                if isinstance(source, SampledMap):
+                if isinstance(source, SampledMap) and sd > 0:
                     view = source.refine(0.1 * sd / sensitivity)
                     changed |= views.get(shape) is None or len(views[shape].values) != len(view.values)
                     views[shape] = view
@@ -494,15 +519,14 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         return out
 
     def confinement_statistic(self, moved) -> tuple[float, float]:
-        """(statistic, its null sd) for the angles^2 the sphere matrices moved over the window: the
-        inverse-variance-weighted mean of each matrix's ratio to its own exact null (`confinement_null`),
-        1 on pure noise, with sd sqrt(1 / sum_m 1 / s_m^2) from the matrices' own relative spreads s_m
-        (independent under pure noise)."""
+        """Return the confinement statistic and its null SD, prioritising deterministic components."""
         null = self.confinement_null()
-        weights = [1 / rel_var for _, rel_var in null]
+        if len(moved) != len(null):
+            raise ValueError(f"confinement moved {len(moved)} matrices but the null has {len(null)}")
+        weights, spread = EngineOptimizer._confinement_weights([rel_var for _, rel_var in null])
         total = sum(weights)
         statistic = sum(w * m / mean for w, m, (mean, _) in zip(weights, moved, null)) / total
-        return statistic, math.sqrt(1 / total)
+        return statistic, spread
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:
@@ -547,13 +571,17 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
+                grad = p.grad
                 if group["weight_decay"]:
-                    p.mul_(1 - group["lr"] * group["weight_decay"])
+                    if group["gradient_coupled_l2"]:
+                        grad = grad.add(p, alpha=group["weight_decay"])
+                    else:
+                        p.mul_(1 - group["lr"] * group["weight_decay"])
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
-                    self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])
+                    self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
                     continue
-                views, grads = p.view(members, rows, -1), p.grad.reshape(members, rows, -1)
+                views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
                 states = self.state[p].setdefault("members", [{} for _ in range(members)])
                 for matrix, grad, state in zip(views, grads, states):
                     self._step_matrix(group, matrix, grad, state)

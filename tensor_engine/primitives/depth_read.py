@@ -158,7 +158,7 @@ class DepthRead(Primitive):
         # coherent in training, independent at init (`rules._pick`)
         training = values + rules.aligned_gain(d, Coherence.ALIGNED) + rules.aligned_gain(n, Coherence.ALIGNED)
         init = values + rules.aligned_gain(d, Coherence.INDEPENDENT) + rules.aligned_gain(n, Coherence.INDEPENDENT)
-        return rules._pick([training + weight, init + weight], a)
+        return rules._pick([training + weight, init + weight], a, op)
 
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates
@@ -216,14 +216,14 @@ class DepthRead(Primitive):
         sources = ("B", "P", "N")
         values = xs[0]
         if _partial(op):
-            added = tape.linear_map(xs[1], lambda a: a.unsqueeze(2), sources + dims)
+            added = model.fixed_map(xs[1], lambda a: a.unsqueeze(2), sources + dims)
             values = tape.concat([xs[0], added], 2, sources + dims)
         features = tuple(range(3, len(values.shape)))
         keys = tape.smooth(lambda v: source_keys(v, features), [values], [0], sources + dims, odd=True)
         grows = tuple(d for d in dims if model.layout.grows(d))
         logits = tape.bilinear(lambda k, w: (k * w).sum(features), keys, model.param(op, layer), sources, moment=grows)
         weights = tape.smooth(lambda z: torch.softmax(z, dim=2), [logits], [None], sources)
-        return tape.bilinear(mix_sources, weights, values, model.act_axes(dims), name=name)
+        return tape.bilinear(mix_sources, weights, values, model.act_axes(op.output), name=name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

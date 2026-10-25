@@ -17,6 +17,7 @@ MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
 class Softmax(Primitive):
     kind = "softmax"
+    layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
 
     claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
@@ -36,6 +37,9 @@ class Softmax(Primitive):
                          **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def local_along(self, op, dim, index):
+        return True       # normalises a query's scores over its keys: the query position is kept
+
     def regime_reads(self, op):
         return (RegimeRead(0, "input"),)
 

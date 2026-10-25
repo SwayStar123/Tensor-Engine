@@ -64,6 +64,98 @@ lemma tState_eq_sgdRun (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ) {n : ℕ
 
 end TensorEngine.Programs.GenX
 
+namespace TensorEngine.Programs.AdamMlp
+
+open TensorEngine.Programs.GenX
+
+lemma run_replace_second (c : Cfg) {n : ℕ}
+    (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
+    (z : Fin n → ℝ) (t : ℕ) :
+    let a := run c (networkState θ) t
+    let b := run c (networkState (replaceSecond θ.1 z, θ.2)) t
+    b.U = replaceSecond a.U z ∧ b.W = a.W ∧ b.v = a.v ∧
+      b.mU = a.mU ∧ b.wU = a.wU ∧ b.mW = a.mW ∧ b.wW = a.wW ∧
+      b.mv = a.mv ∧ b.wv = a.wv ∧
+      (∀ i, a.mU i 1 = 0) ∧ (∀ i, a.wU i 1 = 0) := by
+  induction t with
+  | zero =>
+      simp [run, networkState]
+  | succ t ih =>
+      dsimp only at ih ⊢
+      rcases ih with ⟨hU, hW, hv, hmU, hwU, hmW, hwW, hmv, hwv, hm1, hw1⟩
+      simp only [run]
+      unfold step
+      simp only
+      rw [hU, hW, hv, hmU, hwU, hmW, hwW, hmv, hwv]
+      let a := run c (networkState θ) t
+      have hout := netOut_replace_second c.act a.W a.U a.v z
+      have hh1 := netH1_replace_second a.U z
+      have hgu : netGradU c.act c.dact c.dl a.W (replaceSecond a.U z) a.v x0 =
+          netGradU c.act c.dact c.dl a.W a.U a.v x0 := by
+        funext i j
+        fin_cases j
+        · simp [netGradU, netDx1, netDelta2, netH2, hh1, hout]
+        · simp [netGradU]
+      have hgw : netGradW c.act c.dact c.dl a.W (replaceSecond a.U z) a.v x0 =
+          netGradW c.act c.dact c.dl a.W a.U a.v x0 := by
+        funext i j
+        simp [netGradW, netDelta2, netH2, hh1, hout]
+      have hgv : netGradV c.act c.dl a.W (replaceSecond a.U z) a.v x0 =
+          netGradV c.act c.dl a.W a.U a.v x0 := by
+        funext i
+        unfold netGradV
+        rw [hout]
+        simp [netH2, hh1]
+      have hgu1 (i : Fin n) : netGradU c.act c.dact c.dl a.W a.U a.v x0 i 1 = 0 := by
+        simp [netGradU]
+      constructor
+      · funext i j
+        fin_cases j
+        · simp [a, hgu, replaceSecond]
+        · simp [a, hgu, hgu1, replaceSecond, hm1, hw1, Training.adamUpd]
+      constructor
+      · funext i j
+        simp [a, hgw]
+      constructor
+      · funext i
+        simp [a, hgv]
+      constructor
+      · funext i j
+        simp [a, hgu]
+      constructor
+      · funext i j
+        simp [a, hgu]
+      constructor
+      · funext i j
+        simp [a, hgw]
+      constructor
+      · funext i j
+        simp [a, hgw]
+      constructor
+      · funext i
+        simp [a, hgv]
+      constructor
+      · funext i
+        simp [a, hgv]
+      constructor
+      · intro i
+        simp [a, netGradU, hm1]
+      · intro i
+        simp [a, netGradU, hw1]
+
+lemma run_out_replace_second (c : Cfg) {n : ℕ}
+    (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ))
+    (z : Fin n → ℝ) (t : ℕ) :
+    let a := run c (networkState θ) t
+    let b := run c (networkState (replaceSecond θ.1 z, θ.2)) t
+    netOut c.act b.W b.U b.v x0 = netOut c.act a.W a.U a.v x0 := by
+  obtain ⟨hU, hW, hv, -⟩ := run_replace_second c θ z t
+  dsimp only
+  rw [hU, hW, hv]
+  exact netOut_replace_second c.act _ _ _ _
+
+end TensorEngine.Programs.AdamMlp
+
 namespace TensorEngine.Programs.GenX
 
 lemma continuous_sgdRun (act dact dl : ℝ → ℝ) (ha : Continuous act)

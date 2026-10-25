@@ -4,6 +4,8 @@ file of the project is attributed to an area."""
 from tensor_engine.claims import AREAS
 from tests.lean_runner import failure, lake
 from tools import formalization_map as fm
+from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
+from tools.solver_certificates import CERTIFIED
 import pytest
 
 
@@ -39,6 +41,28 @@ def test_roots_cover_every_claim_theorem_and_the_differential_modules():
     assert {c for _, c, _ in roots} <= set(fm.ORDER)
 
 
+def test_declared_certificate_bridges_exist_and_cover_every_certified_name():
+    assert fm.uncovered_certificates() == []
+    expected = {f"TensorEngine.Proofs.{area}.{name}" for area, names in (("Solver", CERTIFIED), ("Coefficients", COEFFICIENTS))
+                for name in names}
+    assert fm.certificate_modules() == expected
+
+
+def test_a_renamed_or_missing_declared_test_is_reported():
+    node = fm.CERTIFICATE_BRIDGES[0][1][0]
+    problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1], {node + "_renamed": set(CERTIFIED)})
+    assert {p.split(":")[1].split()[0] for p in problems} == set(CERTIFIED)
+
+
+def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
+    import tools.solver_certificates as generator
+    monkeypatch.setattr(generator, "CERTIFIED", (*CERTIFIED, "Uncovered"))
+    collected = {fm.CERTIFICATE_BRIDGES[0][1][0]: set(CERTIFIED)}
+    problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1], collected)
+    assert [p for p in problems if "has no declared test" in p] == [
+        f"tools.solver_certificates: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
+
+
 def test_claims_read_by_rules_are_rule_bridged():
     readers = fm.claim_readers()
     from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, MOMENTUM_WALK_VARIANCE
@@ -49,10 +73,18 @@ def test_claims_read_by_rules_are_rule_bridged():
         == "cited"
 
 
+def test_only_generated_modules_take_the_certificate_category():
+    deps = [("Gen", 1, 2, ["certificate"]), ("Hand", 1, 2, ["certificate", "research"]), ("Only", 1, 1, ["certificate"])]
+    lines = fm.line_categories(deps, generated=lambda module: module == "Gen")
+    assert (lines["Gen"][1], lines["Hand"][1], lines["Only"][1]) == ("certificate", "research", "unreached")
+
+
 def test_a_line_counts_for_the_best_bridge_that_uses_it():
-    deps = [("M", 1, 3, ["research", "rule"]), ("M", 3, 4, ["TP"]), ("M", 10, 10, [])]
-    lines = fm.line_categories(deps)["M"]
-    assert [lines[i] for i in (1, 2, 3, 4, 10)] == ["rule", "rule", "rule", "TP", "unreached"]
+    deps = [("M", 1, 3, ["research", "rule"]), ("M", 3, 4, ["TP"]),
+            ("M", 5, 6, ["research", "certificate"]), ("M", 10, 10, [])]
+    lines = fm.line_categories(deps, generated=lambda module: True)["M"]
+    assert [lines[i] for i in (1, 2, 3, 4, 5, 6, 10)] == [
+        "rule", "rule", "rule", "TP", "certificate", "certificate", "unreached"]
 
 
 def test_every_lean_file_has_an_area():

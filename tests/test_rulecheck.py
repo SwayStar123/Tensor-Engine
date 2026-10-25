@@ -52,7 +52,7 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"feature_reduce", "position_mean", "spatial_pool", "spatial_transform", "unfold",
+NOT_YET_MODELLED_KINDS = {"feature_reduce", "position_reduce", "spatial_pool", "spatial_transform", "unfold",
                           "zero"}
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
@@ -61,6 +61,7 @@ NOT_YET_MODELLED_ACTIVATIONS = set()
 # (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
 NOT_MODELLED_UPSTREAM_ATTRIBUTES = {
     ("delta_rule", "act", "fn"): "the upstream activation's contraction-gap diagnostic is not encoded",
+    ("attend", "contract", "over"): "the upstream contracted-axis regime diagnostic does not change exponents",
 }
 
 # Frontier optimizer-calculus features checked before their outputs enter the rule-model corpus. ScoreClip is an
@@ -202,6 +203,8 @@ _ERROR = ("an error path (the rule raises: no part of a concatenation dominates 
           "recorded as queries, and the model's `concatTotal` throws the same way")
 _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
                     "(tests/test_regimes.py); no query is built from one")
+_UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolved, so the use has no broadcast mean); every "
+               "query evaluates resolved assumptions and failing calls are not recorded (tests/test_provenance.py)")
 _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
                    "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
 
@@ -209,6 +212,11 @@ _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/linear.py", "_positions", "if", '"action_positions" in op.attrs', "true"):
+        ("a declared override no builder sets; the attribute-witness pairs check the Python and Lean answers for it "
+         "(rulecheck_differential_shared, `action_positions`)"),
+    ("tensor_engine/primitives/reshape.py", "Reshape.backward", "if",
+     "any(out.get(axis) > inp.get(axis) for axis in out.axes | inp.axes)", "true"): _ERROR,
     ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
         _MIX_FIXED_SUM,
@@ -222,6 +230,7 @@ UNEXERCISED_BRANCHES = {
         _MIX_FIXED_SUM,
     ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
     ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
+    ("tensor_engine/rules.py", "_pick", "if", "op.output.name not in means", "true"): _UNRESOLVED,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,

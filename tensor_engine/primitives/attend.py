@@ -7,12 +7,12 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
+from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
 from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
-from ..graph import Graph, Tensor
-from .base import Primitive, count_attrs, finite_keys, visible_keys
+from ..graph import Graph, Tensor, total_size
+from .base import Primitive, RegimeRead, count_attrs, finite_keys, visible_keys
 
 
 class Attend(Primitive):
@@ -23,6 +23,24 @@ class Attend(Primitive):
     claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
 
     builders = ("attend",)
+
+    def multiplicative_inputs(self, op):
+        return ((1, 0),)
+
+    def regime_reads(self, op):
+        # covers only scores that are a contraction behind a softmax; other score producers are not read
+        softmax = op.inputs[0].producer
+        if softmax is None or softmax.kind != "softmax":
+            return ()
+        scores = softmax.inputs[0]
+        contract = scores.producer
+        if contract is None or contract.kind != "contract":
+            return ()
+        contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
+        if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
+            return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
+        return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
+                           ratio_of=scores, diagnostic=True),)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered
@@ -147,7 +165,7 @@ class Attend(Primitive):
         return StepRule(backward, rho_across=across, uses=out, positions=t)
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
 
 def attend(p, v):

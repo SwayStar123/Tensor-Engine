@@ -61,6 +61,8 @@ namespace TensorEngine
 #print axioms lerp_delta_scaling_holds
 #print axioms reshape_forward_identity_holds
 #print axioms reshape_forward_scaling_holds
+#print axioms reshape_backward_scatter_identity_holds
+#print axioms reshape_backward_scatter_scaling_holds
 #print axioms concat_forward_identity_holds
 #print axioms concat_forward_scaling_holds
 #print axioms expand_forward_identity_holds

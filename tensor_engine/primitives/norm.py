@@ -24,6 +24,7 @@ def _eps(op, ctx):
 
 class Norm(Primitive):
     kind = "norm"
+    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
@@ -64,7 +65,7 @@ class Norm(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
         length = total_size(op.attrs["over"]) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
-        return (RegimeRead(0, "input", False, length),)
+        return (RegimeRead(0, "input", False, length, divisor=True),)
 
     def forward(self, op, xs, p, ctx):
         # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates
@@ -108,7 +109,7 @@ class Norm(Primitive):
 
     def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
-                                                        noise=ONE), a)
+                                                        noise=ONE), a, op)
 
     def capture_law(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
@@ -116,9 +117,17 @@ class Norm(Primitive):
             return Law.UNKNOWN
         return laws[0]
 
+    def local_along(self, op, dim, index):
+        if op.attrs.get("stats", "features") != "features":
+            return None             # the statistics' gradient adds a small dense part at every position: not derived
+        return dim not in op.attrs["over"]
+
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
         return [passes(out) | {SCALE}] + [passes(out)] * (op.param is not None)
+
+    def parameter_multiplied_inputs(self, op):
+        return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def homogeneous(self, op):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
@@ -227,7 +236,7 @@ class Norm(Primitive):
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
 
         def normalise(a):
             return self.run(op, [a], None, model.ctx)

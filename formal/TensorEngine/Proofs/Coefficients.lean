@@ -10,8 +10,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Coefficients
-import TensorEngine.Proofs.Coefficients.ActSups
+import TensorEngine.Generated.CoefficientReadoutBrackets
 import TensorEngine.Proofs.Coefficients.DeepTransformerAdam
 import TensorEngine.Proofs.Coefficients.FixedNorm
 import TensorEngine.Proofs.Coefficients.MlpAdam

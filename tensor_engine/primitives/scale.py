@@ -10,6 +10,8 @@ from .base import POSITION, Primitive, passes
 
 class Scale(Primitive):
     kind = "scale"
+    elementwise = True
+    layout_preserving = True
     equivariant = True
     affine = True
     output_factor = True

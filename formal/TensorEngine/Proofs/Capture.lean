@@ -15,6 +15,35 @@ namespace Capture
 
 open Rules.Actions
 
+noncomputable def positionMean {N n : ℕ} (x : Fin N → Fin n → ℝ) : Fin n → ℝ :=
+  fun l => (N : ℝ)⁻¹ * ∑ j, x j l
+
+noncomputable def cotangentMean {m N : ℕ} (y : Fin N → Fin m → ℝ) : Fin m → ℝ :=
+  fun i => (N : ℝ)⁻¹ * ∑ j, y j i
+
+noncomputable def centeredRemainder {m n N : ℕ} (k : ℝ) (y : Fin N → Fin m → ℝ)
+    (x : Fin N → Fin n → ℝ) : Matrix (Fin m) (Fin n) ℝ :=
+  fun i l => k * ∑ j, y j i * (x j l - positionMean x l)
+
+theorem linear_mean_decomposition_identity_holds : linear_mean_decomposition_identity := by
+  intro m n N hN k y x i l
+  have hn : (N : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.ne_of_gt hN)
+  have hb : (N : ℝ) * cotangentMean y i = ∑ j, y j i := by
+    simp [cotangentMean, hn]
+  change Ops.linearWeightVjp k y x i l =
+    (N : ℝ) * k * cotangentMean y i * positionMean x l + centeredRemainder k y x i l
+  simp only [Ops.linearWeightVjp_apply, centeredRemainder]
+  have h : ∑ j, y j i * x j l =
+      (∑ j, y j i) * positionMean x l + ∑ j, y j i * (x j l - positionMean x l) := by
+    rw [Finset.sum_mul]
+    rw [← Finset.sum_add_distrib]
+    apply Finset.sum_congr rfl
+    intro j _
+    ring
+  rw [h]
+  rw [← hb]
+  ring
+
 /-- The eigenvalue map of k Newton-Schulz steps keeps at least (17/25)² of every Gram eigenvalue in [0, 1]. -/
 theorem phi_iterate_ge {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) : (17 / 25) ^ 2 * d ≤ phi^[k] d := by
   have hs0 : 0 ≤ Real.sqrt d := Real.sqrt_nonneg _
@@ -232,6 +261,9 @@ theorem orthogonalise_descent {m n : ℕ} (k : ℕ) (eps : ℝ) (heps : 0 ≤ ep
     _ ≤ (F + eps) * ∑ j, d j * psi k (d j) := mul_le_mul_of_nonneg_left hsum hpos.le
 
 end Capture
+
+theorem linear_mean_decomposition_identity_holds : linear_mean_decomposition_identity :=
+  Capture.linear_mean_decomposition_identity_holds
 
 theorem capture_frame_identity_holds : capture_frame_identity := by
   intro m n N k eps γ g x heps

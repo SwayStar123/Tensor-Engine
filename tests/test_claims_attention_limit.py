@@ -42,7 +42,8 @@ from tensor_engine.calculus import Elementwise
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_INIT_UNIFORM,
-                                  ATTENTION_LIMIT, ATTENTION_STEP2_CLOSED_FORM, ATTENTION_T_STEPS_EXECUTED,
+                                  ATTENTION_LIMIT, ATTENTION_STEP2_CLOSED_FORM, ATTENTION_STEP2_LIMIT,
+                                  ATTENTION_T_STEPS_EXECUTED,
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
@@ -674,6 +675,16 @@ def test_adam_first_step_algebra():
         assert torch.allclose(u, gt / (gt.abs() + eps), rtol=1e-10, atol=1e-14)
 
 
+def test_step2_limit_claim_states_executable_gram_contract():
+    identity = " ".join(ATTENTION_STEP2_LIMIT.lean_identity.split())
+    contract = (
+        "∀ e : Programs.AttnNet.Ch.GramQuery, Programs.AttnNet.Ch.GT η y "
+        "(Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2 "
+        "= Programs.AttnNet.Ch.gramEntry η y e"
+    )
+    assert contract in identity
+
+
 def test_adam_first_step_regimes():
     """`attention_adam_first_step` on the Lean network (S = 2, scores factor 1/n, engine gauge, Adam (0.9, 0.99)):
     the scores' change at step 1 is Theta(eta) at every width for sign-like Adam (eps0 = 1e-12: attention does NOT learn one
@@ -721,6 +732,45 @@ def test_rowmap_oracle_gram_table_and_step2():
                 assert abs(gt(("bo", 1, p), ("fv", q))
                            + eta * dl1[p] * sum(dl0[r] * pm[r, q] for r in range(2))) < 1e-12
                 assert abs(gt(("bo", 1, p), ("bo", 0, q)) - dl0[q] * dl1[p]) < 1e-12
+
+
+def gram_entry_mirror(eta, y, family, *args):  # keep in sync with `Chain.gramEntry`
+    """Python mirror of `Programs.AttnNet.Ch.gramEntry` (Chain.lean), returning the (tag, tag) pair of `queryTags` and the entry."""
+    pe = np.array([[1.0, 0.0], [0.5, 0.5]])         # pEntry: 1 / (p + 1) for q <= p
+    me = pe @ pe.T
+    f1 = [-3 * eta * sum(-y[q] * me[q, p] for q in range(2)) for p in range(2)]
+    delta = lambda a, b: 1.0 if a == b else 0.0     # noqa: E731
+    p, q = args if args else (None, None)
+    return {
+        "emb": ((("emb", p), ("emb", q)), delta(p, q)),
+        "rd": ((("rd",), ("rd",)), 1.0),
+        "qq": ((("fq", p), ("fq", q)), delta(p, q)),
+        "kk": ((("fk", p), ("fk", q)), delta(p, q)),
+        "vv": ((("fv", p), ("fv", q)), delta(p, q)),
+        "qk": ((("fq", p), ("fk", q)), 0.0),
+        "rf0": ((("rd",), ("fo", 0, p)), 0.0),
+        "b0v": ((("bo", 0, p), ("fv", q)), 0.0),
+        "rf1": ((("rd",), ("fo", 1, p)), -eta * sum(me[p, r] * -y[r] for r in range(2))),
+        "f0f1": ((("fo", 0, p), ("fo", 1, q)), me[p, q]),
+        "b1v": ((("bo", 1, p), ("fv", q)), -eta * (f1[p] - y[p]) * sum(-y[r] * pe[r, q] for r in range(2))),
+        "b1b0": ((("bo", 1, p), ("bo", 0, q)), -y[q] * (f1[p] - y[p])),
+    }[family]
+
+
+def test_rowmap_oracle_matches_gram_entry_mirror():
+    """Every `GramQuery` family of `Chain.gramEntry` (mirrored in Python) equals the Gram of the oracle's limit row map."""
+    from experiments.attn_rowmap_oracle import run
+    families = ("emb", "rd", "qq", "kk", "vv", "qk", "rf0", "b0v", "rf1", "f0f1", "b1v", "b1b0")
+    for eta, y in ((0.37, (0.8, -0.55)), (1.0, (0.7, -0.4))):
+        prog, _, z, _, _ = run(eta=eta, y=y)
+        for family in families:
+            for p in range(2):
+                for q in range(2):
+                    (a, b), expected = gram_entry_mirror(eta, y, family, p, q)
+                    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - expected) < 1e-12, (eta, family, p, q)
+    # the oracle can disagree: a perturbed mirror entry is caught
+    (a, b), expected = gram_entry_mirror(1.0, (0.7, -0.4), "b1b0", 1, 0)
+    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - (expected + 1e-3)) > 1e-4
 
 
 def test_round6_claims_say_what_they_do_not_prove():

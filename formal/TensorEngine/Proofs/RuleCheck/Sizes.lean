@@ -89,6 +89,13 @@ theorem SizeTheta.le_rpow {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
   let ⟨_, c2, _, hc2, h⟩ := h
   ⟨c2, hc2, fun N hN => (h N hN).2⟩
 
+theorem SizeTheta.rpow_le {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
+    ∃ c : ℝ, 0 < c ∧ ∀ N : ℝ, 1 ≤ N → N ^ val A r e ≤ c * n N := by
+  obtain ⟨c1, _, hc1, _, h⟩ := h
+  refine ⟨c1⁻¹, inv_pos.2 hc1, fun N hN => ?_⟩
+  rw [inv_mul_eq_div, le_div_iff₀ hc1]
+  linarith [(h N hN).1]
+
 theorem SizeTheta.mul {n m : ℝ → ℕ} {e1 e2 : Exp} (h1 : SizeTheta A r n e1) (h2 : SizeTheta A r m e2) :
     SizeTheta A r (fun N => n N * m N) (e1.add e2) := by
   obtain ⟨a1, a2, ha1, ha2, ha⟩ := h1
