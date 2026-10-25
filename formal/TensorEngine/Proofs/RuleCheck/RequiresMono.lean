@@ -276,6 +276,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .require e => by
     have := kr_eval env e
     simp only [eval]; kr_tac
+  | .fail what => by simp only [eval]; kr_tac
   | .regime operand gain saturates => by
     have := kr_eval env operand
     simp only [eval]; kr_tac
@@ -331,12 +332,6 @@ theorem kr_holds (env : Env) : ∀ c : Cond, KR (holds env c)
   | .le a b => by
     have := kr_eval env a
     have := kr_eval env b
-    simp only [holds]; kr_tac
-  | .isMono e => by
-    have := kr_eval env e
-    simp only [holds]; kr_tac
-  | .isOne e => by
-    have := kr_eval env e
     simp only [holds]; kr_tac
   | .not c => by
     have := kr_holds env c

@@ -4,7 +4,7 @@
    (`python -m tensor_engine.rulelang --write`) emits them into `Rules/Gen.lean` as `RuleSet` values, and `eval` below
    runs them. A value is the list of terms whose max is the scale: `sum` adds every pair of terms (first operand
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`) go through
-   `RuleM` in evaluation order. Only `Mono` evaluation is modelled: `isMono` holds (the solver's symbolic pass is not).
+   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/
@@ -81,8 +81,6 @@ inductive Cond
   | flag (f : Flag)
   | strIn (s : Str) (values : List String)
   | le (a b : Expr)
-  | isMono (e : Expr)
-  | isOne (e : Expr)
   | not (c : Cond)
   | and (a b : Cond)
   | or (a b : Cond)
@@ -284,10 +282,6 @@ def holds (env : Env) : Cond → RuleM Bool
     let x ← oneTerm (← eval env a)
     let y ← oneTerm (← eval env b)
     return x.le y
-  | .isMono e => do
-    let _ ← oneTerm (← eval env e)
-    return true
-  | .isOne e => do return (← oneTerm (← eval env e)) == Exp.one
   | .not c => do return !(← holds env c)
   | .and a b => do if (← holds env a) then holds env b else pure false
   | .or a b => do if (← holds env a) then pure true else holds env b

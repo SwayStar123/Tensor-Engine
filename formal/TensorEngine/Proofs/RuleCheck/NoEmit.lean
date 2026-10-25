@@ -175,7 +175,7 @@ def Expr.emitFree : Expr → Bool
   | .case _ cases => cases.emitFree
   | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
   | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
-  | .input _ | .change _ | .var _ | .attr _ | .unit | .none | .ref _ => true
+  | .input _ | .change _ | .var _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
 
 def Args.emitFree : Args → Bool
   | .nil => true
@@ -186,7 +186,7 @@ def Cases.emitFree : Cases → Bool
   | .cons _ e rest => e.emitFree && rest.emitFree
 
 def Cond.emitFree : Cond → Bool
-  | .absent e | .isMono e | .isOne e => e.emitFree
+  | .absent e => e.emitFree
   | .le a b => a.emitFree && b.emitFree
   | .not c => c.emitFree
   | .and a b | .or a b => a.emitFree && b.emitFree
@@ -300,6 +300,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
     simp only [eval]; ke_tac
+  | .fail what, _ => by simp only [eval]; ke_tac
   | .regime operand gain saturates, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env operand h.1
@@ -363,14 +364,6 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     simp only [Cond.emitFree, Bool.and_eq_true] at h
     have := ke_eval env a h.1
     have := ke_eval env b h.2
-    simp only [holds]; ke_tac
-  | .isMono e, h => by
-    simp only [Cond.emitFree] at h
-    have := ke_eval env e h
-    simp only [holds]; ke_tac
-  | .isOne e, h => by
-    simp only [Cond.emitFree] at h
-    have := ke_eval env e h
     simp only [holds]; ke_tac
   | .not c, h => by
     simp only [Cond.emitFree] at h

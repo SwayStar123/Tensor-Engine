@@ -9,9 +9,9 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..exponents import ONE, Mono
-from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input, IsMono,
-               IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
+from ..exponents import ONE
+from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
+               Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
                Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
@@ -98,10 +98,6 @@ def holds(cond: Cond, env) -> bool:
         return _str(cond.s, env) in cond.values
     if isinstance(cond, Le):
         return _one(evaluate(cond.a, env), "le").le(_one(evaluate(cond.b, env), "le"))
-    if isinstance(cond, IsMono):
-        return isinstance(_one(evaluate(cond.e, env), "is_mono"), Mono)
-    if isinstance(cond, IsOne):
-        return _one(evaluate(cond.e, env), "is_one") == ONE
     if isinstance(cond, Not):
         return not holds(cond.c, env)
     if isinstance(cond, And):

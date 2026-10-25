@@ -247,16 +247,6 @@ class Le(Cond):
 
 
 @dataclass(frozen=True, eq=False)
-class IsMono(Cond):
-    e: Expr                     # one term, an evaluated exponent (not the solver's symbolic one)
-
-
-@dataclass(frozen=True, eq=False)
-class IsOne(Cond):
-    e: Expr                     # one term, equal to ONE
-
-
-@dataclass(frozen=True, eq=False)
 class Not(Cond):
     c: Cond
 

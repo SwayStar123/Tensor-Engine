@@ -9,7 +9,7 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, Fail, If, Input, IsMono, Le, Let, MaxOf,
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let, MaxOf,
                                     Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
 from tensor_engine.rulelang.semantics import delta as run_delta
@@ -186,14 +186,6 @@ def test_let_maxof_and_case():
     assert with_fn("b") == [W] and with_fn("c") == [Mono()]
     with pytest.raises(NotImplementedError):
         with_fn("d")
-
-
-def test_is_mono_separates_the_solvers_symbolic_exponents():
-    """The solver's linear-program pass runs the same rules on `Affine` exponents (`IsMono` false there); the Lean
-    semantics models `Mono` evaluation only."""
-    rs = RuleSet("t", If(IsMono(Input(0)), ONE_, NOTHING), NOTHING, ())
-    assert run_forward(rs, _Op(), [W], None, _Ctx()) == [Mono()]
-    assert run_forward(rs, _Op(), [Affine.var(LPVar("s", "p"))], None, _Ctx()) == []
 
 
 def test_a_failing_rule_raises_its_message():

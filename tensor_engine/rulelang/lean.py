@@ -6,7 +6,7 @@ import textwrap
 from pathlib import Path
 
 from . import (DIRECTIONS, Absent, And, Attr, Case, Cat, Change, Claim, Do, Else, Emit, Expr, Fail, Flag, If, Input,
-               IsMono, IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
+               Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Attr, Unit)       # not worth a name of their own
@@ -118,10 +118,6 @@ def cond(c, names: dict | None = None) -> str:
         return f"(.strIn {str_(c.s)} [{', '.join(map(_string, c.values))}])"
     if isinstance(c, Le):
         return f"(.le {expr(c.a, names)} {expr(c.b, names)})"
-    if isinstance(c, IsMono):
-        return f"(.isMono {expr(c.e, names)})"
-    if isinstance(c, IsOne):
-        return f"(.isOne {expr(c.e, names)})"
     if isinstance(c, Not):
         return f"(.not {cond(c.c, names)})"
     if isinstance(c, And):
