@@ -1,12 +1,13 @@
 """Solver certificates (claim `lp_certificate`, `tensor_engine/claims/solver_certificates.py`).
 
-The engine's exponents come from float LP solves (HiGHS) rationalised with `limit_denominator(1000)`. For the
-certified derivations, every lexicographic solve of `derive`'s final `_solve` gets an exact certificate
-(point + dual multipliers); Lean's kernel checks them (formal/TensorEngine/Proofs/Solver/<Name>.lean, built by
-`tests/test_claims.py -k Solver`). Here: the files are current, every certificate verifies in exact arithmetic,
-the certified optima are the engine's (per solve, and `derive`'s returned rules, envelopes included, along each
-solved axis or ray), perturbed certificates are rejected, and the certifier catches rounding errors. The uniqueness
-data (order independence, trade-offs, face bounds) is checked in tests/test_uniqueness.py."""
+The engine's exponents come from float LP solves (HiGHS); each lexicographic stage takes the exact bound of its
+rationalised dual. For the certified derivations, every lexicographic solve of `derive`'s final `_solve` gets an
+exact certificate (point + dual multipliers); Lean's kernel checks them
+(formal/TensorEngine/Proofs/Solver/<Name>.lean, built by `tests/test_claims.py -k Solver`). Here: the files are
+current, every certificate verifies in exact arithmetic, the certified optima are the engine's (per solve, and
+`derive`'s returned rules, envelopes included, along each solved axis or ray), perturbed certificates are rejected,
+and the certifier catches rounding errors. The uniqueness data (order independence, trade-offs, face bounds) is
+checked in tests/test_uniqueness.py."""
 import dataclasses
 import re
 from fractions import Fraction
@@ -399,13 +400,14 @@ def _one_variable_lp(coef: int, const: int):
     return sc.LexSolve(rows, [x], [x], "width", {}, solution), x
 
 
-def test_rounding_error_of_the_engine_is_caught():
-    """max x s.t. 1001 x <= 1: the optimum 1/1001 rationalises (denominator <= 1000) to 1/1000, which is
-    infeasible. The engine returns it; the certifier refuses it."""
+def test_a_rounding_error_is_caught():
+    """max x s.t. 1001 x <= 1: the engine returns the exact optimum 1/1001 and certifies it; the rationalised float
+    1/1000 (denominator <= 1000) is infeasible and the certifier refuses it."""
     call, x = _one_variable_lp(1001, 1)
-    assert call.solution[x] == F(1, 1000)
+    assert call.solution[x] == F(1, 1001)
+    assert sc.verify(sc.certify(call, "lp0")) == []
     with pytest.raises(ValueError, match="infeasible"):
-        sc.certify(call, "lp0")
+        sc.certify(dataclasses.replace(call, solution={x: F(1, 1000)}), "lp0")
 
 
 def test_dual_multipliers_are_repaired_exactly():

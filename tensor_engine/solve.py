@@ -74,8 +74,9 @@ from .errors import CaseSplitLimitError, CertificateValidationError, DerivationE
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
-from .lp import SearchCertificate, SearchNode, highs_status
-from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
+from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
+from .lp import TOL, FeasibleRows, adjusted, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
@@ -90,11 +91,38 @@ NO_CHANGE = {c: None for c in CHANNELS}
 
 
 class Infeasible(DerivationError):
-    """No point satisfies the rows (with the pins)."""
+    """No point satisfies the rows (with the pins). Pruned branches raise it routinely, so ``conflict`` (a callable
+    returning the conflicting rows' description) runs only when the message is read."""
 
-    def __init__(self, reason: str, axis=None):
+    def __init__(self, reason: str, axis=None, conflict=None):
         super().__init__(reason if axis is None else f"[{axis}] {reason}")
-        self.reason = reason
+        self._reason, self._axis, self._conflict, self._failure = reason, axis, conflict, None
+
+    @property
+    def reason(self) -> str:
+        """Raises the CertificateValidationError of a failed conflict witness on every read."""
+        if self._conflict is not None:
+            conflict, self._conflict = self._conflict, None
+            try:
+                self._reason += f"; conflicting rows: {conflict()}"
+            except CertificateValidationError as error:
+                self._failure = error
+        if self._failure is not None:      # a fresh copy: re-raising one instance grows its traceback per read
+            raise type(self._failure)(*self._failure.args) from self._failure.__cause__
+        return self._reason
+
+    def _text(self) -> str:
+        try:
+            return self.reason
+        except CertificateValidationError as error:      # `str` must not fail: tracebacks and logs would hide it
+            return f"{self._reason} (conflict witness failed: {error})"
+
+    def __str__(self) -> str:
+        return self._text() if self._axis is None else f"[{self._axis}] {self._text()}"
+
+    def __reduce__(self):
+        self._text()
+        return type(self), (self._reason, self._axis), {"_failure": self._failure}
 
 
 class Unbounded(DerivationError):
@@ -1206,6 +1234,70 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     return search
 
 
+def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int, Fraction]:
+    """An exact Farkas witness over the canonical minimal infeasible subset: the deletion filter over all rows in
+    reverse row order, i.e. the irreducible subset with the smallest characteristic vector read from the last row.
+    It keeps early rows, which on the shipped models name the stated bounds. Rows a witness avoids are dropped without
+    an LP (witnesses are steered toward early rows); the final exact witness proves every removal, and an exact point
+    of the kept rows without r proves each kept row needed."""
+    m = len(exact_rows)
+    reduced = [({i: c for i, c in form.items() if i not in pins}, adjusted((form, bound), pins))
+               for form, bound in exact_rows]          # the pins substituted once
+
+    def support(subset: list[int]) -> set[int] | None:
+        found = farkas_support([reduced[i] for i in subset], n, pins, [float(i + 1) for i in subset])
+        return None if found is None else {subset[k] for k in found}
+
+    kept = list(range(m))
+    witness = support(kept)
+    if witness is None:
+        raise FeasibleRows("the rows are feasible")
+    for r in reversed(range(m)):
+        if r not in witness:
+            kept.remove(r)
+            continue
+        rest = [i for i in kept if i != r]
+        found = support(rest) if rest else None
+        if found is None:
+            if rest:
+                try:
+                    _exact_point([exact_rows[i] for i in rest], n, pins)
+                except ValueError as error:
+                    raise ValueError(f"no exact point proves row {r} of the conflict needed: {error}") from error
+            continue
+        kept, witness = rest, found
+    final = infeasibility_witness([exact_rows[i] for i in kept], n, pins)
+    return {kept[k]: y for k, y in final.items()}
+
+
+def _exact_point(exact_rows, n: int, pins: dict[int, Fraction]) -> list[Fraction]:
+    """An exact point of rows with the pins (rows the Farkas LP found feasible); ValueError when there is none."""
+    result = Polyhedron(exact_rows, n).maximize({}, pins)
+    if not result.optimal:
+        raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
+    return rational_point(exact_rows, pins, result.x)
+
+
+def _infeasible(constraint_set: str, rows, exact_rows, variables: list[Var], pins: dict[int, Fraction], axis,
+                status: str) -> Infeasible:
+    """The error of an infeasible LP; its message names a minimal set of conflicting rows (their tensors and ops) and
+    the pinned variables the conflict uses. A witness that cannot be built is a solver or certificate bug."""
+    def conflict() -> str:
+        try:
+            witness = _minimal_conflict(exact_rows, len(variables), pins)
+        except ValueError as error:
+            raise CertificateValidationError(
+                f"[{axis}] HiGHS {status}: {constraint_set} reported infeasible but its conflict is not certified: {error}"
+            ) from error
+        named = list(dict.fromkeys(str(rows[r][1]) for r in sorted(witness)))
+        used = [str(variables[i]) for i in sorted(pins)
+                if sum(y * exact_rows[r][0].get(i, 0) for r, y in witness.items())]
+        return "; ".join(named) + (f", under the pinned values of {', '.join(used)}" if used else "")
+
+    return Infeasible(f"no stable parameterization exists: HiGHS {status}; {constraint_set} are infeasible",
+                      axis=axis, conflict=conflict)
+
+
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                        pinned: dict[Var, Fraction], point: list | None = None,
                        constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
@@ -1246,7 +1338,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     solution = dict(pinned)
     certifying = _solve_certificates.get() is not None
-    fixed_indices = {index[v]: value for v, value in pinned.items() if v in index}
+    requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
+    fixed_indices = dict(requested_pins)       # grows by each solved variable
     steps = []
     previous = None
     for v in order:
@@ -1262,22 +1355,31 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
                             _ray(model, variables), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
-            name = model.modelStatusToString(status)
-            raise Infeasible(f"no stable parameterization exists: HiGHS {name}; {constraint_set} are infeasible",
-                             axis=axis)
-        value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
+            raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis,
+                              model.modelStatusToString(status))
+        solved = model.getSolution()
+        try:
+            dual = exact_dual(exact_rows, fixed_indices, {i: Fraction(1)},
+                              np.maximum(-np.array(solved.row_dual), 0.0))
+        except ValueError as error:
+            raise CertificateValidationError(f"[{axis}] exact dual of stage {v}: {error}") from error
+        # fix the exact upper bound of a feasible dual (HiGHS's maximum within TOL; attained by the certified point
+        # when certifying) rather than a rounding of HiGHS's value, which can exceed the maximum
+        value = sum(y * adjusted(exact_rows[r], fixed_indices) for r, y in dual.items())
+        if abs(float(value) - solved.col_value[i]) > TOL * max(1.0, abs(solved.col_value[i])):
+            raise CertificateValidationError(
+                f"[{axis}] exact dual of stage {v}: bound {value} != HiGHS maximum {solved.col_value[i]}")
         solution[v] = value
         if certifying:
-            try:
-                dual = exact_dual(exact_rows, len(variables), set(fixed_indices), i,
-                                  np.maximum(-np.array(model.getSolution().row_dual), 0.0))
-            except ValueError as error:
-                raise CertificateValidationError(f"[{axis}] certificate stage {v}: {error}") from error
             steps.append((i, dual))
         fixed_indices[i] = value
         if point is not None:
-            point[:] = list(model.getSolution().col_value)
+            point[:] = list(solved.col_value)
         model.changeColBounds(i, float(value), float(value))
+    status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
+    if status is not None and status != highspy.HighsModelStatus.kOptimal:
+        raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis,
+                          model.modelStatusToString(status))
     certificates = _solve_certificates.get()
     if certificates is not None:
         try:
@@ -1294,11 +1396,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             point=primal,
             steps=steps,
             objectives=list(requested_objectives),
-            pin_values=fixed_indices | {},
+            pin_values=requested_pins,
             weights=dict(weights),
         )
-        requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
-        certificate.pin_values = requested_pins
         problems = verify_certificate(certificate, rows=exact_rows,
                                       objectives=requested_objectives, pins=requested_pins)
         if problems:
@@ -1991,7 +2091,7 @@ PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 
 
 def _reason(error) -> str:
-    return getattr(error, "reason", str(error))
+    return error.reason if isinstance(error, (Infeasible, Unbounded)) else str(error)
 
 
 def _conflict(error: Infeasible) -> str:
@@ -2017,8 +2117,9 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w), stability)
         except (Infeasible, Unbounded) as error:
-            failed.setdefault(frozenset(a for a, x in w.items() if x),
-                              f"{ray_label(w)} ({_reason(error)})")
+            key = frozenset(a for a, x in w.items() if x)
+            if key not in failed:
+                failed[key] = f"{ray_label(w)} ({_reason(error)})"
             return None
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes

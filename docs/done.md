@@ -51,6 +51,10 @@
   `derive` reports a binding ball or a sup-norm ball over a growing length as not derived, else states the ball
   inactive or clipping at most an O(1) factor; `derive_for` also reports a ball on a weight manifold. A gauge
   multiplier on a balled table rejects.
+- **P0.10 infeasible LPs name a minimal conflicting row set (2026-10-23).** LP infeasibility raises `Infeasible` naming
+  the canonical minimal conflicting rows (the reverse-row-order deletion filter, exactly certified) and the pins they
+  use (computed when read); a missing witness is a `CertificateValidationError`.
+
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.
