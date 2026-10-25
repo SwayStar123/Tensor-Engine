@@ -5,11 +5,12 @@
    `zStar ξ` and limit outer rows `PhiRow o t ξ`. The family is CONSISTENT when every Of o t is the limit of its
    outer average under this limit law: Of o t a = E Q_t(a, PhiRow o t) (`Form`). A consistent family of
    Lipschitz outer functions exists (`exists_consistent`): Of o t is defined by recursion over the event index of
-   its slot (`outerRec`), each from the limit of the program whose earlier outer functions are already defined
+   its slot (`EventRec.star`), each from the limit of the program whose earlier outer functions are already defined
    (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Mirrors `AdamMlp.Consistent`. -/
 import TensorEngine.Proofs.AttentionAdam.OuterForms
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
+import TensorEngine.Proofs.Programs.Adam.OuterRec
 
 open MeasureTheory Finset
 
@@ -206,78 +207,37 @@ section Construct
 
 variable (c : Cfg S d) (T : ℕ)
 
-/-- Extend a flat history by zeros. -/
-def extV {t : ℕ} (a : Fin (t * S) → ℝ) : ℕ → ℝ := fun k => if h : k < t * S then a ⟨k, h⟩ else 0
-
-/-- Read a family from a sequence O over the event indices. -/
-def famOf (O : ℕ → (ℕ → ℝ) → ℝ) : OuterFns S := fun o t a => O (idx (oSlot o t : Slot S d)) (extV a)
-
-/-- The recursion: the outer function at event e from the limit of the program whose earlier ones are defined. -/
-def outerRec (e : ℕ) (h : ℕ → ℝ) : ℝ :=
+/-- The outer event of an event index. -/
+def evDec (e : ℕ) : Option (Outer S × ℕ) :=
   match dec (S := S) (d := d) e with
-  | some (.zf μ t p) => Form c T (famOf (d := d) fun e' => if _he : e' < e then outerRec e' else fun _ => 0)
-      (.fwd μ p) t (fun k => h k)
-  | some (.za t) => Form c T (famOf (d := d) fun e' => if _he : e' < e then outerRec e' else fun _ => 0)
-      .bwd t (fun k => h k)
-  | _ => 0
-termination_by e
-decreasing_by all_goals exact _he
+  | some (.zf μ t p) => some (.fwd μ p, t)
+  | some (.za t) => some (.bwd, t)
+  | _ => none
 
-/-- The truncation of the recursion below e. -/
-def trunc (e : ℕ) : ℕ → (ℕ → ℝ) → ℝ := fun e' => if e' < e then outerRec c T e' else fun _ => 0
+lemma evDec_idx (o : Outer S) (t : ℕ) : evDec (d := d) (idx (oSlot o t : Slot S d)) = some (o, t) := by
+  cases o <;> simp only [evDec, oSlot, dec_idx]
 
-/-- The constructed family. -/
-def Ostar : OuterFns S := famOf (d := d) (outerRec c T)
+/-- The constructed family: the outer function of each event from the limit of the program whose earlier ones are
+    already defined (`EventRec.star` over the event index of its slot). -/
+def Ostar : OuterFns S :=
+  EventRec.star (fun t => t * S) (fun o t => idx (oSlot o t : Slot S d)) (evDec (d := d)) (Form c T)
 
-lemma extV_apply {t : ℕ} (a : Fin (t * S) → ℝ) : (fun k : Fin (t * S) => extV a k) = a := by
-  funext k
-  simp [extV, k.isLt]
-
-lemma outerRec_slot (o : Outer S) (t : ℕ) (h : ℕ → ℝ) :
-    outerRec c T (idx (oSlot o t : Slot S d)) h =
-      Form c T (famOf (d := d) (trunc c T (idx (oSlot o t : Slot S d)))) o t (fun k => h k) := by
-  rw [outerRec]
-  cases o <;> simp only [oSlot, dec_idx] <;> rfl
-
-lemma Ostar_eq (o : Outer S) (t : ℕ) :
-    Ostar c T o t = Form c T (famOf (d := d) (trunc c T (idx (oSlot o t : Slot S d)))) o t := by
-  funext a
-  show outerRec c T _ (extV a) = _
-  rw [outerRec_slot, extV_apply]
-
-lemma famOf_trunc (e : ℕ) (o : Outer S) (t : ℕ) :
-    famOf (d := d) (trunc c T e) o t = if idx (oSlot o t : Slot S d) < e then Ostar c T o t else fun _ => 0 := by
-  funext a
-  unfold famOf trunc
-  split_ifs <;> rfl
-
-lemma agree_trunc (e : ℕ) : FamAgree (d := d) e (famOf (d := d) (trunc c T e)) (Ostar c T) := fun o t he => by
-  simp only [famOf_trunc, he, ↓reduceIte]
+lemma Ostar_eq (o : Outer S) (t : ℕ) : Ostar c T o t = Form c T (EventRec.famOf (fun t => t * S)
+    (fun o t => idx (oSlot o t : Slot S d)) (EventRec.trunc (fun t => t * S) (fun o t => idx (oSlot o t : Slot S d))
+      (evDec (d := d)) (Form c T) (idx (oSlot o t : Slot S d)))) o t :=
+  EventRec.star_eq _ _ _ _ evDec_idx o t
 
 /-- **The constructed family is consistent.** -/
-theorem consistent_star : Consistent c T (Ostar c T) := by
-  intro o t a
-  rw [Ostar_eq]
-  unfold Form
-  rw [PhiRow_fam T o t (agree_trunc c T _)]
+theorem consistent_star : Consistent c T (Ostar c T) := fun o t a =>
+  congrFun (EventRec.star_fix _ _ _ (Form c T) evDec_idx (fun _ _ o t h => by
+    unfold Form
+    rw [PhiRow_fam T o t h]) o t) a
 
 variable {c}
 
 /-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : Reg c) : OuterPL (Ostar c T) := by
-  have key : ∀ e, ∀ o t, idx (oSlot o t : Slot S d) = e → ∃ L, PseudoLipschitz (Ostar c T o t) L 0 := by
-    intro e
-    induction e using Nat.strong_induction_on with
-    | _ e ih =>
-    intro o t he
-    have hO : OuterPL (famOf (d := d) (trunc c T e)) := fun o' t' => by
-      rw [famOf_trunc]
-      split_ifs with h'
-      · exact ih _ h' o' t' rfl
-      · exact ⟨0, fun u u' => by simp⟩
-    rw [Ostar_eq, he]
-    exact Form_pl hc T hO o t
-  exact fun o t => key _ o t rfl
+theorem outerPL_star (hc : Reg c) : OuterPL (Ostar c T) :=
+  EventRec.star_pl _ _ _ (Form c T) evDec_idx fun _ hF => Form_pl hc T hF
 
 /-- **A consistent family of Lipschitz limit outer functions exists.** -/
 theorem exists_consistent (hc : Reg c) : ∃ Of : OuterFns S, OuterPL Of ∧ Consistent c T Of :=
