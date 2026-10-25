@@ -146,9 +146,11 @@ lemma CQ_gyR {t : ℕ} (hG : Good c T Of (base S d (11 + 10 * t))) (hT : t ≤ T
     CQ c T Of fun u z => gyR c u z t p :=
   CQ_dl_mul hc hO hRS hG hT p (CQ_vR hc hO hRS (hG.below (by omega)) hT) (genPL_vR hc t)
 
-omit hc hO hRS in
-lemma CQ_gAR {t : ℕ} (hG : Good c T Of (base S d (13 + 10 * t))) (p : Fin S) : CQ c T Of fun u z => gAR c u z t p :=
-  CQ_sub (hG.slot_col _ (by major_tac)) (CQ_const_mul (hG.slot_ev _ (by major_tac)) _)
+lemma CQ_gAR {t : ℕ} (hG : Good c T Of (base S d (13 + 10 * t))) (hT : t ≤ T) (p : Fin S) :
+    CQ c T Of fun u z => gAR c u z t p :=
+  CQ_dl_mul hc hO hRS (hG.below (by omega)) hT p
+    (CQ_sub (hG.slot_col _ (by major_tac)) (CQ_const_mul (hG.slot_ev _ (by major_tac)) _))
+    (GenPL.sub (genPL_col _) (GenPL.const_mul (genPL_ev _) _))
 
 section Signals
 
@@ -166,7 +168,7 @@ lemma CQ_dS_mul (p q : Fin S) {r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hr 
     (fun _ Ws i => dSR_aZ Ws i t p q) (fun _ Ws i => dSR_idZ hT Ws i p q)
 
 lemma CQ_gVR (q : Fin S) : CQ c T Of fun u z => gVR c u z t q :=
-  CQ_sum fun p => CQ_mul_scl (CQ_gAR (hG.below (by omega)) p) (msBdd_iq hc hO hRS _ (genPL_gAR t p))
+  CQ_sum fun p => CQ_mul_scl (CQ_gAR hc hO hRS (hG.below (by omega)) hT.le p) (msBdd_iq hc hO hRS _ (genPL_gAR hc t p))
     (SCl_P (fun k => hG.scl hc hO hRS trivial (idx_lt_base_of (by simp only [Slot.major]; omega))) q)
     (fun _ Ws i => pR_aZ Ws i t p q) (fun _ Ws i => pR_idZ (by omega) Ws i p q)
 
@@ -198,29 +200,29 @@ lemma CQ_rgt (μ : Fin 4) {r : ℕ} (p : Fin S) (hG : Good c T Of (base S d (Slo
   · exact CQ_hR hG h1 p
   · exact CQ_aR hc hO hRS (hG.below (h3 rfl)) hT p
 
-/-- The row of outer event (o, t, p), below the major of its slot. -/
-lemma CQ_oRow (o : Outer) {t : ℕ} (p : Fin S) (hG : Good c T Of (base S d (oSlot o t p : Slot S d).major))
-    (hT : t ≤ T) (hTb : o = .bwd → t < T) (k : Fin (t * S + t * S + 1)) : CQ c T Of fun u z => oRow c o t p u z k := by
-  have hm : 4 + 10 * t ≤ (oSlot o t p : Slot S d).major := by cases o <;> oslot_tac
+/-- The row of outer event (o, t), below the major of its slot. -/
+lemma CQ_oRow (o : Outer S) {t : ℕ} (hG : Good c T Of (base S d (oSlot o t : Slot S d).major))
+    (hT : t ≤ T) (k : Fin (t * S + t * S + 1)) : CQ c T Of fun u z => oRow c o t u z k := by
+  have hm : 4 + 10 * t ≤ (oSlot o t : Slot S d).major := by cases o <;> oslot_tac
   unfold oRow
   by_cases h1 : (k : ℕ) < t * S
   · simp only [h1, ↓reduceDIte]
     have hr := (unflat (S := S) (t := t) ⟨k, h1⟩).1.isLt
     have hG' : Good c T Of (base S d (14 + 10 * (unflat (S := S) (t := t) ⟨k, h1⟩).1)) := hG.below (by omega)
     cases o with
-    | fwd μ => exact CQ_lft hc hO hRS hG' (by omega) μ _
+    | fwd μ _ => exact CQ_lft hc hO hRS hG' (by omega) μ _
     | bwd => exact CQ_rgt hc hO hRS 3 _ (hG.below (by oslot_tac)) (by omega)
   simp only [h1, ↓reduceDIte]
   by_cases h2 : (k : ℕ) < t * S + t * S
   · simp only [h2, ↓reduceDIte]
     have hr := (unflat (S := S) (t := t) ⟨k - t * S, by omega⟩).1.isLt
     cases o with
-    | fwd μ => exact CQ_rgt hc hO hRS μ _ (hG.below (by oslot_tac)) (by omega)
+    | fwd μ _ => exact CQ_rgt hc hO hRS μ _ (hG.below (by oslot_tac)) (by omega)
     | bwd => exact CQ_lft hc hO hRS (hG.below (by omega)) (by omega) 3 _
   simp only [h2, ↓reduceDIte]
   cases o with
-  | fwd μ => exact CQ_rgt hc hO hRS μ p hG hT
-  | bwd => exact CQ_gyR hc hO hRS (hG.below (by oslot_tac)) hT p
+  | fwd μ p => exact CQ_rgt hc hO hRS μ p hG hT
+  | bwd => exact CQ_vR hc hO hRS (hG.below (by oslot_tac)) hT
 
 /-- The input of a slot. -/
 lemma CQ_phiSlot (s : Slot S d) (hG : Good c T Of (base S d s.major)) (hs : idx s < K S d T) :
@@ -231,7 +233,7 @@ lemma CQ_phiSlot (s : Slot S d) (hG : Good c T Of (base S d s.major)) (hs : idx 
   cases s with
   | fw μ p => exact CQ_hR hG (by simp only [Slot.major]; omega) p
   | fo t p => exact CQ_aR hc hO hRS hG (by simp only [Slot.major] at hm; omega) p
-  | bo t p => exact CQ_gyR hc hO hRS hG (by simp only [Slot.major] at hm; omega) p
+  | bo t => exact CQ_vR hc hO hRS (hG.below (by major_tac)) (by simp only [Slot.major] at hm; omega)
   | _ => exact close_refl _
 
 end Rows

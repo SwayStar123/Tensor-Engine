@@ -83,15 +83,15 @@ lemma idZ_mom {s : Slot S d} (hs : IsMom s) (i : Fin n) : idZ c T Of Ws i (idx s
   cases s <;> first | rfl | exact absurd hs id
 
 /-- Under consistency, the ideal outer event is the limit of the outer form at the row. -/
-lemma idZ_outer (hcons : Consistent c T Of) (o : Outer) (t : ℕ) (p : Fin S) (i : Fin n) :
-    idZ c T Of Ws i (idx (oSlot o t p : Slot S d)) = Outer.outerLim (stdPi (K S d T)) (PhiRow c T Of o t p) (Q c t)
-      (oRow c o t p (idA c T Of Ws i) (idZ c T Of Ws i)) := by
+lemma idZ_outer (hcons : Consistent c T Of) (o : Outer S) (t : ℕ) (i : Fin n) :
+    idZ c T Of Ws i (idx (oSlot o t : Slot S d)) = Outer.outerLim (stdPi (K S d T)) (PhiRow c T Of o t) (Q c t)
+      (oRow c o t (idA c T Of Ws i) (idZ c T Of Ws i)) := by
   show idealZ c Of _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
   rw [dec_idx]
   have h : ∀ k, embA (oHist c o t (idA c T Of Ws i) (idealZ c Of (idA c T Of Ws i) (eg (idMo c T Of Ws)))) (iA k)
-      = oRow c o t p (idA c T Of Ws i) (idZ c T Of Ws i) (iA k) := fun k => by rw [embA_iA, oRow_iA]
+      = oRow c o t (idA c T Of Ws i) (idZ c T Of Ws i) (iA k) := fun k => by rw [embA_iA, oRow_iA]
   cases o <;>
   · simp only [oSlot, evIdealSlot]
     rw [hcons]

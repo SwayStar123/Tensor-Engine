@@ -27,7 +27,7 @@ structure Reg (c : Cfg S d) : Prop where
   εpos : 0 < c.adam.ε
 
 /-- The limit outer functions are Lipschitz (pseudo-Lipschitz of degree 0, sup norm). -/
-def OuterPL (Of : OuterFns S) : Prop := ∀ o t p, ∃ L, PseudoLipschitz (Of o t p) L 0
+def OuterPL (Of : OuterFns S) : Prop := ∀ o t, ∃ L, PseudoLipschitz (Of o t) L 0
 
 variable {c : Cfg S d}
 
@@ -87,9 +87,8 @@ lemma plx_vR {t : ℕ} (hE : base S d (4 + 10 * t) ≤ E) : Plx fun v => vR c (U
 lemma plx_gyR {t : ℕ} (hE : base S d (11 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => gyR c (U v) (Zs v) t p :=
   ((plx_ev hZ hE _ (by major_tac)).comp (hc.dl p)).mul (plx_vR hc hU hZ ((base_mono (by omega)).trans hE))
 
-omit hc in
 lemma plx_gAR {t : ℕ} (hE : base S d (13 + 10 * t) ≤ E) (p : Fin S) : Plx fun v => gAR c (U v) (Zs v) t p :=
-  (hU _).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac)))
+  ((plx_ev hZ hE _ (by major_tac)).comp (hc.dl p)).mul ((hU _).sub ((plx_const _).mul (plx_ev hZ hE _ (by major_tac))))
 
 omit hc hU in
 lemma plx_dSR {t : ℕ} (hE : base S d (14 + 10 * t) ≤ E) (p q : Fin S) : Plx fun v => dSR (d := d) (Zs v) t p q := by
@@ -104,10 +103,9 @@ section Signals
 variable {t : ℕ} (hE : base S d (14 + 10 * t) ≤ E)
 include hE
 
-omit hc in
 lemma plx_gVR (q : Fin S) : Plx fun v => gVR c (U v) (Zs v) t q :=
   AdamMlp.Plx.sum _ fun p _ => (plx_softmax hZ ((base_mono (by omega)).trans hE) p q).mul
-    (plx_gAR hU hZ ((base_mono (by omega)).trans hE) p)
+    (plx_gAR hc hU hZ ((base_mono (by omega)).trans hE) p)
 
 omit hc in
 lemma plx_gQR (p : Fin S) : Plx fun v => gQR c (U v) (Zs v) t p :=
@@ -121,7 +119,7 @@ lemma plx_lft (μ : Fin 4) (p : Fin S) : Plx fun v => lft c (U v) (Zs v) μ t p 
   fin_cases μ
   · exact plx_gQR hU hZ hE p
   · exact plx_gKR hU hZ hE p
-  · exact plx_gVR hU hZ hE p
+  · exact plx_gVR hc hU hZ hE p
   · exact plx_gyR hc hU hZ ((base_mono (by omega)).trans hE) p
 
 omit hc in
@@ -134,19 +132,19 @@ lemma plx_rgt (μ : Fin 4) (p : Fin S) : Plx fun v => rgt c (U v) (Zs v) μ t p 
 
 end Signals
 
-lemma plx_oHist (o : Outer) {t : ℕ} (hE : base S d (4 + 10 * t) ≤ E) (k : Fin (t * S)) :
+lemma plx_oHist (o : Outer S) {t : ℕ} (hE : base S d (4 + 10 * t) ≤ E) (k : Fin (t * S)) :
     Plx fun v => oHist c o t (U v) (Zs v) k := by
   have hr := (unflat k).1.isLt
   have hE' : base S d (14 + 10 * (unflat k).1) ≤ E := (base_mono (by omega)).trans hE
   cases o with
-  | fwd μ => exact plx_lft hc hU hZ hE' μ _
+  | fwd μ _ => exact plx_lft hc hU hZ hE' μ _
   | bwd => exact plx_rgt hU hZ hE' 3 _
 
 lemma plx_phiSlot (s : Slot S d) (hE : base S d s.major ≤ E) : Plx fun v => phiSlot c s (U v) (Zs v) := by
   cases s with
   | fw μ p => exact plx_hR hU p
   | fo t p => exact plx_aR hU hZ hE p
-  | bo t p => exact plx_gyR hc hU hZ hE p
+  | bo t => exact plx_vR hc hU hZ ((base_mono (by major_tac)).trans hE)
   | _ => exact plx_const 1
 
 lemma plx_psiSlot (s : Slot S d) (hE : base S d s.major ≤ E) : Plx fun v => psiSlot c s (U v) (Zs v) := by
@@ -159,7 +157,7 @@ lemma plx_psiSlot (s : Slot S d) (hE : base S d s.major ≤ E) : Plx fun v => ps
       exact (plx_vR hc hU hZ ((base_mono (by omega)).trans hE)).mul (plx_yR hU hZ hE p)
   | dp t p q =>
       simp only [Slot.major] at hE
-      exact (plx_gAR hU hZ hE p).mul (plx_xR hU hZ ((base_mono (by omega)).trans hE) 2 q)
+      exact (plx_gAR hc hU hZ hE p).mul (plx_xR hU hZ ((base_mono (by omega)).trans hE) 2 q)
   | _ => exact plx_const 0
 
 lemma plx_phiRow (k : ℕ) (hk : k ≤ E) : Plx fun v => phiRow c k (U v) (Zs v) := by
@@ -197,11 +195,11 @@ lemma plx_idealZ : ∀ e, Plx fun v => idealZ c Of (U v) (M v) e := by
     have hZ : ∀ e' < e, Plx fun v => idealZ c Of (U v) (M v) e' := ih
     cases s with
     | zf μ t p =>
-        obtain ⟨L, hL⟩ := hO (.fwd μ) t p
+        obtain ⟨L, hL⟩ := hO (.fwd μ p) t
         exact AdamMlp.Plx.comp_vec hL fun k =>
-          plx_oHist hc hU hZ (.fwd μ) ((base_mono (by major_tac)).trans hb) k
-    | za t p =>
-        obtain ⟨L, hL⟩ := hO .bwd t p
+          plx_oHist hc hU hZ (.fwd μ p) ((base_mono (by major_tac)).trans hb) k
+    | za t =>
+        obtain ⟨L, hL⟩ := hO .bwd t
         exact AdamMlp.Plx.comp_vec hL fun k =>
           plx_oHist hc hU hZ .bwd ((base_mono (by major_tac)).trans hb) k
     | sc t p q => exact hM _

@@ -1,10 +1,10 @@
 /- The ideal attention Adam program (Tensor Programs IVb): the executed program with every outer average replaced
    by a deterministic function of the row and every moment event read from the program's moments.
 
-   The outer events (`Outer`): the forward uses of W_Q, W_K, W_V, W_O (`fwd μ`) and the transposed use of W_O
-   (`bwd`). The outer row of event (o, t, p) at row i is its history `oHist` ∈ ℝ^(t·S) (flattened (r, p') by
+   The outer events (`Outer`): the forward uses of W_Q, W_K, W_V, W_O on position p (`fwd μ p`) and the transposed
+   use of W_O (`bwd`), at every step t. The outer row of event (o, t) at row i is its history `oHist` ∈ ℝ^(t·S) (flattened (r, p') by
    `finProdFinEquiv`): the left signals lft_μ,r,p' of row i (forward), the attention outputs A_r,p' of row j
-   (transposed). A family of limit outer functions `Of o t p : ℝ^(t·S) → ℝ` (`OuterFns`) defines the ideal events
+   (transposed). A family of limit outer functions `Of o t : ℝ^(t·S) → ℝ` (`OuterFns`) defines the ideal events
    (`idealZ`), the NETSOR⊤+ inputs `idealPhi` and moments `idealPsi`. -/
 import TensorEngine.Proofs.AttentionAdam.Congr
 import Mathlib.Logic.Equiv.Fin.Basic
@@ -17,39 +17,40 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open GenX
 
-/-- The outer events: forward uses of the four matrices, transposed use of W_O. -/
+variable (S) in
+/-- The outer events of a step: forward uses of the four matrices at a position, transposed use of W_O. -/
 inductive Outer : Type
-  | fwd (μ : Fin 4)
+  | fwd (μ : Fin 4) (p : Fin S)
   | bwd
 
 variable {S d : ℕ}
 
-/-- The slot of outer event (o, t, p). -/
-def oSlot : Outer → ℕ → Fin S → Slot S d
-  | .fwd μ, t, p => .zf μ t p
-  | .bwd, t, p => .za t p
+/-- The slot of outer event (o, t). -/
+def oSlot : Outer S → ℕ → Slot S d
+  | .fwd μ p, t => .zf μ t p
+  | .bwd, t => .za t
 
 /-- The step-t history coordinates (r, p') of a flat index. -/
 abbrev unflat {t : ℕ} (k : Fin (t * S)) : Fin t × Fin S := finProdFinEquiv.symm k
 
 variable (c : Cfg S d)
 
-/-- The outer row of event (o, t, ·): lft_μ (forward) or A (transposed) at the steps r < t. -/
-def oHist (o : Outer) (t : ℕ) (u z : ℕ → ℝ) : Fin (t * S) → ℝ := fun k =>
+/-- The outer row of event (o, t): lft_μ (forward) or A (transposed) at the steps r < t. -/
+def oHist (o : Outer S) (t : ℕ) (u z : ℕ → ℝ) : Fin (t * S) → ℝ := fun k =>
   match o with
-  | .fwd μ => lft c u z μ (unflat k).1 (unflat k).2
+  | .fwd μ _ => lft c u z μ (unflat k).1 (unflat k).2
   | .bwd => rgt c u z 3 (unflat k).1 (unflat k).2
 
 variable (S) in
 /-- Limit outer functions, one per outer event, of its flattened history. -/
-abbrev OuterFns : Type := Outer → (t : ℕ) → Fin S → (Fin (t * S) → ℝ) → ℝ
+abbrev OuterFns : Type := Outer S → (t : ℕ) → (Fin (t * S) → ℝ) → ℝ
 
 variable (Of : OuterFns S)
 
 /-- A slot's ideal event: the outer function of the row's history, or the program's moment. -/
 def evIdealSlot (u m z : ℕ → ℝ) : Slot S d → ℝ
-  | .zf μ t p => Of (.fwd μ) t p (oHist c (.fwd μ) t u z)
-  | .za t p => Of .bwd t p (oHist c .bwd t u z)
+  | .zf μ t p => Of (.fwd μ p) t (oHist c (.fwd μ p) t u z)
+  | .za t => Of .bwd t (oHist c .bwd t u z)
   | .sc t p q => m (idx (.sc t p q : Slot S d))
   | .fm t p => m (idx (.fm t p : Slot S d))
   | .dp t p q => m (idx (.dp t p q : Slot S d))
@@ -81,12 +82,12 @@ def idealPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun 
 
 variable {c}
 
-lemma oHist_congr (o : Outer) (t : ℕ) {u u' z z' : ℕ → ℝ} (hu : Agree (base S d (4 + 10 * t)) u u')
+lemma oHist_congr (o : Outer S) (t : ℕ) {u u' z z' : ℕ → ℝ} (hu : Agree (base S d (4 + 10 * t)) u u')
     (hz : Agree (base S d (4 + 10 * t)) z z') : oHist c o t u z = oHist c o t u' z' := by
   funext k
   have hr := (unflat k).1.isLt
   cases o with
-  | fwd μ => exact lft_congr c _ (hu.below (by omega)) (hz.below (by omega)) μ _
+  | fwd μ _ => exact lft_congr c _ (hu.below (by omega)) (hz.below (by omega)) μ _
   | bwd => exact aR_congr c _ (hu.below (by omega)) (hz.below (by omega)) _
 
 lemma psiRow_congr (k : ℕ) {u u' z z' : ℕ → ℝ} (hu : Agree k u u') (hz : Agree k z z') :
@@ -107,7 +108,7 @@ lemma evIdealSlot_congr (s : Slot S d) {u u' m m' z z' : ℕ → ℝ} (hu : Agre
   | zf μ t p =>
       simp only [evIdealSlot]
       rw [oHist_congr _ t (hu.below (by major_tac)) (hz.below (by major_tac))]
-  | za t p =>
+  | za t =>
       simp only [evIdealSlot]
       rw [oHist_congr _ t (hu.below (by major_tac)) (hz.below (by major_tac))]
   | sc t p q => exact hm

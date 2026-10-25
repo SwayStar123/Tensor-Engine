@@ -48,31 +48,31 @@ lemma Q_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (Q c t) L B 
 
 omit hcons in
 /-- The executed outer event of (o, t, p) is close to the ideal one once its row coordinates are. -/
-lemma close_outer_event (hcons : Consistent c T Of) (o : Outer) (t : ℕ) (p : Fin S)
-    (hR : ∀ k, CQ c T Of fun u z => oRow c o t p u z k) : CQ c T Of fun _ z => z (idx (oSlot o t p : Slot S d)) := by
+lemma close_outer_event (hcons : Consistent c T Of) (o : Outer S) (t : ℕ)
+    (hR : ∀ k, CQ c T Of fun u z => oRow c o t u z k) : CQ c T Of fun _ z => z (idx (oSlot o t : Slot S d)) := by
   obtain ⟨L, B, hL, hB, hQ⟩ := Q_lipT hc t
   have h1 := close_outer (M := K S d T + 4) (D := t * S + t * S + 1) (Q := Q c t)
-    (R := fun n Ws i => oRow c o t p (aA c T Ws i) (aZ c T Ws i))
-    (R' := fun n Ws i => oRow c o t p (idA c T Of Ws i) (idZ c T Of Ws i)) hL hB hQ (fun k => hR k)
-    (fun k => msBdd_iq hc hO hRS (fun u z => oRow c o t p u z k) (genPL_oRow hc o t p k))
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiRow_pl hc T hO o t p)
+    (R := fun n Ws i => oRow c o t (aA c T Ws i) (aZ c T Ws i))
+    (R' := fun n Ws i => oRow c o t (idA c T Of Ws i) (idZ c T Of Ws i)) hL hB hQ (fun k => hR k)
+    (fun k => msBdd_iq hc hO hRS (fun u z => oRow c o t u z k) (genPL_oRow hc o t k))
+  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiRow_pl hc T hO o t)
   obtain ⟨B', L', -, hreg⟩ := regular_Q hc t
-  have h2 := Outer.outer_lln (stdPi (K S d T)) (PhiRow c T Of o t p) hcont.measurable.aemeasurable hmom
-    (fun n Ws i => oRow c o t p (idA c T Of Ws i) (idZ c T Of Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hO hRS (fun k u z => oRow c o t p u z k)
-      (fun k => idealPL_of_gen hc hO (genPL_oRow hc o t p k)) f hf ε hε) (Q c t) hreg
-  have e1 : eq c T (fun _ z => z (idx (oSlot o t p : Slot S d))) = fun (n : ℕ) Ws i =>
-      (∑ j, Q c t (oRow c o t p (aA c T Ws i) (aZ c T Ws i)) (oRow c o t p (aA c T Ws j) (aZ c T Ws j))) / n := by
+  have h2 := Outer.outer_lln (stdPi (K S d T)) (PhiRow c T Of o t) hcont.measurable.aemeasurable hmom
+    (fun n Ws i => oRow c o t (idA c T Of Ws i) (idZ c T Of Ws i))
+    (fun f Lf hf ε hε => ideal_rows_lln hc T hO hRS (fun k u z => oRow c o t u z k)
+      (fun k => idealPL_of_gen hc hO (genPL_oRow hc o t k)) f hf ε hε) (Q c t) hreg
+  have e1 : eq c T (fun _ z => z (idx (oSlot o t : Slot S d))) = fun (n : ℕ) Ws i =>
+      (∑ j, Q c t (oRow c o t (aA c T Ws i) (aZ c T Ws i)) (oRow c o t (aA c T Ws j) (aZ c T Ws j))) / n := by
     funext n Ws i
     show aZ c T Ws i _ = _
     rw [aZ_idx]
     cases o
     · exact evSlot_zf c _ _ _ _ _ i
-    · exact evSlot_za c _ _ _ _ i
-  have e2 : iq c T Of (fun _ z => z (idx (oSlot o t p : Slot S d))) = fun n Ws i => Outer.outerLim
-      (stdPi (K S d T)) (PhiRow c T Of o t p) (Q c t) (oRow c o t p (idA c T Of Ws i) (idZ c T Of Ws i)) := by
+    · exact evSlot_za c _ _ _ i
+  have e2 : iq c T Of (fun _ z => z (idx (oSlot o t : Slot S d))) = fun n Ws i => Outer.outerLim
+      (stdPi (K S d T)) (PhiRow c T Of o t) (Q c t) (oRow c o t (idA c T Of Ws i) (idZ c T Of Ws i)) := by
     funext n Ws i
-    exact idZ_outer c T Of Ws hcons o t p i
+    exact idZ_outer c T Of Ws hcons o t i
   unfold CQ
   rw [e1, e2]
   exact close_trans h1 h2
@@ -116,8 +116,8 @@ lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T
           (CQ_yR hg p) (genPL_vR hc t) (genPL_yR t p)
     | dp t p q =>
         simp only [Slot.major] at hm hg
-        exact mom_close hc hO hRS (fun u z => rfl) (CQ_gAR hg p) (CQ_xR (hg.below (by omega)) 2 q)
-          (genPL_gAR t p) (genPL_xR 2 t q)
+        exact mom_close hc hO hRS (fun u z => rfl) (CQ_gAR hc hO hRS hg (by omega) p) (CQ_xR (hg.below (by omega)) 2 q)
+          (genPL_gAR hc t p) (genPL_xR 2 t q)
     | _ => exact absurd hs id
   have hev : CQ c T Of fun _ z => z B := by
     rcases hd : dec (S := S) (d := d) B with _ | s
@@ -135,12 +135,12 @@ lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T
       cases s with
       | zf μ t p =>
           simp only [Slot.major] at hm
-          exact close_outer_event hc hO hRS hcons (.fwd μ) t p fun k =>
-            CQ_oRow hc hO hRS (.fwd μ) p hg (by omega) (fun h => by cases h) k
-      | za t p =>
+          exact close_outer_event hc hO hRS hcons (.fwd μ p) t fun k =>
+            CQ_oRow hc hO hRS (.fwd μ p) hg (by omega) k
+      | za t =>
           simp only [Slot.major] at hm
-          exact close_outer_event hc hO hRS hcons .bwd t p fun k =>
-            CQ_oRow hc hO hRS .bwd p hg (by omega) (fun _ => by omega) k
+          exact close_outer_event hc hO hRS hcons .bwd t fun k =>
+            CQ_oRow hc hO hRS .bwd hg (by omega) k
       | sc t p q =>
           refine close_of_eq ?_ ?_ (close_const_rows (hmom (.sc t p q) trivial rfl))
           · funext n Ws i; exact aZ_mom (s := Slot.sc t p q) trivial Ws i

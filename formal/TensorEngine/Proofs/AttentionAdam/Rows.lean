@@ -6,13 +6,13 @@
    and Θ(1/n)). Every scaled quantity of the run is a row function of the G-vars u and the events z of one row
    (`hR`, `xR`, `aR`, `yR`, `vR`, `gyR`, `gAR`, `gVR`, `gQR`, `gKR`; the signals are n times the true gradients):
      Q/K/V_tp = g^(fw μ p) − η zf_(μ,t,p),  A_tp = Σ_q P_tpq V_tq,  Y_tp = g^(fo t p) − η zf_(3,t,p),
-     v_t = v_0 − η Σ_(s<t) adS(Σ_p ℓ_p'(f_rp) Y_rp, r ≤ s),  gy_tp = ℓ_p'(f_tp) v_t,  gA_tp = g^(bo t p) − η za_tp,
+     v_t = v_0 − η Σ_(s<t) adS(Σ_p ℓ_p'(f_rp) Y_rp, r ≤ s),  gy_tp = ℓ_p'(f_tp) v_t,  gA_tp = ℓ_p'(f_tp) (g^(bo t) − η za_t),
      gV_tq = Σ_p P_tpq gA_tp,  gQ_tp = Σ_k dS_tpk K_tk,  gK_tq = Σ_p dS_tpq Q_tp,
    with P_t the causal softmax of the score moments and dS_t its backward on the moments ⟨gA_tp, V_tq⟩_n. The
    events are exact finite-n averages over the rows (`evSlot`): the OUTER events of a matrix μ (left signal `lft`,
    right input `rgt`, Adam update qM_ij(s) = adS(Σ_p lft_rp,i rgt_rp,j, r ≤ s), an entrywise nonlinearity of two
-   rows), zf_(μ,t,p),i = (1/n) Σ_j (Σ_(s<t) qM_ij(s)) rgt_tp,j and za_tp,j = (1/n) Σ_l (Σ_(s<t) qM_lj(s)) gy_tp,l
-   for W_O transposed, and the moments (1/n) Σ_l psi(row l): the scores, the outputs f_tp and ⟨gA_tp, V_tq⟩_n. -/
+   rows), zf_(μ,t,p),i = (1/n) Σ_j (Σ_(s<t) qM_ij(s)) rgt_tp,j and za_t,j = (1/n) Σ_l (Σ_(s<t) qM_lj(s)) v_t,l
+   for W_O transposed (W_Oᵀ gy_tp = ℓ_p'(f_tp) W_Oᵀ v_t), and the moments (1/n) Σ_l psi(row l): the scores, the outputs f_tp and ⟨gA_tp, V_tq⟩_n. -/
 import TensorEngine.Proofs.AttentionAdam.Layout
 import TensorEngine.Proofs.AttentionAdam.Run
 
@@ -65,7 +65,9 @@ def vR (t : ℕ) : ℝ :=
 
 def gyR (t : ℕ) (p : Fin S) : ℝ := c.dl p (fR (d := d) z t p) * vR c u z t
 
-def gAR (t : ℕ) (p : Fin S) : ℝ := u (idx (.bo t p : Slot S d)) - c.adam.η * z (idx (.za t p : Slot S d))
+/-- n times ∂L/∂A_tp = ℓ_p'(f_tp) W_O,tᵀ v_t/√n. -/
+def gAR (t : ℕ) (p : Fin S) : ℝ :=
+  c.dl p (fR (d := d) z t p) * (u (idx (.bo t : Slot S d)) - c.adam.η * z (idx (.za t : Slot S d)))
 
 /-- The score signal: the softmax backward of the moments ⟨gA_tp, V_tk⟩_n. -/
 def dSR (t : ℕ) (p q : Fin S) : ℝ :=
@@ -92,11 +94,11 @@ lemma rgt_three (r : ℕ) (p : Fin S) : rgt c u z 3 r p = aR c u z r p := rfl
 
 end Row
 
-/-- The input of a slot: H_p for the uses of W_Q, W_K, W_V, A_tp and gy_tp for those of W_O, 1 otherwise. -/
+/-- The input of a slot: H_p for the uses of W_Q, W_K, W_V, A_tp and v_t for those of W_O, 1 otherwise. -/
 def phiSlot : Slot S d → (ℕ → ℝ) → (ℕ → ℝ) → ℝ
   | .fw _ p, u, _ => hR c u p
   | .fo t p, u, z => aR c u z t p
-  | .bo t p, u, z => gyR c u z t p
+  | .bo t, u, z => vR c u z t
   | _, _, _ => 1
 
 /-- The summand of a moment slot: the scores, the outputs and ⟨gA_tp, V_tq⟩_n; 0 otherwise. -/
@@ -123,7 +125,7 @@ def qM (μ : Fin 4) (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) : ℝ 
 /-- The value of a slot's event at every row, from the rows A and the events Z. -/
 def evSlot (A Z : Fin n → ℕ → ℝ) : Slot S d → Fin n → ℝ
   | .zf μ t p => fun i => (∑ j, (∑ s : Fin t, qM c μ A Z i j s) * rgt c (A j) (Z j) μ t p) / n
-  | .za t p => fun i => (∑ l, (∑ s : Fin t, qM c 3 A Z l i s) * gyR c (A l) (Z l) t p) / n
+  | .za t => fun i => (∑ l, (∑ s : Fin t, qM c 3 A Z l i s) * vR c (A l) (Z l) t) / n
   | s => fun _ => (∑ l, psiSlot c s (A l) (Z l)) / n
 
 def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ := match dec (S := S) (d := d) e with

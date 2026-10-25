@@ -3,8 +3,8 @@
    One slot is both an instruction (a G-var) and an event index. Slots (`Slot S d`): the embedding columns `emb c`
    and the initial readout `rd`; the uses `fw μ p` of W_Q, W_K, W_V (μ = 0, 1, 2) on H_p; and per step t the
    forward outer events `zf μ t p` of the four matrices (μ = 3 is W_O), the score moments `sc t p q`, the W_O use
-   `fo t p` on A_tp, the outputs `fm t p`, the W_O transposed use `bo t p` on gy_tp, its outer event `za t p` and
-   the moments `dp t p q`. A slot of major m and minor x < R = S² + d + 1 has index m R + x (`idx`); a slot reads
+   `fo t p` on A_tp, the outputs `fm t p`, the W_O transposed use `bo t` on v_t (the output signals gy_tp =
+   ℓ_p'(f_tp) v_t are all proportional to v_t, so one use per step), its outer event `za t` and the moments `dp t p q`. A slot of major m and minor x < R = S² + d + 1 has index m R + x (`idx`); a slot reads
    only indices below `base` of its major, so causality is arithmetic on majors. -/
 import Mathlib.Data.Fin.Basic
 import Mathlib.Tactic.Ring
@@ -22,8 +22,8 @@ inductive Slot (S d : ℕ) : Type
   | sc (t : ℕ) (p q : Fin S)
   | fo (t : ℕ) (p : Fin S)
   | fm (t : ℕ) (p : Fin S)
-  | bo (t : ℕ) (p : Fin S)
-  | za (t : ℕ) (p : Fin S)
+  | bo (t : ℕ)
+  | za (t : ℕ)
   | dp (t : ℕ) (p q : Fin S)
 
 variable {S d : ℕ}
@@ -39,8 +39,8 @@ def major : Slot S d → ℕ
   | sc t _ _ => 7 + 10 * t
   | fo t _ => 8 + 10 * t
   | fm t _ => 10 + 10 * t
-  | bo t _ => 11 + 10 * t
-  | za t _ => 12 + 10 * t
+  | bo t => 11 + 10 * t
+  | za t => 12 + 10 * t
   | dp t _ _ => 13 + 10 * t
 
 def minor : Slot S d → ℕ
@@ -51,8 +51,8 @@ def minor : Slot S d → ℕ
   | sc _ p q => p * S + q
   | fo _ p => p
   | fm _ p => p
-  | bo _ p => p
-  | za _ p => p
+  | bo _ => 0
+  | za _ => 0
   | dp _ p q => p * S + q
 
 end Slot
@@ -83,7 +83,8 @@ lemma minor_lt (s : Slot S d) : s.minor < R S d := by
   | rd => simp only [Slot.minor]; omega
   | sc t p q => have := pair_lt p.isLt q.isLt; simp only [Slot.minor]; omega
   | dp t p q => have := pair_lt p.isLt q.isLt; simp only [Slot.minor]; omega
-  | fw _ p | zf _ _ p | fo _ p | fm _ p | bo _ p | za _ p =>
+  | bo _ | za _ => simp only [Slot.minor]; omega
+  | fw _ p | zf _ _ p | fo _ p | fm _ p =>
       have := lt_sq_of_lt p.isLt; simp only [Slot.minor]; omega
 
 lemma base_mono {m m' : ℕ} (h : m ≤ m') : base S d m ≤ base S d m' := Nat.mul_le_mul_right _ h
@@ -154,13 +155,13 @@ def aMat (T k : ℕ) : Fin (K S d T + 4) :=
   match dec (S := S) (d := d) k with
   | some (.fw μ _) => ⟨μ, by omega⟩
   | some (.fo _ _) => ⟨3, by omega⟩
-  | some (.bo _ _) => ⟨3, by omega⟩
+  | some (.bo _) => ⟨3, by omega⟩
   | _ => ⟨min (k + 4) (K S d T + 3), by omega⟩
 
 /-- The transposed uses: W_O on the output signals. -/
 def aTr (k : ℕ) : Bool :=
   match dec (S := S) (d := d) k with
-  | some (.bo _ _) => true
+  | some (.bo _) => true
   | _ => false
 
 variable {S d}
@@ -169,10 +170,10 @@ lemma aMat_fw (T : ℕ) (μ : Fin 3) (p : Fin S) : aMat S d T (idx (Slot.fw (d :
   simp only [aMat, dec_idx]
 lemma aMat_fo (T t : ℕ) (p : Fin S) : aMat S d T (idx (Slot.fo (d := d) t p)) = ⟨3, by omega⟩ := by
   simp only [aMat, dec_idx]
-lemma aMat_bo (T t : ℕ) (p : Fin S) : aMat S d T (idx (Slot.bo (d := d) t p)) = ⟨3, by omega⟩ := by
+lemma aMat_bo (T t : ℕ) : aMat S d T (idx (Slot.bo (S := S) (d := d) t)) = ⟨3, by omega⟩ := by
   simp only [aMat, dec_idx]
 lemma aTr_fw (μ : Fin 3) (p : Fin S) : aTr S d (idx (Slot.fw (d := d) μ p)) = false := by simp only [aTr, dec_idx]
 lemma aTr_fo (t : ℕ) (p : Fin S) : aTr S d (idx (Slot.fo (d := d) t p)) = false := by simp only [aTr, dec_idx]
-lemma aTr_bo (t : ℕ) (p : Fin S) : aTr S d (idx (Slot.bo (d := d) t p)) = true := by simp only [aTr, dec_idx]
+lemma aTr_bo (t : ℕ) : aTr S d (idx (Slot.bo (S := S) (d := d) t)) = true := by simp only [aTr, dec_idx]
 
 end TensorEngine.Programs.AttentionAdam.Prog

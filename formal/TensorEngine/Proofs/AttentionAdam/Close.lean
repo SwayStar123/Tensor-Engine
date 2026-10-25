@@ -66,6 +66,12 @@ lemma genPL_col (b : ℕ) : GenPL fun u _ => u b := fun _ _ _ hU _ => hU b
 omit hc in
 lemma genPL_ev (e : ℕ) : GenPL fun _ z => z e := fun _ _ _ _ hZ => hZ e
 omit hc in
+lemma GenPL.sub {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
+    GenPL fun u z => q u z - q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).sub (hq' _ _ _ hU hZ)
+omit hc in
+lemma GenPL.const_mul {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (a : ℝ) : GenPL fun u z => a * q u z :=
+  fun _ _ _ hU hZ => (plx_const a).mul (hq _ _ _ hU hZ)
+omit hc in
 lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
     GenPL fun u z => q u z * q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).mul (hq' _ _ _ hU hZ)
 
@@ -73,9 +79,9 @@ lemma genPL_psiSlot (s : Slot S d) : GenPL (psiSlot c s) := fun _ _ _ hU hZ =>
   plx_psiSlot hc hU (E := base S d s.major) (fun e _ => hZ e) s le_rfl
 lemma genPL_phiRow (k : ℕ) : GenPL (phiRow c k) := fun _ _ _ hU hZ =>
   plx_phiRow hc hU (E := k) (fun e _ => hZ e) k le_rfl
-lemma genPL_oRow (o : Outer) (t : ℕ) (p : Fin S) (k : Fin (t * S + t * S + 1)) :
-    GenPL fun u z => oRow c o t p u z k := fun _ _ _ hU hZ =>
-  plx_oRow hc hU (E := base S d (oSlot o t p : Slot S d).major) (fun e _ => hZ e) o t p le_rfl k
+lemma genPL_oRow (o : Outer S) (t : ℕ) (k : Fin (t * S + t * S + 1)) :
+    GenPL fun u z => oRow c o t u z k := fun _ _ _ hU hZ =>
+  plx_oRow hc hU (E := base S d (oSlot o t : Slot S d).major) (fun e _ => hZ e) o t le_rfl k
 omit hc in
 lemma genPL_xR (μ : Fin 3) (t : ℕ) (p : Fin S) : GenPL fun u z => xR c u z μ t p := fun _ _ _ hU hZ =>
   plx_xR hU (E := base S d (7 + 10 * t)) (fun e _ => hZ e) le_rfl μ p
@@ -84,9 +90,8 @@ lemma genPL_yR (t : ℕ) (p : Fin S) : GenPL fun u z => yR c u z t p := fun _ _ 
   plx_yR hU (E := base S d (10 + 10 * t)) (fun e _ => hZ e) le_rfl p
 lemma genPL_vR (t : ℕ) : GenPL fun u z => vR c u z t := fun _ _ _ hU hZ =>
   plx_vR hc hU (E := base S d (4 + 10 * t)) (fun e _ => hZ e) le_rfl
-omit hc in
 lemma genPL_gAR (t : ℕ) (p : Fin S) : GenPL fun u z => gAR c u z t p := fun _ _ _ hU hZ =>
-  plx_gAR hU (E := base S d (13 + 10 * t)) (fun e _ => hZ e) le_rfl p
+  plx_gAR hc hU (E := base S d (13 + 10 * t)) (fun e _ => hZ e) le_rfl p
 lemma genPL_lft (μ : Fin 4) (t : ℕ) (p : Fin S) : GenPL fun u z => lft c u z μ t p := fun _ _ _ hU hZ =>
   plx_lft hc hU (E := base S d (14 + 10 * t)) (fun e _ => hZ e) le_rfl μ p
 omit hc in

@@ -59,10 +59,10 @@ lemma aA_fo {t : ℕ} (ht : t ≤ T) (p : Fin S) (i : Fin n) :
   rw [aA_col c T Ws (idx_lt_K T (by simp only [Slot.major]; omega)) i, aTr_fo, aMat_fo]
   simp only [Bool.false_eq_true, ↓reduceIte, Ops.linear_apply, phiRow_idx, phiSlot]
 
-/-- The transposed use of W_O at step t < T. -/
-lemma aA_bo {t : ℕ} (ht : t < T) (p : Fin S) (j : Fin n) :
-    Aa j (idx (.bo t p : Slot S d)) =
-      (∑ l, gyR c (Aa l) (Zz l) t p * blk Ws ⟨3, by omega⟩ l j) * (1 / Real.sqrt n) := by
+/-- The transposed use of W_O at step t < T, on the readout v_t. -/
+lemma aA_bo {t : ℕ} (ht : t < T) (j : Fin n) :
+    Aa j (idx (.bo t : Slot S d)) =
+      (∑ l, vR c (Aa l) (Zz l) t * blk Ws ⟨3, by omega⟩ l j) * (1 / Real.sqrt n) := by
   rw [aA_col c T Ws (idx_lt_K T (by simp only [Slot.major]; omega)) j, aTr_bo, aMat_bo]
   simp only [↓reduceIte, Ops.linearT_apply, phiRow_idx, phiSlot]
 

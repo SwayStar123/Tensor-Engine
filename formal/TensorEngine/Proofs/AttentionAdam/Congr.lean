@@ -100,7 +100,7 @@ lemma gyR_congr (t : ℕ) (hu : Agree (base S d (11 + 10 * t)) u u') (hz : Agree
 lemma gAR_congr (t : ℕ) (hu : Agree (base S d (13 + 10 * t)) u u') (hz : Agree (base S d (13 + 10 * t)) z z')
     (p : Fin S) : gAR c u z t p = gAR c u' z' t p := by
   unfold gAR
-  rw [hu.slot _ (by major_tac), hz.slot _ (by major_tac)]
+  rw [fR_congr t (hz.below (by omega)), hu.slot _ (by major_tac), hz.slot _ (by major_tac)]
 
 lemma dSR_congr (t : ℕ) (hz : Agree (base S d (14 + 10 * t)) z z') (p q : Fin S) :
     dSR (d := d) z t p q = dSR (d := d) z' t p q := by
@@ -157,7 +157,7 @@ lemma phiSlot_congr (s : Slot S d) (hu : Agree (base S d s.major) u u') (hz : Ag
   cases s with
   | fw μ p => exact hR_congr c (hu.below (by major_tac)) p
   | fo t p => exact aR_congr c t hu hz p
-  | bo t p => exact gyR_congr c t hu hz p
+  | bo t => exact vR_congr c t (hu.below (by major_tac)) (hz.below (by major_tac))
   | _ => rfl
 
 lemma psiSlot_congr (s : Slot S d) (hu : Agree (base S d s.major) u u') (hz : Agree (base S d s.major) z z') :
@@ -222,13 +222,13 @@ lemma evSlot_congr (s : Slot S d) (hA : AgreeAll (base S d s.major) A A') (hZ : 
       refine Finset.sum_congr rfl fun j _ => ?_
       rw [rgt_congr c μ t p (hA j) (hZ j)]
       simp only [hq μ t (by major_tac)]
-  | za t p =>
+  | za t =>
       funext i
       simp only [evSlot]
       congr 1
       refine Finset.sum_congr rfl fun l _ => ?_
       simp only [Slot.major] at hA hZ
-      rw [gyR_congr c t ((hA l).below (by omega)) ((hZ l).below (by omega))]
+      rw [vR_congr c t ((hA l).below (by omega)) ((hZ l).below (by omega))]
       simp only [hq 3 t (by major_tac)]
   | _ =>
       funext i

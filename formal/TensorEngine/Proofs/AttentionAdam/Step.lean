@@ -173,8 +173,11 @@ lemma bwd_Y (p : Fin S) (i : Fin n) : bY c.dl Wt Hh p i = gyR c (Aa i) (Zz i) t 
   ring
 
 lemma bwd_A (p : Fin S) (j : Fin n) : bA c.dl Wt Hh p j = gAR c (Aa j) (Zz j) t p / n := by
-  rw [bA_apply, actT_of_entry _ hE.2.2.2.1, gAR, aA_bo c T Ws ht, aZ_idx]
-  simp only [bwd_Y hE ht, evSlot, div_mul_eq_mul_div, mul_div_assoc', ← Finset.sum_div]
+  have hb : ∀ i, bY c.dl Wt Hh p i = c.dl p (nF Wt Hh p) / n * (Wt).v i := fun i => rfl
+  rw [bA_apply]
+  simp only [hb, mul_assoc, ← Finset.mul_sum]
+  rw [actT_of_entry _ hE.2.2.2.1 (Wt).v j, gAR, aA_bo c T Ws ht, aZ_idx, fwd_F hE ht.le p j]
+  simp only [evSlot, hE.2.2.2.2]
   ring
 
 lemma bwd_V (q : Fin S) (j : Fin n) : bV c.dl Wt Hh q j = gVR c (Aa j) (Zz j) t q / n := by
