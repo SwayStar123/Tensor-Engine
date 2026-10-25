@@ -1,4 +1,6 @@
 import copy
+import functools
+import itertools
 import math
 
 import pytest
@@ -11,15 +13,24 @@ from experiments.normalized_stream_transport import (
     _project,
     _transport_statistics,
     block_tangent_jacobians,
+    coherent_control,
     init_statistics,
+    insertion_norms,
+    insertion_nulls,
     mean_map_scale,
     measure_model,
     moving_frame_maps,
     null_maps,
     pre_normalisation,
+    relu_flips,
+    rotation_drift,
+    run_insertion_case,
     run_case,
+    state_rotations,
+    transported_perturbations,
 )
 from tensor_engine import torch_ops
+from tensor_engine.torch_optim import EngineOptimizer
 
 
 def test_transport_measurement_reports_path_and_positive_denominators():
@@ -102,6 +113,124 @@ def test_pre_normalisation_sum_renormalises_to_the_recorded_block_output():
         assert torch.allclose(torch_ops.norm(pre, n_over=1), output, rtol=1e-12, atol=1e-12)
 
 
+def _product(maps, size):
+    return functools.reduce(lambda result, matrix: matrix @ result, maps, torch.eye(size, dtype=torch.float64))
+
+
+def _norm(matrix):
+    return float(torch.linalg.matrix_norm(matrix, ord=2))
+
+
+def test_insertion_norms_match_explicit_enumeration_of_ordered_insertions():
+    depth, size = 5, 3
+    generator = torch.Generator().manual_seed(0)
+    base = [torch.eye(size, dtype=torch.float64) + 0.3 * torch.randn(size, size, generator=generator,
+                                                                      dtype=torch.float64) for _ in range(depth)]
+    perturbations = [0.2 * torch.randn(size, size, generator=generator, dtype=torch.float64) for _ in range(depth)]
+
+    def degree(start, stop, r):
+        return sum((_product([perturbations[j] if j in chosen else base[j] for j in range(start, stop + 1)], size)
+                    for chosen in itertools.combinations(range(start, stop + 1), r)),
+                   torch.zeros(size, size, dtype=torch.float64))
+
+    intervals = [(start, stop) for start in range(depth) for stop in range(start, depth)]
+    expected = [{interval: _norm(degree(*interval, r)) for interval in intervals} for r in (1, 2, 3)]
+    maxima, full = insertion_norms(base, perturbations, order=3)
+
+    assert maxima == pytest.approx([max(norms.values()) for norms in expected], rel=1e-12)
+    assert full == pytest.approx([norms[0, depth - 1] for norms in expected], rel=1e-12)
+
+
+def _trained_point(width, depth, seed, base_lr):
+    model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    initial_model = copy.deepcopy(model)
+    _, recorded = _forward(model, x, record=True)
+    initial_states = [state.detach() for state in _states(recorded)]
+    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    objective, _ = _forward(model, x)
+    objective.backward()
+    optimizer.step()
+    _, recorded = _forward(model, x, record=True)
+    return initial_model, model, initial_states, [state.detach() for state in _states(recorded)]
+
+
+def test_transported_perturbations_preserve_every_trained_product_norm():
+    initial_model, model, initial_states, trained_states = _trained_point(6, 3, 0, 0.5)
+    initial = [matrix.detach() for matrix in block_tangent_jacobians(initial_model, initial_states)]
+    trained = [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)]
+    rotations = state_rotations(initial_states, trained_states)
+    perturbations = transported_perturbations(initial, trained, rotations)
+    u, v = (state.reshape(-1) / state.norm() for state in (initial_states[0], trained_states[0]))
+
+    assert torch.allclose(rotations[0] @ u, v, atol=1e-12)
+    assert torch.allclose(rotations[0].T @ rotations[0], torch.eye(u.numel(), dtype=u.dtype), atol=1e-12)
+    assert max(float((a - b).abs().max()) for a, b in zip(initial_states, trained_states)) > 1e-3
+    for start in range(3):
+        for stop in range(start, 3):
+            moved = _product(trained[start:stop + 1], 6)
+            carried = _product([a + e for a, e in zip(initial[start:stop + 1], perturbations[start:stop + 1])], 6)
+            assert _norm(carried) == pytest.approx(_norm(moved), rel=1e-10)
+
+
+def test_insertion_nulls_and_coherent_control_keep_block_norms_and_tangent_spaces():
+    model, x, _, _ = build_case(6, 8, 1, "alpha_half", 0.05)
+    _, recorded = _forward(model, x, record=True)
+    states = [state.detach() for state in _states(recorded)]
+    generator = torch.Generator().manual_seed(0)
+    perturbations = [0.01 * (layer + 1) * matrix.detach()
+                     for layer, matrix in enumerate(block_tangent_jacobians(model, states))]
+    nulls = insertion_nulls(perturbations, states, generator)
+    norms = [_norm(matrix) for matrix in perturbations]
+    controls = {**nulls, "coherent": coherent_control(perturbations, states)}
+
+    assert [_norm(matrix) for matrix in controls["sign"]] == pytest.approx(norms, rel=1e-12)
+    assert [_norm(matrix) for matrix in controls["coherent"]] == pytest.approx(norms, rel=1e-12)
+    assert sorted(_norm(matrix) for matrix in controls["permuted"]) == pytest.approx(sorted(norms), rel=1e-12)
+    assert [_norm(matrix) for matrix in controls["permuted"]] != pytest.approx(norms, rel=1e-3)
+    assert any(torch.allclose(signed, -matrix) for signed, matrix in zip(controls["sign"], perturbations))
+    assert any(torch.allclose(signed, matrix) for signed, matrix in zip(controls["sign"], perturbations))
+    for maps in controls.values():
+        for layer, matrix in enumerate(maps):
+            assert float((matrix @ states[layer].reshape(-1)).abs().max()) < 1e-12
+            assert float((states[layer + 1].reshape(-1) @ matrix).abs().max()) < 1e-12
+
+
+def test_relu_flips_count_a_hand_built_single_unit_flip():
+    model, x, _, _ = build_case(8, 3, 2, "alpha_half", 0.5)
+    _, recorded = _forward(model, x, record=True)
+    states = [state.detach() for state in _states(recorded)]
+    flipped = copy.deepcopy(model)
+    with torch.no_grad():
+        flipped.params["W_a__1"][3].neg_()
+
+    assert relu_flips(model, model, states, states) == 0
+    assert relu_flips(model, flipped, states, states) == 1
+
+
+def test_rotation_drift_is_a_tangent_map_linear_in_a_small_lr():
+    def drift(base_lr):
+        _, _, initial_states, trained_states = _trained_point(6, 4, 3, base_lr)
+        return initial_states, rotation_drift(state_rotations(initial_states, trained_states), initial_states)
+
+    states, small = drift(1e-4)
+    _, smaller = drift(1e-5)
+    for layer, matrix in enumerate(small):
+        assert float((matrix @ states[layer].reshape(-1)).abs().max()) < 1e-12
+        assert float((states[layer + 1].reshape(-1) @ matrix).abs().max()) < 1e-12
+    ratios = [_norm(a) / _norm(b) for a, b in zip(small, smaller)]
+    assert ratios == pytest.approx([10.0] * len(ratios), rel=0.05)
+
+
+def test_run_insertion_case_reports_every_variant_and_finite_diagnostics():
+    rows = run_insertion_case(4, 3, 0, 0.05, steps=1, draws=2)
+
+    assert [(step, name, draw) for step, name, draw, *_ in rows] == [
+        (1, "trained", 0), (1, "own", 0), (1, "rotation", 0), (1, "coherent", 0),
+        (1, "sign", 0), (1, "permuted", 0), (1, "sign", 1), (1, "permuted", 1)]
+    for _, _, _, *values in rows:
+        assert len(values) == 9
+        assert all(math.isfinite(value) and value >= 0 for value in values)
+    assert rows[0][3] > 0
 def test_init_block_tangent_maps_are_rotation_equivariant():
     """The moving-frame theorem's premise: rotating every weight by Q rotates states and tangent maps by Q."""
     model, x, _, _ = build_case(6, 3, 4, "alpha_half", 0.05)
