@@ -1,4 +1,4 @@
-"""Measure LR transfer and zero-exponent module changes across width, depth, suffix depth, or experts in frontier replicas; the
+"""Measure LR transfer and zero-exponent module changes across width, depth, or experts in frontier replicas; the
 prediction is at most one LR-grid interval of optimum movement and a three-seed 95% slope interval containing zero at
 the base-size-selected LR, while either miss rejects its null; expected GPU runtime is 2--8 hours per model/axis arm."""
 from __future__ import annotations
@@ -20,7 +20,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 EPS = 1e-8
 WARMUP = 0.05
-SIZE_AXES = ("width", "depth", "suffix_depth", "experts")
+SIZE_AXES = ("width", "depth", "experts")
 _DERIVATIONS = {}
 DEFAULT_BATCH = 16
 
@@ -255,15 +255,14 @@ def smoke(model: str, arm: str) -> dict:
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[model]
     sizes = dict(rep.defaults)
-    stacks = [axis for axis in ("depth", "suffix_depth") if axis in sizes]
-    sizes.update(width=16, **dict.fromkeys(stacks, 1))
+    sizes.update(width=16, depth=1)
     if "experts" in sizes:
         sizes["experts"] = 2
-    traced_axes = {"width": (16, 32), **dict.fromkeys(stacks, (1, 2))}
-    fixed = {name: value for name, value in sizes.items() if name not in traced_axes}
+    fixed = {name: value for name, value in sizes.items() if name not in ("width", "depth")}
     torch.manual_seed(0)
-    traced = trace(lambda **traced_sizes: rep.build(**traced_sizes, **fixed),
-                   lambda _module: (torch.randint(0, 256, (1, 8)),), None, {"idx": "BT"}, axes=traced_axes)
+    traced = trace(lambda width, depth: rep.build(width=width, depth=depth, **fixed),
+                   lambda _module: (torch.randint(0, 256, (1, 8)),), None, {"idx": "BT"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive_for(traced.graph, MOONLIGHT)
     if derivation.issues:
         raise RuntimeError(f"{model} smoke derivation issues {derivation.issues}")
@@ -282,8 +281,7 @@ def smoke(model: str, arm: str) -> dict:
 def cell_key(rec: dict) -> tuple:
     """Identify one run."""
     return (rec["model"], rec["arm"], rec["axis"], rec["value"], rec.get("width"),
-            rec.get("depth"), rec.get("suffix_depth"), rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"],
-            rec.get("batch"))
+            rec.get("depth"), rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"))
 
 
 def done_cells(path: str) -> set:
@@ -371,8 +369,6 @@ def main():
     ap.add_argument("--values", default=None, help="comma list of sizes along --axis (width default 64,128,256)")
     ap.add_argument("--width", type=int, default=None, help="width when not the swept axis (default: the replica's)")
     ap.add_argument("--depth", type=int, default=None, help="depth when not the swept axis (default: the replica's)")
-    ap.add_argument("--suffix-depth", type=int, default=None,
-                    help="suffix depth when not the swept axis (default: the replica's)")
     ap.add_argument("--experts", type=int, default=None,
                     help="experts when not the swept axis (default: the replica's)")
     ap.add_argument("--lrs", default="-10,-9,-8,-7,-6,-5,-4")
@@ -401,15 +397,12 @@ def main():
     from pathlib import Path
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     rep = REPLICAS[args.model]
-    if args.axis not in rep.defaults:
-        ap.error(f"replica {args.model!r} has no {args.axis!r} axis")
-    overrides = {a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None and a in rep.defaults}
-    base_sizes = {**rep.defaults, **overrides}
+    base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
     data = text(rep.seq)
     traced, rules = engine(args.model)
     done = done_cells(args.out)
     for value in values:
-        sizes = dict(base_sizes)
+        sizes = {a: base_sizes[a] for a in SIZE_AXES}
         sizes[args.axis] = value
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)

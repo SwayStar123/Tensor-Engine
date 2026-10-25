@@ -134,7 +134,7 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
 
 
 def test_deepseek_v4_hash_boundary_and_score_routing_state():
-    model = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=4, experts=4, granularity=1)
+    model = REPLICAS["deepseek_v4"].build(width=64, depth=4, experts=4, granularity=1)
     selections = [model.hash_block_a.moe1.body.configuration, model.hash_block_a.moe2.body.configuration,
                   model.hash_block_b.moe1.body.configuration, model.hash_block_b.moe2.body.configuration,
                   *(moe.body.configuration for block in model.blocks for moe in (block.moe1, block.moe2))]
@@ -148,8 +148,8 @@ def test_deepseek_v4_hash_boundary_and_score_routing_state():
 
 
 def test_deepseek_v4_declared_suffix_depth_scales_only_the_suffix():
-    shallow = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=1, experts=4, granularity=1)
-    deep = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=4, experts=4, granularity=1)
+    shallow = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=1)
+    deep = REPLICAS["deepseek_v4"].build(width=64, depth=4, experts=4, granularity=1)
     assert len(deep.blocks) == 4 * len(shallow.blocks)
     assert all(isinstance(block, deepseek.V4Block) for block in (*shallow.blocks, *deep.blocks))
     assert type(shallow.hash_block_a.moe1.body.configuration) is deepseek.HashRouting
@@ -347,7 +347,7 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
 
 
 def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
-    model = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=1, experts=4, granularity=2)
+    model = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
     moe = model.blocks[0].moe1.body
     assert moe.w_gate.shape == (8, 16, 64)
     assert moe.shared_gate.weight.shape == (32, 64)

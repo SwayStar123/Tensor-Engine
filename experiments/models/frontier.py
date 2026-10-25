@@ -9,8 +9,8 @@ from experiments.models.kimi import KDAOnly, KimiK3
 
 MOE_AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8), "granularity": (1, 2)}
 MOE_DEFAULTS = {"width": 64, "depth": 2, "experts": 4, "granularity": 1}
-V4_AXES = {"width": (64, 128), "suffix_depth": (1, 2), "experts": (4, 8), "granularity": (1, 2)}
-V4_DEFAULTS = {"width": 64, "suffix_depth": 2, "experts": 4, "granularity": 1}
+V4_AXES = {"width": (64, 128), "depth": (1, 2), "experts": (4, 8), "granularity": (1, 2)}
+V4_DEFAULTS = {"width": 64, "depth": 2, "experts": 4, "granularity": 1}
 KDA_AXES = {"width": (64, 128), "depth": (1, 2)}
 KDA_DEFAULTS = {"width": 64, "depth": 2}
 
@@ -23,8 +23,8 @@ def synthetic_v4_hash_table(experts: int, granularity: int, vocab: int = 256) ->
 
 
 REPLICAS = {
-    "deepseek_v4": Replica(lambda width, suffix_depth, experts, granularity: DeepSeekV4(
-        width, suffix_depth, experts, granularity, synthetic_v4_hash_table(experts, granularity)),
+    "deepseek_v4": Replica(lambda width, depth, experts, granularity: DeepSeekV4(
+        width, depth, experts, granularity, synthetic_v4_hash_table(experts, granularity)),
         64, V4_AXES, V4_DEFAULTS),
     "deepseek_v41": Replica(lambda width, depth, experts, granularity:
                             DeepSeekV41(width, depth, experts, granularity), 64, MOE_AXES, MOE_DEFAULTS),
