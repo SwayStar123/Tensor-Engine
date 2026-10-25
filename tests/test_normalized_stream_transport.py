@@ -9,11 +9,17 @@ from experiments.normalized_stream_transport import (
     _project,
     _transport_statistics,
     block_tangent_jacobians,
+    first_insertion_term_norm_sum,
+    insertion_controls,
+    insertion_norms,
     measure_model,
     pre_normalisation,
     run_case,
+    tangent_rotation,
+    transported_perturbations,
 )
 from tensor_engine import torch_ops
+from tensor_engine.torch_optim import EngineOptimizer
 
 
 def test_transport_measurement_reports_path_and_positive_denominators():
@@ -94,3 +100,82 @@ def test_pre_normalisation_sum_renormalises_to_the_recorded_block_output():
     for layer, (state, output) in enumerate(zip(states[:-1], states[1:], strict=True)):
         pre = pre_normalisation(model, layer, state)
         assert torch.allclose(torch_ops.norm(pre, n_over=1), output, rtol=1e-12, atol=1e-12)
+
+
+def _random_maps(depth, size, seed):
+    generator = torch.Generator().manual_seed(seed)
+    base = [torch.eye(size, dtype=torch.float64) + 0.3 * torch.randn(size, size, generator=generator, dtype=torch.float64)
+            for _ in range(depth)]
+    perturbations = [0.2 * torch.randn(size, size, generator=generator, dtype=torch.float64) for _ in range(depth)]
+    return base, perturbations
+
+
+def test_insertion_norms_match_explicit_enumeration_of_ordered_insertions():
+    base, perturbations = _random_maps(4, 3, 0)
+
+    def product(maps):
+        result = torch.eye(3, dtype=torch.float64)
+        for matrix in maps:
+            result = matrix @ result
+        return result
+
+    def term(start, stop, chosen):
+        return product([perturbations[j] if j in chosen else base[j] for j in range(start, stop + 1)])
+
+    def norm(matrix):
+        return float(torch.linalg.matrix_norm(matrix, ord=2))
+
+    intervals = [(start, stop) for start in range(4) for stop in range(start, 4)]
+    first = {(l, m): norm(sum(term(l, m, {j}) for j in range(l, m + 1))) for l, m in intervals}
+    second = {(l, m): norm(sum((term(l, m, {i, j}) for i in range(l, m + 1) for j in range(i + 1, m + 1)),
+                               torch.zeros(3, 3, dtype=torch.float64))) for l, m in intervals}
+    maxima, full = insertion_norms(base, perturbations, order=2)
+
+    assert maxima == pytest.approx([max(first.values()), max(second.values())], rel=1e-12)
+    assert full == pytest.approx([first[0, 3], second[0, 3]], rel=1e-12)
+    assert first_insertion_term_norm_sum(base, perturbations) == pytest.approx(
+        sum(norm(term(0, 3, {j})) for j in range(4)), rel=1e-12)
+
+
+def test_transported_perturbations_preserve_every_trained_product_norm():
+    model, x, groups, _ = build_case(6, 3, 0, "alpha_half", 0.5)
+    _, recorded = _forward(model, x, record=True)
+    initial_states = [state.detach() for state in _states(recorded)]
+    initial = [matrix.detach() for matrix in block_tangent_jacobians(model, initial_states)]
+    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    objective, _ = _forward(model, x)
+    objective.backward()
+    optimizer.step()
+    _, recorded = _forward(model, x, record=True)
+    trained_states = [state.detach() for state in _states(recorded)]
+    trained = [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)]
+    perturbations = transported_perturbations(initial, trained, initial_states, trained_states)
+    rotation = tangent_rotation(initial_states[0], trained_states[0])
+    u, v = (state.reshape(-1) / state.norm() for state in (initial_states[0], trained_states[0]))
+
+    assert torch.allclose(rotation @ u, v, atol=1e-12)
+    assert torch.allclose(rotation.T @ rotation, torch.eye(u.numel(), dtype=u.dtype), atol=1e-12)
+    assert max(float((a - b).abs().max()) for a, b in zip(initial_states, trained_states)) > 1e-3
+    for start in range(3):
+        for stop in range(start, 3):
+            moved = torch.linalg.multi_dot([trained[j] for j in reversed(range(start, stop + 1))] + [torch.eye(6, dtype=u.dtype)])
+            carried = torch.linalg.multi_dot([initial[j] + perturbations[j] for j in reversed(range(start, stop + 1))]
+                                             + [torch.eye(6, dtype=u.dtype)])
+            assert float(torch.linalg.matrix_norm(carried, ord=2)) == pytest.approx(
+                float(torch.linalg.matrix_norm(moved, ord=2)), rel=1e-10)
+
+
+def test_insertion_controls_keep_the_block_norms():
+    model, x, _, _ = build_case(6, 8, 1, "alpha_half", 0.05)
+    _, recorded = _forward(model, x, record=True)
+    states = [state.detach() for state in _states(recorded)]
+    base = [matrix.detach() for matrix in block_tangent_jacobians(model, states)]
+    perturbations = [0.01 * matrix for matrix in base]
+    controls = insertion_controls(perturbations, states, torch.Generator().manual_seed(0))
+
+    def norms(maps):
+        return [float(torch.linalg.matrix_norm(matrix, ord=2)) for matrix in maps]
+
+    assert norms(controls["sign"]) == pytest.approx(norms(perturbations), rel=1e-12)
+    assert norms(controls["coherent"]) == pytest.approx(norms(perturbations), rel=1e-12)
+    assert sorted(norms(controls["permuted"])) == pytest.approx(sorted(norms(perturbations)), rel=1e-12)

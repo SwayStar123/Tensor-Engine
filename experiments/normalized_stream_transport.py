@@ -20,6 +20,11 @@ def _project(x: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
     return x - h * (x * h).mean() / h.square().mean()
 
 
+def _tangent(state: torch.Tensor) -> torch.Tensor:
+    flat = state.reshape(-1)
+    return torch.eye(flat.numel(), dtype=flat.dtype, device=flat.device) - torch.outer(flat, flat) / flat.square().sum()
+
+
 def _flat_block(model, layer: int, shape):
     def function(x):
         return _block_values(model, layer, x.reshape(shape))["res"].reshape(-1)
@@ -34,14 +39,8 @@ def block_tangent_jacobians(model, states):
     (one normalised stream vector); with a batch each sample has its own sphere."""
     matrices = []
     for layer, (left, right) in enumerate(zip(states[:-1], states[1:], strict=True)):
-        flat_left = left.reshape(-1)
-        jacobian = torch.func.jacfwd(_flat_block(model, layer, left.shape))(flat_left)
-        left_tangent = torch.eye(flat_left.numel(), dtype=left.dtype, device=left.device)
-        left_tangent -= torch.outer(flat_left, flat_left) / flat_left.square().sum()
-        flat_right = right.reshape(-1)
-        right_tangent = torch.eye(flat_right.numel(), dtype=right.dtype, device=right.device)
-        right_tangent -= torch.outer(flat_right, flat_right) / flat_right.square().sum()
-        matrices.append(right_tangent @ jacobian @ left_tangent)
+        jacobian = torch.func.jacfwd(_flat_block(model, layer, left.shape))(left.reshape(-1))
+        matrices.append(_tangent(right) @ jacobian @ _tangent(left))
     return matrices
 
 
@@ -131,6 +130,111 @@ def run_case(width: int, depth: int, seed: int, base_lr: float):
     return rows
 
 
+def tangent_rotation(old: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+    """The rotation taking old/|old| to new/|new| and fixing their orthogonal complement (maps T_old onto T_new)."""
+    u = old.reshape(-1) / old.norm()
+    v = new.reshape(-1) / new.norm()
+    s = u + v
+    return torch.eye(u.numel(), dtype=u.dtype, device=u.device) - torch.outer(s, s) / (1 + u @ v) + 2 * torch.outer(v, u)
+
+
+def transported_perturbations(initial, trained, initial_states, trained_states):
+    """E_j = R_(j+1)^T A'_j R_j - A_j: trained tangent maps carried back to the initial tangent spaces.
+
+    Raw A'_j - A_j would carry the O(lambda) per-block projection mismatch, which cancels in the product; the rotations
+    leave every product's norm unchanged."""
+    rotations = [tangent_rotation(old, new) for old, new in zip(initial_states, trained_states, strict=True)]
+    return [rotations[layer + 1].T @ matrix @ rotations[layer] - base
+            for layer, (base, matrix) in enumerate(zip(initial, trained, strict=True))]
+
+
+def insertion_norms(base, perturbations, order: int = 2):
+    """Per degree r = 1..order: (max over intervals, full-interval) operator norm of the r-insertion sum
+    sum_(j1<...<jr) A..E_(jr)..E_(j1)..A, the degree-r part of prod_j (A_j + E_j)."""
+    depth = len(base)
+    eye = torch.eye(base[0].shape[0], dtype=base[0].dtype, device=base[0].device)
+    maxima = [0.0] * order
+    full = [0.0] * order
+    for start in range(depth):
+        degrees = [eye] + [torch.zeros_like(eye)] * order
+        history = []
+        for stop in range(start, depth):
+            degrees = [base[stop] @ degrees[0]] + [
+                base[stop] @ degrees[r] + perturbations[stop] @ degrees[r - 1] for r in range(1, order + 1)]
+            history.append(torch.stack(degrees[1:]))
+        norms = torch.linalg.matrix_norm(torch.stack(history), ord=2)
+        maxima = [max(value, float(norms[:, r].max())) for r, value in enumerate(maxima)]
+        if start == 0:
+            full = [float(value) for value in norms[-1]]
+    return maxima, full
+
+
+def first_insertion_term_norm_sum(base, perturbations) -> float:
+    """sum_j ||A_(L..j+1) E_j A_(j-1..1)||: the full-interval first-order scale with no cancellation between blocks."""
+    eye = torch.eye(base[0].shape[0], dtype=base[0].dtype, device=base[0].device)
+    prefixes = [eye]
+    for matrix in base[:-1]:
+        prefixes.append(matrix @ prefixes[-1])
+    total = 0.0
+    suffix = eye
+    for layer in reversed(range(len(base))):
+        total += float(torch.linalg.matrix_norm(suffix @ perturbations[layer] @ prefixes[layer], ord=2))
+        suffix = suffix @ base[layer]
+    return total
+
+
+def insertion_controls(perturbations, states, generator):
+    """Nulls keeping the block norms ||E_j||: random block signs, a random block permutation, and the coherent control
+    with every E_j a copy of E_0 (moved copies are re-projected onto block j's tangent spaces and rescaled)."""
+    projections = [_tangent(state) for state in states]
+    norms = [torch.linalg.matrix_norm(matrix, ord=2) for matrix in perturbations]
+
+    def placed(source, layer, norm):
+        matrix = projections[layer + 1] @ perturbations[source] @ projections[layer]
+        return matrix * norm / torch.linalg.matrix_norm(matrix, ord=2)
+
+    depth = len(perturbations)
+    signs = torch.randint(0, 2, (depth,), generator=generator) * 2 - 1
+    order = torch.randperm(depth, generator=generator)
+    return {
+        "sign": [int(sign) * matrix for sign, matrix in zip(signs, perturbations, strict=True)],
+        "permuted": [placed(int(source), layer, norms[int(source)]) for layer, source in enumerate(order)],
+        "coherent": [placed(0, layer, norms[layer]) for layer in range(depth)],
+    }
+
+
+def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 2, order: int = 2):
+    """Insertion statistics of the shipped alpha = 1/2 Adam path at each step endpoint, with E split into its own-
+    parameter part (trained block at the initial state) and the rest (moved input and transport), plus the nulls."""
+    model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    _, recorded = _forward(model, x, record=True)
+    initial_states = [state.detach() for state in _states(recorded)]
+    initial = [matrix.detach() for matrix in block_tangent_jacobians(model, initial_states)]
+    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    generator = torch.Generator().manual_seed(seed)
+    rows = []
+    for step in range(1, steps + 1):
+        objective, _ = _forward(model, x)
+        optimizer.zero_grad()
+        objective.backward()
+        optimizer.step()
+        _, recorded = _forward(model, x, record=True)
+        trained_states = [state.detach() for state in _states(recorded)]
+        trained = [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)]
+        perturbations = transported_perturbations(initial, trained, initial_states, trained_states)
+        own = [matrix.detach() - base for matrix, base in
+               zip(block_tangent_jacobians(model, initial_states), initial, strict=True)]
+        variants = {"trained": perturbations, "own": own,
+                    "rest": [total - part for total, part in zip(perturbations, own, strict=True)],
+                    **insertion_controls(perturbations, initial_states, generator)}
+        for name, variant in variants.items():
+            maxima, full = insertion_norms(initial, variant, order)
+            rows.append((step, name, *maxima, *full,
+                         sum(float(torch.linalg.matrix_norm(matrix, ord=2)) for matrix in variant),
+                         first_insertion_term_norm_sum(initial, variant)))
+    return rows
+
+
 def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
                 base_lrs=(0.05, 0.5)):
     rows = []
@@ -150,18 +254,33 @@ def print_measurement(rows):
         print(" ".join(str(value) if isinstance(value, int) else f"{value:.8g}" for value in row))
 
 
+def print_insertions(widths, depths, seeds, base_lrs):
+    print("width depth lr seed step variant B1_max B2_max B1_full B2_full sum_E sum_first_terms_full")
+    for width in widths:
+        for depth in depths:
+            for base_lr in base_lrs:
+                for seed in range(seeds):
+                    for step, variant, *values in run_insertion_case(width, depth, seed, base_lr):
+                        print(width, depth, base_lr, seed, step, variant, " ".join(f"{v:.6g}" for v in values),
+                              flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--widths", type=int, nargs="+", default=[32, 64, 128])
     parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.05, 0.5])
+    parser.add_argument("--insertion", action="store_true", help="the weighted-insertion statistics instead")
     args = parser.parse_args()
     if min(args.widths) < 2 or min(args.depths) < 1 or args.seeds < 1:
         parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
     if any(not math.isfinite(lr) or lr <= 0 for lr in args.base_lrs):
         parser.error("base learning rates must be finite and positive")
-    print_measurement(measurement(args.widths, args.depths, args.seeds, args.base_lrs))
+    if args.insertion:
+        print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)
+    else:
+        print_measurement(measurement(args.widths, args.depths, args.seeds, args.base_lrs))
 
 
 if __name__ == "__main__":
