@@ -226,6 +226,7 @@ class Undetermined:
 class ScheduleExponents:
     steps: Mono
     lr: Mono | Undetermined
+    update: Mono | Undetermined    # one step's entry scale: lr times the transform's output at its filtered moments
     eps: Mono | Undetermined | None
     weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
@@ -359,7 +360,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
 
     if moment_error:
         unknown = Undetermined(moment_error)
-        return ScheduleExponents(steps=steps, lr=unknown,
+        return ScheduleExponents(steps=steps, lr=unknown, update=unknown,
                                  eps=unknown if data.damping_homogeneity else None, weight_decay=unknown,
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
@@ -451,7 +452,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = a - parameter_scale
-    return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
+    update = lr if isinstance(lr, Undetermined) else lr + u
+    return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
                              assumes=tuple(assumptions), response_source=response_source,
