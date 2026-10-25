@@ -1,18 +1,7 @@
-/- Row functions, executed events and the executed GenX program of Adam-trained attention.
-
-   Network (`AttnNet`, trained by `AttentionAdam.run`): frozen tokens H_p = Σ_c x_pc u_c, one causal head, W_Q, W_K,
-   W_V, W_O (n × n, forward multiplier 1/√n), scores ⟨Q_p, K_q⟩_n, readout f_p = ⟨v, Y_p⟩_n. The shipped Adam runs
-   with lr η/√n, eps ε/(n√n) on the four matrices and lr η, eps ε/n on v (`lrv`, `epsv`; gradient entries Θ(1/(n√n))
-   and Θ(1/n)). Every scaled quantity of the run is a row function of the G-vars u and the events z of one row
-   (`hR`, `xR`, `aR`, `yR`, `vR`, `gyR`, `gAR`, `gVR`, `gQR`, `gKR`; the signals are n times the true gradients):
-     Q/K/V_tp = g^(fw μ p) − η zf_(μ,t,p),  A_tp = Σ_q P_tpq V_tq,  Y_tp = g^(fo t p) − η zf_(3,t,p),
-     v_t = v_0 − η Σ_(s<t) adS(Σ_p ℓ_p'(f_rp) Y_rp, r ≤ s),  gy_tp = ℓ_p'(f_tp) v_t,  gA_tp = ℓ_p'(f_tp) (g^(bo t) − η za_t),
-     gV_tq = Σ_p P_tpq gA_tp,  gQ_tp = Σ_k dS_tpk K_tk,  gK_tq = Σ_p dS_tpq Q_tp,
-   with P_t the causal softmax of the score moments and dS_t its backward on the moments ⟨gA_tp, V_tq⟩_n. The
-   events are exact finite-n averages over the rows (`evSlot`): the OUTER events of a matrix μ (left signal `lft`,
-   right input `rgt`, Adam update qM_ij(s) = adS(Σ_p lft_rp,i rgt_rp,j, r ≤ s), an entrywise nonlinearity of two
-   rows), zf_(μ,t,p),i = (1/n) Σ_j (Σ_(s<t) qM_ij(s)) rgt_tp,j and za_t,j = (1/n) Σ_l (Σ_(s<t) qM_lj(s)) v_t,l
-   for W_O transposed (W_Oᵀ gy_tp = ℓ_p'(f_tp) W_Oᵀ v_t), and the moments (1/n) Σ_l psi(row l): the scores, the outputs f_tp and ⟨gA_tp, V_tq⟩_n. -/
+/- Row functions, executed events and the executed GenX program of Adam-trained attention (`AttentionAdam.run`
+   with the μP rates `lrv`, `epsv`). The row functions of one row (G-vars u, events z) are the network's scaled
+   quantities; the events are exact averages over the rows: the outer averages of the rank-S Adam updates `qM`
+   (forward `zf`, transposed `za`) and the moments (scores, outputs, ⟨gA, V⟩_n). -/
 import TensorEngine.Proofs.AttentionAdam.Layout
 import TensorEngine.Proofs.AttentionAdam.Run
 

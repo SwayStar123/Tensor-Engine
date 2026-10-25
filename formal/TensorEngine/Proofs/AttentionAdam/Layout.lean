@@ -1,11 +1,6 @@
-/- The slot layout of the Adam-trained attention GenX program (`Prog`).
-
-   One slot is both an instruction (a G-var) and an event index. Slots (`Slot S d`): the embedding columns `emb c`
-   and the initial readout `rd`; the uses `fw μ p` of W_Q, W_K, W_V (μ = 0, 1, 2) on H_p; and per step t the
-   forward outer events `zf μ t p` of the four matrices (μ = 3 is W_O), the score moments `sc t p q`, the W_O use
-   `fo t p` on A_tp, the outputs `fm t p`, the W_O transposed use `bo t` on v_t (the output signals gy_tp =
-   ℓ_p'(f_tp) v_t are all proportional to v_t, so one use per step), its outer event `za t` and the moments `dp t p q`. A slot of major m and minor x < R = S² + d + 1 has index m R + x (`idx`); a slot reads
-   only indices below `base` of its major, so causality is arithmetic on majors. -/
+/- The slot layout of the Adam-trained attention GenX program (`Prog`): one slot per instruction and event, at index
+   major · R + minor; a slot reads only indices below the first index of its major (`base`), so causality is
+   arithmetic on majors. -/
 import Mathlib.Data.Fin.Basic
 import Mathlib.Tactic.Ring
 

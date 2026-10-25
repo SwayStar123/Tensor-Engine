@@ -4,7 +4,8 @@
    moments (`GenX.MomentFreeAt`), and no W_O use shares a class with them. The moment master theorem's hypothesis
    `RankStableG` then follows from nonzero limit pivots of the W_O uses alone (`rankStable_of_pivots`, via
    `GenX.rankStableG_of_degMomentFree`): the limit A_tp is not in the L² span of the earlier forward inputs of W_O,
-   and the limit readout v_t not in the span of the earlier v_r. Degenerate token Grams (dependent x_p) are allowed. -/
+   and the limit readout v_t not in the span of the earlier v_r. A degenerate token Gram does not matter for the
+   W_Q, W_K, W_V uses, but it makes a W_O forward pivot vanish: the hypothesis needs linearly independent x_p. -/
 import TensorEngine.Proofs.AttentionAdam.PL
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 

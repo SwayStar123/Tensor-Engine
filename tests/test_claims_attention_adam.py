@@ -37,22 +37,44 @@ def test_attention_adam_claims_are_registered():
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 
-def test_limit_claim_names_its_open_witness():
-    assert "pivot" in ATTENTION_ADAM_T_STEPS_LIMIT.statement
-    assert "witness is open" in ATTENTION_ADAM_T_STEPS_LIMIT.statement
+def _wo_input_grams(S, dim, n, seed):
+    """The t = 0 forward inputs of W_O, A_0p = sum_q P_pq V_q with V = H W_V^T/sqrt(n), H = x U^T: their empirical
+    Gram (1/n) A A^T and its limit (P X)(P X)^T, P the uniform causal attention (the limit scores are 0)."""
+    gen = torch.Generator().manual_seed(seed)
+    x = torch.randn(S, dim, generator=gen, dtype=D)
+    U = torch.randn(n, dim, generator=gen, dtype=D)
+    Wq, Wk, Wv = (torch.randn(n, n, generator=gen, dtype=D) for _ in range(3))
+    H = x @ U.T
+    Q, K, V = (H @ w.T / math.sqrt(n) for w in (Wq, Wk, Wv))
+    A = causal_softmax((Q @ K.T / n).unsqueeze(0))[0] @ V
+    Pbar = torch.tril(torch.ones(S, S, dtype=D)) / torch.arange(1, S + 1, dtype=D)[:, None]
+    return A @ A.T / n, Pbar @ x @ x.T @ Pbar.T
 
 
-def _program(H, W, v0, y, T):
-    """`Prog`: per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n, A = P V, Y = g^fo - eta zf_3,
-    f = <v, Y>_n, gy = l'(f) v, gA = g^bo - eta za, <gA_p, V_q>_n, dS, gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and
-    za_j = (1/n) sum_l Dsum_lj gy_l with Dsum the summed base-eps Adam updates of the scaled gradient histories
-    sum_p lft_p,i rgt_p,j (`qM`); v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp)."""
+def test_wo_forward_pivots_need_independent_tokens():
+    """The limit pivots of the t = 0 forward uses of W_O (hypothesis of `attention_adam_t_steps_limit`) are those of
+    the Gram (P X)(P X)^T: nonzero iff the token inputs x_p are linearly independent (rank X = S). Finite n: the
+    empirical Gram approaches that limit, and for d < S it is exactly singular at every width."""
+    for seed in range(3):
+        emp, lim = _wo_input_grams(3, 3, 1500, seed)
+        assert torch.linalg.eigvalsh(lim)[0] > 0                         # independent x_p: nondegenerate limit
+        assert (emp - lim).abs().max() < 0.15 * lim.abs().max()
+        emp, lim = _wo_input_grams(3, 2, 300, seed)
+        assert torch.linalg.matrix_rank(lim) == 2 and torch.linalg.matrix_rank(emp) == 2   # d < S: a zero pivot
+
+
+def _program(H, W, v0, y, T, betas):
+    """`Prog`, transcribed: per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n, A = P V,
+    Y = g^fo - eta zf_3, f = <v, Y>_n, gA_p = l'(f_p) (g^bo - eta za) with g^bo = W_O^T v/sqrt(n), <gA_p, V_q>_n, dS,
+    gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and za_j = (1/n) sum_l Dsum_lj v_l with Dsum the summed base-eps Adam
+    updates of the scaled gradient histories sum_p lft_p,i rgt_p,j (`qM`); v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp).
+    Returns per step (f, scores, P, Y, v, <gA, V>_n)."""
     n = H.shape[1]
     rs = 1 / math.sqrt(n)
     states = [{} for _ in range(5)]
     Dsum = [torch.zeros(n, n, dtype=D) for _ in range(4)]
     v = v0.clone()
-    fs = []
+    out = []
     for t in range(T + 1):
         Q, K, V = (H @ W[m].T * rs - ETA * H @ Dsum[m].T / n for m in range(3))
         sc = Q @ K.T / n
@@ -60,60 +82,65 @@ def _program(H, W, v0, y, T):
         A = P @ V
         Y = A @ W[3].T * rs - ETA * A @ Dsum[3].T / n
         f = Y @ v / n
-        fs.append(f)
+        gA = (f - y)[:, None] * (v @ W[3] * rs - ETA * v @ Dsum[3] / n)[None, :]
+        dP = gA @ V.T / n
+        out.append((f, sc, P, Y, v.clone(), dP))
         if t == T:
             break
         gy = (f - y)[:, None] * v[None, :]
-        gA = gy @ W[3] * rs - ETA * gy @ Dsum[3] / n
-        dP = gA @ V.T / n
         dS = P * (dP - (dP * P).sum(1, keepdim=True))
         gV, gQ, gK = P.T @ gA, dS @ K, dS.T @ Q
         for m, G in enumerate((gQ.T @ H, gK.T @ H, gV.T @ H, gy.T @ A)):
-            Dsum[m] += Elementwise().execute(G, states[m], t + 1, BETAS, EPS0)
-        v = v - ETA * Elementwise().execute((f - y) @ Y, states[4], t + 1, BETAS, EPS0)
-    return fs
+            Dsum[m] += Elementwise().execute(G, states[m], t + 1, betas, EPS0)
+        v = v - ETA * Elementwise().execute((f - y) @ Y, states[4], t + 1, betas, EPS0)
+    return out
 
 
-def _torch_run(H, W, v0, y, T, gauge, rules=None):
-    """torch autograd + `EngineOptimizer` Adam. gauge 'mult': the Lean network (multipliers 1/sqrt(n) and 1/n; lr
-    eta/sqrt(n), eps eps0/(n sqrt(n)) on W_Q, W_K, W_V, W_O; lr eta, eps eps0/n on v: `lrv`, `epsv`). gauge 'engine':
-    W~ = W/sqrt(n), v~ = v/n, no multipliers, lr and eps from the engine's rules."""
+def _torch_run(H, W, v0, y, T, gauge, rules, betas):
+    """torch autograd + `EngineOptimizer` Adam, per step (f, scores, P, Y, v, dL/dP) in the multiplier gauge.
+    gauge 'mult': the Lean network (multipliers 1/sqrt(n) and 1/n; lr eta/sqrt(n), eps eps0/(n sqrt(n)) on W_Q, W_K,
+    W_V, W_O; lr eta, eps eps0/n on v: `lrv`, `epsv`). gauge 'engine': W~ = W/sqrt(n), v~ = v/n, no multipliers, lr
+    and eps read from the engine's rules, so the two runs agreeing ties `lrv`, `epsv` to the engine."""
     n = H.shape[1]
     names = ("W_q", "W_k", "W_v", "W_o", "readout")
     if gauge == "mult":
         params = [w.clone().requires_grad_() for w in W] + [v0.clone().requires_grad_()]
-        wm, vm = 1 / math.sqrt(n), 1 / n
+        wm, vm, vscale = 1 / math.sqrt(n), 1 / n, 1.0
         lrs = [ETA / math.sqrt(n)] * 4 + [ETA]
         epss = [EPS0 / (n * math.sqrt(n))] * 4 + [EPS0 / n]
     else:
         params = [(w / math.sqrt(n)).requires_grad_() for w in W] + [(v0 / n).requires_grad_()]
-        wm, vm = 1.0, 1.0
+        wm, vm, vscale = 1.0, 1.0, float(n)
         val = lambda mono: mono.value({"width": float(n)})
         lrs = [ETA * val(rules[k].lr) for k in names]
         epss = [EPS0 * val(rules[k].eps) for k in names]
     opt = EngineOptimizer([{"params": [p], "lr": lr, "eps": e, "direction": "adam"}
-                           for p, lr, e in zip(params, lrs, epss)], betas=BETAS)
-    fs = []
+                           for p, lr, e in zip(params, lrs, epss)], betas=betas)
+    out = []
     for t in range(T + 1):
         Q, K, V = (H @ params[m].T * wm for m in range(3))
         sc = torch_ops.contract(Q.unsqueeze(0), K.unsqueeze(0), 1, 1.0 / n)
-        A = attend(causal_softmax(sc), V.unsqueeze(0))[0]
-        f = (A @ params[3].T * wm) @ params[4] * vm
-        fs.append(f.detach().clone())
-        if t == T:
-            break
+        P = causal_softmax(sc)
+        P.retain_grad()
+        A = attend(P, V.unsqueeze(0))[0]
+        Y = A @ params[3].T * wm
+        f = Y @ params[4] * vm
         opt.zero_grad()
         (0.5 * (f - y) ** 2).sum().backward()
-        opt.step()
-    return fs
+        out.append(tuple(z.detach().clone() for z in (f, sc[0], P[0], Y, params[4] * vscale, P.grad[0])))
+        if t < T:
+            opt.step()
+    return out
 
 
-def test_executed_program_is_the_shipped_adam_run():
-    """`attention_adam_t_steps_executed` (transcribed) and the engine's muP Adam rules: W_q/k/v/o init n^-1/2, lr and
-    eps ~ 1/n; readout init 1/n, lr ~ 1/n, eps Theta(1); in the multiplier gauge `lrv`, `epsv`."""
+@pytest.mark.parametrize("S,dim,betas", [(3, 2, (0.9, 0.99)), (2, 3, (0.9, 0.99)), (3, 4, (0.5, 0.9))])
+def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
+    """`attention_adam_t_steps_executed` (transcribed): outputs, scores, attention weights, Y_tp, v_t and
+    <gA_tp, V_tq>_n (= dL/dP, autograd) equal the shipped run in both gauges; the engine's muP Adam rules are
+    W_q/k/v/o init n^-1/2, lr and eps ~ 1/n, readout init 1/n, lr ~ 1/n, eps Theta(1)."""
     d = derive_for(_engine_graph(), ADAM)
     rules = parameterize(d, ADAM)
-    S, dim, T, n = 3, 2, 3, 48
+    T, n = 3, 48
     val = lambda mono: mono.value({"width": float(n)})
     for name, init, lr, eps in (("W_q", -0.5, -1, -1), ("W_k", -0.5, -1, -1), ("W_v", -0.5, -1, -1),
                                 ("W_o", -0.5, -1, -1), ("readout", -1, -1, 0)):
@@ -128,12 +155,13 @@ def test_executed_program_is_the_shipped_adam_run():
     W = [torch.randn(n, n, generator=gen, dtype=D) for _ in range(4)]
     v0 = torch.randn(n, generator=gen, dtype=D)
     H = x @ U.T
-    prog = _program(H, W, v0, y, T)
+    prog = _program(H, W, v0, y, T, betas)
     for gauge in ("mult", "engine"):
-        ref = _torch_run(H, W, v0, y, T, gauge, rules)
+        ref = _torch_run(H, W, v0, y, T, gauge, rules, betas)
         for t in range(T + 1):
-            torch.testing.assert_close(prog[t], ref[t], rtol=0, atol=1e-10)
-    assert (prog[T] - prog[0]).abs().max() > 0.05           # the run moves the outputs by Theta(1)
+            for a, b in zip(prog[t], ref[t]):
+                torch.testing.assert_close(a, b, rtol=0, atol=1e-9)
+    assert (prog[T][0] - prog[0][0]).abs().max() > 0.05           # the run moves the outputs by Theta(1)
 
 
 def _closed_form_direction(history, horizon, betas, eps):
