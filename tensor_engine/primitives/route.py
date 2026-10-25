@@ -428,7 +428,8 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
     and spread weights (and the token correlation of a hash selection)."""
     if "support_over" not in op.attrs:
         return ()
-    return (BALANCED_EXPOSURE, SPREAD_ROUTING, *((HASH_TOKEN_CORRELATION,) if op.attrs.get("support_selection") == "hash" else ()))
+    hashed = (HASH_TOKEN_CORRELATION,) if op.attrs.get("support_selection") == "hash" else ()
+    return (BALANCED_EXPOSURE, SPREAD_ROUTING, *hashed)
 
 
 def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
