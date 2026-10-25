@@ -12,7 +12,8 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import (AREAS, ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_OUTER_CONSISTENT,
+from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_MATRIX_INVARIANT,
+                                  ATTENTION_ADAM_OUTER_CONSISTENT,
                                   ATTENTION_ADAM_RANK_S_OUTER,
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                                   ATTENTION_ADAM_RUN_EXECUTED,
@@ -33,7 +34,7 @@ def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT):
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT, ATTENTION_ADAM_INIT_PIVOTS):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 
@@ -52,9 +53,9 @@ def _wo_input_grams(S, dim, n, seed):
 
 
 def test_wo_forward_pivots_need_independent_tokens():
-    """The limit pivots of the t = 0 forward uses of W_O (hypothesis of `attention_adam_t_steps_limit`) are those of
-    the Gram (P X)(P X)^T: nonzero iff the token inputs x_p are linearly independent (rank X = S). Finite n: the
-    empirical Gram approaches that limit, and for d < S it is exactly singular at every width."""
+    """The limit Gram of the t = 0 forward W_O inputs is (P X)(P X)^T: sufficiency of independent x_p is
+    `attention_adam_init_pivots` (Lean); this test checks necessity numerically (rank X < S, here d < S, gives a
+    singular Gram at every width) and that the empirical Gram approaches the limit."""
     for seed in range(3):
         emp, lim = _wo_input_grams(3, 3, 1500, seed)
         assert torch.linalg.eigvalsh(lim)[0] > 0                         # independent x_p: nondegenerate limit
