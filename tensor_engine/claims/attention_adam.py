@@ -10,7 +10,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ATTENTION_ADAM_RANK_S_OUTER = Claim(
     name="attention_adam_rank_s_outer",
-    used_by="the open GenX execution induction for Adam-trained attention",
+    used_by="standalone finite-width identity (the execution proof uses `Prog`'s own step lemmas)",
     statement=("For rank-S gradient histories and a valid Adam configuration, the finite-width trained matrix's "
                "forward and transposed actions equal the initial actions minus the summed Adam corrections."),
     terms=(),
@@ -28,7 +28,7 @@ ATTENTION_ADAM_RANK_S_OUTER = Claim(
 
 ATTENTION_ADAM_RANK_S_OUTER_REGULAR = Claim(
     name="attention_adam_rank_s_outer_regular",
-    used_by="the open construction of consistent outer functions for the attention Adam GenX program",
+    used_by="`attention_adam_outer_consistent` and `attention_adam_t_steps_limit`: Lipschitz outer functions",
     statement=("When `0 < beta2 < 1` and epsilon is positive, the rank-S scalar-history map is bounded and globally "
                "Lipschitz; its Lipschitz constant is at most S times the scalar-history Lipschitz constant."),
     terms=(),
@@ -42,7 +42,7 @@ ATTENTION_ADAM_RANK_S_OUTER_REGULAR = Claim(
 
 ATTENTION_ADAM_MATRIX_INVARIANT = Claim(
     name="attention_adam_matrix_invariant",
-    used_by="the open AttnNet-wide GenX execution induction",
+    used_by="standalone finite-width identity; its matrix form gives `attention_adam_weights_rank_s`",
     statement=("For a valid Adam configuration, a finite-width matrix run on rank-S gradients equals its explicit "
                "trained weight-history formula."),
     terms=(),
@@ -59,7 +59,7 @@ ATTENTION_ADAM_MATRIX_INVARIANT = Claim(
 
 ATTENTION_ADAM_RUN_EXECUTED = Claim(
     name="attention_adam_run_executed",
-    used_by=("the remaining conversion of the executed attention run to the rank-S GenX outer-event program"),
+    used_by="`attention_adam_t_steps_executed` and `attention_adam_weights_rank_s`: per-matrix Adam runs",
     statement=("For valid shared beta values and supplied positive epsilons, all five finite-width attention "
                "parameters equal independent Adam runs on their preceding executed gradient histories."),
     terms=(),
@@ -89,7 +89,7 @@ ATTENTION_ADAM_RUN_EXECUTED = Claim(
 
 ATTENTION_ADAM_WEIGHTS_RANK_S = Claim(
     name="attention_adam_weights_rank_s",
-    used_by="the open GenX packaging and execution induction for Adam-trained attention",
+    used_by="standalone finite-width identity (not used by `attention_adam_t_steps_executed`)",
     statement=("For valid shared beta values and supplied positive epsilons, all five finite-width attention "
                "parameters equal their rank-S Adam weight-history formulas."),
     terms=(),

@@ -5,7 +5,7 @@
    `zStar ξ` and limit rows `PhiF t ξ`, `PhiG t ξ`. The pair is CONSISTENT when Fs t, Gs t are the limits of the
    outer averages under this limit law: Fs t a = E QF(a, PhiF t) and Gs t b = E QG(b, PhiG t) (`Outer.outerLim`,
    `Fform`, `Gform`). A consistent pair with Lipschitz components exists (`exists_consistent`): Fs t and Gs t are
-   defined by recursion over the events (`OuterRec.recPair`), each from the limit of the program whose earlier outer
+   defined by recursion over the events (`AdamMlp.recF`, `recG`), each from the limit of the program whose earlier outer
    functions are already defined, using that the limit of the instructions an event reads depends only on the
    earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
 import TensorEngine.Proofs.Programs.Adam.OuterDefs

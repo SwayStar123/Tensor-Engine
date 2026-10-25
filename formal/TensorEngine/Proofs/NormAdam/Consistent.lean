@@ -4,7 +4,7 @@
    For a pair (Fs, Gs), the ideal program has limit parameters `thStar`, limit G-var row `uStar ξ`, stored limit
    moments `mStar` (among them μ*_t, f*_t, τ*_t), limit events `zStar ξ` and limit rows `PhiF t ξ`, `PhiG t ξ`. The
    pair is CONSISTENT when Fs t a = E QF(a, PhiF t) and Gs t b = E QG(b, PhiG t). A consistent Lipschitz pair exists
-   (`outerPL_star`, `consistent_star`): it is defined by recursion over the events (`AdamMlp.recPair`). -/
+   (`outerPL_star`, `consistent_star`): it is defined by recursion over the events (`AdamMlp.recF`, `recG`). -/
 import TensorEngine.Proofs.NormAdam.Outer
 import TensorEngine.Proofs.Programs.Adam.Consistent
 

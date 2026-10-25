@@ -6,7 +6,7 @@ import TensorEngine.Proofs.AttentionAdam.Limit
 namespace TensorEngine
 
 /-- For rank-S gradient histories and a valid Adam configuration, the finite-width trained matrix's forward and transposed actions equal the initial actions minus the summed Adam corrections.
-    Used by: the open GenX execution induction for Adam-trained attention. -/
+    Used by: standalone finite-width identity (the execution proof uses `Prog`'s own step lemmas). -/
 def attention_adam_rank_s_outer_identity : Prop :=
   ∀ (S t m n : ℕ) (c : Programs.AdamMlp.Cfg) (W₀ : Fin m → Fin n → ℝ)
     (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
@@ -18,7 +18,7 @@ def attention_adam_rank_s_outer_identity : Prop :=
       Ops.linearT scale W₀ y j - scale * lr * ∑ i, Programs.AttentionAdam.directions c left right i j * y i)
 
 /-- When `0 < beta2 < 1` and epsilon is positive, the rank-S scalar-history map is bounded and globally Lipschitz; its Lipschitz constant is at most S times the scalar-history Lipschitz constant.
-    Used by: the open construction of consistent outer functions for the attention Adam GenX program. -/
+    Used by: `attention_adam_outer_consistent` and `attention_adam_t_steps_limit`: Lipschitz outer functions. -/
 def attention_adam_rank_s_outer_regular_identity : Prop :=
   ∀ (c : Programs.AdamMlp.Cfg), 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → ∀ (S t : ℕ),
     (∃ B, 0 ≤ B ∧ ∀ z : Fin t → Fin S → ℝ, |Programs.AttentionAdam.rankSMap c z| ≤ B) ∧
@@ -26,7 +26,7 @@ def attention_adam_rank_s_outer_regular_identity : Prop :=
       |Programs.AttentionAdam.rankSMap c z - Programs.AttentionAdam.rankSMap c z'| ≤ L * ‖z - z'‖)
 
 /-- For a valid Adam configuration, a finite-width matrix run on rank-S gradients equals its explicit trained weight-history formula.
-    Used by: the open AttnNet-wide GenX execution induction. -/
+    Used by: standalone finite-width identity; its matrix form gives `attention_adam_weights_rank_s`. -/
 def attention_adam_matrix_invariant_identity : Prop :=
   ∀ (S t m n : ℕ) (c : Programs.AdamMlp.Cfg) (lr : ℝ)
     (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
@@ -37,7 +37,7 @@ def attention_adam_matrix_invariant_identity : Prop :=
       Programs.AttentionAdam.trained c W₀ left right lr
 
 /-- For valid shared beta values and supplied positive epsilons, all five finite-width attention parameters equal independent Adam runs on their preceding executed gradient histories.
-    Used by: the remaining conversion of the executed attention run to the rank-S GenX outer-event program. -/
+    Used by: `attention_adam_t_steps_executed` and `attention_adam_weights_rank_s`: per-matrix Adam runs. -/
 def attention_adam_run_executed_identity : Prop :=
   ∀ (c : Programs.AdamMlp.Cfg) (lr eps : Fin 5 → ℝ) (S n : ℕ)
     (dl : Fin S → ℝ → ℝ) (H : Fin S → Fin n → ℝ)
@@ -61,7 +61,7 @@ def attention_adam_run_executed_identity : Prop :=
           (fun r i _ => Programs.AttnNet.gv dl (hist r) H i) (fun i _ => W₀.v i) t
 
 /-- For valid shared beta values and supplied positive epsilons, all five finite-width attention parameters equal their rank-S Adam weight-history formulas.
-    Used by: the open GenX packaging and execution induction for Adam-trained attention. -/
+    Used by: standalone finite-width identity (not used by `attention_adam_t_steps_executed`). -/
 def attention_adam_weights_rank_s_identity : Prop :=
   ∀ (c : Programs.AdamMlp.Cfg) (lr eps : Fin 5 → ℝ) (S n : ℕ)
     (dl : Fin S → ℝ → ℝ) (H : Fin S → Fin n → ℝ)
