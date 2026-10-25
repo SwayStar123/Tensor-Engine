@@ -77,7 +77,8 @@ class ProbedEffectivePositions:
     cross_use_gradient_energy: tuple[float, ...]
 
 from . import torch_ops as ops
-from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
+from .activations import (ACTIVATIONS, resolve, traced_formulas, traced_functions, traced_methods, traced_modules,
+                          traced_shifted)
 from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
@@ -197,7 +198,9 @@ class Value:
     """What a traced tensor is to the engine: its graph tensor and the role of each torch axis."""
     tensor: Tensor | None      # None for integer token/position ids (not yet embedded)
     axes: list[Axis]
-    kind: str = "float"        # "float", "ids", "const" (a fixed buffer) or "param" (a parameter used directly)
+    # "float", "ids", "const" (a fixed buffer), "param" (a parameter used directly) or "feature_map" (computed
+    # from integer inputs and fixed tables only, `_Builder.feature_input`)
+    kind: str = "float"
     param: str | None = None   # parameter name, for kind "param"
     encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
     parameter_map: ParameterMap | None = None
@@ -228,11 +231,12 @@ ACTIVATION_MODULES = traced_modules()
 ACTIVATION_FUNCTIONS = traced_functions()
 ACTIVATION_METHODS = traced_methods()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
-POSITION_COMPARISONS = {operator.le, operator.lt, operator.ge, operator.gt, operator.eq, operator.ne, torch.le,
-                        torch.lt, torch.ge, torch.gt, torch.eq, torch.ne}
 SHAPE_ONLY = {"expand", "view", "reshape", "repeat"}                 # scalar arguments set only the shape
+FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
+# ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
+POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "view", "reshape", *IDENTITY_METHODS}
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
               "new_empty", "uniform_"}
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
@@ -539,6 +543,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     for gm, model in zip(gms, models):
         _refold_convolutions(gm, model)
         _canonical_addmm(gm)
+        _canonical_activations(gm)
     for gm in gms:
         for node in gm.graph.nodes:
             if node.op == "call_function" and _is_pad_target(node.target):
@@ -585,7 +590,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.bases.update(recorded_bases)
     builder.result.build_with_keywords = build_with_keywords
     if check:
-        _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
+        _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
     return builder.result
 
 
@@ -1162,6 +1167,62 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
         node.replace_all_uses_with(call)
         gm.graph.erase_node(node)
     gm.graph.eliminate_dead_code()
+    gm.recompile()
+
+
+def _op_key(node) -> str | None:
+    """An op's name whatever its spelling (``torch.mul``, ``operator.mul``, ``Tensor.mul``)."""
+    if node.op not in ("call_function", "call_method"):
+        return None
+    return getattr(node.target, "__name__", node.target)
+
+
+def _computes(template, node, binding: dict) -> bool:
+    """Whether ``node`` computes the template expression, up to the order of add / mul operands; ``binding`` maps the
+    template's placeholder to the one node it reads."""
+    if not isinstance(template, fx.Node):
+        return not isinstance(node, fx.Node) and isinstance(node, numbers.Number) and float(node) == float(template)
+    if template.op == "placeholder":
+        return binding.setdefault(template, node) is node
+    if not isinstance(node, fx.Node) or _op_key(node) != _op_key(template) or node.kwargs \
+            or len(node.args) != len(template.args):
+        return False
+    orders = [node.args]
+    if _op_key(node) in ("add", "mul") and len(node.args) == 2:
+        orders.append(node.args[::-1])
+    for args in orders:
+        trial = dict(binding)
+        if all(_computes(t, a, trial) for t, a in zip(template.args, args)):
+            binding.update(trial)
+            return True
+    return False
+
+
+def _canonical_activations(gm: fx.GraphModule) -> None:
+    """Rewrite a subgraph that computes a registry activation's hand-written formula (`Activation.formulas`, e.g.
+    GPT-2's tanh GELU) to that activation's call, when no other node reads its intermediates."""
+    for formula, name in traced_formulas().items():
+        activation = ACTIVATIONS[name]
+        template = fx.symbolic_trace(formula).graph
+        root = next(node for node in template.nodes if node.op == "output").args[0]
+        for node in list(gm.graph.nodes):
+            binding = {}
+            if node.graph is not gm.graph or not _computes(root, node, binding):
+                continue
+            (source,) = binding.values()
+            inner, pending = set(), [node]
+            while pending:
+                current = pending.pop()
+                if current is not source and current not in inner:
+                    inner.add(current)
+                    pending += [arg for arg in current.all_input_nodes]
+            if any(user not in inner for current in inner - {node} for user in current.users):
+                continue
+            with gm.graph.inserting_before(node):
+                call = gm.graph.call_function(resolve(activation.functions[0]), (source,), dict(activation.options))
+            node.replace_all_uses_with(call)
+            for dead in sorted(inner, key=lambda current: -list(gm.graph.nodes).index(current)):
+                gm.graph.erase_node(dead)
     gm.recompile()
 
 
@@ -2009,9 +2070,12 @@ class _Builder:
                    "sym_size.int", "getattr", "get_attribute"}
         entrywise = (n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
                      or n1.target in (operator.neg, torch.neg)
-                     or target in {"neg", "clone"})
+                     or target in {"neg", "clone"} or n1.op == "call_method" and target in IDENTITY_METHODS)
         if n1.op == "call_module":
-            entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES
+            entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES or all(
+                isinstance(modules[n1.target], nn.Dropout) and (modules[n1.target].p == 0
+                                                                or not modules[n1.target].training)
+                for modules in self.modules)          # an identity dropout
         handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
         handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target is F.unfold \
             or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
@@ -2043,10 +2107,9 @@ class _Builder:
             dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else 0) % len(physical[0].axes)
             if physical[0].axes[dim].role == "feat":
                 handles_layout = True
-        dropout_rate = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 0.5)
-        unsupported_dropout = target == "dropout" and dropout_rate == 0
-        unsupported_repeat = target == "repeat_interleave"
-        if physical and not token_order and (unsupported_dropout or unsupported_repeat):
+        if target == "dropout" and n1.op == "call_function":
+            entrywise = entrywise or all(rate == 0 for rate in self.literal(n1, 1, "p", 0.5))
+        if physical and not token_order and target == "repeat_interleave":
             raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
         if physical and not handles_layout and not entrywise:
             module = self.modules[0].get(n1.target) if n1.op == "call_module" else None
@@ -2101,14 +2164,22 @@ class _Builder:
         scalars = all(isinstance(v, Value) or isinstance(v, tuple) and all(isinstance(x, numbers.Number) for x in v)
                       and (target in SHAPE_ONLY or not self.depends_on_runtime_extent(node))
                       for node, v in zip(operand_nodes, tensor_args))
-        if values and scalars and target in VALUE_FREE:
-            return Value(None, [], "const")   # values independent of the operand's, e.g. new_ones
+        if values and scalars and target in VALUE_FREE or not values and scalars and n1.target in FACTORIES:
+            return Value(None, [], "const")   # values independent of the operands', e.g. new_ones, torch.ones(n)
+        integer = any(v.kind == "ids" and v.encoding != "position_index" for v in values)
+        feature_map = any(v.kind == "feature_map" for v in values)
+        if scalars and all(v.kind in ("const", "ids", "feature_map") for v in values) and (
+                feature_map or integer and any(v.kind == "const" for v in values)):
+            return Value(None, [], "feature_map")
+        if feature_map and n1.target is not F.linear:
+            raise FrontendError(f"{n1.name}: a feature map of integer inputs (e.g. a sinusoidal timestep embedding) "
+                                "enters the network only through a linear map")
         positions = [v for v in values if v.kind == "ids" and v.encoding == "position_index"]
         tables = [v for v in values if v.kind == "const"]
         # A function of position indices and fixed tables only is a fixed table (a causal or window mask, rotary
         # angles). Shifting or viewing position indices keeps them indices (`call_function`).
         if values and scalars and len(positions) + len(tables) == len(values) and (
-                tables or n1.target in POSITION_COMPARISONS or len(positions) > 1):
+                tables or len(positions) > 1 or target not in POSITION_VIEWS):
             return Value(None, [], "const")
         if not operand_nodes and isinstance(r1, torch.Tensor) and n1.target is not torch.arange \
                 and n1.target not in RANDOM_OPS:
@@ -2118,6 +2189,10 @@ class _Builder:
             if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
                 return self.tuple_value(n1)
             return tuple(r[n1.name] for r in self.records)
+        if n1.target is F.embedding and isinstance(tensor_args[0], Value) and tensor_args[0].kind == "const":
+            raise FrontendError(f"{n1.name}: an embedding read at a fixed index table (e.g. relative-position "
+                                "buckets) is a learned position bias; added to attention scores it needs a score-bias "
+                                "rule the engine does not have")
         if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
             params = sorted({v.param for v in values if v.kind == "param"})
             if len(params) > 1:
@@ -2340,6 +2415,19 @@ class _Builder:
                 self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)
         return self.call_function(n1)
+
+    def feature_input(self, node) -> Value:
+        """A feature map computed from integer inputs and fixed tables only, as a dense graph input."""
+        if any(len(shape) != 2 for shape in self.shapes(node)):
+            raise FrontendError(f"{node.name}: a feature map of integer inputs must be (batch, features)")
+        assumption = Stated(
+            "integer-input feature map",
+            "a feature map computed only from integer inputs and fixed tables (e.g. a sinusoidal timestep "
+            "embedding) is a dense input of O(1) entries")
+        if assumption not in self.g.stated:
+            self.g.stated.append(assumption)
+        features = self.dim(*self.sizes(node, 1))
+        return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
 
     def placeholder(self, n) -> Value:
         layout = self.layouts.get(n.name)
@@ -3031,6 +3119,8 @@ class _Builder:
             return result
         if t is F.linear:
             x, weight = args[:2]
+            if x.kind == "feature_map":
+                x = self.feature_input(n1.args[0])
             if not isinstance(weight, Value) or weight.kind != "param":
                 raise FrontendError(f"{n1.name}: F.linear weight must be a parameter")
             if not x.axes or x.axes[-1].role != "feat":
@@ -3082,7 +3172,8 @@ class _Builder:
             dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else -1)
             x = args[0]
             if x.axes[dim].role != "pos":
-                raise FrontendError(f"{n1.name}: softmax over a feature axis is not supported")
+                raise FrontendError(f"{n1.name}: softmax over a feature axis (e.g. router scores over experts) is not "
+                                    "supported; top-k routing traces through the route primitive")
             positions = [k for k, axis in enumerate(x.axes) if axis.role == "pos"]
             if (len(positions) != 2 or dim % len(x.axes) != positions[-1]
                     or any(size == 1 for size in self.sizes(n1.args[0], positions[0]))):
@@ -3895,7 +3986,7 @@ class _Builder:
                 and all(role == "pos" for role in roles)
                 and sum(any(size != 1 for size in self.sizes(n, k)) for k in range(len(axes))) == 1)
             if select is not None or not canonical:
-                raise FrontendError(f"{n.name}: integer reshape requires a canonical ID layout")
+                return Value(None, [], "feature_map")    # no longer ids an embedding can read
             return replace(x, axes=axes)
         batch_axis = next((k for k, axis in enumerate(axes) if axis.role == "batch"), None)
         if (x.tensor is not None and x.physical_axes is None and select is None and axes != x.axes
@@ -4256,9 +4347,10 @@ class _Builder:
                     raise FrontendError(f"{n.name}: non-concatenated physical axis {axis} differs between inputs")
             axes = list(x.axes)
             extents = []
-            for (node, _), value in zip(pairs, parts):
-                extent = value.axes[dim].source_extent
-                if extent is None:
+            for (node, original), value in zip(pairs, parts):
+                # a parameter (e.g. a CLS token) has its own fixed extent, not the axes it was broadcast like
+                extent = None if original.kind == "param" else value.axes[dim].source_extent
+                if extent is None and original.kind != "param":
                     extent = value.axes[dim].runtime_position
                 sizes = self.sizes(node, dim)
                 if extent is None and len(set(sizes)) != 1:

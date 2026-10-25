@@ -6313,7 +6313,7 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "dropout", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"offset", "detach", "repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "slice", "feature_slice"}
     if operation == "repeat":
         native = Model(4)(*inputs)

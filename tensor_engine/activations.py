@@ -14,7 +14,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``numpy``: the same function on numpy arrays, for the unit-scaling quadrature (`constants.act_rms`).
 * ``modules`` / ``functions`` / ``methods``: what traces to it in torch code (`frontend`): module classes,
   functions (dotted paths) and tensor-method names, called with exactly the non-default ``options`` (e.g. GELU's
-  ``approximate="tanh"``; a module's options are its attributes).
+  ``approximate="tanh"``; a module's options are its attributes). ``formulas``: torch functions of one tensor that
+  compute it elementwise (e.g. a hand-written GELU); the frontend reads a subgraph equal to one as the activation.
 * ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
 * ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
   0), which the structural-zero analysis reads (`onset`).
@@ -143,6 +144,12 @@ def gelu_tanh(x):
     return F.gelu(x, approximate="tanh")
 
 
+def _gelu_tanh_formula(x):
+    """GELU's tanh approximation as models write it by hand (e.g. GPT-2's ``gelu_new``)."""
+    import torch
+    return 0.5 * x * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (x + 0.044715 * torch.pow(x, 3.0))))
+
+
 def _gelu_tanh_numpy(x):
     return 0.5 * x * (1.0 + np.tanh(math.sqrt(2.0 / math.pi) * (x + 0.044715 * x ** 3)))
 
@@ -188,6 +195,7 @@ class Activation:
     functions: tuple[str, ...] = ()
     methods: tuple[str, ...] = ()
     options: tuple[tuple[str, Any], ...] = ()
+    formulas: tuple[Callable, ...] = ()
     odd: bool = False
     forward_claim: str | None = None
     zero_at_zero: bool = True
@@ -249,7 +257,8 @@ ACTIVATIONS: dict[str, Activation] = {
     # |gelu_tanh z| <= |z| and the same O(1)-input behaviour; like sin it has no Lean claim of its own (output ~ input)
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                            options=(("approximate", "tanh"),), derivative_at_zero=0.5,
+                            options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
+                            derivative_at_zero=0.5,
                             gaussian_mean_nonzero=True),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
@@ -360,6 +369,11 @@ def traced_functions() -> dict[Callable, dict[tuple, str]]:
         for f in a.functions:
             out.setdefault(resolve(f), {})[a.options] = name
     return out
+
+
+def traced_formulas() -> dict[Callable, str]:
+    """Hand-written formula (a torch function of one tensor) -> activation name."""
+    return {formula: name for name, a in ACTIVATIONS.items() for formula in a.formulas}
 
 
 def traced_methods() -> dict[str, str]:
