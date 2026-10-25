@@ -1085,8 +1085,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     loss_ms = raw / batch ** 2
     # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
-    positions = seq_len if logits.positions is None else logits.positions      # the loss reads every logit position
-    seed = _loss_stat(classes, loss_ms, batch, positions, data.targets, classes * raw, logits, sc.uses_of(logits))
+    seed = _loss_stat(classes, loss_ms, batch, logits.positions, data.targets, classes * raw, logits, sc.uses_of(logits))
     sc.loss_energy = classes * raw
 
     def sweep(seed_stat: Stat) -> list[Stat]:
@@ -1107,7 +1106,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid = _loss_stat(classes, loss_ms, batch, positions, None, classes * raw)
+    iid = _loss_stat(classes, loss_ms, batch, logits.positions, None, classes * raw)
     grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
@@ -1144,7 +1143,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                          init_law=model.ctx.init_law, rules_stated=tuple(sc.stated))
 
 
-def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,
+def _loss_stat(classes: int, ms: float, batch: int, positions: int = 1, target_probs: Sequence[float] | None = None,
                energy: float | None = None, logits: Stat | None = None, uses: Uses | None = None) -> Stat:
     """The cross-entropy gradient's entries (p - onehot(y)) / batch (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
     `cross_entropy_uniform_gradient`; the kurtosis of that two-point law). Its mean over the targets is not zero: E l = p - pi,
@@ -1173,7 +1172,7 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
 
     def deviation(r):
         return np.expm1(s2 * np.asarray(r)) / math.expm1(s2) if s2 > 1e-12 else np.asarray(r) * 1.0
-    t = seq_len
+    t = positions
     if uses is None:
         within = equicorrelated(t, 0.0)
         across = 0.0
@@ -1185,7 +1184,7 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
     rho = mean_offdiagonal(w_within)
     kernel = Uses(w_within, w_across)
     return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, float(np.asarray(w_across).mean()),
-                kernel, positions=seq_len, loss_kernel=kernel)
+                kernel, positions=positions, loss_kernel=kernel)
 
 
 def _total(parts: list[Stat]) -> Stat:
