@@ -1,5 +1,4 @@
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Topology.Algebra.Order.Field
 import TensorEngine.Proofs.Programs.Training.Defs
 
 /-! Continuity of the Adam row recursion `rsA` in its initial row (verifies that the finite-step Adam state used for
