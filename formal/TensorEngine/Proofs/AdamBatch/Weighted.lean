@@ -1,7 +1,7 @@
-/- Unequal multiplicities, tanh with the logistic loss: B' distinct samples with a nonsingular input Gram matrix, sample u
-   repeated m_u ≥ 1 times (B = Σ m_u). The expanded batch trains exactly like the distinct batch with loss derivatives
-   weighted by B' m_u / B (`tanh_weighted_run_eq`); that weighted configuration is regular, its loss derivatives never
-   vanish, so `gram_pivots` gives all its pivots and its limit transfers to the expanded batch. -/
+/- Unequal multiplicities, tanh with the logistic loss: B' distinct samples with a nonsingular input Gram matrix,
+   sample u repeated m_u ≥ 1 times (B = Σ m_u). The expanded batch trains exactly like the distinct batch with loss
+   derivatives weighted by B' m_u / B (`tanh_weighted_run_eq`); that weighted configuration is regular, its loss
+   derivatives never vanish, so `gram_pivots` gives all its pivots and its limit transfers to the expanded batch. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.DedupThm
 
@@ -43,7 +43,8 @@ variable (T : ℕ) (hys : ∀ b < B, ys b ≠ 0) (hw : ∀ b < B, w b ≠ 0) (h�
   (hK : (Matrix.of fun a b : Fin B => ∑ j, xs a j * xs b j).det ≠ 0)
 include hys hw hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
 
-/-- **Nonzero weights, nonsingular Gram matrix: all pivots of the weighted tanh / logistic configuration are nonzero.** -/
+/-- **Nonzero weights, nonsingular Gram matrix: all pivots of the weighted tanh / logistic configuration are
+    nonzero.** -/
 lemma gram_pivots_weightedTanhCfg : ∀ t ≤ T, ∀ b < B,
     pPiv (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)
       (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T) (fI B d t b) ∧
@@ -209,7 +210,8 @@ end Expanded
 
 /-! ### Non-vacuity: unequal multiplicities -/
 
-/-- Three samples in two classes of sizes 2 and 1 (σ = 0, 0, 1): the fiber hypotheses hold with unequal multiplicities. -/
+/-- Three samples in two classes of sizes 2 and 1 (σ = 0, 0, 1): the fiber hypotheses hold with unequal
+    multiplicities. -/
 theorem weighted_fiber_witness :
     let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
     let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1

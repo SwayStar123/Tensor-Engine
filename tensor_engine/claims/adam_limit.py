@@ -64,8 +64,8 @@ ADAM_MLP_T_STEPS_EXECUTED = Claim(
                "one at act(h1) is δx1_t = g^(bI t) − η yB_t, all row functions (`h1`, `h2`, `vv`, `dd`, `d1`) of "
                "the program's rows and events. The proof's invariant: W_t x/√n = W_0 x/√n − η (1/n) Σ_j "
                "(Σ_(s<t) qW_ij(s)) x_j and its transpose, and every Adam moment of U_i0, W_ij, v_i is the EMA of "
-               "its gradient history scaled by 1/n, 1/(n√n), 1/n. Not formalized: that U = [A𝟙/√n, 0], "
-               "v = C𝟙/√n (row sums of iid N(0, 1) matrices A, C) have iid N(0, 1) entries."),
+               "its gradient history scaled by 1/n, 1/(n√n), 1/n. The iid N(0, 1) network initialization: "
+               "`adam_mlp_t_steps_network_law`."),
     terms=(),
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (Programs.AdamMlp.K T + 1) n → ℝ),
@@ -235,9 +235,9 @@ ADAM_MLP_TANH_LOGISTIC = Claim(
                "the executed output of the network after t ≤ T μP Adam steps (`adam_mlp_t_steps_executed`) "
                "converges in probability to E[v*_t tanh(h2*_t)] over the limit rows of the ideal program, and every "
                "degree-1 pseudo-Lipschitz average of the network's trained quantities converges "
-               "(`adam_mlp_t_steps_limit`): no hypothesis beyond these hyperparameter ranges. Not formalized: that "
-               "U = [A𝟙/√n, 0], v = C𝟙/√n (row sums of iid N(0, 1) matrices) have iid N(0, 1) entries (the network "
-               "is initialized from the program's Gaussian arrays, `AdamMlp.init`)."),
+               "(`adam_mlp_t_steps_limit`): no hypothesis beyond these hyperparameter ranges. The network is initialized "
+               "from the program's Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: "
+               "`adam_mlp_tanh_network_law`."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →

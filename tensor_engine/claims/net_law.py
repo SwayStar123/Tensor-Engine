@@ -1,10 +1,11 @@
 """Exact network facts needed to transfer program-array limits to iid network weights."""
 from __future__ import annotations
 
+from .adam_limit import _PIVOT
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Defs", "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -178,6 +179,55 @@ NETSOR_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_A = "Programs.AdamMlp."
+_STAR = (f"({_A}uStar c T ({_A}Fstar c T) ({_A}Gstar c T) ξ) ({_A}zStar c T ({_A}Fstar c T) ({_A}Gstar c T) ξ)")
+_RUN = f"({_A}run c ({_A}networkState θ) t)"
+_ADAM_NETLAW = f"""
+  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.GenX.netOut c.act {_RUN}.W {_RUN}.U
+        {_RUN}.v {_A}x0
+      - ∫ ξ, {_A}vv c {_STAR} t * c.act ({_A}h2 c {_STAR} t) ∂(Programs.stdPi ({_A}K T))|}}) Filter.atTop (nhds 0)) ∧
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |(∑ i, f fun d =>
+        {_A}stateQ c ({_A}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
+      - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}}) Filter.atTop (nhds 0))"""
+
+ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
+    name="adam_mlp_t_steps_network_law",
+    used_by="the limit of `adam_mlp_t_steps_limit` for the network's own iid-Gaussian initialization",
+    statement=("The conclusions of `adam_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), "
+               "v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), trained on "
+               "x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypotheses (`Reg c` and the transposed pivot "
+               "condition). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 "
+               "pseudo-Lipschitz average of h1_t, act(h1_t), h2_t, v_t, δh2_t (`stateQ`) converges to its limit "
+               "expectation. Proof: the program's first two G-vars are the Gaussian columns of its blocks 1 and 2; "
+               "U's unused second column, filled from block 3, changes no trained quantity "
+               "(`adam_network_unused_input_column_run`); the run is measurable in the weights; the read-off of "
+               "blocks 0..3 pushes the array law forward to `netLaw` exactly "
+               "(`network_initial_weights_with_unused_column`). Non-vacuity: `adam_mlp_tanh_network_law`."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : {_A}Cfg) (T : ℕ), {_A}Reg c →
+  (∀ t < T, {_PIVOT}) →{_ADAM_NETLAW}
+""",
+)
+
+ADAM_MLP_TANH_NETWORK_LAW = Claim(
+    name="adam_mlp_tanh_network_law",
+    used_by="non-vacuity of `adam_mlp_t_steps_network_law`",
+    statement=("For tanh with the logistic loss (`AdamMlp.tanhCfg`) and η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, for "
+               "every T: from iid N(0, 1) initial weights (`netLaw`) and zero moments, the executed output after "
+               "t ≤ T μP Adam steps and every degree-1 pseudo-Lipschitz average of the trained quantities converge "
+               "in probability to their limits. No hypothesis beyond these hyperparameter ranges (the pivots are "
+               "discharged by `adam_mlp_tanh_logistic`)."),
+    terms=(),
+    lean_identity=f"""
+∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
+  let c := {_A}tanhCfg η β₁ β₂ e0{_ADAM_NETLAW}
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NETWORK_UNUSED_INPUT_COLUMN,
     NETWORK_UNUSED_INPUT_COLUMN_RUN,
@@ -188,5 +238,7 @@ CLAIMS: tuple[Claim, ...] = (
     NETWORK_SGD_BAD_EVENT_MEASURABLE,
     NETWORK_INITIAL_WEIGHTS_WITH_UNUSED_COLUMN,
     NETSOR_MLP_T_STEPS_NETWORK_LAW,
+    ADAM_MLP_T_STEPS_NETWORK_LAW,
+    ADAM_MLP_TANH_NETWORK_LAW,
 )
 __all__ = claim_exports(globals())
