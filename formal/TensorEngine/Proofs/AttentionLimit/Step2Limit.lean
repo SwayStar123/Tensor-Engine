@@ -23,6 +23,11 @@ theorem attnMomStar_sc2 (p q : Fin S) :
     attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering S S 2).idx (Tag.sc 2 p q)) = Step2G.score2 η y p q :=
   Ch.mm_sc2 (stage0 η y) (stage1 η y) (stage2 η y) p q
 
+/-- The step-1 limit scores vanish: attention is still uniform after one step. -/
+theorem attnMomStar_sc1 (p q : Fin S) :
+    attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering S S 2).idx (Tag.sc 1 p q)) = 0 :=
+  Ch.mm_sc1 (stage0 η y) p q
+
 theorem attnMomStar_f1 (p : Fin S) :
     attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering S S 2).idx (Tag.fm 1 p)) = Step2G.f1 η y p :=
   Ch.mm_fm1 (stage0 η y) (stage1 η y) p
