@@ -455,8 +455,6 @@ before they are relied on.
   - Moonlight's RMS-matched Muon (0.2·√max(A,B) at a shared lr) gives hidden steps n^½ above the engine's; nGPT's
     s_scale = 1/√d_model makes its scaling vectors' lr n^½ (not n) times the matrices'. Both are equal-RMS / equal-rate
     heuristics tuned per size, not width rules (2026-10-25).
-  - The engine's Adafactor descriptor is Adam with ε on g²: it drops the factored second moment (exact only for a
-    rank-one g² mean), the relative step and update clipping (2026-10-25).
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
@@ -521,7 +519,8 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
-- **mHC under DeepSeek's depth-independent gate init** (learned α, initialised to 0.01; `docs/papers/mhc.md`): the engine's `hyper_stream_deviation` reading is an upper bound
+- **mHC under DeepSeek's depth-independent gate init** (learned α, initialised to 0.01; `docs/papers/mhc.md`): the
+  engine's `hyper_stream_deviation` reading is an upper bound
   (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
   with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
@@ -548,6 +547,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
   and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
 - **O(1) per-group constants** from the limit (T11).
+- **Adafactor's descriptor** is Adam with ε on g²: it drops the factored second moment (exact only for a rank-one g²
+  mean), the relative step and update clipping (2026-10-25; todo 11).
 - **Uniqueness modulo gauge:** the full quotient theorem remains open; the two-sided form is false (T8).
 - **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
   remains open (todo P0.8).

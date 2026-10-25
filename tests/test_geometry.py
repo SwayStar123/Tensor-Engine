@@ -44,12 +44,13 @@ def test_ngpt_scaling_vectors_against_the_paper():
     graph = deep_transformer(stream=geometry.stream, logit_scale=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
-    paper = ref.ngpt_lr_over_matrix_lr(ref.NGPT_SCALARS)
     for name, param in {"alpha": "step_attn", "s_qk": "q_norm", "s_z": "logit_scale"}.items():
-        assert rules[param].init_std == ref.NGPT_SCALARS[(name, "init")], name
-        engine = rules[param].lr - rules["W_q"].lr
+        init = ref.NGPT_SCALARS[(name, "init")]
+        assert rules[param].init_std == init, name
+        # the forward multiplies the stored vector by s_init / s_scale, so Adam's global lr moves it that much faster
+        paper, engine = init - ref.NGPT_SCALARS[(name, "scale")], rules[param].lr - rules["W_q"].lr
         disagrees = ("NGPT_SCALARS", name, "lr_over_matrix_lr") in ref.KNOWN_DISAGREEMENTS
-        assert (engine != paper[name]) == disagrees, f"{name}: engine {engine}, paper {paper[name]}"
+        assert (engine != paper) == disagrees, f"{name}: engine {engine}, paper {paper}"
 
 
 def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():

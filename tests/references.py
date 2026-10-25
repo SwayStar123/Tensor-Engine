@@ -109,19 +109,14 @@ SPECTRAL_PZN = {
 # Modula's input layer is Embed, a different (column-norm) atom, so it is not recorded here.
 MODULA_LINEAR = {("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2")}
 
-# nGPT's trainable scaling vectors (`docs/papers/ngpt.md`, §4, [tex:285, 294-297]): stored at s_scale, multiplied by
-# s_init / s_scale in the forward pass, under one global Adam lr. Keys: (vector, "init" | "scale").
+# nGPT's scaling vectors with an engine counterpart (`docs/papers/ngpt.md`, §4, [tex:285, 294-297]): stored at s_scale,
+# multiplied by s_init / s_scale in the forward pass, under one global Adam lr. Keys: (vector, "init" | "scale"). The MLP's
+# s_u, s_nu (init and scale 1, [tex:296]) are left out: `deep_transformer` has no such gains.
 NGPT_SCALARS = {
     ("alpha", "init"): Mono.of(depth=-1), ("alpha", "scale"): n("-1/2"),
     ("s_qk", "init"): ONE, ("s_qk", "scale"): n("-1/2"),
     ("s_z", "init"): ONE, ("s_z", "scale"): n("-1/2"),
 }
-
-
-def ngpt_lr_over_matrix_lr(scalars):
-    """Each vector's effective Adam lr relative to the matrices': s_init / s_scale ([tex:285]; Adam's step on the stored
-    value is the global lr, which the matrices also use)."""
-    return {name: scalars[(name, "init")] - scalars[(name, "scale")] for name, quantity in scalars if quantity == "init"}
 
 
 # Kimi K3 dimensions and Per-Head Muon rule (`docs/papers/kimi_k3.md:36-43`): the report gives 96 heads and width
@@ -178,7 +173,8 @@ for _name in ("b_q", "b_k"):
     KNOWN_DISAGREEMENTS[("COMPLETEP_ALPHA_HALF", _name, "lr")] = _COMPLETEP_LITERAL_SCORE
 
 # Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
-# adding heads at fixed head_dim. The table has no QK-norm learning-rate row, so no q_norm0 lr is recorded. Keys: (param, quantity) using tensor_engine.model_zoo.models.transformer names.
+# adding heads at fixed head_dim; it has no QK-norm learning-rate row, so no q_norm0 lr is recorded. Keys: (param,
+# quantity) using tensor_engine.model_zoo.models.transformer names.
 COMPLETE_D_P_TRANSFORMER = {
     ("embed", "adam_lr"): ONE, ("embed", "adam_eps"): n(-1), ("embed", "init_std"): ONE,
     ("W_q0", "adam_lr"): n(-1), ("W_q0", "adam_eps"): n(-1), ("W_q0", "init_std"): n("-1/2"),
@@ -252,8 +248,9 @@ KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
 )
 
 _NGPT_EQUAL_RATE = (
-    "nGPT sets s_scale = 1/sqrt(d_model) so each scaling vector moves at 'the same effective learning rate as other "
-    "normalized parameters' ([tex:285]): entry for entry, at the size 1/sqrt(d_model) of a normalised row's entries. "
+    "nGPT's example: s_scale = 1/sqrt(d_model) moves a vector at 'the same effective learning rate as other normalized "
+    "parameters' ([tex:285]), entry for entry at a normalised row's entry size; it applies it to alpha, s_qk and s_z "
+    "and not to s_u, s_nu (scale 1, [tex:296]). "
     "A matrix entry's step acts on its output through a sum over fan_in aligned inputs (LLN), a vector entry's step "
     "through one input, so Theta(1) feature change needs the vector's lr n times the matrix lr (the engine's ratio), "
     "not n^1/2. nGPT tunes the lr at each size and claims no width transfer; the depth part (alpha ~ 1/L) agrees."
@@ -310,7 +307,7 @@ MSSP_ROUTER_REGIME_III = {
 
 # Depth: how residual blocks' per-step contributions add over the L blocks ("aligned": L, "independent": sqrt L) and the
 # branch multiplier each paper picks (depth exponent of L^-alpha). Keys: (paper, quantity); "own" = a block's own
-# update, "prop" = a stream change propagated through a block's init weights. None: the paper does not address it.
+# update, "prop" = a stream change propagated through a block's init weights. A paper with no statement has no entry.
 DEPTH_COHERENCE_CLAIMS = {
     # backward variables correlated across layers by the chain rule, so the update sum over L layers is Theta(L)
     # (`docs/papers/completep.md:40,135`); alpha = 1 from complete feature learning, D3 (`completep.md:136-140`)
@@ -326,9 +323,9 @@ DEPTH_COHERENCE_CLAIMS = {
     # (`docs/papers/depthwise.md:96,135`); 1/sqrt(L) branches (`depthwise.md:10`)
     ("BORDELON", "own"): "aligned", ("BORDELON", "prop"): "independent",
     ("BORDELON", "multiplier"): Mono.of(depth="-1/2"),
-    # own drift coherent, the propagated innovation through W^(0) independent across layers, the W^T coupling O(L^-2)
-    # per layer (`docs/papers/infinite_depth_dynamics.md:153`); alpha = 1/2 (`infinite_depth_dynamics.md:10`)
-    ("YAO_NFD", "own"): "aligned", ("YAO_NFD", "prop"): "independent",
+    # the propagated innovation through W^(0) independent across layers; alpha = 1/2 (`infinite_depth_dynamics.md:10`).
+    # The own drift's coherence is only implicit in the limit's drift term (`infinite_depth_dynamics.md` 9b item 4).
+    ("YAO_NFD", "prop"): "independent",
     ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
     # Modula's residual block (L-1)/L * identity + 1/L * M (`docs/papers/modular_norm.md`, [appB:209]); no coherence argument
     ("MODULA", "multiplier"): Mono.of(depth=-1),
@@ -376,14 +373,21 @@ class Source(NamedTuple):
     cell: int | None = None  # the `&`-separated column of the joined lines
     variance: bool = False  # the excerpt states a variance, the record a standard deviation
     term: str | None = None  # the value-bearing expression inside the cell
-    bind: tuple[tuple[str, str | Fraction | Mono | None], ...] = ()  # symbol -> axis, None (constant), number or Mono
+    bind: tuple[tuple[str, "str | Fraction | Number | Mono | None"], ...] = ()  # symbol -> axis, None, number or Mono
 
 
 class Quote(NamedTuple):
-    """A categorical claim (not an exponent) argued in prose: `text` must occur in the anchored excerpt."""
+    """A categorical claim argued in prose: `text` occurs in the anchored excerpt and names the category."""
     file: str
     lines: str
     text: str
+
+
+class Number(NamedTuple):
+    """A bind value the paper states: the right-hand side of the unique `term` `lhs=rhs` in the anchored excerpt."""
+    file: str
+    lines: str
+    term: str
 
 
 _CP = "docs/papers/completep.md"
@@ -479,11 +483,10 @@ def _mssp_sources(column, bind, init_term=None):
     }
 
 
-_SCION, _MS, _SPEC, _MODULA, _NGPT = (f"docs/papers/{name}.md" for name in ("scion", "muon_scalable", "spectral", "modular_norm", "ngpt"))
+_SCION, _MS, _SPEC = "docs/papers/scion.md", "docs/papers/muon_scalable.md", "docs/papers/spectral.md"
+_MODULA, _NGPT, _PL = "docs/papers/modular_norm.md", "docs/papers/ngpt.md", "docs/papers/power_lines.md"
 _DEPTHWISE, _YAO = "docs/papers/depthwise.md", "docs/papers/infinite_depth_dynamics.md"
-_PL = "docs/papers/power_lines.md"
-# Power Lines' fit, c_tau = 1.084 and m_tau = -0.527 ([app:203-204]).
-_TAU_FIT = ((r"\ctepoch", None), (r"\mtepoch", Fraction(-527, 1000)))
+_TAU_FIT = ((r"\ctepoch", None), (r"\mtepoch", Number(_PL, "app:204", r"\mtepoch=-0.527")))  # Power Lines' fit
 # Fans per role: (fan-out, fan-in) as axis or constant. A bias is a weight from a width-1 input (TP5 [tex:434], spectral
 # [bias:6]); an input weight reads a finite input dimension (TP5 [tex:438]).
 _FANS = {"input": ("width", None), "hidden": ("width", "width"), "output": (None, "width"), "bias": ("width", None)}
@@ -494,13 +497,13 @@ def _fans(role, out, inn):
 
 
 _NGPT_SCALE = (("d_{model}", "width"),)
-_NGPT_LINES = {"alpha": "tex:294", "s_qk": "tex:295", "s_z": "tex:297"}
 _NGPT_TERMS = {
     ("alpha", "init"): Source(_NGPT, "tex:294", term="1/n_{layers}", bind=(("n_{layers}", "depth"),)),
     ("alpha", "scale"): Source(_NGPT, "tex:294", term=r"\bm{\alpha}_{\text{A},scale}=1/\sqrt{d_{model}}", bind=_NGPT_SCALE),
-    **{(name, "init"): Source(_NGPT, _NGPT_LINES[name], term=rf"\vs_{{{name[2:]},init}}=1") for name in ("s_qk", "s_z")},
-    **{(name, "scale"): Source(_NGPT, _NGPT_LINES[name], term=rf"\vs_{{{name[2:]},scale}}=1/\sqrt{{d_{{model}}}}",
-                               bind=_NGPT_SCALE) for name in ("s_qk", "s_z")},
+    ("s_qk", "init"): Source(_NGPT, "tex:295", term=r"\vs_{qk,init}=1"),
+    ("s_qk", "scale"): Source(_NGPT, "tex:295", term=r"\vs_{qk,scale}=1/\sqrt{d_{model}}", bind=_NGPT_SCALE),
+    ("s_z", "init"): Source(_NGPT, "tex:297", term=r"\vs_{z,init}=1"),
+    ("s_z", "scale"): Source(_NGPT, "tex:297", term=r"\vs_{z,scale}=1/\sqrt{d_{model}}", bind=_NGPT_SCALE),
 }
 
 # Every record field has evidence: a Source whose excerpt states its exponents, or, for a categorical claim argued in
@@ -557,8 +560,8 @@ PAPER_CLAIM_EVIDENCE = {
     "NGPT_SCALARS": _NGPT_TERMS,
     "COMPLETE_D_P_TRANSFORMER": {
         **_complete_d_p_transformer_sources(),
-        # QK norms have no mu-P cell (NA); the Complete(d)P cell is depth-only, so its width part is read with m_L fixed
-        ("q_norm0", "adam_eps"): Source(_CDP, "tab:48", 3, bind=(("m_L", None),)),
+        # QK norms: no mu-P cell (NA); the depth-only Complete(d)P cell, read at fixed m_L (alpha then does not matter)
+        ("q_norm0", "adam_eps"): Source(_CDP, "tab:48", 3, bind=(("m_L", None), (r"\alpha", Fraction(1)))),
     },
     "COMPLETE_D_P_SCHEDULE": {
         "lr": _cdp("emb_lr", 4),
@@ -587,7 +590,8 @@ PAPER_CLAIM_EVIDENCE = {
     },
     # The table is multiplier-free: "weight multipliers n^-a" with "a=0 for all trainable weights" ([app:403]).
     **{regime: {**_mssp_sources(column, bind, init_term),
-                "multiplier": Source(_MSSP, "app:403", term="n^{-a}", bind=(("n", "width"), ("a", Fraction(0))))}
+                "multiplier": Source(_MSSP, "app:403", term="n^{-a}",
+                                     bind=(("n", "width"), ("a", Number(_MSSP, "app:403", "a=0"))))}
        for regime, column, bind, init_term in (
            ("MSSP_ROUTER_REGIME_I", 1, (("M", None), ("L", None)), "$N^{-1}$"),
            ("MSSP_ROUTER_REGIME_III", 3, (("M", "width"), ("L", None)), None))},
@@ -608,7 +612,6 @@ PAPER_CLAIM_EVIDENCE = {
                                     "layer's contribution is independent"),
         ("BORDELON", "multiplier"): Source(_DEPTHWISE, "L:453", term=r"1/\sqrt{L}"),
         # an O(1/L) drift per layer, accumulated over L layers into the limit's Theta(1) drift
-        ("YAO_NFD", "own"): Quote(_YAO, "train:221", "whereas the SGD drift is $O(L^{-1})$"),
         ("YAO_NFD", "prop"): Quote(_YAO, "train:195-196", r"$\{(A_\ell^{(0)},A_\ell^{(1)})\}_{\ell=1}^{L}$ are "
                                    "independent across layers."),
         ("YAO_NFD", "multiplier"): Source(_YAO, "prelim:19", term=r"1/\sqrt{L}"),
@@ -619,9 +622,10 @@ PAPER_CLAIM_EVIDENCE = {
         "U_MUP": Source(
             _UMUP, "sB:25", term=r"\alpha_{\mathrm{attn}} \,d_{\mathrm{head}}^{-1}",
             bind=((r"\alpha_{\mathrm{attn}}", None),)),
-        # Result 1 ([N:290]) requires alpha_A = 1
-        "MULTIHEAD_LIMITS": Source("docs/papers/multihead_limits.md", "N:213", term=r"\frac{1}{N^{\alpha_{\mA}}}",
-                                   bind=((r"\alpha_{\mA}", Fraction(1)),)),
+        # Result 1 requires alpha_A = 1
+        "MULTIHEAD_LIMITS": Source(
+            "docs/papers/multihead_limits.md", "N:213", term=r"\frac{1}{N^{\alpha_{\mA}}}",
+            bind=((r"\alpha_{\mA}", Number("docs/papers/multihead_limits.md", "N:290", r"\alpha_{\mA} = 1")),)),
         "MODULA": Source(_MODULA, "appB:290", term=r"\frac{\vq \vk^\top}{d_Q}",
                          bind=((r"\vq", None), (r"\vk", None), ("d_Q", "width"))),
     },

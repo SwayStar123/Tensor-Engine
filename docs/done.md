@@ -1,5 +1,5 @@
 # Done
-- **Paper references sourced (2026-10-25).** All 202 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
+- **Paper references sourced (2026-10-25).** All 201 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
   depth-coherence claims as checked quotes); `UNSOURCED_PAPER_CLAIMS` is gone. New records: spectral parametrization,
   Moonlight's Muon, Modula, nGPT. New notes: Lion, Adafactor, Shampoo, Hyper-Connections, mHC.
 

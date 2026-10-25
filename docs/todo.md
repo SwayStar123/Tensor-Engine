@@ -819,9 +819,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     the engine's Adafactor descriptor omits the factored moment, relative step and clipping (`docs/papers/adafactor.md`
     9b); README lists "Hyper-connections" but `hyper_residual` builds only mHC's Sinkhorn mixing
     (`docs/papers/hyper_connections.md` 9b); `docs/research` mHC notes call the engine's last Sinkhorn step a column
-    step without saying the engine's matrix is the transpose of the paper's H_res (`docs/papers/mhc.md` 9b). Papers
-    README / findings cite only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear, ViT, ResNet,
-    LayerNorm, GELU, HDiT, SambaY) have no notes; none has a rule attributed to it.
+    step without saying the engine's matrix is the transpose of the paper's H_res (`docs/papers/mhc.md` 9b). Papers that
+    README and findings cite only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear, ViT, ResNet,
+    LayerNorm, GELU, HDiT, SambaY) have no notes; no rule is attributed to any of them.
     3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise
        (`docs/research/gain_cotangent_nondegeneracy.md`). Open: derive it, including a bound for the actual
        coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and

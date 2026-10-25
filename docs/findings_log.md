@@ -5,10 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
-All 202 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
-claims as quoted sentences); none is left unsourced. Sourcing changed three records: Complete(d)P states no QK-norm lr
-(row dropped) and its QK-norm ε cell is depth-only (width part constant, as recorded); Complete(d)P and CompleteP's
-`None` depth entries (no claim) are gone. New records agree with the engine: the spectral parametrization (all eight
+All 201 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
+claims as quoted sentences naming the category; numbers a binding needs from their own anchored line); none is left
+unsourced. Sourcing dropped what the papers do not state: Complete(d)P's QK-norm lr (no table row; its QK-norm ε cell
+is depth-only, width part constant, as recorded), Yao et al.'s own-update coherence (implicit in the limit's drift
+term, never stated) and the `None` (no claim) depth entries. New records agree with the engine: the spectral parametrization (all eight
 init / SGD-lr cells), Modula's Linear step scale, 1/L residual block and 1/d_Q attention, nGPT's α ~ 1/n_layers.
 Disagreements, each a differing desideratum rather than an engine bug:
 - Moonlight scales Muon's step by 0.2·√max(A,B) at an lr shared with AdamW to match AdamW's update RMS; at fixed lr the

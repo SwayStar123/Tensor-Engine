@@ -133,8 +133,10 @@ def _scale(tokens, symbols):
         while tokens and tokens[0] in ("_", "^"):
             script = tokens.pop(0)
             argument = _group(tokens)
-            if script == "^" and value.powers:  # a power of a constant is a constant, whatever the exponent
-                value = value * _exponent(argument, symbols)
+            if script == "^" and argument not in ([r"\top"], [r"\trsp"]):  # a transpose is not a power
+                power = _exponent(argument, symbols)
+                if value.powers:  # a power of a constant is a constant
+                    value = value * power
         total += value * sign
         sign = 1
     return total
@@ -163,6 +165,13 @@ def _cell(text, index):
     return re.split(r"(?<!\\)&", text)[index]
 
 
+def _number(root, number):
+    """The value a `Number` anchors: the right-hand side of its unique `lhs=rhs` term."""
+    if _excerpt(root, number).count(number.term) != 1:
+        raise ValueError(f"term {number.term!r} is not unique in {number.lines}")
+    return Fraction(number.term.rpartition("=")[2].strip(" $"))
+
+
 def _parse_exponents(source, root):
     """The exponents the source's value-bearing excerpt states."""
     text = _excerpt(root, source)
@@ -172,13 +181,15 @@ def _parse_exponents(source, root):
         if text.count(source.term) != 1:
             raise ValueError(f"term {source.term!r} is not unique in {text!r}")
         text = source.term.rpartition("=")[2]  # a term `lhs=rhs` states the value rhs
-    symbols = {**_SYMBOLS, **dict(source.bind)}
+    symbols = {**_SYMBOLS, **{symbol: _number(root, value) if isinstance(value, ref.Number) else value
+                              for symbol, value in source.bind}}
     exponents = _scale(_tokens(_MACRO.sub(lambda match: _MACROS[match.group()] + " ", text), symbols), symbols)
     return exponents / 2 if source.variance else exponents
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCED_FIELDS = 202  # the count findings 2026-10-25 states
+SOURCED_FIELDS = 201  # the count findings 2026-10-25 states
+_CATEGORY_WORDS = {"aligned": "correlat", "independent": "independent"}  # what a Quote must say for each category
 
 
 def _check_coverage(records, evidence):
@@ -187,7 +198,7 @@ def _check_coverage(records, evidence):
     for name, claims in records.items():
         assert evidence[name].keys() == claims.keys(), f"{name}: fields without evidence or evidence without a field"
         for field, item in evidence[name].items():
-            assert isinstance(item, ref.Source) or isinstance(item, ref.Quote) and isinstance(claims[field], str), (
+            assert isinstance(item, ref.Source) or (isinstance(item, ref.Quote) and isinstance(claims[field], str)), (
                 f"{name}/{field}: evidence is neither a Source nor a Quote of a categorical claim")
     assert sum(len(items) for items in evidence.values()) == SOURCED_FIELDS
 
@@ -195,6 +206,7 @@ def _check_coverage(records, evidence):
 def _check_source(root, label, source, claim):
     if isinstance(source, ref.Quote):
         assert source.text in _excerpt(root, source), f"{label}: quoted text is not in its excerpt"
+        assert _CATEGORY_WORDS[claim] in source.text, f"{label}: quoted text does not say {claim!r}"
         return
     assert _parse_exponents(source, root) == claim, f"{label}: source value differs from the recorded claim"
 
@@ -207,6 +219,13 @@ def test_evidence_matches_its_tex_excerpts():
     for name, sources in ref.PAPER_CLAIM_EVIDENCE.items():
         for field, source in sources.items():
             _check_source(ROOT, f"{name}/{field}", source, ref.PAPER_CLAIM_RECORDS[name][field])
+
+
+def test_quote_must_name_the_recorded_category():
+    quote = ref.PAPER_CLAIM_EVIDENCE["DEPTH_COHERENCE_CLAIMS"][("DEPTH_MUP", "prop")]
+    _check_source(ROOT, "prop", quote, "independent")
+    with pytest.raises(AssertionError, match="does not say"):
+        _check_source(ROOT, "prop", quote, "aligned")
 
 
 def test_coverage_check_fails_when_a_field_loses_its_evidence():
@@ -277,9 +296,11 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
         parse(r"$\max(A,B)$", bind=width + depth)
     assert parse(r"T^{-0.5}", bind=(("T", Mono.of(tokens=1, parameters=-1)),)) == Mono.of(tokens="-1/2", parameters="1/2")
     assert parse(r"$x_{a}=1/\sqrt{A}$", term=r"x_{a}=1/\sqrt{A}", bind=width) == Mono.of(width="-1/2")
-    assert parse(r"$q^\top$", bind=(("q", None),)) == Mono()  # a power of a constant is a constant
+    assert parse(r"$A^\top$", bind=width) == Mono.of(width=1)  # a transpose, not a power
     with pytest.raises(ValueError, match="not a number"):
-        parse(r"$A^\top$", bind=width)
+        parse(r"$2^{A}$", bind=width)
+    assert parse(r"$A^{a}$ and $a=1/2$", term="A^{a}", bind=width + (("a", ref.Number("f.md", "t:1", "a=1/2")),)) == (
+        Mono.of(width="1/2"))
 
 
 class ContentCitation(NamedTuple):
