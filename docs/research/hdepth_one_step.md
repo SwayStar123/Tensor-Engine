@@ -528,42 +528,41 @@ are observations, not a proof; exact all-pairs SVD is quadratic in depth.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 
-`deep_transformer(stream="normalized", branch_scale=L^-1/2)`, Adam. Derived: gains (init, lr) q (1, 1), k (L^-1/2,
-L^-1/2), W_q, W_k lr n^-1, scores L^-1/2, `probs` reported degenerate. Verdict: a genuine corner of a forced tradeoff,
-not a gauge artifact; which corner is the order's convention.
+`deep_transformer(stream="normalized", branch_scale=L^-1/2)`, Adam: the derived gains (q init/lr 1, k L^-1/2) leave
+`scores` at L^-1/2 and `probs` degenerate. That is one corner of a forced tradeoff, not a gauge artifact.
 
-1. *The split is gauge, the product is not* (proof). Scores read the gains only through g_q ⊙ g_k. Adam is equivariant
-   under W = sV (lr × s, ε / s), so (g_q, g_k) → (c g_q, g_k / c) with matching lr and ε leaves the trajectory of the
-   function unchanged; the engine agrees (init L^-1/4 each: lr L^-1/4 each, identical `regimes` and `lazy`). The
-   product sets the score scale and softmax is not scale-invariant, so no gauge moves it. Without q/k norms the same
-   L^-1/2 lands on W_k (init and lr): the read does not come from the gain primitive.
-2. *Input-independent bound* (proof). RMSNorm (ε ≥ 0) gives |q̂|, |k̂| ≤ √d_h, so |s_ij| ≤ m d_h max_c |g_q,c g_k,c| for
-   every input (m the score multiplier). Adam's per-coordinate step is ≤ C(β) η (bias-corrected, bounded t), so
-   after t steps the product is ≤ L^-1/2 (1 + C η₀ t)²: scores reach Θ(1) only after t ~ L^1/4 steps, never in Θ(1)
-   steps, whatever the stream drift. The softmax is uniform plus J_u s (linear) for every input.
-3. *The tradeoff is forced* (proof sketch, on the engine's stability rows). Stability caps a block's own branch change
-   at L^-1/2, hence own Δprobs and (softmax Jacobian Θ(1) at fixed key count, off its row-constant kernel) own Δscores
-   at L^-1/2. Nondegenerate scores are then Θ(1) by init, so the q/k side is lazy; non-lazy scores are ≲ L^-1/2, so
-   degenerate (by 2 the drift cannot help). No stable parametrisation has both. The engine's two corners attain each
-   side: derived (q/k non-lazy, `probs` degenerate) and unit gains (nondegenerate; W_q, W_k, gains, scores lazy).
-4. *Neither corner dominates.* In both, `probs`'s own change is L^-1/2 and linear in the learned score change (`probs`
-   lazy in both). Derived: the score map is learned at its own scale (bilinear in the q/k updates), attention is uniform
-   plus an L^-1/2 learned correction, and the stream drift moves `probs` by L^-1/2 only. Unit: a Θ(1) random attention
-   pattern from init, which responds Θ(1) and nonlinearly to the drift, plus an L^-1/2 learned part linear in the q/k
-   updates.
-5. *The engine's choice.* non_lazy fails for the branch interior at both corners (the checked witness: `probs`'s own
-   change, the imposed write, the saturated change of `res_attn_norm`), so all-or-nothing enforcement falls back to the
-   upstream-first order, which maximises W_q's lr first and then shrinks the gain product. That is the documented
-   convention, not a derived priority, and the reported witness is the branch-interior conflict, not the scores
-   tradeoff of 3. Separately, `Assumptions(desiderata=("nondegenerate",))`, attainable (unit gains), still returns the
-   degenerate point ("order solution kept: enforced solution still violates the requested desiderata"): the scores
-   read's alternatives read the change bound variables of `q_norm` / `k_norm` (Dshared, Dprop), which the LP leaves at
-   0 above their attained L^-1/2, so the relaxed maximum is the order point.
+1. *Split gauge, product not* (proof; conformance `tests/test_half_depth_scores.py`). Scores see the gains only
+   through g_q ⊙ g_k. By the Adam scaling identity (W = sV: lr × s, ε / s, weight decay / s, so lr·wd fixed),
+   (g_q, g_k) → (c g_q, g_k / c) leaves training unchanged; the engine's L^-1/4 split transforms all four, and its
+   logits after 3 steps with decay match the derived split to 3e-15 at L = 9 (unit gains: 1.05). The product sets the
+   score scale, softmax is not scale-invariant. Without q/k norms the L^-1/2 lands on W_k.
+2. *Input-independent bound* (proof). RMSNorm gives |q̂|, |k̂| ≤ √d_h, so |s| ≤ m d_h max_c |g_q,c g_k,c| for every
+   input (m = d_h^-1/2, so m d_h = 4 here); Adam's bounded per-coordinate step gives max|g_q g_k| ≤ L^-1/2 (1 + C η₀ t)². So
+   scores reach Θ(1) only after t ~ L^1/4 steps (derived, not measured), never in Θ(1) steps.
+3. *Forced tradeoff, no dominance* (sketch). Engine rows, not independently derived: with the L blocks' own changes
+   coherent, each block's own change pre-multiplier (`res_attn_norm`, before × L^-1/2) is ≤ L^-1/2; through the value
+   path (no cancellation) and the softmax Jacobian (Θ(1) at a fixed key count, off its row-constant kernel) so are own
+   Δprobs and own Δscores. Nondegenerate scores are then Θ(1) by init (q/k lazy); non-lazy scores are ≲ L^-1/2, so
+   degenerate (by 2). Both corners linearise the learned change; derived learns the score map at its own scale, unit
+   gains keep a Θ(1) random pattern that moves Θ(1) with the stream drift.
+4. *Choice.* non_lazy fails for the branch interior at both corners (the checked witness), so enforcement falls back
+   to the upstream-first order: W_q's lr first, then the gain product shrinks. A convention, not a derived priority;
+   the witness is not the tradeoff of 3. `desiderata=("nondegenerate",)` also keeps the degenerate point although unit
+   gains attain it (relaxation reads loose change bounds, read from the LP; todo item 1).
 
-Measured (`experiments/half_depth_scores.py`, float64, d_model 64, T 8, base lr 0.01, seeds 0-2, mean; sd ≤ 0.08 on
-the deviations and ≤ 0.1 on Δprobs): max |probs − uniform| tracks the null softmax(cZ) at c = the measured score RMS
-(derived, init: .33/.36, .23/.25, .13/.13, .07/.07 at L = 4/16/64/256) and the unit corner tracks c = 1 (.55-.70 vs
-.61-.79). Score RMS ×L^1/2 at init 1.01, 1.00, 1.00, 1.00; after 3 steps .085 at L = 256 (bound 4 × .066 = .27).
-Max |Δprobs| after 3 steps: derived .53, .36, .25, .12 (≈ L^-1/2 from 64 to 256), unit .74, .69, .74, .77. The
-attention branch's relative change is the same at both corners (.66-.87 after 3 steps, within .05 at each L ≥ 16):
-it is carried by the values through the drift, so it does not discriminate the corners.
+Measured (`experiments/half_depth_scores.py`, float64, d_model 64, T 8, base lr 0.01, seeds 0-2, mean, seed sd ≤ 13%;
+RMS over the mask's support; nulls average 8 draws per corner). L = 4/16/64/256:
+
+| statistic | derived | unit gains |
+|:--|:--|:--|
+| RMS(probs − uniform), init / null softmax(cZ), c = score RMS or 1 | .080/.086, .040/.044, .021/.023, .011/.011 | .15/.16 at every L |
+| own Δscores, 3 steps | .62, .31, .17, .081 | .68, .36, .20, .098 |
+| own Δprobs, 3 steps (null softmax(s₀ + cZ) − softmax(s₀), c = own Δscores: 0.7-0.8×) | .13, .068, .037, .018 | .14, .082, .048, .024 |
+| own Δprobs − J Δscores, relative | .30, .15, .076, .037 | .42, .21, .12, .061 |
+| drift Δprobs (rerun at step-0 q/k params − init), 3 steps | .060, .030, .016, .0078 | .11, .11, .12, .12 |
+
+Own change: the trained score path minus the same path rerun with step-0 parameters on the trained stream. Init
+deviation is within ~15% of its null at both corners. Own Δscores and Δprobs halve per 4× depth at both corners and
+their linearisation residual falls with them: consistent with L^-1/2 and linear at both, not a fit. The drift is what
+separates the corners. At L = 256 the score RMS grows 1.49× in 3 steps while the gain product grows 1.06×: the growth
+is q̂·k̂ alignment, inside item 2's bound (4 × .066 = .27, ~3× slack); this is not a tightness test.
