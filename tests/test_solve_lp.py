@@ -10,7 +10,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import exact_dual, farkas_support, infeasibility_witness
+from tensor_engine.lp import exact_dual, farkas_support
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction

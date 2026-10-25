@@ -1,7 +1,6 @@
 """Init laws (`init_law`): the orthogonal draw on every stored layout and the library path. The exponents under both
 laws: `tests/test_conformance.py`; the unit-scaling constants: `tests/test_constants.py`; the first-step constants:
 `tests/step_constants_cases.py`; the generated file: `tests/test_codegen.py`."""
-import math
 
 import pytest
 import torch

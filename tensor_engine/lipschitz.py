@@ -431,7 +431,7 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
     every step of training (exact for a Stiefel matrix measured in RMS -> RMS, unless a score clip rescales it after
     the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured. A `certify_module`
     certificate's model holds copies of the module's parameters, so an optimizer of the module does not apply."""
-    from .param_geometry import spectral_factor, use_norm
+    from .param_geometry import block_shape, spectral_factor, use_norm
     groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
     norms = weight_norms(certificate, model)
     for name in (n for n in norms if n in certificate.weights):
@@ -443,9 +443,14 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
         if (group is None or not state or "parameter_map" in op.attrs or not op.param.is_matrix
                 or not (group["sphere"] or group.get("constraint"))):
             continue
-        factor = spectral_factor(use_norm(op), len(op.param.group_dims), p.shape)
+        norm, stack = use_norm(op), len(op.param.group_dims)
+        blocks, block_rows, block_cols = block_shape(norm, stack, p.shape)
         members, rows = optimizer._members(group, p)
-        side = min(rows, p.numel() // (members * rows))
+        cols = p.numel() // (members * rows)
+        if (members, {rows, cols}) != (blocks, {block_rows, block_cols}):
+            continue                # the constrained matrices are not the norm's blocks: stays measured
+        factor = spectral_factor(norm, stack, p.shape)
+        side = min(rows, cols)
         spectral = max(_spectral_radius(group, member, side) for member in state.get("members", [state]))
         norms[name] = factor * abs(model.use_multiplier(op)) * spectral
     return norms

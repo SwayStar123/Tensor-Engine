@@ -138,13 +138,18 @@ def norm_value(norm: ParamNorm, members: int, w) -> float:
     return (m.pow(2).sum(axis) * m.shape[axis]).sqrt().max().item()
 
 
+def block_shape(norm: ParamNorm, members: int, shape) -> tuple[int, int, int]:
+    """(blocks, rows, cols) of `_blocks`'s view of a tensor of ``shape``."""
+    rows = math.prod(shape[members:members + norm.rows]) if norm.rows else 1
+    return math.prod(shape[:members]), rows, math.prod(shape[members:]) // rows
+
+
 def spectral_factor(norm: ParamNorm, members: int, shape) -> float:
     """c with `norm_value` <= c times the largest spectral norm of the blocks of a tensor of ``shape``: an entry, a
     column or a row is at most the spectral norm in l2."""
     if norm.kind is None:
         raise ValueError(f"no norm: {norm.reason}")
-    rows = math.prod(shape[members:members + norm.rows]) if norm.rows else 1
-    cols = math.prod(shape[members:]) // rows
+    _, rows, cols = block_shape(norm, members, shape)
     if norm.kind == "sign":
         return 1.0
     if norm.kind == "spectral":

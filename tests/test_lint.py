@@ -27,7 +27,7 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     # each ray's canonical minimal conflict (`solve.Infeasible`) names the stated bound; the rows differ by ray
     conflicts = [f for f in found if f.kind == "conflict"]
     assert sorted(f.scaling for f in conflicts) == ["on the rays depth=1", "on the rays depth=1, width=1"]
-    assert all("stream stream changes by O(1) per step" in f.reason for f in conflicts)
+    assert all("changes by O(1) per step" in f.reason for f in conflicts)
     (vanishing,) = [f for f in found if f.kind == "vanishing"]
     assert vanishing.reason == "softmax 'probs' reads its input 'scores' below its own O(1) scale"
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"

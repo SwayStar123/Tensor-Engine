@@ -109,7 +109,6 @@ def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
     Sum_{a != b} Var(S_ab) (1 + M_ab G_ab)."""
     if s.spread_within is None:
         return 0.0, 0.0
-    t = s.seq
     cross_pairs = batch * (batch - 1)
     yy = (batch * float((s.spread_within * (1.0 + m.within ** 2)).sum())
           + cross_pairs * float((s.spread_across_matrix * (1.0 + m.across_matrix ** 2)).sum()))

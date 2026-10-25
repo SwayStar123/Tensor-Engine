@@ -694,6 +694,41 @@ def test_certify_module_bounds_the_torch_module():
         assert change.max().item() <= lip.evaluate(norms | radius) * TOL
 
 
+def test_certify_module_bounds_a_norm_over_a_non_trailing_feature_axis():
+    """F.normalize over the feature axis of a feature-first layout (a `Reduction` over an executed axis holding only
+    feature dims): its groups are features of one slot, so the normaliser's bound holds under the measured floors."""
+    from torch import nn
+    import torch.nn.functional as F
+
+    from tensor_engine import trace
+
+    class Normalized(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.p, self.q = nn.Linear(6, width, bias=False), nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return self.q(F.normalize(self.p(x).transpose(1, 2), dim=1).transpose(1, 2))
+
+    traced = trace(Normalized, lambda m: (torch.randn(2, 5, 6),), widths=(4, 8), layouts={"x": "BTF"})
+    (norm,) = [op for op in traced.graph.ops if op.kind == "norm"]
+    assert norm.attrs["over"].axes is not None
+    torch.manual_seed(0)
+    module = Normalized(16).double()
+    certificate, engine = L.certify_module(traced, module, {"width": 16}, 5)
+    ((name, out),) = certificate.outputs.items()
+    (lip,) = certificate.input_lipschitz(name).values()
+    for trial in range(20):
+        x = torch.randn(8, 5, 6, dtype=torch.float64) * (trial + 1) / 10
+        x2 = x + 1e-2 * torch.randn_like(x)
+        values = L.weight_norms(certificate, engine) | L.measured_floors(certificate, engine, {"x": torch.cat([x, x2])})
+        values["|x|"] = max(L.measure(x, "rms", 1), L.measure(x2, "rms", 1))
+        assert L.measure(module(x), "rms", 1) <= out.size.evaluate(values) * TOL
+        change = (module(x) - module(x2)).pow(2).mean(-1).sqrt() / (x - x2).pow(2).mean(-1).sqrt()
+        assert lip.evaluate(values) < 1e3                       # the premise, not 1 / sqrt(eps), bounds it
+        assert change.max().item() <= lip.evaluate(values) * TOL
+
+
 @pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball", "sphere"])
 def test_projected_norms_hold_through_training(constraint):
     """Constrained matrices' norms read from their radius bound the measured ones at every step (equal for Stiefel), so
