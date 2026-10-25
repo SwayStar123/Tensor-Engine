@@ -256,61 +256,72 @@ before the updated matrix is reused, so the weight, input, and cotangent law is 
 `epsilon=BASE_EPS L^-1/2/n`). The shipped TP calculator (`LimitModel`) is the width-first executor for this law; the
 first-order closed form of `m(L)` is in "Closed form of the drift" below.
 
-Measured first-step movement of the final stream (five seeds, mean±sd, `drift_measurement`):
+Measured first-step movement of the final stream at base lr 0.05 (128 seeds, indices 0..127, mean±sd; the standard
+error is sd/√128; seeds 0..4 reproduce the earlier five-seed table exactly; `drift_measurement`, per-seed samples in
+gitignored `results/drift/n{n}_L{L}.json` of the measurement worktree, written by `--out`):
 
-| base lr | n | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 0.05 | 64 | .157±.011 | .143±.023 | .143±.027 | .136±.010 | .125±.024 | .129±.021 | .127±.006 |
-| 0.05 | 128 | .168±.020 | .138±.016 | .131±.013 | .138±.013 | .125±.011 | .123±.009 | .126±.013 |
-| 0.05 | 256 | .163±.019 | .158±.012 | .143±.013 | .137±.007 | .125±.004 | .124±.009 | — |
-| 0.05 | 512 | — | — | .143±.004 | — | .130±.005 | — | — |
-| 0.5 | 64 | .807±.050 | .805±.099 | .804±.061 | .794±.060 | .759±.036 | .819±.081 | .774±.028 |
+| n | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 64 | .1646±.027 | .1509±.023 | .1461±.021 | .1349±.018 | .1301±.017 | .1272±.013 | .1237±.013 |
+| 128 | .1629±.018 | .1511±.014 | .1403±.013 | .1342±.012 | .1297±.011 | .1251±.010 | .1253±.011 |
+| 256 | .1630±.013 | .1497±.009 | .1399±.009 | .1331±.007 | .1283±.007 | .1254±.008 | — |
 
-Preregistered analysis (`--analyse`; the per-seed samples are not committed, generated results being gitignored, so the bootstrap fractions are reproducible only by rerunning). The fits use all depths but the largest; `finite` and `power` are absolute errors
-at the held-out largest depth of `m∞+C/√L` and `a L^b`; `boot` is the fraction of 2000 seed bootstraps (seed indices
-resampled jointly across depths, the runs being independent) in which that fit has at most half the other's error.
-The width criterion compares, per base lr, the smallest and largest width present at L=64 and L=256 (here n=64 versus
-512, threshold 0.1) and requires the 256/16 ratios of the widths that have both to span less than 0.1.
+(Base lr 0.5, five seeds, n=64: .807 .805 .804 .794 .759 .819 .774 at L=16..1024, saturated and flat; the n=512 five-seed
+row, .143 / .130 at L=64 / 256, is not part of the new analysis.)
 
-| base lr | n | held-out L | finite | power | finite boot | power boot | verdict |
-|---:|---:|---:|---:|---:|---:|---:|---|
-| 0.05 | 64 | 1024 | 0.00096 | 0.00680 | 0.426 | 0.153 | inconclusive |
-| 0.05 | 128 | 1024 | 0.00767 | 0.01310 | 0.277 | 0.035 | inconclusive |
-| 0.05 | 256 | 512 | 0.00286 | 0.00510 | 0.464 | 0.284 | inconclusive |
-| 0.05 | 512 | — | — | — | — | — | inconclusive (two depths) |
-| 0.5 | 64 | 1024 | 0.01653 | 0.01449 | 0.180 | 0.090 | inconclusive |
+Calibration (`verdict_calibration`, fixed before the new data, 150 synthetic trials per cell): data drawn from `m∞+C/√L`
+or from `a L^b` fitted to the five-seed means, with the table's depths and per-depth sd. Wrong verdicts are 0-5% at
+every seed count (at most 5% of 150 trials; 0 of 150 finite verdicts under the power null at 128 seeds), conditional on the truth being one of the two registered laws. A third law `m∞+C/L` (fitted to the n=128 means at L ≤ 512, n=128 sds, 128 seeds, 150 trials) is called finite in 36 of 150 (24%) and inconclusive otherwise, never power: a 1/L truth is mislabelled finite about a quarter of the time. The calibration takes the width criterion as met, so the correct-firing rates are upper bounds. Correct firing at 5 / 16 / 32 / 64 / 128
+seeds, finite null: n=64 1/3/9/41/45%, n=128 1/1/18/52/61%, n=256 3/8/38/54/81%; power null: 0/0/1/8/50%,
+1/1/17/47/69%, 3/17/47/65/86%. The five-seed analysis could not have fired (1-3%), so its "inconclusive" was
+uninformative; 128 seeds was the preregistered choice. The sd inputs were themselves five-seed estimates (the 128-seed
+sds are 0.007 to 0.027, comparable).
 
-From n=64 to n=512 the movement changes by 0.00006 at L=64 and 0.0054 (4%) at L=256 (an earlier 0.0004 was an extrapolation figure, not this difference), and the 256/16 ratios at n=64, 128,
-256 (0.79, 0.74, 0.77) span 0.055; the 0.1 threshold is loose against movements near 0.13, but the measured change is
-well inside it. A single width at a base lr (the 0.5 series) cannot satisfy the width criterion, so a finite correction
-is undeclarable there. No series meets the 90% bootstrap condition: the point estimates often favour a positive finite
-limit (0.11 to 0.12), which is not the registered verdict. More seeds at the fitted depths, especially held-out L=1024
-(n=64/128) and L=512 (n=256), would decide the noisy comparisons. Base lr 0.5 is saturated near 0.8 and flat in L
-(lr-linearity failure of 2026-10-14), so it is not evidence about a small-rate law.
+Reproduce: `verdict_calibration(depths, means, sds, seeds, trials=150, resamples=1000, seed=0)` with the five-seed table's depths (L=16..1024; 16..512 at n=256), means and sds and `seeds` in 5, 16, 32, 64, 128.
+
+Preregistered analysis (`--analyse`, unchanged; 2000 seed bootstraps; the fits use all depths but the largest, `finite`
+and `power` are absolute errors of `m∞+C/√L` and `a L^b` at the held-out largest depth, `boot` the fraction of
+bootstraps in which that fit has at most half the other's error):
+
+| n | held-out L | finite | power | finite boot | power boot | m∞ | exponent | verdict |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 64 | 1024 | .00153 | .00556 | 0.692 | 0.014 | .1195 | -.075 | inconclusive |
+| 128 | 1024 | .00180 | .00866 | 1.000 | 0.000 | .1178 | -.075 | finite-depth correction |
+| 256 | 512 | .00041 | .00637 | 0.998 | 0.000 | .1168 | -.086 | finite-depth correction |
+
+The width criterion holds: the 256/16 ratios are .790, .796, .787 (span .009 < 0.1), and the movement changes by at most
+.006 (L=64) and .002 (L=256) from n=64 to n=256. So the drift is not a finite-width effect, and on the two series where
+the rule has power the registered verdict is a finite-depth correction with limit about 0.117 to 0.118, not a power
+law. n=64 is inconclusive (0.692), as expected at a 45% calibrated firing rate. "Finite-depth correction" is the
+registered comparison of these two laws only: the 1/√L coefficient is fitted here (the closed form below derives it heuristically), and the measured L=1024 values (.124, .125) sit 1 to 2 standard errors above the fitted limit's prediction, so
+laws between the two (for example `m∞+C/L`) are not excluded. Base lr 0.5 is saturated near 0.8 and flat in L (lr-linearity failure
+of 2026-10-14), so it is not evidence about a small-rate law.
 
 `Trace.movement_rms` exposes the general RMS change observable and the TP path accepts an explicit loss cotangent
 (`width_limit_movement(depth, base_lr)`; the rate is a required argument and `compare_width_limit` takes it from the
-measured record). TP at virtual width 128, Adam sample 512, three calculator seeds (mean±sd):
+measured record). TP, base lr 0.05, virtual width 128, Adam sample 512 (mean±sd over calculator seeds; L=128 and 256
+ten seeds, seconds per seed 20 and 46 at one thread; L=16..64 and 512 are the earlier three-seed values):
 
-| L | TP, base lr 0.05 | measured 0.05, n=64 / n=256 | TP, base lr 0.5 | measured 0.5, n=64 |
+| L | TP, base lr 0.05 | measured, n=64 / 128 / 256 | TP, base lr 0.5 | measured 0.5, n=64 |
 |---:|---:|---:|---:|---:|
-| 16 | 0.160±0.029 | 0.157 / 0.163 | 0.8755±0.047 | 0.807 |
-| 32 | 0.131±0.020 | 0.143 / 0.158 | 0.7913±0.052 | 0.805 |
-| 64 | 0.132±0.009 | 0.143 / 0.143 | 0.8021±0.010 | 0.804 |
-| 128 | 0.142±0.020 | 0.136 / 0.137 | 0.807±0.084 | 0.794 |
-| 256 | 0.124±0.012 | 0.125 / 0.125 | 0.797±0.055 | 0.759 |
-| 512 | 0.108±0.011 | 0.129 / 0.124 | — | 0.819 |
+| 16 | 0.160±0.029 | .165 / .163 / .163 | 0.8755±0.047 | 0.807 |
+| 32 | 0.131±0.020 | .151 / .151 / .150 | 0.7913±0.052 | 0.805 |
+| 64 | 0.132±0.009 | .146 / .140 / .140 | 0.8021±0.010 | 0.804 |
+| 128 | 0.135±0.015 | .135 / .134 / .133 | 0.807±0.084 | 0.794 |
+| 256 | 0.125±0.016 | .130 / .130 / .128 | 0.797±0.055 | 0.759 |
+| 512 | 0.108±0.011 | .127 / .125 / .125 | — | 0.819 |
 
-An earlier comparison set the base-lr-0.5 TP values against the 0.05 measurements and reported an order-one TP/finite
-discrepancy; that was a learning-rate mismatch. At the matching rate TP is consistent with the measurements through
-L=256 (no order-one discrepancy; differences at most 0.03, within the calculator's seed spread, though TP at L=32
-against n=256 and at L=64 sits about 2 standard errors (sd/√3) low). At L=512 TP is 0.016 to 0.021 below the
-measurements, about 2.5 standard errors, and keeps falling (0.160, 0.131, 0.132, 0.142, 0.124, 0.108; total fall about
-3 standard errors) while the measurements are flat from L=256: a small TP/finite difference at large L is not excluded,
-and three calculator seeds at virtual width 128 cannot separate it from noise or a calculator bias. They also cannot
-say whether TP flattens to `m∞+C/√L`. That the drift is not a finite-width effect rests on the measured n-independence
-above, not on TP. The preregistered bootstrap verdict stays inconclusive; the closed form below explains the drift (heuristic, first order;
-see below).
+With ten seeds TP agrees with the 128-seed measurements at L=128 (0.135±0.005 against .133 to .135) and L=256
+(0.125±0.005 against .128 to .130, under 1 standard error). At L=16 to 64 the three-seed TP values are up to 1.6 SE below
+the measurements (L=32: 0.131±0.012 against .150; L=64: 0.132±0.005 against .140);
+these have not been rerun with more seeds. The L=512 TP value (3 seeds, 2.5 SE below) is unchanged: TP at L=512 and
+L=1024 could not be rerun here, because the calculator's memory grows faster than linearly in L (peak RSS 0.98 GB at
+L=128, 2.0 GB at 256, 4.6 GB at 512 for virtual 64 and about 9 GB for virtual 128, extrapolating about 14 GB at L=1024;
+the cap was 3 GB). Virtual-width sensitivity at L=256, five seeds each: virtual 64 gives 0.144±0.035, virtual 96
+0.129±0.009, virtual 128 0.125±0.016 (ten seeds): consistent within noise, no monotone bias, but virtual 64 is
+noisier; the Adam sample size has no effect when it exceeds the virtual width (L=64, sample 256 and 512 give identical
+values), so it was not varied further. That the drift is not a finite-width effect rests on the measured n-independence
+above, not on TP. Open: TP at L ≥ 512 needs a larger-memory run.
 
 ### Closed form of the drift (2026-10-25, this repo's own derivation)
 
@@ -397,13 +408,18 @@ through the lr non-linearity, which is small and roughly depth-flat. The ratio m
 |---|---|---|---|---|---|---|---|---|
 | theory | .168 (.162) | .153 (.147) | .143 (.137) | .136 (.131) | .131 (.126) | .128 (.123) | .126 (.121) | .121 (.116) |
 
-- The measurements (n = 64–512) and the TP values in the tables above are within about 2 standard errors of this
-  curve, apart from TP at L = 512 (0.108±0.011).
-- The theory ratio for L = 256/16 is 0.780; the measured ratio is 0.74–0.79. The earlier 0.70 (n = 64/128, three
-  seeds, 2026-10-14) is about one standard error of the ratio (≈ 0.07) below it, so within noise.
-- The measured bootstrap was inconclusive because the two laws differ by only 0.007 at L = 1024, about one or two
-  measurement standard errors. The two-parameter finite fit is also biased by the 1/L term (m∞ = 0.119 on the theory
-  curve, against 0.1206).
+- The 128-seed means (n = 128 / 256, standard error in brackets) against the ×0.963 curve, in standard errors: L=16
+  .1629 vs .162 (+0.5 / +0.7), L=32 +3.4 / +3.4, L=64 +3.0 / +4.1, L=128 +2.8 / +2.7, L=256 +3.7 / +4.5, L=512 +2.2 /
+  +3.0, L=1024 (n=128 .1253±.0010 vs .121) +4.2; n=64 at L=1024 (.1237±.0011) is +2.4. The measurement lies above the
+  curve by 0.002 to 0.005 at L ≥ 32, 2 to 4 statistical standard errors, comparable to the 0.003 uncertainty of the
+  0.963 factor (±0.022), which is itself measured at L ≤ 64 only: agreement is within about 3% in level, not within
+  the statistical errors, and the L=1024 excess is not explained. The fitted limits (.1168 to .1195) sit 0.001 to
+  0.004 above the closed form's .116 (.121 before the lr factor). TP agrees at L = 128, 256 (above); the L=512 TP
+  value (0.108±0.011) is below both.
+- The theory ratio for L = 256/16 is 0.780; the measured ratio is .787 to .796 (128 seeds). The earlier 0.70
+  (n = 64/128, three seeds, 2026-10-14) was noise.
+- The preregistered verdicts are decided above (finite-depth correction at n = 128, 256); the closed form supplies the
+  coefficients the fit left free.
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
