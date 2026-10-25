@@ -47,13 +47,6 @@ lemma cholRec_first {N : ℕ} (c : ℕ → Fin N) (Γ : ℕ → ℕ → ℝ) {u 
     cholRec c Γ u u = Real.sqrt (Γ u u) := by
   rw [cholRec_diag, Finset.sum_eq_zero fun (t : Fin u) _ => if_neg (h t t.isLt), sub_zero]
 
-/-- Gaussian measures charge every nonempty open set. -/
-lemma isOpenPosMeasure_stdPi (k : ℕ) : (stdPi k).IsOpenPosMeasure := by
-  haveI : (gaussianReal 0 1).IsOpenPosMeasure :=
-    ⟨fun U hU hne h0 => (hU.measure_ne_zero volume hne) (gaussianReal_absolutelyContinuous' 0 one_ne_zero h0)⟩
-  unfold stdPi
-  infer_instance
-
 lemma integrable_sq_of_pl {k : ℕ} {F : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hF : PseudoLipschitz F L p) :
     Integrable (fun ξ => F ξ * F ξ) (stdPi k) := by
   have hsq := hF.sq

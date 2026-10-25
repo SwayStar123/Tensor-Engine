@@ -1705,7 +1705,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.momF_top_resGenM", "Programs.GenX.locPL_inpM", "Programs.GenX.locPL_stGM",
     "Programs.GenX.locPL_mom_zGM", "Programs.GenX.thetaHatGM_cvp", "Programs.GenX.momStar_eq",
     "Programs.GenX.netsorGenM_master", "Programs.GenX.netsorGenM_moments", "Programs.GenX.cholRec_first",
-    "Programs.GenX.isOpenPosMeasure_stdPi", "Programs.GenX.pivot_first_ne", "Programs.GenX.zG_first_use",
+    "Programs.isOpenPosMeasure_stdPi", "Programs.GenX.pivot_first_ne", "Programs.GenX.zG_first_use",
     "Programs.GenX.jointPL_mlpPhi", "Programs.GenX.jointPL_mlpPsi", "Programs.GenX.mlp_nonDegenerate",
     "Programs.GenX.mlp_step_limit", "Programs.GenX.differentiable_stGM", "Programs.GenX.zdotStar_eq_cov",
     "Programs.GenX.zdotGM_stein", "Programs.GenX.zdotGM_eq_zero_of_indep",
