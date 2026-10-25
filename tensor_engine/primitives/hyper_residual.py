@@ -8,7 +8,7 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from .base import ALL, Primitive, mix, passes
+from .base import ALL, Primitive, mix, passes, undeclared
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -38,6 +38,9 @@ class HyperResidual(Primitive):
               "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
 
     builders = ("hyper_residual",)
+
+    def accumulations(self, op, d):
+        undeclared(self.kind, "its stream sums")
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))

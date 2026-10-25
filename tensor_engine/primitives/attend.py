@@ -100,10 +100,17 @@ class Attend(Primitive):
         return (1,)  # sum_k p_k v_k: linear in the values
 
     def accumulations(self, op, d):
-        """The weighted sum of the values over the keys, at the derivation's trained scales."""
+        """The weighted sum of the values over the keys; backward, the values' gradient over the queries and the
+        weights' gradient over the value dims: at the derivation's trained scales and training gradients."""
         probs, v = op.inputs
-        return (Accumulation("values", op.attrs["keys"],
-                             d.trained(op.output.name) - d.trained(probs.name) - d.trained(v.name)),)
+        out, keys = op.output.name, op.attrs["keys"]
+        sums = [Accumulation("values", keys, d.trained(out) - d.trained(probs.name) - d.trained(v.name))]
+        g = d.grad.get(out)
+        if g is not None and d.grad.get(v.name) is not None:
+            sums.append(Accumulation("value gradient", keys, d.grad[v.name] - d.trained(probs.name) - g))
+        if g is not None and d.grad.get(probs.name) is not None:
+            sums.append(Accumulation("weight gradient", v.size - probs.size, d.grad[probs.name] - g - d.trained(v.name)))
+        return tuple(sums)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

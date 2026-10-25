@@ -57,6 +57,9 @@ class Keymask(Primitive):
 
     builders = ("keymask",)
 
+    def accumulations(self, op, d):
+        return ()  # masks scores
+
     def local_along(self, op, dim, index):
         return True                             # passes each visible score or masks it
 

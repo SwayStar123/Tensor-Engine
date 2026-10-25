@@ -9,9 +9,10 @@ from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATI
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, ROUTED_EFFECTIVE_POSITIONS, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import is_lookup_input
-from .base import POSITION, Accumulation, Primitive, base_std, derived_factor, passes, weight_std
+from .base import (POSITION, Accumulation, Primitive, base_std, derived_factor, passes, undeclared, weight_gradient,
+                   weight_std)
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -246,9 +247,11 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def accumulations(self, op, d):
-        """W x over fan-in, W^T g over fan-out and the weight gradient over its uses. A one-hot input selects a column
-        (no sum); its gradient's scatter over the positions holding each token is not declared."""
+        """W x over fan-in, W^T g over fan-out and the weight gradient (positions: the graph's, without the input's
+        prefix dims, which ``uses`` counts). A one-hot input selects a column: no forward sum."""
         if _selects(op):
+            if op.param.trainable:
+                undeclared(self.kind, "a lookup's weight gradient (a scatter over the positions holding each token)")
             return ()
         fi, fo = read_fans(op)
         x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
@@ -260,10 +263,8 @@ class Linear(Primitive):
             contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
             sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out))
         if op.param.trainable:
-            uses = op.attrs.get("uses", ONE)
-            init = d.assumptions.gradient_scale == GradientScale.INIT
-            sums.append(Accumulation("weight gradient", uses,
-                                     mono_max(rules.effective_sum_gains(uses, uses if init else _positions(op)))))
+            prefix = total_size(tuple(dim for dim in op.inputs[0].dims if dim not in summed_side(op)))
+            sums.append(weight_gradient(op, d, op.attrs.get("positions", ONE) - prefix, _positions(op)))
         return tuple(sums)
 
     # ----- execution -----------------------------------------------------------------------------------------------

@@ -26,7 +26,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, RegimeRead
+from .base import Primitive, RegimeRead, undeclared
 from .softmax import MASKS, softmax_keys
 
 
@@ -41,6 +41,9 @@ class SinkSoftmax(Primitive):
     assumes = (SPREAD_ATTENTION,)
 
     builders = ("sink_softmax",)
+
+    def accumulations(self, op, d):
+        undeclared(self.kind, "its denominator and sink weight gradient")
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",

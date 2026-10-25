@@ -60,9 +60,10 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ..assumptions import Stated
+from .. import rules
+from ..assumptions import GradientScale, Stated
 from ..capture import Law
-from ..exponents import ONE, Mono, Scale
+from ..exponents import ONE, Mono, Scale, mono_max
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -462,8 +463,10 @@ class Primitive:
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
-        """The sums the op computes, their gains read off the derivation ``d``; default: none."""
-        return ()
+        """The sums the op computes over growing or fixed axes (forward, backward and its weight gradient), their gains
+        read off the derivation ``d`` (`precision.accumulation`). Every primitive states its own: () when it sums
+        nothing, `undeclared` when its sums are not yet declared."""
+        raise NotImplementedError(f"accumulation: no sum rule for op kind {self.kind!r}")
 
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
@@ -541,6 +544,19 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def undeclared(kind: str, sums: str):
+    """A primitive's accumulations that are not declared yet: refuse rather than report none."""
+    raise NotImplementedError(f"{kind}: accumulation of {sums} is not declared")
+
+
+def weight_gradient(op: Op, d: Derivation, positions: Mono, effective: Mono) -> Accumulation:
+    """The weight gradient's sum over the batch, ``positions`` per example and the use's broadcast copies (``uses``):
+    coherent over all but the batch x ``effective`` (P_eff) independent ones in training (claims.EQUICORRELATED_SUM)."""
+    count = Mono.of(batch=1) + positions + op.attrs.get("uses", ONE)
+    independent = count if d.assumptions.gradient_scale == GradientScale.INIT else Mono.of(batch=1) + effective
+    return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)))
 
 
 def derived_factor(op: Op, d: Derivation) -> Mono:

@@ -283,11 +283,11 @@ MEAN_INDEPENDENT_ROUNDING = Stated(
     "this is a model; it fails for repeated terms and once terms fall below half the spacing at the partial sum "
     "(stagnation), `docs/papers/higham_mary.md`")
 
-EQUICORRELATED_PARTIAL_SUMS = Stated(
-    "equicorrelated partial sums",
-    "a sum of K terms is computed recursively in an order independent of the terms' values, so each partial sum of j "
-    "terms has second moment at most j/K of the whole sum's (exchangeable terms with nonnegative pairwise "
-    "correlation, the `rules.sum_gains` model)")
+BOUNDED_PARTIAL_SUMS = Stated(
+    "bounded partial sums",
+    "every partial sum of a recursively computed sum has second moment at most the whole sum's (true when the terms "
+    "have nonnegative pairwise correlations, in any order, e.g. the `rules.sum_gains` model); the computed partial "
+    "sums are read as the exact ones, to first order in u K")
 
 
 @dataclass(frozen=True)

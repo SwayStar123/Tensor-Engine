@@ -20,6 +20,9 @@ class Reshape(Primitive):
 
     builders = ("reshape", "slice")
 
+    def accumulations(self, op, d):
+        return ()  # regroups entries
+
     def output_layout(self, op):
         x = op.inputs[0]
         layout = x.physical_layout

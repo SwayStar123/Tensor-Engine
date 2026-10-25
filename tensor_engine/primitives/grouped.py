@@ -20,6 +20,7 @@ from ..assumptions import GradientScale, Stated
 from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
+from .base import undeclared
 from .linear import Linear, sparse_grown
 
 ALIGNED_MEMBERS = Stated(
@@ -70,8 +71,7 @@ class Grouped(Linear):
         return laws[0]
 
     def accumulations(self, op, d):
-        raise NotImplementedError(f"grouped {op.output.name}: its sums (per member, and a broadcast use's input gradient "
-                                  "over the members) are not declared")
+        undeclared(self.kind, "its sums (per member, and a broadcast use's input gradient over the members)")
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):

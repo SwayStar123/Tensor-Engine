@@ -2,8 +2,8 @@
 
 Recursive sums of K terms with every partial sum rounded to bf16 / fp16 (`tests/precision_emulation.py`), for
 random-sign terms (an independent sum), positive terms (aligned) and repeated positive terms (Higham-Mary's adversarial
-constant vectors). Reported per case: the log-log slope of the rms relative error over K below the predicted stagnation size,
-against the predicted K/2 (mean-independent errors) or K (worst case), and the error over its bound u sqrt((K+1)/2).
+constant vectors). Reported per case: the log-log slope of the rms relative error over K below the predicted stagnation
+size, against the predicted K/2 (mean-independent errors) or K (worst case), and the error over its bound u sqrt(K).
 
     python -m experiments.precision_accumulation
 """
@@ -43,7 +43,7 @@ def main():
                     row = {"format": fmt.name, "law": law, "rounding": "stochastic" if stochastic else "nearest",
                            "seed": seed, "predicted_slope": predicted, "stagnation_K": stagnation,
                            "slope_below_stagnation": slope(*zip(*fit)),
-                           "error_over_bound": [e / (u * np.sqrt((k + 1) / 2)) for k, e in zip(LENGTHS, errors)],
+                           "error_over_bound": [e / (u * np.sqrt(k)) for k, e in zip(LENGTHS, errors)],
                            "lengths": LENGTHS, "errors": errors}
                     out.append(row)
                     print(f"{fmt.name} {law:12s} {row['rounding']:10s} seed {seed}: slope "

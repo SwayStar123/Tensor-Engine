@@ -22,6 +22,9 @@ class Offset(Primitive):
 
     builders = ("offset",)
 
+    def accumulations(self, op, d):
+        return ()  # adds a fixed table elementwise
+
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:
         """``x + c`` with a fixed nonzero constant c (e.g. the 1 in AdaNorm's ``1 + scale``, an eps). At the

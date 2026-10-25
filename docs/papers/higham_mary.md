@@ -1,7 +1,7 @@
 # A New Approach to Probabilistic Rounding Error Analysis
 Nicholas J. Higham, Theo Mary · SIAM J. Sci. Comput. 41(5), 2019 · MIMS EPrint 2018.33 (no arXiv version) · source: `references/papers/higham_mary/paper.pdf` (version of November 12, 2018), from `https://eprints.maths.manchester.ac.uk/2673/1/paper.pdf`.
 
-Anchor convention: `[txt:N]` = line N of `references/papers/higham_mary/paper.txt`, made by `pdftotext -layout paper.pdf paper.txt` (poppler). No TeX source is published; formulas below are transcribed from the PDF text and checked against the rendered PDF layout.
+Anchor convention: `[txt:N]` = line N of `references/papers/higham_mary/paper.txt`, made by `pdftotext -layout paper.pdf paper.txt` (poppler); `[raw:N]` = line N of `raw.txt`, made by `pdftotext -raw`, where -layout displaces a radical. No TeX source is published; formulas below are transcribed from the PDF text and checked against the rendered PDF layout.
 
 ## Model
 
@@ -22,16 +22,17 @@ Anchor convention: `[txt:N]` = line N of `references/papers/higham_mary/paper.tx
 - **Theorem 3.1**: $y=a^Tb$ evaluated in floating point, under Model 2.1 and in any order of evaluation, satisfies $\hat y=(a+\Delta a)^Tb$, $|\Delta a|\le\tilde\gamma_n(\lambda)|a|$ (and the same with $\Delta b$), with probability at least $Q(\lambda,n)$ [txt:408-418]. The proof writes recursive summation as $\hat s_i=(\hat s_{i-1}+a_ib_i(1+\varepsilon_i))(1+\delta_i)$, $\hat s_n=\sum a_ib_i(1+\psi_i)$ [txt:419-441].
 - Forward bound (3.6): $|y-\hat y|/|y|\le\tilde\gamma_n(\lambda)\,|a|^T|b|/|a^Tb|$, same probability [txt:442-449]: the condition number $|a|^T|b|/|a^Tb|$ multiplies the backward constant.
 - Matrix–vector and matrix–matrix products inherit $\tilde\gamma_n(\lambda)$ with probability $Q(\lambda,mn)$, $Q(\lambda,mnp)$ (Theorems 3.3, 3.4) [txt:500-529].
-- Keeping $Q(\lambda,cn^3)$ bounded below needs λ to grow only like $\sqrt{\log n}$ [txt:753-764].
+- Keeping $Q(\lambda,cn^3)$ bounded below needs λ to grow only like $\sqrt{\log n}$ [txt:753-764; the radical is at raw:970-973].
 
 ## Experiments and where the model fails
 
 - The experiments sum with an explicit loop, one rounding per operation; a BLAS kernel using fan-in (a binary tree) or extra-precision accumulation can make both the probabilistic and deterministic constants "pessimistic by a factor up to n" [txt:806-818].
-- Uniform [0,1] data: the backward error follows $\sqrt n$, matching the bound's growth; uniform [−1,1] data: the error grows more slowly than the bound [txt:830-843, 871-873]. fp16 and fp8 behave the same way [txt:874-881].
+- Uniform [0,1] data: the backward error follows $\sqrt n$, matching the bound's growth; uniform [−1,1] data: the error grows more slowly than the bound [txt:830-843, 871-873].
+- The [0,1] experiment repeated in fp16 ($u=2^{-11}$) and fp8 ($u=2^{-4}$) leads to the same conclusions; in fp16 the deterministic bound guarantees no digit for $n\ge10^3$ while the error is of order $10^{-2}$ [txt:874-881].
 - **Nonzero-mean errors (stagnation)**: summing $n=10^8$ nonnegative terms, once the partial sum is large an increment below half its spacing is rounded away ($\hat y_{i+1}=\hat y_i$, $\delta_i<0$), the errors' mean leaves zero and the error outgrows the bound; in half precision this arises "as soon as $n\approx10^4$" [txt:886-942].
 - **Dependent errors**: constant vectors ($a_i=\alpha$, $b_i=\beta$) give the same rounding error for all partial sums within one binade; the error grows faster than the bound, unaffected by λ [txt:943-958, 982-987].
 
 ## 9b. Engine use
 
 - `tensor_engine/precision/accumulation.py` uses Model 2.1 in the weaker mean-independence form of Connolly–Higham–Mary (`docs/papers/connolly_higham_mary.md`) as the stated assumption `MEAN_INDEPENDENT_ROUNDING` (`assumptions.py`) for round to nearest, and the two failure cases above as its stated limits.
-- The engine does not use the backward form (3.6) times the condition number: for a CLT sum that bound grows like $K\,u$ relative to the result, while the [−1,1] experiment [txt:842-843] shows slower growth. The engine bounds the forward error through the partial sums instead (exact identity $\hat s_K-s_K=\sum_j\delta_jt_j$ under model (1.2), the engine's derivation, not the paper's), which gives $u\sqrt K$ relative to the result for every coherence the engine models.
+- The engine does not use the backward form (3.6) times the condition number: for a CLT sum that bound grows like $K\,u$ relative to the result, while the [−1,1] experiment [txt:842-843] shows slower growth. The engine bounds the forward error through the partial sums instead (exact identity $\hat s_K-s_K=\sum_j\delta_jt_j$ under model (1.2), the engine's derivation, not the paper's), which gives $u\sqrt K$ relative to the result whenever no partial sum exceeds the result in rms (`BOUNDED_PARTIAL_SUMS`), for every coherence the engine models.

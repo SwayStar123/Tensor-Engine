@@ -9,7 +9,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Primitive, undeclared
 
 
 class Lerp(Primitive):
@@ -22,6 +22,9 @@ class Lerp(Primitive):
     claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("lerp",)
+
+    def accumulations(self, op, d):
+        undeclared(self.kind, "its weight gradient")
 
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:

@@ -18,7 +18,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, undeclared
 from .depth_stack import DepthStack, _count_key, stack_start
 
 
@@ -31,6 +31,9 @@ class DepthPush(Primitive):
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)
 
     builders = ("depth_push",)
+
+    def accumulations(self, op, d):
+        undeclared(self.kind, "its block sum")
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:

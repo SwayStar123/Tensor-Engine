@@ -9,7 +9,7 @@ from ..assumptions import Stated
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import Primitive, passes
+from .base import Primitive, passes, undeclared
 
 
 INDEPENDENT_COORDINATES = Stated(
@@ -35,6 +35,9 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
+
+    def accumulations(self, op, d):
+        undeclared(self.kind, "its reduction over features")
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]

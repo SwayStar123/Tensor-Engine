@@ -14,7 +14,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from .base import POSITION, Primitive, mix, passes
+from .base import POSITION, Primitive, mix, passes, undeclared
 
 
 def _normalized(op) -> bool:
@@ -32,6 +32,9 @@ class Residual(Primitive):
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("residual",)
+
+    def accumulations(self, op, d):
+        undeclared(self.kind, "the stream's sum over depth and its step's weight gradient")
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

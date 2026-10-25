@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
+from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes, weight_gradient
 
 
 class Bias(Primitive):
@@ -65,6 +65,10 @@ class Bias(Primitive):
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("param_slice") is not None:
             self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
+
+    def accumulations(self, op, d):
+        """The weight gradient over the batch, the graph's positions and the broadcast copies."""
+        return (weight_gradient(op, d, d.graph.positions, d.graph.positions),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
