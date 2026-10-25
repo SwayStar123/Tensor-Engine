@@ -867,7 +867,7 @@
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1, base_size=2), Dim(name='f2', size=1, base_size=2), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac parameter_shape=(1,) uses=n
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac execution_transpose=False parameter_map=ParameterMap(value=0.0, derivative=1.0, source_shape=(1,)) parameter_shape=(f1) raw_parameter_view=True uses=n
   op norm (lerp) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.norm.linear.weight) -> getitem_66[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
@@ -1158,7 +1158,7 @@
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1, base_size=2), Dim(name='f2', size=1, base_size=2), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=n, base_size=32)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac parameter_shape=(1,) uses=n
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac execution_transpose=False parameter_map=ParameterMap(value=0.0, derivative=1.0, source_shape=(1,)) parameter_shape=(f1) raw_parameter_view=True uses=n
   op stream (lerp) -> up.stream[n32] param=None depth=depth_outer
   op norm (up.stream) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1450,7 +1450,7 @@
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1, base_size=2), Dim(name='f2', size=1, base_size=2), Dim(name='n32', size=width_outer, base_size=32)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=width_outer, base_size=32)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac parameter_shape=(1,) uses=width_outer
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac execution_transpose=False parameter_map=ParameterMap(value=0.0, derivative=1.0, source_shape=(1,)) parameter_shape=(f1) raw_parameter_view=True uses=width_outer
   op norm (lerp) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.norm.linear.weight) -> getitem_66[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=width_outer, base_size=32)) source_batch_axis=0
