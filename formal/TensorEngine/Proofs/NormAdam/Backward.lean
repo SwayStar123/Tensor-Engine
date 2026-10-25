@@ -33,7 +33,9 @@ lemma netDAN_eq_dA (S : NormAdam.Net n)
     have := (div_eq_iff hn).mp (hτ i)
     linear_combination this
   rw [hsum]
-  unfold dA
+  have hz : 0 ≤ Zz i (5 * t) := by rw [← hμ i]; exact Ops.meanSquare_nonneg n _
+  unfold dA sc
+  rw [NormNet.sN_of_nonneg _ hz]
   field_simp [hn]
 
 
