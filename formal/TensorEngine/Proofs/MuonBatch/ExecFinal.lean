@@ -82,8 +82,8 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
     muInv C μ ks act dact dl η lam ε0 Ws (t + 1) := by
   refine ⟨fun b hb i => ?_, fun i => ?_, fun i j => ?_, fun x i => ?_, fun y j => ?_⟩
   · have hn := nz_of i
-    show nH1 (bStepU C act dact dl η (ST t).2.1 (ST t).1 (ST t).2.2.1) (C.x b) i = _
-    rw [nH1_stepU, h1B_col_succ C μ ks (nzExec ε0) act dact η lam _ _ t hb, ← hI.1 b hb i,
+    show BatchLimit.netH1 (bStepU C act dact dl η (ST t).2.1 (ST t).1 (ST t).2.2.1) (C.x b) i = _
+    rw [BatchLimit.netH1_stepU, h1B_col_succ C μ ks (nzExec ε0) act dact η lam _ _ t hb, ← hI.1 b hb i,
       div_eq_mul_one_div η (C.B : ℝ)]
     congr 2
     refine Finset.sum_congr rfl fun a _ => ?_
@@ -94,11 +94,11 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
     show bStepV C act dl η (ST t).2.1 (ST t).1 (ST t).2.2.1 i = _
     unfold bStepV bGradV
     rw [vB_blocks C μ ks (nzExec ε0) act dact dl η lam _ _ t, ← hI.2.1 i]
-    have hs : ∀ b : Fin C.B, nGradV act (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
+    have hs : ∀ b : Fin C.B, BatchLimit.netGradV act (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
         = dl b (MO (C.lay.outIdx (t * C.B + b))) * (1 / (n : ℝ))
           * act (h2B C μ ks (nzExec ε0) act dact dl η lam (RW i) MO (t * C.B + b)) := by
       intro b
-      unfold nGradV
+      unfold BatchLimit.netGradV
       rw [muInv_out htT.le hI b.isLt, muInv_h2 htT.le hI b.isLt i]
     simp only [hs]
     congr 1
@@ -204,10 +204,10 @@ theorem muInv_all (hB : 0 < C.B) : ∀ t ≤ C.T, muInv C μ ks act dact dl η l
     moment f_(tB + b), its first and second layers are h1_(tB + b) and h2_(tB + b), its readout weights are
     v_t. -/
 theorem muState_out (hB : 0 < C.B) {t : ℕ} (htT : t ≤ C.T) {b : ℕ} (hb : b < C.B) :
-    nOut act (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) = MO (C.lay.outIdx (t * C.B + b)) ∧
-    (∀ i, nH1 (ST t).1 (C.x b) i
+    BatchLimit.netOut act (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) = MO (C.lay.outIdx (t * C.B + b)) ∧
+    (∀ i, BatchLimit.netH1 (ST t).1 (C.x b) i
       = h1B C μ ks (nzExec ε0) act dact η lam (RW i) MO (t * C.B + b)) ∧
-    (∀ i, nH2 act (ST t).2.1 (ST t).1 (C.x b) i
+    (∀ i, BatchLimit.netH2 act (ST t).2.1 (ST t).1 (C.x b) i
       = h2B C μ ks (nzExec ε0) act dact dl η lam (RW i) MO (t * C.B + b)) ∧
     (∀ i, (ST t).2.2.1 i = vB C μ ks (nzExec ε0) act dact dl η lam (RW i) MO (t * C.B)) := by
   have hI := muInv_all (C := C) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam)

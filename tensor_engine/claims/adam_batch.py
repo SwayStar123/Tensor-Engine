@@ -26,7 +26,7 @@ def _l(text: str) -> str:
 
 
 _NET = ("Network (`Programs.AdamBatch`, configuration `Cfg d` = (B > 0, act, act', per-sample loss derivatives ℓ'_b, "
-        "inputs x_b ∈ ℝ^d (b ∈ ℕ, only b < B are used), η, β₁, β₂, ε)): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n (`bOut`, "
+        "inputs x_b ∈ ℝ^d (b ∈ ℕ, only b < B are used), η, β₁, β₂, ε)): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n (`BatchLimit.netOut`, "
         "readout multiplier 1/n, U : n × d, W : n × n, v : n; the executed ops `Ops.linear` / `Ops.linearT`), trained "
         "on the fixed batch x_0, ..., x_(B−1) by T steps of the shipped Adam (`calculus.Elementwise.execute`: m ← β₁ m + (1 − β₁) g, "
         "w ← β₂ w + (1 − β₂) g·g, update (m/(1 − β₁^t))/(√(w/(1 − β₂^t)) + ε_p) = `Training.adamUpd`) on the batch-mean "
@@ -43,7 +43,7 @@ ADAM_BATCH_GRADIENT = Claim(
     statement=("For act differentiable with derivative act' and per-sample losses ℓ_b differentiable with derivatives "
                "ℓ'_b (b ∈ ℕ), at every width n, input dimension d, batch size B and weight value, the partial "
                "derivative of the batch-mean loss L = (1/B) Σ_(b<B) ℓ_b(f(x_b)) (`batchLoss`; f the executed forward "
-               "pass `bOut`, built from `Ops.linear`) with respect to a coordinate of v, W or U is the batch mean "
+               "pass `BatchLimit.netOut`, built from `Ops.linear`) with respect to a coordinate of v, W or U is the batch mean "
                "`gradV`, `gradW`, `gradU` of the per-sample backward maps: ∂L/∂v_i = (1/B) Σ_b ℓ'_b(f_b) act(h2_(b,i))/n, "
                "∂L/∂W_ij = (1/B) Σ_b δh2_(b,i) act(h1_(b,j))/(n √n), ∂L/∂U_ij = (1/B) Σ_b δx1_(b,i) act'(h1_(b,i)) x_(b,j)/n "
                "(δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = `Ops.linearT (1/√n) W δh2_b`). This is the chain rule through "
@@ -109,14 +109,14 @@ ADAM_BATCH_EXECUTED = Claim(
     (∀ (i : Fin n) (j : Fin d), (§run c (§init c T Ws) t).U i j = §hh c (§aA c T Ws i) (§aZ c T Ws i) t j) ∧
     (∀ i, (§run c (§init c T Ws) t).v i = §vv c (§aA c T Ws i) (§aZ c T Ws i) t) ∧
     ∀ b < c.B,
-      §bOut c.act (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (§run c (§init c T Ws) t).v (c.xs b)
+      BatchLimit.netOut c.act (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (§run c (§init c T Ws) t).v (c.xs b)
         = (∑ l, §vv c (§aA c T Ws l) (§aZ c T Ws l) t * c.act (§h2 c (§aA c T Ws l) (§aZ c T Ws l) t b)) / n ∧
-      (∀ i, §bH1 (§run c (§init c T Ws) t).U (c.xs b) i = §h1 c (§aA c T Ws i) (§aZ c T Ws i) t b) ∧
-      (∀ i, §bH2 c.act (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (c.xs b) i
+      (∀ i, BatchLimit.netH1 (§run c (§init c T Ws) t).U (c.xs b) i = §h1 c (§aA c T Ws i) (§aZ c T Ws i) t b) ∧
+      (∀ i, BatchLimit.netH2 c.act (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (c.xs b) i
         = §h2 c (§aA c T Ws i) (§aZ c T Ws i) t b) ∧
-      (∀ i, §bDelta2 c.act c.dact (c.dl b) (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U
+      (∀ i, BatchLimit.netDelta2 c.act c.dact (c.dl b) (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U
           (§run c (§init c T Ws) t).v (c.xs b) i = §dd c (§aA c T Ws i) (§aZ c T Ws i) t b) ∧
-      (∀ j, §bDx1 c.act c.dact (c.dl b) (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U
+      (∀ j, BatchLimit.netDx1 c.act c.dact (c.dl b) (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U
           (§run c (§init c T Ws) t).v (c.xs b) j = §d1 c (§aA c T Ws j) (§aZ c T Ws j) t b))
 """),
 )
@@ -152,7 +152,7 @@ _PIV = _l("""Programs.cholRec (Programs.cls (§aMat c.B d T) (§aTr d))
 
 _LIMIT = _l("""
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw (§K c.B d T + 1) n {Ws | ε ≤ |§bOut c.act
+    Filter.Tendsto (fun n => Programs.matsLaw (§K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
         (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (§run c (§init c T Ws) t).v (c.xs b)
       - ∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
           * c.act (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t b)
@@ -187,7 +187,7 @@ ADAM_BATCH_LIMIT = Claim(
                "with equal losses). Then (1) the executed output on every training input x_b after t ≤ T steps "
                "converges in probability to E[v*_t act(h2*_(t,b))] over the limit rows (`uStar`, `zStar` of the ideal "
                "program; ξ ~ N(0, I_K)); (2) every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed "
-               "NETWORK's trained quantities q ∈ {h1_(t,b) = bH1, act(h1_(t,b)), h2_(t,b) = bH2, v_t, δh2_(t,b) = bDelta2 : "
+               "NETWORK's trained quantities q ∈ {h1_(t,b) = BatchLimit.netH1, act(h1_(t,b)), h2_(t,b) = BatchLimit.netH2, v_t, δh2_(t,b) = BatchLimit.netDelta2 : "
                "t ≤ T, b < B} after t executed steps (`netQ`, equal to the rows of `Xexec` by `adam_batch_executed`) "
                "converges in probability to E f(q(limit row)) (`trainQ` on the limit rows), e.g. the first-layer feature "
                "change ms(h1_(t,b) − h1_(0,b)) and the hidden one. Proof: the executed program (`adam_batch_executed`) and "
@@ -366,7 +366,7 @@ ADAM_BATCH_TANH_GRAM = Claim(
   §Reg c ∧ (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + ")) ∧" + _LIMIT.replace("\n  ", "\n    ") + "\n",
 )
 
-_OUT = _l("""§bOut {act} (§run {c} (§init {c} T Ws) t).W (§run {c} (§init {c} T Ws) t).U
+_OUT = _l("""BatchLimit.netOut {act} (§run {c} (§init {c} T Ws) t).W (§run {c} (§init {c} T Ws) t).U
           (§run {c} (§init {c} T Ws) t).v ({x})""")
 
 ADAM_BATCH_DEDUP = Claim(
@@ -404,12 +404,12 @@ ADAM_BATCH_DEDUP_QUANTITIES = Claim(
     lean_identity=_l("""
 ∀ {d n : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ), §Dedup c c' σ → ∀ (S : §Net n d) (b : ℕ), b < c.B →
   c'.dl (σ b) = c.dl b → ∀ (k : Fin 5) (i : Fin n),
-  ![§bH1 S.U (c'.xs (σ b)) i, c'.act (§bH1 S.U (c'.xs (σ b)) i),
-    §bH2 c'.act S.W S.U (c'.xs (σ b)) i, S.v i,
-    §bDelta2 c'.act c'.dact (c'.dl (σ b)) S.W S.U S.v (c'.xs (σ b)) i] k =
-  ![§bH1 S.U (c.xs b) i, c.act (§bH1 S.U (c.xs b) i),
-    §bH2 c.act S.W S.U (c.xs b) i, S.v i,
-    §bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
+  ![BatchLimit.netH1 S.U (c'.xs (σ b)) i, c'.act (BatchLimit.netH1 S.U (c'.xs (σ b)) i),
+    BatchLimit.netH2 c'.act S.W S.U (c'.xs (σ b)) i, S.v i,
+    BatchLimit.netDelta2 c'.act c'.dact (c'.dl (σ b)) S.W S.U S.v (c'.xs (σ b)) i] k =
+  ![BatchLimit.netH1 S.U (c.xs b) i, c.act (BatchLimit.netH1 S.U (c.xs b) i),
+    BatchLimit.netH2 c.act S.W S.U (c.xs b) i, S.v i,
+    BatchLimit.netDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
 """),
 )
 
@@ -465,7 +465,7 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + _l(""")) ∧
   (∀ t : ℕ, t ≤ T → ∀ b < B,
     Programs.InProb.ToConst (M := §K B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K B d T + 1) n → ℝ) =>
-      §bOut Real.tanh (§run ce (§init ce T Ws) t).W (§run ce (§init ce T Ws) t).U (§run ce (§init ce T Ws) t).v
+      BatchLimit.netOut Real.tanh (§run ce (§init ce T Ws) t).W (§run ce (§init ce T Ws) t).U (§run ce (§init ce T Ws) t).v
         (xs (σ b)))
       (∫ ξ, §vv c """) + _STAR_W + _l(""" t * Real.tanh (§h2 c """) + _STAR_W + _l(""" t (σ b))
         ∂(Programs.stdPi (§K B' d T)))) ∧
@@ -500,7 +500,7 @@ ADAM_BATCH_TANH_REPEATED = Claim(
                "(`adam_batch_tanh_gram`); by `adam_batch_dedup` the executed output of the repeated batch on x_b after "
                "t ≤ T μP Adam steps converges in probability to the limit E[v*_t tanh(h2*_(t, b/m))] of the distinct "
                "batch at the class b/m, for every T and every m. Non-vacuity: `gram_witness_det` (the standard basis of ℝ^B' "
-               "for every B' ≥ 1; the second conjunct). Covers: repeated inputs of equal label sign multiplicity. "
+               "for every B' ≥ 1; the second conjunct). Covers: every sample repeated equally often (m times). "
                "Unequal multiplicities: `adam_batch_tanh_weighted_limit`. Not covered: batches of dependent distinct inputs, and B' > d "
                "(the Gram matrix of the distinct inputs must be nonsingular)."),
     terms=(),
@@ -510,7 +510,7 @@ ADAM_BATCH_TANH_REPEATED = Claim(
   (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
   ∀ t : ℕ, t ≤ T → ∀ b < m * B',
     Programs.InProb.ToConst (M := §K (m * B') d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K (m * B') d T + 1) n → ℝ) =>
-      §bOut Real.tanh (§run """ + _CM + """ (§init """ + _CM + """ T Ws) t).W
+      BatchLimit.netOut Real.tanh (§run """ + _CM + """ (§init """ + _CM + """ T Ws) t).W
         (§run """ + _CM + """ (§init """ + _CM + """ T Ws) t).U (§run """ + _CM + """ (§init """ + _CM + """ T Ws) t).v
         (xs (b / m)))
       (∫ ξ, §vv """ + _CP + """ (§uStar """ + _CP + """ T (§Fstar """ + _CP + """ T) (§Gstar """ + _CP + """ T) ξ)

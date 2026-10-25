@@ -95,18 +95,24 @@ def batch_mlp_tanh_logistic_identity : Prop :=
             (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
           - c.momLim (c.outIdx (t * (B + E) + b))|}) Filter.atTop (nhds 0)
 
-/-- tanh with per-example logistic losses. An expanded batch of B samples (sample b has input x_(σ b) and label y_(σ b) of one of B' distinct samples; class u has m_u ≥ 1 samples; no evaluation inputs; any inputs, labels, d, T, η) trains exactly like the distinct batch with the loss derivative of class u weighted by B' m_u / B (`wTanhCfg`; `Programs.Agg`, `BatchLimit.Cfg.tState_exp`). Hence the executed output of the expanded batch on its sample b after t ≤ T SGD steps converges in probability to the limit moment of the weighted distinct batch at the class σ b. Non-vacuity (second conjunct): B = 3, σ = 0, 0, 1 gives multiplicities 2 and 1.
+/-- (1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ dl`: B samples, sample b has the input x_(σ b) of the distinct batch c and loss derivative ℓ'_b, no evaluation inputs; c has none either, c.B ≤ B) whose ℓ'_b aggregate to c's (`Programs.Agg`: ℓ'_c,u = (B_c/B) Σ_(σ b = u) ℓ'_b) has the executed SGD state of c, started from the restricted arrays (`Cfg.tState_exp`). (2) Under the hypotheses of `batch_mlp_t_steps_executed_free` for c (act, act', every ℓ'_c,u Lipschitz, act' bounded), the expanded batch's executed output on its sample b after t ≤ T steps converges in probability to the limit moment of c at the class σ b. (3) tanh with per-example logistic losses and multiplicities m_u ≥ 1: c is the distinct batch with the class-u loss derivative weighted by B' m_u / B (`wTanhCfg`); no hypothesis beyond the fiber map (any inputs, labels, η). Existence of the expanded batch's limit was already `batch_mlp_tanh_logistic`; the new content is its identification with the weighted distinct batch's limit.
     Used by: unequal-multiplicity batches trained by SGD: the limit is the weighted distinct batch's. -/
 def batch_mlp_tanh_weighted_identity : Prop :=
+  (∀ (c : BatchLimit.Cfg) (B : ℕ) (hB : 0 < B) (σ : ℕ → ℕ) (dl : ℕ → ℝ → ℝ) (hE : c.E = 0) (hle : c.B ≤ B),
+    Programs.Agg c.B B σ dl c.dl →
+    (∀ {n : ℕ} (Ws : Programs.Idx ((c.expCfg hB σ dl).K + 1) n → ℝ) (t : ℕ),
+      (c.expCfg hB σ dl).tState Ws t = c.tState (Programs.resWs (c.K_mono hB σ dl hE hle) Ws) t) ∧
+    (Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ L, ∀ x, |c.dact x| ≤ L) →
+      (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ t ≤ c.T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hB σ dl).K + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
+          ((c.expCfg hB σ dl).tState Ws t).2.1 ((c.expCfg hB σ dl).tState Ws t).1
+          ((c.expCfg hB σ dl).tState Ws t).2.2 ((c.expCfg hB σ dl).inp b)
+        - c.momLim (c.outIdx (t * c.P + σ b))|}) Filter.atTop (nhds 0))) ∧
   (∀ (d B B' T : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
     (∀ b < B, σ b < B') → (∀ u < B', ((Finset.range B).filter fun b => σ b = u).card = mult u) →
     (∀ u < B', 0 < mult u) → ∀ t ≤ T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw ((BatchLimit.tanhCfg d B 0 T hB (fun b => X (σ b)) (fun b => y (σ b)) η).K + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
           ((BatchLimit.tanhCfg d B 0 T hB (fun b => X (σ b)) (fun b => y (σ b)) η).tState Ws t).2.1 ((BatchLimit.tanhCfg d B 0 T hB (fun b => X (σ b)) (fun b => y (σ b)) η).tState Ws t).1 ((BatchLimit.tanhCfg d B 0 T hB (fun b => X (σ b)) (fun b => y (σ b)) η).tState Ws t).2.2 ((BatchLimit.tanhCfg d B 0 T hB (fun b => X (σ b)) (fun b => y (σ b)) η).inp b)
-        - (BatchLimit.wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η).momLim ((BatchLimit.wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η).outIdx (t * B' + σ b))|}) Filter.atTop (nhds 0)) ∧
-  (let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
-    let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
-    (∀ b < 3, σ b < 2) ∧ (∀ u < 2, ((Finset.range 3).filter fun b => σ b = u).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
-      mult 0 ≠ mult 1)
+        - (BatchLimit.wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η).momLim ((BatchLimit.wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η).outIdx (t * B' + σ b))|}) Filter.atTop (nhds 0))
 
 end TensorEngine

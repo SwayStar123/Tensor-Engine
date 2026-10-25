@@ -63,32 +63,6 @@ lemma muRw_init (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (η lam : ℝ) (Ws : Id
 
 end Initial
 
-section Linear
-
-variable (act dact dl : ℝ → ℝ) {n d : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
-  (x : Fin d → ℝ)
-
-/-- The per-sample gradients are linear in the loss derivative at the output. -/
-lemma nGradW_dl (i j : Fin n) :
-    nGradW act dact dl W U v x i j = dl (nOut act W U v x) * nGradW act dact (fun _ => 1) W U v x i j := by
-  unfold nGradW nDelta2
-  ring
-
-lemma nGradU_dl (i : Fin n) (k : Fin d) :
-    nGradU act dact dl W U v x i k = dl (nOut act W U v x) * nGradU act dact (fun _ => 1) W U v x i k := by
-  unfold nGradU nDx1 nDelta2
-  rw [Ops.linearT_apply, Ops.linearT_apply, show ∑ l, dl (nOut act W U v x) * v l * dact (nH2 act W U x l) * W l i
-      = dl (nOut act W U v x) * ∑ l, 1 * v l * dact (nH2 act W U x l) * W l i by
-    rw [Finset.mul_sum]
-    exact Finset.sum_congr rfl fun l _ => by ring]
-  ring
-
-lemma nGradV_dl (i : Fin n) :
-    nGradV act dl W U v x i = dl (nOut act W U v x) * nGradV act (fun _ => 1) W U v x i := by
-  unfold nGradV
-  ring
-
-end Linear
 
 section Exp
 
@@ -102,29 +76,23 @@ variable (act dact : ℝ → ℝ) {n : ℕ}
 lemma bGradW_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
     bGradW (expCfg C B σ) act dact dl W U v = bGradW C act dact dl' W U v := by
   funext i j
-  show 1 / (B : ℝ) * ∑ b : Fin B, nGradW act dact (dl b) W U v (C.x (σ b)) i j
-    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, nGradW act dact (dl' u) W U v (C.x u) i j
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => nGradW_dl act dact (dl b) W U v (C.x (σ b)) i j),
-    Finset.sum_congr rfl (fun (u : Fin C.B) _ => nGradW_dl act dact (dl' u) W U v (C.x u) i j)]
-  exact mean_agg hB hle h (fun u => nOut act W U v (C.x u)) (fun u => nGradW act dact (fun _ => 1) W U v (C.x u) i j)
+  show 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradW act dact (dl b) W U v (C.x (σ b)) i j
+    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, BatchLimit.netGradW act dact (dl' u) W U v (C.x u) i j
+  exact BatchLimit.meanGradW_agg act dact hB hle h C.x W U v i j
 
 lemma bGradU_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
     bGradU (expCfg C B σ) act dact dl W U v = bGradU C act dact dl' W U v := by
   refine funext fun i => funext fun (k : Fin C.d) => ?_
-  show 1 / (B : ℝ) * ∑ b : Fin B, nGradU act dact (dl b) W U v (C.x (σ b)) i k
-    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, nGradU act dact (dl' u) W U v (C.x u) i k
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => nGradU_dl act dact (dl b) W U v (C.x (σ b)) i k),
-    Finset.sum_congr rfl (fun (u : Fin C.B) _ => nGradU_dl act dact (dl' u) W U v (C.x u) i k)]
-  exact mean_agg hB hle h (fun u => nOut act W U v (C.x u)) (fun u => nGradU act dact (fun _ => 1) W U v (C.x u) i k)
+  show 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradU act dact (dl b) W U v (C.x (σ b)) i k
+    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, BatchLimit.netGradU act dact (dl' u) W U v (C.x u) i k
+  exact BatchLimit.meanGradU_agg act dact hB hle h C.x W U v i k
 
 lemma bGradV_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
     bGradV (expCfg C B σ) act dl W U v = bGradV C act dl' W U v := by
   funext i
-  show 1 / (B : ℝ) * ∑ b : Fin B, nGradV act (dl b) W U v (C.x (σ b)) i
-    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, nGradV act (dl' u) W U v (C.x u) i
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => nGradV_dl act (dl b) W U v (C.x (σ b)) i),
-    Finset.sum_congr rfl (fun (u : Fin C.B) _ => nGradV_dl act (dl' u) W U v (C.x u) i)]
-  exact mean_agg hB hle h (fun u => nOut act W U v (C.x u)) (fun u => nGradV act (fun _ => 1) W U v (C.x u) i)
+  show 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradV act (dl b) W U v (C.x (σ b)) i
+    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, BatchLimit.netGradV act (dl' u) W U v (C.x u) i
+  exact BatchLimit.meanGradV_agg act hB hle h C.x W U v i
 
 variable (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ)
 
@@ -175,18 +143,18 @@ include hB hle h
     distinct batch's output on x_(σ b) converges to L, so does the expanded batch's output on its sample b. -/
 theorem output_exp_limit
     (hL : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState C μ ks act dact dl' η lam Ws ε0 t).2.1
+      {Ws | ε ≤ |BatchLimit.netOut act (muState C μ ks act dact dl' η lam Ws ε0 t).2.1
           (muState C μ ks act dact dl' η lam Ws ε0 t).1 (muState C μ ks act dact dl' η lam Ws ε0 t).2.2.1
           (C.x (σ b)) - L|}) atTop (𝓝 0)) (ε : ℝ) (hε : 0 < ε) :
     Tendsto (fun n => Programs.matsLaw ((expCfg C B σ).lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.1
+      {Ws | ε ≤ |BatchLimit.netOut act (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.1
           (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).1
           (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((expCfg C B σ).x b) - L|}) atTop (𝓝 0) := by
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le) (fun n => ?_)
   refine le_trans (measure_mono ?_) (Programs.matsLaw_restrict_le (tK_mono C σ hle) _)
   intro Ws hWs
   simp only [Set.mem_setOf_eq, Set.mem_preimage] at hWs ⊢
-  change ε ≤ |nOut act (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t).2.1
+  change ε ≤ |BatchLimit.netOut act (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t).2.1
     (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t).1
     (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t).2.2.1 (C.x (σ b)) - L|
   rw [← muState_exp hB hle h act dact μ ks η lam ε0 Ws t]

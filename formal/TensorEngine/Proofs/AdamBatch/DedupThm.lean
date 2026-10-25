@@ -107,7 +107,7 @@ include hm hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
     Adam steps converges in probability to the limit of the distinct batch at the class b / m. -/
 theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
     ToConst (M := K (m * B') d T + 1)
-      (fun n Ws => bOut Real.tanh
+      (fun n Ws => BatchLimit.netOut Real.tanh
         (run (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)
           (init (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε) T Ws) t).W
         (run (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)

@@ -7,8 +7,8 @@
    * `adam_avg_limit`: every degree-1 pseudo-Lipschitz average of the executed rows' trained quantities
      (h1_(t,b), x1_(t,b), h2_(t,b), v_t, δh2_(t,b), t ≤ T, b < B) converges in probability to its expectation over
      the limit rows (e.g. the first-layer feature change ms(h1_(t,b) − h1_(0,b)));
-   * `adam_net_avg_limit`: the same for the NETWORK's own fields after t steps (`netQ`: bH1, act(bH1), bH2, v,
-     bDelta2 of `run c (init c T Ws) t` on x_b), equal to the program's rows by `run_identity`. -/
+   * `adam_net_avg_limit`: the same for the NETWORK's own fields after t steps (`netQ`: BatchLimit.netH1, act(BatchLimit.netH1), BatchLimit.netH2, v,
+     BatchLimit.netDelta2 of `run c (init c T Ws) t` on x_b), equal to the program's rows by `run_identity`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.CloseInd
 
@@ -32,11 +32,11 @@ def trainQ (c : Cfg d) (k : Fin 5) (t b : ℕ) : (ℕ → ℝ) → (ℕ → ℝ)
 
 /-- A selectable trained quantity of a network state on sample `b`. -/
 def netQState (c : Cfg d) {n : ℕ} (S : Net n d) (k : Fin 5) (b : ℕ) (i : Fin n) : ℝ :=
-  ![bH1 S.U (c.xs b) i, c.act (bH1 S.U (c.xs b) i), bH2 c.act S.W S.U (c.xs b) i, S.v i,
-    bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
+  ![BatchLimit.netH1 S.U (c.xs b) i, c.act (BatchLimit.netH1 S.U (c.xs b) i), BatchLimit.netH2 c.act S.W S.U (c.xs b) i, S.v i,
+    BatchLimit.netDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
 
-/-- The executed network's trained quantities after t steps on x_b, at neuron i: 0 = h1_(t,b) = bH1,
-    1 = act(h1), 2 = h2 = bH2, 3 = the readout weight v_t, 4 = the backprop signal δh2 = bDelta2. -/
+/-- The executed network's trained quantities after t steps on x_b, at neuron i: 0 = h1_(t,b) = BatchLimit.netH1,
+    1 = act(h1), 2 = h2 = BatchLimit.netH2, 3 = the readout weight v_t, 4 = the backprop signal δh2 = BatchLimit.netDelta2. -/
 def netQ (c : Cfg d) (T : ℕ) {n : ℕ} (Ws : Idx (K c.B d T + 1) n → ℝ) (k : Fin 5) (t b : ℕ) (i : Fin n) : ℝ :=
   netQState c (run c (init c T Ws) t) k b i
 
@@ -81,7 +81,7 @@ lemma trained_close {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (k : Fin 5) :
 
 /-- **The executed output on x_b after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_(t,b))]. -/
 theorem adam_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
-    ToConst (M := K c.B d T + 1) (fun n Ws => bOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    ToConst (M := K c.B d T + 1) (fun n Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b))
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b)
@@ -120,8 +120,8 @@ theorem adam_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : �
     (G' := fun n Ws i e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (aA c T Ws i) (aZ c T Ws i))
     (fun e => msToZero_comm.1 (trained_close hc hRS (hsel e) (hselB e) (sel e).1)) _ hsq hf _ hlim
 
-/-- **The network's own trained quantities**: every degree-1 pseudo-Lipschitz average of bH1, act(bH1), bH2, v,
-    bDelta2 (on the training inputs x_b) after t ≤ T executed Adam steps converges in probability to its
+/-- **The network's own trained quantities**: every degree-1 pseudo-Lipschitz average of BatchLimit.netH1, act(BatchLimit.netH1), BatchLimit.netH2, v,
+    BatchLimit.netDelta2 (on the training inputs x_b) after t ≤ T executed Adam steps converges in probability to its
     expectation over the limit rows. -/
 theorem adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : ∀ e, (sel e).2.1 ≤ T)
     (hselB : ∀ e, (sel e).2.2 < c.B) {f : (Fin D → ℝ) → ℝ} {L : ℝ}
