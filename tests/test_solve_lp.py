@@ -624,8 +624,8 @@ def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
     the op."""
     def graph(operation):
         g = Graph()
-        n, out = g.dim("hidden", width=1), g.dim("out")
-        g.loss(g.feature_reduce(g.input("x", n), n, out, "total", operation, (0,), False))
+        n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+        g.loss(g.feature_reduce(g.input("x", n), n, one, "total", operation, (-1,), True))
         return g
 
     with pytest.raises(solve.Infeasible, match=r"conflicting rows: term of F\[total\]; total is O\(1\) at init$"):
