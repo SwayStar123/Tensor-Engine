@@ -185,6 +185,11 @@ class Linear(Primitive):
         return xs[0] + factor                       # a fused multiplier scales this use's gradient contribution
 
     # ----- structure -----------------------------------------------------------------------------------------------
+    def param_roles(self, op):
+        p = op.param
+        out, summed = ("in", "out") if self.param_transposed(op) else ("out", "in")
+        return ("diag",) * len(p.group_dims) + (out,) * len(p.out_dims) + (summed,) * len(p.in_dims)
+
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
 

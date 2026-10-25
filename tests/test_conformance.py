@@ -12,7 +12,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import Graph, Mono, derive, parameterize
+from tensor_engine import DUAL, Graph, Mono, derive, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
@@ -109,9 +109,10 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
-@pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()] + [DUAL], ids=lambda o: o.name)
 def test_mlp_width(opt):
-    """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
+    """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
+    DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
     noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02)."""
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
@@ -130,7 +131,7 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
 def test_transformer_width(opt):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")

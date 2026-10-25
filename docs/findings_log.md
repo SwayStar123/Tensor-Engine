@@ -55,6 +55,20 @@ the growing reduced positions, the sum's change gains n and the mean's change is
 gain 1 and n^(-1), respectively. This is conditional on
 the stated orthogonality and alignment assumptions. A maximum over a growing count depends on the input law's tail (bounded, Gaussian or heavy-tailed inputs
 differ), and no tail law is stated, so growing maxima remain rejected rather than being assigned exponent zero.
+## 2026-10-23 — Steepest descent in the derived norm leaves no width or depth in the lr
+
+`dual.DUAL` steps every parameter by the unit-norm dual of its derived norm (`param_geometry.ParamNorm`). On the
+reference transformer and MLP every derived lr exponent is 0 in width and depth (residual multiplier L^-1): the step
+already carries the sqrt(fan_out / fan_in) Muon's lr holds, so the lr's exponents are only what the engine adds (batch,
+duration, stated alignment). This matches Modula's GPT (per-atom targets width- and depth-independent, branch 1/(2L));
+Modula's plain MLP gives each layer 1/L (masses split a fixed budget), a Modula choice the engine does not share
+(`tests/references.py`). CPU conformance under DUAL holds on the transformer and the depth_read, shortconv, pool, sink
+and grouped cases, but for grouped W_o along the heads axis at the case's 4-16 heads: its output change slopes
+-0.26 per doubling of heads (Muon -0.15, inside the tolerance) and flattens to the engine's 0 past 16 heads (-0.09,
+-0.10, +0.01, -0.04 up to 256; Muon alike). The crossover does not depend on positions per step (the same at 32 and 512). DUAL's steeper
+crossover enters through the embedding's unit-RMS-column step (Muon with only that step swapped: -0.23). Its cause is
+open.
+
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map

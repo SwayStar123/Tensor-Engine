@@ -552,7 +552,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def _members(group, p) -> tuple[int, int]:
         """(members, rows) of a parameter as the optimizer sees it: its ``group_ndim`` leading dims stack independent
         members (each its own matrix: orthogonalised, normalised and kept on its sphere on its own; 1 for a single
-        matrix), the next ``out_ndim`` are a member's rows (its fan-out)."""
+        matrix), the next ``out_ndim`` are a member's rows (`calculus.Transform.stored_rows`; a 1-d parameter is one
+        row)."""
         if "member_shape" in group:
             return group["member_shape"]
         stacked = group.get("group_ndim", 0)

@@ -13,6 +13,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 - [Growing position reductions require parameter-gradient count lineage](findings_log.md#2026-10-22--growing-position-reductions-require-parameter-gradient-count-lineage)
 - [Growing position sums and means have distinct CLT and LLN scales](findings_log.md#2026-10-22--growing-position-sums-and-means-have-distinct-clt-and-lln-scales)
+- [Steepest descent in the derived norm leaves no width or depth in the lr](findings_log.md#2026-10-23--steepest-descent-in-the-derived-norm-leaves-no-width-or-depth-in-the-lr)
+
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
 
 - [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)

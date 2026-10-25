@@ -803,15 +803,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
       spectral-norm ball);
     - **superset of Modula (2026-10-23).** Missing today:
-      - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
-        input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,
-        sign for vectors. Execute steepest descent under that norm in `EngineOptimizer`, with engine-derived per-group
-        scales in place of Modula's mass and sensitivity. Any architecture, no per-layer choice.
+      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
+        max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias
+        with sliced uses is refused (each slice is its own block). Width transfer of one base lr under DUAL is
+        validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
+        unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
+        dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
       - *Lipschitz certificates.* Per-primitive sensitivity bounds composed over the graph give input- and
         weight-Lipschitz constants under the derived norms. They are exact under projected weights, and a stated
         function of the weight norms otherwise. The composition is Lean-checked.
-      - *Modula as a reference.* Record Modula's mass / sensitivity update scales in `tests/references.py` and explain
-        every mismatch with the engine. Its masses are tuned O(1) constants, so they correspond to our base constants.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 

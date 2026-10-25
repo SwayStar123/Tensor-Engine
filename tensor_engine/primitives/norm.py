@@ -132,6 +132,9 @@ class Norm(Primitive):
     def homogeneous(self, op):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # the gain multiplies the normalised entries
+
     def carried(self, op):
         return op.inputs
 

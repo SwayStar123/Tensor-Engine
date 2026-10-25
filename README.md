@@ -224,7 +224,7 @@ like shapes and never fitted to losses. See [`docs/probes.md`](docs/probes.md).
 |---|---|
 | **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
-| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `Sphere(...)` puts any of them on a hypersphere. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
+| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, Modula's dualisation without per-layer choices. `Sphere(...)` puts any of them on a hypersphere. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
 | **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |
@@ -251,8 +251,9 @@ primitive or transform with its own proved claim area:
 | Muon variants (UpdateNorms) | `UnitRMS` (update-RMS matching), `Balanced`, `ScoreClip` (QK-Clip) |
 
 Experts are a scaling axis. Each expert's data exposure k/N enters through the route's sparse gradient, so its
-Adam ε scales as (k/N)^½ with no MoE rule of its own. The replicas (`experiments/models/`) derive with no issues
-under Adam, Muon, HyperP and the published optimizer assignments.
+Adam ε scales as (k/N)^½ with no MoE rule of its own. The replicas (`experiments/models/`) derive under Adam, Muon,
+DUAL, HyperP and the published optimizer assignments, with only the routers' known degenerate reads under orthogonalised
+updates (findings 2026-10-14, "Router nondegeneracy is not coordinatewise").
 
 The derived rules disagree with the published recipes in several places, recorded and not tuned. One example:
 update-RMS-matched Muon with a single lr does not transfer across width on its own. The comparisons are in

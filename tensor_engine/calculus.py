@@ -319,6 +319,11 @@ class Transform:
         it has such settings: `Orthogonal(rank="auto")`)."""
         return self
 
+    def stored_rows(self, param, transposed: bool = False) -> int:
+        """How many leading stored axes of the parameter (after a stack's members) are the rows of the (rows, cols)
+        matrix it executes on (`torch_bridge`; ``transposed``: stored (in, out)): its out dims (in dims)."""
+        return len(param.in_dims if transposed else param.out_dims)
+
     def execute(self, g, state: dict, t: int, betas, eps: float):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's."""
@@ -1552,4 +1557,4 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import update_norms  # noqa: E402,F401
+from . import dual, update_norms  # noqa: E402,F401

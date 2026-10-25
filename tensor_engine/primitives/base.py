@@ -266,6 +266,13 @@ class Primitive:
         channels only for graphs with such a source, so other graphs are untouched."""
         return None
 
+    def param_roles(self, op: Op) -> tuple[str, ...]:
+        """How the op applies each stored axis of its parameter (`Param.shape` order), from which the parameter's norm
+        is read (`param_geometry.ParamNorm`): "in" (summed against the op's input), "out" (indexes only what it writes:
+        the output, or an internal quantity such as logits) or "diag" (indexes input and output alike: one independent
+        map per index). Only ops with a parameter define it."""
+        raise NotImplementedError(f"{self.kind} has no parameter")
+
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): `Graph.fans`, the stream sides of weights (`roles`)."""

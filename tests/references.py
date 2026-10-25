@@ -100,12 +100,28 @@ KIMI_K2_MLA_QK_CLIP = {
     "q_nope": Fraction(1, 2), "k_nope": Fraction(1, 2), "q_rope": Fraction(1), "k_rope": Fraction(0),
 }
 
+# Modula (references/modula @ 3a0b776; the modular norm, `docs/papers/modular_norm.md` [02-descent:37-46],
+# [03-modules:48-80]): `dualize` gives each atom a step of norm target in its own norm (Linear: sqrt(fan_out / fan_in)
+# times the polar factor; Embed: unit-RMS token vectors), target = lr * mass_k / M / (the downstream sensitivities). Its
+# targets, measured by running that recursion on `compound.GPT` (widths 64, 256; blocks 2, 8: embed and head 1/7, block
+# atoms 5/21 and 5/7) and `compound.MLP` (1/L per atom), are the per-atom step sizes the engine's DUAL lr gives (its
+# step has unit norm, `dual.Dual`). Exponents in width n and depth: the GPT's block count, the MLP's layer count (its
+# input layer is a dense Linear, spectral; the engine's `mlp` reads a one-hot input, so its W_in is columns). At a fixed architecture the masses are O(1) constants, the engine's base constants.
+MODULA_GPT = {("embed", "dual_step"): ONE, ("hidden", "dual_step"): ONE, ("output", "dual_step"): ONE,
+              ("branch", "multiplier"): Mono.of(depth=-1)}       # (1 - 1/2L) x + (1/2L) block
+MODULA_MLP = {(role, "dual_step"): Mono.of(depth=-1) for role in ("input", "hidden", "output")}
+
 KNOWN_DISAGREEMENTS = {
     ("U_MUP", "input", "unit_adam_lr"): (
         "u-muP scales the embedding LR by 1/sqrt(fan_out) based on sweeps, not theory. The "
         "engine derives a constant (the embedding update feeds straight into the residual "
         "stream, which should move by O(1)); muS also uses a constant. Settle empirically."
     ),
+    **{("MODULA_MLP", role, "dual_step"): (
+        "a differing assumption: Modula keeps the network's total output change O(1) by splitting a fixed mass over the "
+        "atoms (each layer of a plain MLP moves the output by 1/L); the engine has no depth axis for a non-residual "
+        "stack and asks each layer for its own maximal update. On residual stacks they agree: Modula's 1/(2L) branch "
+        "and the engine's L^-1 multiplier (MODULA_GPT).") for role in ("input", "hidden", "output")},
 }
 
 _COMPLETEP_OUTPUT_GAUGE = (
@@ -312,7 +328,7 @@ PAPER_CLAIM_RECORDS = {
         "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
         "COMPLETE_D_P_SCHEDULE", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
-        "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
+        "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS", "MODULA_GPT", "MODULA_MLP",
     )
 }
 
@@ -482,7 +498,10 @@ PAPER_CLAIM_EVIDENCE = {
 }
 
 _COHERENCE_PROSE = "per-layer update coherence is argued in prose, not stated as an exponent in a cell"
+_MODULA_CODE = "measured from Modula's code (the dualize recursion over masses and sensitivities), not a paper table cell"
 UNSOURCED_PAPER_CLAIMS = {
+    "MODULA_GPT": {field: _MODULA_CODE for field in MODULA_GPT},
+    "MODULA_MLP": {field: _MODULA_CODE for field in MODULA_MLP},
     "TP5_TABLE3": {
         (role, "init_std"): "Table 3 prints 1/fan_in; that an input weight's or bias's fan_in does not grow with width is "
         "the caption's fan definition, not a cell value"

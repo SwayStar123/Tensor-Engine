@@ -132,6 +132,9 @@ class Pool(Primitive):
         (d_bias,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=xs[0], size=_size(op))
         return d_bias
 
+    def param_roles(self, op):
+        return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
+
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
