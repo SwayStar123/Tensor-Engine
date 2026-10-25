@@ -48,8 +48,10 @@ variable {m : ℕ} (hc : Reg c) {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : �
   (hZ : ∀ e < E, Plx fun v => Zs v e)
 include hc hU hZ
 
+omit hU in
 lemma plx_sc {t : ℕ} (h : 5 * t < E) : Plx fun v => sc c (Zs v) t := (hZ _ h).comp hc.sN
 
+omit hc in
 lemma plx_dx {t : ℕ} (h : 5 * t + 3 < E) : Plx fun v => dx c (U v) (Zs v) t :=
   (hU _).sub ((plx_const _).mul (hZ _ h))
 
@@ -66,28 +68,29 @@ lemma plx_h1 : ∀ t, 5 * t ≤ E → Plx fun v => h1 c (U v) (Zs v) t := by
       refine (ih t (Nat.lt_succ_self t) (by omega)).sub ((plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => ?_))
       have := r.isLt
       have hh := ih r (by omega) (by omega)
-      have hs := plx_sc hc hU hZ (t := r) (by omega)
+      have hs := plx_sc hc hZ (t := r) (by omega)
       unfold dA aa
-      exact (hh.comp hc.dact).mul ((((plx_const _).mul (plx_dx hc hU hZ (by omega))).mul hs).sub
+      exact (hh.comp hc.dact).mul ((((plx_const _).mul (plx_dx hU hZ (by omega))).mul hs).sub
         (((hh.comp hc.act).mul (hZ _ (by omega))).mul (plx_cube hs)))
 
 lemma plx_aa {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => aa c (U v) (Zs v) t :=
   (plx_h1 hc hU hZ t ht).comp hc.act
 
 lemma plx_dA {t : ℕ} (ht : 5 * t + 4 < E) : Plx fun v => dA c (U v) (Zs v) t := by
-  have hs := plx_sc hc hU hZ (t := t) (by omega)
+  have hs := plx_sc hc hZ (t := t) (by omega)
   unfold dA
-  exact (((plx_const _).mul (plx_dx hc hU hZ (by omega))).mul hs).sub
+  exact (((plx_const _).mul (plx_dx hU hZ (by omega))).mul hs).sub
     (((plx_aa hc hU hZ (by omega)).mul (hZ _ ht)).mul (plx_cube hs))
 
 lemma plx_x1 {t : ℕ} (ht : 5 * t < E) : Plx fun v => x1 c (U v) (Zs v) t :=
-  ((plx_const _).mul (plx_aa hc hU hZ ht.le)).mul (plx_sc hc hU hZ ht)
+  ((plx_const _).mul (plx_aa hc hU hZ ht.le)).mul (plx_sc hc hZ ht)
 
+omit hc in
 lemma plx_h2 {t : ℕ} (ht : 5 * t + 1 < E) : Plx fun v => h2 c (U v) (Zs v) t :=
   (hU _).sub ((plx_const _).mul (hZ _ ht))
 
 lemma plx_gV {r : ℕ} (hr : 5 * r + 2 < E) : Plx fun v => gV c (U v) (Zs v) r :=
-  ((hZ _ hr).comp hc.dl).mul ((plx_h2 hc hU hZ (by omega)).comp hc.act)
+  ((hZ _ hr).comp hc.dl).mul ((plx_h2 hU hZ (by omega)).comp hc.act)
 
 lemma plx_vv {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => vv c (U v) (Zs v) t := by
   unfold vv
@@ -99,7 +102,7 @@ lemma plx_vv {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => vv c (U v) (Zs v) t := 
   omega
 
 lemma plx_dd {t : ℕ} (ht : 5 * t + 2 < E) : Plx fun v => dd c (U v) (Zs v) t :=
-  (((hZ _ ht).comp hc.dl).mul (plx_vv hc hU hZ (by omega))).mul ((plx_h2 hc hU hZ (by omega)).comp hc.dact)
+  (((hZ _ ht).comp hc.dl).mul (plx_vv hc hU hZ (by omega))).mul ((plx_h2 hU hZ (by omega)).comp hc.dact)
 
 lemma plx_phiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => phiRow c k (U v) (Zs v) := by
   unfold phiRow
@@ -122,11 +125,11 @@ lemma plx_psiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => psiRow c k (U v) (Z
   simp only [if_neg h0]
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 5 = 2
   · simp only [if_pos h2]
-    exact (plx_vv hc hU hZ (by omega)).mul ((plx_h2 hc hU hZ (by omega)).comp hc.act)
+    exact (plx_vv hc hU hZ (by omega)).mul ((plx_h2 hU hZ (by omega)).comp hc.act)
   simp only [if_neg h2]
   by_cases h4 : 2 ≤ k ∧ (k - 2) % 5 = 4
   · simp only [if_pos h4]
-    exact ((plx_const _).mul (plx_dx hc hU hZ (by omega))).mul (plx_aa hc hU hZ (by omega))
+    exact ((plx_const _).mul (plx_dx hU hZ (by omega))).mul (plx_aa hc hU hZ (by omega))
   simp only [if_neg h4]
   exact plx_const 0
 

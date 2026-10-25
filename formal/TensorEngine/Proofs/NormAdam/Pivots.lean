@@ -4,6 +4,7 @@
    x1_t = γ act(h1_t) s(μ_t) must depend on act(h1_t), so γ ≠ 0 (s(μ) > 0 for ε > 0). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.NormAdam.Consistent
+import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.Rank
 import TensorEngine.Proofs.Programs.Adam.Pivots
 

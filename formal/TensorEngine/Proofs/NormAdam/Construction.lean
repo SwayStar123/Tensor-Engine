@@ -109,9 +109,9 @@ def evIdeal (u m z : ℕ → ℝ) (e : ℕ) : ℝ :=
   else m (tauI (e / 5))
 
 def idealZ (u m : ℕ → ℝ) (e : ℕ) : ℝ :=
-  evIdeal c Fs Gs u m (fun e' => if h : e' < e then idealZ u m e' else 0) e
+  evIdeal c Fs Gs u m (fun e' => if _h : e' < e then idealZ u m e' else 0) e
 termination_by e
-decreasing_by exact h
+decreasing_by exact _h
 
 /-- The ideal program's inputs and moments (NETSOR⊤+: moments m, row u). -/
 def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>

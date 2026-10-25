@@ -4,7 +4,6 @@
    Adam and norm epsilons: `Reg` holds and so do the pivot conditions (`allPivots_star`), so the executed outputs and
    trained averages after T μP Adam steps of the RMS-normalised MLP converge with no remaining hypothesis. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import TensorEngine.Proofs.NormAdam.Limit
 import TensorEngine.Proofs.NormAdam.Pivots
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
 

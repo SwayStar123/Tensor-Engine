@@ -6,7 +6,6 @@
    activation, the second layer, the output and the backprop rows are the row functions of the program `Xexec`
    (`run_identity`). The program's G-vars are the executed ops on these inputs (`aA_col`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormAdam.Backward
 import TensorEngine.Proofs.NormAdam.Congr
 import TensorEngine.Proofs.Programs.Adam.Exec

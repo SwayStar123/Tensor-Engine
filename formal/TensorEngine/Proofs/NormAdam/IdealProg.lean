@@ -3,7 +3,6 @@
    over the ideal rows), and the law of large numbers for vectors of ideal row quantities (`ideal_rows_lln`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.NormAdam.Consistent
-import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory Finset

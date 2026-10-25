@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NormAdam.lean. -/
 import TensorEngine.Proofs.NormAdam.Moments
 import TensorEngine.Proofs.NormAdam.Observables
-import TensorEngine.Proofs.NormAdam.Tanh
+import TensorEngine.Proofs.NormAdam.Limit
 
 namespace TensorEngine
 

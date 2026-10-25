@@ -12,7 +12,7 @@ from .core import Claim, claim_exports
 AREA = "NormAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Moments",
                 "TensorEngine.Proofs.NormAdam.Observables",
-                "TensorEngine.Proofs.NormAdam.Tanh")
+                "TensorEngine.Proofs.NormAdam.Limit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 P = "Programs.NormAdamExec"

@@ -184,7 +184,7 @@ lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b := by
 
 lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
   plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)
-    (fun b => plx_const _) e
+    (fun _ => plx_const _) e
 
 lemma PhiF_pl (t : ℕ) (d : Fin (t + t + 1)) :
     ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiF c T Fs Gs t ξ d) L p :=
@@ -218,13 +218,13 @@ variable (c : Cfg) (T : ℕ)
     already defined. -/
 def outerRec (q : ℕ) (h : ℕ → ℝ) : ℝ :=
   if q % 2 = 0 then
-    Fform c T (pairF fun q' => if hq : q' < q then outerRec q' else fun _ => 0)
-      (pairG fun q' => if hq : q' < q then outerRec q' else fun _ => 0) (q / 2) (fun r => h r)
+    Fform c T (pairF fun q' => if _hq : q' < q then outerRec q' else fun _ => 0)
+      (pairG fun q' => if _hq : q' < q then outerRec q' else fun _ => 0) (q / 2) (fun r => h r)
   else
-    Gform c T (pairF fun q' => if hq : q' < q then outerRec q' else fun _ => 0)
-      (pairG fun q' => if hq : q' < q then outerRec q' else fun _ => 0) (q / 2) (fun r => h r)
+    Gform c T (pairF fun q' => if _hq : q' < q then outerRec q' else fun _ => 0)
+      (pairG fun q' => if _hq : q' < q then outerRec q' else fun _ => 0) (q / 2) (fun r => h r)
 termination_by q
-decreasing_by all_goals exact hq
+decreasing_by all_goals exact _hq
 
 def trunc (q : ℕ) : ℕ → (ℕ → ℝ) → ℝ := fun q' => if q' < q then outerRec c T q' else fun _ => 0
 

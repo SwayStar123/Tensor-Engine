@@ -7,6 +7,7 @@
    (`momI_lim`). The outer events are close once the row coordinates they read are (`close_fwd_event`,
    `close_bwd_event`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.IdealProg
 import TensorEngine.Proofs.Programs.Adam.CloseBase
 
@@ -130,14 +131,16 @@ lemma genPL_aa (t : ℕ) : GenPL fun u z => aa c u z t := fun _ _ _ hU hZ =>
   plx_aa hc hU (E := 5 * t) (fun e _ => hZ e) le_rfl
 lemma genPL_x1 (t : ℕ) : GenPL fun u z => x1 c u z t := fun _ _ _ hU hZ =>
   plx_x1 hc hU (E := 5 * t + 1) (fun e _ => hZ e) (by omega)
+omit hc in
 lemma genPL_h2 (t : ℕ) : GenPL fun u z => h2 c u z t := fun _ _ _ hU hZ =>
-  plx_h2 hc hU (E := 5 * t + 2) (fun e _ => hZ e) (by omega)
+  plx_h2 hU (E := 5 * t + 2) (fun e _ => hZ e) (by omega)
 lemma genPL_vv (t : ℕ) : GenPL fun u z => vv c u z t := fun _ _ _ hU hZ =>
   plx_vv hc hU (E := 5 * t) (fun e _ => hZ e) le_rfl
 lemma genPL_dd (t : ℕ) : GenPL fun u z => dd c u z t := fun _ _ _ hU hZ =>
   plx_dd hc hU (E := 5 * t + 3) (fun e _ => hZ e) (by omega)
+omit hc in
 lemma genPL_dx (t : ℕ) : GenPL fun u z => dx c u z t := fun _ _ _ hU hZ =>
-  plx_dx hc hU (E := 5 * t + 4) (fun e _ => hZ e) (by omega)
+  plx_dx hU (E := 5 * t + 4) (fun e _ => hZ e) (by omega)
 lemma genPL_dA (t : ℕ) : GenPL fun u z => dA c u z t := fun _ _ _ hU hZ =>
   plx_dA hc hU (E := 5 * t + 5) (fun e _ => hZ e) (by omega)
 lemma genPL_psiRow (k : ℕ) : GenPL fun u z => psiRow c k u z := fun _ _ _ hU hZ =>
@@ -164,7 +167,7 @@ section Ideal
 variable (hc : Reg c) (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs)
 
 include hc hF hG in
-lemma idealPL_of_gen {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) : IdealPL c Fs Gs q := fun a =>
+lemma idealPL_of_gen {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) : IdealPL c Fs Gs q := fun _ =>
   hq _ _ _ (fun b => plx_eg_right b) (plx_idealZ hc hF hG (fun b => plx_eg_right b) (fun b => plx_eg_left b))
 
 variable (hRS : GenX.RankStableG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T))

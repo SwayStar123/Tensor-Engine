@@ -7,6 +7,7 @@
    `CloseBase` / `CloseInd` (executed vs ideal), `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from
    nonzero pivots, discharged), `Tanh` (tanh with the logistic loss). -/
 import TensorEngine.Generated.NormAdam
+import TensorEngine.Proofs.NormAdam.Tanh
 
 namespace TensorEngine
 

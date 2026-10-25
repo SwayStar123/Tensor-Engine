@@ -5,7 +5,6 @@
    each its own matrix) are moment-free and first of their class, so `RankStableG` follows from nonzero limit pivots
    of the forward uses fI t (t ≤ T) and transposed uses bI t (t < T) (`rankStable_of_pivots`, via
    `GenX.rankStableG_of_degMomentFree`). -/
-import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.IdealPL
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.Programs.General.Algebra

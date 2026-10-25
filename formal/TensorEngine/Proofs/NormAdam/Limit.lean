@@ -49,7 +49,7 @@ lemma genPL_trainQ (hc : Reg c) (k : Fin 5) (t : ℕ) : GenPL (trainQ c k t) := 
   fin_cases k
   · exact genPL_h1 hc t
   · exact genPL_x1 hc t
-  · exact genPL_h2 hc t
+  · exact genPL_h2 t
   · exact genPL_vv hc t
   · exact genPL_dd hc t
 
@@ -72,7 +72,7 @@ lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 5) : CQ c T (Fstar c T) (G
 
 /-- **The executed output after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_t)]. -/
 theorem norm_adam_out_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun n Ws => NormNet.netOutN c.act c.εNorm c.γ (run c (init c T Ws) t).W
+    ToConst (M := K T + 1) (fun _ Ws => NormNet.netOutN c.act c.εNorm c.γ (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v x0)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)

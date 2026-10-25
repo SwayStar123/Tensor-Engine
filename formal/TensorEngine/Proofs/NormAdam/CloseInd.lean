@@ -134,6 +134,7 @@ variable (hc : Reg c) (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs)
   (hRS : GenX.RankStableG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T))
 include hc hF hG hcons hRS
 
+omit hcons in
 lemma step_x1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs Gs (muI t)) :
     CQ c T Fs Gs (fun u z => h1 c u z t) ∧ CQ c T Fs Gs (fun u z => x1 c u z t) ∧ MomClose c T Fs Gs (muI t) := by
   obtain ⟨Ba, hBa⟩ := hc.actB
@@ -168,7 +169,7 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
   obtain ⟨Ba, hBa⟩ := hc.actB
   obtain ⟨Bd, hBd⟩ := hc.dactB
   have hBd0 : 0 ≤ Bd := (abs_nonneg _).trans (hBd 0)
-  obtain ⟨hh, hx, hμ⟩ := step_x1 hc hF hG hcons hRS ht hS fun s hs => hcol s (by unfold muI oI at *; omega)
+  obtain ⟨hh, hx, hμ⟩ := step_x1 hc hF hG hRS ht hS fun s hs => hcol s (by unfold muI oI at *; omega)
   have hz : CQ c T Fs Gs (fun _ z => z (5 * t + 1)) := by
     refine close_fwd_event hc hF hG hRS hcons t fun d => ?_
     unfold rowF
@@ -191,13 +192,13 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
       CQ c T Fs Gs fun u z => c.dl (z (5 * t + 2)) * q u z := fun hq hqPL =>
     CQ_ev_mul hc hF hG hRS (Or.inr (Or.inl (by omega))) (by unfold oI; omega) (oI_lt_K ht) hout hc.dl hq hqPL
   have hgV : CQ c T Fs Gs (fun u z => gV c u z t) :=
-    hdl (CQ_comp hh2 hc.act) (genPL_comp (genPL_h2 hc t) hc.act)
+    hdl (CQ_comp hh2 hc.act) (genPL_comp (genPL_h2 t) hc.act)
   have hdd : CQ c T Fs Gs (fun u z => dd c u z t) := by
     have he : (fun u z => dd c u z t) = fun u z => c.dl (z (5 * t + 2)) * (vv c u z t * c.dact (h2 c u z t)) := by
       funext u z; unfold dd; ring
     rw [he]
     exact hdl (CQ_mul_bdd hc hF hG hRS hv (CQ_comp hh2 hc.dact) (genPL_vv hc t) hBd0 fun u z => hBd _)
-      (genPL_mul (genPL_vv hc t) (genPL_comp (genPL_h2 hc t) hc.dact))
+      (genPL_mul (genPL_vv hc t) (genPL_comp (genPL_h2 t) hc.dact))
   exact ⟨hh, hx, hμ, hz, hh2, hv, hout, hgV, hdd⟩
 
 lemma step_bwd {t : ℕ} (ht : t < T) (hS : StepsClose c T Fs Gs t) (hfw : FwdClose c T Fs Gs t)
@@ -216,7 +217,7 @@ lemma step_bwd {t : ℕ} (ht : t < T) (hS : StepsClose c T Fs Gs t) (hfw : FwdCl
   have hdx : CQ c T Fs Gs (fun u z => dx c u z t) :=
     CQ_sub (hcol (bI t) (by unfold bI tauI; omega)) (CQ_const_mul hz c.η)
   have hgdx : CQ c T Fs Gs (fun u z => c.γ * dx c u z t) := CQ_const_mul hdx c.γ
-  have hgdxPL : GenPL fun u z => c.γ * dx c u z t := genPL_mul (genPL_const _) (genPL_dx hc t)
+  have hgdxPL : GenPL fun u z => c.γ * dx c u z t := genPL_mul (genPL_const _) (genPL_dx t)
   have hτ : MomClose c T Fs Gs (tauI t) :=
     mom_close hc hF hG hRS (fun u z => psiRow_tauI c t u z) hgdx ha hgdxPL fun u z => hBa _
   have hs : ∀ {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}, CQ c T Fs Gs q → GenPL q →
@@ -257,7 +258,7 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
     set t := (k - 2) / 5
     have htT : t ≤ T := by unfold K at hk; omega
     have hS := steps_close hc hF hG hcons hRS t htT fun s hs => hcol s (by unfold muI at hs; omega)
-    exact (step_x1 hc hF hG hcons hRS htT hS fun s hs => hcol s (by unfold muI at hs; omega)).2.1
+    exact (step_x1 hc hF hG hRS htT hS fun s hs => hcol s (by unfold muI at hs; omega)).2.1
   by_cases h3 : 2 ≤ k ∧ (k - 2) % 5 = 3
   · have he : (fun u z => phiRow c k u z) = fun u z => dd c u z ((k - 2) / 5) := by
       funext u z; unfold phiRow; rw [if_neg h1, if_pos h3]
