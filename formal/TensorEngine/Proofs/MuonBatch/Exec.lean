@@ -22,7 +22,7 @@ open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
 
 section Coord
 
-variable (act dact dl : ℝ → ℝ) {n d : ℕ}
+variable (act dact : ℝ → ℝ) {n d : ℕ}
 
 lemma nH1_apply (U : Fin n → Fin d → ℝ) (x : Fin d → ℝ) (i : Fin n) : nH1 U x i = ∑ j, U i j * x j := by
   simp [nH1]
@@ -35,19 +35,19 @@ lemma nOut_apply (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v 
     nOut act W U v x = (∑ i, v i * act (nH2 act W U x i)) * (1 / (n : ℝ)) := by
   simp [nOut]
 
-lemma nDx1_apply (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (x : Fin d → ℝ) (i : Fin n) :
+lemma nDx1_apply (dl : ℝ → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (x : Fin d → ℝ) (i : Fin n) :
     nDx1 act dact dl W U v x i = (∑ l, nDelta2 act dact dl W U v x l * W l i) * (1 / Real.sqrt n) := by
   simp [nDx1]
 
 lemma nz_of {n : ℕ} (i : Fin n) : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
 
-variable (C : Cfg)
+variable (dl : ℕ → ℝ → ℝ) (C : Cfg)
 
 /-- One SGD step on U changes h1 on x' by −(η/B) Σ_b δx1_b act'(h1_b) ⟨x_b, x'⟩. -/
 lemma nH1_stepU (η : ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ)
     (x' : Fin C.d → ℝ) (i : Fin n) :
     nH1 (bStepU C act dact dl η W U v) x' i = nH1 U x' i - η * (1 / (C.B : ℝ)) * ∑ b : Fin C.B,
-      (nDx1 act dact dl W U v (C.x b) i * dact (nH1 U (C.x b) i)) * ∑ k, C.x b k * x' k := by
+      (nDx1 act dact (dl b) W U v (C.x b) i * dact (nH1 U (C.x b) i)) * ∑ k, C.x b k * x' k := by
   have hn := nz_of i
   simp only [nH1_apply, bStepU, bGradU, nGradU, sub_mul, Finset.sum_sub_distrib]
   congr 1
@@ -63,7 +63,7 @@ end Coord
 
 section Exec
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
   (Ws : Idx (C.lay.tK + 1) n → ℝ)
 
 /-- Row i of the program (executed normalisation). -/
@@ -155,14 +155,14 @@ lemma muInv_out {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η l
 
 lemma muInv_delta2 {t : ℕ} (htT : t ≤ C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) {b : ℕ} (hb : b < C.B)
     (i : Fin n) :
-    nDelta2 act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i = DD (t * C.B + b) i := by
+    nDelta2 act dact (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i = DD (t * C.B + b) i := by
   unfold nDelta2 d2B
-  rw [muInv_out htT hI hb, hI.2.1 i, vB_col C μ ks (nzExec ε0) act dact dl η lam _ _ t hb,
+  rw [Nat.mul_add_mod_of_lt hb, muInv_out htT hI hb, hI.2.1 i, vB_col C μ ks (nzExec ε0) act dact dl η lam _ _ t hb,
     muInv_h2 htT hI hb i]
 
 lemma muInv_dx1 {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks act dact dl η lam ε0 Ws t) {b : ℕ} (hb : b < C.B)
     (i : Fin n) :
-    nDx1 act dact dl (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
+    nDx1 act dact (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
       = dx1B C μ ks (nzExec ε0) act dact η lam (RW i) MO t b := by
   rw [nDx1_apply]
   simp_rw [muInv_delta2 htT.le hI hb]

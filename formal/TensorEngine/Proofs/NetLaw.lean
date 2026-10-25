@@ -1,6 +1,8 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.NetLaw.Lemmas
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
+import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 namespace TensorEngine
 
@@ -53,52 +55,42 @@ theorem network_initial_weights_with_unused_column_identity_holds :
 
 theorem netsor_mlp_t_steps_network_law_identity_holds :
     netsor_mlp_t_steps_network_law_identity := by
-  intro act dact dl η T ha hd hl ⟨B, hB⟩ t ht ε hε
-  have hlim := Programs.GenX.tExec_out_limit_free ha hd hB hl (η := η) (T := T) ht ε hε
-  convert hlim using 1
-  funext n
-  let E := {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
-    ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ t).2.1
-      (Programs.GenX.sgdRun act dact dl η θ t).1
-      (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0] -
-      ∫ ξ, Programs.GenX.tPsi act dact dl η T (Programs.GenX.outIdx T t)
-        (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG
-          (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
-          (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)
-          (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
-        (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
-          (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.outIdx T t)
-          (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
-            (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)
-            (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
-        ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}
-  have hmap := Programs.GenX.matsLaw_map_programNetworkWeights
-    (M := Programs.GenX.tK T + 1) (n := n) (0 : Fin (Programs.GenX.tK T + 1))
-    ⟨1, by unfold Programs.GenX.tK Programs.GenX.bsz; omega⟩
-    ⟨2, by unfold Programs.GenX.tK Programs.GenX.bsz; omega⟩
-    ⟨3, by
-      have hm : Programs.GenX.bsz T ≤ Programs.GenX.bsz T * (T + 1) :=
-        Nat.le_mul_of_pos_right _ (Nat.succ_pos T)
-      unfold Programs.GenX.tK
-      unfold Programs.GenX.bsz at hm ⊢
-      omega⟩ (by exact Fin.ne_of_val_ne (by norm_num)) (by exact Fin.ne_of_val_ne (by norm_num))
-    (by exact Fin.ne_of_val_ne (by norm_num)) (by exact Fin.ne_of_val_ne (by norm_num))
-    (by exact Fin.ne_of_val_ne (by norm_num)) (by exact Fin.ne_of_val_ne (by norm_num))
-  have hme : MeasurableSet E := Programs.GenX.measurableSet_sgdRun_bad act dact dl
-    ha.continuous hd.continuous hl.continuous η _ ε t
-  rw [← hmap, Measure.map_apply _ hme]
-  · apply congrArg
-    ext Ws
-    change (_ ≤ |Programs.GenX.netOut act _ _ _ _ - _|) ↔
-      (_ ≤ |Programs.GenX.netOut act _ _ _ _ - _|)
-    rw [Programs.GenX.programNetworkWeights_run_out_eq_tState]
-  · unfold Programs.GenX.programNetworkWeights Programs.GenX.networkWeights
-    refine Measurable.prodMk (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_)
-      (Measurable.prodMk (Programs.measurable_blk _) (Programs.GenX.measurable_gaussianColumn _))
-    by_cases hj : j = 0
-    · simp [hj]
-      exact (measurable_pi_apply i).comp (Programs.GenX.measurable_gaussianColumn _)
-    · simp [hj]
-      exact (measurable_pi_apply i).comp (Programs.GenX.measurable_gaussianColumn _)
+  intro act dact dl η T ha hd hl ⟨B, hB⟩ t ht
+  exact Programs.GenX.sgd_out_limit_netLaw act dact dl ha.continuous.measurable hd.continuous.measurable
+    hl.continuous.measurable η T t (Programs.GenX.tExec_out_limit_free ha hd hB hl (η := η) (T := T) ht)
+
+open Programs.GenX.NonSmooth in
+theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
+    netsor_relu_mlp_t_steps_network_law_identity := by
+  intro dl η T hl hdl hη t ht
+  have hND := relu_t_nonDegenerate (T := T) hl hη hdl
+  have hheav : Measurable heav := by
+    unfold heav
+    exact Measurable.ite measurableSet_Ioi measurable_const measurable_const
+  exact Programs.GenX.sgd_out_limit_netLaw Ops.relu heav dl (by unfold Ops.relu; fun_prop) hheav
+    hl.continuous.measurable η T t ((relu_t_steps_out hl hη hND).2.2.2 t ht)
+
+theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_law_identity := by
+  intro c T hc hP
+  have hRS := Programs.AdamMlp.rankStable_of_pivots hc T (Programs.AdamMlp.outerPL_star T hc).1
+    (Programs.AdamMlp.outerPL_star T hc).2 hP
+  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hRS ht,
+    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
+theorem adam_mlp_tanh_network_law_identity_holds : adam_mlp_tanh_network_law_identity := by
+  intro η β₁ β₂ e0 T hη hb0 hb1 hb2 hb2' he c
+  have hc := Programs.AdamMlp.reg_tanhCfg (η := η) (β₁ := β₁) hb2 hb2' he
+  have hRS := Programs.AdamMlp.rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' he
+  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hRS ht,
+    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
+theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
+  refine ⟨?_, ?_⟩
+  swap
+  · obtain ⟨hinj, hd, hd2, hdl, hbd⟩ := Programs.GenX.tanh_logistic_T_hyps
+    exact ⟨Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, hinj, hd, hd2, hdl, hbd⟩
+  intro T μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ t ht
+  exact Programs.GenX.Muon.muon_out_limit_netLaw μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd
+    hμ ht
 
 end TensorEngine

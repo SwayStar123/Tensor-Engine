@@ -4,6 +4,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.GramThm
+import TensorEngine.Proofs.Programs.Fibers
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -15,6 +16,7 @@ noncomputable section
 namespace TensorEngine.Programs.AdamBatch
 
 open InProb
+open GenX (ylogistic)
 
 variable {d : ℕ}
 
@@ -68,28 +70,6 @@ theorem tanh_weighted_run_eq {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B')
     run (weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ ε) S t =
       run (tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ ε) S t :=
   (dedup_tanh_weighted hB hB' σ mult ys xs η β₁ β₂ ε hmap hfiber).run_eq S t
-
-/-- The samples with σ b = u for σ b = b / m: the m consecutive indices u m, ..., u m + m − 1. -/
-lemma card_fiber_div {m B' u : ℕ} (hm : 0 < m) (hu : u < B') :
-    ((range (m * B')).filter (fun b => b / m = u)).card = m := by
-  have : (range (m * B')).filter (fun b => b / m = u) = Finset.Ico (u * m) (u * m + m) := by
-    ext b
-    simp only [Finset.mem_filter, Finset.mem_range, Finset.mem_Ico]
-    have key : b / m = u ↔ u * m ≤ b ∧ b < u * m + m := by
-      rw [le_antisymm_iff, Nat.le_div_iff_mul_le hm, ← Nat.lt_succ_iff, Nat.div_lt_iff_lt_mul hm]
-      rw [Nat.succ_mul]
-      exact And.comm
-    constructor
-    · rintro ⟨_, h⟩
-      exact key.1 h
-    · rintro ⟨h1, h2⟩
-      refine ⟨?_, key.2 ⟨h1, h2⟩⟩
-      have : u * m + m ≤ B' * m := by
-        have := Nat.mul_le_mul_right m (Nat.succ_le_of_lt hu)
-        rwa [Nat.succ_mul] at this
-      rw [mul_comm m B']
-      omega
-  rw [this, Nat.card_Ico, Nat.add_sub_cancel_left]
 
 /-- The m-fold repetition of a tanh / logistic batch is deduplicated, along b ↦ b / m, to the batch itself. -/
 theorem dedup_tanh_repeat {B' m : ℕ} (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) :

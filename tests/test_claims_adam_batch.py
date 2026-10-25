@@ -28,7 +28,7 @@ from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM
                                   ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
                                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_DIAG, ADAM_BATCH_TANH_GRAM,
                                   ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_TANH_REPEATED_AVG,
-                                  ADAM_BATCH_TANH_WEIGHTED)
+                                  ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T
@@ -193,7 +193,7 @@ def test_claims_have_no_exponent_reading():
     for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
                   ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_TANH_REPEATED_AVG,
-                  ADAM_BATCH_TANH_WEIGHTED):
+                  ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT):
         assert claim.terms == () and claim.lean_scaling is None
 
 
@@ -202,6 +202,73 @@ def test_weighted_claim_uses_normalized_unequal_multiplicities():
     assert "(B' : ℝ) * mult u / B" in identity
     assert "filter fun b => σ b = u" in identity
     assert "run (Programs.AdamBatch.weightedTanhCfg" in identity
+
+
+SIGMA, WEIGHTS = (0, 0, 1), (4 / 3, 2 / 3)     # multiplicities 2, 1: B' m_u / B with B' = len(YS), B = len(SIGMA)
+
+
+def _weighted_init(n):
+    gen = torch.Generator().manual_seed(5)
+    return (torch.randn(n, DIM, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
+            torch.randn(n, generator=gen, dtype=D))
+
+
+def _run(init, loss, steps):
+    """`steps` shipped Adam steps on `loss` (a function of the outputs on the distinct inputs XS)."""
+    params = [p.clone().requires_grad_(True) for p in init]
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(init[2].shape[0]), params)],
+                          betas=BETAS)
+    for _ in range(steps):
+        opt.zero_grad()
+        loss(_net(*params)[1]).backward()
+        opt.step()
+    return [p.detach() for p in params]
+
+
+def _expanded_loss(f):
+    return sum(torch.log1p(torch.exp(-YS[u] * f[u])) for u in SIGMA) / len(SIGMA)
+
+
+def _weighted_loss(f):
+    return sum(w * torch.log1p(torch.exp(-y * fu)) for w, y, fu in zip(WEIGHTS, YS, f)) / len(YS)
+
+
+def _quantities(U, W, v, x, dl):
+    """h1, tanh(h1), h2, v, δh2 = ℓ'(f) v tanh'(h2) of one sample (`netQState`)."""
+    n = v.shape[0]
+    h1 = U @ torch.tensor(x, dtype=D)
+    h2 = W @ torch.tanh(h1) / math.sqrt(n)
+    f = (v * torch.tanh(h2)).sum() / n
+    return h1, torch.tanh(h1), h2, v, dl(f) * v * (1 - torch.tanh(h2) ** 2)
+
+
+def test_weighted_limit_quantities_are_the_weighted_class_quantities():
+    """`adam_batch_tanh_weighted_limit` (3): after k shipped Adam steps the expanded sample b has the h1, tanh(h1), h2, v
+    of its class σ b in the weighted distinct run, and its δh2 is the weighted class's δh2 divided by the class weight
+    (`dScale`)."""
+    init = _weighted_init(32)
+    for k in range(1, T + 1):
+        U, W, v = _run(init, _expanded_loss, k)
+        Uw, Ww, vw = _run(init, _weighted_loss, k)
+        for b, u in enumerate(SIGMA):
+            q = _quantities(U, W, v, XS[u], lambda f: -YS[u] / (1 + torch.exp(YS[u] * f)))
+            qw = _quantities(Uw, Ww, vw, XS[u], lambda f: -WEIGHTS[u] * YS[u] / (1 + torch.exp(YS[u] * f)))
+            for a, c in zip(q[:4], qw[:4]):
+                assert torch.allclose(a, c, rtol=0, atol=1e-12)
+            assert torch.allclose(q[4], qw[4] / WEIGHTS[u], rtol=0, atol=1e-12)
+            assert float(q[4].abs().max()) > 1e-3
+
+
+def test_unequal_multiplicities_train_like_the_weighted_distinct_batch():
+    """`adam_batch_tanh_weighted` on the shipped optimizer: the batch (x_0, x_0, x_1) (multiplicities 2, 1) and the
+    distinct batch (x_0, x_1) with loss weights B' m_u / B = 4/3, 2/3 give the same Adam run."""
+    init = _weighted_init(32)
+    expanded = _run(init, _expanded_loss, T)
+    weighted = _run(init, _weighted_loss, T)
+    moved = max(float((p - q).abs().max()) for p, q in zip(weighted, init))
+    assert moved > 1e-3
+    for p, q in zip(expanded, weighted):
+        assert torch.allclose(p, q, rtol=0, atol=1e-12)
 
 
 def test_repeated_average_claim_selects_executed_representatives():

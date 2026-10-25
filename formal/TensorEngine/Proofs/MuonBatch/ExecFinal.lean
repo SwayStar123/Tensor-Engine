@@ -18,7 +18,7 @@ open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core apply_c
 
 section Final
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
   (Ws : Idx (C.lay.tK + 1) n → ℝ)
 
 local notation "RW" => muRw C μ ks (nzExec ε0) act dact dl η lam Ws
@@ -94,8 +94,8 @@ theorem muInv_succ (hB : 0 < C.B) {t : ℕ} (htT : t < C.T) (hI : muInv C μ ks 
     show bStepV C act dl η (ST t).2.1 (ST t).1 (ST t).2.2.1 i = _
     unfold bStepV bGradV
     rw [vB_blocks C μ ks (nzExec ε0) act dact dl η lam _ _ t, ← hI.2.1 i]
-    have hs : ∀ b : Fin C.B, nGradV act dl (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
-        = dl (MO (C.lay.outIdx (t * C.B + b))) * (1 / (n : ℝ))
+    have hs : ∀ b : Fin C.B, nGradV act (dl b) (ST t).2.1 (ST t).1 (ST t).2.2.1 (C.x b) i
+        = dl b (MO (C.lay.outIdx (t * C.B + b))) * (1 / (n : ℝ))
           * act (h2B C μ ks (nzExec ε0) act dact dl η lam (RW i) MO (t * C.B + b)) := by
       intro b
       unfold nGradV

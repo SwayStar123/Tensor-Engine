@@ -16,7 +16,7 @@ they have no exponent reading.
 """
 from __future__ import annotations
 
-from .adam_limit import _PIVOT
+from .adam_limit import PIVOT
 from .core import Claim, claim_exports
 
 AREA = "StableDegree"
@@ -235,7 +235,7 @@ ADAM_NET_AVG_DEGREE = Claim(
                "Gaussian row, `AdamMlp.idealPL_of_gen`, `locPL_stGM`)."),
     terms=(),
     lean_identity="""
-(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → (∀ t < T, """ + _PIVOT + """) →
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → (∀ t < T, """ + PIVOT + """) →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
     (Programs.StableDeg.ConvDeg p (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i)
         (fun ξ d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2
@@ -289,7 +289,7 @@ ADAM_NET_AVG_DEGREE_FREE = Claim(
     lean_identity="""
 (∀ (c : Programs.AdamMlp.Cfg) (T p : ℕ), Programs.StableDeg.TailUI (p + 1)
     (fun n Ws i (j : Fin 2) => Programs.AdamMlp.aA c T Ws i (j : ℕ))) ∧
-(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → (∀ t < T, """ + _PIVOT + """) →
+(∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → (∀ t < T, """ + PIVOT + """) →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 ≠ 2 ∧ (sel d).1 ≠ 4) → ∀ p : ℕ,
     Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """) ∧
 (∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →

@@ -3,8 +3,9 @@ infinite-width limit, tensor_engine/claims/muon_batch.py.
 
 No engine rule computes from these claims (no exponent reading). The tests check the proved statements numerically,
 float64 on CPU:
-  * `muon_batch_gradient`: torch autograd of the batch-mean loss equals the Lean backward maps
-    (δh2_b = ℓ'(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `bGradW`, `bGradU`, `bGradV`);
+  * `muon_batch_gradient`: torch autograd of the batch-mean loss with distinct per-sample losses (labels y_b, weights
+    w_b) equals the Lean backward maps (δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `bGradW`,
+    `bGradU`, `bGradV`);
   * `muon_batch_executed`: the NETSOR⊤+ program (a transcription of `Programs.GenX.MuonBatch.muPhi` / `muPsi`, run with
     the executed op `torch_ops.linear`) gives the outputs on every training input of T training steps of the shipped
     `EngineOptimizer` (direction "muon" on W with lr λ√n, eps ε0/√n, Nesterov momentum μ; "sgd" on U and v with lr η n)
@@ -228,24 +229,26 @@ def test_claims_statements():
 
 
 def test_backward_maps_are_batch_mean_gradients():
-    """muon_batch_gradient: autograd of (1/B) Σ_b ℓ(f(x_b)) equals the batch means of the per-sample backward maps."""
+    """muon_batch_gradient: autograd of (1/B) Σ_b ℓ_b(f(x_b)) with distinct per-sample losses ℓ_b(f) = w_b
+    softplus(−y_b f) equals the batch means of the per-sample backward maps with ℓ'_b = `dl b`."""
     n, d, B = 9, 3, 4
     gen = torch.Generator().manual_seed(5)
     X = torch.randn(B, d, generator=gen, dtype=D)
+    ys, ws = (1.0, -1.0, 2.0, -0.5), (1.0, 0.5, 2.0, 1.5)
     U, W, v = (torch.randn(*s, generator=gen, dtype=D).requires_grad_(True) for s in ((n, d), (n, n), (n,)))
     sn = math.sqrt(n)
     fs = []
     for b in range(B):
         h2 = torch_ops.linear(torch.tanh(U @ X[b]), W, 1, 1, factor=1 / sn)
         fs.append((v * torch.tanh(h2)).sum() / n)
-    sum(torch.nn.functional.softplus(-f) for f in fs).div(B).backward()
+    sum(w * torch.nn.functional.softplus(-y * f) for w, y, f in zip(ws, ys, fs)).div(B).backward()
     gW, gU, gV = torch.zeros(n, n, dtype=D), torch.zeros(n, d, dtype=D), torch.zeros(n, dtype=D)
     with torch.no_grad():
         for b in range(B):
             h1 = U @ X[b]
             h2 = W @ torch.tanh(h1) / sn
             f = (v * torch.tanh(h2)).sum() / n
-            dl = -1 / (1 + torch.exp(f))
+            dl = -ws[b] * ys[b] / (1 + torch.exp(ys[b] * f))
             delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # nDelta2
             dx1 = W.T @ delta2 / sn                                           # nDx1
             gW += torch.outer(delta2, torch.tanh(h1)) / (n * sn) / B          # nGradW

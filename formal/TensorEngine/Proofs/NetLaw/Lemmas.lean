@@ -158,29 +158,33 @@ end TensorEngine.Programs.AdamMlp
 
 namespace TensorEngine.Programs.GenX
 
-lemma continuous_sgdRun (act dact dl : ℝ → ℝ) (ha : Continuous act)
-    (hd : Continuous dact) (hl : Continuous dl) (η : ℝ) {n : ℕ} (t : ℕ) :
-    Continuous fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+lemma measurable_sgdRun (act dact dl : ℝ → ℝ) (ha : Measurable act)
+    (hd : Measurable dact) (hl : Measurable dl) (η : ℝ) {n : ℕ} (t : ℕ) :
+    Measurable fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
       sgdRun act dact dl η θ t := by
   induction t with
-  | zero => exact continuous_id
+  | zero => exact measurable_id
   | succ t ih =>
     simp only [sgdRun]
     unfold netStepU netStepW netStepV netGradU netGradW netGradV netDx1 netDelta2 netOut netH2 netH1
     simp only [Ops.linear, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum]
     fun_prop
 
-lemma measurableSet_sgdRun_bad (act dact dl : ℝ → ℝ) (ha : Continuous act)
-    (hd : Continuous dact) (hl : Continuous dl) (η c ε : ℝ) {n : ℕ} (t : ℕ) :
-    MeasurableSet {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
-      ε ≤ |netOut act (sgdRun act dact dl η θ t).2.1
-        (sgdRun act dact dl η θ t).1 (sgdRun act dact dl η θ t).2.2 ![1, 0] - c|} := by
-  apply IsClosed.measurableSet
-  apply isClosed_le continuous_const
-  have hs := continuous_sgdRun act dact dl ha hd hl η (n := n) t
+lemma measurable_sgdRun_out (act dact dl : ℝ → ℝ) (ha : Measurable act)
+    (hd : Measurable dact) (hl : Measurable dl) (η : ℝ) {n : ℕ} (t : ℕ) :
+    Measurable fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
+      netOut act (sgdRun act dact dl η θ t).2.1 (sgdRun act dact dl η θ t).1 (sgdRun act dact dl η θ t).2.2 ![1, 0] := by
+  have hs := measurable_sgdRun act dact dl ha hd hl η (n := n) t
   unfold netOut netH2 netH1
   simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
   fun_prop
+
+lemma measurableSet_sgdRun_bad (act dact dl : ℝ → ℝ) (ha : Measurable act)
+    (hd : Measurable dact) (hl : Measurable dl) (η c ε : ℝ) {n : ℕ} (t : ℕ) :
+    MeasurableSet {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
+      ε ≤ |netOut act (sgdRun act dact dl η θ t).2.1
+        (sgdRun act dact dl η θ t).1 (sgdRun act dact dl η θ t).2.2 ![1, 0] - c|} :=
+  measurableSet_le measurable_const ((measurable_sgdRun_out act dact dl ha hd hl η t).sub_const c).abs
 
 end TensorEngine.Programs.GenX
 
@@ -208,15 +212,17 @@ lemma tG_one_eq_gaussianColumn (act dact dl : ℝ → ℝ) (η : ℝ) (T n : ℕ
   rw [tG_col act dact dl η T Ws (show 1 < tK T by have := tK_ge T; omega) i]
   simp [tTr, tMat_one, tPhi_lt_two, gaussianColumn]
 
+lemma three_lt_tK (T : ℕ) : 3 < tK T + 1 := by
+  have hm : bsz T ≤ bsz T * (T + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos T)
+  unfold tK
+  unfold bsz at hm ⊢
+  omega
+
 lemma programNetworkWeights_run_out_eq_tState (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ)
     {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) (t : ℕ) :
     let θ := programNetworkWeights Ws 0
       ⟨1, by unfold tK bsz; omega⟩ ⟨2, by unfold tK bsz; omega⟩
-      ⟨3, by
-        have hm : bsz T ≤ bsz T * (T + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos T)
-        unfold tK
-        unfold bsz at hm ⊢
-        omega⟩
+      ⟨3, three_lt_tK T⟩
     netOut act (sgdRun act dact dl η θ t).2.1 (sgdRun act dact dl η θ t).1
       (sgdRun act dact dl η θ t).2.2 ![1, 0] =
     netOut act (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
@@ -228,17 +234,9 @@ lemma programNetworkWeights_run_out_eq_tState (act dact dl : ℝ → ℝ) (η : 
   dsimp only
   rw [← h0, ← h1]
   have hU : (fun i j => if j = 0 then tRw act dact dl η T Ws i 0
-      else gaussianColumn Ws ⟨3, by
-        have hm : bsz T ≤ bsz T * (T + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos T)
-        unfold tK
-        unfold bsz at hm ⊢
-        omega⟩ i) =
+      else gaussianColumn Ws ⟨3, three_lt_tK T⟩ i) =
       replaceSecond (fun i => ![tRw act dact dl η T Ws i 0, 0])
-        (gaussianColumn Ws ⟨3, by
-          have hm : bsz T ≤ bsz T * (T + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos T)
-          unfold tK
-          unfold bsz at hm ⊢
-          omega⟩) := by
+        (gaussianColumn Ws ⟨3, three_lt_tK T⟩) := by
     funext i j
     fin_cases j <;> simp [replaceSecond]
   rw [hU]

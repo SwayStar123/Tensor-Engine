@@ -1,11 +1,14 @@
-/- Repeated inputs for batch Muon: a batch in which every sample is repeated m times trains exactly like the batch of the
-   distinct samples. The batch-mean gradient (1/B) Σ_b g(x_b) of the repeated batch (B = m B', x_b = x'_(b/m)) is
-   (1/(m B')) m Σ_u g(x'_u) = the distinct batch's, so the executed state (SGD on U and v, Muon on W, which see the
-   gradients only) coincides at every width; and the program's initial arrays agree. -/
+/- Repeated inputs for batch Muon: a batch whose samples are drawn, with any multiplicities, from a batch of distinct
+   inputs trains exactly like the distinct batch with aggregated per-sample loss derivatives. Sample b of the expanded
+   batch (`expCfg C B σ`, B samples) has the input x_(σ b) of the distinct batch C; the batch-mean gradient is a sum of
+   per-sample terms linear in ℓ'_b(f_b), so with ℓ̃'_u = (B_C/B) Σ_(σ b = u) ℓ'_b the gradients, hence the executed
+   state (SGD on U and v, Muon on W, which see the gradients only) coincide at every width; and the program's initial
+   arrays agree. Equal multiplicities m (`repCfg`) give ℓ̃' = ℓ'; unequal ones give the weights B_C m_u / B. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Net
 import TensorEngine.Proofs.MuonBatch.RowsProg
 import TensorEngine.Proofs.Programs.Restrict
+import TensorEngine.Proofs.Programs.Fibers
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -16,37 +19,27 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
-/-- The m-fold repetition of every sample: B = m B' samples, sample b has the input x'_(b / m). -/
-def repCfg (m : ℕ) (C : Cfg) : Cfg := ⟨C.T, m * C.B, C.d, fun b => C.x (b / m)⟩
+/-- The expanded batch: B samples, sample b has the input x_(σ b) of C. -/
+def expCfg (C : Cfg) (B : ℕ) (σ : ℕ → ℕ) : Cfg := ⟨C.T, B, C.d, fun b => C.x (σ b)⟩
 
-lemma sum_range_div {m : ℕ} (hm : 0 < m) (B : ℕ) (g : ℕ → ℝ) :
-    ∑ b ∈ range (m * B), g (b / m) = m * ∑ u ∈ range B, g u := by
-  induction B with
-  | zero => simp
-  | succ B ih =>
-    rw [Nat.mul_succ, Finset.sum_range_add, ih, Finset.sum_range_succ]
-    have : ∀ x ∈ range m, g ((m * B + x) / m) = g B := by
-      intro x hx
-      rw [Nat.mul_add_div hm, Nat.div_eq_of_lt (Finset.mem_range.1 hx), add_zero]
-    rw [Finset.sum_congr rfl this, Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-    ring
+/-- The m-fold repetition of every sample: B = m B' samples, sample b has the input x'_(b / m). -/
+abbrev repCfg (m : ℕ) (C : Cfg) : Cfg := expCfg C (m * C.B) (· / m)
 
 lemma e_le_tK' (C : Cfg) : C.lay.e ≤ C.lay.tK := by unfold Lay.tK; omega
 
-/-- The program of the distinct batch is a prefix of the repeated batch's. -/
-lemma tK_mono {m : ℕ} (hm : 0 < m) (C : Cfg) : C.lay.tK + 1 ≤ (repCfg m C).lay.tK + 1 := by
-  have h1 : C.T * C.B ≤ C.T * (m * C.B) := Nat.mul_le_mul_left _ (Nat.le_mul_of_pos_left _ hm)
-  have h2 : C.B ≤ m * C.B := Nat.le_mul_of_pos_left _ hm
-  show C.lay.tK + 1 ≤ (C.d + 1 + (2 * (C.T * (m * C.B)) + 3) * (C.T * (m * C.B) + m * C.B)) + 1
+/-- The program of the distinct batch is a prefix of the expanded batch's. -/
+lemma tK_mono (C : Cfg) {B : ℕ} (σ : ℕ → ℕ) (hle : C.B ≤ B) : C.lay.tK + 1 ≤ (expCfg C B σ).lay.tK + 1 := by
+  have h1 : C.T * C.B ≤ C.T * B := Nat.mul_le_mul_left _ hle
+  show C.lay.tK + 1 ≤ (C.d + 1 + (2 * (C.T * B) + 3) * (C.T * B + B)) + 1
   unfold Lay.tK Lay.bsz
   show C.d + 1 + (2 * (C.T * C.B) + 3) * (C.T * C.B + C.B) + 1 ≤ _
-  have : (2 * (C.T * C.B) + 3) * (C.T * C.B + C.B) ≤ (2 * (C.T * (m * C.B)) + 3) * (C.T * (m * C.B) + m * C.B) :=
+  have : (2 * (C.T * C.B) + 3) * (C.T * C.B + C.B) ≤ (2 * (C.T * B) + 3) * (C.T * B + B) :=
     Nat.mul_le_mul (by omega) (by omega)
   omega
 
 section Initial
 
-variable (C : Cfg) (act dact dl : ℝ → ℝ) {n : ℕ}
+variable (C : Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) {n : ℕ}
 
 /-- The first d + 1 columns of the program are the row sums of the matrices 1, ..., d + 1: U and v at init. -/
 lemma muRw_init (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (η lam : ℝ) (Ws : Idx (C.lay.tK + 1) n → ℝ) {k : ℕ} (hk : k ≤ C.d)
@@ -70,125 +63,134 @@ lemma muRw_init (μ : ℝ) (ks : ℕ) (nz : ℝ → ℝ) (η lam : ℝ) (Ws : Id
 
 end Initial
 
-section Rep
+section Linear
 
-variable {m : ℕ} (hm : 0 < m) (C : Cfg) (act dact dl : ℝ → ℝ) {n : ℕ}
-include hm
+variable (act dact dl : ℝ → ℝ) {n d : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
+  (x : Fin d → ℝ)
 
-/-- The batch-mean of any per-sample quantity is unchanged by repeating every sample m times. -/
-lemma mean_rep (g : ℕ → ℝ) :
-    1 / ((repCfg m C).B : ℝ) * ∑ b : Fin (repCfg m C).B, g (b / m) = 1 / (C.B : ℝ) * ∑ u : Fin C.B, g u := by
-  show 1 / ((m * C.B : ℕ) : ℝ) * ∑ b : Fin (m * C.B), g (b / m) = _
-  rw [Fin.sum_univ_eq_sum_range (fun b => g (b / m)) (m * C.B), sum_range_div hm, Fin.sum_univ_eq_sum_range g C.B]
-  rcases Nat.eq_zero_or_pos C.B with h | h
-  · simp [h]
-  · have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
-    have hB : (C.B : ℝ) ≠ 0 := by exact_mod_cast h.ne'
-    push_cast
-    field_simp
+/-- The per-sample gradients are linear in the loss derivative at the output. -/
+lemma nGradW_dl (i j : Fin n) :
+    nGradW act dact dl W U v x i j = dl (nOut act W U v x) * nGradW act dact (fun _ => 1) W U v x i j := by
+  unfold nGradW nDelta2
+  ring
 
-lemma bGradW_rep (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bGradW (repCfg m C) act dact dl W U v = bGradW C act dact dl W U v := by
+lemma nGradU_dl (i : Fin n) (k : Fin d) :
+    nGradU act dact dl W U v x i k = dl (nOut act W U v x) * nGradU act dact (fun _ => 1) W U v x i k := by
+  unfold nGradU nDx1 nDelta2
+  rw [Ops.linearT_apply, Ops.linearT_apply, show ∑ l, dl (nOut act W U v x) * v l * dact (nH2 act W U x l) * W l i
+      = dl (nOut act W U v x) * ∑ l, 1 * v l * dact (nH2 act W U x l) * W l i by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun l _ => by ring]
+  ring
+
+lemma nGradV_dl (i : Fin n) :
+    nGradV act dl W U v x i = dl (nOut act W U v x) * nGradV act (fun _ => 1) W U v x i := by
+  unfold nGradV
+  ring
+
+end Linear
+
+section Exp
+
+variable (C : Cfg) {B : ℕ} (σ : ℕ → ℕ) (dl dl' : ℕ → ℝ → ℝ)
+
+variable {C σ dl dl'} (hB : 0 < C.B) (hle : C.B ≤ B) (h : Agg C.B B σ dl dl')
+include hB hle h
+
+variable (act dact : ℝ → ℝ) {n : ℕ}
+
+lemma bGradW_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
+    bGradW (expCfg C B σ) act dact dl W U v = bGradW C act dact dl' W U v := by
   funext i j
-  exact mean_rep hm C (fun u => nGradW act dact dl W U v (C.x u) i j)
+  show 1 / (B : ℝ) * ∑ b : Fin B, nGradW act dact (dl b) W U v (C.x (σ b)) i j
+    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, nGradW act dact (dl' u) W U v (C.x u) i j
+  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => nGradW_dl act dact (dl b) W U v (C.x (σ b)) i j),
+    Finset.sum_congr rfl (fun (u : Fin C.B) _ => nGradW_dl act dact (dl' u) W U v (C.x u) i j)]
+  exact mean_agg hB hle h (fun u => nOut act W U v (C.x u)) (fun u => nGradW act dact (fun _ => 1) W U v (C.x u) i j)
 
-lemma bGradU_rep (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bGradU (repCfg m C) act dact dl W U v = bGradU C act dact dl W U v := by
-  funext i k
-  exact mean_rep hm C (fun u => nGradU act dact dl W U v (C.x u) i k)
+lemma bGradU_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
+    bGradU (expCfg C B σ) act dact dl W U v = bGradU C act dact dl' W U v := by
+  refine funext fun i => funext fun (k : Fin C.d) => ?_
+  show 1 / (B : ℝ) * ∑ b : Fin B, nGradU act dact (dl b) W U v (C.x (σ b)) i k
+    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, nGradU act dact (dl' u) W U v (C.x u) i k
+  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => nGradU_dl act dact (dl b) W U v (C.x (σ b)) i k),
+    Finset.sum_congr rfl (fun (u : Fin C.B) _ => nGradU_dl act dact (dl' u) W U v (C.x u) i k)]
+  exact mean_agg hB hle h (fun u => nOut act W U v (C.x u)) (fun u => nGradU act dact (fun _ => 1) W U v (C.x u) i k)
 
-lemma bGradV_rep (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bGradV (repCfg m C) act dl W U v = bGradV C act dl W U v := by
+lemma bGradV_exp (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
+    bGradV (expCfg C B σ) act dl W U v = bGradV C act dl' W U v := by
   funext i
-  exact mean_rep hm C (fun u => nGradV act dl W U v (C.x u) i)
-
-lemma bStepU_rep (η : ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bStepU (repCfg m C) act dact dl η W U v = bStepU C act dact dl η W U v := by
-  funext i k
-  have := bGradU_rep hm C act dact dl W U v
-  simp only [bStepU]
-  rw [this]
-
-lemma bStepV_rep (η : ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) :
-    bStepV (repCfg m C) act dl η W U v = bStepV C act dl η W U v := by
-  funext i
-  have := bGradV_rep hm C act dl W U v
-  simp only [bStepV]
-  rw [this]
+  show 1 / (B : ℝ) * ∑ b : Fin B, nGradV act (dl b) W U v (C.x (σ b)) i
+    = 1 / (C.B : ℝ) * ∑ u : Fin C.B, nGradV act (dl' u) W U v (C.x u) i
+  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => nGradV_dl act (dl b) W U v (C.x (σ b)) i),
+    Finset.sum_congr rfl (fun (u : Fin C.B) _ => nGradV_dl act (dl' u) W U v (C.x u) i)]
+  exact mean_agg hB hle h (fun u => nOut act W U v (C.x u)) (fun u => nGradV act (fun _ => 1) W U v (C.x u) i)
 
 variable (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ)
 
-/-- **The executed Muon state of the repeated batch is that of the distinct batch** (same width; the initial arrays
-    are those of the smaller program, restricted from the larger). -/
-lemma muState_rep (Ws : Idx ((repCfg m C).lay.tK + 1) n → ℝ) (t : ℕ) :
-    muState (repCfg m C) μ ks act dact dl η lam Ws ε0 t
-      = muState C μ ks act dact dl η lam (resWs (tK_mono hm C) Ws) ε0 t := by
+/-- **The executed Muon state of the expanded batch is that of the distinct batch with aggregated loss derivatives**
+    (same width; the initial arrays are those of the smaller program, restricted from the larger). -/
+lemma muState_exp (Ws : Idx ((expCfg C B σ).lay.tK + 1) n → ℝ) (t : ℕ) :
+    muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t
+      = muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t := by
   induction t with
   | zero =>
-    have hU : ∀ (i : Fin n) (k : Fin C.d),
-        muRw (repCfg m C) μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i (k : ℕ)
-          = muRw C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam (resWs (tK_mono hm C) Ws) i (k : ℕ) := by
-      intro i k
-      rw [muRw_init (repCfg m C) act dact dl μ ks _ η lam Ws (show (k : ℕ) ≤ C.d from k.2.le) i,
-        muRw_init C act dact dl μ ks _ η lam _ (show (k : ℕ) ≤ C.d from k.2.le) i]
+    have hcol : ∀ (i : Fin n) (k : ℕ), k ≤ C.d →
+        muRw (expCfg C B σ) μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i k
+          = muRw C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl' η lam (resWs (tK_mono C σ hle) Ws) i k := by
+      intro i k hk
+      rw [muRw_init (expCfg C B σ) act dact dl μ ks _ η lam Ws hk i, muRw_init C act dact dl' μ ks _ η lam _ hk i]
       rfl
-    have hv : ∀ i : Fin n, muRw (repCfg m C) μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i C.d
-        = muRw C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam (resWs (tK_mono hm C) Ws) i C.d := by
-      intro i
-      rw [muRw_init (repCfg m C) act dact dl μ ks _ η lam Ws (show C.d ≤ C.d from le_rfl) i,
-        muRw_init C act dact dl μ ks _ η lam _ (show C.d ≤ C.d from le_rfl) i]
-      rfl
-    have hW : blk Ws 0 = blk (resWs (tK_mono hm C) Ws) 0 := by funext i j; rfl
+    have hW : blk Ws 0 = blk (resWs (tK_mono C σ hle) Ws) 0 := by funext i j; rfl
     simp only [muState]
     rw [hW]
-    exact Prod.ext (funext fun i => funext fun k => hU i k) (Prod.ext rfl (Prod.ext (funext fun i => hv i) rfl))
+    exact Prod.ext (funext fun i => funext fun k => hcol i k k.2.le)
+      (Prod.ext rfl (Prod.ext (funext fun i => hcol i C.d le_rfl) rfl))
   | succ t ih =>
     simp only [muState]
-    rw [ih, bGradW_rep hm, bStepU_rep hm, bStepV_rep hm]
+    have hU : bStepU (n := n) (expCfg C B σ) act dact dl η = bStepU C act dact dl' η := by
+      funext W U v i k
+      have e := congrFun (congrFun (bGradU_exp hB hle h act dact W U v) i) k
+      simp only [bStepU]
+      rw [e]
+    have hV : bStepV (n := n) (expCfg C B σ) act dl η = bStepV C act dl' η := by
+      funext W U v i
+      have e := congrFun (bGradV_exp hB hle h act W U v) i
+      simp only [bStepV]
+      rw [e]
+    rw [ih, bGradW_exp hB hle h, hU, hV]
     rfl
 
-end Rep
-
+end Exp
 
 section Transfer
 
 open Filter Topology
 
-variable {m : ℕ} (hm : 0 < m) (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) (t b : ℕ) (ε L : ℝ) {n : ℕ}
-include hm
+variable {C : Cfg} {B : ℕ} {σ : ℕ → ℕ} {dl dl' : ℕ → ℝ → ℝ} (hB : 0 < C.B) (hle : C.B ≤ B)
+  (h : Agg C.B B σ dl dl') (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (η lam ε0 : ℝ) (t b : ℕ) (L : ℝ)
+include hB hle h
 
-/-- The event of the repeated batch (executed output on sample b far from L) has at most the probability of the event of
-    the distinct batch (output on the input of the class b / m). -/
-lemma event_rep_le :
-    Programs.matsLaw ((repCfg m C).lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState (repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.1
-          (muState (repCfg m C) μ ks act dact dl η lam Ws ε0 t).1 (muState (repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.2.1
-          ((repCfg m C).x b) - L|}
-      ≤ Programs.matsLaw (C.lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1
-          (muState C μ ks act dact dl η lam Ws ε0 t).1 (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1
-          (C.x (b / m)) - L|} := by
-  refine le_trans (measure_mono ?_) (Programs.matsLaw_restrict_le (tK_mono hm C) _)
+/-- **Convergence in probability of the executed output transfers from the distinct batch to the expanded one**: if the
+    distinct batch's output on x_(σ b) converges to L, so does the expanded batch's output on its sample b. -/
+theorem output_exp_limit
+    (hL : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n
+      {Ws | ε ≤ |nOut act (muState C μ ks act dact dl' η lam Ws ε0 t).2.1
+          (muState C μ ks act dact dl' η lam Ws ε0 t).1 (muState C μ ks act dact dl' η lam Ws ε0 t).2.2.1
+          (C.x (σ b)) - L|}) atTop (𝓝 0)) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun n => Programs.matsLaw ((expCfg C B σ).lay.tK + 1) n
+      {Ws | ε ≤ |nOut act (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.1
+          (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).1
+          (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((expCfg C B σ).x b) - L|}) atTop (𝓝 0) := by
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le) (fun n => ?_)
+  refine le_trans (measure_mono ?_) (Programs.matsLaw_restrict_le (tK_mono C σ hle) _)
   intro Ws hWs
   simp only [Set.mem_setOf_eq, Set.mem_preimage] at hWs ⊢
-  change ε ≤ |nOut act (muState C μ ks act dact dl η lam (resWs (tK_mono hm C) Ws) ε0 t).2.1
-    (muState C μ ks act dact dl η lam (resWs (tK_mono hm C) Ws) ε0 t).1
-    (muState C μ ks act dact dl η lam (resWs (tK_mono hm C) Ws) ε0 t).2.2.1 (C.x (b / m)) - L|
-  rw [← muState_rep hm C act dact dl μ ks η lam ε0 Ws t]
+  change ε ≤ |nOut act (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t).2.1
+    (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t).1
+    (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ hle) Ws) ε0 t).2.2.1 (C.x (σ b)) - L|
+  rw [← muState_exp hB hle h act dact μ ks η lam ε0 Ws t]
   exact hWs
-
-/-- **Convergence in probability of the executed output transfers from the distinct batch to the repeated one.** -/
-theorem output_rep_limit
-    (hL : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1
-          (muState C μ ks act dact dl η lam Ws ε0 t).1 (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1
-          (C.x (b / m)) - L|}) atTop (𝓝 0)) (ε : ℝ) (hε : 0 < ε) :
-    Tendsto (fun n => Programs.matsLaw ((repCfg m C).lay.tK + 1) n
-      {Ws | ε ≤ |nOut act (muState (repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.1
-          (muState (repCfg m C) μ ks act dact dl η lam Ws ε0 t).1 (muState (repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.2.1
-          ((repCfg m C).x b) - L|}) atTop (𝓝 0) :=
-  tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le)
-    (fun n => event_rep_le hm C μ ks act dact dl η lam ε0 t b ε L)
 
 end Transfer
 

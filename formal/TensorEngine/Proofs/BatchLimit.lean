@@ -11,6 +11,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
 import TensorEngine.Proofs.BatchLimit.Relu
+import TensorEngine.Proofs.BatchLimit.Dedup
 
 open MeasureTheory ProbabilityTheory
 
@@ -46,5 +47,10 @@ theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identit
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩
   intro d B E T hB X y η c t ht b hb ε hε
   exact BatchLimit.tanhLogistic_exec_out d B E T hB X y η ht hb ε hε
+
+theorem batch_mlp_tanh_weighted_identity_holds : batch_mlp_tanh_weighted_identity := by
+  refine ⟨?_, by decide⟩
+  intro d B B' T hB hB' σ mult X y η hmap hfiber hmult t ht b hb ε hε
+  exact BatchLimit.tanh_weighted_out_limit hB hB' hmap hfiber hmult ht hb ε hε
 
 end TensorEngine

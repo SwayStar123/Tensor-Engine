@@ -23,7 +23,7 @@ open TensorEngine.Programs.GenX.Muon (chol_identity gramTr_diag sum_sq_form exis
 
 section Tau
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 /-- The limit moments of the program, by index. -/
 local notation "MN" => muMomStar C μ ks nz act dact dl η lam
@@ -34,10 +34,10 @@ lemma last_div {w : ℕ} (hB : 0 < C.B) : (((w + 1) * C.B) - 1) / C.B = w := by
     omega
   rw [h, col_div (by omega)]
 
-variable (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) (ha : Lip act) (hd : Lip dact) (hl : Lip dl)
+variable (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b))
   (hnz : Lip nz) (hB : 0 < C.B) (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0)
   (hinj : Function.Injective act) (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2)
-  (hdl : ∀ f, dl f ≠ 0) (hbd : ∃ B, ∀ x, |act x| ≤ B)
+  (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0) (hbd : ∃ B, ∀ x, |act x| ≤ B)
 include ha hd hl hnz hB hK hη hinj hdact hdact2 hdl hbd
 
 /-- **τ*_w > 0** for every step w < T (μ ≠ −1), for any Lipschitz normalisation map. -/

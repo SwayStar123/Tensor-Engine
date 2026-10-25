@@ -22,12 +22,12 @@ open TensorEngine.Programs.GenX.Muon (nzExec nzClip lip_nzClip thetaStarG_congr)
 
 section Nondeg
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
 
 /-- **The batch Muon program is nondegenerate** (any normalisation map for which it is jointly pseudo-Lipschitz). -/
 theorem mu_nonDegenerate (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) (hB : 0 < C.B)
     (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
-    (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ f, dl f ≠ 0)
+    (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
     (hbd : ∃ B, ∀ x, |act x| ≤ B) :
     NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks nz act dact dl η lam)
       (muPsi C μ ks nz act dact dl η lam) C.lay.tK := by
@@ -66,7 +66,7 @@ end Nondeg
 
 section Clip
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact dl : ℝ → ℝ} {η lam ε0 : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam ε0 : ℝ}
 
 /-- The limit moments of the executed program. -/
 local notation "MS" => muMomStar C μ ks (nzExec ε0) act dact dl η lam

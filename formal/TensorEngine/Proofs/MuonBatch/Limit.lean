@@ -25,7 +25,7 @@ open TensorEngine.Programs.GenX.Muon (nzExec nzClip nzClip_eq lip_nzClip gramTr)
 
 section NzCongr
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact dl : ℝ → ℝ} {η lam : ℝ} (nz nz' : ℝ → ℝ)
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ} (nz nz' : ℝ → ℝ)
 
 lemma h1B_nz (u m : ℕ → ℝ) : ∀ p, (∀ w < p / C.B, coreB C μ ks nz m w = coreB C μ ks nz' m w) →
     h1B C μ ks nz act dact η lam u m p = h1B C μ ks nz' act dact η lam u m p := by
@@ -143,11 +143,11 @@ end Clip
 
 section Limit
 
-variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact dl : ℝ → ℝ} {η lam κ ε0 : ℝ}
+variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam κ ε0 : ℝ}
 
 /-- **The clipped batch Muon program in the limit**: jointly pseudo-Lipschitz, so under nondegeneracy (a hypothesis of
     the master theorem's proof) every pseudo-Lipschitz average of its G-vars and every moment converges. -/
-theorem muon_clip_limit (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hκ : 0 < κ) (hε : 0 ≤ ε0)
+theorem muon_clip_limit (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hκ : 0 < κ) (hε : 0 ≤ ε0)
     (hND : NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
       (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK) :
     (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
@@ -170,7 +170,7 @@ theorem muon_clip_limit (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hκ : 0 < 
     w < T (the limit Frobenius moments of the Nesterov inputs, computed from the clipped program's limit moments),
     every moment and every pseudo-Lipschitz G-var average of the EXECUTED program converges to the clipped
     program's limit, and so does the executed network's output on every training input after t ≤ T steps. -/
-theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hκ : 0 < κ) (hε : 0 ≤ ε0)
+theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hκ : 0 < κ) (hε : 0 ≤ ε0)
     (hND : NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
       (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK)
     (hτ : ∀ w < C.T, κ < tauB C μ (muMomStar C μ ks (nzClip κ ε0) act dact dl η lam) w) :

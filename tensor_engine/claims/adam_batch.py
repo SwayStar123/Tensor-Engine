@@ -16,7 +16,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamBatch"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.DedupThm", "TensorEngine.Proofs.AdamBatch.Grad")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Weighted", "TensorEngine.Proofs.AdamBatch.Grad")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det",)
 
 
@@ -246,8 +246,8 @@ ADAM_BATCH_TANH_LOGISTIC = Claim(
                "quantities converges (`adam_batch_limit`): no hypothesis on η, β₁, and none on the inputs x_b beyond the "
                "forward pivot condition. The forward pivot condition is proved for DIAGONAL batches (`adam_batch_diag_pivots`, "
                "`adam_batch_tanh_diag`) and for every batch with a NONSINGULAR input Gram (`adam_batch_gram_pivots`, "
-               "`adam_batch_tanh_gram`); open only for singular-Gram batches (repeated or linearly dependent inputs, where "
-               "the forward pivots can be 0 and the condition stays a hypothesis). Not formalized: the "
+               "`adam_batch_tanh_gram`); repeated inputs with any positive multiplicities are covered by deduplication "
+               "(`adam_batch_tanh_weighted_limit`); open for linearly dependent distinct inputs. Not formalized: the "
                "initial-weight law in network form (see `adam_batch_executed`)."),
     terms=(),
     lean_identity=_l("""
@@ -421,8 +421,7 @@ ADAM_BATCH_TANH_WEIGHTED = Claim(
                "batch equals Adam on the distinct inputs with logistic loss derivative weighted by B' m_u / B. "
                "Thus the effective mean-loss weight is m_u / B. This finite-width statement has no Gram, "
                "regularity, or Gaussian hypothesis; its fiber hypotheses are satisfiable (e.g. B = 3, fibers 2 and "
-               "1). A limit conclusion remains conditional on proving the weighted configuration's "
-               "pivot hypotheses."),
+               "1). The weighted pivots and limit: `adam_batch_tanh_weighted_limit`."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ)
@@ -432,6 +431,56 @@ ADAM_BATCH_TANH_WEIGHTED = Claim(
   ∀ {n : ℕ} (S : §Net n d) (t : ℕ),
     §run (§weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ e0) S t =
       §run (§tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ e0) S t
+"""),
+)
+
+_STAR_W = _l("(§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ)")
+
+ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
+    name="adam_batch_tanh_weighted_limit",
+    used_by=("non-vacuity of `adam_batch_limit` for a SINGULAR input Gram matrix with UNEQUAL multiplicities: the "
+             "weighted pivot / limit discharge of `adam_batch_tanh_weighted`"),
+    statement=("Configuration: B' ≥ 1 distinct samples (inputs x_u ∈ ℝ^d with a NONSINGULAR Gram matrix, labels y_u ≠ 0), "
+               "an expanded batch of B samples b with input x_(σ b) and label y_(σ b) (`expCfg`), every class u < B' with "
+               "m_u ≥ 1 samples (unequal m_u allowed), tanh with the logistic loss, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. "
+               "With `wCfg` the distinct configuration whose class-u loss derivative is weighted by B' m_u / B "
+               "(`adam_batch_tanh_weighted`): (1) every forward and transposed pivot of its ideal program is nonzero; (2) for every T, the executed output of the EXPANDED batch on x_b after t ≤ T "
+               "μP Adam steps converges in probability to E[v*_t tanh(h2*_(t,σ b))] over the limit rows of the weighted "
+               "program; (3) every degree-1 pseudo-Lipschitz average of the expanded network's executed quantities h1, "
+               "tanh(h1), h2, v, δh2 (at times t ≤ T, samples b < B) converges in probability to the weighted limit "
+               "expectation at the class σ b, with the δh2 coordinate divided by the class weight B' m_u / B (`dScale`: "
+               "the expanded sample's loss derivative is unweighted). Non-vacuity (second conjunct): the standard basis of "
+               "ℝ² with σ = 0, 0, 1 meets the fiber and Gram hypotheses with multiplicities 2 and 1, and its expanded Gram "
+               "matrix is singular. Not covered: dependent distinct inputs, B' > d, and the initial-weight law in network "
+               "form."),
+    terms=(),
+    lean_identity=_l("""
+(∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+  (η β₁ β₂ e0 : ℝ) (T : ℕ),
+  (∀ b < B, σ b < B') → (∀ u < B', ((Finset.range B).filter fun b => σ b = u).card = mult u) →
+  (∀ u < B', 0 < mult u) → (∀ u < B', ys u ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+  (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
+  let c := §wCfg B hB' mult ys xs η β₁ β₂ e0
+  let ce := §expCfg hB σ ys xs η β₁ β₂ e0
+  (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + _l(""")) ∧
+  (∀ t : ℕ, t ≤ T → ∀ b < B,
+    Programs.InProb.ToConst (M := §K B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K B d T + 1) n → ℝ) =>
+      §bOut Real.tanh (§run ce (§init ce T Ws) t).W (§run ce (§init ce T Ws) t).U (§run ce (§init ce T Ws) t).v
+        (xs (σ b)))
+      (∫ ξ, §vv c """) + _STAR_W + _l(""" t * Real.tanh (§h2 c """) + _STAR_W + _l(""" t (σ b))
+        ∂(Programs.stdPi (§K B' d T)))) ∧
+  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B) →
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+    Programs.InProb.ToConst (M := §K B d T + 1)
+      (fun n Ws => (∑ i, f fun e => §netQ ce T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
+      (∫ ξ, f (fun e => §dScale ((B' : ℝ) * mult (σ (sel e).2.2) / B) (sel e).1
+          * §trainQ c (sel e).1 (sel e).2.1 (σ (sel e).2.2) """) + _STAR_W + _l(""")
+        ∂(Programs.stdPi (§K B' d T))))) ∧
+(let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
+  let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
+  (∀ b < 3, σ b < 2) ∧ (∀ u < 2, ((Finset.range 3).filter fun b => σ b = u).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
+    mult 0 ≠ mult 1 ∧ (Matrix.of fun a b : Fin 2 => ∑ j, §basisXs 2 a j * §basisXs 2 b j).det ≠ 0 ∧
+    (Matrix.of fun a b : Fin 3 => ∑ j, §basisXs 2 (σ a) j * §basisXs 2 (σ b) j).det = 0)
 """),
 )
 
@@ -452,8 +501,7 @@ ADAM_BATCH_TANH_REPEATED = Claim(
                "t ≤ T μP Adam steps converges in probability to the limit E[v*_t tanh(h2*_(t, b/m))] of the distinct "
                "batch at the class b/m, for every T and every m. Non-vacuity: `gram_witness_det` (the standard basis of ℝ^B' "
                "for every B' ≥ 1; the second conjunct). Covers: repeated inputs of equal label sign multiplicity. "
-               "Not covered: unequal multiplicities with the logistic loss (the aggregated loss is a weighted logistic "
-               "loss, `adam_batch_dedup` applies but `tanhCfg` does not), batches of dependent distinct inputs, and B' > d "
+               "Unequal multiplicities: `adam_batch_tanh_weighted_limit`. Not covered: batches of dependent distinct inputs, and B' > d "
                "(the Gram matrix of the distinct inputs must be nonsingular)."),
     terms=(),
     lean_identity=_l("""
@@ -484,7 +532,7 @@ ADAM_BATCH_TANH_REPEATED_AVG = Claim(
                "result concerns the executed network at every width before taking n to infinity. Its hypotheses "
                "can fail when labels or the learning rate vanish, Adam parameters leave their stated ranges, or "
                "the distinct input Gram is singular; standard-basis inputs and nonzero labels are nondegenerate "
-               "witnesses. Unequal multiplicities remain open."),
+               "witnesses. Unequal multiplicities: `adam_batch_tanh_weighted_limit`."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (B' m : ℕ) (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
@@ -504,7 +552,8 @@ ADAM_BATCH_TANH_REPEATED_AVG = Claim(
 CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
                              ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP,
-                             ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_REPEATED,
+                             ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_TANH_WEIGHTED,
+                             ADAM_BATCH_TANH_WEIGHTED_LIMIT, ADAM_BATCH_TANH_REPEATED,
                              ADAM_BATCH_TANH_REPEATED_AVG)
 
 __all__ = claim_exports(globals())

@@ -1,5 +1,5 @@
 /- The executed network of the batch Muon claim: x ↦ ⟨v, act(W act(U x)/√n)⟩ with U : n x d, W : n x n, v : n, the
-   gradients of the batch-mean loss (1/B) Σ_b ℓ(f(x_b)), one μP SGD step on U and v (learning rate η n) and one
+   gradients of the batch-mean loss (1/B) Σ_b ℓ_b(f(x_b)), one μP SGD step on U and v (learning rate η n) and one
    executed Muon step on W (`GenX.Muon.muonStep`), and the executed state `muState` after t steps started from the
    program's arrays.
 
@@ -66,19 +66,19 @@ end Net
 
 section Batch
 
-variable (C : Cfg) (act dact dl : ℝ → ℝ) {n : ℕ}
+variable (C : Cfg) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) {n : ℕ}
 
-/-- Gradient of the batch-mean loss (1/B) Σ_b ℓ(f(x_b)) on W. -/
+/-- Gradient of the batch-mean loss (1/B) Σ_b ℓ_b(f(x_b)) on W (per-sample loss derivatives ℓ'_b = `dl b`). -/
 def bGradW (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → Fin n → ℝ :=
-  fun i j => 1 / (C.B : ℝ) * ∑ b : Fin C.B, nGradW act dact dl W U v (C.x b) i j
+  fun i j => 1 / (C.B : ℝ) * ∑ b : Fin C.B, nGradW act dact (dl b) W U v (C.x b) i j
 
 /-- Gradient of the batch-mean loss on U. -/
 def bGradU (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → Fin C.d → ℝ :=
-  fun i k => 1 / (C.B : ℝ) * ∑ b : Fin C.B, nGradU act dact dl W U v (C.x b) i k
+  fun i k => 1 / (C.B : ℝ) * ∑ b : Fin C.B, nGradU act dact (dl b) W U v (C.x b) i k
 
 /-- Gradient of the batch-mean loss on v. -/
 def bGradV (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ) : Fin n → ℝ :=
-  fun i => 1 / (C.B : ℝ) * ∑ b : Fin C.B, nGradV act dl W U v (C.x b) i
+  fun i => 1 / (C.B : ℝ) * ∑ b : Fin C.B, nGradV act (dl b) W U v (C.x b) i
 
 variable (η : ℝ)
 
@@ -96,7 +96,7 @@ end Batch
 
 section State
 
-variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam : ℝ) {n : ℕ}
+variable (C : Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam : ℝ) {n : ℕ}
   (Ws : Idx (C.lay.tK + 1) n → ℝ)
 
 /-- The executed network's weights (U, W, v) and Muon buffer M after t steps, started from the program's arrays:
