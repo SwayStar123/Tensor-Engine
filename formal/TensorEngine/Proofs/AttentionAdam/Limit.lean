@@ -113,7 +113,7 @@ theorem limits_of_pivots (hc : Reg c) (hx : LinearIndependent ℝ c.x)
       · exact (hP t' h0).1 p hu
     · rcases Nat.eq_zero_or_pos t' with h0 | h0
       · subst h0
-        refine pivot_bo0 hc (Nat.pos_of_ne_zero fun hT => ?_)
+        refine pivot_bo0 T hc (Nat.pos_of_ne_zero fun hT => ?_)
         subst hT
         exact lt_irrefl _ hu
       · exact (hP t' h0).2 hu

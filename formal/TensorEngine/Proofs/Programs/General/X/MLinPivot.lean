@@ -1,10 +1,5 @@
-/- Pivots of inputs that are linear in fixed row coordinates.
-
-   If the limit inputs of u's class (u included) are ξ ↦ Σ_c a_s,c g_c(ξ) for a surjective coordinate map g, the earlier
-   pivots of the class are nonzero and a_u is outside the span of the earlier a_s, then the pivot of u is nonzero
-   (`pivot_ne_of_linear`): the limit directions of the class are fixed linear combinations of its inputs
-   (`sg_dir_rec`), so the Gram-Schmidt residual is ξ ↦ Σ_c w_c g_c(ξ) with w ≠ 0, nonzero at a row g⁻¹(w), and its L²
-   norm is the pivot (`pivot_sq_eq`). -/
+/- Pivots of inputs that are linear in the Gaussian row: nonzero when the input's coefficient vector is outside the
+   span of the earlier ones of its class (`pivot_ne_of_linear`). -/
 import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory Finset
@@ -16,12 +11,11 @@ namespace TensorEngine.Programs.GenX
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
   {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
 
-/-- The linear map w ↦ (ξ ↦ Σ_c w_c g_c(ξ)). -/
-def linCoord {u m : ℕ} (g : (Fin u → ℝ) → Fin m → ℝ) : (Fin m → ℝ) →ₗ[ℝ] ((Fin u → ℝ) → ℝ) :=
-  ∑ c, (LinearMap.proj c : (Fin m → ℝ) →ₗ[ℝ] ℝ).smulRight (fun ξ => g ξ c)
+/-- The linear map w ↦ (ξ ↦ Σ_j w_j ξ_j). -/
+def linCoord (u : ℕ) : (Fin u → ℝ) →ₗ[ℝ] ((Fin u → ℝ) → ℝ) :=
+  ∑ j, (LinearMap.proj j : (Fin u → ℝ) →ₗ[ℝ] ℝ).smulRight (fun ξ => ξ j)
 
-lemma linCoord_apply {u m : ℕ} (g : (Fin u → ℝ) → Fin m → ℝ) (w : Fin m → ℝ) (ξ : Fin u → ℝ) :
-    linCoord g w ξ = ∑ c, w c * g ξ c := by
+lemma linCoord_apply {u : ℕ} (w ξ : Fin u → ℝ) : linCoord u w ξ = ∑ j, w j * ξ j := by
   simp [linCoord, Finset.sum_apply]
 
 /-- The limit directions of u's class lie in the span of the class's limit inputs. -/
@@ -50,22 +44,20 @@ lemma dir_mem_span {u : ℕ} (θ : ParG u) :
     exact ⟨r, hr.trans t.isLt.le, hrc.trans hc, rfl⟩
   · exact Submodule.zero_mem _
 
-/-- **Pivot of linear inputs.** If the limit inputs of u's class are linear, ξ ↦ Σ_c a_s,c g_c(ξ), in a surjective
-    coordinate map g, the earlier pivots of the class are nonzero, and a_u is not in the span of the earlier a_s, then
-    the limit pivot of u is nonzero. -/
-theorem pivot_ne_of_linear (hφ : JointPL φ) {K u m : ℕ} (hu : u < K)
+/-- **Pivot of linear inputs.** If the limit inputs of u's class are linear in the row, ξ ↦ Σ_j a_s,j ξ_j, the earlier
+    pivots of the class are nonzero, and a_u is not in the span of the earlier a_s, the limit pivot of u is nonzero. -/
+theorem pivot_ne_of_linear (hφ : JointPL φ) {K u : ℕ} (hu : u < K)
     (hprev : ∀ s < u, cls mat tr s = cls mat tr u →
       cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) s s ≠ 0)
-    (g : (Fin u → ℝ) → Fin m → ℝ) (hg : Function.Surjective g) (a : ℕ → Fin m → ℝ)
-    (hX : ∀ s ≤ u, cls mat tr s = cls mat tr u → ∀ ξ,
-      inpM σ φ (thetaStarG mat tr σ φ ψ K u) u s (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ) = ∑ c, a s c * g ξ c)
+    (a : ℕ → Fin u → ℝ) (hX : ∀ s ≤ u, cls mat tr s = cls mat tr u → ∀ ξ,
+      inpM σ φ (thetaStarG mat tr σ φ ψ K u) u s (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ) = ∑ j, a s j * ξ j)
     (ha : a u ∉ Submodule.span ℝ (a '' {s | s < u ∧ cls mat tr s = cls mat tr u})) :
     cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) u u ≠ 0 := by
   set θ := thetaStarG mat tr σ φ ψ K u with hθ
   set V := Submodule.span ℝ (a '' {s | s < u ∧ cls mat tr s = cls mat tr u})
   -- the earlier directions are images of the span
   have hD : ∀ s : Fin u, cls mat tr s = cls mat tr u →
-      (fun ξ => sg (stG mat tr σ φ u θ ξ) 1 s) ∈ V.map (linCoord g) := by
+      (fun ξ => sg (stG mat tr σ φ u θ ξ) 1 s) ∈ V.map (linCoord u) := by
     intro s hs
     refine Submodule.span_le.2 ?_ (dir_mem_span mat tr σ θ s s.isLt)
     rintro f ⟨t, ht, htc, rfl⟩
@@ -73,7 +65,7 @@ theorem pivot_ne_of_linear (hφ : JointPL φ) {K u m : ℕ} (hu : u < K)
     funext ξ
     rw [linCoord_apply, hX t (ht.trans s.isLt.le) (htc.trans hs) ξ]
   have hsum : (fun ξ => ∑ s : Fin u, if cls mat tr s = cls mat tr u then
-      cholRec (cls mat tr) (gramG mat tr σ φ u θ) u s * sg (stG mat tr σ φ u θ ξ) 1 s else 0) ∈ V.map (linCoord g) := by
+      cholRec (cls mat tr) (gramG mat tr σ φ u θ) u s * sg (stG mat tr σ φ u θ ξ) 1 s else 0) ∈ V.map (linCoord u) := by
     have : (fun ξ => ∑ s : Fin u, if cls mat tr s = cls mat tr u then
         cholRec (cls mat tr) (gramG mat tr σ φ u θ) u s * sg (stG mat tr σ φ u θ ξ) 1 s else 0)
         = ∑ s : Fin u, if cls mat tr s = cls mat tr u then
@@ -88,8 +80,8 @@ theorem pivot_ne_of_linear (hφ : JointPL φ) {K u m : ℕ} (hu : u < K)
     · exact Submodule.smul_mem _ _ (hD s hc)
     · exact Submodule.zero_mem _
   obtain ⟨v, hv, hvf⟩ := hsum
-  -- the residual is linear in g with coefficients a_u − v ≠ 0
-  have hres : ∀ ξ, resStar mat tr σ φ ψ K u ξ = ∑ c, (a u c - v c) * g ξ c := by
+  -- the residual is linear with coefficients a_u − v ≠ 0
+  have hres : ∀ ξ, resStar mat tr σ φ ψ K u ξ = ∑ j, (a u j - v j) * ξ j := by
     intro ξ
     have h1 := congrFun hvf ξ
     rw [linCoord_apply] at h1
@@ -101,15 +93,12 @@ theorem pivot_ne_of_linear (hφ : JointPL φ) {K u m : ℕ} (hu : u < K)
     by_contra h
     push Not at h
     exact hw (funext h)
-  obtain ⟨y, hy⟩ := hg (a u - v)
-  have hry : resStar mat tr σ φ ψ K u y ≠ 0 := by
-    rw [hres, hy]
-    refine (Finset.sum_pos' (fun c _ => mul_self_nonneg _) ⟨c0, Finset.mem_univ _, ?_⟩).ne'
-    simp only [Pi.sub_apply] at hc0 ⊢
-    exact mul_self_pos.2 hc0
+  have hry : resStar mat tr σ φ ψ K u (a u - v) ≠ 0 := by
+    rw [hres]
+    exact (Finset.sum_pos' (fun c _ => mul_self_nonneg _) ⟨c0, Finset.mem_univ _, mul_self_pos.2 hc0⟩).ne'
   obtain ⟨L, p, hpl⟩ := locPL_resStar mat tr σ ψ hφ K u
   have := isOpenPosMeasure_stdPi u
-  have hpos := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi u) (x := y)
+  have hpos := integral_pos_of_integrable_nonneg_nonzero (μ := stdPi u) (x := a u - v)
     (hpl.continuous.mul hpl.continuous) (integrable_sq_of_pl hpl) (fun ξ => mul_self_nonneg _) (mul_ne_zero hry hry)
   by_contra h0
   have hsq := pivot_sq_eq mat tr σ ψ hφ hu hprev
