@@ -242,8 +242,8 @@ NETSOR_RELU_MLP_T_STEPS = Claim(
                "outputs f_t, the inner products of the weight updates) converges. (5) The EXECUTED network's output "
                "after t <= T SGD steps (`Programs.GenX.tState`, the executed `netStepU`/`netStepW`/`netStepV` with "
                "relu and relu', round 2's exact identification `tState_out`, which holds for any act and act') "
-               "converges in probability to the limit moment f*_t. By `netsor_piecewise_master_theorem`. Not "
-               "formalized: that U = [A1/√n, 0], v = C1/√n have iid N(0, 1) entries (as in round 2)."),
+               "converges in probability to the limit moment f*_t. By `netsor_piecewise_master_theorem`. From "
+               "iid N(0, 1) network weights instead of the program's arrays: `netsor_relu_mlp_t_steps_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), {_GX}.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →

@@ -18,5 +18,6 @@ namespace TensorEngine
 #print axioms adam_mlp_t_steps_network_law_identity_holds
 #print axioms adam_mlp_tanh_network_law_identity_holds
 #print axioms muon_mlp_t_steps_network_law_identity_holds
+#print axioms netsor_relu_mlp_t_steps_network_law_identity_holds
 
 end TensorEngine

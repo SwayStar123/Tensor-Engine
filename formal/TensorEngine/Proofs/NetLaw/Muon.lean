@@ -161,11 +161,7 @@ theorem muon_out_limit_netLaw {T : ℕ} (ha : Lip act) (hd : Lip dact) (hl : Lip
         (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1
         (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]
       - muMomStar T μ ks (nzExec ε0) act dact dl η lam (outIdx T t)|}) atTop (𝓝 0) := by
-  have h3 : 3 < tK T + 1 := by
-    have hm : bsz T ≤ bsz T * (T + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos T)
-    unfold tK
-    unfold bsz at hm ⊢
-    omega
+  have h3 := three_lt_tK T
   have hlim := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ).2.2.2 t ht
   refine netLaw_tendsto (0 : Fin (tK T + 1)) ⟨1, by omega⟩ ⟨2, by omega⟩ ⟨3, h3⟩
     (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])

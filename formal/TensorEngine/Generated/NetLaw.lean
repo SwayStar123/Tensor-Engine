@@ -2,6 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NetLaw.lean. -/
 import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.NetLaw.Muon
+import TensorEngine.Proofs.NetLaw.Sgd
+import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
 namespace TensorEngine
@@ -68,10 +70,10 @@ def network_law_event_transport_identity : Prop :=
     Measurable f → MeasureTheory.Measure.map f μ = ν →
       ∀ E : Set β, MeasurableSet E → μ (f ⁻¹' E) = ν E
 
-/-- At every finite width and step count, the executed SGD output bad event is measurable when act, dact, and dl are continuous. These hypotheses can fail for supplied derivatives or losses; weights and the target remain unrestricted, so the event is not a one-point witness.
+/-- At every finite width and step count, the executed SGD output bad event is measurable when act, dact, and dl are measurable (relu' = 1[· > 0] included). Weights and the target remain unrestricted, so the event is not a one-point witness.
     Used by: the iid-network-law transfer for every finite executed SGD horizon. -/
 def network_sgd_bad_event_measurable_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ), Continuous act → Continuous dact → Continuous dl →
+  ∀ (act dact dl : ℝ → ℝ), Measurable act → Measurable dact → Measurable dl →
     ∀ (η c ε : ℝ) (n t : ℕ), MeasurableSet
       {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
         ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ t).2.1
@@ -158,5 +160,18 @@ def muon_mlp_t_steps_network_law_identity : Prop :=
       Filter.Tendsto (fun n => Programs.GenX.netLaw n {θ | ε ≤ |Programs.GenX.netOut act (Programs.GenX.Muon.muRun μ ks act dact dl η lam ε0 θ t).2.1 (Programs.GenX.Muon.muRun μ ks act dact dl η lam ε0 θ t).1
           (Programs.GenX.Muon.muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0] - Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam (Programs.GenX.outIdx T t)|})
         Filter.atTop (nhds 0)
+
+/-- The output conclusion of `netsor_relu_mlp_t_steps` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), trained on x0 = (1, 0) by t ≤ T executed μP SGD steps with act = relu and act' = relu' = 1[· > 0] (`sgdRun`). Same hypotheses (ℓ' Lipschitz and never 0, e.g. the logistic loss; η ≠ 0). Then the output converges in probability to the limit moment f*_t. Proof: the transfer of `netsor_mlp_t_steps_network_law` (`sgd_out_limit_netLaw`), which needs only measurable act, act', ℓ'; relu' is measurable, not continuous.
+    Used by: the output limit of `netsor_relu_mlp_t_steps` for the network's own iid-Gaussian initialization. -/
+def netsor_relu_mlp_t_steps_network_law_identity : Prop :=
+  ∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
+    ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLaw n {θ | ε ≤ |Programs.GenX.netOut Ops.relu (Programs.GenX.sgdRun Ops.relu Programs.GenX.NonSmooth.heav dl η θ t).2.1 (Programs.GenX.sgdRun Ops.relu Programs.GenX.NonSmooth.heav dl η θ t).1
+          (Programs.GenX.sgdRun Ops.relu Programs.GenX.NonSmooth.heav dl η θ t).2.2 ![1, 0]
+        - ∫ ξ, Programs.GenX.tPsi Ops.relu Programs.GenX.NonSmooth.heav dl η T (Programs.GenX.outIdx T t)
+            (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tPsi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
+            (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+              (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.outIdx T t) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tPsi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
+          ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
 
 end TensorEngine

@@ -5,7 +5,8 @@ from .adam_limit import _PIVOT
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.NetLaw.Sgd",
+                "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs", "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -118,11 +119,11 @@ NETWORK_SGD_BAD_EVENT_MEASURABLE = Claim(
     name="network_sgd_bad_event_measurable",
     used_by="the iid-network-law transfer for every finite executed SGD horizon",
     statement=("At every finite width and step count, the executed SGD output bad event is measurable when act, "
-               "dact, and dl are continuous. These hypotheses can fail for supplied derivatives or losses; weights "
-               "and the target remain unrestricted, so the event is not a one-point witness."),
+               "dact, and dl are measurable (relu' = 1[· > 0] included). Weights and the target remain "
+               "unrestricted, so the event is not a one-point witness."),
     terms=(),
     lean_identity="""
-∀ (act dact dl : ℝ → ℝ), Continuous act → Continuous dact → Continuous dl →
+∀ (act dact dl : ℝ → ℝ), Measurable act → Measurable dact → Measurable dl →
   ∀ (η c ε : ℝ) (n t : ℕ), MeasurableSet
     {θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
       ε ≤ |Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ t).2.1
@@ -256,6 +257,35 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_NS = "Programs.GenX.NonSmooth"
+_RRUN = f"(Programs.GenX.sgdRun Ops.relu {_NS}.heav dl η θ t)"
+_RTH = ("(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) "
+        f"(Programs.GenX.tPhi Ops.relu {_NS}.heav dl η T) (Programs.GenX.tPsi Ops.relu {_NS}.heav dl η T) "
+        "(Programs.GenX.tK T) (Programs.GenX.outIdx T t))")
+
+NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
+    name="netsor_relu_mlp_t_steps_network_law",
+    used_by="the output limit of `netsor_relu_mlp_t_steps` for the network's own iid-Gaussian initialization",
+    statement=("The output conclusion of `netsor_relu_mlp_t_steps` under the iid NETWORK law: initial U (n × 2), "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), trained on x0 = (1, 0) by t ≤ T executed μP "
+               "SGD steps with act = relu and act' = relu' = 1[· > 0] (`sgdRun`). Same hypotheses (ℓ' Lipschitz and "
+               "never 0, e.g. the logistic loss; η ≠ 0). Then the output converges in probability to the limit "
+               "moment f*_t. Proof: the transfer of `netsor_mlp_t_steps_network_law` (`sgd_out_limit_netLaw`), which "
+               "needs only measurable act, act', ℓ'; relu' is measurable, not continuous."),
+    terms=(),
+    lean_identity=f"""
+∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
+  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.GenX.netOut Ops.relu {_RRUN}.2.1 {_RRUN}.1
+        {_RRUN}.2.2 ![1, 0]
+      - ∫ ξ, Programs.GenX.tPsi Ops.relu {_NS}.heav dl η T (Programs.GenX.outIdx T t)
+          (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg {_RTH} 4 c c)
+          (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+            (Programs.GenX.tPhi Ops.relu {_NS}.heav dl η T) (Programs.GenX.outIdx T t) {_RTH} ξ)
+        ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}}) Filter.atTop (nhds 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NETWORK_UNUSED_INPUT_COLUMN,
     NETWORK_UNUSED_INPUT_COLUMN_RUN,
@@ -269,5 +299,6 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_TANH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
+    NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
 )
 __all__ = claim_exports(globals())

@@ -1,6 +1,8 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.NetLaw.Lemmas
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
+import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 namespace TensorEngine
 
@@ -54,27 +56,19 @@ theorem network_initial_weights_with_unused_column_identity_holds :
 theorem netsor_mlp_t_steps_network_law_identity_holds :
     netsor_mlp_t_steps_network_law_identity := by
   intro act dact dl η T ha hd hl ⟨B, hB⟩ t ht
-  have h3 : 3 < Programs.GenX.tK T + 1 := by
-    have hm : Programs.GenX.bsz T ≤ Programs.GenX.bsz T * (T + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos T)
-    unfold Programs.GenX.tK
-    unfold Programs.GenX.bsz at hm ⊢
-    omega
-  refine Programs.GenX.netLaw_tendsto (0 : Fin (Programs.GenX.tK T + 1)) ⟨1, by omega⟩ ⟨2, by omega⟩ ⟨3, h3⟩
-    (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])
-    (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])
-    (fun n θ => Programs.GenX.netOut act (Programs.GenX.sgdRun act dact dl η θ t).2.1
-      (Programs.GenX.sgdRun act dact dl η θ t).1 (Programs.GenX.sgdRun act dact dl η θ t).2.2 ![1, 0])
-    (fun n => ?_) ?_
-  · have hs := Programs.GenX.continuous_sgdRun act dact dl ha.continuous hd.continuous hl.continuous η (n := n) t
-    have hac := ha.continuous
-    refine Continuous.measurable ?_
-    unfold Programs.GenX.netOut Programs.GenX.netH2 Programs.GenX.netH1
-    simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
-    fun_prop
-  · have hlim := Programs.GenX.tExec_out_limit_free ha hd hB hl (η := η) (T := T) ht
-    refine fun ε hε => (hlim ε hε).congr fun n => congrArg _ (Set.ext fun Ws => ?_)
-    change (_ ≤ |Programs.GenX.netOut act _ _ _ _ - _|) ↔ (_ ≤ |Programs.GenX.netOut act _ _ _ _ - _|)
-    rw [Programs.GenX.programNetworkWeights_run_out_eq_tState]
+  exact Programs.GenX.sgd_out_limit_netLaw act dact dl ha.continuous.measurable hd.continuous.measurable
+    hl.continuous.measurable η T t (Programs.GenX.tExec_out_limit_free ha hd hB hl (η := η) (T := T) ht)
+
+open Programs.GenX.NonSmooth in
+theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
+    netsor_relu_mlp_t_steps_network_law_identity := by
+  intro dl η T hl hdl hη t ht
+  have hND := relu_t_nonDegenerate (T := T) hl hη hdl
+  have hheav : Measurable heav := by
+    unfold heav
+    exact Measurable.ite measurableSet_Ioi measurable_const measurable_const
+  exact Programs.GenX.sgd_out_limit_netLaw Ops.relu heav dl (by unfold Ops.relu; fun_prop) hheav
+    hl.continuous.measurable η T t ((relu_t_steps_out hl hη hND).2.2.2 t ht)
 
 theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_law_identity := by
   intro c T hc hP
