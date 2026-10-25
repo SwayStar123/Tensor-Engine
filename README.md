@@ -244,7 +244,7 @@ primitive or transform with its own proved claim area:
 | Mechanism | Primitives / transforms |
 |---|---|
 | MoE, grouped projections (Routing) | `route` (top-k routing), `grouped` (stacked independent matrices, per-member Muon / sphere) |
-| Hyper-connections / mHC (StreamMix) | `mix`, `sinkhorn`, `hyper_residual` |
+| mHC, manifold-constrained hyper-connections (StreamMix) | `mix`, `sinkhorn`, `hyper_residual` |
 | Linear attention: KDA, DeltaNet, GLA (Recurrence) | `delta_rule`, `shortconv` |
 | Compressed / sparse attention, sinks (Compression) | `pool`, `keymask`, `sink_softmax`, `stop_gradient` |
 | Block attention residuals, cross-layer reuse (DepthMix) | `depth_stack`, `depth_push`, `depth_read` |

@@ -179,3 +179,9 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines
 ```tex
 \mathbf{W}_t = \mathbf{W}_{t-1} - \eta_t (0.2\cdot\mathbf{O}_t\cdot\sqrt{\max(A,B)} + \lambda \mathbf{W}_{t-1}) % [2:80]
 ```
+
+`muon_scalable/2-analysis.tex`:
+
+```tex
+propose to scale the Muon update for each matrix by its $\sqrt{\max(A, B)}$ to cancel the effect of Lemma~\ref{lemma:updaterms} \footnote{\cite{jordan2024muon}'s original implementation scales the updates by $\sqrt{\max(1, A/B)}$, which is equivalent to our proposal (up to a global scale) if all matrices have the same second dimension; \cite{pethick2025trainingdeeplearningmodels} and \cite{JiachengX} discussed a similar issue on update scaling factors concurrently to our work. } . % [2:68]
+```

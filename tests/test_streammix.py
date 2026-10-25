@@ -30,6 +30,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
+from tests import references as ref
 
 L = Mono.of(depth=1)
 W = Mono.of(width=1)
@@ -733,6 +734,12 @@ def test_mhc_derives_without_issues_and_leaves_its_mixing_reads_unknown(opt):
     assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono() and d.params["h.0.hc_attn.alpha_res"].mu == Mono()
     assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
+
+
+def test_mhc_gate_init_against_the_paper():
+    d = derive_for(traced_mhc().graph, ADAM)
+    for gate, claimed in ref.MHC_GATE_INIT.items():
+        assert d.params[f"h.0.hc_attn.{gate}"].sigma == claimed, gate
 
 
 class MLAKey(nn.Module):

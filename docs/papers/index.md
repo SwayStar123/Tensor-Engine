@@ -125,7 +125,7 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | deepseek_v4 | 2606.19348v1 | DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence |
 | deepseek_v41_flash | 2609.19969v1 | DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression |
 | kimi_k2 | 2507.20534v1 | Kimi K2: Open Agentic Intelligence |
-| kimi_k3 | official report | Kimi K3: Open Frontier Intelligence |
+| kimi_k3 | 2607.24653v1 (note from the official PDF) | Kimi K3: Open Frontier Intelligence |
 | attnres | 2603.15031v1 | Attention Residuals |
 
 ## Parameter-free optimization and schedules

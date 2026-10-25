@@ -68,6 +68,10 @@ def test_moonlight_muon():
     compare("MOONLIGHT_MUON", ref.MOONLIGHT_MUON)
 
 
+def test_jordan_muon():
+    compare("JORDAN_MUON", ref.JORDAN_MUON)
+
+
 def test_spectral_parametrization():
     compare("SPECTRAL_PZN", ref.SPECTRAL_PZN)
 

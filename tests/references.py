@@ -94,6 +94,13 @@ MUON_SPECTRAL = {
 # eta * 0.2 * sqrt(max(A, B)) * O_t with eta shared with AdamW; recorded is that coefficient at fixed eta. Moonlight applies
 # Muon to hidden matrices only (embedding and head run AdamW, [2:73]).
 MOONLIGHT_MUON = {("hidden", "muon_lr"): n("1/2")}
+# Jordan's original Muon scales each matrix's step by sqrt(max(1, A/B)) for shape [A, B], as Moonlight reports it
+# ([2:68]); the head and embedding run AdamW, so only hidden matrices (A, B both ~ width) are recorded.
+JORDAN_MUON = {("hidden", "muon_lr"): ONE}
+
+# mHC's gating factors alpha_pre, alpha_post, alpha_res (`docs/papers/mhc.md`, [M:609]): one init, 0.01, at 12-30
+# layers and width 1280-2560 ([M:590, 595]), so the init scale depends on neither.
+MHC_GATE_INIT = {"alpha_pre": ONE, "alpha_post": ONE, "alpha_res": ONE}
 
 # Spectral parametrization (Yang, Simon, Bernstein; `docs/papers/spectral.md`, §4.1, [impl:13-25]): SGD init std and lr
 # from fan-out n_l and fan-in n_{l-1}; a bias is a weight from a width-1 auxiliary layer ([bias:6-7]).
@@ -362,9 +369,16 @@ PAPER_CLAIM_RECORDS = {
         "COMPLETE_D_P_SCHEDULE", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
-        "MOONLIGHT_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
+        "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS", "MHC_GATE_INIT",
     )
 }
+
+
+class Number(NamedTuple):
+    """A bind value the paper states: the right-hand side of the unique `term` `lhs=rhs` in the anchored excerpt."""
+    file: str
+    lines: str
+    term: str
 
 
 class Source(NamedTuple):
@@ -373,7 +387,7 @@ class Source(NamedTuple):
     cell: int | None = None  # the `&`-separated column of the joined lines
     variance: bool = False  # the excerpt states a variance, the record a standard deviation
     term: str | None = None  # the value-bearing expression inside the cell
-    bind: tuple[tuple[str, "str | Fraction | Number | Mono | None"], ...] = ()  # symbol -> axis, None, number or Mono
+    bind: tuple[tuple[str, str | Fraction | Number | Mono | None], ...] = ()  # symbol -> axis, None, number or Mono
 
 
 class Quote(NamedTuple):
@@ -381,13 +395,6 @@ class Quote(NamedTuple):
     file: str
     lines: str
     text: str
-
-
-class Number(NamedTuple):
-    """A bind value the paper states: the right-hand side of the unique `term` `lhs=rhs` in the anchored excerpt."""
-    file: str
-    lines: str
-    term: str
 
 
 _CP = "docs/papers/completep.md"
@@ -545,6 +552,10 @@ PAPER_CLAIM_EVIDENCE = {
     "MOONLIGHT_MUON": {
         ("hidden", "muon_lr"): Source(_MS, "2:80", term=r"\sqrt{\max(A,B)}", bind=(("A", "width"), ("B", "width"))),
     },
+    "JORDAN_MUON": {
+        ("hidden", "muon_lr"): Source(_MS, "2:68", term=r"\sqrt{\max(1, A/B)}", bind=(("A", "width"), ("B", "width"))),
+    },
+    "MHC_GATE_INIT": {gate: Source("docs/papers/mhc.md", "M:609", 1) for gate in MHC_GATE_INIT},
     "SPECTRAL_PZN": {
         (role, quantity): Source(_SPEC, lines, term=term,
                                  bind=_fans(role, r"\width_\ell", r"\width_{\ell-1}") + ((r"\width_{\ell}", _FANS[role][0]),))
