@@ -95,6 +95,17 @@ def sde_horizon_response_identity : Prop :=
 def sde_horizon_response_scaling : Prop :=
   ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r)
 
+/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (a for slow memory, which averages its noise over the horizon; b for fixed memory) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied.
+    Used by: sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS).
+    Read by (generated): sde.schedule. -/
+def sde_step_rms_identity : Prop :=
+  ∀ (l x y : ℝ), Real.exp l * (Real.exp x * Real.exp y) = Real.exp (l + x + y)
+
+/-- Exponent reading of `sde_step_rms_identity` (coefficients generated from the engine). -/
+def sde_step_rms_scaling : Prop :=
+  ∀ (N l x y : ℝ), 0 < N →
+    N ^ l * (N ^ x * N ^ y) = N ^ ((1 : ℝ) * l + (1 : ℝ) * x + (1 : ℝ) * y)
+
 /-- Anchored rendering: h(t)=h(t0)(t/t0)^p, where p is the rule's tokens exponent; this assumes adiabatic tracking and is not an optimal-prefix claim.
     Used by: sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses the hyperparameters of a planned run of length t, anchored at the value h(t0)).
     Read by (generated): sde.anytime. -/

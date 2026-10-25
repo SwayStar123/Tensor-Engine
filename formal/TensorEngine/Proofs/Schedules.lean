@@ -117,6 +117,17 @@ theorem sde_horizon_response_scaling_holds : sde_horizon_response_scaling := by
   congr 1
   ring
 
+theorem sde_step_rms_identity_holds : sde_step_rms_identity := by
+  intro l x y
+  rw [Real.exp_add, Real.exp_add]
+  ring
+
+theorem sde_step_rms_scaling_holds : sde_step_rms_scaling := by
+  intro N l x y hN
+  rw [← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1
+  ring
+
 theorem anytime_rule_identity_holds : anytime_rule_identity := by
   intro h0 t0 t p ht0 ht
   rw [Real.div_rpow ht.le ht0.le, Real.rpow_neg ht0.le]
