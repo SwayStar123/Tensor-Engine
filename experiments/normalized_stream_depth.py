@@ -115,7 +115,7 @@ def _one_step(model, x, optimizer):
             branch_changes.append((_ms(new_values["branch_norm"] - old_values["branch_norm"])) ** 0.5)
             contributions.append(new_values["res"] - old_values["res"])
         coherence = _ms(sum(contributions)) / sum(_ms(z) for z in contributions) / len(contributions)
-    return old_states[-1], new_states[-1], float(np.mean(branch_changes)), coherence
+    return old_states, new_states, float(np.mean(branch_changes)), coherence
 
 
 def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, base_lr: float = BASE_LR):
@@ -123,8 +123,8 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     for group in groups:
         group["lr"] *= lr_factor
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
-    initial, after_one, own_change, coherence = _one_step(model, x, optimizer)
-    _, after_two, _, _ = _one_step(model, x, optimizer)
+    (initial, *_), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
+    _, (*_, after_two), _, _ = _one_step(model, x, optimizer)
     return {
         "movement_1": _ms(after_one - initial) ** 0.5,
         "movement_2": _ms(after_two - initial) ** 0.5,
@@ -157,15 +157,8 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
 def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarray:
     """Shipped alpha-half path: RMS change of every stream state h_0..h_L after one step, per unit base lr."""
     model, x, groups, _ = build_case(n, depth, seed, "alpha_half", base_lr)
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
-    objective, recorded = _forward(model, x, record=True)
-    old = [state.detach().clone() for state in _states(recorded)]
-    optimizer.zero_grad()
-    objective.backward()
-    optimizer.step()
-    with torch.no_grad():
-        _, recorded = _forward(model, x, record=True)
-        return np.array([_ms(new - state) ** 0.5 / base_lr for new, state in zip(_states(recorded), old)])
+    old, new, _, _ = _one_step(model, x, EngineOptimizer(groups, betas=(0.9, 0.99)))
+    return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
 
 
 def _abs_product_moment(q):
@@ -186,7 +179,7 @@ def movement_slope_recursion(depth: int) -> np.ndarray:
     a, b = (1 - s) / rho, s / rho
     k = np.arange(depth)
     gamma = -k * 4 * np.sqrt(2) * s ** 3 / (np.pi * rho ** 2) - np.sqrt(2) * s / np.pi
-    beta, eps = b * gamma, s ** 2 / rho
+    beta, sign_amp = b * gamma, s ** 2 / rho
     coherent = fresh = 0.0
     variance = np.zeros(depth + 1)
     for i in range(depth):
@@ -195,36 +188,45 @@ def movement_slope_recursion(depth: int) -> np.ndarray:
         lag = i - k[:i]
         r = a ** lag
         abs_dz = 2 * _abs_product_moment((r - a ** (lag - 1) * b) / 2)
-        cross = (beta[:i] * beta[i] * r - (beta[:i] + beta[i]) * eps * _SIGN_SOURCE * r
-                 + eps ** 2 * (5 / np.pi + abs_dz) * (2 / np.pi) * np.arcsin(r))
-        own = beta[i] ** 2 - 2 * beta[i] * eps * _SIGN_SOURCE + eps ** 2 * (5 / np.pi + 2)
+        cross = (beta[:i] * beta[i] * r - (beta[:i] + beta[i]) * sign_amp * _SIGN_SOURCE * r
+                 + sign_amp ** 2 * (5 / np.pi + abs_dz) * (2 / np.pi) * np.arcsin(r))
+        own = beta[i] ** 2 - 2 * beta[i] * sign_amp * _SIGN_SOURCE + sign_amp ** 2 * (5 / np.pi + 2)
         coherent = a * a * coherent + 2 * a * (a ** (lag - 1)) @ cross + own
         variance[i + 1] = fresh + coherent
     return np.sqrt(variance)
 
 
-def movement_slope_depth_limit(s: float = 0.0, nodes: int = 64) -> float:
-    """Depth-continuum d m / d base_lr of ``movement_slope_recursion`` with its coefficients expanded to first order
-    in s = L^-1/2: s = 0 gives m_inf, the s-derivative at 0 the L^-1/2 coefficient."""
+DEPTH_CORRECTIONS = ("amplitude", "zdot", "fresh", "overlap", "abs_correlation")
+
+
+def movement_slope_depth_limit(s: float = 0.0, nodes: int = 64, corrections=DEPTH_CORRECTIONS) -> float:
+    """Depth-continuum d m / d base_lr of ``movement_slope_recursion`` with the named coefficient corrections expanded
+    to first order in s = L^-1/2: s = 0 gives m_inf, the s-derivative at 0 the L^-1/2 coefficient (or, with one
+    correction named, its share)."""
+    unknown = set(corrections) - set(DEPTH_CORRECTIONS)
+    if unknown:
+        raise ValueError(f"unknown corrections {sorted(unknown)}")
+    shift = {name: s if name in corrections else 0.0 for name in DEPTH_CORRECTIONS}
     x, weights = np.polynomial.legendre.leggauss(nodes)
     x, weights = (x + 1) / 2, weights / 2
-    decay = 0.5 + s
+    decay = 0.5 + shift["overlap"]
+    amplitude = 1 + shift["amplitude"]
 
     def source(u):
-        return -(np.sqrt(2) / np.pi) * (1 + s) * (1 + 4 * u * (1 + 2 * s))
+        return -(np.sqrt(2) / np.pi) * amplitude * (1 + 4 * u * (1 + 2 * shift["zdot"]))
 
     def coherent(t):
         u = t * x[:, None]
         w = u * x[None, :]
         r = np.exp(-(u - w) * decay)
-        kernel = (source(u) * source(w) * r - (source(u) + source(w)) * (1 + s) * _SIGN_SOURCE * r
-                  + (1 + s) ** 2 * (5 / np.pi + 2 * _abs_product_moment(r * (1 - s) / 2))
+        kernel = (source(u) * source(w) * r - (source(u) + source(w)) * amplitude * _SIGN_SOURCE * r
+                  + amplitude ** 2 * (5 / np.pi + 2 * _abs_product_moment(r * (1 - shift["abs_correlation"]) / 2))
                   * (2 / np.pi) * np.arcsin(r))
         integrand = np.exp(-(2 * t - u - w) * decay) * kernel * t * t * x[:, None]
         return 2 * weights @ integrand @ weights
 
     coherent_profile = np.array([coherent(t) for t in x])
-    return float(np.sqrt(coherent(1.0) + (1 + 2 * s) * weights @ coherent_profile))
+    return float(np.sqrt(coherent(1.0) + (1 + 2 * shift["fresh"]) * weights @ coherent_profile))
 
 
 def compare_width_limit(result, seeds: int = 3):

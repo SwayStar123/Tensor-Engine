@@ -309,12 +309,21 @@ measurements, about 2.5 standard errors, and keeps falling (0.160, 0.131, 0.132,
 3 standard errors) while the measurements are flat from L=256: a small TP/finite difference at large L is not excluded,
 and three calculator seeds at virtual width 128 cannot separate it from noise or a calculator bias. They also cannot
 say whether TP flattens to `m∞+C/√L`. That the drift is not a finite-width effect rests on the measured n-independence
-above, not on TP. The preregistered bootstrap verdict stays inconclusive; the closed form below settles the question.
+above, not on TP. The preregistered bootstrap verdict stays inconclusive; the closed form below explains the drift (heuristic, first order;
+see below).
 
-### Closed form of the drift (2026-10-25)
+### Closed form of the drift (2026-10-25, this repo's own derivation)
 
-Verdict: (i). The drift is a finite-depth correction to a positive depth-uniform limit, so the α = ½ rules miss no
-exponent or log. To first order in the base lr λ:
+This section is the repo's own derivation, not part of the external transcription.
+
+Verdict: the drift is a finite-depth correction to a positive limit that does not depend on depth, so the α = ½ rules
+miss no exponent or log. The verdict rests on:
+- a heuristic width-first Z-dot calculation (sign and the ReLU mask are not pseudo-Lipschitz);
+- first order in the base lr λ, for the batch-1, single-token first step;
+- numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024.
+
+The lr non-linearity is measured only at L ≤ 64 and not derived, so a depth-growing O(λ²) term is not excluded.
+
 `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
 
 **Exact at finite n.** `BASE_EPS = 1e-12` makes the first `EngineOptimizer` step `−lr·sign(g)`; the shipped step
@@ -330,7 +339,7 @@ TP master theorems in `docs/papers/tp3.md` do not cover the step. At init:
 - Forward and backward are independent. The backward Z-dot terms vanish at init, so GIA holds here.
 
 To first order:
-`δH_{l+1} = A δH_l + B(√2N_l + γ_l G_{l+1} − λs π^-½ S_l) − (λs²/ρ)|Z_l − H_l| S_l`,
+`δH_{l+1} = A δH_l + B(N_l + γ_l G_{l+1} − λs π^-½ S_l) − (λs²/ρ)|Z_l − H_l| S_l`,
 with:
 - `S_l = sign G_{l+1}`;
 - `N_l` fresh Gaussian noise with variance `E δH_l² + 2γ_l² + (2/π − 4/π²)λ²s²`;
@@ -338,8 +347,8 @@ with:
 
 The two Z-dot terms are leading order, and dropping them lowers m(4) by 57%:
 - `W_b` acting on `1[U>0] sign Q` gives `−√2λs/π·G_{l+1}` (Stein).
-- `W_a` acting on `δh_l` gives `√2 c_l·1[U>0] Q̄`, with `c_l = E[δH_l X_l] = −4√2λs³l/(πρ²)`. This is exact, because
-  `A² + B² = 1`.
+- `W_a` acting on `δh_l` gives `√2 c_l·1[U>0] Q̄`, with `c_l = E[δH_l X_l] = −4√2λs³l/(πρ²)`. This is exact within the
+  first-order recursion, because `A² + B² = 1`.
 
 The non-Gaussian pieces enter the second moment only through `(2/π)arcsin` for sign–sign pairs, `E|X||Y|`, and Stein.
 `movement_slope_recursion` evaluates the result exactly in O(L²).
@@ -351,16 +360,18 @@ from different routes:
 - **L^-1/2 coefficient (3.1767):** the s-derivative of the continuum with the O(s) coefficient corrections.
 - **1/L coefficient (2.90):** a fit to the recursion at L = 1024–8192.
 
-Both routes give C to 1e-4, and the test checks this. Every L^-1/2 term comes from the normalisation
-`ρ = |(1−s)h + sb| = 1 − s + O(s²)`:
+The recursion's fitted L^-1/2 coefficient (L = 1024–4096) is 3.17662, against 3.17665 from the continuum; the test
+asserts agreement to 2e-4. Every L^-1/2 term comes from the normalisation `ρ = |(1−s)h + sb| = 1 − s + O(s²)`. The
+shares below are the s-derivatives of `movement_slope_depth_limit` with one correction switched on
+(`corrections=("amplitude",)` and so on); they sum to C:
 
 | source of the L^-1/2 term | contribution |
 |---|---|
-| per-layer amplitudes `B = s/ρ` and `s²/ρ` | +2.411 |
-| Z-dot accumulation `∝ ρ^-2` | +1.514 |
-| fresh-noise weight `B²` | +0.593 |
-| init overlap `A^L = e^{−½−s}` | −1.311 |
-| correlation of `\|Z−H\|` | −0.031 |
+| per-layer amplitudes `B = s/ρ` and `s²/ρ` (`amplitude`) | +2.411 |
+| Z-dot accumulation `∝ ρ^-2` (`zdot`) | +1.514 |
+| fresh-noise weight `B²` (`fresh`) | +0.593 |
+| init overlap `A^L = e^{−½−s}` (`overlap`) | −1.311 |
+| correlation of `\|Z−H\|` (`abs_correlation`) | −0.031 |
 
 C/m∞ = 1.32 is large, which is why L = 16 sits 33% above the limit. The second-order curvature term enters only
 through the lr non-linearity, which is small and roughly depth-flat. The ratio m(0.05)/m(0.005) is 0.963±0.022 over
@@ -388,11 +399,11 @@ through the lr non-linearity, which is small and roughly depth-flat. The ratio m
 
 - The measurements (n = 64–512) and the TP values in the tables above are within about 2 standard errors of this
   curve, apart from TP at L = 512 (0.108±0.011).
-- The theory ratio for L = 256/16 is 0.780; the measured ratio is 0.74–0.79.
-- On this noiseless curve, the preregistered rule picks the finite law: held-out errors at L = 1024 are 0.0008
-  (finite) against 0.0076 (power law). It also fits m∞ = 0.119, biased by the 1/L term.
+- The theory ratio for L = 256/16 is 0.780; the measured ratio is 0.74–0.79. The earlier 0.70 (n = 64/128, three
+  seeds, 2026-10-14) is about one standard error of the ratio (≈ 0.07) below it, so within noise.
 - The measured bootstrap was inconclusive because the two laws differ by only 0.007 at L = 1024, about one or two
-  measurement standard errors.
+  measurement standard errors. The two-parameter finite fit is also biased by the 1/L term (m∞ = 0.119 on the theory
+  curve, against 0.1206).
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
