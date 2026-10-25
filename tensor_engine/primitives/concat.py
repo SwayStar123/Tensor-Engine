@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import provenance, rules
 from ..assumptions import GradientScale
 from ..capture import join_scaled, leading_indices
@@ -10,7 +12,7 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
-from .base import SHIFTS, Primitive, passes, visible_keys
+from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
 from .dependence import Gather
 
 
@@ -20,7 +22,7 @@ class Concat(Gather, Primitive):
     joins_operands = True
     first_step_excluded = (
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
-        "position axis: needs the joint cross-part-use law and the changed position count"
+        "position axis with several parts carrying signal: needs the joint cross-part-use law and the changed position count"
     )
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
@@ -171,6 +173,38 @@ class Concat(Gather, Primitive):
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
+
+    def first_step(self, op, xs, y, sc):
+        if op.attrs.get("along") != "positions":
+            return super().first_step(op, xs, y, sc)
+        from ..step_constants import StepRule, restrict_gradient
+        from ..use_kernels import Uses
+        extents = [x.positions for x in xs]
+        if any(n is None for n in extents):
+            raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
+        total = sum(extents)
+        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
+        if sum(e > 1e-12 for e in energy) > 1:
+            raise UnsupportedFirstStepError(
+                self.kind, op, "position axis needs the joint cross-part-use law and the changed position count")
+        within = np.zeros((total, total))
+        across = np.zeros_like(within)
+        offset = 0
+        for x, n, e in zip(xs, extents, energy):
+            if e > 1e-12:
+                u = sc.uses_of(x)
+                factor = total / n
+                within[offset:offset + n, offset:offset + n] = factor * u.within
+                across[offset:offset + n, offset:offset + n] = factor * u.across_matrix
+            offset += n
+        uses = Uses(within, across)
+
+        def backward(g):
+            starts = np.cumsum([0, *extents[:-1]])
+            return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n)
+                         for start, n in zip(starts, extents))
+        rms = (sum(energy) / total) ** 0.5
+        return StepRule(backward, uses=uses, positions=total, rms=rms)
 
     limit_masked = True
 

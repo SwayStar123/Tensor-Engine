@@ -183,11 +183,11 @@ class Dropout(Primitive):
             fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so their correlation is
             multiplied by q (the diagonal stays 1)."""
             u = sc.uses_of(stat)
-            within = q * u.within + (1.0 - q) * np.eye(sc.seq_len)
-            across = q * u.across
+            within = q * u.within + (1.0 - q) * np.eye(u.seq)
+            across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across))
+                           uses=Uses(within, across), score_rows=None)
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses)
 

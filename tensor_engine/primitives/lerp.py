@@ -163,7 +163,7 @@ class Lerp(Primitive):
         kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
         diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
-                    diff_uses.across if diff_uses else 0.0, diff_uses)
+                    diff_uses.across_mean if diff_uses else 0.0, diff_uses, positions=a.positions)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
@@ -175,7 +175,8 @@ class Lerp(Primitive):
             mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
             spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
             return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
-                               corr=sc.pair_correlation(diff), coherence=sc.coherence(diff, g), mean=mean, mean_sd=spread)
+                               corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
+                               mean_sd=spread)
 
         def through(g, factor):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with

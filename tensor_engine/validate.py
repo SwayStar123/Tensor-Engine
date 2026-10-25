@@ -713,23 +713,64 @@ class StepMeasure:
     loss_gradient_ms: float
 
 
-def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
-    """A random batch of the graph's inputs (float64): dense inputs standard normal, token inputs i.i.d. from ``data.tokens``
-    (uniform by default), position indices as the encoding builds them."""
+def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
+    """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs i.i.d.
+    from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis each, of
+    its recorded extent at the shape (`Context.input_extents`), else ``T``."""
     from .torch_ops import ENCODINGS
+    graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
         enc = ENCODINGS[t.encoding]
         size = shape.size(graph, t.dims[0].name)
+        extents = ctx.input_extents(t.name)
+        if len(extents) > 1:
+            raise ValueError(f"{t.name}: drawn inputs have one position axis, not {len(extents)} ({extents})")
+        positions = extents[0] if extents else T
         if enc.build is None:
-            inputs[t.name] = torch.randn(batch, T, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
+            inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
-            ids = (torch.randint(0, size, (batch, T)) if p is None else torch.multinomial(p, batch * T, True).view(batch, T))
+            ids = (torch.randint(0, size, (batch, positions)) if p is None else
+                   torch.multinomial(p, batch * positions, True).view(batch, positions))
             inputs[t.name] = enc.build(ids, size).double()
         else:
-            inputs[t.name] = enc.build(torch.zeros(batch, T, dtype=torch.long), size).double()
+            inputs[t.name] = enc.build(torch.zeros(batch, positions, dtype=torch.long), size).double()
     return inputs
+
+
+def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
+                   base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
+                   init_law: InitLaw | str = InitLaw.GAUSSIAN):
+    """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random targets
+    (``data``'s laws; the loss of `_objective`): (model, inputs, logits, recording, loss input), the recording holding every
+    activation with its gradient."""
+    from .parameterize import parameterize
+    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    shape = Shape(base, _ratios_of(ratios), base_depth or {})
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
+    inputs = _draw_inputs(model, batch, seq, data)
+    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
+    (t_out,) = graph.loss_inputs
+    if data is None or data.targets is None:
+        targets = torch.randint(0, logits.shape[-1], (batch, seq))
+    else:
+        targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * seq, True).view(batch, seq)
+    _objective(t_out, logits, targets, batch).backward()
+    return model, inputs, logits, rec, t_out
+
+
+def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
+                    base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
+                    init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
+    """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
+    gradient with respect to it as a (batch, positions, features) array."""
+    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                     base_depth=base_depth, data=data, derivation=derivation,
+                                     init_independent_of=init_independent_of)
+    return {name: [x.grad.detach().numpy() for x in values if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
+            for name, values in rec.items()}
 
 
 def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
@@ -740,19 +781,9 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     of its feature vectors over the batch's uses (activations, and loss gradients with respect to them), for the tensors with
     at most as many features as the batch has uses."""
     from .assumptions import SpectralProbe
-    from .parameterize import parameterize
-    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape).double()
-    inputs = _draw_inputs(graph, shape, batch, seq, data)
-    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
-    (t_out,) = graph.loss_inputs
-    if data is None or data.targets is None:
-        targets = torch.randint(0, logits.shape[-1], (batch, seq))
-    else:
-        targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * seq, True).view(batch, seq)
-    _objective(t_out, logits, targets, batch).backward()
+    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                     base_depth=base_depth, data=data, derivation=derivation,
+                                     init_independent_of=init_independent_of)
 
     def eigenvalues(x):
         """None when the batch has fewer uses than features: the sample covariance then has zero eigenvalues that the
@@ -784,22 +815,9 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     function-space steps are measured (one group stepped at a time). ``eta``: the base lr of the measured steps, small
     enough that the loss is linear in it (the gains are then its first-order coefficients). ``init_law``: as
     `measure`'s."""
-    from .parameterize import parameterize
-    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    rules = parameterize(d, optimizer)
-    shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, shape, init_law=init_law).double()
-    T = seq
-    inputs = _draw_inputs(graph, shape, batch, T, data)
-    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
-    (t_out,) = graph.loss_inputs
-    if data is None or data.targets is None:
-        targets = torch.randint(0, logits.shape[-1], (batch, T))
-    else:
-        targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * T, True).view(batch, T)
-    loss = _objective(t_out, logits, targets, batch)
-    loss.backward()
+    model, inputs, logits, rec, t_out = _backward_pass(
+        graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed, base_depth=base_depth, data=data,
+        derivation=derivation, init_independent_of=init_independent_of, init_law=init_law)
     dl = rec[t_out.name][0].grad.detach()
     keys = {key: p for key, p in model.params.items() if p.grad is not None}
     grads = {key: p.grad.detach().clone() for key, p in keys.items()}

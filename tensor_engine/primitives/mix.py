@@ -289,7 +289,7 @@ class Mix(Primitive):
         uw, ux = sc.uses_of(w), sc.uses_of(x)
         # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
         # uses is the product of the factors'; a single term is the product itself
-        out = Uses(uw.within * ux.within, uw.across * ux.across)
+        out = Uses(uw.within * ux.within, uw.across_matrix * ux.across_matrix)
         single = n == 1
         # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
         # dx_ir = s w_i g_r

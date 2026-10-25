@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from .. import provenance, rules
 from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
@@ -353,7 +354,7 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
-        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mixed_gaussian
+        from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                       "grouped use")
@@ -367,15 +368,15 @@ class Linear(Primitive):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
-                                                             orthogonal_rows),)
+            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if selects else
+                    mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows),)
 
         def gradient(g):
             uses = sc.uses(op, x)
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
-                               sc.coherence(x, g, None if selects else fan_in))
+                               sc.coherence(op, x, g, None if selects else fan_in))
         return StepRule(backward, gradient=gradient, inherit=True)
 
     def limit(self, op, model, xs, layer, name):

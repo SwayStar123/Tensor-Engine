@@ -170,7 +170,8 @@ class GraphModel(torch.nn.Module):
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
-                           position_extents=self.graph.position_extents, constant=self.numeric_constant,
+                           ratios=self.shape.ratios, position_extents=self.graph.position_extents,
+                           constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
@@ -213,7 +214,7 @@ class GraphModel(torch.nn.Module):
         return weight_std(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
-                      with_rho: bool = False, make_unit: bool = False):
+                      with_rho: bool = False, make_unit: bool = False, batch: int | None = None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
         inputs, i.i.d. scores). Each tensor also carries its cross-position correlation rho, which
@@ -222,9 +223,10 @@ class GraphModel(torch.nn.Module):
         ``input_rho``: the chance two positions hold the same token (default 1/vocab, random tokens).
         ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
         ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
-        predicted output is exactly unit (unit scaling's op constants).
+        predicted output is exactly unit (unit scaling's op constants). ``batch``: the sequences (needed by a
+        reduction over the batch axis).
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
-        ctx = replace(self.ctx, seq_len=seq_len, notes={})
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={})
         state: dict[Tensor, Moments] = {}
         out: dict[str, list] = {}
 

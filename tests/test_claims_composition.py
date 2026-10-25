@@ -279,7 +279,7 @@ def _mlp_stream(draws, n, m, L, a, k1, k2, s1, s2, gamma, x0, fn, g):
     x = x0.expand(draws, -1).clone()
     out = [x]
     for _ in range(L):
-        z = torch_ops.norm(x, 1, gain=torch.full((n,), gamma, dtype=DT), eps=0.0)
+        z = torch_ops.norm(x, (-1,), gain=torch.full((n,), gamma, dtype=DT), eps=0.0)
         U = torch.randn(draws, m, n, generator=g, dtype=DT) * s1
         V = torch.randn(draws, n, m, generator=g, dtype=DT) * s2
         f = _blin(V, torch_ops.act(_blin(U, z, k1), fn), k2)
@@ -316,7 +316,7 @@ def test_residual_mlp_stream_bound_tanh_and_depth():
         a = L ** -0.5
         x = x0.expand(draws, -1).clone()
         for _ in range(L):
-            z = torch_ops.norm(x, 1, gain=torch.full((n,), gamma, dtype=DT), eps=1e-3)
+            z = torch_ops.norm(x, (-1,), gain=torch.full((n,), gamma, dtype=DT), eps=1e-3)
             U = torch.randn(draws, m, n, generator=g, dtype=DT) * s1
             V = torch.randn(draws, n, m, generator=g, dtype=DT) * s2
             x = torch_ops.residual(x, _blin(V, torch_ops.act(_blin(U, z, k1), "tanh"), k2), a)
@@ -332,7 +332,7 @@ def test_residual_attention_stream_recursion():
     a, kq, kk, kv, ko, f, sV, sO, gamma = 0.7, 1.0, 1.0, 0.9, 1.1, 1.5, 0.8, 0.6, 1.2
     x = torch.randn(T, n, generator=g, dtype=DT).expand(draws, -1, -1).clone()
     for _ in range(L):
-        z = torch_ops.norm(x, 1, gain=torch.full((n,), gamma, dtype=DT), eps=0.0)
+        z = torch_ops.norm(x, (-1,), gain=torch.full((n,), gamma, dtype=DT), eps=0.0)
         WQ, WK = (torch.randn(draws, dq, n, generator=g, dtype=DT) for _ in range(2))
         WV = torch.randn(draws, d, n, generator=g, dtype=DT) * sV
         WO = torch.randn(draws, n, d, generator=g, dtype=DT) * sO

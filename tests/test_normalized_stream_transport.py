@@ -93,4 +93,4 @@ def test_pre_normalisation_sum_renormalises_to_the_recorded_block_output():
 
     for layer, (state, output) in enumerate(zip(states[:-1], states[1:], strict=True)):
         pre = pre_normalisation(model, layer, state)
-        assert torch.allclose(torch_ops.norm(pre, n_over=1), output, rtol=1e-12, atol=1e-12)
+        assert torch.allclose(torch_ops.norm(pre, (-1,)), output, rtol=1e-12, atol=1e-12)

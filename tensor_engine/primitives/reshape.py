@@ -4,13 +4,15 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+import numpy as np
+
 from .. import rules
 from ..capture import Law
 from ..claims import RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, total_size
+from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
-from .base import POSITION, Primitive, passes
+from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
 
 
@@ -60,12 +62,6 @@ class Reshape(Gather, Primitive):
         if position_index is not None:
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
-
-    def output_layout(self, op):
-        layout, order = op.inputs[0].physical_layout, op.attrs.get("order")
-        if order is not None and layout is not None and len(layout) == len(order):
-            return tuple(layout[k] for k in order)    # a permutation of verified axes
-        return None
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -175,33 +171,12 @@ class Reshape(Gather, Primitive):
                 if isinstance(value, Dim):
                     return ctx.size(value)
                 if not isinstance(value, tuple):
-                    return value
-                if value[0] == "input":
-                    return ctx.runtime_size(value[1], value[2])
-                operands = [runtime_extent(operand) for operand in value[1:]]
-                if value[0] == "mul":
-                    return math.prod(operands)
-                if value[0] == "floordiv":
-                    return operands[0] // operands[1]
-                if value[0] == "add":
-                    return sum(operands)
-                if value[0] == "conv":
-                    source, kernel, stride, padding, dilation = operands
-                    return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
-                if value[0] == "pool":
-                    source, kernel, stride, padding, dilation, ceil_mode = operands
-                    numerator = source + 2 * padding - dilation * (kernel - 1) - 1
-                    output = (numerator + (stride - 1 if ceil_mode else 0)) // stride + 1
-                    if ceil_mode and (output - 1) * stride >= source + padding:
-                        output -= 1
-                    return output
-                if value[0] == "slice":
-                    source, start, stop, step = operands
-                    return len(range(*slice(start, stop, step).indices(source)))
-                raise ValueError(f"{op.output.name}: unknown runtime extent expression {value[0]!r}")
+                    raise ValueError(f"{op.output.name}: no runtime extent for {value!r}")
+                return ctx.runtime_size(value[1], value[2])
 
-            shape = [-1 if value == "infer" else ctx.size(value) if isinstance(value, Dim)
-                     else runtime_extent(value) for value in op.attrs["physical_shape"]]
+            shape = [-1 if value == "infer" else value if value == "batch" else ctx.size(value)
+                     if isinstance(value, Dim) else count_value(value, runtime_extent)
+                     for value in op.attrs["physical_shape"]]
             if "batch" in shape:
                 batch = shape.index("batch")
                 shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
@@ -243,10 +218,38 @@ class Reshape(Gather, Primitive):
         return xs[0]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
+        return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")
+
     def first_step(self, op, xs, y, sc):
-        if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
-            raise NotImplementedError(
-                f"{op.output.name}: selection first-step coefficients require joint gradient moments")
+        if "position_index" in op.attrs:
+            from ..step_constants import StepRule, restrict_gradient
+            from ..use_kernels import Uses
+            source = xs[0]
+            axis, index = op.attrs["position_index"]
+            if axis != 1:
+                raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
+            if np.asarray(index).dtype == bool:
+                raise self._unsupported(op, "boolean position masks have no first-step law")
+            if source.positions is None:
+                raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
+            selected = np.atleast_1d(np.arange(source.positions)[index])
+            selection = np.zeros((len(selected), source.positions))
+            selection[np.arange(len(selected)), selected] = 1.0
+            uses = sc.uses_of(source)
+            within = uses.within[np.ix_(selected, selected)]
+            scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
+            if scale <= 0:
+                raise ValueError(f"{op.output.name}: selected positions carry no variance")
+            out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
+
+            def backward(g):
+                # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
+                return (restrict_gradient(sc, g, lambda m: selection.T @ m @ selection, source.positions),)
+            return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
+                            positions=len(selected), rms=source.rms * math.sqrt(scale))
+        if op.attrs.get("slice") or "physical_index" in op.attrs:
+            raise self._unsupported(op, "non-bijective selection requires first-step gradient statistics")
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 

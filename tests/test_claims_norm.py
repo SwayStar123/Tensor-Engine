@@ -9,7 +9,6 @@ from fractions import Fraction
 from tensor_engine import Graph, Mono, rules
 from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, RMS_NORM_BACKWARD,
                                   RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
-from tensor_engine.graph import total_size
 from tensor_engine.primitives.norm import l2_shift as _l2_shift
 from tensor_engine.model_zoo.models import hdit_graph, transformer
 from tests.patching import patch_claim
@@ -60,7 +59,7 @@ class _Ctx:
 
 
 def _growing_l2_op():
-    return next(op for op in _norm_ops("l2") if total_size(op.attrs["over"]) != Mono())
+    return next(op for op in _norm_ops("l2") if op.attrs["over"].size != Mono())
 
 
 def _gain(op):
@@ -92,14 +91,14 @@ def test_claim_exponent_equals_rule_forward_norm():
     for op in _norm_ops("l2"):
         p = _gain(op)
         (got,) = rules.forward(op, [X], p, _Ctx())
-        (claim,) = L2_NORM_OUTPUT.exponent(gain=p.sigma if p else Mono(), size=total_size(op.attrs["over"]))
+        (claim,) = L2_NORM_OUTPUT.exponent(gain=p.sigma if p else Mono(), size=op.attrs["over"].size)
         assert got == claim
 
 
 def test_claim_exponent_equals_l2_shift():
     shifts = []
     for op in _norm_ops("l2"):
-        (claim,) = L2_NORM_OUTPUT.exponent(gain=Mono(), size=total_size(op.attrs["over"]))
+        (claim,) = L2_NORM_OUTPUT.exponent(gain=Mono(), size=op.attrs["over"].size)
         assert _l2_shift(op) == claim
         shifts.append(claim)
     assert Mono.of(width=F(-1, 2)) in shifts        # an l2 norm over a width-sized dim: entries d^-1/2
@@ -117,7 +116,7 @@ def test_claim_exponent_equals_rule_backward_norm():
     for op in _norm_ops("l2"):
         p = _gain(op)
         (got,) = rules.backward(op, [X], G, p, None, A)
-        (claim,) = L2_NORM_BACKWARD.exponent(g=G, gain=p.sigma if p else Mono(), size=total_size(op.attrs["over"]),
+        (claim,) = L2_NORM_BACKWARD.exponent(g=G, gain=p.sigma if p else Mono(), size=op.attrs["over"].size,
                                              x=X)
         assert got == claim
 
@@ -134,7 +133,7 @@ def test_rms_norm_backward_claim_drives_the_rule(monkeypatch):
 # needs rule integration
 def test_l2_norm_backward_claim_drives_the_rule(monkeypatch):
     op = _growing_l2_op()
-    size = total_size(op.attrs["over"])
+    size = op.attrs["over"].size
     changed = _with_terms(L2_NORM_BACKWARD, ((("g", F(1)), ("gain", F(1)), ("size", F(-1, 3)), ("x", F(-1))),))
     patch_claim(monkeypatch, rules, "L2_NORM_BACKWARD", changed)
     assert rules.backward(op, [X], G, None, None, A) == [G - size / 3 - X]
@@ -143,7 +142,7 @@ def test_l2_norm_backward_claim_drives_the_rule(monkeypatch):
 # needs rule integration
 def test_l2_norm_output_claim_drives_the_rule(monkeypatch):
     op = _growing_l2_op()
-    size = total_size(op.attrs["over"])
+    size = op.attrs["over"].size
     changed = _with_terms(L2_NORM_OUTPUT, ((("gain", F(1)), ("size", F(-1, 3))),))
     patch_claim(monkeypatch, rules, "L2_NORM_OUTPUT", changed)
     assert _l2_shift(op) == -size / 3
@@ -163,7 +162,7 @@ def test_norm_backward_radial_share_form():
             x = torch.randn(1, n, dtype=torch.float64) * 0.5
             u = torch.randn(1, n, dtype=torch.float64) + radial * x
             xr = x.clone().requires_grad_(True)
-            (dx,) = torch.autograd.grad(norm(xr, 1, eps=eps, kind=kind), xr, u)
+            (dx,) = torch.autograd.grad(norm(xr, (-1,), eps=eps, kind=kind), xr, u)
             cos2 = ((u * x).sum() ** 2 / ((u * u).sum() * (x * x).sum())).item()
             base = (x * x).mean() if kind == "rms" else (x * x).sum()
             R = (base + eps).item()

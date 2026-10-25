@@ -30,6 +30,22 @@
   checked exactly against autograd (per rule, random graphs, held-out MMDiT / CLS / causal / registers / masked
   expert); `lint()` ranks dead parameters, conflicts, vanishing reads, lazy tensors and undetermined coefficients.
 
+- **P0.10.3 query-side score rows (2026-10-23).** A score contraction's query and key gradients take their position
+  covariance from the softmax rows' second moments (`softmax.ScoreRows`, the key side through the values' covariance;
+  findings 2026-10-23, 2026-10-24), checked executed for covariance and RMS; rules state what they applied
+  (`StepContext.state`).
+- **P0.10.1 physical-axis L2 reductions (2026-10-24).** A norm's `over` is one `Reduction`: its feature dims, or batch /
+  position `Count`s at executed axes (BatchNorm, `F.normalize` over any axis). The graph records each traced input
+  extent with its scale, so a count follows the run's shape (`Context.position_count`, `Graph.along`); one evaluator
+  (`graph.count_value`) serves executed reshapes and predicted counts.
+  `F.normalize(eps)` clamps at eps; its TP limit drops the clamp where the norm's dominant term grows past eps (a row
+  whose leading coefficient vanishes could still clamp) and rejects otherwise.
+- **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
+  sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention
+  and position selection, merged by energy; a gradient without one is refused). The key gradient's covariance is the
+  softmax rows' sum-zero blocks; checked against executed backward signals at square causal attention (T = 4, width 8,
+  Adam, `tests/step_constants_cases.py`) with failing mutants. Unequal-length,
+  windowed and appended-key/value attention reject.
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

@@ -32,7 +32,7 @@ def lean():
 def _grad(x, dy, n_over, gain, kind, eps=EPS):
     """torch autograd: the gradient w.r.t. x of <dy, norm(x)> (the executed backward)."""
     x = x.clone().requires_grad_(True)
-    y = torch_ops.norm(x, n_over, gain, eps, kind)
+    y = torch_ops.norm(x, tuple(range(-n_over, 0)), gain, eps, kind)
     (grad,) = torch.autograd.grad(y, x, grad_outputs=dy)
     return grad
 
@@ -48,14 +48,14 @@ def test_l2norm_forward(lean):
     for n, scale in SHAPES:
         x, gain = _randn(gen, n, scale=scale), _randn(gen, n)
         cases.append(["l2norm", str(n), *floats(EPS), "0", *floats(x)])
-        refs.append(torch_ops.norm(x.view(1, 1, n), 1, kind="l2"))
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), kind="l2"))
         cases.append(["l2norm", str(n), *floats(EPS), "1", *floats(gain), *floats(x)])
-        refs.append(torch_ops.norm(x.view(1, 1, n), 1, gain, kind="l2"))
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), gain, kind="l2"))
         if scale < 1e-3:
             tiny.append((len(cases) - 2, x))
     x, gain = _randn(gen, 3, 4), _randn(gen, 3, 4)            # normalised over two trailing dims
     cases.append(["l2norm", "12", *floats(EPS), "1", *floats(gain), *floats(x)])
-    refs.append(torch_ops.norm(x.view(1, 1, 3, 4), 2, gain, kind="l2"))
+    refs.append(torch_ops.norm(x.view(1, 1, 3, 4), (-2, -1), gain, kind="l2"))
     outs = lean(cases)
     _check(outs, refs, "l2norm")
     # the comparison can see the eps term and the l2 (sum, not mean) convention

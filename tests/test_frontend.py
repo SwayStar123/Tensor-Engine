@@ -23,11 +23,20 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import evaluate_position_count
+from tensor_engine.graph import Count
+from tensor_engine.torch_ops import Context
 from tensor_engine.primitives.grouped import grouped_linear
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+def _context(seq_len, extents=None, ratios=None, **fields) -> Context:
+    """A real execution context for count and first-step rules: the sequence length, the graph's recorded input extents
+    and the ratios."""
+    return Context(size=lambda d: 1, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
+                   base_residuals=None, base_std={}, seq_len=seq_len, ratios=ratios or {}, position_extents=extents or {},
+                   **fields)
 
 
 def test_equal_feature_dimensions_count_unmatched_gain_occurrence_as_a_use():
@@ -1095,11 +1104,11 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
         recorder.run(*inputs)
         _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": width}))
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
-    extents = {("q", 1 if batch_first else 0): 3, ("source", 1 if batch_first else 0): 5}
+    extents = {("q", 1 if batch_first else 0): (3, Mono()), ("source", 1 if batch_first else 0): (5, Mono())}
     keys = 5 + appended
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
-        evaluate_position_count(attention_ops[0].attrs["position_count"], 3)
-    assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 3, extents))
+        _context(3).position_count(attention_ops[0].attrs["position_count"])
+    assert [(op.kind, _context(3, extents).position_count(op.attrs["position_count"]))
             for op in attention_ops] == [("contract", keys), ("softmax", keys), ("attend", keys)]
     from tensor_engine.step_constants import Stat
     from tensor_engine.use_kernels import Uses, equicorrelated
@@ -1110,27 +1119,23 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
 
     class StepContext:
         seq_len = 3
-        ctx = type("Context", (), {
-            "notes": {softmax_op.output: (0.0, "none")},
-            "position_extents": extents,
-            "factor": staticmethod(lambda op: 1.0),
-            "numel": staticmethod(lambda dims: 1),
-        })()
+        ctx = _context(3, extents, notes={softmax_op.output: (0.0, "none")})
 
         @staticmethod
         def uses_of(stat, positions=3):
             return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
 
-    score_grad = of(softmax_op).first_step(softmax_op, [], None, StepContext).backward(Stat(1.0))[0]
-    assert score_grad.rms ** 2 == pytest.approx((keys - 1) / keys ** 2)
+        @staticmethod
+        def state(assumption):
+            pass
+
     _, key_grad = of(contract_op).first_step(
-        contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0, rows_sum_zero=True))
-    assert key_grad.uses.within.shape == (keys, keys)
-    assert key_grad.uses.mean == pytest.approx(-1 / (keys - 1))
-    query_uses = Uses(equicorrelated(3, 0.0), 0.0)
-    _, value_grad = of(attend_op).first_step(
-        attend_op, [Stat(1 / keys), Stat(1.0)], None, StepContext).backward(Stat(1.0, uses=query_uses))
-    assert value_grad.rms ** 2 == pytest.approx(3 / keys ** 2)
+        contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0))
+    assert key_grad.uses.within.tolist() == torch.eye(keys).tolist()        # on the source axis, not the queries
+    with _rejects_unequal_extents(3, keys):
+        of(softmax_op).first_step(softmax_op, [], None, StepContext)
+    with _rejects_unequal_extents(3, keys):
+        of(attend_op).first_step(attend_op, [Stat(1 / keys), Stat(1.0)], None, StepContext)
     if option in ("bias", "both"):
         token_biases = [op for op in traced.graph.ops
                         if op.kind == "bias" and op.param.name in ("attn.bias_k", "attn.bias_v")]
@@ -1774,7 +1779,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda x, g: None)
+                         coherence=lambda op, x, g: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
     # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
@@ -1806,7 +1811,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     predicted = Gain().predict(op, [(1.0, 0.0)], ctx)
     assert predicted[0] == pytest.approx(output.square().mean().sqrt().item())
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda x, g: None)
+                         coherence=lambda op, x, g: None)
     rule = Gain().first_step(op, [Stat(1.0)], predicted, sc)
     law = rule.gradient(Stat(1.0))
     effective_grad, input_grad = torch.autograd.grad(output.sum(), (model.gain, x))
@@ -1838,7 +1843,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     with caller_mode():
         assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda x, g: None)
+                         coherence=lambda op, x, g: None)
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
     effective = torch.tensor(3.0, requires_grad=True)
@@ -2479,6 +2484,288 @@ def test_functional_norm_arguments_are_not_silently_changed():
     traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"})
     norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.param is not None)
     assert norm.param.name == "weight"
+
+
+@pytest.mark.parametrize("layout", ["BF", "BTF"])
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout, kind):
+    class Norm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            if kind == "layer":
+                return F.layer_norm(x, (self.width,))
+            if kind == "rms":
+                return F.rms_norm(x, (self.width,))
+            return F.normalize(x, dim=-1)
+
+    def example(model):
+        shape = (3, model.width) if layout == "BF" else (3, 4, model.width)
+        return (torch.randn(*shape),)
+
+    trace(Norm, example, (5, 9), {"x": layout}, check=True)
+
+
+@pytest.mark.parametrize("dim", [1, 2])
+def test_l2_over_one_of_several_stored_position_axes_reduces_that_axis(dim):
+    """The natural layout is unambiguous: each position axis is reduced at its own stored axis and extent."""
+    class SpatialL2(nn.Module):
+        def __init__(self, height, width):
+            super().__init__()
+            self.height = height
+            self.width = width
+
+        def forward(self, x):
+            return F.normalize(x, dim=dim)
+
+    def example(model):
+        return (torch.randn(2, model.height, model.width, 3),)
+
+    traced = trace(SpatialL2, example, None, {"x": "BHHF"}, axes={"height": (3, 5), "width": (4, 7)}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["over"].axes == (dim,)
+    assert norm.attrs["over"].extents[0].expr == ("input", "x", dim)
+
+
+@pytest.mark.parametrize("dim", [0, 1])
+def test_traced_l2_prediction_matches_execution_at_a_scaled_position_count(dim):
+    """Traced at 4 positions and run at 8: F.normalize over the batch (6) or the positions (8) gives every entry the mean
+    square 1/count, and the init prediction reads that count at the run's shape, not the trace's."""
+    class Projected(nn.Module):
+        def __init__(self, position=4):
+            super().__init__()
+            self.position = position
+            self.projection = nn.Linear(3, 5, bias=False)
+
+        def forward(self, x):
+            return F.normalize(self.projection(x), dim=dim)
+
+    traced = trace(Projected, lambda m: (torch.randn(2, m.position, 3),), None, {"x": "BTF"},
+                   axes={"position": (4, 8)}, check=True)
+    from tensor_engine.torch_model import GraphModel, Shape
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"position": 8}), {}))
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    _, values = model(None, inputs={"x": torch.randn(6, 8, 3)}, record=True)
+    executed = values[norm.output.name][0].pow(2).mean().sqrt().item()
+    assert executed == pytest.approx((6, 8)[dim] ** -0.5)
+    assert model.predicted_rms(8, batch=6)[norm.output.name][0] == pytest.approx(executed)
+
+
+def test_l2_over_views_of_one_tensor_reduces_each_views_axis():
+    class AliasedL2(nn.Module):
+        def __init__(self, batch=3, position=5):
+            super().__init__()
+            self.batch = batch
+            self.position = position
+
+        def forward(self, x):
+            return F.normalize(x, dim=0), F.normalize(x.transpose(0, 1), dim=0)
+
+    def example(model):
+        return (torch.randn(model.batch, model.position, 7),)
+
+    traced = trace(AliasedL2, example, None, {"x": "BTF"},
+                   axes={"batch": (3, 6), "position": (5, 10)}, check=True)
+    norms = [op for op in traced.graph.ops if op.kind == "norm"]
+    assert norms[0].attrs["over"].size == Mono.of(batch=1)
+    assert norms[1].attrs["over"].size == Mono.of(position=1)
+
+
+def test_normalize_epsilon_is_the_executed_clamp():
+    """F.normalize(eps) clamps the norm at eps; the traced graph executes that clamp. The claim rests on check=True:
+    it compares the graph with the module on inputs whose norm is below eps, where an added eps would differ."""
+    class Clamped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return F.normalize(x, dim=-1, eps=50.0)
+
+    traced = trace(Clamped, lambda m: (torch.ones(2, 3, m.width),), (4, 8), {"x": "BTF"}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["clamp"] and norm.attrs["eps"] == 50.0
+
+
+def test_normalize_rejects_what_it_cannot_state():
+    """An eps that differs between builds, a position axis whose count has no runtime lineage (ids from arange), and a
+    value whose torch axes the trace does not carry (the embedding of arange has implicit positions)."""
+    class Eps(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return F.normalize(x, dim=-1, eps=1e-3 * self.width)
+
+    class Arange(nn.Module):
+        def __init__(self, position=4, expand=True):
+            super().__init__()
+            self.position = position
+            self.expand = expand
+            self.embedding = nn.Embedding(16, 3)
+
+        def forward(self, x):
+            ids = torch.arange(self.position)
+            if self.expand:
+                return F.normalize(self.embedding(ids.unsqueeze(0).expand(x.shape[0], -1)), dim=1)
+            return F.normalize(self.embedding(ids), dim=0)
+
+    with pytest.raises(FrontendError, match="normalize: F.normalize epsilon differs between builds"):
+        trace(Eps, lambda m: (torch.randn(2, 3, m.width),), (8, 16), {"x": "BTF"})
+    for expand, message in ((True, "normalize: a reduction over a position axis of unknown count"),
+                            (False, "normalize: F.normalize of a value with untraced")):
+        with pytest.raises(FrontendError, match=message):
+            trace(lambda position=4: Arange(position, expand), lambda m: (torch.randn(2, m.position, 3),), None,
+                  {"x": "BTF"}, axes={"position": (4, 8)})
+
+
+def test_traced_counts_are_the_engine_batch_axis_and_executed_conv_pool_extents():
+    """A batch count scales like the engine's batch axis whatever the traced batch sizes; a position count after a
+    strided conv and a pool evaluates, at a non-base ratio, to the extent the GraphModel executes."""
+    class Projected(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(3, width)
+
+        def forward(self, x):
+            return F.normalize(self.fc(x), dim=0)
+
+    traced = trace(Projected, lambda m: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=True)
+    assert next(op for op in traced.graph.ops if op.kind == "norm").attrs["over"].size == Mono.of(batch=1)
+
+    class ConvPoolNorm(nn.Module):       # a pool needs a fixed position count, so it runs at a width ratio
+        def __init__(self, width=4, spatial=8, pool=False):
+            super().__init__()
+            self.spatial = spatial
+            self.conv = nn.Conv2d(3, width, 3, stride=2, padding=1)
+            self.pool = nn.MaxPool2d(2) if pool else nn.Identity()
+            self.norm = nn.BatchNorm2d(width)
+
+        def forward(self, x):
+            return self.norm(self.pool(self.conv(x)))
+
+    from tensor_engine.torch_model import GraphModel, Shape
+    for pool, axes, scale, height, counts in ((False, {"spatial": (8, 16)}, {"spatial": 32}, 32, [16, 6]),
+                                              (True, {"width": (4, 8)}, {"width": 16}, 8, [2, 3])):
+        traced = trace(lambda width=4, spatial=8: ConvPoolNorm(width, spatial, pool),
+                       lambda m: (torch.randn(2, 3, m.spatial, 12),), None, {"x": "BCHW"}, axes=axes, check=True)
+        derivation = derive_for(traced.graph, ADAM)
+        model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                           Shape(traced.base_sizes, traced.ratios(scale), {}))
+        norm = next(op for op in traced.graph.ops if op.kind == "norm")
+        assert norm.attrs["over"].extents[1].expr[0] == ("pool" if pool else "conv")
+        _, values = model(None, inputs={"x": torch.randn(2, 3, height, 12)}, record=True)
+        assert [model.ctx.position_count(extent.expr) for extent in norm.attrs["over"].extents[1:]] == counts
+        assert list(values[norm.inputs[0].name][0].shape[2:]) == counts
+
+
+@pytest.mark.parametrize("width", [4, 6])
+def test_step_constants_refuse_an_input_with_several_position_axes(width):
+    """Equal extents (4 x 4) as well as different ones: the uses are their product, not one axis's extent."""
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Projection(nn.Module):
+        def __init__(self, features):
+            super().__init__()
+            self.linear = nn.Linear(3, features)
+
+        def forward(self, x):
+            return self.linear(x)
+
+    traced = trace(Projection, lambda m: (torch.randn(2, 4, width, 3),), (8, 16), {"x": "BHWF"})
+    derivation = derive_for(traced.graph, ADAM)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+    with pytest.raises(NotImplementedError,
+                       match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
+        step_constants(model, ADAM, batch=2, seq_len=4)
+
+
+def test_step_constant_input_positions_follow_the_ratios():
+    from tensor_engine.graph import Graph
+    from tensor_engine.step_constants import StepContext, _input_positions
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    graph.position_extents[("x", 1)] = (4, Mono.of(position=1))
+    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3)) == 8
+
+
+def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only():
+    class Convolution(nn.Module):
+        def __init__(self, spatial=2):
+            super().__init__()
+            self.spatial = spatial
+            self.conv = nn.Conv2d(3, 4, 3, stride=2)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    traced = trace(Convolution, lambda m: (torch.randn(2, 3, 2 * m.spatial + 1, 5),), None, {"x": "BCHW"},
+                   axes={"spatial": (2, 4)})
+    assert traced.graph.position_extents == {("x", 2): (5, None), ("x", 3): (5, Mono())}
+    assert _context(1, traced.graph.position_extents, {"spatial": 1}).position_count(("input", "x", 2)) == 5
+    with pytest.raises(ValueError, match="'x' axis 2: its traced extents are not a power law"):
+        _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
+
+
+@pytest.mark.parametrize(("dim", "size"), [(1, Mono.of()), (2, Mono.of(position=1))])
+def test_l2_materializes_a_position_axis_among_several(dim, size):
+    """An inserted size-1 axis and the real position axis are both position axes: each is reduced where it is stored."""
+    class InsertedPositionL2(nn.Module):
+        def __init__(self, position=3):
+            super().__init__()
+            self.position = position
+
+        def forward(self, x):
+            return F.normalize(x.unsqueeze(1), dim=dim)
+
+    traced = trace(InsertedPositionL2, lambda m: (torch.randn(2, m.position, 4),), None, {"x": "BTF"},
+                   axes={"position": (3, 6)}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["over"].axes == (dim,)
+    assert norm.attrs["over"].size == size
+
+
+def test_batch_norms_reduce_every_executed_axis_but_the_channel():
+    """BatchNorm reduces the batch and the positions where they are executed (the spatial positions after a stride-2
+    conv, a 1d length stored before its channel); prediction, which needs feature statistics, rejects it."""
+    class Conv2dBN(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 3, stride=2, padding=1)
+            self.bn = nn.BatchNorm2d(width)
+
+        def forward(self, x):
+            return self.bn(self.conv(x))
+
+    class Conv1dBN(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.bn = nn.BatchNorm1d(width)
+            self.fc = nn.Linear(5, width)
+
+        def forward(self, x):
+            return self.bn(self.fc(x.transpose(1, 2)).transpose(1, 2))
+
+    from tensor_engine.torch_model import GraphModel, Shape
+    for build, layout, shape, axes in ((Conv2dBN, "BCHW", (2, 3, 8, 8), (0, 2, 3)), (Conv1dBN, "BCT", (2, 5, 7), (0, 1))):
+        traced = trace(build, lambda _: (torch.randn(*shape),), (8, 16), {"x": layout}, check=True)
+        norm = next(op for op in traced.graph.ops if op.kind == "norm")
+        assert norm.attrs["over"].axes == axes
+        assert norm.attrs["over"].extents[0] == Count(Mono.of(batch=1), "batch")
+        derivation = derive_for(traced.graph, ADAM)
+        model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                           Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+        with pytest.raises(NotImplementedError, match="reduces executed axes"):
+            model.predicted_rms(4, batch=2)
 
 
 def test_functional_rms_norm_accepts_a_constant_gain():
@@ -3348,11 +3635,16 @@ def _projected_causal_model(query, key):
     return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
 
 
+def _rejects_unequal_extents(queries, keys):
+    """The one rejection of attention over a source axis of another extent than its queries (`require_square_first_step`)."""
+    return pytest.raises(NotImplementedError, match=rf"unequal query/source extents \({queries} queries, {keys} keys\)")
+
+
 @pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
-def test_rectangular_causal_attention_first_step_rejects_missing_source_covariance(queries, keys):
+def test_rectangular_causal_attention_first_step_is_rejected(queries, keys):
     from tensor_engine.step_constants import step_constants
 
-    with pytest.raises(NotImplementedError, match="cross-position between-sequence covariance"):
+    with _rejects_unequal_extents(queries, keys):
         step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries)
 
 
@@ -3417,6 +3709,20 @@ def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
     cross, square, narrower = predicted(5), predicted(3), predicted(5, window=1)
     assert cross["attend"][0] == pytest.approx(square["attend"][0])
     assert narrower["attend"][0][0] != pytest.approx(cross["attend"][0][0])
+
+
+def test_window_attention_first_step_is_rejected():
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    traced = _window_trace(lambda width, length: WindowRoute(width, 3 * length, 3 * length), {"length": (1, 2)})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
+    with pytest.raises(NotImplementedError,
+                       match="restricted visibility needs the joint per-key attention-mass"):
+        step_constants(model, ADAM, batch=2, seq_len=3)
 
 
 class ManualAttention(nn.Module):
@@ -7141,19 +7447,17 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
 
     traced = trace(Attention, example, (8, 16), {"q": "BTF", "source": "BTF"})
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
-    extents = {("q", 1): 3, ("source", 1): 5}
-    assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 3, extents))
+    extents = {("q", 1): (3, Mono()), ("source", 1): (5, Mono())}
+    assert [(op.kind, _context(3, extents).position_count(op.attrs["position_count"]))
             for op in attention_ops] == [("contract", 5), ("softmax", 5), ("attend", 5)]
     softmax_op = attention_ops[1]
 
     class StepContext:
         seq_len = 3
-        ctx = type("Context", (), {"notes": {softmax_op.output: (0.0, "none")}, "position_extents": extents})()
+        ctx = _context(3, extents, notes={softmax_op.output: (0.0, "none")})
 
-    from tensor_engine.step_constants import Stat
-
-    score_grad = of(softmax_op).first_step(softmax_op, [], None, StepContext).backward(Stat(1.0))[0]
-    assert score_grad.rms ** 2 == pytest.approx(4 / 25)
+    with _rejects_unequal_extents(3, 5):
+        of(softmax_op).first_step(softmax_op, [], None, StepContext)
 
 
 def test_matmul_cross_attention_key_count_is_the_source_extent():
@@ -7171,9 +7475,9 @@ def test_matmul_cross_attention_key_count_is_the_source_extent():
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
                    (8, 16), {"x": "BTF", "source": "BTF"})
-    assert traced.graph.position_extents == {("x", 1): 5, ("source", 1): 3}
+    assert traced.graph.position_extents == {("x", 1): (5, Mono()), ("source", 1): (3, Mono())}
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
-    assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 5, traced.graph.position_extents))
+    assert [(op.kind, _context(5, traced.graph.position_extents).position_count(op.attrs["position_count"]))
             for op in attention_ops] == [("contract", 3), ("softmax", 3), ("attend", 3)]
 
 
@@ -7227,7 +7531,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
-    with pytest.raises(NotImplementedError, match="attn_k_token_source.*selection.*joint gradient moments"):
+    with _rejects_unequal_extents(3, 6):
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
@@ -7235,7 +7539,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     traced, model = model_of(False, 3, 3)
     assert step_constants(model, ADAM, batch=2, seq_len=3).params
     traced, model = model_of(False, 3, 5)
-    with pytest.raises(NotImplementedError, match="source-key query mass|loss/Jacobian covariance"):
+    with _rejects_unequal_extents(3, 5):
         step_constants(model, ADAM, batch=2, seq_len=3)
 
 
@@ -7257,9 +7561,10 @@ def test_window_attention_scores_keep_the_stored_key_count():
     traced = trace(Window, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
                    layouts={name: "BTF" for name in ("q", "k", "v")})
     ops = {op.kind: op for op in traced.graph.ops}
-    assert evaluate_position_count(ops["contract"].attrs["position_count"], 3, traced.graph.position_extents) == 5
-    assert evaluate_position_count(ops["softmax"].attrs["position_count"], 3, traced.graph.position_extents) == 5
-    assert evaluate_position_count(ops["attend"].attrs["position_count"], 3, traced.graph.position_extents) == 5
+    for length in (1, 2):           # the key count follows the length axis (5 per unit length)
+        ctx = _context(3 * length, traced.graph.position_extents, {"width": 1, "length": length})
+        assert [ctx.position_count(ops[kind].attrs["position_count"]) for kind in ("contract", "softmax", "attend")] \
+            == [5 * length] * 3
     assert ops["keymask"].attrs["count"] == 2
 
 
@@ -7293,7 +7598,7 @@ def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count
                    (8, 16), {"x": "BTF", "source": "BTF"})
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert len(attention_ops) == 6
-    assert [evaluate_position_count(op.attrs["position_count"], 5, traced.graph.position_extents)
+    assert [_context(5, traced.graph.position_extents).position_count(op.attrs["position_count"])
             for op in attention_ops] == [3] * 6
 
 
@@ -7319,12 +7624,11 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    with pytest.raises(NotImplementedError,
-                       match="3-position source axis needs .* transported from 5 query positions"):
+    with _rejects_unequal_extents(5, 3):
         step_constants(model, ADAM, batch=2, seq_len=5)
 
 
-def test_attend_first_step_value_gradient_correlation_is_over_the_keys():
+def test_coordinate_dropout_first_step_uses_unequal_source_extent():
     import numpy as np
 
     from tensor_engine.step_constants import Stat
@@ -7333,31 +7637,33 @@ def test_attend_first_step_value_gradient_correlation_is_over_the_keys():
     class Attention(nn.Module):
         def __init__(self, width):
             super().__init__()
+            self.dropout = nn.Dropout(0.25)
             self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
 
-        def forward(self, q, source):
-            return self.attn(q, source, source, need_weights=False)[0]
+        def forward(self, query, source):
+            source = self.dropout(source)
+            return self.attn(query, source, source, need_weights=False)[0]
 
     traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),
                                              torch.randn(2, 5, model.attn.embed_dim)),
-                   (8, 16), {"q": "BTF", "source": "BTF"})
-    attend_op = next(op for op in traced.graph.ops if op.kind == "attend")
+                   (8, 16), {"query": "BTF", "source": "BTF"})
+    dropout_op = next(op for op in traced.graph.ops if op.kind == "dropout")
 
     class StepContext:
         seq_len = 3
-        ctx = type("Context", (), {"notes": {attend_op.inputs[0]: (0.0, "none")},
-                                   "position_extents": traced.graph.position_extents,
-                                   "numel": staticmethod(lambda dims: 1)})()
+        ctx = _context(3, traced.graph.position_extents)
 
         @staticmethod
-        def uses_of(stat, positions=3):
-            return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
+        def uses_of(stat):
+            return stat.uses
 
-    gradient = Stat(1.0, uses=Uses(equicorrelated(3, 0.5), 0.5))
-    _, value_grad = of(attend_op).first_step(
-        attend_op, [Stat(0.2), Stat(1.0)], None, StepContext).backward(gradient)
-    within = value_grad.uses.within
-    assert within.shape == (5, 5)
-    assert np.all(np.abs(within) <= 1 + 1e-9)
-    assert value_grad.rho == pytest.approx((within.sum() - np.trace(within)) / (5 * 4))
-    assert -1 <= value_grad.rho <= 1
+    source_uses = Uses(equicorrelated(5, 0.4), np.full((5, 5), 0.2))
+    source = Stat(2.0, uses=source_uses, positions=5)
+    rule = of(dropout_op).first_step(dropout_op, [source], None, StepContext)
+    expected_within = 0.75 * source_uses.within + 0.25 * np.eye(5)
+    np.testing.assert_allclose(rule.uses.within, expected_within)
+    np.testing.assert_allclose(rule.uses.across_matrix, 0.75 * source_uses.across_matrix)
+
+    gradient = rule.backward(Stat(3.0, uses=source_uses, positions=5))[0]
+    np.testing.assert_allclose(gradient.uses.within, expected_within)
+    np.testing.assert_allclose(gradient.uses.across_matrix, 0.75 * source_uses.across_matrix)
