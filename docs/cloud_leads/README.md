@@ -18,6 +18,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 15 | TP limit calculator follow-ups; start now |
 | 16 | precision theory (formats as rules; stagnation, stochastic rounding, range, accumulation) + lint checks; start now |
 | 17 | pathwise precision: seeded instabilities (exact-arithmetic assumption), compounding bias, width-tamed divergence, JUPITER noise floor; start now |
+| 18 | remove the lr-free research (public release = transfer only); after 9 merges |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
