@@ -69,6 +69,7 @@ def pre_normalisation(model, layer: int, state: torch.Tensor) -> torch.Tensor:
 
 
 def _transport_statistics(jacobians):
+    """(max over intervals, median and max over l of ||T_{L<-l}||, log growth per block of the worst interval)."""
     suffixes = []
     full_suffixes = []
     worst_norm = -1.0
@@ -99,6 +100,55 @@ def measure_model(model, x):
     assert math.isclose(factor, len(recorded["res"]) ** -0.5), factor
     pre_rms = [_rms(pre_normalisation(model, layer, state)) for layer, state in enumerate(states[:-1])]
     return TransportMeasurement(maximum, median, full_maximum, log_growth, branch_rms, min(pre_rms))
+
+
+def _minimal_rotation(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+    """The rotation in span(left, right) taking left's direction to right's, identity on their complement."""
+    e = left / left.norm()
+    f = right / right.norm()
+    cosine = (e @ f).clamp(-1, 1)
+    d = f - cosine * e
+    sine = d.norm()
+    if float(sine) == 0:
+        return torch.eye(e.numel(), dtype=e.dtype)
+    d = d / sine
+    return (torch.eye(e.numel(), dtype=e.dtype) + sine * (torch.outer(d, e) - torch.outer(e, d))
+            + (cosine - 1) * (torch.outer(e, e) + torch.outer(d, d)))
+
+
+def init_statistics(model, x):
+    """Init-only transport: interval max, ||T_{L<-0}||, the per-block moments of the moving-frame theorem, and the
+    minimum branch RMS.
+
+    ``frobenius_drift`` sums ||A_j||_F^2 / (n - 1) - 1 (the direction-averaged |A_j v|^2 - 1); ``mean_map`` is the
+    product of tr(R_j^T A_j) / (n - 1), R_j the minimal rotation from h_j to h_{j+1}."""
+    _, recorded = _forward(model, x, record=True)
+    states = _states(recorded)
+    jacobians = block_tangent_jacobians(model, states)
+    maximum, _, _, _ = _transport_statistics(jacobians)
+    endpoint = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
+    for jacobian in jacobians:
+        endpoint = jacobian @ endpoint
+    tangent_dim = jacobians[0].shape[0] - 1
+    drift = sum(float(a.detach().square().sum()) / tangent_dim - 1 for a in jacobians)
+    mean_map = math.prod(float(torch.trace(_minimal_rotation(left.reshape(-1), right.reshape(-1)).T @ a.detach()))
+                         / tangent_dim for a, left, right in zip(jacobians, states[:-1], states[1:], strict=True))
+    branch_rms = min(_rms(value) for value in recorded["W_b"])
+    return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms
+
+
+def null_maps(width: int, depth: int, seed: int, kind: str):
+    """Null block maps on R^(n-1): ``ginibre`` (1 - c^2/2 + c xi) I + c G with the shipped first-order covariance
+    (E G_ij G_kl = delta_ik delta_jl / n, scalar xi ~ N(0, 1/n)) and c = L^-1/2; ``fixed_step`` the same with
+    c = 16^-1/2 at every depth."""
+    if kind not in {"ginibre", "fixed_step"}:
+        raise ValueError(f"unknown null {kind!r}")
+    c = depth ** -0.5 if kind == "ginibre" else 0.25
+    generator = torch.Generator().manual_seed(seed)
+    eye = torch.eye(width - 1, dtype=D)
+    scale = width ** -0.5
+    return [(1 - c * c / 2 + c * scale * float(torch.randn((), generator=generator, dtype=D))) * eye
+            + c * scale * torch.randn(width - 1, width - 1, generator=generator, dtype=D) for _ in range(depth)]
 
 
 def _interpolate(before, after, t: float):
@@ -143,6 +193,16 @@ def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
     return rows
 
 
+def init_measurement(widths, depths, seeds):
+    for width in widths:
+        for depth in depths:
+            for seed in range(seeds):
+                model, x, _, _ = build_case(width, depth, seed, "alpha_half")
+                nulls = [_transport_statistics(null_maps(width, depth, seed, kind))[0]
+                         for kind in ("ginibre", "fixed_step")]
+                yield (width, depth, seed, *init_statistics(model, x), *nulls)
+
+
 def print_measurement(rows):
     print("width depth lr seed step t max_tangent_suffix median_full_suffix max_full_suffix "
           "worst_log_growth_per_block min_branch_rms min_pre_norm_rms")
@@ -156,11 +216,19 @@ def main():
     parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.05, 0.5])
+    parser.add_argument("--init-only", action="store_true",
+                        help="init statistics of the moving-frame theorem and the two null products")
     args = parser.parse_args()
     if min(args.widths) < 2 or min(args.depths) < 1 or args.seeds < 1:
         parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
     if any(not math.isfinite(lr) or lr <= 0 for lr in args.base_lrs):
         parser.error("base learning rates must be finite and positive")
+    if args.init_only:
+        print("width depth seed max_tangent_suffix endpoint frobenius_drift mean_map min_branch_rms "
+              "null_ginibre_max null_fixed_step_max")
+        for row in init_measurement(args.widths, args.depths, args.seeds):
+            print(" ".join(str(value) if isinstance(value, int) else f"{value:.8g}" for value in row), flush=True)
+        return
     print_measurement(measurement(args.widths, args.depths, args.seeds, args.base_lrs))
 
 
