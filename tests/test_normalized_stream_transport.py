@@ -185,7 +185,7 @@ def test_shipped_moving_frame_map_has_a_scalar_mean():
 
     assert bool((mean[off_diagonal].abs() < 5 * standard_error[off_diagonal]).all())
     assert bool((diagonal_spread.abs() < 5 * torch.diagonal(standard_error)).all())
-    assert float(diagonal.mean()) > 0.5
+    assert float(diagonal.mean()) > 0.9
 
 
 def test_ginibre_null_has_the_stated_mean_and_covariance():

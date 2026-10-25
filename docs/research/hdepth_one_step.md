@@ -524,7 +524,8 @@ depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `m
 
 On this finite grid (n <= 64 at L = 64; n = 128 only at L = 16; L = 256 unrun) the supremum does not grow from L = 16 to
 64 at widths 32 and 64. At lr .05 the trained endpoints stay within init seed variation; lr .5 reduces the norms. Boundedness
-in L at init is a theorem at fixed n (next section); the numbers are observations.
+in L at init is proved at fixed n for stream ε = 0 (next section; item 3 is a proof sketch); the shipped ε is open.
+The numbers are observations.
 
 ### Init suffix bound (2026-10-25)
 
@@ -537,7 +538,7 @@ Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not 
 1. **Moving frame (proof).** The block law is O(n)-equivariant (tested; a non-constant `a` breaks it). With
    `Q_{j+1} = R_j Q_j`, `R_j` the minimal rotation from `h_j` to `h_{j+1}`, the maps `Ã_j = Q_{j+1}^T A_j Q_j` on
    `e_1^⊥` are i.i.d., `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all `l < m`, and Schur over `O(n-1)` gives
-   `E Ã = λ I` (both tested on the shipped path). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
+   `E Ã = λ I` (the norm identity and the scalar mean are tested on the shipped path; independence is not). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
    `|Ãe|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
 2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
    `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
@@ -546,10 +547,11 @@ Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not 
 3. **Per-block moments (proof sketch).** `W_b -> -W_b` flips the first-order term `c(<e, Db e> - ρ)`
    (`ρ = <h, b>/n`); the second `c`-derivative (including that of `R_j`) is dominated by a polynomial `K(n, ε)` in
    `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(K c^2)` and, with `L c^2 = 1`,
-   `E sup_{l<m} ||T_{m<-l}||^2 <= 16 λ^-2L (n-1)(E|Ãe|^2)^L <= 16 (n-1) e^{O(K(n, ε))}` for all `L >= 5`. The
-   constant is qualitative at `ε = 1e-12`.
+   `E sup_{l<m} ||T_{m<-l}||^2 <= 16 max(1, λ^2L) λ^-2L (n-1)(E|Ãe|^2)^L <= 16 (n-1) e^{O(K(n, ε))}` for all
+   `L >= 5` (the `λ^2L` factor for `λ > 1` is absorbed). The constant is qualitative at `ε = 1e-12`.
 
-**Scope.** At each fixed n, boundedness in L at init is a theorem (modulo item 3's remainder). This does **not**
+**Scope.** At each fixed n, for stream ε = 0, boundedness in L at init is a theorem (modulo item 3's remainder);
+the shipped 1e-12 is open. This does **not**
 settle the width-first, n-uniform claim of the stated assumption: the constant grows with n, and whether an
 n-uniform bound needs some n(L) is open. Leading terms (sketch, n → ∞): `λ = (1-c)/√(1-2c+2c^2)`, `λ^L → e^-1/2`,
 cancelled in mean square (`|Ãe| → 1` at every `c`): one tangent vector is moved almost isometrically, and the O(1)
@@ -567,7 +569,7 @@ Open: an n-uniform `E||T_{L<-0}||^2`; the shipped stream ε; the trained case.
 
 `--init-only` (shipped path, float64; mean ± sd, seeds 0–2). `drift` is `sum_j (||A_j||_F^2/(n-1) - 1)`, an
 estimate of `L(E|Ãe|^2 - 1)`. Nulls on `R^(n-1)`: the large-n block `((1-c+cξ)I + cG)/√(1-2c+2c²)` with the shipped
-first-order covariance, at `c = L^-1/2` (`ginibre`) and at `c = 1/4` (`fixed_step`, an α = 0 analogue).
+first-order covariance and `E|Av|^2 = 1` exactly, at `c = L^-1/2` (`ginibre`) and at `c = 1/4` (`fixed_step`, an α = 0 analogue).
 
 | n | L | sup over intervals | drift | λ̂^L (closed form) | min branch RMS (predicted median) | null ginibre | null fixed_step |
 |--:|--:|--:|--:|--:|--:|--:|--:|
@@ -585,6 +587,6 @@ first-order covariance, at `c = L^-1/2` (`ginibre`) and at `c = 1/4` (`fixed_ste
 |128|256|2.98 ± 0.36|0.02 ± 0.17|0.57 ± 0.04 (0.57)|0.50 ± 0.02 (0.49)|2.72 ± 0.05|10.18 ± 0.17|
 
 The supremum stays at 2.6–3.8 from L = 16 to 256 at every width, while the fixed-c null grows. λ̂^L tracks the closed
-form, and the minimum branch RMS falls with L at fixed n as its per-block law predicts. At n >= 64 the shipped supremum is within
-the seed spread of the ginibre null. At n = 16 / 32 it is 15–40% above, where drift is 0.2–0.5, against ≈ 0 at
-n >= 64. A possible cause is the finite-n O(c²) excess in `E|Ãe|^2`, which the null lacks; this is not tested.
+form, and the minimum branch RMS falls with L at fixed n as its per-block law predicts. At n >= 64 the shipped supremum is within or
+below the ginibre null's seed spread (n = 128, L = 64: 2.82 ± .14 vs 3.22 ± .22). At n = 32 it is 29–40% above; at
+n = 16 the gap is inside the seed sd. The drift column is not significantly nonzero with three seeds.

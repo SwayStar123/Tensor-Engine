@@ -109,6 +109,7 @@ def _minimal_rotation(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     cosine = (e @ f).clamp(-1, 1)
     d = f - cosine * e
     sine = d.norm()
+    # Below sqrt(float64 eps) the plane is numerically undetermined.
     if float(cosine) < 0 and float(sine) < 1e-8:
         raise ValueError("(nearly) antipodal directions have no well-defined minimal rotation")
     if float(sine) == 0:
@@ -160,7 +161,7 @@ def mean_map_scale(c: float) -> float:
 def null_maps(width: int, depth: int, seed: int, kind: str):
     """Null block maps on R^(n-1) with the shipped block's large-n form ((1 - c + c xi) I + c G) / sqrt(1 - 2c + 2c^2):
     G_ij i.i.d. N(0, 1/n) and scalar xi ~ N(0, 1/n) match its first-order covariance, the mean is lambda(c) I and
-    E|A v|^2 = 1 + O(c^2 / n). ``ginibre`` uses c = L^-1/2, ``fixed_step`` c = 1/4 at every depth."""
+    E|A v|^2 = 1 exactly. ``ginibre`` uses c = L^-1/2, ``fixed_step`` c = 1/4 at every depth."""
     if kind not in {"ginibre", "fixed_step"}:
         raise ValueError(f"unknown null {kind!r}")
     c = depth ** -0.5 if kind == "ginibre" else 0.25
