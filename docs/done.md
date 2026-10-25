@@ -4,7 +4,8 @@
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and
   Lipschitz rules, orthogonal init covers raw stored tables, `lint` reports head collapse as a diagnostic, and
   `Stiefel` / `SpectralBall` compose with DUAL (tested). First-step signals keep their position variances through an
-  activation's backward (it had reset them to 1), checked against executed signals behind a position selection.
+  activation's and a dropout's backward (both had reset them to 1), checked against executed signals behind a
+  position selection.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the

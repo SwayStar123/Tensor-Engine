@@ -180,10 +180,10 @@ class Dropout(Primitive):
 
         def masked(stat):
             """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
-            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so their correlation is
-            multiplied by q (the diagonal stays 1)."""
+            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so against the variances
+            (each divided by q) it is multiplied by q, and each position's variance stays its share."""
             u = sc.uses_of(stat)
-            within = q * u.within + (1.0 - q) * np.eye(u.seq)
+            within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
             across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),

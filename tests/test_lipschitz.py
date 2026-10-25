@@ -163,7 +163,8 @@ def acts_graph():
 
 
 def position_reductions():
-    """A mean and a sum over a fixed count of positions, after a learned map and before another."""
+    """A mean and a sum over every position (a count that does not grow: `SEQ` executed), after a learned map and before
+    another."""
     g = Graph(seq=ONE, positions=ONE)
     x = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
     y = g.add(g.position_reduce(x, "average", keepdim=True), g.position_reduce(x, "total", keepdim=True,

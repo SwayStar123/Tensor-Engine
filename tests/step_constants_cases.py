@@ -126,26 +126,35 @@ def test_position_selection_scatters_the_signals_and_their_loss_kernel():
     assert gradient.rms == pytest.approx(2 ** 0.5)
 
 
-def _selection_graph(index):
-    """A position selection (``index`` into 4 positions, repeats allowed) after a tanh, read out by the loss."""
+def _selection_graph(index, between="tanh"):
+    """A position selection (``index`` into 4 positions, repeats allowed) after a tanh or a dropout, or before a tanh
+    ("selected tanh"), read out by the loss."""
     g = Graph()
     width = g.dim("width")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
-    selected = g.slice(g.act(h, "tanh", name="act"), (width,), "selected", position_index=(1, index))
-    g.loss(g.linear(selected, g.dim("classes"), "W_out"))
+    if between == "dropout":
+        h = g.dropout(h, 0.25, "drop")
+    elif between == "tanh":
+        h = g.act(h, "tanh", name="act")
+    h = g.slice(h, (width,), "selected", position_index=(1, index))
+    if between == "selected tanh":
+        h = g.act(h, "tanh", name="act")
+    g.loss(g.linear(h, g.dim("classes"), "W_out"))
     return g
 
 
+@pytest.mark.parametrize("between", ["tanh", "dropout", "selected tanh"])
 @pytest.mark.parametrize("index", [[0, 2], [0, 0, 2]], ids=["distinct", "repeated"])
 @pytest.mark.parametrize("data", [None, "skewed"])
-def test_selected_signals_keep_their_scatter_through_an_activation(index, data):
+def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, data, between):
     """The selection scatters the loss signals onto the source positions (unselected ones dead, a repeated one doubled),
-    and the tanh's backward keeps those position variances: W_in's signal covariance against the executed one (the
-    covariance is exact up to sampling, so 5% plus three standard errors)."""
+    and a tanh's or a dropout's backward keeps those position variances (a tanh after the selection sees repeated
+    positions fully correlated): W_in's signal covariance against the executed one (exact up to sampling and, after
+    the tanh, its Gaussian input law, so 5% plus three standard errors)."""
     from tensor_engine.validate import measure_signals
 
     law = SKEWED_TARGETS if data else None
-    graph, base = _selection_graph(index), {"in": 8, "width": 8, "classes": 4}
+    graph, base = _selection_graph(index, between), {"in": 8, "width": 8, "classes": 4}
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     predicted = predict(graph, ADAM, base, {}, 4, 4, data=law).params[("W_in", 0)].law.delta.uses
     signals = np.stack([measure_signals(graph, ADAM, base, {}, batch=4, seq=4, seed=s, data=law,
