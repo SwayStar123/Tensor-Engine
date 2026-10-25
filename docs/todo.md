@@ -16,25 +16,25 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
-   prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
-   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
-   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds.
-
-   the α = ½ movement drift's cause is open (not a width effect); deciders: TP at L=1024 with more calculator seeds
-   (L=512 gave 0.108±0.011, 2.5 SE below the measured 0.12-0.13) and more measured seeds at the held-out depths; at α = ½
-
-   the normalised-stream transport hypothesis (parked 2026-10-23 after three gpt-6-astra rounds; exact suffix norms
-   ≈ 3, not growing from L = 16 to 64 on the finite grid (n ≤ 64 at L = 64; n = 128 only at L = 16),
-   `experiments/normalized_stream_transport.py`): missing are the init suffix
-   operator-norm bound for Gaussian blocks (with its finite-width n(L) condition) and the trained weighted-insertion
-   lemma (`docs/research/hdepth_one_step.md`); the L = 256 grid is unrun; verify the external skew-orthogonal Adam theorem;
-
-   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem
-   (parked 2026-10-23 after three rounds; numerically consistent; missing: (16));
-   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
-   the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
-   read): decide whether that read is real or a gauge artifact of the gain.
+1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25). The exact norm min derives the external α = ½
+   rules. Open (`docs/research/hdepth_one_step.md`):
+   - Transport hypothesis: the init suffix bound is proved at fixed n for stream ε = 0 (per-block remainder a sketch).
+     Open: an n-uniform (width-first) constant and whether it needs n(L); the shipped stream ε; branch RMS needs
+     n ≳ log L at finite width.
+   - Trained weighted-insertion lemma: B_1 is flat to L = 256 against the nulls; the proof needs (M1) decoupling,
+     including its δ factor, and (M2) width-first log-free matrix concentration. Also open: the base-lr interval (the
+     series bounds the product only at lr ≤ .05) and n ≥ 128 (unrun).
+   - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
+     consistent; missing: (16)).
+   - α = ½ drift: explained by the closed form (heuristic, first order; 128-seed verdict finite at n = 128 / 256).
+     Open: the O(λ²) lr term; the width limit for a sign step is heuristic; the measurement sits 2-4 SE above the
+     closed form at L ≥ 32 (within ~3%, unexplained at L = 1024); TP at L = 512 / 1024 needs > 3 GB (calculator memory
+     superlinear in L; the L = 512 TP deficit is unresolved).
+   - k-norm gain score read: settled as real, a forced corner. Open: (i) `desiderata=("nondegenerate",)` keeps the
+     degenerate point although unit gains attain it (the relaxation reads loose change bounds; a fix is in progress on
+     a separate branch); (ii) conflict reporting names only the first infeasibility, not the deciding tradeoff;
+     (iii) design question for the user: whether all-or-nothing enforcement should keep desiderata that stability
+     alone can meet (that would pick the unit-gain corner: a priority choice, not a correction).
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level

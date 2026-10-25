@@ -3,6 +3,50 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-25 — The α = ½ score read is a forced corner, not a gauge artifact
+
+Refines 2026-10-22 "Half-depth normalised attention trades linearised scores for laziness". Scores see the Q/K gains
+only through their product, which Adam's scaling identity leaves split-gauge-free (logits after 3 steps match the
+derived split to 1.8e-15; unit gains 0.51), so the L^-1/2 product is not a gauge. RMSNorm bounds every score by
+`m d_h max|g_q g_k| <= L^-1/2 (1 + C η₀ t)²`, so scores reach Θ(1) only after t ~ L^1/4 steps (derived). Own Δscores and
+Δprobs are ≲ L^-1/2 (sketch): nondegenerate scores force lazy ones and vice versa. Measured (float64, d_model 64, 3
+seeds, L = 4-256): own Δscores .62 → .081 (derived) and .68 → .098 (unit gains), halving per 4× depth; drift Δprobs
+.060 → .0078 against .11-.12 flat at unit gains. Open: the relaxation of `desiderata=("nondegenerate",)` keeps the
+degenerate point (todo item 1); the choice between corners is a priority convention.
+
+## 2026-10-25 — Alpha-half drift is a finite-depth correction
+
+Supersedes the conclusion of 2026-10-22 "Alpha-half drift is not a width effect; the bootstrap is inconclusive": the
+five-seed analysis had 1-3% power. At base lr 0.05, 128 seeds, the preregistered verdict is a finite-depth correction at
+n = 128 (finite boot 1.000, power 0.000) and n = 256 (0.998, 0.000); n = 64 is inconclusive (0.692, a 45% calibrated
+firing rate). Calibrated wrong verdicts are 0-5% at every seed count, conditional on the two registered laws; a 1/L
+truth is called finite in 24% of trials. The first-order closed form is `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1`
+(limit .121, .116 with the measured lr factor 0.963±0.022), exact at finite n for the shipped sign step and checked
+against `movement_profile` at L ≤ 64 (within 2.5 SE). Scope: heuristic width-first (sign and ReLU masks are not
+pseudo-Lipschitz), first order in λ, batch-1 first step. The measurement lies 2-4 SE above the closed form at L ≥ 32
+(within ~3%; L = 1024 unexplained); the O(λ²) term and TP at L = 512 / 1024 remain open.
+
+## 2026-10-25 — Init suffix transport is bounded in depth at fixed width
+
+For the shipped α = ½ MLP stack at init, one sample, stream ε = 0: in a moving frame the block maps are i.i.d.,
+`E sup_{l<m} ||T_{m<-l}||^p <= (p/(p-1))^{2p} E f(0,L)^p` (Doob over intervals), and the per-block moments give
+`E sup ||T||² <= 16 (n-1) e^{O(K(n, ε))}` for L ≥ 5 (per-block remainder a sketch). Scope: this does not settle the
+width-first, n-uniform claim (the constant grows with n; whether it needs n(L) is open), nor the shipped ε = 1e-12.
+Branch RMS needs n ≳ log L. Measured (3 seeds): the init supremum is 2.6-3.8 from L = 16 to 256 at n = 16-128, within
+the ginibre null's spread at n ≥ 64 while the fixed-step null grows (n = 128: 10.18 ± .17 at L = 256). The full
+L = 256 transport grid (n = 32 / 64 / 128, lr .05 / .5, two Adam steps) is flat in L: L = 64 → 256 differences of max
+within 1.83 pooled SE except one decrease (-4.1, n = 128, lr .5).
+
+## 2026-10-25 — ReLU flips break lr-proportional block perturbations; weighted insertions stay depth-bounded
+
+Correction of a premise: `||E_j|| = O(λ L^-1/2)` is false for the shipped ReLU block, because one flipped unit changes
+`D F_j` by about 1. At n = 64, L = 64 (3 seeds), λ = .005 / .05 / .5: flips per block .29 / 2.6 / 14.2, `max_j ||E_j||
+sqrt L` 2.8 / 3.6 / 4.8, and `sum ||E_j||` grows like L^0.4, so the coherent route fails at every λ. The weighted
+insertion total B_1 is nonetheless flat from L = 16 to 256 (n = 64, lr .05: slope -0.24; 3 seeds) and within one null sd
+of the sign and permuted nulls in most cells (n = 64, lr .05, L = 16: 1.70 vs 1.50 ± .13). Conditional on (M1)
+decoupling and (M2) width-first log-free concentration (neither proved); B_2 < B_1 only at lr ≤ .05, so the series
+bounds the product only there. n ≥ 128 is unrun.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

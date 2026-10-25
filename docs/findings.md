@@ -4,6 +4,10 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [The α = ½ score read is a forced corner, not a gauge artifact](findings_log.md#2026-10-25--the-α--½-score-read-is-a-forced-corner-not-a-gauge-artifact)
+- [Alpha-half drift is a finite-depth correction](findings_log.md#2026-10-25--alpha-half-drift-is-a-finite-depth-correction)
+- [Init suffix transport is bounded in depth at fixed width](findings_log.md#2026-10-25--init-suffix-transport-is-bounded-in-depth-at-fixed-width)
+- [ReLU flips break lr-proportional block perturbations; weighted insertions stay depth-bounded](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
 
