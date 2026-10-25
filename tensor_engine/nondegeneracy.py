@@ -40,7 +40,7 @@ from .claims import solver_certificates as sc
 from .claims import attainment
 from .claims.attainment import ClaimRef, MATCHES, attains_table
 from .exponents import ONE, Affine, Var
-from .graph import Graph, Op
+from .graph import Op
 from .lp import Polyhedron, solve_exact
 from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
