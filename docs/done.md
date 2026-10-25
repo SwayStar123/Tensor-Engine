@@ -1,4 +1,11 @@
 # Done
+- **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
+  rule past the absolute crossover a^(2K) (lr x r^1/2, same mu / eps; fixed counted rank stays polar); the default
+  polar rule's stated branch names it. Checked on the shipped quintic, dense `orthogonalise` and the limit's core
+  path; the TP limit's Muon spectra are checked against the declared structure and rank (MLP, MoE, grouped stack and
+  heads), the momentum history's t B P rank and bounded lifted count on the executed step; `rank="auto"` rejects
+  slow memory (findings 2026-10-25).
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-25 — Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags
+
+The shipped quintic keeps a flat rank-r spectrum (values r^-1/2) in the polar band up to r ≈ 4.5e5 and maps it to
+a^K r^-1/2 (1 + c/r), c = (b/a)(a^(2K) - 1)/(a^2 - 1) ≈ -3.0e4, beyond (log-slope -1/2 within 2e-3 over
+r = 2.4e7–1e9); dense `orthogonalise` and the limit's `newton_schulz_core` run the same map. The crossover
+a^(2K) ≈ 2.35e5 is a rank, not an exponent, so the default stays polar and `Orthogonal(branch="linear")` is the
+asymptotic rule: update a^K G/||G||_F, the same mu and eps, lr larger by r^1/2 (fixed counted rank: polar). Against
+the finite-rank TP limit it blows up the logits like r^1/2, as derived.
+
+In the TP limit (B P ≤ 16) every first-step Muon gradient of the MLP and the MoE is polar, as the engine states; the
+grouped stack's and per-head blocks' decay, with one or two of ~10 values below a^-K already at step 1. From step 2 the momentum history over the same batch adds directions at 1e-6–1e-4 of the leading ones, below
+a^-K: the per-direction polar premise fails there, though they carry ~0.3% of the MLP hidden update's energy (bounded
+by a^(2K) times their gradient energy). Every update is flat over its values >= 7/2500.
+
+After t steps the filtered gradient has rank <= t B P (reached with fresh orthonormal directions), but at momentum
+0.95 its geometric weights lift only k* lags, independent of t and width: 102 at B P = 1, 88 at 4, 75 at 16. So
+`rank="auto"`'s R = uses is right as an exponent, with a large constant: with fresh data a step lifts ~k* B P
+directions, so the switch to full rank comes at B P ~ width / k*. Slow memory (k* ~ 1/(1 - momentum)) is rejected.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections
