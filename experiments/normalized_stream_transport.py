@@ -69,6 +69,7 @@ def pre_normalisation(model, layer: int, state: torch.Tensor) -> torch.Tensor:
 
 
 def _transport_statistics(jacobians):
+    """(max over intervals, median and max over l of ||T_{L<-l}||, log growth per block of the worst interval)."""
     suffixes = []
     full_suffixes = []
     worst_norm = -1.0
@@ -99,6 +100,78 @@ def measure_model(model, x):
     assert math.isclose(factor, len(recorded["res"]) ** -0.5), factor
     pre_rms = [_rms(pre_normalisation(model, layer, state)) for layer, state in enumerate(states[:-1])]
     return TransportMeasurement(maximum, median, full_maximum, log_growth, branch_rms, min(pre_rms))
+
+
+def _minimal_rotation(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+    """The rotation in span(left, right) taking left's direction to right's, identity on their complement."""
+    e = left / left.norm()
+    f = right / right.norm()
+    cosine = (e @ f).clamp(-1, 1)
+    d = f - cosine * e
+    sine = d.norm()
+    # Below sqrt(float64 eps) the plane is numerically undetermined.
+    if float(cosine) < 0 and float(sine) < 1e-8:
+        raise ValueError("(nearly) antipodal directions have no well-defined minimal rotation")
+    if float(sine) == 0:
+        return torch.eye(e.numel(), dtype=e.dtype)
+    d = d / sine
+    return (torch.eye(e.numel(), dtype=e.dtype) + sine * (torch.outer(d, e) - torch.outer(e, d))
+            + (cosine - 1) * (torch.outer(e, e) + torch.outer(d, d)))
+
+
+def moving_frame_maps(jacobians, states):
+    """The blocks' tangent maps in the moving frame Q_{j+1} = R_j Q_j (R_j the minimal rotation from h_j to h_{j+1}),
+    restricted to e_1^perp: Q_0 is any orthogonal frame whose first column is h_0's direction."""
+    first = states[0].reshape(-1).detach()
+    frame, _ = torch.linalg.qr(torch.cat([first[:, None], torch.eye(first.numel(), dtype=first.dtype)], dim=1))
+    frame = frame * torch.sign(frame[:, :1].T @ first)
+    maps = []
+    for jacobian, left, right in zip(jacobians, states[:-1], states[1:], strict=True):
+        following = _minimal_rotation(left.reshape(-1).detach(), right.reshape(-1).detach()) @ frame
+        maps.append((following.T @ jacobian.detach() @ frame)[1:, 1:])
+        frame = following
+    return maps
+
+
+def init_statistics(model, x):
+    """Init-only transport: interval max, ||T_{L<-0}||, the per-block moments of the moving-frame theorem, and the
+    minimum branch RMS.
+
+    ``frobenius_drift`` sums ||A_j||_F^2 / (n - 1) - 1 (the direction-averaged |A_j v|^2 - 1); ``mean_map`` is the
+    product of tr(Ã_j) / (n - 1) over the moving-frame maps."""
+    _, recorded = _forward(model, x, record=True)
+    states = _states(recorded)
+    jacobians = block_tangent_jacobians(model, states)
+    maximum, _, _, _ = _transport_statistics(jacobians)
+    endpoint = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
+    for jacobian in jacobians:
+        endpoint = jacobian @ endpoint
+    tangent_dim = jacobians[0].shape[0] - 1
+    drift = sum(float(a.detach().square().sum()) / tangent_dim - 1 for a in jacobians)
+    mean_map = math.prod(float(torch.trace(a)) / tangent_dim for a in moving_frame_maps(jacobians, states))
+    branch_rms = min(_rms(value) for value in recorded["W_b"])
+    return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms
+
+
+def mean_map_scale(c: float) -> float:
+    """The n -> infinity mean map lambda(c) = (1 - c) / sqrt(1 - 2c + 2c^2) of one shipped block."""
+    return (1 - c) / math.sqrt(1 - 2 * c + 2 * c * c)
+
+
+def null_maps(width: int, depth: int, seed: int, kind: str):
+    """Null block maps on R^(n-1) with the shipped block's large-n form ((1 - c + c xi) I + c G) / sqrt(1 - 2c + 2c^2):
+    G_ij i.i.d. N(0, 1/n) and scalar xi ~ N(0, 1/n) match its first-order covariance, the mean is lambda(c) I and
+    E|A v|^2 = 1 exactly. ``ginibre`` uses c = L^-1/2, ``fixed_step`` c = 1/4 at every depth."""
+    if kind not in {"ginibre", "fixed_step"}:
+        raise ValueError(f"unknown null {kind!r}")
+    c = depth ** -0.5 if kind == "ginibre" else 0.25
+    generator = torch.Generator().manual_seed(seed)
+    eye = torch.eye(width - 1, dtype=D)
+    scale = width ** -0.5
+    radius = math.sqrt(1 - 2 * c + 2 * c * c)
+    return [((1 - c + c * scale * float(torch.randn((), generator=generator, dtype=D))) * eye
+             + c * scale * torch.randn(width - 1, width - 1, generator=generator, dtype=D)) / radius
+            for _ in range(depth)]
 
 
 def _interpolate(before, after, t: float):
@@ -143,6 +216,16 @@ def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
     return rows
 
 
+def init_measurement(widths, depths, seeds):
+    for width in widths:
+        for depth in depths:
+            for seed in range(seeds):
+                model, x, _, _ = build_case(width, depth, seed, "alpha_half")
+                nulls = [_transport_statistics(null_maps(width, depth, seed, kind))[0]
+                         for kind in ("ginibre", "fixed_step")]
+                yield (width, depth, seed, *init_statistics(model, x), *nulls)
+
+
 def print_measurement(rows):
     print("width depth lr seed step t max_tangent_suffix median_full_suffix max_full_suffix "
           "worst_log_growth_per_block min_branch_rms min_pre_norm_rms")
@@ -156,11 +239,19 @@ def main():
     parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.05, 0.5])
+    parser.add_argument("--init-only", action="store_true",
+                        help="init statistics of the moving-frame theorem and the two null products")
     args = parser.parse_args()
     if min(args.widths) < 2 or min(args.depths) < 1 or args.seeds < 1:
         parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
     if any(not math.isfinite(lr) or lr <= 0 for lr in args.base_lrs):
         parser.error("base learning rates must be finite and positive")
+    if args.init_only:
+        print("width depth seed max_tangent_suffix endpoint frobenius_drift mean_map min_branch_rms "
+              "null_ginibre_max null_fixed_step_max")
+        for row in init_measurement(args.widths, args.depths, args.seeds):
+            print(" ".join(str(value) if isinstance(value, int) else f"{value:.8g}" for value in row), flush=True)
+        return
     print_measurement(measurement(args.widths, args.depths, args.seeds, args.base_lrs))
 
 

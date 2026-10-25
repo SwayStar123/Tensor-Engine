@@ -115,7 +115,7 @@ def _one_step(model, x, optimizer):
             branch_changes.append((_ms(new_values["branch_norm"] - old_values["branch_norm"])) ** 0.5)
             contributions.append(new_values["res"] - old_values["res"])
         coherence = _ms(sum(contributions)) / sum(_ms(z) for z in contributions) / len(contributions)
-    return old_states[-1], new_states[-1], float(np.mean(branch_changes)), coherence
+    return old_states, new_states, float(np.mean(branch_changes)), coherence
 
 
 def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, base_lr: float = BASE_LR):
@@ -123,8 +123,8 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     for group in groups:
         group["lr"] *= lr_factor
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
-    initial, after_one, own_change, coherence = _one_step(model, x, optimizer)
-    _, after_two, _, _ = _one_step(model, x, optimizer)
+    (initial, *_), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
+    _, (*_, after_two), _, _ = _one_step(model, x, optimizer)
     return {
         "movement_1": _ms(after_one - initial) ** 0.5,
         "movement_2": _ms(after_two - initial) ** 0.5,
@@ -152,6 +152,81 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
     trace = model.train(torch.zeros(1, 1, dtype=torch.long), torch.zeros(1, 1, dtype=torch.long), 1,
                         inputs={"x": x}, loss_grads={"W_out": -torch.ones(1, 1, 1, dtype=D)})
     return trace.movement_rms(("res", depth - 1), 0, 1)
+
+
+def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarray:
+    """Shipped alpha-half path: RMS change of every stream state h_0..h_L after one step, per unit base lr."""
+    model, x, groups, _ = build_case(n, depth, seed, "alpha_half", base_lr)
+    old, new, _, _ = _one_step(model, x, EngineOptimizer(groups, betas=(0.9, 0.99)))
+    return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
+
+
+def _abs_product_moment(q):
+    """E|X||Y| for standard jointly Gaussian X, Y with correlation q."""
+    return (2 / np.pi) * (np.sqrt(1 - q * q) + q * np.arcsin(q))
+
+
+_SIGN_SOURCE = 3 / np.sqrt(np.pi) * np.sqrt(2 / np.pi)   # E[G (1/sqrt(pi) + |Z - H|) sign G'] / E[G G']
+
+
+def movement_slope_recursion(depth: int) -> np.ndarray:
+    """Width-limit d RMS(h_k change) / d base_lr after the first (sign) Adam step, k = 0..L, for the alpha-half arm.
+
+    Exact first-order Gaussian (Z-dot) calculus of the derivation in docs/research/hdepth_one_step.md, O(L^2).
+    """
+    s = depth ** -0.5
+    rho = np.sqrt((1 - s) ** 2 + s ** 2)
+    a, b = (1 - s) / rho, s / rho
+    k = np.arange(depth)
+    gamma = -k * 4 * np.sqrt(2) * s ** 3 / (np.pi * rho ** 2) - np.sqrt(2) * s / np.pi
+    beta, sign_amp = b * gamma, s ** 2 / rho
+    coherent = fresh = 0.0
+    variance = np.zeros(depth + 1)
+    for i in range(depth):
+        noise = variance[i] + 2 * gamma[i] ** 2 + (2 / np.pi - 4 / np.pi ** 2) * s ** 2
+        fresh = a * a * fresh + b * b * noise
+        lag = i - k[:i]
+        r = a ** lag
+        abs_dz = 2 * _abs_product_moment((r - a ** (lag - 1) * b) / 2)
+        cross = (beta[:i] * beta[i] * r - (beta[:i] + beta[i]) * sign_amp * _SIGN_SOURCE * r
+                 + sign_amp ** 2 * (5 / np.pi + abs_dz) * (2 / np.pi) * np.arcsin(r))
+        own = beta[i] ** 2 - 2 * beta[i] * sign_amp * _SIGN_SOURCE + sign_amp ** 2 * (5 / np.pi + 2)
+        coherent = a * a * coherent + 2 * a * (a ** (lag - 1)) @ cross + own
+        variance[i + 1] = fresh + coherent
+    return np.sqrt(variance)
+
+
+DEPTH_CORRECTIONS = ("amplitude", "zdot", "fresh", "overlap", "abs_correlation")
+
+
+def movement_slope_depth_limit(s: float = 0.0, nodes: int = 64, corrections=DEPTH_CORRECTIONS) -> float:
+    """Depth-continuum d m / d base_lr of ``movement_slope_recursion`` with the named coefficient corrections expanded
+    to first order in s = L^-1/2: s = 0 gives m_inf, the s-derivative at 0 the L^-1/2 coefficient (or, with one
+    correction named, its share)."""
+    unknown = set(corrections) - set(DEPTH_CORRECTIONS)
+    if unknown:
+        raise ValueError(f"unknown corrections {sorted(unknown)}")
+    shift = {name: s if name in corrections else 0.0 for name in DEPTH_CORRECTIONS}
+    x, weights = np.polynomial.legendre.leggauss(nodes)
+    x, weights = (x + 1) / 2, weights / 2
+    decay = 0.5 + shift["overlap"]
+    amplitude = 1 + shift["amplitude"]
+
+    def source(u):
+        return -(np.sqrt(2) / np.pi) * amplitude * (1 + 4 * u * (1 + 2 * shift["zdot"]))
+
+    def coherent(t):
+        u = t * x[:, None]
+        w = u * x[None, :]
+        r = np.exp(-(u - w) * decay)
+        kernel = (source(u) * source(w) * r - (source(u) + source(w)) * amplitude * _SIGN_SOURCE * r
+                  + amplitude ** 2 * (5 / np.pi + 2 * _abs_product_moment(r * (1 - shift["abs_correlation"]) / 2))
+                  * (2 / np.pi) * np.arcsin(r))
+        integrand = np.exp(-(2 * t - u - w) * decay) * kernel * t * t * x[:, None]
+        return 2 * weights @ integrand @ weights
+
+    coherent_profile = np.array([coherent(t) for t in x])
+    return float(np.sqrt(coherent(1.0) + (1 + 2 * shift["fresh"]) * weights @ coherent_profile))
 
 
 def compare_width_limit(result, seeds: int = 3):
@@ -445,7 +520,7 @@ def main():
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lr", type=float, default=BASE_LR)
     parser.add_argument("--drift", action="store_true")
-    parser.add_argument("--out", type=argparse.FileType("w"), help="with --drift: write the records (per-seed samples) as JSON")
+    parser.add_argument("--out", help="with --drift: write the records (per-seed samples) as JSON")
     parser.add_argument("--analyse", type=argparse.FileType("r"), nargs="+")
     parser.add_argument("--tp-compare", type=argparse.FileType("r"), nargs="+")
     args = parser.parse_args()
@@ -468,7 +543,8 @@ def main():
         results = drift_measurement(args.n, args.depths, args.seeds, [args.base_lr])
         print_measurement(results)
         if args.out:
-            json.dump(results, args.out)
+            with open(args.out, "w") as sink:
+                json.dump(results, sink)
     else:
         print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
 
