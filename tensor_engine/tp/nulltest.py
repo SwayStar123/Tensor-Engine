@@ -28,15 +28,14 @@ centered Bernoulli variable with unequal probabilities is zero mean but not sign
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
-A second test reads whole rows of a run (`compare`'s ``robust``): is the leading term of a row one the limit has, or
-Monte Carlo particle error? Its mean-square coefficient q at N particles has E q(N) = theta + w / N + o(1 / N), theta
-the limit's (exactly zero for a residue of an untested zero) and w the particle error's (the CLT variance, plus any O(1/N)
-bias of in-sample estimates). The null is a *resolved* term, theta >= w / N: the limit's share at least the error's at the
-run's own N (a smaller theta cannot be told from a residue at this N, by any test). K independent seed pairs at N and
-N / lam give L = (lam + 1) q(N) - 2 q(N / lam), with E L = (lam - 1)(theta - w / N): >= 0 under the null, and
--(lam - 1) w / N for a residue. The row is called particle error when the one-sided Student t of the K values of L is
-below the t_(K-1) quantile at ALPHA / (rows tested): family-wise level ALPHA if L is near Gaussian across seeds (an
-approximation: q of a few-entry row is chi-square like) and the seeds' particles are independent.
+A second test reads whole rows (`compare`'s ``robust``): is a row's leading term the limit's, or particle error? Its
+mean-square coefficient at N particles has E q(N) = theta + w / N + O(1 / N^2) (theta the limit's, 0 for a residue).
+The null is a resolved term, theta >= w / N (a smaller theta is not told from a residue at this N by any test). Over K
+independent seed pairs at N and N / lam, L = (lam + 1) q(N) - 2 q(N / lam) has E L = (lam - 1)(theta - w / N); the row
+is particle error when L's one-sided Student t falls below the t_(K-1) quantile at ALPHA / (rows tested). Conditions:
+independent seeds, L near Gaussian (an approximation for few-entry rows), and the O(1 / N^2) term negligible (at lam = 4
+a positive u / N^2 adds -27 u / N^2 to E L: anti-conservative; the LoRA calibration in `test_tp_limit` bounds the
+shipped rate).
 """
 from __future__ import annotations
 
@@ -61,10 +60,13 @@ def particle_dominated(full: list[float], fewer: list[float], lam: float, tests:
     coefficients over independent seeds at N and N / ``lam`` particles, ``tests`` the rows tested with it."""
     stats = [(lam + 1) * a * a - 2 * b * b for a, b in zip(full, fewer, strict=True)]
     k = len(stats)
+    if k < 2:
+        raise ValueError("the particle-noise test needs at least two seed pairs")
     mean = sum(stats) / k
     if mean >= 0:
         return False
     spread = math.sqrt(sum((x - mean) ** 2 for x in stats) / (k - 1))
+    # a negative mean the seeds agree on exactly (no spread) has t = -infinity
     return spread == 0 or mean / (spread / math.sqrt(k)) < -student.ppf(1 - alpha / tests, k - 1)
 
 

@@ -220,10 +220,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and the executed positive-epsilon row residual still needs a growing-axis scale;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
-     - the particle-noise verdict is null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25). Open: it
-       rests on a Gaussian approximation of the seed-pair statistic (no distribution-free bound at a few pairs); it fires
-       on a weak residue only at ~16 seed pairs, so `propagation_preregistered.json`'s recorded noise verdicts (old
-       1.4x rule; LoRA's are false alarms, the tied `unembed` step 2 is unchecked) are not regenerated;
+     - the particle-noise verdict is null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25). Open: a
+       distribution-free bound at few pairs (it rests on a Gaussian approximation and neglects O(1/N^2)); power ~1/2 on a
+       weak residue at 16 pairs; re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of
+       7-minute runs);
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
        re-measure the DeepSeek replicas; check Muon's rank structure against `Structure.FLAT` (class D is a documented
        convention);

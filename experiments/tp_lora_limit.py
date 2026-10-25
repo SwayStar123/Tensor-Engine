@@ -115,8 +115,9 @@ def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dic
 
 def classify(r: dict, steps: int) -> str:
     """maximal / lazy / unstable from the rows after the degenerate first steps (step >= 3). A row is evidence only if
-    it is not noise (`run`); a lazy arm's (engine: some tensors change by r^-1/2) real changes are under the limit's noise
-    floor, so it is reported as lazy as claimed, not confirmed."""
+    it is not noise (`run`: any verdict, an agreeing one too, gives way to it; the lazy count is of all such rows); a
+    lazy arm's (engine: some tensors change by r^-1/2) real changes are under the limit's noise floor, so it is reported
+    as lazy as claimed, not confirmed."""
     if "blew_up" in r:
         return "unstable (the limit's own check: " + r["blew_up"] + ")"
     late = [row for row in r["rows"] if row[2] >= 3 and row[0] in ("delta", "update")]
@@ -135,7 +136,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--opts", nargs="+", default=["adam"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 100, 200])
-    ap.add_argument("--pairs", type=int, default=16, help="seed pairs of the particle-noise test per seed")
+    ap.add_argument("--pairs", type=int, default=16, help="seed pairs of the particle-noise test per seed: a seed s uses "
+                    "s .. s + 2 pairs - 1, so the --seeds must lie at least 2 pairs apart to stay independent")
     ap.add_argument("--steps", type=int, default=5)
     ap.add_argument("--pre-steps", type=int, default=3)
     ap.add_argument("--threads", type=int, default=2)
