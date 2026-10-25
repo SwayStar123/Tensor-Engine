@@ -152,8 +152,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      any S: `attention_step2_limit_general`). Missing: (a) `Gm`/`Chol` lemmas for any `Numbering`/`Spec`;
      (b) `Heads` class membership for `fz`/`fo`/`bo`/`bz`; (c) a derived, oracle-checked closed form (⟨H_r, H_t⟩ ≠ δ
      after step 1); (d) the Heads Gram table and chain;
-   - singular-Gram batches: any positive multiplicities are done for Adam, Muon and SGD
-     (`adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Open: dependent
+   - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
+     (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Open: dependent
      distinct inputs and B > d for Adam and Muon (missing: `gram_pivots` without the nonsingular-Gram hypothesis).
      ReLU remains excluded (`KinksOK` fails);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
@@ -165,6 +165,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
+   - NormAdam (`norm_mlp_adam_*`): a numeric Monte Carlo check of the limit against the ideal program (only the
+     executed-program check exists); ε_norm = 0, a trained gain, relu;
    - iid-network-law corollaries: done for SGD, Adam, Muon (output) and ReLU SGD through `netLaw_tendsto`. Open:
      Adam+ReLU momentum, NormAdam (its `init` reads U, v like `AdamMlp.init`, so the transport should carry over),
      and the batch programs (missing: a d-column read-off pushforward and run identities from arbitrary weights).

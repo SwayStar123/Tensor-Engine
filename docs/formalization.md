@@ -752,12 +752,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   so relu excluded; ∃ y, act' y ≠ 0 and ℓ'(0) ≠ 0; the Ż term at the second forward use is nonzero); the program IS the
   executed SGD step on `Ops.linear` / `Ops.linearT` (gradients by HasDerivAt; `netsor_mlp_sgd_step_executed`); tanh with
   the logistic (or squared, y ≠ 0) loss satisfies every hypothesis and the executed output after the step converges
-  (`netsor_mlp_tanh_logistic`; the Gaussian law of the weight arrays is not restated for the network form)
+  (`netsor_mlp_tanh_logistic`; network-form law: `netsor_mlp_t_steps_network_law`)
 - [x] Later-use pivots: Gram–Schmidt in L², a use depending on a later Gaussian coordinate has a nonzero pivot
   (`netsor_later_use_pivot`); T μP SGD steps of the deep MLP (U, W and v trained; act Lipschitz, bounded, injective):
   nondegeneracy proved, every output f_0..f_T converges (`netsor_mlp_t_steps`); the T-step program is T executed SGD
-  steps by induction, so the executed outputs converge (`netsor_mlp_t_steps_executed`; the Gaussian law of the initial
-  arrays in network form is not restated)
+  steps by induction, so the executed outputs converge (`netsor_mlp_t_steps_executed`; network-form law:
+  `netsor_mlp_t_steps_network_law`)
 - [x] Round 3, the MLP programs without round 2's pivot hypotheses (`netsor_mlp_sgd_step_limit_free`,
   `netsor_mlp_t_steps_free`, `netsor_mlp_t_steps_executed_free`): act, act', ℓ' Lipschitz and act' bounded (new) only;
   not assumed: act injective / bounded, act' never 0 / not constant, ℓ' never 0 (or ℓ'(0) ≠ 0), η ≠ 0. Degree-1 test
@@ -933,7 +933,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
-network form is not restated (as for the MLP instances).
+network form is restated only for the B = 1 MLP instances (`*_network_law`).
 - [x] SGD with a batch B > 1 on the n×n MLP (`claims/batch_limit.py`): batch-mean gradient (`batch_mlp_gradient`),
   exact executed program with evaluation inputs that do not affect training (`batch_mlp_t_steps_executed`), limit with no
   pivot / rank / nondegeneracy hypothesis (act, act', ℓ' Lipschitz, act' bounded; `batch_mlp_t_steps_free`,
@@ -970,10 +970,12 @@ network form is not restated (as for the MLP instances).
   and dP after T steps (`attention_limit`, `attention_t_steps_limit`); at init the scores → 0 and attention is uniform
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
-  late. Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding, Adam, several heads
+  late (step 1 and 2 proved for d = S orthonormal tokens: `attention_step2_limit_general`). Adam: `attention_adam_t_steps_limit`,
+  conditional on t ≥ 1 W_O pivots. Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding,
+  several heads
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
-Width-only limits as in round 4 (Gaussian initialization and executed ops; iid-network-law corollaries remain open).
+Width-only limits as in round 4 (Gaussian initialization and executed ops; no iid-network-law corollaries here).
 - [x] Pre-norm residual stream (`claims/prenorm_limit.py`; x_(l+1) = x_l + c W_l act(`Ops.rmsnormGain` γ,ε (x_l))/√n,
   readout ⟨v, x_L⟩/n, fixed scalar γ, c = c0 L^−α; μP unit gauge with η_W = η0 L^(2α−1), which is the engine's table for this
   graph, `test_engine_rules`):
