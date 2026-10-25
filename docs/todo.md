@@ -368,15 +368,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
           horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
           dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
-        - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, its
-          positivity inventory, and checked formal term selection are implemented and regression-tested. Open: derive the stated full operator-norm
-          premise from the residual transform; an aligned action scale alone does not imply it. Lean does not model the
-          grown-map routing (decision B; gap in `docs/formalization.md`). Separately, establish
-          the propagated-channel policy for general gradient histories beyond the finite one-step check.
-          Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
-          histories, remains a separate stated assumption.
-          Validation: measure the cross-layer coherence of grown-map propagation on a small trained pretrained-block
-          or mHC replica (validation only, never an input).
+        - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
+          (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
+          sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
+          one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. Validation
+          only: the cross-layer coherence of grown-map propagation on a small trained pretrained-block or mHC replica.
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the
@@ -443,10 +439,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
       - **(c)** regenerate the map after a complete Lean build.
-      - **(A)** (rules lead) a 4-channel Lean rule model (PROP, PROP_GROWN): `ChangeR`'s prop as an upper sum over
-        [prop, grown], pair-valued soundness and sweep, and a stated assumption that the prop x grown cross terms
-        dropped by mul / contract / attend are dominated. Today Lean's `prop` is the merged channel max(PROP,
-        PROP_GROWN) and the init-map / grown-map routing is verified in Python only (P0.7.4).
+      - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
+        `docs/formalization.md`.
    5. **P0.8.5 completed; see `done.md`.**
 
       Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not

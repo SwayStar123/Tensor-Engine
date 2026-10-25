@@ -85,7 +85,8 @@
 
 - **P0.7.4 propagation split, partial (2026-10-25).** Zero-init residual branches derive at alpha = 1/2;
   parameter-on-change terms route by the acting map (init map: PROP, independent over depth; grown map: PROP_GROWN,
-  coherent), each reading with its own assumption; depth_read routes its output terms, and checks every logit change.
+  coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
+  including a random query's on a changed (unit) key.
   A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
   proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
   PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.

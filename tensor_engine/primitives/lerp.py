@@ -51,7 +51,7 @@ class Lerp(Primitive):
         update = rules._present_terms(LERP_DELTA, (3, 4), mu=p.mu, a=a, b=b)
         grown = rules._present_terms(LERP_DELTA, (5, 6), grown=p.grown, da=da, db=db)
         acted = rules.parameter_dx_terms(ctx, init, grown, decorrelates=True)    # mean-zero random weights
-        if ctx.channel not in (rules.Channel.PROP, rules.Channel.PROP_GROWN):
+        if ctx.channel not in (rules.Channel.PROP, rules.Channel.PROP_GROWN):      # the claim's order, as Lean
             return direct + init + update + grown
         return direct + update + acted
 

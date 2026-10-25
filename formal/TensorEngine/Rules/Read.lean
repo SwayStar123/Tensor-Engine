@@ -60,23 +60,21 @@ def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   | some (_, s) => s
   | none => a.propagation.default
 
-/-- `primitives.depth_read._logit_change`: changes of the learned query's logits: its update, its init part acting
-    on each changed source (the merged `prop` channel keeps the init-map and grown-map terms together), and its grown
-    part. -/
+/-- `primitives.depth_read._logit_change`: the query's update, and its init and grown parts on a changed (unit) key. -/
 def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     RuleM (List Exp) := do
   let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
-  let changed := dxs.filterMap id
+  let changed := dxs.any Option.isSome
   let gain ← propagationGain op.outputSize Exp.one (shareOf op a)
   let update := match p.bind (·.mu) with
     | none => []
     | some mu => gains.map (mu.add ·)
   let init := match p.bind (·.sigma) with
+    | some sigma => if changed then [sigma.add gain] else []
     | none => []
-    | some sigma => changed.map fun d => (sigma.add gain).add d
   let grown := match p.bind (·.grown) with
+    | some g => if changed then gains.map (g.add ·) else []
     | none => []
-    | some g => gains.flatMap fun u => changed.map fun d => (g.add u).add d
   return update ++ init ++ grown
 
 /-- claims.LINEAR_LOOKUP's `fan_in` constant: the exponent of the number of nonzero terms of a lookup's sum. -/

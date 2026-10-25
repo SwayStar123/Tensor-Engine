@@ -58,7 +58,7 @@ class Gain(Primitive):
         update = rules._present_terms(GAIN_DELTA, (1,), mu=p.mu, x=xs[0])
         grown = rules._present_terms(GAIN_DELTA, (2,), grown=p.grown, dx=dxs[0])
         acted = rules.parameter_dx_terms(ctx, init, grown, decorrelates=False)    # constant init
-        if ctx.channel not in (rules.Channel.PROP, rules.Channel.PROP_GROWN):
+        if ctx.channel not in (rules.Channel.PROP, rules.Channel.PROP_GROWN):      # the claim's order, as Lean
             return init + update + grown
         return update + acted
 

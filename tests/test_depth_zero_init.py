@@ -435,7 +435,7 @@ def test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not():
     ("propagation", "init_gain"),
     [(Propagation(default=None), Mono.of(width="1/2")), (Propagation(default=Mono()), Mono.of(width=1))],
 )
-def test_depth_read_init_query_reads_a_width_growing_change_through_the_propagation_split(propagation, init_gain, dx):
+def test_depth_read_init_query_reads_a_changed_unit_key_through_the_propagation_split(propagation, init_gain, dx):
     graph = Graph()
     feature = graph.dim("feature", width=1)
     x = graph.input("x", feature, encoding="dense")
@@ -447,11 +447,11 @@ def test_depth_read_init_query_reads_a_width_growing_change_through_the_propagat
 
     terms = rules.delta(op, [Mono()], [dx], scales, ctx)
 
-    assert terms == [dx, init_gain + dx]
+    assert terms == [dx, init_gain]        # a key is RMS-normalised: any change moves it by at most the unit scale
     assert ctx.emitted == []
 
 
-def test_depth_read_logit_change_has_a_term_per_changed_source():
+def test_depth_read_key_change_is_relative_to_a_small_source():
     graph = Graph()
     feature = graph.dim("feature", width=1)
     x = graph.input("x", feature, encoding="dense")
@@ -460,10 +460,12 @@ def test_depth_read_logit_change_has_a_term_per_changed_source():
     scales = rules.ParamScales(Mono(), None, None)
     ctx = _DeltaContext(rules.Channel.PROP)
     ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
-    big = Mono.of(width="1/2")
+    small = Mono.of(width="-1/2")
 
-    assert depth_read._logit_change(op, [Mono.of(width="-1/2"), big], scales, ctx) == (
-        [], [Mono.of(width=1) + Mono.of(width="-1/2"), Mono.of(width=1) + big], [])
+    # sources of scale n^-1/2 changing by n^-1/2: their keys change by O(1), not by n^-1/2
+    terms = rules.delta(op, [small, small], [small, small], scales, ctx)
+    assert depth_read._logit_change(op, [small, small], scales, ctx) == ([], [Mono.of(width=1)], [])
+    assert terms[2:] == [Mono.of(width=1) + small, Mono.of(width=1) + small]
     assert depth_read._logit_change(op, [None, None], scales, ctx) == ([], [], [])
 
 

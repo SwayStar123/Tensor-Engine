@@ -726,7 +726,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             path_inputs = [forward_alternatives[t] for t in op.inputs]
             forward_alternatives[out] = _forward_paths(op, forward_terms, path_inputs)
         for index in op.attrs.get("imposed_scale_inputs", ()):
-            if init_zero[op.inputs[index]]:
+            if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
                 continue
             terms = forward_alternatives[op.inputs[index]]
             if (op.param is not None and index in primitives.of(op).parameter_scaled_inputs(op)

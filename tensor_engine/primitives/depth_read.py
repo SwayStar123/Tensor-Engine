@@ -256,15 +256,17 @@ class DepthRead(Primitive):
 
 
 def _logit_change(op, dxs, p, ctx) -> tuple[list, list, list]:
-    """The logit-change terms of the query's update, of its init part and of its grown part on the sources' changes."""
+    """The logit-change terms of the query's update on the unit keys, and of its init and grown parts on the keys'
+    change. A key is its source RMS-normalised, so a changed source moves it by at most the unit scale, whatever the
+    source's own change (relative to an entry's scale, which the stack's one scale does not resolve)."""
     a = ctx.assumptions
     # A pseudo-query is a readout: its scalar output makes every flat update rank one regardless of its use count.
     gains = rules.update_gains(op.output.size, ONE, _structure(op, a), op.attrs.get("positions", ONE))
     update = [] if p is None or p.mu is None else [p.mu + gain for gain in gains]
-    changed = [dx for dx in dxs if dx is not None]       # a term per changed source: their maximum is the largest's
+    changed = any(dx is not None for dx in dxs)
     gain = rules.propagation_gain(op.output.size, ONE, rules.built_share(a, op))
-    init = [] if p is None or p.sigma is None else [p.sigma + gain + dx for dx in changed]
-    grown = [] if p is None or p.grown is None else [p.grown + g + dx for g in gains for dx in changed]
+    init = [p.sigma + gain] if changed and p is not None and p.sigma is not None else []
+    grown = [p.grown + g for g in gains] if changed and p is not None and p.grown is not None else []
     return update, init, grown
 
 

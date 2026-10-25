@@ -408,15 +408,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`rule_model_forward_graph_from_claims`, via an inductive of per-op hypotheses), backward (reverse order, ops reading a
   tensor in several slots), change channels (`change_graph_sound`; linear's emitted local term). The model's
   `deltaChannels` equals `solve._delta_terms` (differential test, 45,517 queries)
-- [ ] **Depth coherence gap (P0.7.4, decision B).** The engine splits a propagated change into PROP (init map,
-  independent over depth) and PROP_GROWN (grown map, coherent); the Lean model keeps three channels, with `prop` the
-  merged max(PROP, PROP_GROWN) read independently over depth. On residual, depth_push and hyper_residual the
-  engine's coherent grown read is above Lean's `prop`, so Lean does not certify those larger exponents (nor
-  `rules.grown_response`'s near-identity requirement; `delta_residual_sound` covers shared / local / prop). There the
-  differential test compares Lean exactly with `_lean_reading()` (the engine with routing off and PROP_GROWN read as
-  PROP; its answer must be bounded by the engine's); everywhere else the merged answer equals Lean exactly. The
-  4-channel model is todo P0.8.4 (A). `forced_response_near_identity` (Proofs/HDepth/ForcedResponse.lean) proves the
-  depth-uniform response the grown-map requirement rests on, as a claim, not through the rule model.
+- [ ] **Depth coherence gap (P0.7.4, decision B).** Lean keeps three channels; its `prop` is the engine's
+  max(PROP, PROP_GROWN) read independently over depth. On residual, depth_push and hyper_residual the engine's
+  coherent PROP_GROWN read (and residual's near-identity requirement) is above it, so Lean does not certify those
+  exponents; there the differential test compares Lean exactly with `_lean_reading()` (routing off, PROP_GROWN read
+  as PROP), elsewhere with the engine. The 4-channel model is todo P0.8.4 (A).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + three channels, final streams,
   convergence, sweep count) with solve: 131 sweeps, 45,649 queries, all equal. Proved: sweeps only grow the streams;

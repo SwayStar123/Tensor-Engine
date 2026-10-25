@@ -10,9 +10,9 @@ scales, context (channel, resolved multiplier, exact input scale, assumptions) b
 `init_gain`, `update_gains`, `propagation_gain`, `_effective_count` and `_prune` are also queried directly on a grid.
 
 Equality is exact: the same list of monomials in the same order (rational exponents), the same checks, the same
-emitted terms. All queries go through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
-
-Lean's one `prop` channel is the engine's merged PROP / PROP_GROWN change: see `merged_prop` and `LEAN_BELOW_MERGED`.
+emitted terms; in Lean's one `prop` channel, the engine's merged PROP / PROP_GROWN change, the same sets (their
+consumers take a maximum or a conjunction): see `merged_prop` and `LEAN_BELOW_MERGED`. All queries go through one
+executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
 
 The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.lean): for every derivation, the
 Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
@@ -45,7 +45,6 @@ import functools
 import importlib
 import pickle
 import random
-from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -531,14 +530,8 @@ def _distinct_sorted(items) -> list:
 
 
 def merged_prop(by_channel: dict) -> tuple:
-    """Python's answer to a query in the Lean model's `prop` channel, the one merged propagated change.
-
-    The engine splits the propagated stream change into PROP (through init maps, read independently over depth) and
-    PROP_GROWN (through grown maps, read coherently); the Lean model keeps one channel, `prop`, for their merged value
-    max(PROP, PROP_GROWN). The total propagated change is at most the sum of the two, within a factor 2 of their max,
-    so the merged value bounds it at the exponent level. The Lean model reads the merged value independently over
-    depth, so on the op kinds of `LEAN_BELOW_MERGED` (coherent PROP_GROWN read) Lean's `prop` is BELOW this answer: it
-    under-reads the engine there, and theorems about Lean's `prop` do not cover the coherent read. Correspondence:
+    """Python's answer to a query in the Lean model's `prop` channel: the merged max(PROP, PROP_GROWN) change (Lean
+    reads it independently over depth, so it is below this answer on `LEAN_BELOW_MERGED`). Correspondence:
     * incoming: Lean's `dxs_p` (and a stream's `prop` value) is the merged change M; Python is run with M in BOTH
       incoming channels (one `rules.delta` call per channel, or one `_delta_terms` with both set to M);
     * outgoing: a term either run returns or emits into PROP or PROP_GROWN is a term of Lean's `prop` (a routing
@@ -588,7 +581,8 @@ def _bounded(op, merged: tuple, lean: tuple) -> tuple:
     """``merged``, flagged `_AtLeast` (carrying ``lean``) where it is above the Lean model's answer."""
     if merged == lean:
         return merged
-    # each Lean term is bounded by a merged one (a coherent depth sum replaces Lean's independent one: bigger, not more)
+    # each Lean term is bounded by a merged one (a coherent depth sum replaces Lean's independent one: bigger, not more);
+    # the real guards are the kind list below and the exact comparison of Lean with `lean`
     assert all(any(t.le(m) for m in merged[0]) for t in lean[0]) and all(c in merged[1] for c in lean[1]) and (
         lean[2] == merged[2]), ("the merged answer must bound the Lean model's", lean, merged)
     assert op.kind in LEAN_BELOW_MERGED, f"{op.kind}: the merged answer is above the Lean model's; add a reason"
@@ -1706,13 +1700,14 @@ def test_merged_prop_keeps_a_value_only_the_grown_channel_has():
 
 
 def test_bounded_flags_a_merged_answer_above_the_lean_one_and_agrees_only_on_the_lean_answer():
+    from types import SimpleNamespace
     residual, linear = SimpleNamespace(kind="residual"), SimpleNamespace(kind="linear")
     a, b = Mono.of(width=1), Mono.of(depth=1)
     lean, merged = _expected([a]), _expected([a, b])
     assert not isinstance(_bounded(residual, lean, lean), _AtLeast)
     flagged = _bounded(residual, merged, lean)
     assert isinstance(flagged, _AtLeast) and flagged == merged and flagged.lean == lean
-    with pytest.raises(AssertionError, match="must contain"):
+    with pytest.raises(AssertionError, match="must bound"):
         _bounded(residual, _expected([b]), lean)
     with pytest.raises(AssertionError, match="add a reason"):
         _bounded(linear, merged, lean)

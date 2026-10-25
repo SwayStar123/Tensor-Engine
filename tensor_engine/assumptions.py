@@ -195,9 +195,9 @@ GROWN_MAP_ATTAINMENT = Stated(
 GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
     "For every depth L and block l, assume the grown map's full operator norm ||A_l^(L) - I|| is at most its "
-    "engine-computed aligned action scale (not implied by one propagated direction or by low rank); the rule requires "
-    "exponent at most -1. If grown-map propagation were incoherent across layers (unproved), writers acting on it "
-    "could take looser rules (e.g. L^-1/2 instead of L^-1).",
+    "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
+    "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
+    "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(

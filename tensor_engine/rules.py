@@ -164,10 +164,10 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
     blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
     coherent in its part built through the matrix's transpose and is read aligned whole (the Cauchy--Schwarz upper
-    bound of claims.RESIDUAL_DEPTH_SUMS part (2)); a change
-    propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
-    blocks share their weights (``tied``); the copies' deviations the updates cause ("deviation") add as the updates
-    do; a noise drawn per block is independent."""
+    bound of claims.RESIDUAL_DEPTH_SUMS part (2)); a stream change acted on by each block's independent mean-zero init
+    map ("prop") adds independently unless the blocks share their weights (``tied``), by a grown map ("prop_grown")
+    coherently; the copies' deviations the updates cause ("deviation") add as the updates do; a noise drawn per block
+    is independent."""
     if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION) or (
             tied and channel == Channel.PROP):
         return Coherence.ALIGNED
@@ -175,9 +175,9 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
 
 
 def grown_response(depth: Mono, per_block, stream, ctx: RuleContext, op: Op) -> list:
-    """Bound a coherently accumulated grown-map action: the near-identity response (claims.FORCED_RESPONSE_NEAR_IDENTITY)
-    and the coherent depth sum of the per-block actions (claims.RESIDUAL_DEPTH_SUMS); the latter is dominated while the
-    near-identity row holds and keeps the bound sound where it is violated."""
+    """A stream change compounded through L near-identity grown maps: the incoming change times the response's depth
+    exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY, which needs per-block action at most L^-1 relative to the stream:
+    required), plus the coherent depth sum of the per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)."""
     relative = per_block - stream
     ctx.require_le(
         per_block + depth,
