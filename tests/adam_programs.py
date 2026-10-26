@@ -7,7 +7,9 @@ hidden matrix, written as the program of the claims (`Programs.AdamMlp` / `Progr
   * `SingleInputMlp(act)`: the network trained on the single input x0 = (1, 0), for act = tanh or relu: its row
     trajectory (`steps`), program (`prog`), executed program at width n (`run_exec`), forward pass (`net`), the
     shipped optimizer's run (`train`), and the two checks that compare them
-    (`check_executed_program_is_the_shipped_run`, `check_engine_rules_are_this_network`).
+    (`check_executed_program_is_the_shipped_run`, `check_engine_rules_are_this_network`);
+  * `check_limit`: executed program moments against a Monte Carlo of the ideal program (tests/test_claims_norm_adam.py,
+    tests/test_claims_attention_adam.py).
 The batch network (tests/test_claims_adam_batch.py) has its own trajectory and program and reuses the first group.
 """
 from __future__ import annotations
@@ -21,6 +23,8 @@ from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
+
+from .tp_helpers import _limit_m
 
 D = torch.float64
 ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 2
@@ -91,6 +95,37 @@ def run_program(prog, n, gen, shared=(0,)):
         else:
             g.append(torch.randn(n, generator=gen, dtype=D))
     return g, m, [Ws[a] for a in shared]
+
+
+def mc_limit(make_prog, idx, keys, seeds, samples):
+    """The ideal program's limit moments of `keys` (moment index `idx(key)`) by Monte Carlo (`_limit_m`, outer
+    functions as averages over the limit samples), averaged over independent seeds; returns (mean, s.e.)."""
+    v = np.array([[m[idx(k)] for k in keys]
+                  for m in (_limit_m(make_prog(), samples=samples, seed=s)[3] for s in range(seeds))])
+    return v.mean(axis=0), v.std(axis=0, ddof=1) / math.sqrt(seeds)
+
+
+def check_limit(make_prog, make_mutated, idx, keys, zero_keys, samples, seeds_lim, seeds_exec, shared=(0,)):
+    """Executed moments at n = 128 and 2048 against the Monte Carlo limit: the RMS gap shrinks with the width, the
+    n = 2048 means lie within z = 4 combined standard errors (both measured here) of the limit on the discriminating
+    `keys`, and on `zero_keys` (limit exactly 0) both the executed means and the Monte Carlo are within that bound of 0.
+    ``make_prog()`` builds a fresh program (its closures may cache per run), ``make_mutated()`` a wrong one whose limit
+    the caller must reject. Returns (mean, limit, mutated limit, bound) on `keys`."""
+    lim, se = mc_limit(make_prog, idx, keys + zero_keys, seeds_lim, samples)
+    mut, _ = mc_limit(make_mutated, idx, keys, max(2, seeds_lim // 2), samples)
+    vals = {n: np.array([[m[idx(k)] for k in keys + zero_keys]
+                         for m in (run_program(make_prog(), n, torch.Generator().manual_seed(1000 * n + s),
+                                               shared=shared)[1] for s in range(reps))])
+            for n, reps in ((128, seeds_exec // 2), (2048, seeds_exec))}
+    rms = {n: np.sqrt(((v - lim) ** 2).mean(axis=0)) for n, v in vals.items()}
+    assert np.all(rms[2048] < rms[128]), rms                          # the gap shrinks with the width
+    bound = 4 * np.sqrt(se ** 2 + vals[2048].var(axis=0, ddof=1) / len(vals[2048]))
+    mean = vals[2048].mean(axis=0)
+    k = len(keys)
+    assert np.all(np.abs(lim[:k]) > 2 * bound[:k]), (lim, bound)     # the keys discriminate
+    assert np.all(np.abs(mean[:k] - lim[:k]) < bound[:k]), (mean, lim, bound)
+    assert np.all(np.abs(mean[k:]) < bound[k:]) and np.all(np.abs(lim[k:]) < bound[k:]), (mean, lim, bound)
+    return mean[:k], lim[:k], mut, bound[:k]
 
 
 def f_instr(t):

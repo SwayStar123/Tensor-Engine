@@ -153,7 +153,7 @@ def adam_mlp_tanh_network_law_identity : Prop :=
         - ∫ ξ, f (fun d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2 (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ) (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamMlp.K T))|})
         Filter.atTop (nhds 0))
 
-/-- The conclusions of `norm_mlp_adam_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps of the RMS-normalised MLP with frozen gain (`NormAdam.run`). Same hypotheses (`NormAdamExec.Reg c`: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0; and `NormAdamExec.AllPivots`). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, x1_t, h2_t, v_t, δh2_t (`NormAdamExec.stateQ`) converges to its limit expectation. Proof: U's second column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off of four distinct program blocks pushes the array law to `netLawD 2` (`netLaw_tendsto_unused`). Non-vacuity: `norm_mlp_adam_tanh_network_law`.
+/-- The conclusions of `norm_mlp_adam_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps of the RMS-normalised MLP with frozen gain (`NormAdam.run`). Same hypotheses (`NormAdamExec.Reg c`: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0; and `NormAdamExec.AllPivots`). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, x1_t, h2_t, v_t, δh2_t (`NormAdamExec.stateQ`) converges to its limit expectation. Proof: U's second column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off of four distinct program blocks pushes the array law to `netLawD 2` (`netLaw_tendsto_cols`). Non-vacuity: `norm_mlp_adam_tanh_network_law`.
     Used by: the limit of `norm_mlp_adam_t_steps_limit` for the normalised network's own iid-Gaussian initialization. -/
 def norm_mlp_adam_t_steps_network_law_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.NormAdamExec.Reg c →
@@ -184,6 +184,25 @@ def norm_mlp_adam_tanh_network_law_identity : Prop :=
           Programs.NormAdamExec.stateQ c (Programs.NormAdamExec.run c (Programs.AdamMlp.networkState θ) (sel d).2) (sel d).1 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
         Filter.atTop (nhds 0))
+
+/-- The output limit of `norm_mlp_executed_limits` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), trained on x0 = (1, 0) by t ≤ T executed μP SGD steps of the RMS-normalised MLP (`NormNet.runN`, the step of `NormNet.stateN` from any weights). Same hypotheses: act, act', ℓ' Lipschitz, act' bounded, norm eps ε > 0; any η, γ. Then the output converges in probability to the limit moment f*_t (`NormNet.momStarN` at `oI T t`). Proof: `stateN` is `runN` from the program's first two G-vars, the Gaussian columns of blocks 1 and 2 (`NormNet.RwN_eq_gaussianColumn`); U's second column is unused at x0 (`NormNet.runN_replace_second`); the run is measurable; `netLaw_tendsto_cols` transports. Non-vacuity: `norm_mlp_tanh_network_law`.
+    Used by: the output limit of `norm_mlp_executed_limits` for the normalised network's own iid-Gaussian initialization. -/
+def norm_mlp_t_steps_network_law_identity : Prop :=
+  ∀ (act dact dl : ℝ → ℝ) (η γ ε : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
+    (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ζ ≤ |Programs.NormNet.netOutN act ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1
+        (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0]
+      - Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.oI T t)|}) Filter.atTop
+      (nhds 0)
+
+/-- For tanh with the logistic loss, every η, γ, norm eps ε > 0 and T: from iid N(0, 1) initial weights (`netLawD 2`), the executed output of the RMS-normalised MLP after t ≤ T μP SGD steps converges in probability to its limit moment. No hypothesis beyond ε > 0 (`norm_mlp_tanh_logistic` discharges the rest).
+    Used by: non-vacuity of `norm_mlp_t_steps_network_law`. -/
+def norm_mlp_tanh_network_law_identity : Prop :=
+  ∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ζ ≤ |Programs.NormNet.netOutN Real.tanh ε γ (Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t).2.1
+        (Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t).1 (Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t).2.2 ![1, 0]
+      - Programs.NormNet.momStarN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε)
+        η γ T (Programs.NormNet.oI T t)|}) Filter.atTop (nhds 0)
 
 /-- The conclusions of `adam_relu_t_steps_limit_momentum` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps with momentum of the relu MLP (`AdamRelu.rcfg`: act = relu, act' = 1[· > 0], relu'(0) = 0 as torch). Same hypotheses (ℓ' Lipschitz and never 0; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0). Then the output converges in probability to E[v*_t relu(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, relu(h1_t), h2_t, v_t, δh2_t (`AdamMlp.stateQ`) converges to its limit expectation. Proof: the transport of `adam_mlp_t_steps_network_law` (`AdamMlp.out_netLaw`, `avg_netLaw`) needs only measurable act, act', ℓ' (relu' is measurable, not continuous). Non-vacuity (second conjunct): the logistic loss's ℓ' is Lipschitz and never 0.
     Used by: the limit of `adam_relu_t_steps_limit_momentum` for the network's own iid-Gaussian initialization. -/

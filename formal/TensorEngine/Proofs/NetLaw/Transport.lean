@@ -169,4 +169,37 @@ theorem netLaw_tendsto_unused {M : ℕ} (hM : 3 < M)
   · fin_cases j <;> simp [blkI, Fin.ext_iff]
   · simpa only [hB] using fun ε hε => h ε hε
 
+/-- **Transfer for programs whose network is read from their first two G-vars** g_0, g_1 (U = [g_0, 0], W = block 0,
+    v = g_1, the G-vars being the Gaussian columns of blocks 1 and 2): a limit of an observable that does not read U's
+    second column holds under `netLawD 2`. -/
+theorem netLaw_tendsto_cols {M : ℕ} (hM : 3 < M)
+    (G : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hG : ∀ n, Measurable (G n))
+    (hinv : ∀ n θ z, G n (replaceSecond θ.1 z, θ.2) = G n θ) (g : ∀ n, (Idx M n → ℝ) → Fin n → ℕ → ℝ)
+    (hg0 : ∀ n Ws, (fun i => g n Ws i 0) = gaussianColumn Ws (blkI hM 1))
+    (hg1 : ∀ n Ws, (fun i => g n Ws i 1) = gaussianColumn Ws (blkI hM 2)) {L : ℝ}
+    (h : InProb.ToConst (M := M) (fun n Ws => G n ((fun i => ![g n Ws i 0, 0]), blk Ws (blkI hM 0),
+      fun i => g n Ws i 1)) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |G n θ - L|}) atTop (𝓝 0) := by
+  refine netLaw_tendsto_unused hM G hG hinv ?_
+  have e : ∀ n (Ws : Idx M n → ℝ), ((fun i => ![g n Ws i 0, 0]), blk Ws (blkI hM 0), fun i => g n Ws i 1) =
+      ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]), blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2)) := by
+    intro n Ws
+    rw [← hg0, ← hg1]
+  simpa only [e] using h
+
+/-- `netLaw_tendsto_cols` for the average of a continuous f of D per-coordinate quantities Q. -/
+theorem netLaw_tendsto_avg_cols {M D : ℕ} (hM : 3 < M)
+    (Q : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → Fin D → Fin n → ℝ)
+    (hQ : ∀ n d i, Measurable fun θ => Q n θ d i) (hinv : ∀ n θ z, Q n (replaceSecond θ.1 z, θ.2) = Q n θ)
+    {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) (g : ∀ n, (Idx M n → ℝ) → Fin n → ℕ → ℝ)
+    (hg0 : ∀ n Ws, (fun i => g n Ws i 0) = gaussianColumn Ws (blkI hM 1))
+    (hg1 : ∀ n Ws, (fun i => g n Ws i 1) = gaussianColumn Ws (blkI hM 2)) {L : ℝ}
+    (h : InProb.ToConst (M := M) (fun n Ws => (∑ i, f fun d => Q n ((fun i => ![g n Ws i 0, 0]),
+      blk Ws (blkI hM 0), fun i => g n Ws i 1) d i) / n) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |(∑ i, f fun d => Q n θ d i) / n - L|}) atTop
+      (𝓝 0) :=
+  netLaw_tendsto_cols hM (fun n θ => (∑ i, f fun d => Q n θ d i) / n)
+    (fun n => (Finset.measurable_sum _ fun i _ => hf.measurable.comp (measurable_pi_iff.2 fun d => hQ n d i)).div_const _)
+    (fun n θ z => by simp only [hinv]) g hg0 hg1 h
+
 end TensorEngine.Programs.GenX

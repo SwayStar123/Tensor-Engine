@@ -6,7 +6,7 @@
    * U's second column is unused (x0 = (1, 0)): replacing it changes nothing else (`muRun_replace_second`);
    * the program's first two G-vars are the Gaussian columns of its blocks 1 and 2 (`muRw_eq_gaussianColumn`);
    * the run is measurable in the weights (`measurable_muRun`; Newton–Schulz is a polynomial map after the
-     Frobenius normalisation); then `netLaw_tendsto_unused`. -/
+     Frobenius normalisation); then `netLaw_tendsto_cols`. -/
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Muon.TauPos
 
@@ -161,9 +161,12 @@ theorem muon_out_limit_netLaw {T : ℕ} (ha : Lip act) (hd : Lip dact) (hl : Lip
       - muMomStar T μ ks (nzExec ε0) act dact dl η lam (outIdx T t)|}) atTop (𝓝 0) := by
   have h3 := three_lt_tK T
   have hlim := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ).2.2.2 t ht
-  refine netLaw_tendsto_unused h3
+  refine netLaw_tendsto_cols h3
     (fun n θ => netOut act (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1
-      (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]) (fun n => ?_) (fun n θ z => ?_) ?_
+      (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]) (fun n => ?_) (fun n θ z => ?_)
+    (fun n Ws i k => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i k)
+    (fun n Ws => (muRw_eq_gaussianColumn μ ks act dact dl η lam ε0 T Ws).1)
+    (fun n Ws => (muRw_eq_gaussianColumn μ ks act dact dl η lam ε0 T Ws).2) ?_
   · have hm := measurable_muRun μ ks act dact dl η lam ε0 (n := n) ha.continuous hd.continuous hl.continuous t
     have ha' := ha.continuous.measurable
     unfold netOut netH2 netH1
@@ -171,11 +174,8 @@ theorem muon_out_limit_netLaw {T : ℕ} (ha : Lip act) (hd : Lip dact) (hl : Lip
     fun_prop
   · obtain ⟨hrest, hU⟩ := muRun_replace_second μ ks act dact dl η lam ε0 θ z t
     simp only [hU, congrArg (fun p => p.1) hrest, congrArg (fun p => p.2.1) hrest, netOut_replace_second]
-  · refine fun ε hε => (hlim ε hε).congr fun n => congrArg _ (Set.ext fun Ws => ?_)
-    obtain ⟨h0, h1⟩ := muRw_eq_gaussianColumn μ ks act dact dl η lam ε0 T Ws
-    have h0' : gaussianColumn Ws (blkI h3 1) = fun i => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 0 := h0.symm
-    have h1' : gaussianColumn Ws (blkI h3 2) = fun i => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 1 := h1.symm
-    simp only [Set.mem_setOf_eq, muState_eq_muRun, h0', h1']
+  · refine fun ε hε => (hlim ε hε).congr fun n => ?_
+    simp only [muState_eq_muRun]
     rfl
 
 end TensorEngine.Programs.GenX.Muon

@@ -22,8 +22,7 @@ import torch
 from tensor_engine import torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, ETA, adam_hist, groups, outer_avg, outer_avg_T, run_program
-from .tp_helpers import _limit_m
+from .adam_programs import BETAS, ETA, adam_hist, check_limit, groups, outer_avg, outer_avg_T, run_program
 
 D = torch.float64
 GAMMA, EPS_N, T = 1.3, 0.2, 2
@@ -39,24 +38,12 @@ def _s(mu):
     return 1.0 / math.sqrt(max(mu, 0.0) + EPS_N)
 
 
-def mu_i(t):
-    return 2 + 5 * t
+# Per step t: the moment / instruction offsets (+ 5 t) of μ_t, the forward use of W, f_t, the transposed use, τ_t.
+IDX = {"mu": 2, "f": 3, "o": 4, "b": 5, "tau": 6}
 
 
-def f_i(t):
-    return 3 + 5 * t
-
-
-def o_i(t):
-    return 4 + 5 * t
-
-
-def b_i(t):
-    return 5 + 5 * t
-
-
-def tau_i(t):
-    return 6 + 5 * t
+def idx(key, t):
+    return IDX[key] + 5 * t
 
 
 def _steps(g, m, lib, cache, normalise=True):
@@ -70,32 +57,32 @@ def _steps(g, m, lib, cache, normalise=True):
         a = act(h1)
         s = {"h1": h1, "a": a}
         st.append(s)
-        if mu_i(t) >= len(m):
+        if idx("mu", t) >= len(m):
             return st
-        s["mu"] = m[mu_i(t)]
+        s["mu"] = m[idx("mu", t)]
         sc = _s(s["mu"]) if normalise else 1.0
         s["x1"] = GAMMA * a * sc
-        if f_i(t) >= K:
+        if idx("f", t) >= K:
             return st
         dds, x1s = [st[r]["dd"] for r in range(t)], [st[r]["x1"] for r in range(t)]
         if ("F", t) not in cache:
             cache["F", t] = outer_avg(dds, x1s, s["x1"], lib)
-        s["h2"] = g[f_i(t)] - ETA * cache["F", t]
+        s["h2"] = g[idx("f", t)] - ETA * cache["F", t]
         s["v"] = g[1] - ETA * vsum
-        if o_i(t) >= len(m):
+        if idx("o", t) >= len(m):
             return st
-        s["f"] = m[o_i(t)]
+        s["f"] = m[idx("o", t)]
         s["dd"] = dl(s["f"]) * s["v"] * dact(s["h2"])
         gv.append(dl(s["f"]) * act(s["h2"]))
         vsum = vsum + adam_hist(gv, lib)
-        if b_i(t) >= K:
+        if idx("b", t) >= K:
             return st
         if ("B", t) not in cache:
             cache["B", t] = outer_avg_T(dds, x1s, s["dd"], lib)
-        s["dx"] = g[b_i(t)] - ETA * cache["B", t]
-        if tau_i(t) >= len(m):
+        s["dx"] = g[idx("b", t)] - ETA * cache["B", t]
+        if idx("tau", t) >= len(m):
             return st
-        s["dA"] = GAMMA * s["dx"] * sc - a * m[tau_i(t)] * sc ** 3
+        s["dA"] = GAMMA * s["dx"] * sc - a * m[idx("tau", t)] * sc ** 3
         gu.append(dact(h1) * s["dA"])
         h1 = h1 - ETA * adam_hist(gu, lib)
         t += 1
@@ -170,14 +157,6 @@ def test_executed_program_is_the_shipped_adam_run():
     assert (run[T]["h1"] - run[0]["h1"]).abs().mean() > 0.05        # and the first layer (features) by Theta(1)
 
 
-def _limit_f(normalise, seeds, samples=4000):
-    """The ideal program's limit outputs f*_1, f*_2 by Monte Carlo (`_limit_m`; the outer functions Fs, Gs as averages
-    over the same limit samples, i.e. the consistent pair), averaged over independent seeds; returns (mean, s.e.)."""
-    f = np.array([[_limit_m(_prog(normalise), samples=samples, seed=s)[3][o_i(t)] for t in (1, 2)]
-                  for s in range(seeds)])
-    return f.mean(axis=0), f.std(axis=0, ddof=1) / math.sqrt(seeds)
-
-
 @pytest.mark.slow
 def test_norm_adam_t_steps_limit():
     """`norm_mlp_adam_t_steps_limit` / `norm_mlp_adam_tanh_logistic`: the executed outputs f_1, f_2 approach the ideal
@@ -187,15 +166,7 @@ def test_norm_adam_t_steps_limit():
     here; z = 4 on their combination (bound ~0.02). The Monte Carlo's O(1/samples) bias was not resolved above noise
     (f*_1 at 1000 vs 4000 samples, 16 seeds each: 0.009 ± 0.005), nor the executed O(1/n) bias at n = 2048; neither is
     included in the bound. The mutation moves f*_1, f*_2 by ~0.06."""
-    lim, se_lim = _limit_f(True, seeds=4)
-    mut, _ = _limit_f(False, seeds=2)
+    mean, lim, mut, bound = check_limit(_prog, lambda: _prog(False), lambda k: idx(*k), [("o", 1), ("o", 2)], [],
+                                        samples=4000, seeds_lim=4, seeds_exec=8)
     assert abs(lim[1] - lim[0]) > 0.1                                 # Θ(1) change of the output along training
-    fs = {n: np.array([[m[o_i(t)] for t in (1, 2)]
-                       for m in (run_program(_prog(), n, torch.Generator().manual_seed(1000 * n + s))[1]
-                                 for s in range(8))]) for n in (128, 2048)}
-    rms = {n: np.sqrt(((f - lim) ** 2).mean(axis=0)) for n, f in fs.items()}
-    assert np.all(rms[2048] < rms[128]), rms                          # the gap shrinks with the width
-    bound = 4 * np.sqrt(se_lim ** 2 + fs[2048].var(axis=0, ddof=1) / len(fs[2048]))
-    mean = fs[2048].mean(axis=0)
-    assert np.all(np.abs(mean - lim) < bound), (mean, lim, bound)
     assert np.all(np.abs(mean - mut) > bound), (mean, mut, bound)     # a wrong limit is rejected

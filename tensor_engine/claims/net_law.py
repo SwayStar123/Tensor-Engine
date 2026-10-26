@@ -259,7 +259,7 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
                "converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, "
                "x1_t, h2_t, v_t, δh2_t (`NormAdamExec.stateQ`) converges to its limit expectation. Proof: U's second "
                "column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off "
-               "of four distinct program blocks pushes the array law to `netLawD 2` (`netLaw_tendsto_unused`). "
+               "of four distinct program blocks pushes the array law to `netLawD 2` (`netLaw_tendsto_cols`). "
                "Non-vacuity: `norm_mlp_adam_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
@@ -281,6 +281,49 @@ NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
     lean_identity=f"""
 ∀ (η β₁ β₂ εA εN γ : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
   let c := {_N}tanhCfg η β₁ β₂ εA εN γ{_NORM_NETLAW}
+""",
+)
+
+_NRUN_SGD = "(Programs.NormNet.runN act dact dl ε η γ θ t)"
+
+NORM_MLP_T_STEPS_NETWORK_LAW = Claim(
+    name="norm_mlp_t_steps_network_law",
+    used_by="the output limit of `norm_mlp_executed_limits` for the normalised network's own iid-Gaussian initialization",
+    statement=("The output limit of `norm_mlp_executed_limits` under the iid NETWORK law: initial U (n × 2), W (n × n), "
+               "v (n) with iid N(0, 1) entries (`netLawD 2`), trained on x0 = (1, 0) by t ≤ T executed μP SGD steps of "
+               "the RMS-normalised MLP (`NormNet.runN`, the step of `NormNet.stateN` from any weights). Same hypotheses: "
+               "act, act', ℓ' Lipschitz, act' bounded, norm eps ε > 0; any η, γ. Then the output converges in "
+               "probability to the limit moment f*_t (`NormNet.momStarN` at `oI T t`). Proof: `stateN` is `runN` from "
+               "the program's first two G-vars, the Gaussian columns of blocks 1 and 2 (`NormNet.RwN_eq_gaussianColumn`); "
+               "U's second column is unused at x0 (`NormNet.runN_replace_second`); the run is measurable; "
+               "`netLaw_tendsto_cols` transports. Non-vacuity: `norm_mlp_tanh_network_law`."),
+    terms=(),
+    lean_identity=f"""
+∀ (act dact dl : ℝ → ℝ) (η γ ε : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
+  (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
+  Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ζ ≤ |Programs.NormNet.netOutN act ε γ {_NRUN_SGD}.2.1
+      {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0]
+    - Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.oI T t)|}}) Filter.atTop
+    (nhds 0)
+""",
+)
+
+_NRUN_TANH = ("(Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t)")
+
+NORM_MLP_TANH_NETWORK_LAW = Claim(
+    name="norm_mlp_tanh_network_law",
+    used_by="non-vacuity of `norm_mlp_t_steps_network_law`",
+    statement=("For tanh with the logistic loss, every η, γ, norm eps ε > 0 and T: from iid N(0, 1) initial weights "
+               "(`netLawD 2`), the executed output of the RMS-normalised MLP after t ≤ T μP SGD steps converges in "
+               "probability to its limit moment. No hypothesis beyond ε > 0 (`norm_mlp_tanh_logistic` discharges the "
+               "rest)."),
+    terms=(),
+    lean_identity=f"""
+∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
+  Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ζ ≤ |Programs.NormNet.netOutN Real.tanh ε γ {_NRUN_TANH}.2.1
+      {_NRUN_TANH}.1 {_NRUN_TANH}.2.2 ![1, 0]
+    - Programs.NormNet.momStarN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε)
+      η γ T (Programs.NormNet.oI T t)|}}) Filter.atTop (nhds 0)
 """,
 )
 
@@ -500,6 +543,8 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_MLP_TANH_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_TANH_NETWORK_LAW,
+    NORM_MLP_T_STEPS_NETWORK_LAW,
+    NORM_MLP_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,
     BATCH_MLP_T_STEPS_NETWORK_LAW,
     BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
