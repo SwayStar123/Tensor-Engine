@@ -79,6 +79,73 @@ def _limit_m(prog, samples=1_000_000, seed=0):
     return c, L, z, m
 
 
+class Lin:
+    """An affine form a·ξ + c in the Gaussian row ξ ~ N(0, I_K)."""
+
+    def __init__(self, coef, const=0.0):
+        self.coef, self.const = coef, const
+
+    def __add__(self, o):
+        return Lin(self.coef + o.coef, self.const + o.const) if isinstance(o, Lin) else Lin(self.coef, self.const + o)
+
+    __radd__ = __add__
+
+    def __sub__(self, o):
+        return self + (-1.0) * o
+
+    def __mul__(self, o):
+        # the product of two forms is only ever read through its mean (a moment's row function, `_moment`)
+        if isinstance(o, Lin):
+            return _Mean(float(self.coef @ o.coef) + self.const * o.const)
+        return Lin(o * self.coef, o * self.const)
+
+    __rmul__ = __mul__
+
+
+class _Mean:
+    def __init__(self, v):
+        self.v = v
+
+    def mean(self):
+        return self.v
+
+
+def _limit_exact(prog, tol=1e-12):
+    """`_limit_m` evaluated exactly for programs whose inputs are linear in the G-vars: every G-var is an affine form
+    in ξ, so every expectation is an inner product of coefficient vectors. Pivots below `tol` are read as 0
+    (`Programs.cholRec` divides by 0 as 0). Returns (z, m): the G-var forms and the limit moments."""
+    mat, tr, sig, inputs, _ = prog
+    K = len(mat)
+    cl = [_cls_g(mat, tr, s) for s in range(K)]
+    e = np.eye(K)
+    zero = Lin(np.zeros(K))
+    z, dirs, L, lam, c, m, xs = [], [], {}, {}, {}, [], []
+    for k in range(K):
+        m.append(_moment(prog, z, m, k, None))
+        x = inputs(z, m, k, 1, np)
+        xs.append(sig[k] * x if isinstance(x, Lin) else Lin(np.zeros(K), sig[k] * float(np.asarray(x).mean())))
+        same = [s for s in range(k) if cl[s] == cl[k]]
+        for s in same:
+            num = (xs[k] * xs[s]).mean() - sum(L[s, t] * L[k, t] for t in same if t < s)
+            L[k, s] = num / L[s, s] if abs(L[s, s]) > tol else 0.0
+        diag = (xs[k] * xs[k]).mean() - sum(L[k, t] ** 2 for t in same)
+        L[k, k] = math.sqrt(diag) if diag > tol else 0.0
+        opp = [t for t in range(k) if cl[t] == _opp_g(mat, tr, k)]
+        for t in opp:
+            c[k, t] = xs[k].coef[t] - sum(L[k, u] * dirs[u].coef[t] for u in same)
+        used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
+        lam[k] = 1.0 / L[k, k] if used_later and L[k, k] > 0 else 0.0
+
+        def gam(s):
+            return lam[s] * (L[s, s] * Lin(e[s]) + sum((c[s, t] * dirs[t] for t in range(s)
+                                                        if cl[t] == _opp_g(mat, tr, s)), zero))
+        z.append(L[k, k] * Lin(e[k]) + sum((L[k, s] * gam(s) for s in same), zero)
+                 + sum((c[k, t] * dirs[t] for t in opp), zero))
+        dirs.append(lam[k] * (xs[k] - sum((L[k, u] * dirs[u] for u in same), zero)))
+    m.append(_moment(prog, z, m, K, None))
+    return z, m
+
+
 def _tsteps_layout(T):
     """The instruction layout of `Programs.GenX.tMat` / `tTr` / `tPhi` / `tPsi` (MlpTDefs.lean)."""
     bsz = 2 * T + 3

@@ -1,17 +1,17 @@
-/- The limit pivots of all uses of W in the ideal batch Adam program for a batch with a NONSINGULAR input Gram matrix
-   K = (⟨x_a, x_b⟩)_(a,b<B) (so d ≥ B), act differentiable with act' never 0, ℓ'_b never 0, act' not constant, η ≠ 0,
-   0 ≤ β₁ < 1.
+/- The relation forced by a zero forward pivot of the ideal batch Adam program (any inputs; no Gram condition).
 
-   Transposed uses: `pivot_bI_step` (Pivots.lean). Forward use of slot (t, b) (`pivot_fI_step_gram`): suppose its pivot
-   were 0. Then (`GenX.limit_span_of_pivot_zero`) its limit input x1_(t,b) is, at every row, a fixed linear combination of
-   the limit inputs of the earlier forward uses. Move the Gaussian coordinates of the transposed uses of the previous step
-   (`GenX.MuonBatch.exists_coords`, their slopes being the transposed pivots of that step, already known) so that the
-   newest gradient entry of the first-layer column j shifts by τ act'(h1_(t−1,a0)) x_(a0,j)/B (one parameter τ, one sample
-   a0 at a time; at step 0 move the column coordinates of U_0 directly). The earlier stages' inputs do not move; the
-   inputs of the forward uses of the step are act(H_b'(τ)). Differentiating the relation at τ = 0 (`span_deriv`) gives
-   Σ_j λ_j x_(a0,j) (Σ_b' y_b' x_(b',j)) = 0 for every a0, with λ_j the (positive) derivative of Adam's update in its
-   newest entry (`adS_newest_deriv`), y_b = act'(H_b) ≠ 0 and y_b' = −β_b' act'(H_b') for b' < b. Summing against y gives
-   Σ_j λ_j (Σ_b' y_b' x_(b',j))² = 0, so Σ_b' y_b' x_b' = 0 and y = 0 (`dual_zero`, K nonsingular): contradiction. -/
+   Suppose the pivot of the forward use of slot (t, b) were 0. Then (`GenX.limit_span_of_pivot_zero`) its limit input
+   x1_(t,b) is, at every row, a fixed linear combination (β) of the limit inputs of the earlier forward uses. Fix any
+   Z ∈ ℝ^d as the row coordinates of the columns of U_0 and move, one sample a0 at a time and with one real parameter τ,
+   the Gaussian coordinates of the transposed uses of the previous step (`GenX.MuonBatch.exists_coords`, their slopes
+   being the transposed pivots of that step, already known) so that the newest gradient entry of the first-layer column j
+   shifts by τ act'(h1_(t−1,a0)) x_(a0,j)/B (at step 0 move the column coordinates of U_0 directly). The earlier stages'
+   inputs do not move; the inputs of the forward uses of the step are act(H_b'(τ)). Differentiating the relation at
+   τ = 0 (`span_deriv`) gives Σ_j λ_j x_(a0,j) (Σ_b' y_b' x_(b',j)) = 0 for every a0, with λ_j > 0 the derivative of Adam's
+   update in its newest entry (`adS_newest_deriv`), y_b = act'(H_b) and y_b' = −β_b' act'(H_b') for b' < b. Summing
+   against y gives Σ_j λ_j (Σ_b' y_b' x_b')_j² = 0 (`lam_finish`), so act'(⟨w, x_b⟩) x_b = Σ_(b'<b) β_b' act'(⟨w, x_b'⟩) x_b'
+   at the first-layer row w of the base row, and |w − Z| is bounded uniformly in Z because Adam's update is bounded
+   (`hh_dev`). This is `fwd_rel`; `RidgeSep` (`Ridge.lean`) rules the relation out. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Diag
 import TensorEngine.Proofs.AdamBatch.GramDefs
@@ -49,14 +49,10 @@ lemma sum_ycoef (B b : ℕ) (hb : b < B) (p : ℝ) (q G : ℕ → ℝ) :
   rw [Finset.sum_congr rfl this, Finset.sum_neg_distrib]
   ring
 
-lemma gram_finish (hK : (Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).det ≠ 0) (lam : Fin d → ℝ)
-    (hlam : ∀ j, 0 < lam j) {b : ℕ} (hb : b < c.B) (p : ℝ) (hp : p ≠ 0) (q : ℕ → ℝ)
-    (hE : ∀ a0 < c.B, p * (∑ j, c.xs b j * lam j * c.xs a0 j)
-      - ∑ i ∈ range b, q i * (∑ j, c.xs i j * lam j * c.xs a0 j) = 0) : False := by
-  set y : ℕ → ℝ := fun i => if i = b then p else if i < b then -(q i) else 0 with hy
-  have hE' : ∀ a0 < c.B, ∑ i ∈ range c.B, y i * (∑ j, c.xs i j * lam j * c.xs a0 j) = 0 := fun a0 ha0 => by
-    rw [hy, sum_ycoef c.B b hb p q (fun i => ∑ j, c.xs i j * lam j * c.xs a0 j)]
-    exact hE a0 ha0
+/-- Σ_j λ_j x_(a0,j) (Σ_i y_i x_(i,j)) = 0 for every a0 < B with λ > 0 forces Σ_i y_i x_i = 0. -/
+lemma lam_finish (lam : Fin d → ℝ) (hlam : ∀ j, 0 < lam j) (y : ℕ → ℝ)
+    (hE' : ∀ a0 < c.B, ∑ i ∈ range c.B, y i * (∑ j, c.xs i j * lam j * c.xs a0 j) = 0) :
+    ∀ j, ∑ i ∈ range c.B, y i * c.xs i j = 0 := by
   set w : Fin d → ℝ := fun j => ∑ i ∈ range c.B, y i * c.xs i j with hw
   have hA : ∀ a0, ∑ i ∈ range c.B, y i * (∑ j, c.xs i j * lam j * c.xs a0 j)
       = ∑ j, w j * (lam j * c.xs a0 j) := by
@@ -78,19 +74,29 @@ lemma gram_finish (hK : (Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b
     rw [← hB]
     refine Finset.sum_eq_zero fun a0 ha0 => ?_
     rw [← hA a0, hE' a0 (mem_range.1 ha0), mul_zero]
-  have hw0 : ∀ j, w j = 0 := by
-    intro j
-    have := (Finset.sum_eq_zero_iff_of_nonneg (fun j _ => mul_nonneg (hlam j).le (mul_self_nonneg (w j)))).1 hsum j
-      (mem_univ j)
-    have h2 : w j * w j = 0 := by
-      rcases mul_eq_zero.1 this with h | h
-      · exact absurd h (hlam j).ne'
-      · exact h
-    exact mul_self_eq_zero.1 h2
-  have := dual_zero hK y (fun k => hw0 k) b hb
-  rw [hy] at this
-  simp only [if_true] at this
-  exact hp this
+  intro j
+  have := (Finset.sum_eq_zero_iff_of_nonneg (fun j _ => mul_nonneg (hlam j).le (mul_self_nonneg (w j)))).1 hsum j
+    (mem_univ j)
+  rcases mul_eq_zero.1 this with h | h
+  · exact absurd h (hlam j).ne'
+  · exact mul_self_eq_zero.1 h
+
+/-- The first-layer row moves a bounded distance from its initial value in t Adam steps, uniformly in the row. -/
+lemma hh_dev (hc : Reg c) (t : ℕ) : ∃ R, ∀ (u z : ℕ → ℝ) (j : Fin d), |hh c u z t j - u j| ≤ R := by
+  induction t with
+  | zero => exact ⟨0, fun u z j => by rw [hh_zero, sub_self, abs_zero]⟩
+  | succ t ih =>
+    obtain ⟨R, hR⟩ := ih
+    obtain ⟨C, -, hC⟩ := AdamMlp.adS_bound (c := c.ad) hc.β₂pos hc.β₂lt hc.εpos (t + 1)
+    refine ⟨R + |c.η| * C, fun u z j => ?_⟩
+    have e : hh c u z (t + 1) j - u j = (hh c u z t j - u j) - c.η * adS c (fun r : Fin (t + 1) =>
+        (∑ b ∈ range c.B, d1 c u z r b * c.dact (h1of c (hh c u z r) b) * c.xs b j) / c.B) := by
+      rw [hh_succ]
+      ring
+    rw [e]
+    refine (abs_sub _ _).trans (add_le_add (hR u z j) ?_)
+    rw [abs_mul]
+    exact mul_le_mul_of_nonneg_left (hC _) (abs_nonneg _)
 
 /-! ### Rows of the limit below a coordinate -/
 
@@ -103,23 +109,28 @@ lemma pRow_congr_lt {u j : ℕ} (hj : j ≤ u) (ξ ξ' : Fin u → ℝ) (h : ∀
 
 /-! ### The forward uses -/
 
-section Gram
+section Rel
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
-  (hK : (Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).det ≠ 0)
   (hact : ∀ x, HasDerivAt c.act (c.dact x) x) (hη : c.η ≠ 0) (hdact : ∀ x, c.dact x ≠ 0)
   (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
-include hc hF hG hK hact hη hdact hβ0 hβ1
+include hc hF hG hact hη hdact hβ0 hβ1
 
-/-- **One slot of the forward pivots** (nonsingular Gram): if the pivots of the transposed uses of the previous step are
-    nonzero, so is that of the forward use. -/
-theorem pivot_fI_step_gram {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
-    (hslope : ∀ t0, t = t0 + 1 → ∀ a < c.B, pPiv c T Fs Gs (bI c.B d t0 a)) :
-    pPiv c T Fs Gs (fI c.B d t b) := by
+/-- **A zero forward pivot forces a ridge relation** (any inputs): if the pivots of the transposed uses of the previous
+    step are nonzero and that of the forward use of slot (t, b) is 0, there are β and R such that every Z ∈ ℝ^d has a
+    first-layer row w with |w_j − Z_j| ≤ R and act'(⟨w, x_b⟩) x_b = Σ_(i<b) β_i act'(⟨w, x_i⟩) x_i. -/
+theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
+    (hslope : ∀ t0, t = t0 + 1 → ∀ a < c.B, pPiv c T Fs Gs (bI c.B d t0 a))
+    (h0 : ¬ pPiv c T Fs Gs (fI c.B d t b)) :
+    ∃ (β : ℕ → ℝ) (R : ℝ), ∀ Z : Fin d → ℝ, ∃ w : Fin d → ℝ, (∀ j, |w j - Z j| ≤ R) ∧
+      ∀ j, c.dact (h1of c w b) * c.xs b j = ∑ i ∈ range b, β i * c.dact (h1of c w i) * c.xs i j := by
   have hφ := jointPL_idealPhi hc hF hG
   have hFK : fI c.B d t b < K c.B d T := fI_lt_K htT hbB
-  refine fun h0 => ?_
-  obtain ⟨β, hβ⟩ := GenX.limit_span_of_pivot_zero (aMat c.B d T) (aTr d) (fun _ => 1) (idealPsi c Fs Gs) hφ hFK h0
+  obtain ⟨β, hβ⟩ :=
+    GenX.limit_span_of_pivot_zero (aMat c.B d T) (aTr d) (fun _ => 1) (idealPsi c Fs Gs) hφ hFK (not_not.1 h0)
+  refine ⟨fun i => β (fI c.B d t i), ?_⟩
+  -- the base rows: Z on the columns of U_0, 0 elsewhere
+  set ξZ : (Z : Fin d → ℝ) → (u : ℕ) → Fin u → ℝ := fun Z u i => if h : (i : ℕ) < d then Z ⟨i, h⟩ else 0 with hξZ
   have hcls : ∀ s < fI c.B d t b, cls (aMat c.B d T) (aTr d) s = cls (aMat c.B d T) (aTr d) (fI c.B d t b) →
       ∃ t' b', t' ≤ T ∧ b' < c.B ∧ s = fI c.B d t' b' ∧ t' * c.B + b' < t * c.B + b := by
     intro s hs hcl
@@ -177,52 +188,39 @@ theorem pivot_fI_step_gram {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
   rcases Nat.eq_zero_or_pos t with h0t | hpos
   · -- t = 0: move the first-layer columns of U_0
     subst h0t
+    refine ⟨0, fun Z => ⟨Z, fun j => by rw [sub_self, abs_zero], fun k0 => ?_⟩⟩
     have hσ : ∀ k : Fin d, (k : ℕ) < d + 1 := fun k => by have := k.isLt; omega
     have hku : ∀ k : Fin d, (k : ℕ) < fI c.B d 0 b := fun k => by have := k.isLt; unfold fI; omega
-    have hdir : ∀ k0 : Fin d, c.dact 0 * c.xs b k0
-        - ∑ b'' ∈ range b, β (fI c.B d 0 b'') * (c.dact 0 * c.xs b'' k0) = 0 := by
-      intro k0
-      set ξτ : ℝ → Fin (fI c.B d 0 b) → ℝ := fun τ => Function.update (fun _ => 0) ⟨k0, hku k0⟩ τ with hξτ
-      have hrow : ∀ τ (j : Fin d), pRow c T Fs Gs (fI c.B d 0 b) (ξτ τ) j = if j = k0 then τ else 0 := by
-        intro τ j
-        rw [piv_row_first c T Fs Gs (hσ j) (hku j)]
-        by_cases h : j = k0
-        · subst h; simp [hξτ]
-        · rw [if_neg h, hξτ]
-          simp only
-          rw [Function.update_of_ne]
-          intro h'
-          exact h (Fin.ext (by simpa using congrArg Fin.val h'))
-      have hH : ∀ b'' ≤ b, ∀ τ,
-          GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d 0 b)) (fI c.B d 0 b) (fI c.B d 0 b'')
-              (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d 0 b)
-                (pTh c T Fs Gs (fI c.B d 0 b)) (ξτ τ)) = c.act (c.xs b'' k0 * τ) := by
-        intro b'' hb'' τ
-        have hle : fI c.B d 0 b'' ≤ fI c.B d 0 b := by unfold fI; omega
-        rw [inp_fwd c.Bpos (lt_of_le_of_lt hb'' hbB) hle (ξτ τ)]
-        unfold x1 h1 h1of
-        congr 1
-        simp only [hh_zero, hrow]
-        simp [mul_ite, mul_comm]
-      have hder : ∀ b'' : ℕ, HasDerivAt (fun τ : ℝ => c.xs b'' k0 * τ) (c.xs b'' k0) 0 := fun b'' => by
-        simpa using (hasDerivAt_id (0 : ℝ)).const_mul (c.xs b'' k0)
-      have := hkey ξτ (fun b'' τ => c.xs b'' k0 * τ) (fun b'' => c.xs b'' k0)
-        (fun τ t' b' h => absurd h (Nat.not_lt_zero _)) (fun b'' hb'' τ => hH b'' hb''.le τ)
-        (fun τ => hH b le_rfl τ) (fun b'' _ => hder b'')
-      simpa using this
-    have hw : ∀ k0 : Fin d, ∑ i ∈ range c.B,
-        (if i = b then c.dact 0 else if i < b then -(β (fI c.B d 0 i) * c.dact 0) else 0) * c.xs i k0 = 0 := by
-      intro k0
-      rw [sum_ycoef c.B b hbB (c.dact 0) (fun i => β (fI c.B d 0 i) * c.dact 0) (fun i => c.xs i k0)]
-      have e : ∑ i ∈ range b, (β (fI c.B d 0 i) * c.dact 0) * c.xs i k0
-          = ∑ i ∈ range b, β (fI c.B d 0 i) * (c.dact 0 * c.xs i k0) :=
-        Finset.sum_congr rfl fun i _ => by ring
-      beta_reduce
-      rw [e]
-      exact hdir k0
-    have := dual_zero hK _ hw b hbB
-    simp only [if_true] at this
-    exact hdact 0 this
+    set ξτ : ℝ → Fin (fI c.B d 0 b) → ℝ := fun τ =>
+      Function.update (ξZ Z (fI c.B d 0 b)) ⟨k0, hku k0⟩ (Z k0 + τ) with hξτ
+    have hrow : ∀ τ (j : Fin d), pRow c T Fs Gs (fI c.B d 0 b) (ξτ τ) j = Z j + if j = k0 then τ else 0 := by
+      intro τ j
+      rw [piv_row_first c T Fs Gs (hσ j) (hku j)]
+      by_cases h : j = k0
+      · subst h; simp [hξτ]
+      · rw [if_neg h, hξτ]
+        simp only
+        rw [Function.update_of_ne (fun h' => h (Fin.ext (by simpa using congrArg Fin.val h')))]
+        simp [hξZ]
+    have hH : ∀ b'' ≤ b, ∀ τ,
+        GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d 0 b)) (fI c.B d 0 b) (fI c.B d 0 b'')
+            (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d 0 b)
+              (pTh c T Fs Gs (fI c.B d 0 b)) (ξτ τ)) = c.act (h1of c Z b'' + c.xs b'' k0 * τ) := by
+      intro b'' hb'' τ
+      have hle : fI c.B d 0 b'' ≤ fI c.B d 0 b := by unfold fI; omega
+      rw [inp_fwd c.Bpos (lt_of_le_of_lt hb'' hbB) hle (ξτ τ)]
+      unfold x1 h1 h1of
+      congr 1
+      simp only [hh_zero, hrow, mul_add, sum_add_distrib, mul_ite, mul_zero, sum_ite_eq', mem_univ, if_true]
+    have hder : ∀ b'' : ℕ, HasDerivAt (fun τ : ℝ => h1of c Z b'' + c.xs b'' k0 * τ) (c.xs b'' k0) 0 := fun b'' => by
+      simpa using ((hasDerivAt_id (0 : ℝ)).const_mul (c.xs b'' k0)).const_add (h1of c Z b'')
+    have := hkey ξτ (fun b'' τ => h1of c Z b'' + c.xs b'' k0 * τ) (fun b'' => c.xs b'' k0)
+      (fun τ t' b' h => absurd h (Nat.not_lt_zero _)) (fun b'' hb'' τ => hH b'' hb''.le τ)
+      (fun τ => hH b le_rfl τ) (fun b'' _ => hder b'')
+    simp only [mul_zero, add_zero] at this
+    rw [sub_eq_zero] at this
+    rw [this]
+    exact sum_congr rfl fun i _ => by ring
   · -- t = t0 + 1: move the G-vars of the transposed uses of step t0
     obtain ⟨t0, rfl⟩ : ∃ t0, t = t0 + 1 := ⟨t - 1, by omega⟩
     have hmul : (t0 + 1) * c.B = t0 * c.B + c.B := by ring
@@ -231,8 +229,11 @@ theorem pivot_fI_step_gram {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
     have hJm : StrictMono (fun a => bI c.B d t0 a) := fun a a' h => by show bI c.B d t0 a < bI c.B d t0 a'; unfold bI; omega
     have hsl : ∀ a < c.B, GenX.pg (pTh c T Fs Gs (fI c.B d (t0 + 1) b)) 0 (bI c.B d t0 a) (bI c.B d t0 a) ≠ 0 :=
       fun a ha => piv_slope_ne hφ (hJu a ha) (hslope t0 rfl a ha)
+    obtain ⟨R1, hR1⟩ := hh_dev hc (c := c) t0
+    obtain ⟨C, -, hC⟩ := AdamMlp.adS_bound (c := c.ad) hc.β₂pos hc.β₂lt hc.εpos (t0 + 1)
+    refine ⟨R1 + |c.η| * C, fun Z => ?_⟩
     set u := fI c.B d (t0 + 1) b with hu
-    set ξ0 : Fin u → ℝ := fun _ => 0 with hξ0
+    set ξ0 : Fin u → ℝ := ξZ Z u with hξ0
     set mo := pMom c T Fs Gs u with hmo
     set r0 := pRow c T Fs Gs u ξ0 with hr0
     set hh0 : Fin d → ℝ := fun j => hh c r0 (idealZ c Fs Gs r0 mo) t0 j with hhh0
@@ -244,9 +245,10 @@ theorem pivot_fI_step_gram {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
     set sF : ℕ → Fin d → ℝ := fun a0 j => D a0 * c.xs a0 j / c.B with hsF
     set Hf : ℕ → ℕ → ℝ → ℝ := fun a0 b'' τ => ∑ j, c.xs b'' j * (hh0 j - c.η * adS c
       (fun r : Fin (t0 + 1) => if (r : ℕ) = t0 then τ * sF a0 j else oldF j r)) with hHf
-    set H0 : ℕ → ℝ := fun b'' => ∑ j, c.xs b'' j * (hh0 j - c.η * adS c
-      (fun r : Fin (t0 + 1) => if (r : ℕ) = t0 then 0 else oldF j r)) with hH0
-    have hHf0 : ∀ a0 b'', Hf a0 b'' 0 = H0 b'' := fun a0 b'' => by simp [hHf, hH0]
+    set w : Fin d → ℝ := fun j => hh0 j - c.η * adS c
+      (fun r : Fin (t0 + 1) => if (r : ℕ) = t0 then 0 else oldF j r) with hw
+    set H0 : ℕ → ℝ := fun b'' => h1of c w b'' with hH0
+    have hHf0 : ∀ a0 b'', Hf a0 b'' 0 = H0 b'' := fun a0 b'' => by simp [hHf, hH0, hw, h1of]
     have hE : ∀ a0 < c.B, c.dact (H0 b) * (∑ j, c.xs b j * lam j * c.xs a0 j)
         - ∑ i ∈ range b, (β (fI c.B d (t0 + 1) i) * c.dact (H0 i)) * (∑ j, c.xs i j * lam j * c.xs a0 j) = 0 := by
       intro a0 ha0
@@ -359,8 +361,26 @@ theorem pivot_fI_step_gram {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
       rcases mul_eq_zero.1 h1 with h | h
       · exact absurd h hκne
       · exact h
-    exact gram_finish hK lam hlam hbB (c.dact (H0 b)) (hdact _) (fun i => β (fI c.B d (t0 + 1) i) * c.dact (H0 i)) hE
+    set y : ℕ → ℝ := fun i =>
+      if i = b then c.dact (H0 b) else if i < b then -(β (fI c.B d (t0 + 1) i) * c.dact (H0 i)) else 0 with hy
+    have hrel := lam_finish lam hlam y fun a0 ha0 => by
+      rw [hy, sum_ycoef c.B b hbB _ _ (fun i => ∑ j, c.xs i j * lam j * c.xs a0 j)]
+      exact hE a0 ha0
+    refine ⟨w, fun j => ?_, fun j => ?_⟩
+    · have hZ : r0 j = Z j := by
+        rw [hr0, piv_row_first c T Fs Gs (by have := j.isLt; omega) (by have := j.isLt; rw [hu]; unfold fI; omega)]
+        simp [hξ0, hξZ]
+      have e : w j - Z j = (hh0 j - r0 j) - c.η * adS c
+          (fun r : Fin (t0 + 1) => if (r : ℕ) = t0 then 0 else oldF j r) := by rw [hZ, hw]; ring
+      rw [e]
+      refine (abs_sub _ _).trans (add_le_add (hR1 _ _ j) ?_)
+      rw [abs_mul]
+      exact mul_le_mul_of_nonneg_left (hC _) (abs_nonneg _)
+    · have := hrel j
+      rw [hy, sum_ycoef c.B b hbB _ _ (fun i => c.xs i j)] at this
+      rw [sub_eq_zero] at this
+      exact this.trans (sum_congr rfl fun i _ => by ring)
 
-end Gram
+end Rel
 
 end TensorEngine.Programs.AdamBatch

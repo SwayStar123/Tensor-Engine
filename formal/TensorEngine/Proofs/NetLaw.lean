@@ -120,8 +120,8 @@ theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity 
     fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc hRS sel hsel hselB hf⟩
 
 theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
-  intro C μ ks act dact dl η lam ε0 hB hK ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ t ht b hb
-  exact Programs.GenX.MuonBatch.muon_batch_out_netLaw ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ ht hb
+  intro C μ ks act dact dl η lam ε0 hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb
+  exact Programs.GenX.MuonBatch.muon_batch_out_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb
 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩

@@ -1,8 +1,8 @@
 /- Repeated inputs, batch Muon: a batch whose samples are drawn with any positive multiplicities from a batch of distinct
-   inputs with a nonsingular Gram matrix has the executed-output limit of the distinct batch with aggregated loss
-   derivatives, although its own Gram matrix is singular (`muon_batch_limit` does not apply to it): equal
-   multiplicities (`muon_rep_output_limit`) and unequal ones with tanh and the logistic loss
-   (`muon_tanh_weighted_output_limit`). A witness family on the whole ray of batch sizes. -/
+   inputs meeting `FwdCond` has the executed-output limit of the distinct batch with aggregated loss derivatives,
+   although two of its inputs are equal: equal multiplicities (`muon_rep_output_limit`) and unequal ones with tanh and
+   the logistic loss, the distinct inputs nonzero and pairwise distinct up to sign, of any rank
+   (`muon_tanh_weighted_output_limit`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.FinalLimit
@@ -22,10 +22,10 @@ section Limit
 
 variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl' : ℕ → ℝ → ℝ} {η lam ε0 : ℝ}
   (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl' b)) (hε : 0 ≤ ε0) (hB : 0 < C.B)
-  (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
+  (hin : FwdCond C act dact) (hη : η ≠ 0)
   (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl' b f ≠ 0)
   (hbd : ∃ B, ∀ x, |act x| ≤ B) (hμ : μ ≠ -1)
-include ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ
+include ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ
 
 /-- **An expanded batch has the batch Muon limit of its distinct batch with aggregated loss derivatives.** The executed
     output of the expanded batch on its sample b after t ≤ T steps converges in probability to the limit moment of the
@@ -37,7 +37,7 @@ theorem muon_exp_output_limit {B : ℕ} {σ : ℕ → ℕ} {dl : ℕ → ℝ →
           (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).1
           (muState (expCfg C B σ) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((expCfg C B σ).x b)
         - muMomStar C μ ks (nzExec ε0) act dact dl' η lam (C.lay.outIdx (t * C.B + σ b))|}) atTop (𝓝 0) := by
-  have h := (muon_exec_limit_full (ks := ks) (lam := lam) (ε0 := ε0) ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd
+  have h := (muon_exec_limit_full (ks := ks) (lam := lam) (ε0 := ε0) ha hd hl hε hB hin hη hdact hdact2 hdl hbd
     hμ).2.2.2 t ht (σ b) (hagg.1 b hb)
   exact output_exp_limit hB hle hagg μ ks act dact η lam ε0 t b _ (fun ε hε => h ε hε) ε hε'
 
@@ -51,7 +51,7 @@ theorem muon_rep_output_limit {m : ℕ} (hm : 0 < m) {t b : ℕ} (ht : t ≤ C.T
           (muState (repCfg m C) μ ks act dact (fun b => dl' (b / m)) η lam Ws ε0 t).1
           (muState (repCfg m C) μ ks act dact (fun b => dl' (b / m)) η lam Ws ε0 t).2.2.1 ((repCfg m C).x b)
         - muMomStar C μ ks (nzExec ε0) act dact dl' η lam (C.lay.outIdx (t * C.B + b / m))|}) atTop (𝓝 0) :=
-  muon_exp_output_limit ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ (Nat.le_mul_of_pos_left _ hm)
+  muon_exp_output_limit ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ (Nat.le_mul_of_pos_left _ hm)
     (agg_rep hm dl') ht hb ε hε'
 
 end Limit
@@ -61,11 +61,12 @@ section Tanh
 variable {C : Cfg} {B : ℕ} {σ mult : ℕ → ℕ} {ys : ℕ → ℝ} {μ : ℝ} {ks : ℕ} {η lam ε0 : ℝ}
   (hmap : ∀ b < B, σ b < C.B) (hfiber : ∀ u < C.B, ((range B).filter fun b => σ b = u).card = mult u)
   (hmult : ∀ u < C.B, 0 < mult u) (hys : ∀ u < C.B, ys u ≠ 0) (hB : 0 < C.B)
-  (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hε : 0 ≤ ε0) (hμ : μ ≠ -1)
-include hmap hfiber hmult hys hB hK hη hε hμ
+  (hx : AdamBatch.SignDistinct C.B C.x) (hη : η ≠ 0) (hε : 0 ≤ ε0) (hμ : μ ≠ -1)
+include hmap hfiber hmult hys hB hx hη hε hμ
 
 /-- **Unequal multiplicities, tanh, logistic loss: the expanded batch has the weighted distinct batch's Muon limit.**
-    Sample b of the expanded batch has input x_(σ b) and label y_(σ b); class u has m_u ≥ 1 samples. The executed output
+    The distinct inputs are nonzero and pairwise distinct up to sign (any rank). Sample b of the expanded batch has
+    input x_(σ b) and label y_(σ b); class u has m_u ≥ 1 samples. The executed output
     on sample b after t ≤ T steps converges in probability to the limit moment, at the class σ b, of the distinct batch
     whose loss derivative of class u is weighted by B_C m_u / B. -/
 theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B) (ε : ℝ) (hε' : 0 < ε) :
@@ -79,7 +80,7 @@ theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B
         - muMomStar C μ ks (nzExec ε0) Real.tanh (fun y => 1 - Real.tanh y ^ 2)
             (fun u f => (C.B : ℝ) * mult u / B * ylogistic (ys u) f) η lam (C.lay.outIdx (t * C.B + σ b))|})
       atTop (𝓝 0) := by
-  obtain ⟨hinj, hd, hd2, -, hbd⟩ := tanh_logistic_T_hyps
+  obtain ⟨-, hd, hd2, -, hbd⟩ := tanh_logistic_T_hyps
   have hBB : (0 : ℝ) < B := by exact_mod_cast lt_of_lt_of_le hB (le_of_fibers hfiber hmult)
   have hl : ∀ u, Lip (fun f => (C.B : ℝ) * mult u / B * ylogistic (ys u) f) := fun u => by
     obtain ⟨L, hL0, hL⟩ := lip_ylogistic (ys u)
@@ -90,7 +91,8 @@ theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B
     have : (0 : ℝ) < mult u := by exact_mod_cast hmult u hu
     have : (0 : ℝ) < C.B := by exact_mod_cast hB
     exact mul_ne_zero (by positivity) (ylogistic_ne_zero (hys u hu) f)
-  exact muon_exp_output_limit lip_tanh lip_dtanh hl hε hB hK hη hinj hd hd2 hdl hbd hμ
+  exact muon_exp_output_limit lip_tanh lip_dtanh hl hε hB (Or.inr ⟨AdamBatch.ridgeSep_tanh C.x hx, hasDerivAt_tanh⟩) hη
+    hd hd2 hdl hbd hμ
     (le_of_fibers hfiber hmult) (agg_fibers (fun u => ylogistic (ys u)) hmap hfiber) ht hb ε hε'
 
 end Tanh

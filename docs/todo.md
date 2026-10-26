@@ -53,8 +53,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      score terms; a draw-dependent Adam history; T growing with N (a growing vocabulary); non-uniform attention
      proved, not only measured;
    - attention step 2: proved for every S with d = S orthonormal tokens, T = 2, any target
-     (`attention_step2_limit_general`). Open: other tokens, T > 2, Adam, several heads with a trained embedding
-     (item 4), and a finite-width rate (the O(1/n) bias is measured);
+     (`attention_step2_limit_general`), and for H heads with a trained one-hot embedding (`heads_step2_limit`). Open:
+     repeated tokens, T > 2, Adam, and a finite-width rate (the O(1/n) bias is measured);
    - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
@@ -146,14 +146,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      configuration (`attention_adam_step1_pivots_fail`; findings 2026-10-26), so the multi-position limit is open.
      Missing: a moment master theorem without `RankStableG` (limit pivots 0, finite-width pivots only asymptotically 0;
      `rankStableG_of_degMomentFree` does not apply since the step-1 W_O inputs read moments). Then row-average limits;
-   - attention step 2 with several heads and a trained embedding (`Programs.Heads`; single head, frozen embedding,
-     any S: `attention_step2_limit_general`). Missing: (a) `Gm`/`Chol` lemmas for any `Numbering`/`Spec`;
-     (b) `Heads` class membership for `fz`/`fo`/`bo`/`bz`; (c) a derived, oracle-checked closed form (⟨H_r, H_t⟩ ≠ δ
-     after step 1); (d) the Heads Gram table and chain;
    - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
-     (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Open: dependent
-     distinct inputs and B > d for Adam and Muon (missing: `gram_pivots` without the nonsingular-Gram hypothesis).
-     ReLU remains excluded (`KinksOK` fails);
+     (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
+     inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
+     pairwise distinct up to sign). Open: zero inputs (missing: drop-sample Dedup) and antipodal inputs (missing:
+     signed Dedup; labels inconsistent under the sign zero the aggregated ℓ'). ReLU remains excluded (`KinksOK` fails);
    - AdamBatch/Grad.lean: `sGrad*_hasDerivAt`, `bH2_perturbW`, `bH1_perturbU` duplicate `BatchLimit.netGrad*_hasDerivAt`,
      `netH2_perturbW`, `netH1_perturbU`; express `gradV/W/U` as batch means of `BatchLimit.netGrad*` and reuse them;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;

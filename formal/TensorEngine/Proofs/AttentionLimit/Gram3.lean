@@ -18,10 +18,10 @@ open Heads.Fz Gm
 
 variable {S : ℕ} (η : ℝ) (y : Fin S → ℝ)
 
-local notation "ZZ" => ZA (T := 2) Ch.xI η (Ch.dlY y)
+local notation "ZZ" => RE.ZF (numbering S S 2) (attnSpec (T := 2) Ch.xI η (Ch.dlY y))
 local notation "XX" => RE.Xc (N := numbering S S 2)
-local notation "GamN" => GamA (T := 2) Ch.xI η (Ch.dlY y)
-local notation "LLN" => LA (T := 2) Ch.xI η (Ch.dlY y)
+local notation "GamN" => GamA (numbering S S 2) (attnSpec (T := 2) Ch.xI η (Ch.dlY y))
+local notation "LLN" => LA (numbering S S 2) (attnSpec (T := 2) Ch.xI η (Ch.dlY y))
 local notation "MS" => mstar (numbering S S 2) (attnSpec (T := 2) Ch.xI η (Ch.dlY y))
 set_option quotPrecheck false in
 local notation "inpN" => (attnSpec (T := 2) Ch.xI η (Ch.dlY y)).inp
@@ -34,9 +34,9 @@ local macro "lsimp" : tactic =>
   `(tactic| simp only [lin_add, lin_sub, lin_smul, lin_sum, lin_bs])
 
 /-- The covariance of a coordinate with a G-var that is a coordinate or a linear form. -/
-lemma C_ev {c : Tag S S 2} {α : Tag S S 2 → ℝ} (hc : ∀ ζ, ZZ c ζ = ev α ζ) (b : Tag S S 2) :
+lemma C_ev {c : Tag S S 2} {α : Tag S S 2 → ℝ} (hc : ∀ ζ, ZZ c ζ = ev (numbering S S 2) α ζ) (b : Tag S S 2) :
     ∫ ζ, XX b ζ * ZZ c ζ ∂(stdPi (nIns (numbering S S 2))) = α b :=
-  Ct_ev Ch.xI η (Ch.dlY y) (hlY y) hc b
+  Ct_ev (hR2 η y) (hW2 η y) hc b
 
 /-! ### The forward uses of W_O at step 1 -/
 
@@ -50,20 +50,20 @@ lemma inp_fo1 (p : Fin S) : inpN (Tag.fo 1 p) MS
   simp only [sd0_gV, Ch.mm_gh h0, Ch.sum_delta, Ch.pw0 h0]
 
 lemma Gam_fo1_fo0 (p q : Fin S) : GamN (Tag.fo 1 p) (Tag.fo 0 q) = ∑ r, Step2G.P p r * Step2G.P q r := by
-  rw [GamA_eq _ _ _ (hlY y) _ _ (cst_use η y _ (by simp [attnUse])) (cst_use η y _ (by simp [attnUse])),
+  rw [GamA_eq (hR2 η y) (hW2 η y) _ _ (cst_use η y _ (by simp [attnUse])) (cst_use η y _ (by simp [attnUse])),
     inp_fo1, inp_fo0]
   bsimp
   simp [Gt_fv, Gt_bo0_fv]
   exact Finset.sum_congr rfl fun r _ => mul_comm _ _
 
-lemma fo0_mem_fo1 (p r : Fin S) : (Tag.fo 0 r : Tag S S 2) ∈ sameBefore Ch.xI η (Ch.dlY y) (Tag.fo 1 p) :=
+lemma fo0_mem_fo1 (p r : Fin S) : (Tag.fo 0 r : Tag S S 2) ∈ sameBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p) :=
   (mem_sameBefore_fo _ _ _).2 ⟨0, r, rfl, Or.inl (by simp)⟩
 
 /-- The step-1 forward uses read the Cholesky factor P on the step-0 forward uses. -/
 lemma L_fo1_fo0 (p q : Fin S) : LLN (Tag.fo 1 p) (Tag.fo 0 q) = Step2G.P p q :=
-  L_row Ch.xI η (Ch.dlY y) (hlY y) (Tag.fo 0) (fo_inj 0) (mem_sb_fo0 η y) Step2G.P P_lower
+  L_row (hR2 η y) (hW2 η y) (Tag.fo 0) (fo_inj 0) (mem_sb_fo0 η y) Step2G.P P_lower
     (fun q => (P_pos q).ne') (Tag.fo 1 p) (Step2G.P p) (Gam_fo1_fo0 η y p)
-    (fun r s hsr _ => L_tri Ch.xI η (Ch.dlY y) (hlY y) (Tag.fo 0) (fo_inj 0) (mem_sb_fo0 η y) Step2G.P P_lower
+    (fun r s hsr _ => L_tri (hR2 η y) (hW2 η y) (Tag.fo 0) (fo_inj 0) (mem_sb_fo0 η y) Step2G.P P_lower
       P_pos (Gam_fo0 η y) r s hsr) q (fo0_mem_fo1 η y p q)
 
 /-- The weight of a step-0 transposed use's direction on the readout. -/
@@ -72,8 +72,8 @@ def uTag : Tag S S 2 → ℝ
   | _ => 0
 
 lemma sum_opp_fo1 (p : Fin S) (F : Tag S S 2 → ℝ) :
-    ∑ b ∈ oppBefore Ch.xI η (Ch.dlY y) (Tag.fo 1 p), F b = ∑ j, F (Tag.bo 0 j) := by
-  have h : oppBefore Ch.xI η (Ch.dlY y) (Tag.fo 1 p : Tag S S 2) = univ.map ⟨Tag.bo 0, bo_inj 0⟩ := by
+    ∑ b ∈ oppBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p), F b = ∑ j, F (Tag.bo 0 j) := by
+  have h : oppBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p : Tag S S 2) = univ.map ⟨Tag.bo 0, bo_inj 0⟩ := by
     ext b
     simp only [mem_oppBefore_fo, Finset.mem_map, Finset.mem_univ, true_and, Function.Embedding.coeFn_mk]
     constructor
@@ -91,9 +91,9 @@ lemma PP_eq (p : Fin S) (w : Fin S → ℝ) :
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun q _ => by ring
 
-lemma cx_fo1_bo0 (p j : Fin S) : cxA Ch.xI η (Ch.dlY y) (Tag.fo 1 p : Tag S S 2) (Tag.bo 0 j)
+lemma cx_fo1_bo0 (p j : Fin S) : cxA (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p : Tag S S 2) (Tag.bo 0 j)
     = -η * (∑ i, Step2G.M i p * cc η y i) * uu η y j := by
-  rw [cxA_eq _ _ _ (hlY y) _ _ (cst_use η y _ (by simp [attnUse])), inp_fo1]
+  rw [cxA_eq (hR2 η y) (hW2 η y) _ _ (cst_use η y _ (by simp [attnUse])), inp_fo1]
   change lin (fun c => ∫ ζ, XX (Tag.bo 0 j) ζ * ZZ c ζ ∂(stdPi (nIns (numbering S S 2)))) _ = _
   lsimp
   simp only [C_ev η y (Z_bs η y (Z_fv η y _)), C_ev η y (Z_bo0_ev η y _), Pi.smul_apply, smul_eq_mul,
@@ -105,13 +105,13 @@ lemma cx_fo1_bo0 (p j : Fin S) : cxA Ch.xI η (Ch.dlY y) (Tag.fo 1 p : Tag S S 2
 
 /-- The coefficient vector of a step-1 forward use. -/
 def betaF (p : Fin S) : Tag S S 2 → ℝ :=
-  ∑ b ∈ sameBefore Ch.xI η (Ch.dlY y) (Tag.fo 1 p), LLN (Tag.fo 1 p) b • bs b
+  ∑ b ∈ sameBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p), LLN (Tag.fo 1 p) b • bs b
     + LLN (Tag.fo 1 p) (Tag.fo 1 p) • bs (Tag.fo 1 p)
-    + ∑ b ∈ oppBefore Ch.xI η (Ch.dlY y) (Tag.fo 1 p), cxA Ch.xI η (Ch.dlY y) (Tag.fo 1 p) b • (uTag η y b • bs Tag.rd)
+    + ∑ b ∈ oppBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p), cxA (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p) b • (uTag η y b • bs Tag.rd)
 
 /-- **The G-var of a step-1 forward use** as a linear form. -/
-lemma Z_fo1_ev (p : Fin S) (ζ) : ZZ (Tag.fo 1 p) ζ = ev (betaF η y p) ζ := by
-  refine Z_ev Ch.xI η (Ch.dlY y) (hlY y) _ (fun b => uTag η y b • bs Tag.rd) (fun b hb _ ζ => ?_) ζ
+lemma Z_fo1_ev (p : Fin S) (ζ) : ZZ (Tag.fo 1 p) ζ = ev (numbering S S 2) (betaF η y p) ζ := by
+  refine Z_ev (hR2 η y) (hW2 η y) _ (fun b => uTag η y b • bs Tag.rd) (fun b hb _ ζ => ?_) ζ
   obtain ⟨t', j, rfl, h⟩ := (mem_oppBefore_fo _ _ _).1 hb
   obtain rfl : t' = 0 := Fin.ext (by simpa using h)
   rw [DA_bo0, ev, lin_smul, lin_bs]
@@ -123,7 +123,7 @@ lemma betaF_fo0 (p r : Fin S) : betaF η y p (Tag.fo 0 r) = Step2G.P p r := by
   simp [bs_apply]
 
 lemma betaF_rd (p : Fin S) : betaF η y p Tag.rd = -η * ∑ i, Step2G.M i p * cc η y i := by
-  have hnot : (Tag.rd : Tag S S 2) ∉ sameBefore Ch.xI η (Ch.dlY y) (Tag.fo 1 p) := by
+  have hnot : (Tag.rd : Tag S S 2) ∉ sameBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.fo 1 p) := by
     simp [mem_sameBefore_fo]
   rw [betaF, Pi.add_apply, Pi.add_apply, sum_bs_apply, if_neg hnot, Pi.smul_apply, bs_apply, Finset.sum_apply,
     sum_opp_fo1]
@@ -141,7 +141,7 @@ lemma betaF_rd (p : Fin S) : betaF η y p Tag.rd = -η * ∑ i, Step2G.M i p * c
 
 lemma Gt_rd_fo1 (p : Fin S) :
     Ch.GT η y Tag.rd (Tag.fo 1 p) = -η * ∑ p', Step2G.M p' p * Step2G.c0 y p' := by
-  rw [GT_ev η y (Z_bs η y (Z_ph Ch.xI η (Ch.dlY y) (hlY y) _ rfl)) (Z_fo1_ev η y p), lin_bs, betaF_rd]
+  rw [GT_ev η y (Z_bs η y (Zph η y _ rfl)) (Z_fo1_ev η y p), lin_bs, betaF_rd]
   simp only [cc_eq]
 
 lemma Gt_fo0_fo1 (p' p : Fin S) : Ch.GT η y (Tag.fo 0 p') (Tag.fo 1 p) = Step2G.M p' p := by
@@ -168,20 +168,20 @@ lemma inp_bo1 (p : Fin S) : inpN (Tag.bo 1 p) MS
   simp only [sd0_Y]
   rfl
 
-lemma cx_bo1 (p : Fin S) (f : Tag S S 2) : cxA Ch.xI η (Ch.dlY y) (Tag.bo 1 p) f
+lemma cx_bo1 (p : Fin S) (f : Tag S S 2) : cxA (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p) f
     = dd1 η y p * (bs Tag.rd f - η * ∑ p', cc η y p' * (∑ r, Step2G.P p' r • bs (Tag.fo 0 r)) f) := by
-  rw [cxA_eq _ _ _ (hlY y) _ _ (cst_use η y _ (by simp [attnUse])), inp_bo1]
+  rw [cxA_eq (hR2 η y) (hW2 η y) _ _ (cst_use η y _ (by simp [attnUse])), inp_bo1]
   change lin (fun c => ∫ ζ, XX f ζ * ZZ c ζ ∂(stdPi (nIns (numbering S S 2)))) _ = _
   lsimp
-  simp only [C_ev η y (Z_bs η y (Z_ph Ch.xI η (Ch.dlY y) (hlY y) Tag.rd rfl)), C_ev η y (Z_fo0_ev η y _)]
+  simp only [C_ev η y (Z_bs η y (Zph η y Tag.rd rfl)), C_ev η y (Z_fo0_ev η y _)]
 
-lemma cx_bo1_fo0 (p r : Fin S) : cxA Ch.xI η (Ch.dlY y) (Tag.bo 1 p : Tag S S 2) (Tag.fo 0 r)
+lemma cx_bo1_fo0 (p r : Fin S) : cxA (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p : Tag S S 2) (Tag.fo 0 r)
     = -η * dd1 η y p * ∑ p', cc η y p' * Step2G.P p' r := by
   rw [cx_bo1, bs_apply, if_neg (by simp)]
   simp only [sum_fam_apply _ (fo_inj 0), zero_sub]
   ring
 
-lemma cx_bo1_fo1 (p r : Fin S) : cxA Ch.xI η (Ch.dlY y) (Tag.bo 1 p : Tag S S 2) (Tag.fo 1 r) = 0 := by
+lemma cx_bo1_fo1 (p r : Fin S) : cxA (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p : Tag S S 2) (Tag.fo 1 r) = 0 := by
   rw [cx_bo1, bs_apply, if_neg (by simp)]
   have h0 : ∀ p', (∑ r', Step2G.P p' r' • bs (Tag.fo 0 r' : Tag S S 2)) (Tag.fo 1 r) = 0 := fun p' =>
     sum_fam_apply_ne (fun r' => (Tag.fo 0 r' : Tag S S 2)) _ _ (fun q => by simp)
@@ -194,13 +194,13 @@ def dB : Tag S S 2 → Tag S S 2 → ℝ
 
 /-- The coefficient vector of a step-1 transposed use. -/
 def betaB (p : Fin S) : Tag S S 2 → ℝ :=
-  ∑ b ∈ sameBefore Ch.xI η (Ch.dlY y) (Tag.bo 1 p), LLN (Tag.bo 1 p) b • bs b
+  ∑ b ∈ sameBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p), LLN (Tag.bo 1 p) b • bs b
     + LLN (Tag.bo 1 p) (Tag.bo 1 p) • bs (Tag.bo 1 p)
-    + ∑ b ∈ oppBefore Ch.xI η (Ch.dlY y) (Tag.bo 1 p), cxA Ch.xI η (Ch.dlY y) (Tag.bo 1 p) b • dB b
+    + ∑ b ∈ oppBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p), cxA (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p) b • dB b
 
 /-- **The G-var of a step-1 transposed use** as a linear form. -/
-lemma Z_bo1_ev (p : Fin S) (ζ) : ZZ (Tag.bo 1 p) ζ = ev (betaB η y p) ζ := by
-  refine Z_ev Ch.xI η (Ch.dlY y) (hlY y) _ dB (fun b hb hcx ζ => ?_) ζ
+lemma Z_bo1_ev (p : Fin S) (ζ) : ZZ (Tag.bo 1 p) ζ = ev (numbering S S 2) (betaB η y p) ζ := by
+  refine Z_ev (hR2 η y) (hW2 η y) _ dB (fun b hb hcx ζ => ?_) ζ
   obtain ⟨t', r, rfl, h⟩ := (mem_oppBefore_bo _ _ _).1 hb
   by_cases ht : t' = 0
   · subst ht
@@ -226,13 +226,13 @@ lemma dB_bo0 (b : Tag S S 2) (j : Fin S) : dB b (Tag.bo 0 j) = 0 := by
     · simp [dB, ht]
   | _ => simp [dB]
 
-lemma bo0_mem_bo1 (p j : Fin S) : (Tag.bo 0 j : Tag S S 2) ∈ sameBefore Ch.xI η (Ch.dlY y) (Tag.bo 1 p) :=
+lemma bo0_mem_bo1 (p j : Fin S) : (Tag.bo 0 j : Tag S S 2) ∈ sameBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p) :=
   (mem_sameBefore_bo _ _ _).2 ⟨0, j, rfl, Or.inl (by simp)⟩
 
 lemma betaB_fv (p q : Fin S) : betaB η y p (Tag.fv q) = -η * dd1 η y p * ∑ p', cc η y p' * Step2G.P p' q := by
-  have hnot : (Tag.fv q : Tag S S 2) ∉ sameBefore Ch.xI η (Ch.dlY y) (Tag.bo 1 p) := by
+  have hnot : (Tag.fv q : Tag S S 2) ∉ sameBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p) := by
     simp [mem_sameBefore_bo]
-  have hmem : (Tag.fo 0 q : Tag S S 2) ∈ oppBefore Ch.xI η (Ch.dlY y) (Tag.bo 1 p) :=
+  have hmem : (Tag.fo 0 q : Tag S S 2) ∈ oppBefore (numbering S S 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.bo 1 p) :=
     (mem_oppBefore_bo _ _ _).2 ⟨0, q, rfl, by simp⟩
   rw [betaB, Pi.add_apply, Pi.add_apply, sum_bs_apply, if_neg hnot, Pi.smul_apply, bs_apply, if_neg (by simp),
     Finset.sum_apply]
@@ -245,7 +245,7 @@ lemma betaB_bo0 (p j : Fin S) : betaB η y p (Tag.bo 0 j) = LLN (Tag.bo 1 p) (Ta
   simp [dB_bo0]
 
 lemma Gam_bo1_bo0 (p q : Fin S) : GamN (Tag.bo 1 p) (Tag.bo 0 q) = dd1 η y p * cc η y q := by
-  rw [GamA_eq _ _ _ (hlY y) _ _ (cst_use η y _ (by simp [attnUse])) (cst_use η y _ (by simp [attnUse])),
+  rw [GamA_eq (hR2 η y) (hW2 η y) _ _ (cst_use η y _ (by simp [attnUse])) (cst_use η y _ (by simp [attnUse])),
     inp_bo1, inp_bo0]
   bsimp
   simp [Gt_rd, (Ch.GT_symm _ _).trans (Gt_rd_fo0 η y _)]
@@ -263,7 +263,7 @@ lemma Gt_bo1_bo0 (p p' : Fin S) :
   rw [GT_ev η y (Z_bo1_ev η y p) (Z_bo0_ev η y p'), lin_comm]
   lsimp
   simp only [betaB_bo0]
-  have h := L_row_one Ch.xI η (Ch.dlY y) (hlY y) (Tag.bo 0) (bo_inj 0) (mem_sb_bo0 η y) (cc η y) (kp η y)
+  have h := L_row_one (hR2 η y) (hW2 η y) (Tag.bo 0) (bo_inj 0) (mem_sb_bo0 η y) (cc η y) (kp η y)
     (kp_spec η y).1 (kp_spec η y).2 (Gam_bo0 η y) (Tag.bo 1 p) (dd1 η y p) (bo0_mem_bo1 η y p)
     (Gam_bo1_bo0 η y p) p'
   rw [← cc_eq, ← dd1_eq, ← h]

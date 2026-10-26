@@ -39,10 +39,10 @@ lemma stepOf_div_le_of_lt_bS (hB : 0 < C.B) {a w : ℕ} (h : a < C.lay.bS ((w + 
   omega
 
 variable (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hε : 0 ≤ ε0) (hB : 0 < C.B)
-  (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
+  (hin : FwdCond C act dact) (hη : η ≠ 0)
   (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
   (hbd : ∃ B, ∀ x, |act x| ≤ B)
-include ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd
+include ha hd hl hε hB hin hη hdact hdact2 hdl hbd
 
 /-- **τ*_w > 0 for the executed program**, every w < T (μ ≠ −1). By induction on w: with κ below τ*_(w') for all
     w' < w, the clipped program agrees with the executed one on the moments τ*_w reads, and its τ*_w > 0
@@ -60,7 +60,7 @@ theorem tau_exec_pos (hμ : μ ≠ -1) : ∀ w < C.T, 0 < tauB C μ MS w := by
     (momStar_clip_eq hB κ (lt_of_lt_of_le hb hbK) fun a ha w' hw' =>
       (hlt w' (lt_of_lt_of_le hw' (stepOf_div_le_of_lt_bS hB (lt_of_le_of_lt ha hb)))).le).symm
   rw [tauB_congr _ _ hNS hmom]
-  exact tau_pos ha hd hl (lip_nzClip hκ hε) hB hK hη hinj hdact hdact2 hdl hbd hμ hw
+  exact tau_pos ha hd hl (lip_nzClip hκ hε) hB hin hη hdact hdact2 hdl hbd hμ hw
 
 /-- **T executed batch Muon steps in the limit**, with no hypothesis on the limit. -/
 theorem muon_exec_limit_full (hμ : μ ≠ -1) :
@@ -78,13 +78,13 @@ theorem muon_exec_limit_full (hμ : μ ≠ -1) :
         |BatchLimit.netOut act (muState C μ ks act dact dl η lam Ws ε0 t).2.1 (muState C μ ks act dact dl η lam Ws ε0 t).1
           (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b) - MS (C.lay.outIdx (t * C.B + b))|})
         atTop (𝓝 0)) := by
-  have hτ := tau_exec_pos (ks := ks) (lam := lam) ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ
+  have hτ := tau_exec_pos (ks := ks) (lam := lam) ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ
   obtain ⟨κ, hκ, hlt⟩ := exists_pos_lt (fun w => tauB C μ MS w) C.T hτ
   have hc : ∀ a < C.lay.tK, ∀ w < C.lay.stepOf a / C.B, κ ≤ tauB C μ MS w := fun a ha' w hw =>
     (hlt w (lt_of_lt_of_le hw (stepOf_div_le hB ha'))).le
   have hnz := lip_nzClip (ε0 := ε0) hκ hε
   have hND := mu_nonDegenerate (jointPL_muPhi (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hl hnz)
-    hB hK hη hinj hdact hdact2 hdl hbd
+    hB hin hη hdact hdact2 hdl hbd
   have hmom : ∀ b < C.lay.tK, muMomStar C μ ks (nzClip κ ε0) act dact dl η lam b = MS b := fun b hb =>
     momStar_clip_eq hB κ hb fun a ha' => hc a (lt_of_le_of_lt ha' hb)
   have hτc : ∀ w < C.T, κ < tauB C μ (muMomStar C μ ks (nzClip κ ε0) act dact dl η lam) w := by

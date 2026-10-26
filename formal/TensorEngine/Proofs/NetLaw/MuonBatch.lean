@@ -79,15 +79,14 @@ variable {C μ ks act dact dl η lam ε0}
     every training input, from iid N(0, 1) weights (`netLawD`) and buffer 0, under the hypotheses of
     `muon_exec_limit_full`. -/
 theorem muon_batch_out_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hε : 0 ≤ ε0) (hB : 0 < C.B)
-    (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
-    (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
+    (hin : FwdCond C act dact) (hη : η ≠ 0) (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
     (hbd : ∃ B, ∀ x, |act x| ≤ B) (hμ : μ ≠ -1) {t : ℕ} (ht : t ≤ C.T) {b : ℕ} (hb : b < C.B) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD C.d n {θ | ε ≤
       |BatchLimit.netOut act (muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (muRunD C μ ks act dact dl η lam ε0 θ t).1
           (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 (C.x b)
         - muMomStar C μ ks (nzExec ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b))|}) atTop (𝓝 0) := by
   have hK' := d_lt_tK C
-  have h := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ).2.2.2
+  have h := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ).2.2.2
     t ht b hb
   refine netLawD_tendsto_std hK'
     (fun n θ => BatchLimit.netOut act (muRunD C μ ks act dact dl η lam ε0 θ t).2.1

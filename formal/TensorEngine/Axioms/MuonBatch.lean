@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms muon_batch_gradient_identity_holds
 #print axioms muon_batch_executed_identity_holds
 #print axioms muon_batch_limit_identity_holds
+#print axioms muon_batch_dependent_identity_holds
 #print axioms muon_batch_witness_identity_holds
 #print axioms muon_rank_cap_identity_holds
 #print axioms muon_batch_repeated_identity_holds

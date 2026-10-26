@@ -23,13 +23,12 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
+open Programs.AttnNet (bs)
+
 variable {H S d T : ℕ}
 
 /-- A linear form in the G-vars of the program (the coefficient of the G-var of each tag). -/
 abbrev LF (H S d T : ℕ) : Type := Tag H S d T → ℝ
-
-/-- The basis form of a tag. -/
-def bs (a : Tag H S d T) : LF H S d T := Pi.single a 1
 
 /-- The step quantities of one block. -/
 structure Loc (H S d T : ℕ) where

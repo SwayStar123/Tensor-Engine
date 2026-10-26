@@ -26,12 +26,12 @@ variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → 
 
 /-- **The batch Muon program is nondegenerate** (any normalisation map for which it is jointly pseudo-Lipschitz). -/
 theorem mu_nonDegenerate (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) (hB : 0 < C.B)
-    (hK : (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0) (hη : η ≠ 0) (hinj : Function.Injective act)
+    (hin : FwdCond C act dact) (hη : η ≠ 0)
     (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
     (hbd : ∃ B, ∀ x, |act x| ≤ B) :
     NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks nz act dact dl η lam)
       (muPsi C μ ks nz act dact dl η lam) C.lay.tK := by
-  have hpiv := mu_pivots hφ hB hK hη hinj hdact hdact2 hdl hbd
+  have hpiv := mu_pivots hφ hB hin hη hdact hdact2 hdl hbd
   have hSnb : C.lay.S < C.lay.nb := by show C.T * C.B < C.T * C.B + C.B; omega
   intro u j huj hj hm
   have hu : u < C.lay.tK := huj.trans hj

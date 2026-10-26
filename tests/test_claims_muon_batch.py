@@ -13,7 +13,9 @@ float64 on CPU:
   * `muon_batch_limit`: the outputs, the Frobenius moments τ_w of the Nesterov inputs approach the Monte Carlo limit row
     map, errors shrinking with the width; the pivots (proved nonzero in Lean under the input condition) and τ*_w (proved
     positive) are positive; identical inputs (singular Gram matrix) give a zero pivot (why the input condition is
-    stated); the limit update's singular values lie in the Newton-Schulz band when the input's exceed the threshold.
+    stated); the limit update's singular values lie in the Newton-Schulz band when the input's exceed the threshold;
+  * `muon_batch_dependent`: B = 3 > d = 2 linearly dependent inputs (nonzero, pairwise distinct up to sign) give
+    nonzero pivots, x_1 = −x_0 a zero one.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
@@ -28,7 +30,8 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS
+from tensor_engine.claims import (MUON_BATCH_DEPENDENT, MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT,
+                                  MUON_BATCH_WITNESS)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
@@ -209,7 +212,7 @@ def _stats(prog, fns, g, m, T=T_B, B=B_B):
 
 
 def test_claims_statements():
-    for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS):
+    for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_DEPENDENT, MUON_BATCH_WITNESS):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     assert "Programs.GenX.MuonBatch.bGradW C act dact dl W U v i j" in MUON_BATCH_GRADIENT.lean_identity
     assert "Programs.GenX.MuonBatch.muState" in MUON_BATCH_EXECUTED.lean_identity
@@ -328,3 +331,26 @@ def test_singular_gram_gives_zero_pivot():
     assert L[lay["f"](1), lay["f"](1)] < 1e-6                                # the second is the same input
     assert [k for k in range(len(prog[0])) if _cls_g(prog[0], prog[1], k) == _cls_g(prog[0], prog[1], lay["f"](0))][:2] \
         == [lay["f"](0), lay["f"](1)]
+
+
+def _w_pivots(X, B, seed):
+    """The limit pivots the nondegeneracy reads (forward uses p < nb − 1, transposed p < S), Monte Carlo."""
+    prog, fns = _prog_batch(B=B, X=X)
+    lay = fns["lay"]
+    _, L, _, _ = _limit_m(prog, samples=20_000, seed=seed)
+    return np.array([L[lay["f"](p), lay["f"](p)] for p in range(lay["nb"] - 1)]
+                    + [L[lay["b"](p), lay["b"](p)] for p in range(lay["S"])])
+
+
+def test_dependent_inputs_give_nonzero_pivots():
+    """`muon_batch_dependent`: every pivot the nondegeneracy reads is nonzero for linearly dependent inputs, both
+    B = 3 > d = 2 ((1, 0), (0, 1), (1, 1)) and the Lean witness d = 1, x_b = b + 1. Thresholds come from two nulls: the
+    Monte Carlo noise (two seeds; each pivot must exceed 5 times their difference) and exact dependence (x_1 = −x_0:
+    tanh(h1_1) = −tanh(h1_0), whose forward pivot sits at roundoff, the witness' pivots 10^4 times above it)."""
+    null = abs(_w_pivots(np.array([[1.0, 0.3, -0.2], [-1.0, -0.3, 0.2]]), 2, 0)[1])
+    assert null < 1e-6, null
+    for X in (np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]), np.array([[1.0], [2.0]])):
+        assert abs(np.linalg.det(X @ X.T)) < 1e-12
+        p1, p2 = _w_pivots(X, len(X), 0), _w_pivots(X, len(X), 1)
+        assert np.all(np.minimum(p1, p2) > 5 * np.abs(p1 - p2)), (p1, p2)
+        assert np.all(np.minimum(p1, p2) > 1e4 * null), (p1, null)

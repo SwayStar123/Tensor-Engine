@@ -378,18 +378,19 @@ MUON_BATCH_NETWORK_LAW = Claim(
     used_by="the output limit of `muon_batch_limit` (batch Muon) for the network's own iid-Gaussian initialization",
     statement=("The output conclusion of `muon_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) "
                "independent with iid N(0, 1) entries (`GenX.netLawD`), Muon buffer 0, trained on the batch by t ≤ T "
-               "executed steps (`MuonBatch.muRunD`: μP SGD on U and v, Muon on W, from any weights). Same hypotheses "
-               "(nonsingular input Gram, act, act', ℓ'_b Lipschitz, act injective and bounded, act' never 0 and not "
-               "constant, ℓ'_b never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1; non-vacuity: `muon_batch_witness`). Then the "
+               "executed steps (`MuonBatch.muRunD`: μP SGD on U and v, Muon on W, from any weights). Hypotheses of "
+               "`muon_batch_dependent` (`MuonBatch.FwdCond`: a nonsingular input Gram with act injective, or "
+               "ridge-separated inputs; act, act', ℓ'_b Lipschitz, act bounded, act' never 0 and not constant, ℓ'_b "
+               "never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1; non-vacuity: `muon_batch_witness`). Then the "
                "output on every training input converges in probability to the limit moment. Proof: the program's "
                "state `muState` is `muRunD` from the network read from d + 2 distinct blocks (`MuonBatch.muState_eq`), "
                "whose law is `netLawD`; Newton–Schulz is continuous, so the run is measurable."),
     terms=(),
     lean_identity=muon_batch_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-  0 < C.B → (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 →
+  0 < C.B → §FwdCond C act dact →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
-  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
+  (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
   ∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤

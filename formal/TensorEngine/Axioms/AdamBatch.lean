@@ -13,9 +13,9 @@ namespace TensorEngine
 #print axioms adam_batch_pivots_identity_holds
 #print axioms adam_batch_tanh_logistic_identity_holds
 #print axioms adam_batch_diag_pivots_identity_holds
-#print axioms adam_batch_tanh_diag_identity_holds
 #print axioms adam_batch_gram_pivots_identity_holds
-#print axioms adam_batch_tanh_gram_identity_holds
+#print axioms adam_batch_sep_pivots_identity_holds
+#print axioms adam_batch_tanh_dependent_identity_holds
 #print axioms adam_batch_dedup_identity_holds
 #print axioms adam_batch_dedup_quantities_identity_holds
 #print axioms adam_batch_tanh_weighted_identity_holds
@@ -23,5 +23,7 @@ namespace TensorEngine
 #print axioms adam_batch_tanh_repeated_identity_holds
 #print axioms adam_batch_tanh_repeated_avg_identity_holds
 #print axioms Programs.AdamBatch.gram_witness_det
+#print axioms Programs.AdamBatch.signDistinct_of_gram
+#print axioms Programs.AdamBatch.DiagInputs.signDistinct
 
 end TensorEngine
