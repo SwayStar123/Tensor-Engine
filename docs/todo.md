@@ -373,8 +373,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
           one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. Validation
           only: the cross-layer coherence of grown-map propagation on a small trained pretrained-block or mHC replica.
-          Cost: the split doubles the stream sweeps per derivation (deepseek_v41 smoke 237 s vs master's 136 s,
-          past `test_gpu_experiment_smoke`'s 240 s guard under load); find why the extra channel needs more rounds.
+          Cost: a derivation takes ~1.5x master's time (deepseek_v41 smoke 226 s vs 148 s, near
+          `test_gpu_experiment_smoke`'s 240 s guard): the fourth channel and one more stream-lowering round in `_solve`.
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the

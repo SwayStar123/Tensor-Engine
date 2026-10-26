@@ -203,6 +203,8 @@ class Derivation(DesiderataReport):
     # by (tensor, copy axis): the deviation from the copies' symmetric point (None: exact copies) at the reported gradient
     # scale (`copies`); empty without copies
     deviation: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
+    # each residual stream's accumulated change per propagated channel (PROP, PROP_GROWN), the fixed point `_sweep` ends at
+    streams: dict[str, dict] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
     # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter: what
@@ -1852,7 +1854,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
         return pinned
 
-    def evaluation_inputs(solution: dict[Var, dict[str, Fraction]], rates: dict[str, Fraction] | None = None):
+    def evaluate_at(solution: dict[Var, dict[str, Fraction]], rates: dict[str, Fraction] | None = None) -> Derivation:
+        """Evaluate a solution; along a sampled direction (``rates``) the graph and the exponent-valued assumptions
+        are both mapped to its single axis."""
         g = graph if rates is None else graph.along(rates)
         a = assumptions if rates is None else _along_assumptions(assumptions, rates, graph, g)
         solved = {}
@@ -1861,12 +1865,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             part = grown.get(name) if rates is None or name not in grown else along_scale(grown[name], rates)
             solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, part)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
-        return g, solved, a, factors
-
-    def evaluate_at(solution: dict[Var, dict[str, Fraction]], rates: dict[str, Fraction] | None = None) -> Derivation:
-        """Evaluate a solution; along a sampled direction (``rates``) the graph and the exponent-valued assumptions
-        are both mapped to its single axis."""
-        return _evaluated(*evaluation_inputs(solution, rates))
+        return _evaluated(g, solved, a, factors)
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> bool:
         return _violates(d, reads, exempt, assumptions, weights)
@@ -1929,10 +1928,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             if assumptions.desiderata and mode[axis] != "rejected" and violated(derivation, {axis: Fraction(1)}):
                 mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
                 lowered = True
-        _, _, _, stream_changes = _sweep(*evaluation_inputs(values))
         for v in [v for v in order if v.kind in ("S", "Sprop")]:
             channel = Channel.PROP if v.kind == "Sprop" else Channel.PROP_GROWN
-            change = stream_changes.get(v.owner, {}).get(channel)
+            change = derivation.streams.get(v.owner, {}).get(channel)
             if change is None:
                 order.remove(v)
                 lowered = True
@@ -2553,7 +2551,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
 
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
-                      delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
+                      delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
                       attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
