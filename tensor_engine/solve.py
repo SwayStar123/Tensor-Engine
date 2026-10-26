@@ -140,7 +140,8 @@ class Build:
     forward_attainment: dict
     imposed: tuple[tuple[frozenset[str], Desideratum], ...]
     pruning: Pruning
-    splits: tuple[Desideratum, ...] = ()     # what the desiderata solve adds to make them exact (`_term_splits`)
+    splits: tuple[Desideratum, ...]          # what the desiderata solve adds to make them exact (`_term_splits`)
+    frozen_splits: tuple[Desideratum, ...]   # those of them built on `Frozen` term rows
 
 
 @dataclass
@@ -312,6 +313,7 @@ class _LPContext(_Channels):
         self.disjunctions: list[Desideratum] = []  # the stability case splits of the exact minimums (`minimum`)
         self.minimums: dict[tuple, Affine] = {}
         self.terms: dict[Var, list] = {}       # each upper-bound variable's terms (`_bound_var`)
+        self.frozen_terms: set[Var] = set()    # those whose term rows are `Frozen`
         self.pieces: dict[Var, tuple] = {}     # each exact minimum's rows below its two pieces (`minimum`)
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
@@ -555,6 +557,8 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
         return None
     v = Affine.var(var)
     ctx.terms[var] = terms
+    if ctx.frozen:
+        ctx.frozen_terms.add(var)
     for term in terms:
         ctx.le(term - v, ONE, f"term of {var}")
     ctx.le(v, ONE, target_why)
@@ -662,8 +666,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
     expression the unit-scale rows use), and its terms otherwise. Its change is the max of the change terms of the
     op, computed at the inputs' exact forward scales where they exist and at the change bound variables otherwise, each
-    such variable held at one of the terms it bounds (`_term_splits`). They still relax the exact requirement where a
-    term is only an upper bound (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
+    such variable held at one of the terms it bounds (`_term_splits`; a `Frozen` term at the previous solve's divisor
+    scales, exact at the converged fixed point). They still relax the exact requirement where a term is only an upper
+    bound (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
     imposed: list[tuple[frozenset[str], Desideratum]] = []
@@ -881,32 +886,41 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
+    splits, frozen = _term_splits(pruning.after, ctx)
     return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
-                 splits=_term_splits(pruning.after, ctx))
+                 splits=splits, frozen_splits=frozen)
 
 
-def _term_splits(desiderata: tuple[Desideratum, ...], ctx: _LPContext) -> tuple[Desideratum, ...]:
+def _term_splits(desiderata: tuple[Desideratum, ...], ctx: _LPContext) -> tuple[tuple[Desideratum, ...], ...]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms
     (otherwise only rows below it bound it, and a loose one meets the alternative), and so on through those terms and
-    the pieces of exact minimums (`_LPContext.minimum`). Every point of the rows and the other stability splits has a
-    completion meeting them with the same rule exponents (each variable lowered to its largest term), so only the
-    desiderata solve needs them. A stream's variables have no terms of their own: its change is the fixed point's."""
+    the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are (`_pruned`). Every point of the
+    rows and the other stability splits has a completion meeting them with the same rule exponents (each variable
+    lowered to its largest term), so only the desiderata solve needs them. That holds at the rows' own scales: a
+    `Frozen` term reads the previous solve's divisor scales, exact only at the converged fixed point, so a split on one
+    (the second result) can cut a point whose true divisor is smaller (`_frozen_conflict`). A stream's variables (S, N,
+    V) have no terms of their own and stay loose: its change is the fixed point's."""
     found = []
+    frozen = set()
     seen = set()
     todo = [v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs if c < 0]
-    for v in todo:          # grows as the bounds reach further variables
+    while todo:
+        v = todo.pop()
         if v in seen:
             continue
         seen.add(v)
         if v in ctx.terms:
             alternatives = tuple(Affine.var(v) - term for term in ctx.terms[v])
             found.append(Desideratum("stability", alternatives, f"{v} attains one of its terms"))
+            if v in ctx.frozen_terms:
+                frozen.add(found[-1].why)
         else:
             alternatives = ctx.pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
-    return tuple(found)
+    kept = _pruned(found).after
+    return kept, tuple(d for d in kept if d.why in frozen)
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
@@ -1891,26 +1905,29 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     # order's, unchanged, and where nothing better is found the order's solution stays and `Derivation.unmet` says
     # which desideratum it violates.
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
-    wanted: list = []
-    pruning: list[Pruning] = []
+    final: list[Build] = []      # the desiderata build, made on first use
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
         if not isinstance(axis, str):
             return ()
         return tuple(item for item_axes, item in imposed if axis in item_axes)
 
+    def desiderata_build() -> Build:
+        if not final:
+            final.append(_build(graph, assumptions, known, zero, grown, True))
+        return final[0]
+
     def desiderata() -> tuple[Desideratum, ...]:
-        if not wanted:
-            built = _build(graph, assumptions, known, zero, grown, True)
-            wanted.append(built.desiderata)
-            wanted.append(built.desiderata + built.splits)
-            pruning.append(built.pruning)
-        return wanted[0]
+        return desiderata_build().desiderata
 
     def enforced() -> tuple[Desideratum, ...]:
         """The desiderata with the case splits that make them exact (`_term_splits`): what a desiderata solve asks."""
-        desiderata()
-        return wanted[1]
+        return desiderata_build().desiderata + desiderata_build().splits
+
+    def conflict(error: Infeasible, axis) -> str:
+        requested = stability + mandatory(axis) + enforced()
+        return _conflict(error, _frozen_conflict(rows, variables, order, axis, pins(axis), requested,
+                                                 desiderata_build().frozen_splits))
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, str] = {}
@@ -1934,7 +1951,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error} (the desiderata are not shown unattainable)"
             else:
-                conflicts[axis] = _conflict(error)
+                conflicts[axis] = conflict(error, axis)
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -1972,8 +1989,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
-    desiderata()
-    derivation.pruning = pruning[0]
+    derivation.pruning = desiderata_build().pruning
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
@@ -1994,7 +2010,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
     envelopes, sampled, unchecked = _couplings(graph, rows, stability, variables, order, axes, values, pins,
                                                evaluate_at, enforced if assumptions.desiderata else None, violated,
-                                               unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts)
+                                               unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts,
+                                               describe=conflict)
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
@@ -2026,12 +2043,34 @@ def _reason(error) -> str:
     return getattr(error, "reason", str(error))
 
 
-def _conflict(error: Infeasible) -> str:
-    return f"the stated desiderata conflict with stability ({_reason(error)})"
+FROZEN_CONFLICT = ("; it rests on a split at the previous solve's divisor scales (`Frozen`), so stability proves it "
+                   "only at the fixed point")
+
+
+def _conflict(error: Infeasible, frozen: bool) -> str:
+    return f"the stated desiderata conflict with stability ({_reason(error)}){FROZEN_CONFLICT if frozen else ''}"
+
+
+def _frozen_conflict(rows, variables, order, axis, pinned, requested, frozen) -> bool:
+    """Whether an infeasible desiderata solve needs a split built on `Frozen` terms (`_term_splits`): the same solve
+    without them has a point (or is not shown infeasible). Not recorded as a solve (no certificates)."""
+    if not any(item in frozen for item in requested):
+        return False
+    tokens = _solve_certificates.set(None), _branch_requests.set(None)
+    try:
+        _enforce(rows, variables, order, axis, pinned, tuple(item for item in requested if item not in frozen))
+    except Infeasible:
+        return False
+    except (CaseSplitLimitError, Unbounded):
+        return True
+    finally:
+        _branch_requests.reset(tokens[1])
+        _solve_certificates.reset(tokens[0])
+    return True
 
 
 def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
-               desiderata=None, violated=None, unmet=None, conflicts=None):
+               desiderata=None, violated=None, unmet=None, conflicts=None, describe=None):
     """Return coupled envelopes, their certification notes, and product rules left unchecked.
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
@@ -2068,7 +2107,7 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             except (CaseSplitLimitError, Infeasible, Unbounded) as error:
                 if isinstance(error, Infeasible):
                     if conflicts is not None:
-                        conflicts[ray] = _conflict(error)
+                        conflicts[ray] = describe(error, w)
                 else:
                     fallback = f"{_reason(error)} (the desiderata are not shown unattainable)"
             if fallback is not None and unmet is not None:

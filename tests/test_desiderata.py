@@ -319,11 +319,12 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     )}
 
 
-def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it():
+@pytest.mark.parametrize("stream", ["normalized", "prenorm"])
+def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(stream):
     """Unit q / k gains make the scores read nondegenerate here; its change alternatives read the norms' change bound
     variables, which the desiderata solve holds at the terms they bound (`solve._term_splits`): left loose, they met
     every alternative in the relaxation and the solver fell back to the degenerate order point."""
-    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
+    graph = deep_transformer(stream=stream, branch_scale=Mono.of(depth=F(-1, 2)))
     nondegenerate = Assumptions(desiderata=("nondegenerate",))
     derived = derive_for(graph, ADAM, nondegenerate)
     assert derived.issues == []
@@ -332,6 +333,31 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it():
     assert all(regime is None for regime in derived.regimes().values())
     assert derived.forward["scores"] == Mono.of()
     assert _same_rules(derived, derive_for(graph, ADAM, nondegenerate, init={"q_norm": Mono.of(), "k_norm": Mono.of()}))
+
+
+def test_term_splits_record_which_rest_on_frozen_term_rows():
+    graph = transformer(qk_norm=True)     # its norms divide by multi-term scales: `Frozen` change rows
+    built = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
+    frozen_terms = {why.removeprefix("term of ") for _, why in built.rows
+                    if isinstance(why, solve.Frozen) and why.startswith("term of ")}
+    split_variable = {split.why: split.why.removesuffix(" attains one of its terms") for split in built.splits}
+    assert {split_variable[split.why] for split in built.frozen_splits} == (set(split_variable.values()) & frozen_terms)
+    assert {"Dshared[q_norm1]", "Dshared[k_norm1]"} <= {split_variable[split.why] for split in built.frozen_splits}
+    assert set(built.frozen_splits) < set(built.splits)
+
+
+def test_a_conflict_resting_on_a_frozen_split_is_qualified():
+    """v >= 0 (a desideratum) against the split v <= a - 1 with a <= 0: infeasible only with the split."""
+    v = Var("Dshared", "t")
+    rows = [_row({A: 1, v: -1}, 0), _row({v: 1}, 0), _row({A: 1}, 0)]
+    wanted = solve.Desideratum("nondegenerate", (_alt({v: -1}),), "v >= 0")
+    split = solve.Desideratum("stability", (_alt({v: 1, A: -1}, -1),), "v attains one of its terms")
+    requested = (wanted, split)
+    with pytest.raises(solve.Infeasible):
+        solve._solve_axis(rows, [A, v], [A], "width", {}, requested)
+    assert solve._frozen_conflict(rows, [A, v], [A], "width", {}, requested, (split,))
+    assert not solve._frozen_conflict(rows, [A, v], [A], "width", {}, requested, ())
+    assert solve._conflict(solve.Infeasible("x"), True).endswith(solve.FROZEN_CONFLICT)
 
 
 def _search_leaves(node):
