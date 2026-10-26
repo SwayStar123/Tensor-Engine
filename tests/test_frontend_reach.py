@@ -309,3 +309,8 @@ def test_exact_record_computes_default_dtype_factories_in_float64():
 def test_softmax_over_flattened_tokens_rejects():
     with pytest.raises(FrontendError, match="flattened batch and position"):
         _trace(lambda self, y: y.view(-1, y.shape[-1]).softmax(0).view(y.shape))
+
+
+def test_activation_input_passed_by_keyword():
+    traced = _trace(lambda self, y: F.gelu(approximate="tanh", input=y))
+    assert next(op for op in traced.graph.ops if op.kind == "act").attrs["fn"] == "gelu_tanh"

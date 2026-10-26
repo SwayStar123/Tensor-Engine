@@ -1012,7 +1012,7 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
     def __init__(self, dtype: torch.dtype = torch.float64):
         super().__init__()
         self.dtype = dtype
-        self.leaves = {fn.__code__ for fn in _leaf_functions() if hasattr(fn, "__code__")}
+        self.leaves = {fn.__code__ for fn in _leaf_functions()}
 
     def in_leaf(self) -> bool:
         frame = inspect.currentframe()
@@ -3024,8 +3024,8 @@ class _Builder:
             first = next(iter(signature.parameters))
             options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")
                                    and value != signature.parameters[key].default))
-            return replace(args[0], tensor=self.g.act(args[0].tensor, _activation(n1, ACTIVATION_FUNCTIONS[t], options),
-                                                      n1.name))
+            x = self.val(bound[first])
+            return replace(x, tensor=self.g.act(x.tensor, _activation(n1, ACTIVATION_FUNCTIONS[t], options), n1.name))
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
