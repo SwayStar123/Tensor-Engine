@@ -43,6 +43,10 @@ theorem muon_batch_dependent_identity_holds : muon_batch_dependent_identity := b
     fun T B => Programs.AdamBatch.ridgeSep_tanh _ (Programs.AdamBatch.dep_witness.1 B), Programs.GenX.hasDerivAt_tanh,
     fun T => Programs.AdamBatch.dep_witness.2⟩
 
+theorem muon_batch_trained_averages_identity_holds : muon_batch_trained_averages_identity := by
+  intro C μ ks act dact dl η lam ε0 hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb k φ hφ
+  exact Programs.GenX.MuonBatch.trained_avg_limit ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb k hφ
+
 theorem muon_batch_witness_identity_holds : muon_batch_witness_identity := by
   intro T B hB
   obtain ⟨hinj, hd, hd2, hdl, hbd⟩ := Programs.GenX.tanh_logistic_T_hyps

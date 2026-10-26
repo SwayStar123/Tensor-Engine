@@ -35,8 +35,9 @@ _NET = ("Network and program (`BatchLimit.Cfg c`: input dimension d, B ≥ 1 bat
         "W (`Cfg.h1F`, `h2F`, `vF`, `d2F` are the recursively defined first and second layers, readout weights and "
         "backprop signal in terms of the G-vars and the moments).")
 
-_INIT = ("Not formalized: that U = [A_c 1/√n]_c, v = C 1/√n (row sums of iid N(0, 1) matrices) have iid N(0, 1) entries "
-         "(the network is initialized from the program's Gaussian arrays, `Cfg.tState`, as in round 3).")
+_INIT = ("The network is initialized from the program's Gaussian arrays (`Cfg.tState`); from iid N(0, 1) weights "
+         "(`GenX.netLawD`), the conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` are "
+         "`batch_mlp_t_steps_network_law`.")
 
 _HYPS = ("Hypotheses: act, act' (`dact`) Lipschitz, act' bounded, and every ℓ'_b (`dl b`, every b: only b < B are used "
          "by training, the others are never read, so this is no restriction) Lipschitz. NOT assumed: any pivot, rank or "

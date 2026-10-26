@@ -1,12 +1,12 @@
 /- The iid network law for T executed Muon steps (`GenX.Muon`, μP SGD on U and v): the output limit of
    `muon_mlp_t_steps_limit` holds when U (n × 2), W (n × n), v (n) have iid N(0, 1) entries and the Muon buffer starts
-   at 0 (`netLaw`), not only when they are read from the program's arrays (`muState`).
+   at 0 (`netLawD 2`), not only when they are read from the program's arrays (`muState`).
 
    * `muRun`: the executed training from any initial weights; `muState` is `muRun` from the program's arrays;
    * U's second column is unused (x0 = (1, 0)): replacing it changes nothing else (`muRun_replace_second`);
    * the program's first two G-vars are the Gaussian columns of its blocks 1 and 2 (`muRw_eq_gaussianColumn`);
    * the run is measurable in the weights (`measurable_muRun`; Newton–Schulz is a polynomial map after the
-     Frobenius normalisation); then `netLaw_tendsto`. -/
+     Frobenius normalisation); then `netLaw_tendsto_unused`. -/
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.Programs.Muon.TauPos
@@ -152,40 +152,31 @@ lemma muRw_eq_gaussianColumn (T : ℕ) (Ws : Idx (tK T + 1) n → ℝ) :
     simp [tTr, tMat_one, muPhi_lt_two, gaussianColumn]
 
 /-- **iid network law: the executed output after t ≤ T Muon steps converges in probability** to the limit moment
-    f*_t when U, W, v have iid N(0, 1) entries (`netLaw`), under the hypotheses of `muon_exec_limit_full`. -/
+    f*_t when U, W, v have iid N(0, 1) entries (`netLawD 2`), under the hypotheses of `muon_exec_limit_full`. -/
 theorem muon_out_limit_netLaw {T : ℕ} (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hε : 0 ≤ ε0) (hη : η ≠ 0)
     (hinj : Function.Injective act) (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2)
     (hdl : ∀ f, dl f ≠ 0) (hbd : ∃ B, ∀ x, |act x| ≤ B) (hμ : μ ≠ -1) {t : ℕ} (ht : t ≤ T) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLaw n {θ | ε ≤ |netOut act
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |netOut act
         (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1
         (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]
       - muMomStar T μ ks (nzExec ε0) act dact dl η lam (outIdx T t)|}) atTop (𝓝 0) := by
   have h3 := three_lt_tK T
   have hlim := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ).2.2.2 t ht
-  refine netLaw_tendsto (0 : Fin (tK T + 1)) ⟨1, by omega⟩ ⟨2, by omega⟩ ⟨3, h3⟩
-    (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])
-    (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])
+  refine netLaw_tendsto_unused h3
     (fun n θ => netOut act (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1
-      (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]) (fun n => ?_) ?_
+      (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]) (fun n => ?_) (fun n θ z => ?_) ?_
   · have hm := measurable_muRun μ ks act dact dl η lam ε0 (n := n) ha.continuous hd.continuous hl.continuous t
     have ha' := ha.continuous.measurable
     unfold netOut netH2 netH1
     simp only [Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
     fun_prop
+  · obtain ⟨hrest, hU⟩ := muRun_replace_second μ ks act dact dl η lam ε0 θ z t
+    simp only [hU, congrArg (fun p => p.1) hrest, congrArg (fun p => p.2.1) hrest, netOut_replace_second]
   · refine fun ε hε => (hlim ε hε).congr fun n => congrArg _ (Set.ext fun Ws => ?_)
     obtain ⟨h0, h1⟩ := muRw_eq_gaussianColumn μ ks act dact dl η lam ε0 T Ws
-    have hθ : programNetworkWeights Ws 0 ⟨1, by omega⟩ ⟨2, by omega⟩ ⟨3, h3⟩ =
-        (replaceSecond (fun i => ![muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 0, 0]) (gaussianColumn Ws ⟨3, h3⟩),
-          blk Ws 0, fun i => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 1) := by
-      simp only [programNetworkWeights, networkWeights, ← h0, ← h1]
-      refine Prod.ext ?_ rfl
-      funext i j
-      fin_cases j <;> simp [replaceSecond]
-    obtain ⟨hrest, hU⟩ := muRun_replace_second μ ks act dact dl η lam ε0
-      ((fun i => ![muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 0, 0]), blk Ws 0,
-        fun i => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 1) (gaussianColumn Ws ⟨3, h3⟩) t
-    show (_ ≤ |netOut act _ _ _ _ - _|) ↔ (_ ≤ |netOut act _ _ _ _ - _|)
-    rw [hθ, muState_eq_muRun, hU, congrArg (fun p => p.1) hrest, congrArg (fun p => p.2.1) hrest,
-      netOut_replace_second]
+    have h0' : gaussianColumn Ws (blkI h3 1) = fun i => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 0 := h0.symm
+    have h1' : gaussianColumn Ws (blkI h3 2) = fun i => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i 1 := h1.symm
+    simp only [Set.mem_setOf_eq, muState_eq_muRun, h0', h1']
+    rfl
 
 end TensorEngine.Programs.GenX.Muon

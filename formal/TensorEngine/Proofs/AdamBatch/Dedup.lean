@@ -44,27 +44,24 @@ variable {n : ℕ}
 lemma gradV_mean (act : ℝ → ℝ) (B : ℕ) (xs : ℕ → Fin d → ℝ) (dl : ℕ → ℝ → ℝ) (W : Fin n → Fin n → ℝ)
     (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i : Fin n) :
     gradV act B xs dl W U v i = 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradV act (dl b) W U v (xs b) i := by
-  unfold gradV BatchLimit.netGradV
-  rw [Fin.sum_univ_eq_sum_range (fun b => dl b (BatchLimit.netOut act W U v (xs b)) * (1 / (n : ℝ))
-    * act (BatchLimit.netH2 act W U (xs b) i)) B]
+  unfold gradV
+  rw [Fin.sum_univ_eq_sum_range (fun b => BatchLimit.netGradV act (dl b) W U v (xs b) i) B]
   ring
 
 lemma gradW_mean (act dact : ℝ → ℝ) (B : ℕ) (xs : ℕ → Fin d → ℝ) (dl : ℕ → ℝ → ℝ) (W : Fin n → Fin n → ℝ)
     (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i j : Fin n) :
     gradW act dact B xs dl W U v i j
       = 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradW act dact (dl b) W U v (xs b) i j := by
-  unfold gradW BatchLimit.netGradW
-  rw [Fin.sum_univ_eq_sum_range (fun b => 1 / (n : ℝ) * BatchLimit.netDelta2 act dact (dl b) W U v (xs b) i
-    * act (BatchLimit.netH1 U (xs b) j) * (1 / Real.sqrt n)) B]
+  unfold gradW
+  rw [Fin.sum_univ_eq_sum_range (fun b => BatchLimit.netGradW act dact (dl b) W U v (xs b) i j) B]
   ring
 
 lemma gradU_mean (act dact : ℝ → ℝ) (B : ℕ) (xs : ℕ → Fin d → ℝ) (dl : ℕ → ℝ → ℝ) (W : Fin n → Fin n → ℝ)
     (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i : Fin n) (j : Fin d) :
     gradU act dact B xs dl W U v i j
       = 1 / (B : ℝ) * ∑ b : Fin B, BatchLimit.netGradU act dact (dl b) W U v (xs b) i j := by
-  unfold gradU BatchLimit.netGradU
-  rw [Fin.sum_univ_eq_sum_range (fun b => 1 / (n : ℝ) * BatchLimit.netDx1 act dact (dl b) W U v (xs b) i
-    * dact (BatchLimit.netH1 U (xs b) i) * xs b j) B]
+  unfold gradU
+  rw [Fin.sum_univ_eq_sum_range (fun b => BatchLimit.netGradU act dact (dl b) W U v (xs b) i j) B]
   ring
 
 variable (h : Dedup c c' σ s)

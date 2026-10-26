@@ -62,6 +62,31 @@ theorem tau_exec_pos (hμ : μ ≠ -1) : ∀ w < C.T, 0 < tauB C μ MS w := by
   rw [tauB_congr _ _ hNS hmom]
   exact tau_pos ha hd hl (lip_nzClip hκ hε) hB hin hη hdact hdact2 hdl hbd hμ hw
 
+/-- **A clipping level below every limit Frobenius moment**: κ > 0 with τ*_w > κ (w < T), so the clipped program is
+    nondegenerate, its limit moments are the executed program's, and its τ*_w exceed κ. -/
+lemma exists_clip (hμ : μ ≠ -1) : ∃ κ : ℝ, 0 < κ ∧
+    NonDegenerateG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzClip κ ε0) act dact dl η lam)
+      (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK ∧
+    (∀ a < C.lay.tK, ∀ w < C.lay.stepOf a / C.B, κ ≤ tauB C μ MS w) ∧
+    (∀ b < C.lay.tK, muMomStar C μ ks (nzClip κ ε0) act dact dl η lam b = MS b) ∧
+    (∀ w < C.T, κ < tauB C μ (muMomStar C μ ks (nzClip κ ε0) act dact dl η lam) w) ∧
+    ∀ w < C.T, κ < tauB C μ MS w := by
+  have hτ := tau_exec_pos (ks := ks) (lam := lam) ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ
+  obtain ⟨κ, hκ, hlt⟩ := exists_pos_lt (fun w => tauB C μ MS w) C.T hτ
+  have hc : ∀ a < C.lay.tK, ∀ w < C.lay.stepOf a / C.B, κ ≤ tauB C μ MS w := fun a ha' w hw =>
+    (hlt w (lt_of_lt_of_le hw (stepOf_div_le hB ha'))).le
+  have hnz := lip_nzClip (ε0 := ε0) hκ hε
+  have hND := mu_nonDegenerate (jointPL_muPhi (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hl hnz)
+    hB hin hη hdact hdact2 hdl hbd
+  have hmom : ∀ b < C.lay.tK, muMomStar C μ ks (nzClip κ ε0) act dact dl η lam b = MS b := fun b hb =>
+    momStar_clip_eq hB κ hb fun a ha' => hc a (lt_of_le_of_lt ha' hb)
+  have hτc : ∀ w < C.T, κ < tauB C μ (muMomStar C μ ks (nzClip κ ε0) act dact dl η lam) w := by
+    intro w hw
+    have hNS : (w + 1) * C.B ≤ C.lay.S := Nat.mul_le_mul_right _ hw
+    rw [tauB_congr _ MS hNS fun b hb => hmom b (lt_of_lt_of_le hb (C.lay.bS_le_tK (hNS.trans (S_le_nb C))))]
+    exact hlt w hw
+  exact ⟨κ, hκ, hND, hc, hmom, hτc, hlt⟩
+
 /-- **T executed batch Muon steps in the limit**, with no hypothesis on the limit. -/
 theorem muon_exec_limit_full (hμ : μ ≠ -1) :
     (∀ w < C.T, 0 < tauB C μ MS w) ∧
@@ -79,19 +104,8 @@ theorem muon_exec_limit_full (hμ : μ ≠ -1) :
           (muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b) - MS (C.lay.outIdx (t * C.B + b))|})
         atTop (𝓝 0)) := by
   have hτ := tau_exec_pos (ks := ks) (lam := lam) ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ
-  obtain ⟨κ, hκ, hlt⟩ := exists_pos_lt (fun w => tauB C μ MS w) C.T hτ
-  have hc : ∀ a < C.lay.tK, ∀ w < C.lay.stepOf a / C.B, κ ≤ tauB C μ MS w := fun a ha' w hw =>
-    (hlt w (lt_of_lt_of_le hw (stepOf_div_le hB ha'))).le
-  have hnz := lip_nzClip (ε0 := ε0) hκ hε
-  have hND := mu_nonDegenerate (jointPL_muPhi (C := C) (μ := μ) (ks := ks) (η := η) (lam := lam) ha hd hl hnz)
-    hB hin hη hdact hdact2 hdl hbd
-  have hmom : ∀ b < C.lay.tK, muMomStar C μ ks (nzClip κ ε0) act dact dl η lam b = MS b := fun b hb =>
-    momStar_clip_eq hB κ hb fun a ha' => hc a (lt_of_le_of_lt ha' hb)
-  have hτc : ∀ w < C.T, κ < tauB C μ (muMomStar C μ ks (nzClip κ ε0) act dact dl η lam) w := by
-    intro w hw
-    have hNS : (w + 1) * C.B ≤ C.lay.S := Nat.mul_le_mul_right _ hw
-    rw [tauB_congr _ MS hNS fun b hb => hmom b (lt_of_lt_of_le hb (C.lay.bS_le_tK (hNS.trans (S_le_nb C))))]
-    exact hlt w hw
+  obtain ⟨κ, hκ, hND, hc, hmom, hτc, -⟩ := exists_clip (ks := ks) (lam := lam) ha hd hl hε hB hin hη hdact hdact2 hdl
+    hbd hμ
   obtain ⟨h1, h2, h3⟩ := muon_exec_limit hB ha hd hl hκ hε hND hτc
   refine ⟨hτ, fun b hb => ?_, fun f L p hf => ?_, fun t ht b hb => ?_⟩
   · rw [← hmom b hb]; exact h1 b hb

@@ -31,7 +31,7 @@ from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM
                                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T
+from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T, run_program
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m
 
@@ -140,19 +140,7 @@ def _prog():
 
 
 def _run_exec(n, gen):
-    """The executed program at width n: the G-vars of the uses of W by `torch_ops.linear` (factor 1/sqrt(n), transposed
-    uses) and those of the other instructions (own matrix, input 1: row sums / sqrt(n) of an iid N(0, 1) matrix, i.e.
-    iid N(0, 1)) sampled directly, moments = row averages; returns (G-vars, moments, W_0)."""
-    mat, tr, sig, inputs, moments = _prog()
-    K = len(mat)
-    W0, g, m = torch.randn(n, n, generator=gen, dtype=D), [], []
-    for k in range(K):
-        val = moments(g, m, k, torch)
-        m.append(0.0 if val is None else float(val.mean()))
-        if mat[k] == 0:
-            g.append(torch_ops.linear(inputs(g, m, k, n, torch), W0, 1, 1, factor=1 / math.sqrt(n), transpose=tr[k]))
-        else:
-            g.append(torch.randn(n, generator=gen, dtype=D))
+    g, m, (W0,) = run_program(_prog(), n, gen)
     return g, m, W0
 
 

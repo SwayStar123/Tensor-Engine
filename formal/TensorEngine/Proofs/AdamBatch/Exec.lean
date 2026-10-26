@@ -195,7 +195,7 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   have hgU : ∀ i (j : Fin d), gradU c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = gUh c T Ws i j t / n := by
     intro i j
-    simp only [gradU]
+    simp only [gradU, BatchLimit.netGradU]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
     have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDx1 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i
         * c.dact (BatchLimit.netH1 (Sx t).U (c.xs b) i) * c.xs b j
@@ -209,7 +209,7 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     field_simp
   have hgV : ∀ i, gradV c.act c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i = gVh c T Ws i t / n := by
     intro i
-    simp only [gradV]
+    simp only [gradV, BatchLimit.netGradV]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
     have hs : ∀ b ∈ range c.B, c.dl b (BatchLimit.netOut c.act (Sx t).W (Sx t).U (Sx t).v (c.xs b)) * (1 / (n : ℝ))
         * c.act (BatchLimit.netH2 c.act (Sx t).W (Sx t).U (c.xs b) i)
@@ -224,7 +224,7 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   have hgW : ∀ i j, gradW c.act c.dact c.B c.xs c.dl (Sx t).W (Sx t).U (Sx t).v i j
       = pWh c T Ws i j t / (n * Real.sqrt n) := by
     intro i j
-    simp only [gradW]
+    simp only [gradW, BatchLimit.netGradW]
     have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
     have hsn : Real.sqrt n ≠ 0 := (sqrt_n_pos i).ne'
     have hs : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDelta2 c.act c.dact (c.dl b) (Sx t).W (Sx t).U (Sx t).v (c.xs b) i

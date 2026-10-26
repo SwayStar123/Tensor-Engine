@@ -3,7 +3,10 @@
   functions, limit, pivots and a tanh witness (`norm_mlp_adam_*`). Attention step 2 for every S with no pivot
   hypothesis (`attention_step2_limit_general`). Attention Adam: executed program, consistent outer functions, step-0
   pivots, the one-position limit at every T, and a proof that the t ≥ 1 pivots fail for S ≥ 2 (`attention_adam_*`). Weighted multiplicities for
-  Adam (output and averages), Muon and SGD (output); iid network law for Adam, Muon and ReLU SGD (`netLaw_tendsto`).
+  Adam (output and averages), Muon and SGD (output); step 2 with H heads and a trained embedding (`heads_step2_limit`);
+  network laws for NormAdam, Adam+ReLU momentum and the batch programs; Monte Carlo checks of the NormAdam and
+  one-position attention-Adam limits; Adam and Muon batches with dependent inputs and B > d
+  (`adam_batch_tanh_dependent`, `muon_batch_dependent`); iid network law for Adam, Muon and ReLU SGD (`netLaw_tendsto`).
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

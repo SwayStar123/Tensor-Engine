@@ -81,8 +81,8 @@ NORM_MLP_ADAM_T_STEPS_EXECUTED = Claim(
                "rows and events. The event identities are stated for the steps the program covers (μ_t, yF_t, f_t "
                "for t ≤ T; yB_t, τ_t for t < T). Proof invariant (as `adam_mlp_t_steps_executed`): W_t x/√n = W_0 x/√n − η (1/n) Σ_j "
                "(Σ_(s<t) qW_ij(s)) x_j and its transpose, and every Adam moment of U_i0, W_ij, v_i is the EMA of its "
-               "gradient history scaled by 1/n, 1/(n√n), 1/n. Not formalized: that U = [A𝟙/√n, 0], v = C𝟙/√n (row "
-               "sums of iid N(0, 1) matrices) have iid N(0, 1) entries."),
+               "gradient history scaled by 1/n, 1/(n√n), 1/n. The iid N(0, 1) network initialization: "
+               "`norm_mlp_adam_t_steps_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) {{n : ℕ}} (Ws : Programs.Idx ({P}.K T + 1) n → ℝ),
@@ -185,7 +185,8 @@ NORM_MLP_ADAM_TANH_LOGISTIC = Claim(
              "under hyperparameter ranges only"),
     statement=("For c = (tanh, 1 − tanh², `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ) with η ≠ 0, γ ≠ 0, "
                "0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0: `Reg c`, `AllPivots`, and both conclusions of "
-               "`norm_mlp_adam_t_steps_limit` hold. Not formalized: the iid N(0, 1) law of the initial U and v."),
+               "`norm_mlp_adam_t_steps_limit` hold. The network is initialized from the program's Gaussian arrays "
+               "(`NormAdamExec.init`); from iid N(0, 1) weights: `norm_mlp_adam_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ (η β₁ β₂ εA εN γ : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →

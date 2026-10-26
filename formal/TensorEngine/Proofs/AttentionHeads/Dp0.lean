@@ -14,6 +14,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AttentionHeads.FrozenEval
 import TensorEngine.Proofs.AttentionHeads.Limit
+import TensorEngine.Proofs.AttentionHeads.Step2Forms
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -21,7 +22,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
-open Programs.AttnNet (nMat nIns freshMat flipW flipE flipE_apply flipE_measurePreserving cvp_zero_of_odd)
+open Programs.AttnNet (bs nMat nIns freshMat flipW flipE flipE_apply flipE_measurePreserving cvp_zero_of_odd)
 
 variable {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
 
@@ -36,108 +37,6 @@ abbrev rwF {n : ℕ} (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (i 
 /-- A linear form evaluated at coordinate i of the frozen program. -/
 abbrev evF {n : ℕ} (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (c : Tag H S d T → ℝ) (i : Fin n) : ℝ :=
   Fz.evF (numbering H S d T) (attnSpec x η dl) Ws c i
-
-section Block0
-
-variable {x η dl} (m : Tag H S d T → ℝ) (t : Fin (T + 1))
-
-lemma sdF0_Hf (ht : t.val = 0) (p : Fin S) : (sdF x η dl m t).Hf p = h0 x p := by
-  haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
-  rw [sdF_Hf]
-  simp [hfF]
-
-lemma sdF0_Z (ht : t.val = 0) (k : Fin 3) (hd : Fin H) (p : Fin S) :
-    (sdF x η dl m t).Z k hd p = bs (Tag.fz k hd t p) := by
-  haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
-  rw [sdF_Z]
-  simp [zF]
-
-lemma sdF0_v (ht : t.val = 0) : (sdF x η dl m t).v = bs Tag.rd := by
-  haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
-  rw [sdF_v]
-  simp [rdF]
-
-lemma sdF0_gy (ht : t.val = 0) (p : Fin S) : (sdF x η dl m t).gy p = dl p (m (Tag.fm t p)) • bs Tag.rd := by
-  rw [sdF_gy]
-  unfold gyF
-  rw [← sdF_v, sdF0_v m t ht]
-
-lemma sdF0_gA (ht : t.val = 0) (hd : Fin H) (p : Fin S) : (sdF x η dl m t).gA hd p = bs (Tag.bo hd t p) := by
-  haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
-  rw [sdF_gA]
-  simp [gAF]
-
-lemma sdF0_gQ (ht : t.val = 0) (hd : Fin H) (p : Fin S) :
-    (sdF x η dl m t).gZ 0 hd p = ∑ q, dSF m t hd p q • bs (Tag.fz 1 hd t q) := by
-  rw [sdF_gZ]
-  show gQF η m t _ hd p = _
-  unfold gQF
-  refine Finset.sum_congr rfl fun q _ => ?_
-  rw [← sdF_Z, sdF0_Z m t ht]
-
-lemma sdF0_gK (ht : t.val = 0) (hd : Fin H) (q : Fin S) :
-    (sdF x η dl m t).gZ 1 hd q = ∑ p, dSF m t hd p q • bs (Tag.fz 0 hd t p) := by
-  rw [sdF_gZ]
-  show gKF η m t _ hd q = _
-  unfold gKF
-  refine Finset.sum_congr rfl fun p _ => ?_
-  rw [← sdF_Z, sdF0_Z m t ht]
-
-lemma sdF0_gV (ht : t.val = 0) (hd : Fin H) (q : Fin S) :
-    (sdF x η dl m t).gZ 2 hd q = ∑ p, pw m t hd p q • bs (Tag.bo hd t p) := by
-  rw [sdF_gZ]
-  show gVF η m t _ hd q = _
-  unfold gVF
-  refine Finset.sum_congr rfl fun p _ => ?_
-  rw [← sdF_gA, sdF0_gA m t ht]
-
-lemma sdF0_gH (ht : t.val = 0) (p : Fin S) :
-    (sdF x η dl m t).gH p = ∑ hd, ∑ k : Fin 3, bs (Tag.bz k hd t p) := by
-  haveI : IsEmpty (Fin t.val) := ⟨fun r => by have := r.isLt; omega⟩
-  rw [sdF_gH]
-  simp [gHF]
-
-end Block0
-
-/-! ### Blocks with one earlier step -/
-
-section Block1
-
-variable {x η dl} (m : Tag H S d T → ℝ) (t t' : Fin (T + 1))
-
-lemma sum_fin_val_one {β : Type*} [AddCommMonoid β] (ht : t.val = 1) (f : Fin t.val → β) :
-    ∑ r, f r = f ⟨0, by omega⟩ := by
-  rw [Finset.sum_eq_single (⟨0, by omega⟩ : Fin t.val)]
-  · intro r _ hr
-    exfalso
-    apply hr
-    ext
-    have := r.isLt
-    simp only
-    omega
-  · intro h
-    exact absurd (Finset.mem_univ _) h
-
-lemma stp_one (ht : t.val = 1) (ht' : t'.val = 0) : stp t ⟨0, by omega⟩ = t' := Fin.ext ht'.symm
-
-lemma sdF1_Hf (ht : t.val = 1) (ht' : t'.val = 0) (p : Fin S) :
-    (sdF x η dl m t).Hf p = h0 x p - η • ∑ p', Gx x p p' • (sdF x η dl m t').gH p' := by
-  rw [sdF_Hf]
-  unfold hfF
-  rw [sum_fin_val_one t ht]
-  beta_reduce
-  rw [stp_one t t' ht ht']
-
-lemma sdF1_Z (ht : t.val = 1) (ht' : t'.val = 0) (k : Fin 3) (hd : Fin H) (p : Fin S) :
-    (sdF x η dl m t).Z k hd p
-      = bs (Tag.fz k hd t p) - η • ∑ p', m (Tag.gh t t' p' p) • (sdF x η dl m t').gZ k hd p' := by
-  rw [sdF_Z]
-  unfold zF
-  rw [sum_fin_val_one t ht]
-  beta_reduce
-  rw [stp_one t t' ht ht']
-
-end Block1
 
 /-! ### The frozen program's G-vars at the tags -/
 

@@ -52,6 +52,9 @@ variable (N : Numbering Tag)
 /-- Evaluation of the linear form c (a coefficient on the G-var of each tag) on a row of G-vars. -/
 def lev {k : ℕ} (c : Tag → ℝ) (u : Fin k → ℝ) : ℝ := ∑ a, c a * eg u (N.idx a)
 
+/-- The basis linear form of a tag (coefficient 1 on its G-var). -/
+def bs [DecidableEq Tag] (a : Tag) : Tag → ℝ := Pi.single a 1
+
 /-- The moment array of a stage-k moment vector, by tag. -/
 def mt {k : ℕ} (m : Fin k → ℝ) : Tag → ℝ := fun a => eg m (N.idx a)
 

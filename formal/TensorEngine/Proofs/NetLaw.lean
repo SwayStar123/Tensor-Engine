@@ -1,6 +1,7 @@
 import TensorEngine.Generated.NetLaw
+import TensorEngine.Proofs.AdamBatch.Rank
+import TensorEngine.Proofs.AdamRelu.Momentum
 import TensorEngine.Proofs.NetLaw.Sgd
-import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
 namespace TensorEngine
@@ -63,10 +64,7 @@ theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
     netsor_relu_mlp_t_steps_network_law_identity := by
   intro dl η T hl hdl hη t ht
   have hND := relu_t_nonDegenerate (T := T) hl hη hdl
-  have hheav : Measurable heav := by
-    unfold heav
-    exact Measurable.ite measurableSet_Ioi measurable_const measurable_const
-  exact Programs.GenX.sgd_out_limit_netLaw Ops.relu heav dl (by unfold Ops.relu; fun_prop) hheav
+  exact Programs.GenX.sgd_out_limit_netLaw Ops.relu heav dl (by unfold Ops.relu; fun_prop) measurable_heav
     hl.continuous.measurable η T t ((relu_t_steps_out hl hη hND).2.2.2 t ht)
 
 theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_law_identity := by
@@ -82,6 +80,54 @@ theorem adam_mlp_tanh_network_law_identity_holds : adam_mlp_tanh_network_law_ide
   have hRS := Programs.AdamMlp.rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' he
   exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hRS ht,
     fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
+theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps_network_law_identity := by
+  intro c T hc hP
+  have hRS := Programs.NormAdamExec.rankStable_of_pivots hc T (Programs.NormAdamExec.outerPL_star T hc).1
+    (Programs.NormAdamExec.outerPL_star T hc).2 hP
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
+theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_network_law_identity := by
+  intro η β₁ β₂ εA εN γ T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
+  have hc := Programs.NormAdamExec.reg_tanhCfg (η := η) (β₁ := β₁) (γ := γ) hb2 hb2' hεA hεN
+  have hRS := Programs.NormAdamExec.rankStable_tanhCfg T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
+open Programs.GenX.NonSmooth in
+theorem adam_relu_t_steps_network_law_identity_holds : adam_relu_t_steps_network_law_identity := by
+  refine ⟨fun dl η β₁ β₂ ε T hl hne hη hb0 hb1 hb2 hb2' hε => ?_,
+    Programs.GenX.lip_dlogistic, Programs.GenX.tanh_logistic_T_hyps.2.2.2.1⟩
+  intro c
+  obtain ⟨hout, havg⟩ := Programs.AdamRelu.relu_adam_limit_momentum hl hne hη hb0 hb1 hb2 hb2' hε T
+  have hr : Measurable (Ops.relu : ℝ → ℝ) := by unfold Ops.relu; fun_prop
+  have hd := hl.continuous.measurable
+  exact ⟨fun t ht => Programs.AdamMlp.out_netLaw hr measurable_heav hd (hout t ht),
+    fun sel hsel f L hf => Programs.AdamMlp.avg_netLaw hr measurable_heav hd sel hf.continuous
+      (havg sel hsel f L hf)⟩
+
+theorem batch_mlp_t_steps_network_law_identity_holds : batch_mlp_t_steps_network_law_identity := by
+  intro c ha hd ⟨B, hB⟩ hl t ht b hb
+  exact ⟨BatchLimit.Cfg.out_limit_netLawD ha hd hB hl ht hb,
+    fun φ hφ => BatchLimit.Cfg.avg_limit_netLawD ha hd hB hl ht hb hφ⟩
+
+theorem batch_relu_mlp_t_steps_network_law_identity_holds : batch_relu_mlp_t_steps_network_law_identity := by
+  intro c hact hdact hl hND hKO t ht b hb
+  exact BatchLimit.Cfg.relu_out_limit_netLawD hact hdact hl hND hKO ht hb
+
+theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity := by
+  intro d c T hc hP
+  have hRS := Programs.AdamBatch.rankStable_of_pivots hc T (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 hP
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc hRS ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc hRS sel hsel hselB hf⟩
+
+theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
+  intro C μ ks act dact dl η lam ε0 hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb
+  exact ⟨Programs.GenX.MuonBatch.muon_batch_out_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb,
+    fun k φ hφ => Programs.GenX.MuonBatch.muon_batch_avg_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb
+      k hφ⟩
 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩
