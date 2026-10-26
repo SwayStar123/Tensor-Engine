@@ -695,7 +695,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
        recognition; runtime-derived selectors (SD3's cropped position table); T5's
        learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
-       (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim.
+       (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim. GroupNorm
+       ("groups" statistics), like BatchNorm's, has no init prediction, first-step constants or unit-scaling constants.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage
        through reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout
        propagation, finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are

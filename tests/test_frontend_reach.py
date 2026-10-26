@@ -311,6 +311,37 @@ def test_softmax_over_flattened_tokens_rejects():
         _trace(lambda self, y: y.view(-1, y.shape[-1]).softmax(0).view(y.shape))
 
 
+def test_group_norm_input_passed_by_keyword():
+    trace(lambda width: _Keyword(width), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"},
+          use_export=True)
+
+
+class _Keyword(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 1)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, image):
+        return self.out(F.group_norm(input=self.conv(image), num_groups=4).mean((2, 3)))
+
+
+def test_conv_with_a_buffer_bias_is_not_its_module_call():
+    """Refolding conv2d into the module would drop a bias the module does not own."""
+    class BufferBias(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
+            self.register_buffer("shift", torch.linspace(-1.0, 1.0, width))
+            self.out = nn.Linear(width, 3)
+
+        def forward(self, image):
+            return self.out(F.conv2d(image, self.conv.weight, self.shift, padding=1).mean((2, 3)))
+
+    with pytest.raises(FrontendError, match="conv2d"):
+        trace(BufferBias, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"}, use_export=True)
+
+
 def test_activation_input_passed_by_keyword():
     traced = _trace(lambda self, y: F.gelu(approximate="tanh", input=y))
     assert next(op for op in traced.graph.ops if op.kind == "act").attrs["fn"] == "gelu_tanh"
@@ -321,6 +352,9 @@ class _Grouped(nn.Module):
         super().__init__()
         self.conv = nn.Conv2d(3, width, 3, padding=1)
         self.norm = nn.GroupNorm(4, width, affine=affine)
+        if affine:          # not the identity gain and zero bias, so a misplaced gain or bias shows
+            nn.init.normal_(self.norm.weight)
+            nn.init.normal_(self.norm.bias)
         self.out = nn.Linear(width, 3)
 
     def forward(self, image):
@@ -358,25 +392,31 @@ class _Spatial(nn.Module):
             h = tokens.transpose(-1, -2).reshape(b, c, height, width) + h
         elif self.piece == "concat":
             h = torch.cat([h, self.skip(image)], dim=1)
+        elif self.piece == "dropout":       # an entrywise mask on a conv layout, then on transposed tokens
+            tokens = F.dropout(F.dropout(h, 0.1).view(b, c, height * width).transpose(1, 2), 0.1)
+            h = tokens.transpose(-1, -2).reshape(b, c, height, width)
         else:
             h = F.interpolate(h, scale_factor=2.0, mode="nearest")
         return self.out(self.mix(h).mean((2, 3)))
 
 
 @pytest.mark.parametrize("use_export", [False, True])
-@pytest.mark.parametrize("piece", ["tokens", "concat", "upsample"])
+@pytest.mark.parametrize("piece", ["tokens", "concat", "upsample", "dropout"])
 def test_spatial_layout_pieces_execute_exactly(piece, use_export):
     trace(lambda width: _Spatial(width, piece), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"},
           use_export=use_export)
 
 
 class _GroupedStack(nn.Module):
-    """Bias-free, so every quantity is observed: a pre-bias output has no FX node."""
+    """Bias-free, so every quantity is observed (a pre-bias output has no FX node): an affine norm's bias is a frozen
+    zero, which the trace leaves out."""
 
-    def __init__(self, width):
+    def __init__(self, width, affine):
         super().__init__()
         self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
-        self.norm = nn.GroupNorm(4, width, affine=False)
+        self.norm = nn.GroupNorm(4, width, affine=affine)
+        if affine:
+            self.norm.bias.requires_grad_(False)
         self.mix = nn.Conv2d(width, width, 3, padding=1, bias=False)
         self.out = nn.Linear(width, 3, bias=False)
 
@@ -385,15 +425,17 @@ class _GroupedStack(nn.Module):
 
 
 @pytest.mark.slow
-def test_group_norm_coefficients_conform_across_widths():
+@pytest.mark.parametrize("affine", [False, True])
+def test_group_norm_coefficients_conform_across_widths(affine):
     from tensor_engine import ADAM, derive, parameterize, validate
+    build = lambda width: _GroupedStack(width, affine)  # noqa: E731
     example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
-    traced = trace(_GroupedStack, example, (8, 16), {"image": "BCHW"})
+    traced = trace(build, example, (8, 16), {"image": "BCHW"})
     derivation = derive(traced.graph)
-    checks = validate.module_conformance(_GroupedStack, example, traced, derivation,
-                                         parameterize(derivation, ADAM), ADAM, ratios=(4, 8, 16), seeds=8,
-                                         device="cpu")
+    checks = validate.module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                         ratios=(4, 8, 16), seeds=8, device="cpu")
+    norm = "norm.weight" if affine else "norm"
     assert {(check.quantity, check.name) for check in checks["width"]} >= {
-        ("forward", "norm"), ("grad", "norm"), ("delta", "norm"), ("forward", "mix.weight")}
-    failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.4)]
+        ("forward", norm), ("grad", norm), ("delta", norm), ("forward", "mix.weight")}
+    failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.15)]
     assert not failures, "\n".join(map(str, failures))

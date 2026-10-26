@@ -101,22 +101,34 @@ def test_feature_l2_coefficients_match_output_and_backward_scaling(over_count):
     torch.testing.assert_close(gradients[1] / gradients[0], expected_gradient)
 
 
+@pytest.mark.parametrize("channel_axis", [None, 1])
 @pytest.mark.parametrize("gain", [False, True])
-def test_group_statistics_norm_executes_group_norm(gain):
-    """"groups" statistics centre and normalise each channel group over its positions (`F.group_norm`)."""
+def test_group_statistics_norm_executes_group_norm(gain, channel_axis):
+    """"groups" statistics centre and normalise each channel group over its positions (`F.group_norm`), on the
+    trailing channels of the token layout or on a physical channel axis."""
     graph = Graph()
     channels = graph.dim("channels", width=1)
     x = graph.input("x", channels, encoding="dense")
     y = graph.norm(x, "norm", gain=gain, kind="layer", stats="groups", groups=2, eps=1e-5)
+    if channel_axis is not None:
+        y.producer.attrs["channel_axis"] = channel_axis
     roles = parameter_roles(graph)
     rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True)
              for name in graph.params}
     engine = GraphModel(graph, None, rules, Shape({"channels": 4}, {"width": 2}, {})).double()
-    inputs = torch.linspace(-1.3, 2.1, 2 * 5 * 8, dtype=torch.float64).reshape(2, 5, 8).sin().requires_grad_()
-    weight = engine.params[engine.key("norm", 0)] if gain else None
+    weight = None
+    if gain:
+        weight = engine.params[engine.key("norm", 0)]
+        with torch.no_grad():
+            weight.copy_(torch.linspace(-1.5, 2.0, 8, dtype=torch.float64))
+    inputs = torch.linspace(-1.3, 2.1, 2 * 5 * 8, dtype=torch.float64).reshape(2, 5, 8).sin()
+    if channel_axis is not None:
+        inputs = inputs.movedim(-1, 1).contiguous()
+    inputs.requires_grad_()
     _, values = engine(None, inputs={"x": inputs}, record=True, retain_grad=True)
-    expected = F.group_norm(inputs.movedim(-1, 1), 2, weight, None, 1e-5).movedim(1, -1)
-    torch.testing.assert_close(values[y.name][0], expected)
+    channels_first = inputs if channel_axis is not None else inputs.movedim(-1, 1)
+    expected = F.group_norm(channels_first, 2, weight, None, 1e-5)
+    torch.testing.assert_close(values[y.name][0], expected if channel_axis is not None else expected.movedim(1, -1))
     with pytest.raises(ValueError, match="group count is given exactly"):
         graph.norm(x, "missing", kind="layer", stats="groups")
     with pytest.raises(ValueError, match="centred"):

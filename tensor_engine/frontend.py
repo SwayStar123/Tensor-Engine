@@ -439,8 +439,10 @@ class Traced:
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
             original = original_parameter_name(name)
             engine_name = self.engine_name(name)
-            value = rules[engine_name].multiplier.value(ratios)
             graph_param = self.graph.params.get(engine_name)
+            if graph_param is None:
+                continue                # the graph leaves it out (a frozen zero bias): nothing to multiply
+            value = rules[engine_name].multiplier.value(ratios)
             if graph_param is not None and graph_param.pretrained and value != 1:
                 raise ValueError(f"{original}: pretrained checkpoint parameters require a unit multiplier, got {value}")
             if engine_name in self.constant_parameter_maps and value != 1:
@@ -1183,7 +1185,9 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
                    for k, (name, default) in enumerate(zip(("bias", "stride", "padding", "dilation", "groups"),
                                                            defaults))]
         bias, stride, padding, dilation, groups = options
-        bound_bias = parameters.get(bias.target) if isinstance(bias, fx.Node) and bias.op == "get_attr" else bias
+        if isinstance(bias, fx.Node) and (bias.op != "get_attr" or bias.target not in parameters):
+            continue                                # a computed or buffer bias is not the module's
+        bound_bias = parameters[bias.target] if isinstance(bias, fx.Node) else bias
         if module.padding_mode != "zeros" or bound_bias is not module.bias \
                 or _spatial_tuple(stride, 2) != module.stride or groups != module.groups \
                 or _spatial_tuple(dilation, 2) != module.dilation \
@@ -3052,6 +3056,8 @@ class _Builder:
     def call_function(self, n1) -> Value:
         t = n1.target
         args = [self.val(a) for a in n1.args]
+        if not args and "input" in n1.kwargs:        # torch's first tensor passed by keyword
+            args = [self.val(n1.kwargs["input"])]
         if t is multiplier:
             x, name = args[0], n1.args[1]
             self.traced.multiplier_names.append(name)
