@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from .adam_batch import _PIV as BATCH_PIVOT, _l
 from .adam_limit import PIVOT
+from .muon_batch import _MS as MUON_MS, _l as _lm
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon",
-                "TensorEngine.Proofs.NetLaw.NormAdam",
-                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NormAdam.Tanh",
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormAdam",
+                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.MuonBatch",
+                "TensorEngine.Proofs.NormAdam.Tanh",
                 "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -195,7 +196,8 @@ _ADAM_NETLAW = f"""
     Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |(∑ i, f fun d =>
         {_A}stateQ c ({_A}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
-      - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}}) Filter.atTop (nhds 0))"""
+      - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}})
+      Filter.atTop (nhds 0))"""
 
 ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="adam_mlp_t_steps_network_law",
@@ -369,6 +371,34 @@ ADAM_BATCH_NETWORK_LAW = Claim(
 """),
 )
 
+_MRUND = "(§muRunD C μ ks act dact dl η lam ε0 θ t)"
+
+MUON_BATCH_NETWORK_LAW = Claim(
+    name="muon_batch_network_law",
+    used_by="the output limit of `muon_batch_limit` (batch Muon) for the network's own iid-Gaussian initialization",
+    statement=("The output conclusion of `muon_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) "
+               "independent with iid N(0, 1) entries (`GenX.netLawD`), Muon buffer 0, trained on the batch by t ≤ T "
+               "executed steps (`MuonBatch.muRunD`: μP SGD on U and v, Muon on W, from any weights). Same hypotheses "
+               "(nonsingular input Gram, act, act', ℓ'_b Lipschitz, act injective and bounded, act' never 0 and not "
+               "constant, ℓ'_b never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1; non-vacuity: `muon_batch_witness`). Then the "
+               "output on every training input converges in probability to the limit moment. Proof: the program's "
+               "state `muState` is `muRunD` from the network read from d + 2 distinct blocks (`MuonBatch.muState_eq`), "
+               "whose law is `netLawD`; Newton–Schulz is continuous, so the run is measurable."),
+    terms=(),
+    lean_identity=_lm("""
+∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
+  0 < C.B → (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 →
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
+  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
+  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
+  ∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
+        |BatchLimit.netOut act """ + _MRUND + """.2.1 """ + _MRUND + """.1 """ + _MRUND + """.2.2.1 (C.x b)
+          - """ + MUON_MS + """ (C.lay.outIdx (t * C.B + b))|})
+      Filter.atTop (nhds 0)
+"""),
+)
+
 _M = "Programs.GenX.Muon."
 _MRUN = f"({_M}muRun μ ks act dact dl η lam ε0 θ t)"
 
@@ -443,6 +473,7 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_RELU_T_STEPS_NETWORK_LAW,
     BATCH_MLP_T_STEPS_NETWORK_LAW,
     ADAM_BATCH_NETWORK_LAW,
+    MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
 )

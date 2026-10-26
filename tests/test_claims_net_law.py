@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_MLP_TANH_NETWORK_LAW,
                                   ADAM_BATCH_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
-                                  BATCH_MLP_T_STEPS_NETWORK_LAW,
+                                  BATCH_MLP_T_STEPS_NETWORK_LAW, MUON_BATCH_NETWORK_LAW,
                                   MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_TANH_NETWORK_LAW)
 from tensor_engine.torch_optim import EngineOptimizer
@@ -42,7 +42,7 @@ def test_claims_registered():
     for claim in (ADAM_MLP_T_STEPS_NETWORK_LAW, ADAM_MLP_TANH_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW,
                   NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW, NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
                   NORM_MLP_ADAM_TANH_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, BATCH_MLP_T_STEPS_NETWORK_LAW,
-                  ADAM_BATCH_NETWORK_LAW):
+                  ADAM_BATCH_NETWORK_LAW, MUON_BATCH_NETWORK_LAW):
         assert claim in AREAS["NetLaw"].CLAIMS
         assert "Programs.GenX.netLaw" in claim.lean_identity
 

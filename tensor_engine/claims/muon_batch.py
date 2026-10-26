@@ -105,8 +105,7 @@ MUON_BATCH_EXECUTED = Claim(
                "G-vars (`muRw`) and moments (`muMo`). The proof's invariant (`muInv`) also gives the buffer "
                "M_t = Σ_(s<t) μ^(t−1−s) G_s and W_t x/√n = W_0 x/√n − λ Σ_(w<t) A_w R_w B_wᵀ x/n (by "
                "`muon_orthogonalise_core` of round 3 with K = (w + 1) B columns and the Gram matrices equal to the "
-               "program's moments). Not formalized: that the first d + 1 G-vars (the columns of U and v) have iid "
-               "N(0, 1) entries. Division by 0 reads as 0 in the Lean op: at ε0 = 0 and a zero momentum input torch's "
+               "program's moments). The iid N(0, 1) network initialization: `muon_batch_network_law`. Division by 0 reads as 0 in the Lean op: at ε0 = 0 and a zero momentum input torch's "
                "orthogonalise returns NaN (0/0) where `Ops.orthogonalise` returns 0 (a null event under the Gaussian "
                "law)."),
     terms=(),
@@ -178,8 +177,8 @@ MUON_BATCH_LIMIT = Claim(
                "image of the normalised singular values of the Nesterov input; the proved band [0.68, 1.21] after 5 "
                "steps (`newton_schulz_band`) needs each normalised singular value ≥ 7/2500 = 0.0028; with more aligned "
                "gradients, batches of nearly parallel inputs or longer horizons a direction can stay below the band "
-               "(engine finding 2 of round 3). Not formalized: that the first d + 1 G-vars (the columns of U and v) "
-               "have iid N(0, 1) entries; for the engine's Muon rules (rank-capped `Orthogonal(rank=...)`), that the "
+               "(engine finding 2 of round 3). From iid N(0, 1) weights: `muon_batch_network_law`. Not formalized: "
+               "for the engine's Muon rules (rank-capped `Orthogonal(rank=...)`), that the "
                "update rank is min(B (w + 1), n)."),
     terms=(),
     lean_identity=_l("""
