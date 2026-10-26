@@ -37,7 +37,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
 
-- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive)
+- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive) *(superseded)*
 
 - [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
 
@@ -291,8 +291,11 @@ Axis-dependent op multipliers marked as imposed constrain the maximum over the m
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
-suffix norms do not grow from L = 16 to 64 at init or after two Adam steps on the finite grid (n <= 64 at L = 64;
-n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
+suffix norms do not grow with L on the full L = 256 grid (n = 32 / 64 / 128, init and two Adam steps); at init the
+suffix bound holds at fixed n for stream ε = 0 (per-block remainder a sketch; n-uniform open), and the trained
+weighted-insertion lemma is conditional on (M1), (M2)
+([log](findings_log.md#2026-10-25--init-suffix-transport-is-bounded-in-depth-at-fixed-width),
+[log](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).

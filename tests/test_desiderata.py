@@ -355,9 +355,20 @@ def test_a_conflict_resting_on_a_frozen_split_is_qualified():
     requested = (wanted, split)
     with pytest.raises(solve.Infeasible):
         solve._solve_axis(rows, [A, v], [A], "width", {}, requested)
-    assert solve._frozen_conflict(rows, [A, v], [A], "width", {}, requested, (split,))
-    assert not solve._frozen_conflict(rows, [A, v], [A], "width", {}, requested, ())
-    assert solve._conflict(solve.Infeasible("x"), True).endswith(solve.FROZEN_CONFLICT)
+    assert solve._frozen_conflict(rows, [A, v], [A], "width", {}, requested, (split,)) == solve.FROZEN_CONFLICT
+    assert solve._frozen_conflict(rows, [A, v], [A], "width", {}, requested, ()) == ""
+    assert solve._conflict(solve.Infeasible("x"), solve.FROZEN_CONFLICT).endswith(solve.FROZEN_CONFLICT)
+
+
+def test_a_frozen_conflict_whose_probe_is_not_shown_infeasible_says_may_rest(monkeypatch):
+    def limit(*args, **kwargs):
+        raise solve.CaseSplitLimitError("too many splits")
+
+    monkeypatch.setattr(solve, "_enforce", limit)
+    split = solve.Desideratum("stability", (_alt({A: 1}),), "v attains one of its terms")
+    note = solve._frozen_conflict([], [A], [A], "width", {}, (split,), (split,))
+    assert note == solve.FROZEN_MAYBE_CONFLICT
+    assert "may rest" in note
 
 
 def _search_leaves(node):
@@ -807,3 +818,9 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     for m in minimums:
         assert sum(1 for expr, why in rows if str(why).startswith("saturated change")
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
+
+
+def test_plain_attention_under_independent_activations_is_non_lazy():
+    assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
+    d = derive_for(attention_block(), ADAM, assumptions)
+    assert d.lazy() == {} and d.unmet() == {}

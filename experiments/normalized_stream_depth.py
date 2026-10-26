@@ -379,16 +379,26 @@ def classify_series(rows, width_ok, *, resamples=2000, seed=0):
     return fits, bootstrap, verdict
 
 
-def verdict_calibration(depths, means, sds, seeds, *, trials=200, resamples=1000, seed=0):
+def inverse_depth_law(depths, means):
+    """The m∞ + C/L law fitted to ``means`` on all depths but the largest, evaluated at ``depths``."""
+    depths = np.asarray(depths, dtype=float)
+    coefficient, limit = np.polyfit(depths[:-1] ** -1.0, np.asarray(means, dtype=float)[:-1], 1)
+    return limit + coefficient / depths
+
+
+def verdict_calibration(depths, means, sds, seeds, *, trials=200, resamples=1000, seed=0, laws=None):
     """Verdict frequencies on synthetic per-seed data from each null law, matching depths, seed count and noise sd.
 
-    Each law is fitted to ``means`` on all depths but the largest, so it is the null the verdict must recover.
-    The width criterion is taken as met (the synthetic series has no width dependence).
+    By default each registered law is fitted to ``means`` on all depths but the largest, so it is the null the verdict
+    must recover. ``laws`` maps names to caller-supplied mean curves at ``depths`` instead (e.g.
+    ``{"1/L": inverse_depth_law(depths, means)}``). The width criterion is taken as met (the synthetic series has no
+    width dependence).
     """
     depths_array = np.asarray(depths, dtype=float)
-    fits = movement_fits(depths, means)
-    laws = {"finite-depth correction": fits["finite_limit"] + fits["finite_coefficient"] * depths_array ** -0.5,
-            "genuine depth dependence": fits["power_coefficient"] * depths_array ** fits["power_exponent"]}
+    if laws is None:
+        fits = movement_fits(depths, means)
+        laws = {"finite-depth correction": fits["finite_limit"] + fits["finite_coefficient"] * depths_array ** -0.5,
+                "genuine depth dependence": fits["power_coefficient"] * depths_array ** fits["power_exponent"]}
     rng = np.random.default_rng(seed)
     frequencies = {}
     for truth, law in laws.items():

@@ -195,9 +195,9 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
     on it (one subproblem per alternative, each a row) and keep the lexicographically largest feasible result.
 
     The alternatives read the LP's bound variables where no exact expression exists, held at their terms
-    (`solve._term_splits`; a `Frozen` term at the previous solve's divisor scales, exact at the converged fixed point); a
-    term that is only an upper bound still makes the set a relaxation of the exact requirement: its maximum is the exact
-    one only if it satisfies the exact check (`violates`), which the caller makes."""
+    (`solve._term_splits`); a term that is only an upper bound still makes the set a relaxation of the exact
+    requirement: its maximum is the exact one only if it satisfies the exact check (`violates`), which the caller
+    makes."""
     return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
 
 

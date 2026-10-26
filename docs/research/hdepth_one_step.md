@@ -271,13 +271,20 @@ row, .143 / .130 at L=64 / 256, is not part of the new analysis.)
 
 Calibration (`verdict_calibration`, fixed before the new data, 150 synthetic trials per cell): data drawn from `m∞+C/√L`
 or from `a L^b` fitted to the five-seed means, with the table's depths and per-depth sd. Wrong verdicts are 0-5% at
-every seed count (at most 5% of 150 trials; 0 of 150 finite verdicts under the power null at 128 seeds), conditional on the truth being one of the two registered laws. A third law `m∞+C/L` (fitted to the n=128 means at L ≤ 512, n=128 sds, 128 seeds, 150 trials) is called finite in 36 of 150 (24%) and inconclusive otherwise, never power: a 1/L truth is mislabelled finite about a quarter of the time. The calibration takes the width criterion as met, so the correct-firing rates are upper bounds. Correct firing at 5 / 16 / 32 / 64 / 128
+every seed count (at most 5% of 150 trials; 0 of 150 finite verdicts under the power null at 128 seeds), conditional
+on the truth being one of the two registered laws. A third law `m∞+C/L` (fitted to the n=128 means at L ≤ 512; n=128
+sds, L = 16..1024, 128 seeds, 150 trials) is called finite in 35 of 150 (23%) and inconclusive otherwise, never power:
+a 1/L truth is mislabelled finite about a quarter of the time. The calibration takes the width criterion as met, so
+the correct-firing rates are upper bounds. Correct firing at 5 / 16 / 32 / 64 / 128
 seeds, finite null: n=64 1/3/9/41/45%, n=128 1/1/18/52/61%, n=256 3/8/38/54/81%; power null: 0/0/1/8/50%,
 1/1/17/47/69%, 3/17/47/65/86%. The five-seed analysis could not have fired (1-3%), so its "inconclusive" was
 uninformative; 128 seeds was the preregistered choice. The sd inputs were themselves five-seed estimates (the 128-seed
 sds are 0.007 to 0.027, comparable).
 
-Reproduce: `verdict_calibration(depths, means, sds, seeds, trials=150, resamples=1000, seed=0)` with the five-seed table's depths (L=16..1024; 16..512 at n=256), means and sds and `seeds` in 5, 16, 32, 64, 128.
+Reproduce: `verdict_calibration(depths, means, sds, seeds, trials=150, resamples=1000, seed=0)` with the five-seed
+table's depths (L=16..1024; 16..512 at n=256), means and sds and `seeds` in 5, 16, 32, 64, 128. Third law: the same
+call at the n=128 depths, means and sds of the 128-seed table, `seeds=128`, `laws={"1/L": inverse_depth_law(depths,
+means)}`.
 
 Preregistered analysis (`--analyse`, unchanged; 2000 seed bootstraps; the fits use all depths but the largest, `finite`
 and `power` are absolute errors of `m∞+C/√L` and `a L^b` at the held-out largest depth, `boot` the fraction of
@@ -293,9 +300,10 @@ The width criterion holds: the 256/16 ratios are .790, .796, .787 (span .009 < 0
 .006 (L=64) and .002 (L=256) from n=64 to n=256. So the drift is not a finite-width effect, and on the two series where
 the rule has power the registered verdict is a finite-depth correction with limit about 0.117 to 0.118, not a power
 law. n=64 is inconclusive (0.692), as expected at a 45% calibrated firing rate. "Finite-depth correction" is the
-registered comparison of these two laws only: the 1/√L coefficient is fitted here (the closed form below derives it heuristically), and the measured L=1024 values (.124, .125) sit 1 to 2 standard errors above the fitted limit's prediction, so
-laws between the two (for example `m∞+C/L`) are not excluded. Base lr 0.5 is saturated near 0.8 and flat in L (lr-linearity failure
-of 2026-10-14), so it is not evidence about a small-rate law.
+registered comparison of these two laws only: the 1/√L coefficient is fitted here (the closed form below derives it
+heuristically), and the measured L=1024 values (.124, .125) sit 1 to 2 standard errors above the fitted limit's
+prediction, so laws between the two (for example `m∞+C/L`) are not excluded. Base lr 0.5 is saturated near 0.8 and flat
+in L (lr-linearity failure of 2026-10-14), so it is not evidence about a small-rate law.
 
 `Trace.movement_rms` exposes the general RMS change observable and the TP path accepts an explicit loss cotangent
 (`width_limit_movement(depth, base_lr)`; the rate is a required argument and `compare_width_limit` takes it from the
@@ -408,12 +416,13 @@ through the lr non-linearity, which is small and roughly depth-flat. The ratio m
 |---|---|---|---|---|---|---|---|---|
 | theory | .168 (.162) | .153 (.147) | .143 (.137) | .136 (.131) | .131 (.126) | .128 (.123) | .126 (.121) | .121 (.116) |
 
-- The 128-seed means (n = 128 / 256, standard error in brackets) against the ×0.963 curve, in standard errors: L=16
-  .1629 vs .162 (+0.5 / +0.7), L=32 +3.4 / +3.4, L=64 +3.0 / +4.1, L=128 +2.8 / +2.7, L=256 +3.7 / +4.5, L=512 +2.2 /
-  +3.0, L=1024 (n=128 .1253±.0010 vs .121) +4.2; n=64 at L=1024 (.1237±.0011) is +2.4. The measurement lies above the
-  curve by 0.002 to 0.005 at L ≥ 32, 2 to 4 statistical standard errors, comparable to the 0.003 uncertainty of the
-  0.963 factor (±0.022), which is itself measured at L ≤ 64 only: agreement is within about 3% in level, not within
-  the statistical errors, and the L=1024 excess is not explained. The fitted limits (.1168 to .1195) sit 0.001 to
+- The 128-seed means against the ×0.963 curve (`movement_slope_recursion`, unrounded), z = (mean − curve)/SE from the
+  per-seed samples (n = 64 / 128 / 256): L=16 +1.3 / +0.7 / +1.1; L=32 +1.8 / +3.1 / +2.9; L=64 +4.7 / +2.6 / +3.2;
+  L=128 +2.7 / +3.3 / +3.7; L=256 +2.7 / +3.7 / +3.6; L=512 +3.4 / +2.2 / +3.4; L=1024 +2.4 / +4.4 / —. The
+  measurement lies above the curve by 0.002 to 0.005 at L ≥ 32, 1.8 to 4.7 statistical standard errors (2.2 to 4.4 at
+  n = 128 / 256), comparable to the 0.003 uncertainty of the 0.963 factor (±0.022), which is itself measured at
+  L ≤ 64 only: agreement is within about 3% in level, not within the statistical errors, and the L=1024 excess
+  (n = 128) is not explained. The fitted limits (.1168 to .1195) sit 0.001 to
   0.004 above the closed form's .116 (.121 before the lr factor). TP agrees at L = 128, 256 (above); the L=512 TP
   value (0.108±0.011) is below both.
 - The theory ratio for L = 256/16 is 0.780; the measured ratio is .787 to .796 (128 seeds). The earlier 0.70
@@ -606,7 +615,7 @@ prefixes and suffixes); the incoherent route needs the total norm `B_r` of all o
 sample, so the tangent projection on the flattened state is exact). At init and at `t = 0, 1/2, 1` on each of two Adam
 steps it forms every block Jacobian once with `jacfwd`, restricts it to the stream tangent spaces, composes the products
 for every interval and takes their SVD operator norms; it also reports minimum raw branch RMS and minimum
-pre-normalisation RMS. Mean +- sample sd over three seeds on the completed part of the default grid (widths 32/64/128,
+pre-normalisation RMS. Mean +- sample sd over three seeds on the complete grid (widths 32/64/128,
 depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `max-full` over `||T_{L<-l}||`, `growth`
 = log(max norm)/(m - l) for its attaining interval):
 
@@ -667,7 +676,7 @@ Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not 
    `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
 3. **Per-block moments (proof sketch).** `W_b -> -W_b` flips the first-order term `c(<e, Db e> - ρ)`
    (`ρ = <h, b>/n`); the second `c`-derivative (including that of `R_j`) is dominated by a polynomial `K(n, ε)` in
-   `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(K c^2)` and, with `L c^2 = 1`,
+   `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(E K c^2)` and, with `L c^2 = 1`,
    `E sup_{l<m} ||T_{m<-l}||^2 <= 16 max(1, λ^2L) λ^-2L (n-1)(E|Ãe|^2)^L <= 16 (n-1) e^{O(K(n, ε))}` for all
    `L >= 5` (the `λ^2L` factor for `λ > 1` is absorbed). The constant is qualitative at `ε = 1e-12`.
 
@@ -711,49 +720,6 @@ The supremum stays at 2.6–3.8 from L = 16 to 256 at every width, while the fix
 form, and the minimum branch RMS falls with L at fixed n as its per-block law predicts. At n >= 64 the shipped supremum is within or
 below the ginibre null's seed spread (n = 128, L = 64: 2.82 ± .14 vs 3.22 ± .22). At n = 32 it is 29–40% above; at
 n = 16 the gap is inside the seed sd. The drift column is not significantly nonzero with three seeds.
-
-## The L^-1/2 score read at α = ½ is real (2026-10-25)
-
-`deep_transformer(stream="normalized", branch_scale=L^-1/2)`, Adam: the derived gains (q init/lr 1, k L^-1/2) leave
-`scores` at L^-1/2 and `probs` degenerate. That is one corner of a forced tradeoff, not a gauge artifact.
-
-1. *Split gauge, product not* (proof; conformance `tests/test_half_depth_scores.py`). Scores see the gains only
-   through g_q ⊙ g_k. By the Adam scaling identity (W = sV: lr × s, ε / s, weight decay / s, so lr·wd fixed),
-   (g_q, g_k) → (c g_q, g_k / c) leaves training unchanged; the engine's L^-1/4 split transforms all four, and its
-   logits after 3 steps (decay 0.1, d_model 16, L = 9) match the derived split to 1.8e-15 (unit
-   gains: 0.51). The product sets the
-   score scale, softmax is not scale-invariant. Without q/k norms the L^-1/2 lands on W_k.
-2. *Input-independent bound* (proof). RMSNorm gives |q̂|, |k̂| ≤ √d_h, so |s| ≤ m d_h max_c |g_q,c g_k,c| for every
-   input (m = d_h^-1/2, so m d_h = 4 here); Adam's bounded per-coordinate step gives max|g_q g_k| ≤ L^-1/2 (1 + C η₀ t)². So
-   scores reach Θ(1) only after t ~ L^1/4 steps (derived, not measured), never in Θ(1) steps.
-3. *Forced tradeoff, no dominance* (sketch). Engine rows, not independently derived: with the L blocks' own changes
-   coherent, each block's own change pre-multiplier (`res_attn_norm`, before × L^-1/2) is ≤ L^-1/2; through the value
-   path (no cancellation) and the softmax Jacobian (Θ(1) at a fixed key count, off its row-constant kernel) so are own
-   Δprobs and own Δscores. Nondegenerate scores are then Θ(1) by init (q/k lazy); non-lazy scores are ≲ L^-1/2, so
-   degenerate (by 2). Both corners linearise the learned change; derived learns the score map at its own scale, unit
-   gains keep a Θ(1) random pattern that moves Θ(1) with the stream drift.
-4. *Choice.* non_lazy fails for the branch interior at both corners (the checked witness), so enforcement falls back
-   to the upstream-first order: W_q's lr first, then the gain product shrinks. A convention, not a derived priority;
-   the witness is not the tradeoff of 3. `desiderata=("nondegenerate",)` also keeps the degenerate point although unit
-   gains attain it (relaxation reads loose change bounds, read from the LP; todo item 1).
-
-Measured (`experiments/half_depth_scores.py`, float64, d_model 64, T 8, base lr 0.01, seeds 0-2, mean, seed sd ≤ 13%;
-RMS over the mask's support; nulls average 8 draws per corner). L = 4/16/64/256:
-
-| statistic | derived | unit gains |
-|:--|:--|:--|
-| RMS(probs − uniform), init / null softmax(cZ), c = score RMS or 1 | .080/.086, .040/.044, .021/.023, .011/.011 | .15/.16 at every L |
-| own Δscores, 3 steps | .62, .31, .17, .081 | .68, .36, .20, .098 |
-| own Δprobs, 3 steps (the null softmax(s₀ + cZ) − softmax(s₀), c = own Δscores, is 0.7-0.8× of it) | .13, .068, .037, .018 | .14, .082, .048, .024 |
-| own Δprobs − J Δscores, relative | .30, .15, .076, .037 | .42, .21, .12, .061 |
-| drift Δprobs (rerun at step-0 q/k params − init), 3 steps | .060, .030, .016, .0078 | .11, .11, .12, .12 |
-
-Own change: the trained score path minus the same path rerun with step-0 parameters on the trained stream. Init
-deviation is within ~15% of its null at both corners. Own Δscores and Δprobs halve per 4× depth at both corners and
-their linearisation residual falls with them (still .30/.42 at L = 4): linear for L ≥ 64; the L^-1/2 reading rests
-on halving over four depths, not a fit. The drift is what
-separates the corners. At L = 256 the score RMS grows 1.49× in 3 steps while the gain product grows 1.06×: the growth
-is q̂·k̂ alignment, inside item 2's bound (4 × .066 = .27, ~3× slack); this is not a tightness test.
 
 ### Trained weighted-insertion lemma (2026-10-25)
 
@@ -839,3 +805,46 @@ resulting second-variation term carries a factor of `delta` (needed for a `lambd
 log-free, width-first operator-norm concentration for the dependent series `sum_j c U_j O_j V_j` (matrix Khintchine
 loses `sqrt(log n)`; free-probability concentration needs Gaussian coefficients, which flip sets are not). The base-lr
 interval (`sum B_r` bounds the product only where `B_2 < B_1`, here lr ≤ .05) and n ≥ 128 (width-first) are unchecked.
+
+## The L^-1/2 score read at α = ½ is real (2026-10-25)
+
+`deep_transformer(stream="normalized", branch_scale=L^-1/2)`, Adam: the derived gains (q init/lr 1, k L^-1/2) leave
+`scores` at L^-1/2 and `probs` degenerate. That is one corner of a forced tradeoff, not a gauge artifact.
+
+1. *Split gauge, product not* (proof; conformance `tests/test_half_depth_scores.py`). Scores see the gains only
+   through g_q ⊙ g_k. By the Adam scaling identity (W = sV: lr × s, ε / s, weight decay / s, so lr·wd fixed),
+   (g_q, g_k) → (c g_q, g_k / c) leaves training unchanged; the engine's L^-1/4 split transforms all four, and its
+   logits after 3 steps (decay 0.1, d_model 16, L = 9) match the derived split to 1.8e-15 (unit
+   gains: 0.51). The product sets the
+   score scale, softmax is not scale-invariant. Without q/k norms the L^-1/2 lands on W_k.
+2. *Input-independent bound* (proof). RMSNorm gives |q̂|, |k̂| ≤ √d_h, so |s| ≤ m d_h max_c |g_q,c g_k,c| for every
+   input (m = d_h^-1/2, so m d_h = 4 here); Adam's bounded per-coordinate step gives max|g_q g_k| ≤ L^-1/2 (1 + C η₀ t)². So
+   scores reach Θ(1) only after t ~ L^1/4 steps (derived, not measured), never in Θ(1) steps.
+3. *Forced tradeoff, no dominance* (sketch). Engine rows, not independently derived: with the L blocks' own changes
+   coherent, each block's own change pre-multiplier (`res_attn_norm`, before × L^-1/2) is ≤ L^-1/2; through the value
+   path (no cancellation) and the softmax Jacobian (Θ(1) at a fixed key count, off its row-constant kernel) so are own
+   Δprobs and own Δscores. Nondegenerate scores are then Θ(1) by init (q/k lazy); non-lazy scores are ≲ L^-1/2, so
+   degenerate (by 2). Both corners linearise the learned change; derived learns the score map at its own scale, unit
+   gains keep a Θ(1) random pattern that moves Θ(1) with the stream drift.
+4. *Choice.* non_lazy fails for the branch interior at both corners (the checked witness), so enforcement falls back
+   to the upstream-first order: W_q's lr first, then the gain product shrinks. A convention, not a derived priority;
+   the witness is not the tradeoff of 3. `desiderata=("nondegenerate",)` alone attains the unit-gain corner since the term splits (findings
+   2026-10-26).
+
+Measured (`experiments/half_depth_scores.py`, float64, d_model 64, T 8, base lr 0.01, seeds 0-2, mean, seed sd ≤ 13%;
+RMS over the mask's support; nulls average 8 draws per corner). L = 4/16/64/256:
+
+| statistic | derived | unit gains |
+|:--|:--|:--|
+| RMS(probs − uniform), init / null softmax(cZ), c = score RMS or 1 | .080/.086, .040/.044, .021/.023, .011/.011 | .15/.16 at every L |
+| own Δscores, 3 steps | .62, .31, .17, .081 | .68, .36, .20, .098 |
+| own Δprobs, 3 steps (the null softmax(s₀ + cZ) − softmax(s₀), c = own Δscores, is 0.7-0.8× of it) | .13, .068, .037, .018 | .14, .082, .048, .024 |
+| own Δprobs − J Δscores, relative | .30, .15, .076, .037 | .42, .21, .12, .061 |
+| drift Δprobs (rerun at step-0 q/k params − init), 3 steps | .060, .030, .016, .0078 | .11, .11, .12, .12 |
+
+Own change: the trained score path minus the same path rerun with step-0 parameters on the trained stream. Init
+deviation is within ~15% of its null at both corners. Own Δscores and Δprobs halve per 4× depth at both corners and
+their linearisation residual falls with them (still .30/.42 at L = 4): linear for L ≥ 64; the L^-1/2 reading rests
+on halving over four depths, not a fit. The drift is what
+separates the corners. At L = 256 the score RMS grows 1.49× in 3 steps while the gain product grows 1.06×: the growth
+is q̂·k̂ alignment, inside item 2's bound (4 × .066 = .27, ~3× slack); this is not a tightness test.

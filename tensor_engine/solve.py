@@ -665,10 +665,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
     tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
     expression the unit-scale rows use), and its terms otherwise. Its change is the max of the change terms of the
-    op, computed at the inputs' exact forward scales where they exist and at the change bound variables otherwise, each
-    such variable held at one of the terms it bounds (`_term_splits`; a `Frozen` term at the previous solve's divisor
-    scales, exact at the converged fixed point). They still relax the exact requirement where a term is only an upper
-    bound (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
+    op, computed at the inputs' exact forward scales where they exist and at the change bound variables otherwise,
+    each held at one of the terms it bounds (`_term_splits`). They still relax the exact requirement where a term is
+    only an upper bound (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
     imposed: list[tuple[frozenset[str], Desideratum]] = []
@@ -2046,28 +2045,30 @@ def _reason(error) -> str:
 
 FROZEN_CONFLICT = ("; it rests on a split at the previous solve's divisor scales (`Frozen`), so stability proves it "
                    "only at the fixed point")
+FROZEN_MAYBE_CONFLICT = FROZEN_CONFLICT.replace("it rests", "it may rest")
 
 
-def _conflict(error: Infeasible, frozen: bool) -> str:
-    return f"the stated desiderata conflict with stability ({_reason(error)}){FROZEN_CONFLICT if frozen else ''}"
+def _conflict(error: Infeasible, frozen: str) -> str:
+    return f"the stated desiderata conflict with stability ({_reason(error)}){frozen}"
 
 
-def _frozen_conflict(rows, variables, order, axis, pinned, requested, frozen) -> bool:
-    """Whether an infeasible desiderata solve needs a split built on `Frozen` terms (`_term_splits`): the same solve
-    without them has a point (or is not shown infeasible). Not recorded as a solve (no certificates)."""
+def _frozen_conflict(rows, variables, order, axis, pinned, requested, frozen) -> str:
+    """The conflict note for an infeasible desiderata solve on `Frozen` terms (`_term_splits`): definite when the same
+    solve without them has a point, "may rest" when that is not shown infeasible, empty otherwise. Not recorded as a
+    solve (no certificates)."""
     if not any(item in frozen for item in requested):
-        return False
+        return ""
     tokens = _solve_certificates.set(None), _branch_requests.set(None)
     try:
         _enforce(rows, variables, order, axis, pinned, tuple(item for item in requested if item not in frozen))
     except Infeasible:
-        return False
+        return ""
     except (CaseSplitLimitError, Unbounded):
-        return True
+        return FROZEN_MAYBE_CONFLICT
     finally:
         _branch_requests.reset(tokens[1])
         _solve_certificates.reset(tokens[0])
-    return True
+    return FROZEN_CONFLICT
 
 
 def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
