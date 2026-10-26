@@ -22,7 +22,6 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_A
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                                   ATTENTION_ADAM_RUN_EXECUTED, ATTENTION_ADAM_STEP1_PIVOTS_FAIL,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED,
-                                  ATTENTION_ADAM_INIT_LIMIT,
                                   ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -40,7 +39,7 @@ def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_LIMIT, ATTENTION_ADAM_INIT_PIVOTS,
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_PIVOTS,
                   ATTENTION_ADAM_ONE_POSITION_LIMIT, ATTENTION_ADAM_STEP1_PIVOTS_FAIL):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
@@ -430,7 +429,7 @@ def _check_limit(x, y, T, keys, zero_keys, samples, seeds_lim, seeds_exec):
 @pytest.mark.slow
 def test_attention_adam_one_position_limit():
     """`attention_adam_one_position_limit` (S = 1, d = 2, T = 2, squared loss with target 1, so ℓ' ≠ 0 at the limit
-    outputs): the executed outputs f_1, f_2 and attendBackP dp_1 approach the ideal program's Monte Carlo limit
+    outputs): the executed outputs f_1, f_2 approach the ideal program's Monte Carlo limit
     (|f*_1| ≈ 0.9, |f*_2| ≈ 1.6), f_0 and the scores (W_Q, W_K never move, sc_t = sc_0) have limit 0, and the limit
     without W_O's forward outer term (f*_1 ≈ 0.64, f*_2 ≈ 1.23) is rejected with margin > 3 bounds."""
     mean, lim, mut, bound = _check_limit(np.array([[1.0, 0.5]]), np.array([1.0]), 2,

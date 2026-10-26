@@ -81,7 +81,7 @@ lemma Z_fwd (a : Tag S d 2) (h : attnUse a = some (0, false) ∨ attnUse a = som
     attnUse a = some (2, false)) (ζ) : ZZ a ζ = EV (γ a) ζ :=
   Z_gauss0 (hR2 x η y) (hW2 x η y) _ (fun u hu => by rw [oppBefore_fwd _ _ _ _ h] at hu; simp at hu) ζ
 
-/-- The input Gram of two uses reading orthonormal tokens. -/
+/-- The input Gram of two uses reading tokens H_p, H_q: the token Gram G_pq. -/
 lemma Gam_hF (a b : Tag S d 2) (p q : Fin S) (ha : attnUse a ≠ none) (hb : attnUse b ≠ none)
     (hia : inpN a MS = hF x p) (hib : inpN b MS = hF x q) : GamN a b = Gx x p q := by
   rw [GamA_eq (hR2 x η y) (hW2 x η y) _ _ (cst_use x η y _ ha) (cst_use x η y _ hb), hia, hib]
