@@ -319,6 +319,21 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     )}
 
 
+def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it():
+    """Unit q / k gains make the scores read nondegenerate here; its change alternatives read the norms' change bound
+    variables, which the desiderata solve holds at the terms they bound (`solve._term_splits`): left loose, they met
+    every alternative in the relaxation and the solver fell back to the degenerate order point."""
+    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
+    nondegenerate = Assumptions(desiderata=("nondegenerate",))
+    derived = derive_for(graph, ADAM, nondegenerate)
+    assert derived.issues == []
+    assert derived.unmet() == {}
+    assert derived.enforced == ("depth",)
+    assert all(regime is None for regime in derived.regimes().values())
+    assert derived.forward["scores"] == Mono.of()
+    assert _same_rules(derived, derive_for(graph, ADAM, nondegenerate, init={"q_norm": Mono.of(), "k_norm": Mono.of()}))
+
+
 def _search_leaves(node):
     if node.leaf is not None:
         yield node.leaf

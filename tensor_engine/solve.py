@@ -310,6 +310,8 @@ class _LPContext(_Channels):
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
         self.disjunctions: list[Desideratum] = []  # the stability case splits of the exact minimums (`minimum`)
         self.minimums: dict[tuple, Affine] = {}
+        self.terms: dict[Var, list] = {}       # each upper-bound variable's terms (`_bound_var`)
+        self.pieces: dict[Var, tuple] = {}     # each exact minimum's rows below its two pieces (`minimum`)
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
@@ -393,8 +395,10 @@ class _LPContext(_Channels):
         if key not in self.minimums:
             name = f"{op.output.name}:{self.channel.value}"
             count = sum(1 for other in self.minimums if other[:2] == key[:2])   # distinct pieces, distinct variable
-            variable = Affine.var(Var("M", f"{name}:{count}" if count else name))
+            minimum = Var("M", f"{name}:{count}" if count else name)
+            variable = Affine.var(minimum)
             self.minimums[key] = variable
+            self.pieces[minimum] = (variable - left, variable - right)
             why = f"saturated change of {op.output.name}"
             self.le(variable - left, ONE, why)
             self.le(variable - right, ONE, why)
@@ -549,6 +553,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     if not terms:
         return None
     v = Affine.var(var)
+    ctx.terms[var] = terms
     for term in terms:
         ctx.le(term - v, ONE, f"term of {var}")
     ctx.le(v, ONE, target_why)
@@ -655,9 +660,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
     tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
     expression the unit-scale rows use), and its terms otherwise. Its change is the max of the change terms of the
-    op, computed at the inputs' exact forward scales where they exist and at the change bound variables otherwise: a
-    bound variable can sit above the change it bounds, so these rows are a relaxation of the exact requirement
-    (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
+    op, computed at the inputs' exact forward scales where they exist and at the change bound variables otherwise, each
+    such variable held at one of the terms it bounds (`_term_splits`). They still relax the exact requirement where a
+    term is only an upper bound (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
     imposed: list[tuple[frozenset[str], Desideratum]] = []
@@ -874,10 +879,34 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         term_attained = [not forward_upper_only(op, term, role, term_reads, positivity)
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
+    if desiderata:
+        desiderata += _term_splits(desiderata, ctx)
     pruning = _pruned(desiderata)
     return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning)
+
+
+def _term_splits(desiderata: list[Desideratum], ctx: _LPContext) -> list[Desideratum]:
+    """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms
+    (otherwise only rows below it bound it, and a loose one meets the alternative), and so on through those terms and
+    the pieces of exact minimums (`_LPContext.minimum`). Every point of the rows and the other stability splits has a
+    completion meeting them with the same rule exponents (each variable lowered to its largest term), so only the
+    desiderata solve needs them. A stream's variables have no terms of their own: its change is the fixed point's."""
+    found = []
+    seen = set()
+    todo = [v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs if c < 0]
+    for v in todo:          # grows as the bounds reach further variables
+        if v in seen:
+            continue
+        seen.add(v)
+        if v in ctx.terms:
+            alternatives = tuple(Affine.var(v) - term for term in ctx.terms[v])
+            found.append(Desideratum("stability", alternatives, f"{v} attains one of its terms"))
+        else:
+            alternatives = ctx.pieces.get(v, ())
+        todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
+    return found
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
