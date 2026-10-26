@@ -385,7 +385,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Elementwise().assumes == (*adam, ADAM_EPS_ABOVE_NOISE)
     assert Elementwise(power=2).assumes == adam
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (*adam, ADAM_EPS_ABOVE_NOISE, *orthogonal)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (*adam, ADAM_EPS_ABOVE_NOISE, *orthogonal[:-1])
     assert Kronecker().assumes == (ATTAINED_STEP_MAGNITUDE,)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
@@ -395,11 +395,12 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated
                      if s not in primitive | capture and not s.name.startswith(BROADCAST_MEAN_PREFIX))
 
-    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, *adam)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (*adam, POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
+    # derive_for states each assumption once, in first-seen order
+    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (*adam, POST_FILTER_NORMALISATION_MEMORY, *orthogonal[:-1])
     assert transforms(ADAM) == adam
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == adam
+    assert transforms(Chain(Kronecker())) == adam[::-1]
 
 
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():

@@ -3,8 +3,6 @@
    magnitude (`adam_first_step_magnitude`), `v̂ ≤ G²` (`adam_second_moment_le`), bias-corrected momentum as a convex step
    (`adam_momentum_hat_step` and its weights) and the later-step pairing under the cone and persistence conditions
    (`adam_late_pairing`). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 open Finset
