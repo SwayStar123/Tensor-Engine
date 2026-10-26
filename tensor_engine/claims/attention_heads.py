@@ -23,12 +23,15 @@ from .core import Claim, claim_exports
 
 AREA = "AttentionHeads"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionHeads.Limit",
-                                 "TensorEngine.Proofs.AttentionHeads.OneHot")
+                                 "TensorEngine.Proofs.AttentionHeads.OneHot",
+                                 "TensorEngine.Proofs.AttentionHeads.Step2Limit")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Heads.attn_wellOrdered", "Programs.Heads.attn_regular", "Programs.Heads.inv_all",
     "Programs.Heads.net_hasDerivAt_dir", "Programs.Heads.merge_linear", "Programs.Heads.hdMomStar_sc_zero",
     "Programs.Heads.inv_E_oneHot", "Programs.Heads.E_unseen", "Programs.Heads.heads_limit",
-    "Programs.Heads.Fz.momStar_cvp_frozen", "Programs.Heads.hdMomStar_dp_zero", "Programs.Heads.hdMomStar_sc_one_zero")
+    "Programs.Heads.Fz.momStar_cvp_frozen", "Programs.Heads.hdMomStar_dp_zero", "Programs.Heads.hdMomStar_sc_one_zero",
+    "Programs.Heads.Step2H.score2_witness", "Programs.AttnNet.Gm.gs_horizon", "Programs.AttnNet.Gm.Z_gauss",
+    "Programs.AttnNet.Gm.lin_gauss_cls_eq")
 
 
 def _lean(text: str) -> str:
@@ -59,7 +62,8 @@ _PROGRAM = ("The program (`Programs.Heads.attnSpec`, a linear-coefficient NETSOR
             "aa ⟨A^h_rp', A^h_tp⟩_n, yy ⟨gy_rp', gy_tp⟩_n, zz ⟨gZ^k_rp', gZ^k_tp⟩_n (r < t), the G-vars fo / bo of "
             "W_O^h (forward on A^h_tp, transposed on gy_tp), bz k h t p of W_k^h TRANSPOSED on the scaled backward signal "
             "gZ^k_h,tp, the outputs fm t p = ⟨v_t, Σ_h Y^h_tp⟩_n and dp h t p q = ⟨gA^h_tp, V^h_tq⟩_n), numbered by "
-            "`Programs.Heads.numbering` (rank, then a fixed enumeration; dependencies go to smaller rank). Every vector "
+            "`Programs.Heads.numbering` (rank, then an encoding increasing in the position within each family; dependencies go "
+            "to smaller rank). Every vector "
             "of the trained network is a linear form in the G-vars with coefficients that are functions of the moments "
             "(`hfF`, `zF`, `aF`, `yF`, `rdF`, `gyF`, `gAF`, `gQF`, `gKF`, `gVF`, `gHF`, recursion `sdF` over the blocks): "
             "H_tp = h0_p − η Σ_(r<t,p') ⟨x_p, x_p'⟩ gH_rp' (the trained embedding), Z^k_tp = fz^k_tp − η Σ ⟨H_rp', "
@@ -216,7 +220,8 @@ HEADS_T_STEPS_LIMIT = Claim(
                "limit: its change is a Θ(1) update with the stated Gram limit, under the engine's rule (init 1, lr n). "
                "The delayed-attention finding (round-4 engine finding 9) for H heads with a trained embedding is "
                "split in two: that the limit scores are still 0 after ONE SGD step is PROVED (`heads_first_step_attention`), "
-               "and that they are nonzero after two is only numerical "
+               "and that they are nonzero after two is proved for distinct one-hot tokens and the squared loss "
+               "(`heads_step2_limit`, with a nonzero witness) and only numerical otherwise "
                "(tests/test_claims_attention_heads.py::test_scores_delayed). "
                "Not covered: S → ∞, Adam."),
     terms=(),
@@ -290,10 +295,8 @@ HEADS_FIRST_STEP_ATTENTION = Claim(
                "W_V^h, W_O^h and the embedding do (gV = Σ_p P gA and gH are not small: tests); (2) after ONE executed SGD "
                "step the limit scores of every head are still 0 (`hdMomStar_sc_one_zero`), the executed scores "
                "⟨Q^h_1p, K^h_1q⟩_n tend to 0 and the executed attention weights are still exactly uniform over the causal "
-               "window, 1/(p+1) for q ≤ p and 0 for q > p. NOT covered here: the scores after two or more steps (that they "
-               "are nonzero from step 2 is numerical only; round 6 gives the exact step-2 coefficient of the single-head frozen-embedding "
-               "network by the limit calculus, `attention_step2_closed_form`, with its algebra in Lean but not derived from "
-               "`hdMomStar`), S → ∞, Adam (round 6: `attention_adam_first_step` shows the one-step delay is an SGD / "
+               "window, 1/(p+1) for q ≤ p and 0 for q > p. NOT covered here: the scores after two or more steps (step 2 is "
+               "`heads_step2_limit`: nonzero for distinct one-hot tokens and the squared loss), S → ∞, Adam (round 6: `attention_adam_first_step` shows the one-step delay is an SGD / "
                "eps-above-noise statement: sign-like Adam moves W_Q, W_K at step 1). Proof (assumption-free): by "
                "`Programs.GenX.netsorGenM_master_frozen`'s frozen program (`phiFrozen`: every moment in the inputs replaced "
                "by its limit value, same limit by `thetaStar_frozen`, whose averages of pseudo-Lipschitz functions converge, "
@@ -358,7 +361,75 @@ HEADS_ONEHOT_EMBEDDING = Claim(
 """),
 )
 
+HEADS_STEP2_LIMIT = Claim(
+    name="heads_step2_limit",
+    used_by=("the second-step scores of the muP limit of multi-head attention with a trained one-hot embedding: a theorem "
+             "about the limit object (`hdMomStar`) and the executed network for any number of heads and any sequence "
+             "length (tests/test_claims_attention_heads.py::test_step2_closed_form_oracle, experiments/attn_rowmap_oracle.py)"),
+    statement=("Setting: H heads and S positions (any H, S), d = S one-hot tokens, all distinct (x = identity, "
+               "`Programs.AttnNet.Ch.xI`: token p at position p), T = 2 SGD steps, squared loss dl p f = f - y_p (Lipschitz: "
+               "`lip_sub`), the network of `heads_limit` (trained embedding, every weight trained by SGD), ANY target y (no "
+               "pivot hypothesis). THEOREM ABOUT THE LIMIT OBJECT: the limit moments `hdMomStar` are (1) the step-1 scores 0 "
+               "in every head (attention still the causal uniform window P); (2) the step-1 outputs f_1 = `Step2H.f1` = "
+               "-4 H eta M c_0 (c_0 = -y, M = P P^T; per head the readout update, the W_O update and the change of V_1 that "
+               "W_O sees through G^h = W_O^T v_0 / sqrt n twice: the W_V update and the embedding update); (3) the step-1 "
+               "attention derivatives dP_1 = `Step2H.dP1` = -4 eta c_1 g in every head (c_1 = f_1 - y, g = P^T c_0); (4) the "
+               "Gram of the trained embedding outputs: <H_0p', H_1p> = delta, and <H_1r, H_2p> = `Step2H.Gam` (p, r) = delta "
+               "+ eta^2 H g_r (g_p + 4 (P^T c_1)_p): after one step the embedding outputs are no longer orthonormal; (5) the "
+               "step-2 scores of every head, score_2 = `Step2H.score2` = -eta (Gam dS_1 + dS_1 Gam^T + 2 Gam dS_1 Gam^T) with "
+               "dS_1 = P (dP_1 - sum dP_1 P) (the W_Q, W_K updates read the step-1 inputs through Gam, and the step-1 "
+               "embedding update reaches W_Q, W_K again through W W^T / n); the EXECUTED step-2 scores of every head and "
+               "the executed Gram <H_1r, H_2p>_n converge in probability to these closed forms. Nonzero witness with two "
+               "heads (H = S = 2, eta = 1/2, y = (1, 0)): the limit score_2(1, 0) of every head is 37/4 and the executed "
+               "score converges in probability to 37/4. Proof: every G-var read is a linear form in the Gaussian coordinates "
+               "of the limit row map, its Gaussian part (the Cholesky row of its class, never computed: Gaussian parts "
+               "have the Gram of their inputs, `Gm.lin_gauss_cls_eq`, zero pivots allowed, `Gm.gs_horizon`) plus Z-dot "
+               "terms that are inputs of earlier uses of the opposite class (`Gm.Z_gauss`: Yang's W W^T x / n = x + "
+               "fresh); every moment is the bilinear form of its two forms (`RE.mstar_eq_bil`), evaluated in program order "
+               "(`GramH0`-`GramH4`). The closed form was derived by hand and checked against the exact limit row map "
+               "(experiments/attn_rowmap_oracle.py `limit_exact`) and executed runs before the proof. Limits: limit in "
+               "probability (no finite-width rate); two SGD steps; distinct one-hot tokens (d = S; repeated tokens not "
+               "covered); the squared loss; SGD (no Adam); H and S fixed (nothing about H -> inf or S -> inf)."),
+    terms=(),
+    lean_identity=_lean("""
+(∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ),
+  (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S S 2).idx (§Tag.sc hd 1 p q)) = 0) ∧
+  (∀ p : Fin S, §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S S 2).idx (§Tag.fm 1 p)) = §Step2H.f1 H η y p) ∧
+  (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S S 2).idx (§Tag.dp hd 1 p q)) = §Step2H.dP1 H η y p q) ∧
+  (∀ p' p : Fin S, §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S S 2).idx (§Tag.gh 1 0 p' p)) = if p' = p then 1 else 0) ∧
+  (∀ r p : Fin S, §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S S 2).idx (§Tag.gh 2 1 r p)) = §Step2H.Gam H η y p r) ∧
+  (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S S 2).idx (§Tag.sc hd 2 p q)) = §Step2H.score2 H η y p q) ∧
+  (∀ (hd : Fin H) (p q : Fin S),
+    Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S S 2) (4 * H)) n)
+      (fun _ Ws => §nSc hd (§exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ))
+        Programs.AttnNet.Ch.xI p q)
+      (§Step2H.score2 H η y p q)) ∧
+  (∀ r p : Fin S,
+    Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S S 2) (4 * H)) n)
+      (fun n Ws => (∑ i, §nH (§exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((1 : Fin 3) : ℕ))
+          Programs.AttnNet.Ch.xI r i
+        * §nH (§exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ))
+          Programs.AttnNet.Ch.xI p i) / n)
+      (§Step2H.Gam H η y p r))) ∧
+(∀ hd : Fin 2,
+  §hdMomStar 2 2 Programs.AttnNet.Ch.xI (1 / 2) (Programs.AttnNet.Ch.dlY fun p : Fin 2 => if p.val = 0 then 1 else 0)
+      ((§numbering 2 2 2 2).idx (§Tag.sc hd 2 1 0)) = 37 / 4 ∧
+  Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering 2 2 2 2) (4 * 2)) n)
+    (fun _ Ws => §nSc hd (§exSt Programs.AttnNet.Ch.xI (1 / 2)
+        (Programs.AttnNet.Ch.dlY fun p : Fin 2 => if p.val = 0 then 1 else 0) Ws ((2 : Fin 3) : ℕ))
+      Programs.AttnNet.Ch.xI 1 0)
+    (37 / 4))
+"""),
+)
+
 CLAIMS: tuple[Claim, ...] = (HEADS_MERGE_PROJECTION, HEADS_T_STEPS_EXECUTED, HEADS_BACKWARD_IS_GRADIENT, HEADS_LIMIT,
-                             HEADS_T_STEPS_LIMIT, HEADS_INIT_UNIFORM, HEADS_FIRST_STEP_ATTENTION, HEADS_ONEHOT_EMBEDDING)
+                             HEADS_T_STEPS_LIMIT, HEADS_INIT_UNIFORM, HEADS_FIRST_STEP_ATTENTION, HEADS_ONEHOT_EMBEDDING,
+                             HEADS_STEP2_LIMIT)
 
 __all__ = claim_exports(globals())

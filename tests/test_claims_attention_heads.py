@@ -34,8 +34,8 @@ import torch
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (HEADS_BACKWARD_IS_GRADIENT, HEADS_FIRST_STEP_ATTENTION, HEADS_INIT_UNIFORM,
-                                  HEADS_LIMIT, HEADS_MERGE_PROJECTION, HEADS_ONEHOT_EMBEDDING, HEADS_T_STEPS_EXECUTED,
-                                  HEADS_T_STEPS_LIMIT)
+                                  HEADS_LIMIT, HEADS_MERGE_PROJECTION, HEADS_ONEHOT_EMBEDDING, HEADS_STEP2_LIMIT,
+                                  HEADS_T_STEPS_EXECUTED, HEADS_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
 
@@ -398,6 +398,14 @@ def test_claims_present_and_honest():
     assert "one-hot" in HEADS_ONEHOT_EMBEDDING.statement.lower()
     assert "Programs.Heads.hdMomStar_sc_zero" in __import__("tensor_engine.claims.attention_heads",
                                                             fromlist=["x"]).EXTRA_THEOREMS
+    # step 2: no hypothesis on the target, the executed scores, a witness with two heads, and what is not covered
+    step2 = " ".join(HEADS_STEP2_LIMIT.lean_identity.split())
+    assert step2.startswith("(∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)") and "≠" not in step2
+    for needle in ("Programs.Heads.nSc", "Programs.Heads.exSt", "Programs.CvP", "Step2H.score2", "Step2H.Gam",
+                   "= 37 / 4", "(37 / 4))"):
+        assert needle in step2, needle
+    for needle in ("ANY target", "no finite-width rate", "repeated tokens not covered", "no Adam", "H -> inf"):
+        assert needle in HEADS_STEP2_LIMIT.statement, needle
 
 
 def test_engine_rules():
@@ -596,3 +604,69 @@ def test_first_step_shrinks():
     assert rms[64][0] / rms[512][0] > 1.8, rms                                   # dP_0 -> 0
     assert rms[64][1] / rms[512][1] > 1.8, rms                                   # scores after one step -> 0
     assert rms[512][2] > 0.2, rms                                                # dP_1 does not vanish
+
+
+def step2_mirror(H, eta, y, kw=4):
+    """Python mirror of `Programs.Heads.Step2H` (Step2H.lean): f_1, dP_1, Gam = <H_2p, H_1r> (indexed [p, r]), score_2.
+    kw is the weight of the step-1 backward signal in the embedding Gram (4 in `Step2H.w`)."""
+    y = np.asarray(y, dtype=float)
+    S = len(y)
+    P = np.tril(np.ones((S, S))) / np.arange(1, S + 1)[:, None]
+    c0 = -y
+    g = P.T @ c0
+    f1 = -4 * H * eta * (P @ P.T @ c0)
+    c1 = f1 - y
+    dP1 = -4 * eta * np.outer(c1, g)
+    dS1 = P * (dP1 - (dP1 * P).sum(1, keepdims=True))
+    gam = np.eye(S) + eta ** 2 * H * np.outer(g + kw * P.T @ c1, g)
+    score2 = -eta * (gam @ dS1 + dS1 @ gam.T + 2 * gam @ dS1 @ gam.T)
+    return dict(f1=f1, dP1=dP1, gam=gam, score2=score2)
+
+
+def test_step2_closed_form_oracle():
+    """`heads_step2_limit`: the exact limit row map of the multi-head program (every G-var a linear form in the
+    Gaussian row, experiments/attn_rowmap_oracle.py `limit_exact`) has the step-1 outputs, dP_1, the embedding Gram
+    <H_1, H_2> and the step-2 scores of the closed form `Step2H`, for several H, S, targets with vanishing leading
+    entries and the zero target (no pivot hypothesis), and the witness 37/4. A closed form missing one of the four
+    contributions of the step-1 backward signal to the embedding Gram is caught."""
+    from experiments.attn_rowmap_oracle import limit_exact
+
+    def mismatch(mirror, H, eta, y):
+        S = len(y)
+        ap = HeadsProgram(H, S, S, 2, np.eye(S), eta, np.asarray(y, dtype=float))
+        _, m = limit_exact(ap.prog())
+        get = lambda tag: m[ap.idx[tag]]                                        # noqa: E731
+        cf = mirror(H, eta, y)
+        err = [abs(get(("fm", 1, p)) - cf["f1"][p]) for p in range(S)]
+        err += [abs(get(("gh", 2, 1, r, p)) - cf["gam"][p, r]) for p in range(S) for r in range(S)]
+        err += [abs(get((fam, h, t, p, q)) - cf[key][p, q]) for h in range(H) for p in range(S) for q in range(S)
+                for fam, t, key in (("dp", 1, "dP1"), ("sc", 2, "score2"))]
+        return max(err)
+
+    cases = ((1, 0.37, (0.8, -0.55)), (2, 0.5, (1.0, 0.0)), (2, 0.37, (0.8, -0.55, 0.3)), (3, 0.9, (0.1, -0.5, 0.7)),
+             (2, 0.4, (0.0, 0.9, -0.3)), (1, 0.4, (0.0, 0.0, 0.5)), (2, 0.5, (0.0, 0.0, 0.0)))
+    for H, eta, y in cases:
+        assert mismatch(step2_mirror, H, eta, y) < 1e-12, (H, eta, y)
+    assert abs(step2_mirror(2, 0.5, (1.0, 0.0))["score2"][1, 0] - 37 / 4) < 1e-12        # the Lean witness
+
+    assert mismatch(lambda H, eta, y: step2_mirror(H, eta, y, kw=3), 2, 0.37, (0.8, -0.55, 0.3)) > 1e-3
+
+
+@pytest.mark.slow
+def test_step2_executed():
+    """The executed network (autograd SGD, both heads, trained embedding) after two steps: its scores approach the
+    closed form `Step2H.score2` as the width grows (mean over seeds; the fluctuations are O(n^-1/2))."""
+    H, S, eta = 2, 3, ETA
+    y = np.array([0.8, -0.55, 0.3])
+    target = step2_mirror(H, eta, y)["score2"][np.tril_indices(S)]
+    err = {}
+    for n in (256, 2048):
+        vals = []
+        for seed in range(6):
+            gen = torch.Generator().manual_seed(seed + 10 * n)
+            ap = HeadsProgram(H, S, S, 2, np.eye(S), eta, y)
+            g, _, Ws = _run_program(ap, n, gen)
+            out, _ = _train_torch(ap, g, Ws, "mult", n)
+            vals += [out[2]["sc"][h].numpy()[np.tril_indices(S)] for h in range(H)]
+        err[n] = float(np.abs(np.mean(vals, 0) - target).max())
+    assert err[2048] < 0.1 and err[2048] < err[256], err
