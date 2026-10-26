@@ -114,6 +114,13 @@ def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> f
                           level)
 
 
+def weight_exponent(d: Derivation, name: str) -> Mono | Undetermined:
+    """The stored weight RMS exponent: the larger of its init and grown parts (DOMINANT_PART), as one power law."""
+    scales = d.scales[name]
+    weight = mono_max(part for part in (scales.sigma, scales.grown) if part is not None)
+    return weight if isinstance(weight, Mono) else Undetermined(f"{name}: weight {weight} is not a single power law")
+
+
 def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None = None
           ) -> dict[str, tuple[Mono | Undetermined, Undetermined | None]]:
     """Exponent of the stored step / weight RMS ratio per trainable parameter, with the reason its batch/tokens part is
@@ -123,10 +130,10 @@ def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping
     for name, r in d.params.items():
         if r.mu is None:
             continue
-        scales = d.scales[name]
-        weight = mono_max(part for part in (scales.sigma, scales.grown) if part is not None)
-        if not isinstance(weight, Mono) or not isinstance(r.mu, Mono):
-            result[name] = (Undetermined(f"{name}: weight {weight} or step {r.mu} is not a single power law"), None)
+        weight = weight_exponent(d, name)
+        if isinstance(weight, Undetermined) or not isinstance(r.mu, Mono):
+            result[name] = (weight if isinstance(weight, Undetermined)
+                            else Undetermined(f"{name}: step {r.mu} is not a single power law"), None)
             continue
         exponent, unknown = r.mu - weight, None
         if isinstance(training, Mapping) and name not in training:

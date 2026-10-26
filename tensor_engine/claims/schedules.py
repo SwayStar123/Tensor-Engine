@@ -205,20 +205,31 @@ SDE_STEP_RMS = Claim(
 """,
 )
 
+def _filter_dc_gain(constants, *, a: float, c: float, r: float) -> float:
+    if abs(r) >= 1:
+        raise ValueError(f"sde_step_diffusion: filter ratio {r} is not summable")
+    return a + c * r / (1 - r)
+
+
 SDE_STEP_DIFFUSION = Claim(
     name="sde_step_diffusion",
-    used_by="sde.schedule (step_diffusion = lr + response: one step's batch noise carried over its lifetime)",
-    statement=("One step's batch noise xi enters an exponential filter with weight 1 - beta and reaches the "
-               "parameter over all later steps; the weights (1 - beta) beta^k sum to one, so its lifetime "
-               "displacement is lr times the response to xi: p_b b + noise for an update linear in the filtered "
-               "first moment (any memory class), sqrt of the integrated covariance for a fixed or declared "
-               "response. Exponent reading: step_diffusion = lr + response, the response passed already summed."),
-    terms=((("lr", F(1)), ("response", F(1))),),
+    used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
+             "lifetime) and its filter's lifetime weight from `Transform.momentum_filter`"),
+    statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `Transform.momentum_filter`) carries one input to "
+               "a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
+               "(a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime "
+               "displacement of one step's batch noise is lr times the update's response to it times that weight "
+               "(truncated at the run's end, `sde._filter_gain`). Exponent reading: step_diffusion = lr + response "
+               "+ gain."),
+    terms=((("lr", F(1)), ("response", F(1)), ("gain", F(1))),),
+    evaluator=_filter_dc_gain,
     lean_identity="""
-∀ (β : ℝ), 0 ≤ β → β < 1 → ∑' k : ℕ, (1 - β) * β ^ k = 1
+(∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
+(∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
+(∀ (β : ℝ), 0 ≤ β → β < 1 → 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
 """,
     lean_scaling="""
-∀ (N l r : ℝ), 0 < N → N ^ l * N ^ r = N ^ ({c0_lr} * l + {c0_response} * r)
+∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
 """,
 )
 

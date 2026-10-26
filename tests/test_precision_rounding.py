@@ -9,13 +9,15 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Mono, derive
-from tensor_engine.calculus import Elementwise, Identity
+from tensor_engine.calculus import Elementwise, Identity, executed_transforms
+from tensor_engine.claims import SDE_STEP_DIFFUSION
 from tensor_engine.formats import BF16, FP16, Format
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.precision.rounding import (expected_variance, neighbours, rounding_noise, rounding_variance,
                                               sr_variance, stochastic_round)
 from tensor_engine.precision.stagnation import StepLaw
 from tensor_engine.sde import StationaryResponse, TrainingScale, Undetermined, schedule
+from tensor_engine.torch_optim import EngineOptimizer
 
 DTYPES = {BF16.name: torch.bfloat16, FP16.name: torch.float16}
 SAMPLES = 20000
@@ -129,19 +131,27 @@ def test_expected_variance_against_monte_carlo(law, step):
 WEAK = TrainingScale.weak_force()
 CENTRED = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
                         mean_noise_ratio=0.5, stationary_response=StationaryResponse.CENTRED)
-H = Mono.of(batch=1, tokens=-1)
+B, D = Mono.of(batch=1), Mono.of(tokens=1)
 
 
-@pytest.mark.parametrize("transform, scale, update", [
-    (Identity(), WEAK, H), (Elementwise(), WEAK, H), (Elementwise(memory_class="hybrid"), WEAK, H / 2),
-    (Elementwise(memory_class="fixed"), CENTRED, H / 2),
-    (Elementwise(power=1, damped=False, memory_class="fixed"), CENTRED, H / 2)])
-def test_step_diffusion_is_iso_horizon(transform, scale, update):
-    """Under the matched schedule the accumulated batch diffusion T * diffusion^2 is batch- and duration-free; one step
-    is h (slow memory, whose filter spreads a step's noise over the horizon) or sqrt(h)."""
-    s = schedule(transform, scale)
-    assert s.steps + s.step_diffusion * 2 == Mono()
-    assert s.update == update
+@pytest.mark.parametrize("transform, scale, diffusion", [
+    # heavy ball: lr = B - D/2, noise_b = -B/2, lifetime 1/(1 - beta1) = D/B over the run: (D - B)/2
+    (Identity(), WEAK, (D - B) / 2),
+    # bias-corrected EMA, slow or hybrid: lr = (B - D)/2, response -b + noise_b = 0, lifetime 1
+    (Elementwise(), WEAK, (B - D) / 2), (Elementwise(memory_class="hybrid"), WEAK, (B - D) / 2),
+    # centred fixed response of degree 0: Gamma = 0, so lr = (B - D)/2
+    (Elementwise(memory_class="fixed"), CENTRED, (B - D) / 2),
+    (Elementwise(power=1, damped=False, memory_class="fixed"), CENTRED, (B - D) / 2)])
+def test_step_diffusion_hand_derived(transform, scale, diffusion):
+    """Weak force (A ~ D^-1/2, sigma fixed): a = -D/2, b = noise_b = -B/2, h = B - D."""
+    assert schedule(transform, scale).step_diffusion == diffusion
+
+
+def test_heavy_ball_sgd_is_not_iso_horizon():
+    """The slow-clock heavy-ball lifetime 1/(1 - beta1) is not in SGD's lr rule, so its accumulated batch diffusion
+    T diffusion^2 grows as (D/B)^2 instead of staying fixed."""
+    s = schedule(Identity(), WEAK)
+    assert s.steps + s.step_diffusion * 2 == (D - B) * 2
 
 
 def test_slow_sign_step_diffusion_is_undetermined():
@@ -149,6 +159,67 @@ def test_slow_sign_step_diffusion_is_undetermined():
     s = schedule(Elementwise(power=1, damped=False, memory_class="slow"), WEAK)
     assert isinstance(s.lr, Mono) and isinstance(s.step_diffusion, Undetermined)
     assert "not linear" in s.step_diffusion.reason
+
+
+def _filters(betas):
+    filters = []
+    for transform in executed_transforms():
+        try:
+            filters.append((transform, transform.momentum_filter(betas)))
+        except NotImplementedError:     # declares no executed filter, so `_filter_gain` leaves it undetermined
+            continue
+    return filters
+
+
+FILTERS = _filters((0.9, 0.99))
+
+
+@pytest.mark.parametrize("transform, data", FILTERS, ids=[str(t) for t, _ in FILTERS])
+def test_lifetime_weight_from_each_momentum_filter(transform, data):
+    """The claim's sum a + c r / (1 - r) equals the filter's summed weights; an EMA carries 1, heavy ball
+    1 / (1 - beta1)."""
+    a, c, r = data
+    total = SDE_STEP_DIFFUSION.evaluate(a=a, c=c, r=r)
+    assert total == pytest.approx(a + sum(c * r ** k for k in range(1, 50_000)), rel=1e-12)
+    if math.isclose(a, c) and math.isclose(c, 1 - r):
+        assert total == pytest.approx(1, rel=1e-12)
+    if math.isclose(a, c) and math.isclose(c, 1):
+        assert total == pytest.approx(1 / (1 - r), rel=1e-12)
+
+
+def _lifetime(transform, betas, eps, inject, steps):
+    """Final displacement from one gradient perturbation at step ``inject`` (1-based) over ``lr * perturbation``,
+    executed by EngineOptimizer in float64 against the same run without it."""
+    gradients = torch.randn(steps, 3, generator=torch.Generator().manual_seed(6), dtype=torch.float64)
+    finals = []
+    for perturbation in (0.0, 1e-3):
+        parameter = torch.nn.Parameter(torch.zeros(3, dtype=torch.float64))
+        optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.01, "transform": transform, "betas": betas,
+                                      "eps": eps}])
+        for t in range(steps):
+            parameter.grad = gradients[t] + (perturbation if t + 1 == inject else 0.0)
+            optimizer.step()
+        finals.append(parameter.detach().clone())
+    return (finals[0] - finals[1]) / (0.01 * 1e-3)
+
+
+@pytest.mark.parametrize("inject", [1, 100])
+def test_executed_lifetime_weights(inject):
+    """SGD momentum carries a mid-run step's gradient with weight 1/(1 - beta1); Adam (eps-dominant, so linear in m)
+    with weight 1/eps times the bias-corrected EMA's sum_t (1 - beta1) beta1^(t - s) / (1 - beta1^t): 1 mid-run,
+    above 1 for the first step (the log-factor excess `sde.STEP_DIFFUSION_RESPONSE` notes)."""
+    betas, steps = (0.9, 0.999), 400
+    heavy = _lifetime(Identity(), betas, 0.0, inject, steps)
+    assert torch.allclose(heavy, torch.full((3,), sum(0.9 ** k for k in range(steps - inject + 1)),
+                                            dtype=torch.float64), rtol=1e-6)
+    adam = _lifetime(Elementwise(), betas, 1e6, inject, steps) * 1e6
+    corrected = sum(0.1 * 0.9 ** (t - inject) / (1 - 0.9 ** t) for t in range(inject, steps + 1))
+    assert torch.allclose(adam, torch.full((3,), corrected, dtype=torch.float64), rtol=1e-4)
+    if inject == 100:
+        assert heavy[0].item() == pytest.approx(SDE_STEP_DIFFUSION.evaluate(a=1.0, c=1.0, r=0.9), rel=1e-6)
+        assert corrected == pytest.approx(SDE_STEP_DIFFUSION.evaluate(a=0.1, c=0.1, r=0.9), rel=1e-4)
+    else:
+        assert corrected > 1.5
 
 
 def test_undetermined_schedule_propagates():
@@ -160,18 +231,25 @@ def test_undetermined_schedule_propagates():
         record.ratio({"width": 1})
 
 
+def test_missing_training_entry_is_named():
+    with pytest.raises(ValueError, match="W_in: missing batch/duration assumptions"):
+        rounding_noise(derive(mlp()), ADAM, {}, BF16)
+
+
 @pytest.mark.parametrize("graph", [mlp(), attention_block(), deep_transformer()], ids=["mlp", "attention", "deep"])
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_ratio_exponents_on_model_zoo(graph, optimizer):
-    """Slow memory: the small-update ratio u|W||Δ|/σ^2 is W - μ (batch and duration cancel); the large-update one
-    u^2|W|^2/σ^2 is 2(W - μ) + D - B."""
+@pytest.mark.parametrize("optimizer, offset", [(ADAM, Mono()), (SGD, B - D)], ids=["adam", "sgd"])
+def test_ratio_exponents_on_model_zoo(graph, optimizer, offset):
+    """Small-update ratio u|W||Δ|/σ^2 and large-update u^2|W|^2/σ^2 at constant lr. Adam (bias-corrected EMA): one
+    step h and its lifetime diffusion sqrt(h), so W - μ and 2(W - μ) + D - B. Heavy-ball SGD: one step 1 and diffusion
+    sqrt(D/B), so W - μ + B - D and 2(W - μ) + B - D."""
     d = derive(graph)
     records = rounding_noise(d, optimizer, WEAK, BF16)
     assert set(records) == {name for name, r in d.params.items() if r.mu is not None}
     for name, record in records.items():
         r = d.params[name]
         weight = d.scales[name].grown if r.sigma is None else r.sigma.max(d.scales[name].grown)
-        assert record.exponents == (weight - r.mu, (weight - r.mu) * 2 + Mono.of(tokens=1, batch=-1))
+        large = (weight - r.mu) * 2 + (D - B if optimizer is ADAM else B - D)
+        assert record.exponents == (weight - r.mu + offset, large)
         assert record.crossings("width", 64) is None
 
 
@@ -191,14 +269,26 @@ def test_mup_hidden_matrix_values_and_crossings():
 
 
 @pytest.mark.parametrize("weight", [0.05, 1e-4])
-def test_accumulated_ratio_under_a_linear_decay(weight):
-    """lr ~ s = 1 - tau: the accumulated ratio is int min(S s, L) / int s^2 (S, L the constant-lr small- and
-    large-update pieces): 3S/2 when S <= L, else 3(L - L^2/(2S)); the local ratio grows like S/s in the tail."""
+def test_accumulated_ratio_under_a_linear_decay_with_short_memory(weight):
+    """lr ~ s = 1 - tau and a filter memory much shorter than the run: int min(S s, L) / int s^2, i.e. 3S/2 when
+    S <= L, else 3(L - L^2/(2S)); the per-step ratio grows like S/s in the tail."""
     record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (weight, 1e-6, 3e-6)})["W_h1"]
+    assert record.memory == Mono()                                       # slow clock: a fixed fraction of the run
     u = 2.0 ** -8
     small, large = 2 * u * weight * 1e-6 / 9e-12, (u * weight / 3e-6) ** 2
-    accumulated = record.accumulated(BASE, lambda tau: 1 - tau, points=100_000)
+    accumulated = record.accumulated(BASE, lambda tau: 1 - tau, memory=1e9, points=100_000)
     exact = 1.5 * small if small <= large else 3 * (large - large ** 2 / (2 * small))
     assert accumulated == pytest.approx(exact, rel=1e-6)
-    tail = [record.ratio(BASE, lr_scale=s) * s for s in (1e-6, 1e-8)]
+    tail = [record.variance(BASE, s) / (3e-6 * s) ** 2 * s for s in (1e-6, 1e-8)]
     assert tail[0] == pytest.approx(small, rel=1e-12) and tail[1] == pytest.approx(small, rel=1e-12)
+
+
+@pytest.mark.parametrize("memory", [1.6, 10.0])
+def test_accumulated_ratio_with_the_filter_memory(memory):
+    """Constant lr, filter memory c = (1 - beta1) T: a step at tau reaches the weight with 1 - e^(-c (1 - tau)), so
+    the accumulated ratio is the per-step one over int (1 - e^(-c (1 - tau)))^2."""
+    record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (0.05, 1e-4, 3e-4)})["W_h1"]
+    c = memory
+    reach = 1 - 2 * (1 - math.exp(-c)) / c + (1 - math.exp(-2 * c)) / (2 * c)
+    assert record.accumulated(BASE, lambda tau: 1.0, memory=c, points=200_000) == pytest.approx(
+        record.ratio(BASE) / reach, rel=1e-4)

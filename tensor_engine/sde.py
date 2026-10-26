@@ -96,9 +96,12 @@ HYBRID_LIMIT = Stated(
 )
 STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
-    "A step's batch noise reaches the parameter through the update's response to its filtered first moment, "
-    "linear for an update linear in it (lifetime weight one, claim sde_step_diffusion); a fixed or declared "
-    "response carries it through its integrated covariance.",
+    "One step's batch noise moves the parameter, over the rest of the run, by lr times the update's response to it "
+    "times its filter's lifetime weight (claim sde_step_diffusion, truncated at the run's end as in _filter_gain). "
+    "For an update linear in its first moment (any memory class) the response is the batch noise times the second "
+    "moment's factor; a bias-corrected EMA counts weight one (its correction adds at most a log factor for steps "
+    "inside the first filter memory). A fixed or declared response carries the noise through the square root of "
+    "its integrated covariance, whose per-step covariance already sums the filter.",
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",
@@ -348,6 +351,19 @@ def _filter_rms(data: TransformRuleData, scale: TrainingScale, first_clock: Mono
     return (None, error) if error else (first + gain, None)
 
 
+def _step_diffusion(data: TransformRuleData, lr: Mono, response: Mono, clock: Mono,
+                    integrated: bool) -> Mono | Undetermined:
+    """lr times the response times the filter's lifetime weight (`_filter_gain`); an integrated covariance already
+    carries the filter."""
+    if integrated:
+        return SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=Mono())[0]
+    averaging, error = _averaging(clock)
+    gain, error = (None, error) if error else _filter_gain(data, clock, averaging)
+    if error:
+        return Undetermined(f"step diffusion: {error}")
+    return SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=gain)[0]
+
+
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     if isinstance(transform, TransformRuleData):
         return transform
@@ -523,8 +539,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 assumptions.append(FILTERED_RMS)
             update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * first,
                                            second_contribution=output[1] * b)[0]
-        step_diffusion = (response if isinstance(response, Undetermined)
-                          else SDE_STEP_DIFFUSION.exponent(lr=lr, response=response)[0])
+        step_diffusion = response if isinstance(response, Undetermined) else _step_diffusion(
+            data, lr, response, beta1, memory is MemoryClass.FIXED or declared_response)
     return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,

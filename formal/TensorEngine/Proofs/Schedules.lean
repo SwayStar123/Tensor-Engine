@@ -130,13 +130,39 @@ theorem sde_step_rms_scaling_holds : sde_step_rms_scaling := by
   ring
 
 theorem sde_step_diffusion_identity_holds : sde_step_diffusion_identity := by
-  intro β h0 h1
-  rw [tsum_mul_left, tsum_geometric_of_lt_one h0 h1]
-  exact mul_inv_cancel₀ (sub_ne_zero.mpr h1.ne')
+  have gain : ∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r) := by
+    intro a c r hr
+    have h1 : (1 : ℝ) - r ≠ 0 := by
+      have := (abs_lt.mp hr).2
+      linarith
+    have hs : ∑' k : ℕ, c * r ^ (k + 1) = c * r * ∑' k : ℕ, r ^ k := by
+      rw [← tsum_mul_left]
+      congr 1
+      ext k
+      ring
+    rw [hs, tsum_geometric_of_abs_lt_one hr]
+    field_simp
+  refine ⟨gain, ?_, ?_⟩
+  · intro β h0 h1
+    have hr : |β| < 1 := by
+      rw [abs_lt]
+      constructor <;> linarith
+    rw [gain _ _ _ hr]
+    have : (1 : ℝ) - β ≠ 0 := by linarith
+    field_simp
+    ring
+  · intro β h0 h1
+    have hr : |β| < 1 := by
+      rw [abs_lt]
+      constructor <;> linarith
+    rw [gain _ _ _ hr]
+    have : (1 : ℝ) - β ≠ 0 := by linarith
+    field_simp
+    ring
 
 theorem sde_step_diffusion_scaling_holds : sde_step_diffusion_scaling := by
-  intro N l r hN
-  rw [← Real.rpow_add hN]
+  intro N l r g hN
+  rw [← Real.rpow_add hN, ← Real.rpow_add hN]
   congr 1
   ring
 

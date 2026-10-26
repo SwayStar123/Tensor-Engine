@@ -8,14 +8,15 @@ with u = 2^-t (`Format.unit_roundoff`), u|x| < b - a <= 2u|x|, hence
 
     Var_SR <= min(2u|x||Δ|, u^2 |x|^2),
 
-which also bounds the entry average with RMS values (Cauchy-Schwarz). The u^2|w|^2/4 of task 16 holds with machine
-epsilon 2u in place of u; with u = 2^-t the factor is 1 (approached just above a power of two). The bound is relative,
-so it is gauge-invariant in the normal range and is read in effective units.
+which also bounds the entry average with RMS values (Cauchy-Schwarz). Task 16's u^2|w|^2/4 is this bound with the
+machine epsilon 2u in place of u. The bound is relative, so in the normal range it is gauge-invariant and is read in
+effective units.
 
-SR errors and the batch noise are martingale increments, so each accumulates as the sum of its per-step variances. At
-lr scale s(tau) on a run of T steps the SR variance is ~ s in the small-update regime and s^0 in the large-update one,
-the batch diffusion ~ s^2: the accumulated ratio is int min(R_small s, R_large) / int s^2 (`RoundingNoise.accumulated`),
-and the local ratio diverges like 1/s in a schedule's decaying tail.
+SR errors and the batch noise are martingale increments, so each accumulates as the sum of its per-step variances. An
+SR error stays in the weight; a step's batch noise reaches it through the first-moment filter over the rest of the run.
+Under an lr schedule s(tau) the accumulated ratio is sum Var_SR(s) / sum (σ w)^2, with w the schedule seen through the
+filter and truncated at the run's end (`RoundingNoise.accumulated`). The local ratio grows where w is small: in a
+decaying schedule's tail and in the run's last filter memory.
 """
 from __future__ import annotations
 
@@ -31,10 +32,10 @@ from ..formats import Format
 from ..sde import STEP_DIFFUSION_RESPONSE, TrainingScale, Undetermined, parameter_exposures, schedule
 from ..solve import Derivation
 from .quantity import Quantity
-from .stagnation import GAUSSIAN_WEIGHTS, INDEPENDENT_STEP, StepLaw
+from .stagnation import GAUSSIAN_WEIGHTS, INDEPENDENT_STEP, StepLaw, weight_exponent
 
-NORMAL_RANGE = Stated("normal-range storage", "Stored weights and their stepped values are normal numbers of the "
-                      "format (no subnormal spacing, no overflow), so the grid spacing is relative to the value.")
+NORMAL_RANGE = Stated("normal-range storage", "For the bound: stored weights and their stepped values are normal "
+                      "numbers of the format (no subnormal spacing, no overflow), so the grid spacing is relative.")
 NOISE_ENTRY_SCALE = Stated("batch-noise entry scale", "The step's batch-noise part has the step's width and depth "
                            "entry exponents; their ratio is a base-point constant.")
 ROUNDING_POSITION = Stated("rounding position", "The rounding position is frac(|Δ| / ulp) at the stepped value's "
@@ -105,12 +106,13 @@ def _position_variance(r: float, law: StepLaw) -> float:
 def expected_variance(fmt: Format, weight_rms: float, step_rms: float, law: StepLaw) -> float:
     """Mean SR variance per entry for Gaussian stored weights of RMS ``weight_rms`` and independent steps of RMS
     ``step_rms`` under ``law``, summed over the binades of the stepped value w + Δ (subnormals at their fixed
-    spacing)."""
+    spacing). The CONSTANT law is not covered at steps of many ulps (`ROUNDING_POSITION`; off by up to 6%)."""
     def tail(c: float) -> float:     # P(|w + Δ| >= c)
         if law is StepLaw.GAUSSIAN:
             return math.erfc(c / math.sqrt(2 * (weight_rms ** 2 + step_rms ** 2)))
         return sum(math.erfc((c + shift) / (weight_rms * math.sqrt(2))) for shift in (step_rms, -step_rms)) / 2
 
+    # binades from 2^-60 to 2^8 times the RMS: the Gaussian mass outside is below 1e-17 relative to the total
     lowest = round(math.log2(fmt.min_normal))
     bottom = max(math.floor(math.log2(weight_rms)) - 60, lowest)
     total = 0.0
@@ -128,13 +130,14 @@ class RoundingNoise:
     """Per-step SR variance of a parameter's stored entries against the lifetime diffusion of its step's batch noise.
 
     ``weight``, ``update`` and ``diffusion`` are the stored weight's entry RMS, one step's entry RMS and the RMS
-    lifetime displacement of one step's batch noise, all at peak lr; |W| stands for the stepped |w + Δ|."""
+    lifetime displacement of one step's batch noise, all at constant peak lr; |W| stands for the stepped |w + Δ|."""
     param: str
     format: Format
     weight: Quantity | Undetermined
     update: Quantity | Undetermined
     diffusion: Quantity | Undetermined
-    steps: Mono     # T: each accumulated diffusion is the sum of T per-step variances
+    steps: Mono      # T: each accumulated diffusion is the sum of T per-step variances
+    memory: Mono     # exponent of (1 - beta1) T, the first-moment filter's memory in units of the run
     assumes: tuple[Stated, ...]
 
     def _known(self) -> tuple[Quantity, Quantity, Quantity] | Undetermined:
@@ -162,17 +165,24 @@ class RoundingNoise:
         u = float(self.format.unit_roundoff)
         return min(2 * u * w * du, (u * w) ** 2) if law is None else expected_variance(self.format, w, du, law)
 
-    def ratio(self, ratios: Mapping[str, float], lr_scale: float = 1.0, law: StepLaw | None = None) -> float:
-        """SR variance over the step's batch diffusion at the sizes and lr scale."""
-        return self.variance(ratios, lr_scale, law) / (self.diffusion.at(ratios) * lr_scale) ** 2
+    def ratio(self, ratios: Mapping[str, float], law: StepLaw | None = None) -> float:
+        """SR variance over the step's batch diffusion at the sizes, at constant lr and away from the run's end."""
+        return self.variance(ratios, 1.0, law) / self.diffusion.at(ratios) ** 2
 
-    def accumulated(self, ratios: Mapping[str, float], shape: Callable[[float], float], law: StepLaw | None = None,
-                    points: int = 10_000) -> float:
-        """Accumulated SR variance over accumulated batch diffusion for an lr schedule shape on [0, 1] (1 at peak),
-        midpoint rule on ``points`` cells."""
+    def accumulated(self, ratios: Mapping[str, float], shape: Callable[[float], float], memory: float,
+                    law: StepLaw | None = None, points: int = 10_000) -> float:
+        """Accumulated SR variance over accumulated batch diffusion for an lr schedule shape on [0, 1] (1 at peak).
+        ``memory`` is (1 - beta1) T at the base sizes (a caller input; it scales with ``self.memory``): each step's
+        noise reaches the weight through the geometric filter e^(-c tau) of unit weight, over the lr still ahead,
+        truncated at the run's end. Midpoint rule on ``points`` cells."""
         scales = [shape((k + 0.5) / points) for k in range(points)]
+        keep = math.exp(-memory * self.memory.value(ratios) / points)
+        reach, seen = 0.0, []
+        for s in reversed(scales):     # w_k = (1 - q) s_k + q w_(k+1), w = 0 past the end
+            reach = (1 - keep) * s + keep * reach
+            seen.append(reach)
         return (sum(self.variance(ratios, s, law) for s in scales)
-                / sum((self.diffusion.at(ratios) * s) ** 2 for s in scales))
+                / sum((self.diffusion.at(ratios) * w) ** 2 for w in seen))
 
     def crossings(self, axis: str, base_size: float, threshold: float = 1.0) -> tuple[float, ...] | None:
         """Sizes along ``axis`` (other axes at base) where the constant-lr ratio bound equals ``threshold``; None
@@ -208,15 +218,15 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
     for name, r in d.params.items():
         if r.mu is None:
             continue
+        if isinstance(training, Mapping) and name not in training:
+            raise ValueError(f"{name}: missing batch/duration assumptions")
         group = training[name] if isinstance(training, Mapping) else training
         s = schedule(optimizer.rule_data_for(r.param, r.geometry), group, exposure=exposures[name])
-        grown = d.scales[name].grown
-        weight = grown if r.sigma is None else r.sigma.max(grown)
         values = (base or {}).get(name, (None, None, None))
-        exponents = (weight, *(part if isinstance(part, Undetermined) else r.mu + part
-                               for part in (s.update, s.step_diffusion)))
+        exponents = (weight_exponent(d, name), *(part if isinstance(part, Undetermined) else r.mu + part
+                                                 for part in (s.update, s.step_diffusion)))
         parts = [_quantity(name, exponent, value) for exponent, value in zip(exponents, values)]
-        result[name] = RoundingNoise(name, fmt, *parts, s.steps,
+        result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,
                                      (NORMAL_RANGE, NOISE_ENTRY_SCALE, STEP_DIFFUSION_RESPONSE, GAUSSIAN_WEIGHTS,
                                       INDEPENDENT_STEP, ROUNDING_POSITION, *s.assumes))
     return result
