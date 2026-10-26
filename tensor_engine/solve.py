@@ -2043,9 +2043,10 @@ def _reason(error) -> str:
     return getattr(error, "reason", str(error))
 
 
-FROZEN_CONFLICT = ("; it rests on a split at the previous solve's divisor scales (`Frozen`), so stability proves it "
-                   "only at the fixed point")
-FROZEN_MAYBE_CONFLICT = FROZEN_CONFLICT.replace("it rests", "it may rest")
+_FROZEN_NOTE = ("; it {} on a split at the previous solve's divisor scales (`Frozen`), so stability proves it only at "
+                "the fixed point")
+FROZEN_CONFLICT = _FROZEN_NOTE.format("rests")
+FROZEN_MAYBE_CONFLICT = _FROZEN_NOTE.format("may rest")
 
 
 def _conflict(error: Infeasible, frozen: str) -> str:
