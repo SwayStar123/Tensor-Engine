@@ -22,7 +22,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "MuonBatch"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup", "TensorEngine.Proofs.MuonBatch.RankCap",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup", "TensorEngine.Proofs.MuonBatch.PivotsRel",
+                                 "TensorEngine.Proofs.MuonBatch.RankCap",
                                  "TensorEngine.Proofs.Programs.General.X.YLogistic",
                                  "TensorEngine.Proofs.MuonBatch.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")
@@ -134,6 +135,31 @@ MUON_BATCH_EXECUTED = Claim(
 
 _MS = "§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
 
+_MLIM = _l("""
+  (∀ w < C.T, 0 < §tauB C μ (""" + _MS + """) w) ∧
+    (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
+          |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
+        Filter.atTop (nhds 0)) ∧
+    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
+          (§muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
+        - ∫ ξ, f (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
+            (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK
+            (Programs.GenX.thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
+              (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
+              (§muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ)
+          ∂(Programs.stdPi C.lay.tK)|})
+        Filter.atTop (nhds 0)) ∧
+    (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
+          |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
+              (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
+            - """ + _MS + """ (C.lay.outIdx (t * C.B + b))|})
+        Filter.atTop (nhds 0))
+""")
+
+
 MUON_BATCH_LIMIT = Claim(
     name="muon_batch_limit",
     used_by=("validation (tests/test_claims_muon_batch.py): T executed Muon steps with batch size B on the hidden "
@@ -188,27 +214,7 @@ MUON_BATCH_LIMIT = Claim(
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
   Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  (∀ w < C.T, 0 < §tauB C μ (""" + _MS + """) w) ∧
-    (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-          |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
-        Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
-          (§muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
-        - ∫ ξ, f (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
-            (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK
-            (Programs.GenX.thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
-              (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
-              (§muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ)
-          ∂(Programs.stdPi C.lay.tK)|})
-        Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-          |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
-              (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
-            - """ + _MS + """ (C.lay.outIdx (t * C.B + b))|})
-        Filter.atTop (nhds 0))
+""" + _MLIM + """
 """),
 )
 
@@ -232,7 +238,8 @@ MUON_BATCH_DEPENDENT = Claim(
                "the configuration with d = 1 and inputs x_b = (b + 1) (`depCfg`, B > d for B ≥ 2) satisfies RidgeSep for "
                "tanh' (`ridgeSep_tanh`: nonzero inputs, pairwise distinct up to sign) and tanh' is tanh's derivative; the "
                "other hypotheses hold for tanh with the logistic loss as in `muon_batch_witness`; its Gram matrix is "
-               "singular at B = 2, so `muon_batch_limit` does not apply. Not formalized: as in `muon_batch_limit`."),
+               "singular at B = 2, so `muon_batch_limit` does not apply. Not covered: a zero input or x_a = −x_b. Not "
+               "formalized: as in `muon_batch_limit`."),
     terms=(),
     lean_identity=_l("""
 (∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
@@ -240,30 +247,9 @@ MUON_BATCH_DEPENDENT = Claim(
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
   (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  (∀ w < C.T, 0 < §tauB C μ (""" + _MS + """) w) ∧
-    (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-          |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
-        Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
-          (§muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
-        - ∫ ξ, f (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
-            (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK
-            (Programs.GenX.thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
-              (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
-              (§muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ)
-          ∂(Programs.stdPi C.lay.tK)|})
-        Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-          |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
-              (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
-            - """ + _MS + """ (C.lay.outIdx (t * C.B + b))|})
-        Filter.atTop (nhds 0))) ∧
-(∀ T B : ℕ, 0 < B → ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ C.d = 1 ∧
-  Programs.AdamBatch.RidgeSep (fun y => 1 - Real.tanh y ^ 2) C.x C.B ∧
-  (∀ x, HasDerivAt Real.tanh (1 - Real.tanh x ^ 2) x)) ∧
+""" + _MLIM + """) ∧
+(∀ T B : ℕ, Programs.AdamBatch.RidgeSep (fun y => 1 - Real.tanh y ^ 2) (§depCfg T B).x (§depCfg T B).B) ∧
+(∀ x, HasDerivAt Real.tanh (1 - Real.tanh x ^ 2) x) ∧
 (∀ T : ℕ, (Matrix.of fun a b : Fin (§depCfg T 2).B => (§depCfg T 2).ker a b).det = 0)
 """),
 )
@@ -338,8 +324,8 @@ MUON_RANK_CAP = Claim(
 
 MUON_BATCH_REPEATED = Claim(
     name="muon_batch_repeated",
-    used_by=("repeated inputs in a batch (a singular input Gram matrix): `muon_batch_limit` assumes a nonsingular "
-             "Gram matrix and does not cover a batch in which a sample is repeated"),
+    used_by=("repeated inputs in a batch: `muon_batch_limit` and `muon_batch_dependent` do not cover a batch in which "
+             "a sample is repeated (its forward pivots are zero)"),
     statement=("(1) Exact, every width n, T, μ, ks, λ, η, ε0, activation and per-sample losses: an EXPANDED batch "
                "(`MuonBatch.expCfg C B σ`: the same T and d, B samples, sample b has the input x_(σ b) of the distinct "
                "batch C, B_C ≤ B) with per-sample loss derivatives ℓ'_b trains exactly like C with the aggregated "
@@ -349,8 +335,9 @@ MUON_BATCH_REPEATED = Claim(
                "batch's program has more instructions, its initial arrays are those of the smaller program because the "
                "first d + 1 columns are row sums of the matrices 1..d + 1: `muRw_init`). (2) The m-fold repetition "
                "(`repCfg m C`, σ b = b/m, sample b with the loss derivative of its class): under every hypothesis of "
-               "`muon_batch_limit` for the DISTINCT batch C (nonsingular Gram matrix, so d ≥ B, act / act' / ℓ'_b "
-               "conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1), the executed output of the repeated batch on the input of sample b "
+               "`muon_batch_limit` for the DISTINCT batch C, with its input condition widened to `FwdCond` (a "
+               "nonsingular Gram matrix and act injective, or act' = act's derivative separating the inputs as in "
+               "`muon_batch_dependent`, any rank), act / act' / ℓ'_b conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1, the executed output of the repeated batch on the input of sample b "
                "after t ≤ T steps converges in probability to the limit moment of the distinct batch at the class b/m, "
                "for every m ≥ 1 (`muon_rep_output_limit`; the smaller family of Gaussian matrices is a marginal of the "
                "larger one: `matsLaw_restrict_le`). (3) For m ≥ 2 the repeated batch has a SINGULAR Gram matrix "
@@ -367,9 +354,9 @@ MUON_BATCH_REPEATED = Claim(
    §muState (§expCfg C B σ) μ ks act dact dl η lam Ws ε0 t
      = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ hle) Ws) ε0 t) ∧
 (∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
-  0 < C.B → (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 →
+  0 < C.B → §FwdCond C act dact →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
-  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
+  (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
   ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw ((§repCfg m C).lay.tK + 1) n {Ws | ε ≤

@@ -28,6 +28,35 @@ lemma ridgeSep_of_gram (hK : (Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c
   simp only [if_true] at h
   exact hdact _ h
 
+/-- **A nonsingular Gram matrix makes the inputs nonzero and pairwise distinct up to sign.** -/
+lemma signDistinct_of_gram (hK : (Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).det ≠ 0) :
+    SignDistinct c.B c.xs := by
+  have two : ∀ a < c.B, ∀ b < c.B, a ≠ b → ∀ (s : ℝ) (k : Fin d), ∑ i ∈ range c.B,
+      (if i = a then (1 : ℝ) else if i = b then s else 0) * c.xs i k = c.xs a k + s * c.xs b k := by
+    intro a ha b hb hab s k
+    have e : ∀ i, (if i = a then (1 : ℝ) else if i = b then s else 0) * c.xs i k
+        = (if i = a then c.xs a k else 0) + (if i = b then s * c.xs b k else 0) := by
+      intro i
+      by_cases h1 : i = a
+      · subst h1
+        simp [hab]
+      · by_cases h2 : i = b
+        · subst h2
+          simp [h1]
+        · simp [h1, h2]
+    rw [sum_congr rfl fun i _ => e i, sum_add_distrib, sum_ite_eq', sum_ite_eq', if_pos (mem_range.2 ha),
+      if_pos (mem_range.2 hb)]
+  refine ⟨fun b hb h0 => ?_, fun a ha b hb hab => ⟨fun he => ?_, fun he => ?_⟩⟩
+  · have := dual_zero hK (fun i => if i = b then 1 else 0) (fun k => by
+      rw [sum_eq_single b (fun i _ hi => by rw [if_neg hi, zero_mul]) (fun h => absurd (mem_range.2 hb) h),
+        if_pos rfl, one_mul, h0]
+      rfl) b hb
+    simp at this
+  · have := dual_zero hK _ (fun k => by rw [two a ha b hb hab (-1) k, he]; ring) a ha
+    simp at this
+  · have := dual_zero hK _ (fun k => by rw [two a ha b hb hab 1 k, he, Pi.neg_apply]; ring) a ha
+    simp at this
+
 section Thm
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)

@@ -40,8 +40,7 @@ theorem muon_batch_limit_identity_holds : muon_batch_limit_identity := by
 theorem muon_batch_dependent_identity_holds : muon_batch_dependent_identity := by
   refine ⟨fun C μ ks act dact dl η lam ε0 hB hsep hact ha hd hl hε hη hdact hdact2 hdl hbd hμ =>
     Programs.GenX.MuonBatch.muon_exec_limit_full ha hd hl hε hB (Or.inr ⟨hsep, hact⟩) hη hdact hdact2 hdl hbd hμ,
-    fun T B hB => ⟨Programs.GenX.MuonBatch.depCfg T B, rfl, rfl, rfl,
-      Programs.AdamBatch.ridgeSep_tanh _ (Programs.AdamBatch.dep_witness.1 B), Programs.GenX.hasDerivAt_tanh⟩,
+    fun T B => Programs.AdamBatch.ridgeSep_tanh _ (Programs.AdamBatch.dep_witness.1 B), Programs.GenX.hasDerivAt_tanh,
     fun T => Programs.AdamBatch.dep_witness.2⟩
 
 theorem muon_batch_witness_identity_holds : muon_batch_witness_identity := by
@@ -62,9 +61,8 @@ theorem muon_rank_cap_identity_holds : muon_rank_cap_identity := by
 theorem muon_batch_repeated_identity_holds : muon_batch_repeated_identity := by
   refine ⟨fun C B σ dl dl' hB hle hagg μ ks act dact η lam ε0 {n} Ws t =>
     Programs.GenX.MuonBatch.muState_exp hB hle hagg act dact μ ks η lam ε0 Ws t, ?_, ?_⟩
-  · intro C μ ks act dact dl η lam ε0 m hm hB hK ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ t ht b hb ε hε'
-    exact Programs.GenX.MuonBatch.muon_rep_output_limit ha hd hl hε hB (Or.inl ⟨hK, hinj⟩) hη hdact hdact2 hdl hbd hμ
-      hm ht hb ε hε'
+  · intro C μ ks act dact dl η lam ε0 m hm hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb ε hε'
+    exact Programs.GenX.MuonBatch.muon_rep_output_limit ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ hm ht hb ε hε'
   · intro T B' m hB' hm
     exact ⟨Programs.GenX.MuonBatch.witness_gram_det,
       Programs.GenX.MuonBatch.rep_gram_singular hm _ hB'⟩

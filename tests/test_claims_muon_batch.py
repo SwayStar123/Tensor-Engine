@@ -212,7 +212,7 @@ def _stats(prog, fns, g, m, T=T_B, B=B_B):
 
 
 def test_claims_statements():
-    for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS):
+    for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_DEPENDENT, MUON_BATCH_WITNESS):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     assert "Programs.GenX.MuonBatch.bGradW C act dact dl W U v i j" in MUON_BATCH_GRADIENT.lean_identity
     assert "Programs.GenX.MuonBatch.muState" in MUON_BATCH_EXECUTED.lean_identity
@@ -333,20 +333,24 @@ def test_singular_gram_gives_zero_pivot():
         == [lay["f"](0), lay["f"](1)]
 
 
-def test_dependent_inputs_give_nonzero_pivots():
-    """`muon_batch_dependent`: B = 3 > d = 2 inputs (1, 0), (0, 1), (1, 1) (singular Gram matrix, nonzero, pairwise
-    distinct up to sign): every pivot the nondegeneracy reads is nonzero. With x_1 = −x_0 the second forward input is
-    tanh(−h1_0) = −tanh(h1_0) exactly, a zero pivot (the input condition is needed)."""
-    assert "RidgeSep dact C.x C.B" in MUON_BATCH_DEPENDENT.lean_identity
-    X = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
-    assert abs(np.linalg.det(X @ X.T)) < 1e-12
-    prog, fns = _prog_batch(B=3, X=X)
+def _w_pivots(X, B, seed):
+    """The limit pivots the nondegeneracy reads (forward uses p < nb − 1, transposed p < S), Monte Carlo."""
+    prog, fns = _prog_batch(B=B, X=X)
     lay = fns["lay"]
-    _, L, _, _ = _limit_m(prog, samples=20_000)
-    for p in range(lay["nb"] - 1):
-        assert L[lay["f"](p), lay["f"](p)] > 1e-3, (p, L[lay["f"](p), lay["f"](p)])
-    for p in range(lay["S"]):
-        assert L[lay["b"](p), lay["b"](p)] > 1e-3, (p, L[lay["b"](p), lay["b"](p)])
-    prog, fns = _prog_batch(X=np.array([[1.0, 0.3, -0.2], [-1.0, -0.3, 0.2]]))
-    _, L, _, _ = _limit_m(prog, samples=20_000)
-    assert abs(L[fns["lay"]["f"](1), fns["lay"]["f"](1)]) < 1e-6
+    _, L, _, _ = _limit_m(prog, samples=20_000, seed=seed)
+    return np.array([L[lay["f"](p), lay["f"](p)] for p in range(lay["nb"] - 1)]
+                    + [L[lay["b"](p), lay["b"](p)] for p in range(lay["S"])])
+
+
+def test_dependent_inputs_give_nonzero_pivots():
+    """`muon_batch_dependent`: every pivot the nondegeneracy reads is nonzero for linearly dependent inputs, both
+    B = 3 > d = 2 ((1, 0), (0, 1), (1, 1)) and the Lean witness d = 1, x_b = b + 1. Thresholds come from two nulls: the
+    Monte Carlo noise (two seeds; each pivot must exceed 5 times their difference) and exact dependence (x_1 = −x_0:
+    tanh(h1_1) = −tanh(h1_0), whose forward pivot sits at roundoff, the witness' pivots 10^4 times above it)."""
+    null = abs(_w_pivots(np.array([[1.0, 0.3, -0.2], [-1.0, -0.3, 0.2]]), 2, 0)[1])
+    assert null < 1e-6, null
+    for X in (np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]), np.array([[1.0], [2.0]])):
+        assert abs(np.linalg.det(X @ X.T)) < 1e-12
+        p1, p2 = _w_pivots(X, len(X), 0), _w_pivots(X, len(X), 1)
+        assert np.all(np.minimum(p1, p2) > 5 * np.abs(p1 - p2)), (p1, p2)
+        assert np.all(np.minimum(p1, p2) > 1e4 * null), (p1, null)
