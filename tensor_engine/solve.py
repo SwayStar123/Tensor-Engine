@@ -56,7 +56,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import itertools
-from functools import reduce
+from functools import cached_property, reduce
 from math import gcd
 
 import highspy
@@ -140,8 +140,21 @@ class Build:
     forward_attainment: dict
     imposed: tuple[tuple[frozenset[str], Desideratum], ...]
     pruning: Pruning
-    splits: tuple[Desideratum, ...]          # what the desiderata solve adds to make them exact (`_term_splits`)
-    frozen_splits: tuple[Desideratum, ...]   # those of them built on `Frozen` term rows
+    context: _LPContext | None = field(compare=False)   # what `splits` are made from, on first use (None: no terms)
+
+    @cached_property
+    def _splits(self) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
+        return ((), ()) if self.context is None else _term_splits(self.desiderata, self.context)
+
+    @property
+    def splits(self) -> tuple[Desideratum, ...]:
+        """What the desiderata solve adds to make them exact (`_term_splits`)."""
+        return self._splits[0]
+
+    @property
+    def frozen_splits(self) -> tuple[Desideratum, ...]:
+        """Those of them built on `Frozen` term rows."""
+        return self._splits[1]
 
 
 @dataclass
@@ -885,11 +898,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
-    splits, frozen = _term_splits(pruning.after, ctx)
     return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
-                 splits=splits, frozen_splits=frozen)
+                 context=ctx)
 
 
 def _term_splits(desiderata: tuple[Desideratum, ...],
