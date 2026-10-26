@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-26 — Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do
+
+For the batch MLP the earlier proofs assumed a nonsingular input Gram, citing zero forward pivots for dependent
+inputs. That reason was wrong: act(⟨u, x⟩) for proportional x are linearly independent functions, so pivots stay
+nonzero (numerically stable across widths) and the limit holds for any rank, B > d included, once inputs are nonzero
+and pairwise distinct up to sign (`adam_batch_tanh_dependent`, `muon_batch_dependent`). Exact zeros come only from
+zero inputs and x_a = ±x_b with an odd activation; signed deduplication removes them when signed labels agree, and a
+class whose signed labels cancel has a provably zero transposed pivot (`adam_batch_cancel_pivot_zero`).
+
 ## 2026-10-26 — Multi-position Adam attention is not a rank-stable Tensor Program
 
 In the μP Adam attention program (one head, frozen embedding, S ≥ 2 positions) every position's step-0 backward

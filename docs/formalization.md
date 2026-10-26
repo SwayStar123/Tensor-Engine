@@ -880,7 +880,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   act'(⟨u,x_b⟩)x_b = Σ β_i act'(⟨u,x_i⟩)x_i near every point, which tanh' excludes for nonzero inputs pairwise distinct
   up to sign (`adam_batch_sep_pivots`, `adam_batch_tanh_dependent`, witness x_b = b + 1 ∈ ℝ¹; nonsingular Gram and
   diagonal inputs are special cases, `signDistinct_of_gram`, `DiagInputs.signDistinct`). Linear dependence alone does
-  not zero a pivot; zero and antipodal inputs do. Open: zero and antipodal inputs; U_t as a selectable quantity
+  not zero a pivot; zero and antipodal inputs do. Signed Dedup (`Programs.Agg` with s_b ∈ {1, −1, 0}, odd act, even
+  act'): zero inputs and antipodal inputs with consistent signed labels train exactly like a weighted distinct batch
+  (Adam outputs and averages, Muon and SGD outputs); a class whose signed labels cancel has a zero first transposed
+  pivot for every T (`adam_batch_cancel_pivot_zero`, odd integrand in the readout coordinate). Open: non-cancelling
+  inconsistent classes; U_t as a selectable quantity
 - [x] Round 6 (T3), repeated inputs (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch with repeated inputs trains exactly like
   the batch of distinct inputs with aggregated loss derivatives (gradients, runs, outputs; every width); the infinite-width limit
   transfers (initial arrays and marginal of the Gaussian family); tanh + logistic with each of B' nonsingular-Gram samples repeated m

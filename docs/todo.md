@@ -149,8 +149,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
      (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
      inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
-     pairwise distinct up to sign). Open: zero inputs (missing: drop-sample Dedup) and antipodal inputs (missing:
-     signed Dedup; labels inconsistent under the sign zero the aggregated ℓ'). ReLU remains excluded (`KinksOK` fails);
+     pairwise distinct up to sign). Zero and antipodal inputs are done
+     when each ±-class's signed labels s_b·y_b are nonzero and equal (signed Dedup; also SGD). A class whose signed
+     labels cancel has a zero transposed pivot (`adam_batch_cancel_pivot_zero`). Open: inconsistent classes that do not
+     cancel (their aggregated ℓ' crosses 0, so the ℓ' ≠ 0 pivot step fails), and whether cancelling batches have a limit. ReLU remains excluded (`KinksOK` fails);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
      finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
