@@ -5,10 +5,7 @@
    program's row and moments (`muState_out`); on an event of probability → 1 that is `trainB` of the clipped program
    (`exec_clip_event`, the normalisation enters only through the cores, `h1B_nz`), whose averages converge by the law
    of large numbers with empirical moments (`InProb.lln_mom`, `trainB` jointly pseudo-Lipschitz by `plx_h1B` etc.). -/
-import TensorEngine.Proofs.MuonBatch.ExecFinal
 import TensorEngine.Proofs.MuonBatch.FinalLimit
-import TensorEngine.Proofs.MuonBatch.Limit
-import TensorEngine.Proofs.MuonBatch.PL
 import TensorEngine.Proofs.Programs.InProb.MomLLN
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

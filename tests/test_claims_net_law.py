@@ -48,7 +48,7 @@ def test_claims_registered():
     for claim in two_column + d_column:
         assert claim in AREAS["NetLaw"].CLAIMS
     for claim in two_column:
-        assert "Programs.GenX.netLaw n" in claim.lean_identity
+        assert "Programs.GenX.netLawD 2 n" in claim.lean_identity
     for claim in d_column:
         assert "Programs.GenX.netLawD" in claim.lean_identity and "Programs.matsLaw" not in claim.lean_identity
 

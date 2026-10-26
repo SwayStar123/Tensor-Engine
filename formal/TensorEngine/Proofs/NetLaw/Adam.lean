@@ -1,13 +1,12 @@
 /- The iid network law for T executed μP Adam steps (`AdamMlp`): the limit theorems of `adam_mlp_t_steps_limit` hold
    when the network's initial weights U (n × 2), W (n × n), v (n) have iid N(0, 1) entries and zero Adam moments
-   (`netLaw`, `networkState`), not only when they are read from the program's arrays (`AdamMlp.init`).
+   (`netLawD 2`, `networkState`), not only when they are read from the program's arrays (`AdamMlp.init`).
 
    * the program's first two G-vars are the Gaussian columns of its blocks 1 and 2 (`aA_zero_eq_gaussianColumn`,
      `aA_one_eq_gaussianColumn`), so `init` is the network read from blocks 0, 1, 2 with U's second column 0;
    * U's second column is unused (x0 = (1, 0)): filling it from the unused block 3 changes no trained quantity
-     (`run_replace_second`), so the observables of `init` are those of `blockNetwork`;
-   * the run is a measurable function of the weights (`measurable_run`), and the read-off map pushes the array law
-     forward to `netLaw` (`netLaw_tendsto_blk`). -/
+     (`run_replace_second`);
+   * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_unused` transports. -/
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Adam.Limit
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
@@ -101,7 +100,7 @@ include ha hd hl
 /-- An output limit of the run from `init` holds for the run from iid N(0, 1) weights and zero moments. -/
 theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W
       (run c (init c T Ws) t).U (run c (init c T Ws) t).v x0) L) : ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => netLaw n {θ | ε ≤ |netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U
+    Tendsto (fun n => netLawD 2 n {θ | ε ≤ |netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U
         (run c (networkState θ) t).v x0 - L|}) atTop (𝓝 0) := by
   refine netLaw_tendsto_unused (three_lt T)
     (fun n θ => netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U (run c (networkState θ) t).v x0)
@@ -113,7 +112,7 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
 /-- An average limit of the trained quantities of the run from `init` holds for the run from iid N(0, 1) weights. -/
 theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) {L : ℝ}
     (h : ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) L) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLaw n
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
       {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n - L|}) atTop (𝓝 0) := by
   refine netLaw_tendsto_unused (three_lt T)
     (fun n θ => (∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n) (fun n => ?_)
@@ -133,9 +132,9 @@ variable {c T} (hc : Reg c)
 include hc hRS
 
 /-- **iid network law: the executed output after t ≤ T μP Adam steps converges in probability** to
-    E[v*_t act(h2*_t)] when U, W, v have iid N(0, 1) entries (`netLaw`) and the Adam moments start at 0. -/
+    E[v*_t act(h2*_t)] when U, W, v have iid N(0, 1) entries (`netLawD 2`) and the Adam moments start at 0. -/
 theorem adam_out_limit_netLaw {t : ℕ} (ht : t ≤ T) : ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => netLaw n {θ | ε ≤ |netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U
+    Tendsto (fun n => netLawD 2 n {θ | ε ≤ |netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U
         (run c (networkState θ) t).v x0
       - ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
@@ -147,7 +146,7 @@ theorem adam_out_limit_netLaw {t : ℕ} (ht : t ≤ T) : ∀ ε : ℝ, 0 < ε �
     (h1_t, act(h1_t), h2_t, v_t, δh2_t after t ≤ T executed μP Adam steps from iid N(0, 1) weights). -/
 theorem adam_avg_limit_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) : ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => netLaw n {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n
+    Tendsto (fun n => netLawD 2 n {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
           (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))|}) atTop (𝓝 0) :=
   avg_netLaw (Lip.continuous hc.act).measurable (Lip.continuous hc.dact).measurable

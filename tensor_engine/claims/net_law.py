@@ -8,7 +8,8 @@ from .core import Claim, claim_exports
 
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormAdam",
-                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.MuonBatch",
+                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
+                "TensorEngine.Proofs.NetLaw.MuonBatch",
                 "TensorEngine.Proofs.NormAdam.Tanh",
                 "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -165,7 +166,7 @@ NETSOR_MLP_T_STEPS_NETWORK_LAW = Claim(
     lean_identity="""
 ∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act →
   Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) →
-  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLaw n
+  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n
     {θ | ε ≤ |Programs.GenX.netOut act
       (Programs.GenX.sgdRun act dact dl η θ t).2.1
       (Programs.GenX.sgdRun act dact dl η θ t).1
@@ -190,12 +191,12 @@ _STAR = (f"({_A}uStar c T ({_A}Fstar c T) ({_A}Gstar c T) ξ) ({_A}zStar c T ({_
 _RUN = f"({_A}run c ({_A}networkState θ) t)"
 _ADAM_NETLAW = f"""
   (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.GenX.netOut c.act {_RUN}.W {_RUN}.U
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.GenX.netOut c.act {_RUN}.W {_RUN}.U
         {_RUN}.v {_A}x0
       - ∫ ξ, {_A}vv c {_STAR} t * c.act ({_A}h2 c {_STAR} t) ∂(Programs.stdPi ({_A}K T))|}}) Filter.atTop (nhds 0)) ∧
   (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
     Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |(∑ i, f fun d =>
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
         {_A}stateQ c ({_A}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => {_A}trainQ c (sel d).1 (sel d).2 {_STAR}) ∂(Programs.stdPi ({_A}K T))|}})
       Filter.atTop (nhds 0))"""
@@ -204,7 +205,7 @@ ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="adam_mlp_t_steps_network_law",
     used_by="the limit of `adam_mlp_t_steps_limit` for the network's own iid-Gaussian initialization",
     statement=("The conclusions of `adam_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), "
-               "v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), trained on "
+               "v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on "
                "x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypotheses (`Reg c` and the transposed pivot "
                "condition). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 "
                "pseudo-Lipschitz average of h1_t, act(h1_t), h2_t, v_t, δh2_t (`stateQ`) converges to its limit "
@@ -220,7 +221,7 @@ ADAM_MLP_TANH_NETWORK_LAW = Claim(
     name="adam_mlp_tanh_network_law",
     used_by="non-vacuity of `adam_mlp_t_steps_network_law`",
     statement=("For tanh with the logistic loss (`AdamMlp.tanhCfg`) and η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0, for "
-               "every T: from iid N(0, 1) initial weights (`netLaw`) and zero moments, the executed output after "
+               "every T: from iid N(0, 1) initial weights (`netLawD 2`) and zero moments, the executed output after "
                "t ≤ T μP Adam steps and every degree-1 pseudo-Lipschitz average of the trained quantities converge "
                "in probability to their limits. No hypothesis beyond these hyperparameter ranges (the pivots are "
                "discharged by `adam_mlp_tanh_logistic`)."),
@@ -237,12 +238,12 @@ _NSTAR = f"({_N}uStar c T {_NFG} ξ) ({_N}zStar c T {_NFG} ξ)"
 _NRUN = f"({_N}run c ({_A}networkState θ) t)"
 _NORM_NETLAW = f"""
   (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.NormNet.netOutN c.act c.εNorm c.γ {_NRUN}.W
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.NormNet.netOutN c.act c.εNorm c.γ {_NRUN}.W
         {_NRUN}.U {_NRUN}.v Programs.NormAdam.x0
       - ∫ ξ, {_N}vv c {_NSTAR} t * c.act ({_N}h2 c {_NSTAR} t) ∂(Programs.stdPi ({_N}K T))|}}) Filter.atTop (nhds 0)) ∧
   (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
     Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |(∑ i, f fun d =>
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
         {_N}stateQ c ({_N}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => {_N}trainQ c (sel d).1 (sel d).2 {_NSTAR}) ∂(Programs.stdPi ({_N}K T))|}})
       Filter.atTop (nhds 0))"""
@@ -251,14 +252,14 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
     name="norm_mlp_adam_t_steps_network_law",
     used_by="the limit of `norm_mlp_adam_t_steps_limit` for the normalised network's own iid-Gaussian initialization",
     statement=("The conclusions of `norm_mlp_adam_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
-               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), "
                "trained on x0 = (1, 0) by t ≤ T executed μP Adam steps of the RMS-normalised MLP with frozen gain "
                "(`NormAdam.run`). Same hypotheses (`NormAdamExec.Reg c`: act, act', ℓ' Lipschitz, act and act' "
                "bounded, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0; and `NormAdamExec.AllPivots`). Then the output "
                "converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, "
                "x1_t, h2_t, v_t, δh2_t (`NormAdamExec.stateQ`) converges to its limit expectation. Proof: U's second "
                "column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off "
-               "of four distinct program blocks pushes the array law to `netLaw` (`netLaw_tendsto_blk`). "
+               "of four distinct program blocks pushes the array law to `netLawD 2` (`netLaw_tendsto_unused`). "
                "Non-vacuity: `norm_mlp_adam_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
@@ -271,7 +272,7 @@ NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
     name="norm_mlp_adam_tanh_network_law",
     used_by="non-vacuity of `norm_mlp_adam_t_steps_network_law`",
     statement=("For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, "
-               "0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, for every T: from iid N(0, 1) initial weights (`netLaw`) and zero "
+               "0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, for every T: from iid N(0, 1) initial weights (`netLawD 2`) and zero "
                "moments, the executed output of the RMS-normalised MLP after t ≤ T μP Adam steps and every degree-1 "
                "pseudo-Lipschitz average of its trained quantities converge in probability to their limits. No "
                "hypothesis beyond these hyperparameter ranges (the pivots are discharged by "
@@ -287,7 +288,7 @@ ADAM_RELU_T_STEPS_NETWORK_LAW = Claim(
     name="adam_relu_t_steps_network_law",
     used_by="the limit of `adam_relu_t_steps_limit_momentum` for the network's own iid-Gaussian initialization",
     statement=("The conclusions of `adam_relu_t_steps_limit_momentum` under the iid NETWORK law: initial U (n × 2), "
-               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), "
                "trained on x0 = (1, 0) by t ≤ T executed μP Adam steps with momentum of the relu MLP "
                "(`AdamRelu.rcfg`: act = relu, act' = 1[· > 0], relu'(0) = 0 as torch). Same hypotheses (ℓ' Lipschitz "
                "and never 0; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0). Then the output converges in probability to "
@@ -436,7 +437,7 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="muon_mlp_t_steps_network_law",
     used_by="the output limit of `muon_mlp_t_steps_limit` for the network's own iid-Gaussian initialization",
     statement=("The output conclusion of `muon_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
-               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T "
                "executed steps (`Muon.muRun`: μP SGD on U and v, Muon on W). Same hypotheses (act, act', ℓ' "
                "Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; "
                "μ ≠ −1). Then the output converges in probability to the limit moment f*_t. Non-vacuity (second "
@@ -448,7 +449,7 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
   Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
   ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.GenX.netOut act {_MRUN}.2.1 {_MRUN}.1
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.GenX.netOut act {_MRUN}.2.1 {_MRUN}.1
         {_MRUN}.2.2.1 ![1, 0] - {_M}muMomStar T μ ks ({_M}nzExec ε0) act dact dl η lam (Programs.GenX.outIdx T t)|}})
       Filter.atTop (nhds 0)) ∧
 (Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
@@ -467,7 +468,7 @@ NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="netsor_relu_mlp_t_steps_network_law",
     used_by="the output limit of `netsor_relu_mlp_t_steps` for the network's own iid-Gaussian initialization",
     statement=("The output conclusion of `netsor_relu_mlp_t_steps` under the iid NETWORK law: initial U (n × 2), "
-               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), trained on x0 = (1, 0) by t ≤ T executed μP "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), trained on x0 = (1, 0) by t ≤ T executed μP "
                "SGD steps with act = relu and act' = relu' = 1[· > 0] (`sgdRun`). Same hypotheses (ℓ' Lipschitz and "
                "never 0, e.g. the logistic loss; η ≠ 0). Then the output converges in probability to the limit "
                "moment f*_t (relu' is measurable, not continuous, which is all the transfer needs)."),
@@ -475,7 +476,7 @@ NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
   ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.GenX.netOut Ops.relu {_RRUN}.2.1 {_RRUN}.1
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.GenX.netOut Ops.relu {_RRUN}.2.1 {_RRUN}.1
         {_RRUN}.2.2 ![1, 0]
       - ∫ ξ, Programs.GenX.tPsi Ops.relu {_NS}.heav dl η T (Programs.GenX.outIdx T t)
           (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg {_RTH} 4 c c)
