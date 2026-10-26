@@ -767,8 +767,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (below) for programs that are
   not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in
-  network form for Adam+ReLU momentum, NormAdam and the batch programs (SGD, Adam, Muon (output) and ReLU SGD are
-  done: `*_network_law`); almost-sure convergence; non-Gaussian weights. TailUI for non-rank-stable Adam remains
+  network form is done for every MLP program (`*_network_law`); batch Muon and batch ReLU SGD transfer the output
+  only; almost-sure convergence; non-Gaussian weights. TailUI for non-rank-stable Adam remains
   parked; see L4 — stability below.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
@@ -937,7 +937,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 
 ## L4 — round 4: Tensor Program instances beyond the MLP
 All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
-network form is restated only for the B = 1 MLP instances (`*_network_law`).
+network form is restated for every MLP instance, batch programs included (`*_network_law`, `netLawD`).
 - [x] SGD with a batch B > 1 on the n×n MLP (`claims/batch_limit.py`): batch-mean gradient (`batch_mlp_gradient`),
   exact executed program with evaluation inputs that do not affect training (`batch_mlp_t_steps_executed`), limit with no
   pivot / rank / nondegeneracy hypothesis (act, act', ℓ' Lipschitz, act' bounded; `batch_mlp_t_steps_free`,
@@ -958,7 +958,8 @@ network form is restated only for the B = 1 MLP instances (`*_network_law`).
   outer-event GenX program at every width (`norm_mlp_adam_t_steps_executed`); consistent outer functions; output and
   degree-1 averages converge under nonzero forward and transposed W pivots (forward ones are needed because x1_t reads
   μ_t); pivots discharged for γ ≠ 0; tanh + logistic needs only hyperparameter ranges (`norm_mlp_adam_tanh_logistic`).
-  Not covered: iid network law, ε_norm = 0, trained gain, relu, a numeric check of the limit
+  iid network law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit (slow test). Not covered:
+  ε_norm = 0, trained gain, relu
 - [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
   not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded
   in L for α ≥ ½, divergent for α < ½ (`residual_init_depth`); T SGD steps exact and convergent with no pivots

@@ -151,8 +151,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
      pairwise distinct up to sign). Open: zero inputs (missing: drop-sample Dedup) and antipodal inputs (missing:
      signed Dedup; labels inconsistent under the sign zero the aggregated ℓ'). ReLU remains excluded (`KinksOK` fails);
-   - AdamBatch/Grad.lean: `sGrad*_hasDerivAt`, `bH2_perturbW`, `bH1_perturbU` duplicate `BatchLimit.netGrad*_hasDerivAt`,
-     `netH2_perturbW`, `netH1_perturbU`; express `gradV/W/U` as batch means of `BatchLimit.netGrad*` and reuse them;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
      finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
@@ -162,11 +160,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
-   - NormAdam (`norm_mlp_adam_*`): a numeric Monte Carlo check of the limit against the ideal program (only the
-     executed-program check exists); ε_norm = 0, a trained gain, relu;
-   - iid-network-law corollaries: done for SGD, Adam, Muon (output) and ReLU SGD through `netLaw_tendsto`. Open:
-     Adam+ReLU momentum, NormAdam (its `init` reads U, v like `AdamMlp.init`, so the transport should carry over),
-     and the batch programs (missing: a d-column read-off pushforward and run identities from arbitrary weights).
+   - NormAdam (`norm_mlp_adam_*`): ε_norm = 0, a trained gain, relu;
+   - iid-network-law corollaries: done for every MLP program (SGD, Adam, Muon, ReLU SGD, Adam+ReLU momentum, NormAdam,
+     batch SGD/Adam/Muon/ReLU SGD; `netLaw_tendsto`, `netLawD_tendsto_std`). Open: batch Muon and batch ReLU SGD
+     transfer the output only (their averages are over program arrays);
+   - two network-law transports (`netLaw`, `netLawD`): unify via `netLaw n = netLawD 2 n` (needs a column-product law lemma);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
