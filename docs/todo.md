@@ -152,8 +152,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      when each ±-class's signed labels s_b·y_b are nonzero and equal (signed Dedup; also SGD). A class whose signed
      labels cancel has a zero transposed pivot (`adam_batch_cancel_pivot_zero`). Pivots need ℓ' ≠ 0 only at the limit
      outputs (`adam_batch_sep_pivots`), so a non-cancelling inconsistent batch converges when its aggregated ℓ' avoids 0
-     at every f*_(t,u) (cancel claim, conjunct 4). Open: proving that avoidance for t ≥ 1 (at t = 0 it is
-     non-cancellation), and whether cancelling batches have a limit. ReLU remains excluded (`KinksOK` fails);
+     at every f*_(t,u); witnessed for every T at small η (eight (x,1), one (−x,1)). Open: avoidance in general,
+     whether cancelling batches have a limit, and the cancelling class-u pivot in the original class order (proved
+     only after relabelling u to class 0; missing: the Ż coefficients of fI(0,u) on the earlier bI(0,·) uses vanish,
+     or a joint sign flip of ξ_d and the bI(0,·) coordinates). ReLU remains excluded (`KinksOK` fails);
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
      finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
