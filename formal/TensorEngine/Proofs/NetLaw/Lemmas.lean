@@ -218,31 +218,6 @@ lemma three_lt_tK (T : ℕ) : 3 < tK T + 1 := by
   unfold bsz at hm ⊢
   omega
 
-lemma programNetworkWeights_run_out_eq_tState (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ)
-    {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) (t : ℕ) :
-    let θ := programNetworkWeights Ws 0
-      ⟨1, by unfold tK bsz; omega⟩ ⟨2, by unfold tK bsz; omega⟩
-      ⟨3, three_lt_tK T⟩
-    netOut act (sgdRun act dact dl η θ t).2.1 (sgdRun act dact dl η θ t).1
-      (sgdRun act dact dl η θ t).2.2 ![1, 0] =
-    netOut act (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1
-      (tState act dact dl η T Ws t).2.2 ![1, 0] := by
-  rw [tState_eq_sgdRun]
-  have h0 := tG_zero_eq_gaussianColumn act dact dl η T n Ws
-  have h1 := tG_one_eq_gaussianColumn act dact dl η T n Ws
-  unfold programNetworkWeights networkWeights
-  dsimp only
-  rw [← h0, ← h1]
-  have hU : (fun i j => if j = 0 then tRw act dact dl η T Ws i 0
-      else gaussianColumn Ws ⟨3, three_lt_tK T⟩ i) =
-      replaceSecond (fun i => ![tRw act dact dl η T Ws i 0, 0])
-        (gaussianColumn Ws ⟨3, three_lt_tK T⟩) := by
-    funext i j
-    fin_cases j <;> simp [replaceSecond]
-  rw [hU]
-  apply sgdRun_out_replace_second
-
-
 lemma measurable_gaussianColumn {M n : ℕ} (w : Fin M) :
     Measurable fun Ws : Idx M n → ℝ => gaussianColumn Ws w := by
   refine measurable_pi_iff.2 fun i => ?_
@@ -395,22 +370,3 @@ theorem matsLaw_map_three_columns_blk {M n : ℕ} (w₀ w₁ w₂ w₃ : Fin M)
   rw [matsLaw_map_two_columns_blk w₀ w₁ w₂ h₀₁ h₀₂ h₁₂,
     matsLaw_map_gaussianColumn] at hprod
   exact hprod
-
-theorem matsLaw_map_programNetworkWeights {M n : ℕ} (w₀ w₁ w₂ w₃ : Fin M)
-    (h₀₁ : w₀ ≠ w₁) (h₀₂ : w₀ ≠ w₂) (h₀₃ : w₀ ≠ w₃)
-    (h₁₂ : w₁ ≠ w₂) (h₁₃ : w₁ ≠ w₃) (h₂₃ : w₂ ≠ w₃) :
-    (matsLaw M n).map (fun Ws => programNetworkWeights Ws w₀ w₁ w₂ w₃) = netLaw n := by
-  unfold programNetworkWeights netLaw
-  rw [← matsLaw_map_three_columns_blk w₀ w₁ w₂ w₃ h₀₁ h₀₂ h₀₃ h₁₂ h₁₃ h₂₃,
-    Measure.map_map]
-  · rfl
-  · unfold networkWeights
-    refine Measurable.prodMk (measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_)
-      (by fun_prop)
-    by_cases h : j = 0
-    · simp [h]
-      exact (measurable_pi_apply i).comp measurable_fst.fst.fst
-    · simp [h]
-      exact (measurable_pi_apply i).comp measurable_snd
-  · exact (((measurable_gaussianColumn w₁).prodMk (measurable_gaussianColumn w₂)).prodMk
-      (measurable_blk w₀)).prodMk (measurable_gaussianColumn w₃)

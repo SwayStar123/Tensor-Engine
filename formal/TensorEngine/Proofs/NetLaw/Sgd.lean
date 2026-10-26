@@ -12,16 +12,18 @@ theorem sgd_out_limit_netLaw (act dact dl : ℝ → ℝ) (ha : Measurable act) (
     (hlim : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (tK T + 1) n {Ws | ε ≤ |netOut act
       (tState act dact dl η T Ws t).2.1 (tState act dact dl η T Ws t).1 (tState act dact dl η T Ws t).2.2 ![1, 0]
         - L|}) atTop (𝓝 0)) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLaw n {θ | ε ≤ |netOut act (sgdRun act dact dl η θ t).2.1
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |netOut act (sgdRun act dact dl η θ t).2.1
       (sgdRun act dact dl η θ t).1 (sgdRun act dact dl η θ t).2.2 ![1, 0] - L|}) atTop (𝓝 0) := by
-  refine netLaw_tendsto (0 : Fin (tK T + 1)) ⟨1, by have := three_lt_tK T; omega⟩
-    ⟨2, by have := three_lt_tK T; omega⟩ ⟨3, three_lt_tK T⟩
-    (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])
-    (by simp [Fin.ext_iff]) (by simp [Fin.ext_iff])
-    (fun n θ => netOut act (sgdRun act dact dl η θ t).2.1 (sgdRun act dact dl η θ t).1
-      (sgdRun act dact dl η θ t).2.2 ![1, 0]) (fun n => measurable_sgdRun_out act dact dl ha hd hl η t) ?_
+  have h3 := three_lt_tK T
+  refine netLaw_tendsto_unused h3 (fun n θ => netOut act (sgdRun act dact dl η θ t).2.1 (sgdRun act dact dl η θ t).1
+      (sgdRun act dact dl η θ t).2.2 ![1, 0]) (fun n => measurable_sgdRun_out act dact dl ha hd hl η t)
+    (fun n θ z => sgdRun_out_replace_second act dact dl η θ.2.1 θ.1 θ.2.2 z t) ?_
   refine fun ε hε => (hlim ε hε).congr fun n => congrArg _ (Set.ext fun Ws => ?_)
-  change (_ ≤ |netOut act _ _ _ _ - _|) ↔ (_ ≤ |netOut act _ _ _ _ - _|)
-  rw [programNetworkWeights_run_out_eq_tState]
+  have h1 : gaussianColumn Ws (blkI h3 1) = fun i => tRw act dact dl η T Ws i 0 :=
+    (tG_zero_eq_gaussianColumn act dact dl η T n Ws).symm
+  have h2 : gaussianColumn Ws (blkI h3 2) = fun i => tRw act dact dl η T Ws i 1 :=
+    (tG_one_eq_gaussianColumn act dact dl η T n Ws).symm
+  simp only [Set.mem_setOf_eq, tState_eq_sgdRun, h1, h2]
+  rfl
 
 end TensorEngine.Programs.GenX
