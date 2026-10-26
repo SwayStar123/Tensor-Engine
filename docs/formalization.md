@@ -913,8 +913,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   limit under round 3's act conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1 and a NONSINGULAR input Gram (so d ≥ B): τ*_w > 0, moments,
   averages and outputs converge (`muon_batch_limit`; new generic pivot lemmas `pivot_ne_of_shift`, `exists_coords`);
   witness for every B, T (`muon_batch_witness`). Dependent inputs and B > d (task 12): `muon_batch_dependent` (ridge
-  relation at Z exactly, since U takes SGD steps; witness `depCfg`, singular Gram). Not covered: zero and antipodal
-  inputs. Newton–Schulz band caveat as above
+  relation at Z exactly, since U takes SGD steps; witness `depCfg`, singular Gram); zero and antipodal inputs with consistent signed
+  labels: `muon_batch_tanh_weighted`. Newton–Schulz band caveat as above
 - [x] Round 6 (T3), repeated inputs (`muon_batch_repeated`): the m-fold repeated batch has the executed state of the distinct batch
   (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Takes `FwdCond`
   (nonsingular Gram or ridge separation). Unequal multiplicities: `muon_batch_tanh_weighted` (output; MuonBatch takes per-sample ℓ'_b).
@@ -979,9 +979,9 @@ network form is restated for every MLP instance, batch programs included (`*_net
   and dP after T steps (`attention_limit`, `attention_t_steps_limit`); at init the scores → 0 and attention is uniform
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
-  late (step 1 and 2 proved for d = S orthonormal tokens: `attention_step2_limit_general`). Adam: one position at every T
-  (`attention_adam_one_position_limit`); S ≥ 2, T ≥ 1 open (`attention_adam_step1_pivots_fail`). Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding,
-  several heads
+  late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: one position at every T
+  (`attention_adam_one_position_limit`); S ≥ 2, T ≥ 1 open (`attention_adam_step1_pivots_fail`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
+  trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
 Width-only limits as in round 4 (Gaussian initialization and executed ops; no iid-network-law corollaries here).
@@ -1018,25 +1018,25 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
 - [x] Engine finding 9 as a theorem for steps 0/1 (`heads_first_step_attention`): in the limit dP_0 = 0 (so W_Q / W_K
   get no Θ(1) first update), the scores after ONE step are 0 for every head and the attention after one step is exactly
   uniform. Proof via the frozen program (`Fz.momStar_cvp_frozen`, a generic lemma: a limit moment is the limit of the frozen
-  forms' product average) and two sign flips (v_0's fresh block; W_Q → −W_Q). That the scores are nonzero after two steps
-  is numerical only (|score_2| ≈ 1.0 vs |score_1| ≈ 0.01)
+  forms' product average) and two sign flips (v_0's fresh block; W_Q → −W_Q). Nonzero step-2 scores: proved at witnesses
+  (`heads_step2_limit`, `heads_step2_tokens`); elsewhere numerical (|score_2| ≈ 1.0 vs |score_1| ≈ 0.01)
 - [x] Step 2 with H heads and a trained one-hot embedding (`heads_step2_limit`, task 12; `Proofs/AttentionHeads/{Step2H,
   GramH0..4,Step2Limit}.lean`): distinct tokens, T = 2, squared loss, any target; limit f₁ = −4Hη M c₀, dP₁ = −4η c₁ g,
   ⟨H₁,H₂⟩ = Γ ≠ δ, score₂ = −η(ΓdS₁ + dS₁Γᵀ + 2ΓdS₁Γᵀ) in every head; the executed scores and Gram converge; for S = 2,
   y = e₀, score₂(1,0) = 2Hη³(60H²η³ − 15Hη² − 4), nonzero at η = ½ for every H ≥ 1 (and zero at one η > 0). Generic
   zero-pivot toolkit for limit Gram tables (`AttentionLimit/{Classes,LinForm,Recon}.lean`: `Z_gauss`,
   `lin_gauss_cls_eq`), exact row-map oracle `_limit_exact` (tests/tp_helpers.py). Any token matrix x with token Gram G
-  (`heads_step2_tokens`; `heads_step2_limit` is G = δ); repeated-token witness 32H(H²+3)/81. Not covered: T > 2
-- Not covered: S → ∞, H → ∞, Adam with attention, steps ≥ 2 for the scores, a Float differential of the heads network (round 6, T2: Adam's
+  (`heads_step2_tokens`; `heads_step2_limit` is G = δ); repeated-token witness 32H(H²+3)/81. Not covered: T > 2, Adam, a finite-width rate
+- Not covered: S → ∞, H → ∞, Adam with attention beyond one position, steps > 2 for the scores, a Float differential of the heads network (round 6, T2: Adam's
   first-update calculus and the algebra of the step-2 closed form, `attention_adam_first_step`, `attention_step2_closed_form`, below; neither
   is a statement about the limit `attnMomStar` or Adam inside the attention program)
   (validated by a Python mirror against torch autograd to 1e-9)
 
 ## L4 — round 7 (cloud task T14, 2026-10-04): strengthening round 6
 - [x] `attention_step2_limit_general` (task 12): every S, d = S orthonormal tokens, T = 2, squared loss, any target, no pivot
-  hypothesis (the step-0 transposed W_O uses are a rank-one family pivoting at the first nonzero c_p, `Chol.lean`). The limit
+  hypothesis (zero pivots allowed: `Gm.lin_gauss_cls_eq`, `AttentionLimit/{Classes,LinForm,Recon}.lean`). The limit
   Gram table, `attnMomStar` of f₁, dP₁ and score₂ equal `Step2G`'s closed forms; the executed step-2 score converges in
-  probability; witness score₂(2,1) = 1/12 for every S ≥ 3. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chol,Gram,
+  probability; witness score₂(2,1) = 1/12 for every S ≥ 3. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Classes,LinForm,Recon,Gram,
   Gram2,Gram3,Chain,Step2Limit}.lean`, plus `Proofs/Programs/General/X/MCalc.lean`. `attention_step2_limit` (S = 2) is a
   corollary; any token matrix with token Gram G: `attention_step2_tokens` (score₂ = −2η G dS₁ G; repeated-token witness
   1/3 vs −1/3), of which `attention_step2_limit_general` is G = δ. Not covered: T > 2, Adam, a finite-width rate (several heads with a trained embedding: `heads_step2_limit`).

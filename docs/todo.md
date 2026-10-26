@@ -52,9 +52,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      H-free K_Z; conditional network-output checks done, `docs/done.md`). Open: exponential tails for the residual /
      score terms; a draw-dependent Adam history; T growing with N (a growing vocabulary); non-uniform attention
      proved, not only measured;
-   - attention step 2: proved for every S with d = S orthonormal tokens, T = 2, any target
-     (`attention_step2_limit_general`), and for H heads with a trained embedding and any tokens (`heads_step2_tokens`). Single head, frozen
-     embedding, any tokens: `attention_step2_tokens`. Open: T > 2, Adam, and a finite-width rate (the O(1/n) bias is measured);
+   - attention step 2 (T = 2, any tokens, any target): single head `attention_step2_tokens`, H heads with a trained
+     embedding `heads_step2_tokens`. Open: T > 2, Adam, and a finite-width rate (the O(1/n) bias is measured);
    - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
