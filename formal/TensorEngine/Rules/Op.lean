@@ -92,6 +92,7 @@ structure Ctx where
   factor : Option Exp := none
   exact : Option Exp := none
   deviationAxis : String := ""
-  deviation : Option Exp := none
+  /-- `ctx.deviation(stream, deviationAxis)`: `none` absent, `some none` exact copies, `some (some e)` deviation `e`. -/
+  deviation : Option (Option Exp) := none
 
 end TensorEngine.Rules

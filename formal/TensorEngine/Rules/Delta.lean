@@ -199,9 +199,9 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     for gain in overDepth do
       terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
     let trained := [some stream, dStream].filterMap id
-    let deviation := if dMixing.isSome && ctx.deviationAxis == op.streamAxis && ctx.deviation.isSome then
-        ctx.deviation.toList
-      else trained
+    let deviation := match (if dMixing.isSome && ctx.deviationAxis == op.streamAxis then ctx.deviation else none) with
+      | some seen => seen.toList
+      | none => trained
     let mixed ← hyperMixed op dMixing deviation trained sources
     for gain in overDepth do
       terms := terms ++ mixed.map (·.add gain)

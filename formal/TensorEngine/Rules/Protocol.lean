@@ -47,7 +47,7 @@
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's trained deviation along that axis).
+   Context keys: channel (`shared`, `local`, `prop`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's deviation along that axis: `_` absent, `exact` exact copies, or a mono).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
@@ -195,9 +195,13 @@ def params (f : Fields) : Except String (Option ParamScales) := do
 
 def context (f : Fields) : Except String Ctx := do
   let deviationAxis := str f "deviation_axis" "-"
+  let deviation ← match lookupField f "deviation" with
+    | some "exact" => pure (some none)
+    | some s => (·.map some) <$> parseOpt s
+    | none => pure none
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
            exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
-           deviation := ← opt f "deviation" }
+           deviation }
 
 def showOpt : Option Exp → String
   | some e => e.toStr

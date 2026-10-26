@@ -394,6 +394,11 @@ def _o(m) -> str:
     return "_" if m is None else _m(m)
 
 
+def _dev(terms) -> str:
+    """`ctx.deviation`'s answer: None absent, [] exact copies, [value]."""
+    return "_" if terms is None else "exact" if not terms else _m(terms[0])
+
+
 def _l(ms) -> str:
     return "-" if not ms else ";".join(_o(m) for m in ms)
 
@@ -537,7 +542,7 @@ class _Context:
         return self._factor
 
     def deviation(self, tensor, axis):
-        return [self._deviation] if axis == self.deviation_axis and self._deviation is not None else None
+        return self._deviation if axis == self.deviation_axis else None
 
 
 def _expected(terms, requires=(), emits=()):
@@ -589,7 +594,7 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None), exact=_o(exact),
-                      deviation_axis=deviation_axis or "-", deviation=_o(deviation))
+                      deviation_axis=deviation_axis or "-", deviation=_dev(deviation))
         if fn == "delta":
             fields.update(dxs=_l(dxs))
     elif fn == "backward":
@@ -828,6 +833,9 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   "in": ".".join(str(index[t]) for t in op.inputs) or "-",
                   "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
+        if op.kind == "hyper_residual":     # solve's copy deviations of the stream, read by the mixing's change
+            axis = op.inputs[0].dims[0].name
+            fields.update(deviation_axis=axis, deviation=_dev(ctx.deviation(op.inputs[0], axis)))
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
@@ -856,6 +864,20 @@ def test_sweep_query_reuses_recorded_propagation(monkeypatch):
     calls = _record(args, {})
     monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
     assert _sweep_query(args, calls=calls) == expected
+
+
+@requires_lean
+def test_sweep_carries_the_copy_deviations():
+    """The stream's exact copies reach Lean's sweep: the mixing change annihilates them, so the stream converges, as in
+    solve; without the deviations Lean's sweep diverges."""
+    args = _final_evaluation(GRAPHS["frontier_hyper_residual"](), ADAM, Assumptions())
+    queries = {q: e for q, e in _sweep_queries(args)}
+    assert any(" deviation=exact" in q for q in queries), "the exact-copies state is exercised"
+    assert all(e[1].split()[2] == "conv=1" for e in queries.values())
+    assert not _mismatches(queries)
+    dropped = {q.replace("%20deviation%3Dexact", ""): e for q, e in queries.items()}
+    assert dropped != queries
+    assert _mismatches(dropped)
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -1559,14 +1581,17 @@ def _hyper_residual_queries() -> dict:
         for changes in (dxs, [dxs[0], None, None, None], [None, dxs[1], None, None]):
             for channel in ("shared", "deviation"):
                 queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, channel=channel,
-                                             deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
+                                             deviation_axis=axis, deviation=[Mono.of(depth=Fraction(-3, 8))]))
             queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes))
+            # exact copies: the mixing change annihilates them
+            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, deviation_axis=axis,
+                                         deviation=[]))
         for scale in ("init", "training"):
             queries.update(_direct_query(graph, "hyper_residual", "backward", xs,
                                          assumptions=Assumptions(gradient_scale=scale)))
         # a deviation along another copy axis takes the depth-summed path
         queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
-                                     deviation_axis="d", deviation=Mono.of(depth=Fraction(-3, 8))))
+                                     deviation_axis="d", deviation=[Mono.of(depth=Fraction(-3, 8))]))
     queries.update(_hyper_residual_defect_queries(xs))
     return queries
 
