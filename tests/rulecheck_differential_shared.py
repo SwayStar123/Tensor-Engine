@@ -42,6 +42,7 @@ import copy
 import functools
 import importlib
 import pickle
+import re
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -868,15 +869,16 @@ def test_sweep_query_reuses_recorded_propagation(monkeypatch):
 
 @requires_lean
 def test_sweep_carries_the_copy_deviations():
-    """The stream's exact copies reach Lean's sweep: the mixing change annihilates them, so the stream converges, as in
-    solve; without the deviations Lean's sweep diverges."""
+    """The stream's copy deviation (a value here) reaches Lean's sweep: the mixing change acts on it, not on the whole
+    stream, so the stream converges as in solve; without the deviations Lean's sweep diverges."""
     args = _final_evaluation(GRAPHS["frontier_hyper_residual"](), ADAM, Assumptions())
-    queries = {q: e for q, e in _sweep_queries(args)}
-    assert any(" deviation=exact" in q for q in queries), "the exact-copies state is exercised"
+    queries = dict(_sweep_queries(args))
+    assert all("%20deviation%3D" in q for q in queries)
     assert all(e[1].split()[2] == "conv=1" for e in queries.values())
     assert not _mismatches(queries)
-    dropped = {q.replace("%20deviation%3Dexact", ""): e for q, e in queries.items()}
-    assert dropped != queries
+    dropped = {re.sub(r"%20deviation_axis%3D\w+%20deviation%3D(?:(?!%20|,).)*", "", q): e
+               for q, e in queries.items()}
+    assert all("deviation" not in q for q in dropped)
     assert _mismatches(dropped)
 
 
