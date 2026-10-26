@@ -181,7 +181,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - `rank="auto"` with slow memory is rejected: the lifted count grows like 1 / (1 - momentum), whose exponent
        `resolved` does not have (it comes from the memory clocks in `parameterize`);
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
-       no dense run reaches it;
+       no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
+       K >~ log r / (2 log a));
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch

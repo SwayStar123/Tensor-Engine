@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 import torch
 
 from tensor_engine import derive_for, parameterize
-from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, spectrum_status
+from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
+from tensor_engine.step_constants import rank_cap_constants
+from tensor_engine import newton_schulz
 from tensor_engine.tp import limits, updates
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
@@ -125,9 +127,15 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
 
 # ----- Muon's executed limit spectrum ---------------------------------------------------------------------------------
 
-GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS       # p_K'(0) = a^K
-POLAR_BAND = (17 / 25, 121 / 100)      # claims.muon_rank_cap: every normalised value >= 7/2500 is mapped into it
-BAND_EDGE = 7 / 2500
+UPPER, LOWER, EDGE = (float(c) for c in rank_cap_constants())    # claims.muon_rank_cap: s >= EDGE maps into
+POLAR_BAND = (LOWER, UPPER)                                       # [LOWER, UPPER] after the executed K >= 5 steps
+
+
+def linear_cubic() -> float:
+    """c in p_K(s) = a^K s (1 + c s^2 + O(s^4)): composing a s + b s^3 K times gives b a^(K-1) (a^(2K) - 1) / (a^2 - 1)
+    for the cubic coefficient."""
+    a, b, _ = NEWTON_SCHULZ
+    return b / a * (GAIN ** 2 - 1) / (a * a - 1)
 
 
 def span_spectra(k: torch.Tensor, out: torch.Tensor, a: torch.Tensor, b: torch.Tensor):
@@ -143,11 +151,19 @@ def span_spectra(k: torch.Tensor, out: torch.Tensor, a: torch.Tensor, b: torch.T
     return s[:r] / s[:r].norm(), torch.diagonal(u[:, :r].T @ ra @ out @ rb @ vh[:r].T)
 
 
+def dense_spectra(g: torch.Tensor, out: torch.Tensor):
+    """`span_spectra` for a stored matrix and its dense `orthogonalise` (SVD roundoff: eps relative)."""
+    u, s, vh = torch.linalg.svd(g.double())
+    r = int((s > s[0] * max(g.shape) * torch.finfo(s.dtype).eps).sum())
+    return s[:r] / s[:r].norm(), torch.diagonal(u[:, :r].T @ out.double() @ vh[:r].T)
+
+
 @dataclass
 class MuonCall:
     """One Newton-Schulz call of the limit at update ``step``: the gradient's normalised singular values and the update
     on their directions, the core's size (the live history's outer-product terms) and its matrix: "grown" (both fans
-    grow), "member" (a growing group's member block with fixed rows, `per_member`) or "explicit" (one growing side)."""
+    grow), "member" (a growing group's member block with fixed rows, `per_member`), "explicit" (one growing side) or
+    "dense" (no growing side: a fixed block's `orthogonalise`)."""
     step: int
     gradient: torch.Tensor
     update: torch.Tensor
@@ -160,50 +176,73 @@ class MuonCall:
 
     @property
     def lifted(self) -> torch.Tensor:
-        return (self.update >= POLAR_BAND[0]) & (self.update <= POLAR_BAND[1])
+        return (self.update >= LOWER) & (self.update <= UPPER)
 
 
-def record_muon(monkeypatch) -> list[MuonCall]:
-    """Record every Newton-Schulz call of `LimitModel` (`tp.updates.newton_schulz_core`, Muon's update in the limit)."""
-    calls: list[MuonCall] = []
-    state = {"step": 0, "kind": "explicit"}
-    core, limit_step = updates.newton_schulz_core, LimitModel.step
-    grown_step, per_member = limits.Orthogonal.grown_step, limits.Orthogonal.per_member
+@dataclass
+class MuonRecord:
+    """The limit's Newton-Schulz calls, and the Muon updates that produced a change without one (`skipped`: (kind,
+    step), e.g. the damped series), which the spectrum check cannot read."""
+    calls: list[MuonCall] = field(default_factory=list)
+    skipped: list[tuple[str, int]] = field(default_factory=list)
+
+
+def record_muon(monkeypatch) -> MuonRecord:
+    """Record every Muon update of `LimitModel` (`tp.limits.Orthogonal`) and its Newton-Schulz calls
+    (`tp.updates.newton_schulz_core`, and `newton_schulz.orthogonalise` inside the rule: the finite side runs it too)."""
+    record = MuonRecord()
+    state = {"step": 0, "kind": None}
+    core, dense = updates.newton_schulz_core, newton_schulz.orthogonalise
+    limit_step, rule = LimitModel.step, limits.Orthogonal
 
     def spied_core(k, a, b, eps=0.0):
         out = core(k, a, b, eps)
-        calls.append(MuonCall(state["step"], *span_spectra(k, out, a, b), k.shape[0], state["kind"]))
+        record.calls.append(MuonCall(state["step"], *span_spectra(k, out, a, b), k.shape[0], state["kind"]))
+        return out
+
+    def spied_dense(g, *args, **kwargs):
+        out = dense(g, *args, **kwargs)
+        if state["kind"] is not None:
+            record.calls.append(MuonCall(state["step"], *dense_spectra(g, out), min(g.shape), "dense"))
         return out
 
     def spied_step(self, t):
         state["step"] = t
         return limit_step(self, t)
 
-    def within(kind, method):
+    def within(kind, method, changed):
         def spied(*args):
+            outer, before = state["kind"], len(record.calls)
             state["kind"] = kind
             try:
-                return method(*args)
+                out = method(*args)
             finally:
-                state["kind"] = "explicit"
+                state["kind"] = outer
+            if outer is None and changed(out) and len(record.calls) == before:
+                record.skipped.append((kind, state["step"]))
+            return out
         return spied
     monkeypatch.setattr(updates, "newton_schulz_core", spied_core)
+    monkeypatch.setattr(newton_schulz, "orthogonalise", spied_dense)
     monkeypatch.setattr(LimitModel, "step", spied_step)
-    monkeypatch.setattr(limits.Orthogonal, "grown_step", within("grown", grown_step))
-    monkeypatch.setattr(limits.Orthogonal, "per_member", staticmethod(within("member", per_member)))
-    return calls
+    monkeypatch.setattr(rule, "grown_step", within("grown", rule.grown_step, bool))
+    monkeypatch.setattr(rule, "per_member", staticmethod(within("member", rule.per_member, bool)))
+    monkeypatch.setattr(rule, "explicit_step", within("explicit", rule.explicit_step, lambda u: not u.is_zero))
+    return record
 
 
-def assert_muon_spectra(calls: list[MuonCall], steps: int) -> set[str]:
-    """Every limit Muon update is flat over its counted directions (`Structure.FLAT`, claims.muon_rank_cap): each
-    value >= 7/2500 is lifted into the polar band, the rest map at most linearly (p_K(s) <= a^K s). A later step adds
-    the momentum history's weak new directions below a^-K, on the linear branch, which the per-direction polar check
-    (`calculus.ORTHOGONAL_SATURATED_BRANCH`) detects. Returns the kinds of matrix whose first-step gradient is not
-    polar."""
+def assert_muon_spectra(record: MuonRecord, steps: int) -> set[str]:
+    """Every limit Muon update went through Newton-Schulz and is flat over its counted directions (`Structure.FLAT`,
+    claims.muon_rank_cap): each value >= EDGE is lifted into the polar band, the rest map at most linearly
+    (p_K(s) <= a^K s). A later step adds the momentum history's weak new directions below a^-K, on the linear branch,
+    which the per-direction polar check (`calculus.ORTHOGONAL_SATURATED_BRANCH`) detects. Returns the kinds of matrix
+    whose first-step gradient is not polar."""
+    assert record.skipped == []
+    calls = record.calls
     assert {c.step for c in calls} == set(range(1, steps + 1))
     for c in calls:
         roundoff = math.sqrt(c.terms * torch.finfo(c.update.dtype).eps) * float(c.update.abs().max())
-        assert bool(c.lifted[c.gradient >= BAND_EDGE].all()), c
+        assert bool(c.lifted[c.gradient >= EDGE].all()), c
         assert bool((c.update <= GAIN * c.gradient + roundoff).all()), c
     assert any(not c.polar for c in calls if c.step > 1)
     return {c.kind for c in calls if c.step == 1 and not c.polar}

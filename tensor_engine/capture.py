@@ -241,8 +241,12 @@ def _uses_executed_linear(uses) -> bool:
 
 
 def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated,
-             single_plain_linear_use: bool) -> Obligation:
+             single_plain_linear_use: bool, linear: bool = False) -> Obligation:
     if frame.le(r):
+        if linear:
+            return Obligation(Outcome.CONDITIONAL, "a linear-branch update a^K G / ||G||_F has the gradient's flat "
+                                                   "spectrum on its row space: a fixed share of the frame's directions",
+                              (ROW_SPACE_SHARE,))
         if flat:
             return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
                                                    "directions (all of them when fan-out >= fan-in)",
@@ -313,7 +317,8 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
 
 
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
-    from .calculus import FLAT_SPECTRUM, Transform
+    from .calculus import FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH, Transform
+    from .errors import DerivationError
     from .onset import invariances
     from .param_geometry import param_geometry
     from .primitives import of
@@ -339,6 +344,11 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         leading = _leading([(laws[op.inputs[0].name], law_stated[op.inputs[0].name]) for op in uses],
                            [trained[op.inputs[0].name] for op in uses])
         law = join(*(term[0] for term in leading))
+        linear = ORTHOGONAL_LINEAR_BRANCH in stated
+        if linear and law is not Law.DIFFUSE:
+            raise DerivationError(
+                f"parameter {name!r}: Muon's linear Newton-Schulz branch needs a derived diffuse input law, not {law} "
+                "(a frame caps the gradient's rank; a shared mean gives a Theta(1)-share direction the quintic lifts)")
         premises = tuple(dict.fromkeys(s for _, stated in leading for s in stated))
         null = all(kinds[op.output.name] & {ANY, POSITION} for op in uses)
         drifts = {_drift(d, op.inputs[0].name, axes) for op in uses}
@@ -356,8 +366,8 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             r, frame = ranks
             flat = FLAT_SPECTRUM in stated
             single_plain_linear_use = _uses_executed_linear(uses)
-            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
-            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
+            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use, linear)
+            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use, linear)
             stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
             decay = momentum_filter(transform)[2] if stated_filter else None
             persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)

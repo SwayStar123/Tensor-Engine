@@ -15,6 +15,16 @@ def mlp_zero_readout() -> Graph:
     return g
 
 
+def dense_tanh_mlp() -> Graph:
+    """A dense input through odd activations, no biases: every matrix reads a derived diffuse law (`capture.Law`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h0")
+    h = g.act(g.linear(h, n, "W_h1"), "tanh", name="h1")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
 def mlp_looped() -> Graph:
     """One hidden matrix applied twice (weight reuse across depth, as in looped / universal nets)."""
     g = Graph()

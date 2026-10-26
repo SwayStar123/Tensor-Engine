@@ -796,14 +796,15 @@ def test_dropout_limit(per):
 
 # ----- routing and stacks of matrices -----------------------------------------------------------------------------------
 
-def _check_muon(optimizer, calls, graph, first_step_not_polar=frozenset()):
+def _check_muon(optimizer, record, graph, first_step_not_polar=frozenset()):
     """``first_step_not_polar``: the kinds of matrix whose first-step gradient spectrum already decays below a^-K (a
-    stack member's, a head block's: one or two of its ~10 values); the limit's rank is finite, so no exponent moves."""
+    stack member's, a head block's, a fixed block's: one or two of its values); the limit's rank is finite, so no
+    exponent moves."""
     if optimizer is MUON:
-        assert assert_muon_spectra(calls, 2) == first_step_not_polar
+        assert assert_muon_spectra(record, 2) == first_step_not_polar
         assert_engine_polar(derive_for(graph, MUON, init_independent_of=("depth",)))
     else:
-        assert calls == []
+        assert record.calls == [] and record.skipped == []
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
@@ -814,9 +815,9 @@ def test_moe_limit(optimizer, monkeypatch):
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
-    calls = record_muon(monkeypatch)
+    record = record_muon(monkeypatch)
     cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
-    _check_muon(optimizer, calls, moe_block("sqrt_softplus", shared_act="softplus"))
+    _check_muon(optimizer, record, moe_block("sqrt_softplus", shared_act="softplus"))
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)
@@ -829,9 +830,9 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     from tensor_engine.primitives.grouped import grouped_block
     tokens, targets, _ = data(vocab=16, positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 3, "head_dim": 8, "merged": 24}
-    calls = record_muon(monkeypatch)
+    record = record_muon(monkeypatch)
     cmp = limit_vs_finite(grouped_block(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
-    _check_muon(optimizer, calls, grouped_block(), {"grown"})
+    _check_muon(optimizer, record, grouped_block(), {"grown"})
     assert_matches(cmp, 32, at_least=6)
 
 
@@ -843,9 +844,9 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     limit."""
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
-    calls = record_muon(monkeypatch)
+    record = record_muon(monkeypatch)
     cmp = limit_vs_finite(grouped_heads(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
-    _check_muon(optimizer, calls, grouped_heads(), {"member"})
+    _check_muon(optimizer, record, grouped_heads(), {"member", "dense"})
     assert_matches(cmp, 32, at_least=4)
 
 
