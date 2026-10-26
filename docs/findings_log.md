@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-26 — Loose change bounds hid attainable desiderata
+
+Desideratum alternatives read upper-bound change variables (`Dprop`, `Dshared`) that the relaxed LP could leave above
+every term, so the relaxed maximum met them while the exact check failed and the solver fell back to the order point.
+Holding each such variable at one of its terms (`solve._term_splits`) makes `desiderata=("nondegenerate",)` attain the
+unit-gain point on the α = ½ normalised and pre-norm transformers, and `attn_plain` under independent activations with
+β = ½ value independence is now non-lazy (W_v init seq^-1/4, W_o seq^1/2) for all five optimizers; no other derivation
+changes. Where the term row is `Frozen` the split holds at the previous solve's divisor scales, so a conflict resting on
+one is qualified.
+
 ## 2026-10-25 — The α = ½ score read is a forced corner, not a gauge artifact
 
 Refines 2026-10-22 "Half-depth normalised attention trades linearised scores for laziness". Scores see the Q/K gains

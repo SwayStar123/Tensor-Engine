@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Loose change bounds hid attainable desiderata](findings_log.md#2026-10-26--loose-change-bounds-hid-attainable-desiderata)
 - [The α = ½ score read is a forced corner, not a gauge artifact](findings_log.md#2026-10-25--the-α--½-score-read-is-a-forced-corner-not-a-gauge-artifact)
 - [Alpha-half drift is a finite-depth correction](findings_log.md#2026-10-25--alpha-half-drift-is-a-finite-depth-correction)
 - [Init suffix transport is bounded in depth at fixed width](findings_log.md#2026-10-25--init-suffix-transport-is-bounded-in-depth-at-fixed-width)
