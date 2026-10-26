@@ -26,7 +26,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Actions.row_small", "Programs.AttnNet.linprog_limit", "Programs.AttnNet.attn_wellOrdered", "Programs.AttnNet.attn_regular",
     "Programs.AttnNet.softmaxRow_lip", "Programs.AttnNet.net_hasDerivAt_dir", "Programs.AttnNet.cvp_zero_of_odd",
     "Programs.AttnNet.inv_all", "Programs.AttnNet.gen_isq", "Programs.AttnNet.gen_invn",
-    "Programs.AttnNet.gen_forward", "Programs.AttnNet.gen_backward", "Programs.AttnNet.gen_step")
+    "Programs.AttnNet.gen_forward", "Programs.AttnNet.gen_backward", "Programs.AttnNet.gen_step",
+    "Programs.AttnNet.Step2G.score2_rep")
 
 _NET = ("Network (`Programs.AttnNet`; S, d, T fixed, only the width n → ∞): inputs x_p ∈ ℝ^d (p < S positions), token "
         "representations H_p = Σ_c x_pc u_c with u_c the iid N(0, 1)^n columns of a FROZEN Gaussian embedding (the "
@@ -283,7 +284,7 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
     statement=("Setting: any S positions, d = S orthonormal frozen tokens (x = identity: <H_p, H_p'>_n -> delta in the "
                "limit), T = 2 SGD steps, squared loss dl p f = f - y p (Lipschitz: `lip_sub`), the network of "
                "`attention_limit`, ANY target y (no pivot hypothesis). THEOREM ABOUT THE LIMIT OBJECT: (1) the limit Gram "
-               "table Gt(a, b) = E[Z_a Z_b] of the G-vars agrees with `Ch.gramEntry` on every entry the moments read "
+               "table Gt(a, b) = E[Z_a Z_b] of the G-vars agrees with `Ch.gramEntry` at G = `Step2G.δ` on every entry the moments read "
                "(<emb, emb>, <rd, rd>, <fq, fq>, <fk, fk>, <fv, fv>, <fq, fk> = 0, <rd, fo_0> = 0, <bo_0, fv> = 0, "
                "<rd, fo_1p> = -eta (M c)_p, <fo_0p', fo_1p> = M_p'p, <bo_1p, fv_q> = -eta dl_1p (c P)_q, "
                "<bo_1p, bo_0p'> = c_p' dl_1p, with P the causal uniform window, M = P P^T, c = -y); (2) the limit "
@@ -295,30 +296,31 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
                "1/12 and the executed score converges in probability to 1/12. Proof: the table is evaluated from the "
                "limit row map (`Gram2`, `Gram3`): every G-var is its Gaussian part, whose Gram is that of its inputs "
                "(`Gm.lin_gauss_cls_eq`, zero pivots allowed), plus Z-dot terms that are inputs of earlier opposite uses "
-               "(`Gm.Z_gauss`), so no pivot hypothesis is needed. Limits: limit in "
-               "probability (no finite-width rate); two SGD steps; exactly orthonormal tokens (d = S); one head; frozen "
+               "(`Gm.Z_gauss`), so no pivot hypothesis is needed; this claim is the G = delta case of "
+               "`attention_step2_tokens` (same proof). Limits: limit in probability (no finite-width rate); two SGD "
+               "steps; orthonormal tokens here (any token matrix: `attention_step2_tokens`); one head; frozen "
                "embeddings; SGD."),
     terms=(),
     lean_identity="""
 (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ),
-  (∀ e : Programs.AttnNet.Ch.GramQuery S,
-    Programs.AttnNet.Ch.GT η y (Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2
-      = Programs.AttnNet.Ch.gramEntry η y e) ∧
+  (∀ e : Programs.AttnNet.Ch.GramQuery S S,
+    Programs.AttnNet.Ch.GT Programs.AttnNet.Ch.xI η y (Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2
+      = Programs.AttnNet.Ch.gramEntry η y Programs.AttnNet.Step2G.δ e) ∧
   (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 1 p q)) = 0) ∧
   (∀ p : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.fm 1 p)) = Programs.AttnNet.Step2G.f1 η y p) ∧
+      ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.fm 1 p)) = Programs.AttnNet.Step2G.f1 Programs.AttnNet.Step2G.δ η y p) ∧
   (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.dp 1 p q))
-      = Programs.AttnNet.Step2G.dP1 η y p q) ∧
+      = Programs.AttnNet.Step2G.dP1 Programs.AttnNet.Step2G.δ η y p q) ∧
   (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 p q))
-      = Programs.AttnNet.Step2G.score2 η y p q) ∧
+      = Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ η y p q) ∧
   (∀ p q : Fin S, Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S S 2) 4) n)
       (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws
           ((2 : Fin 3) : ℕ)) (Programs.AttnNet.Htok Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws) p q)
-      (Programs.AttnNet.Step2G.score2 η y p q)) ∧
-  (∀ p q : Fin S, η ≠ 0 → Programs.AttnNet.Step2G.c1 η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
+      (Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ η y p q)) ∧
+  (∀ p q : Fin S, η ≠ 0 → Programs.AttnNet.Step2G.c1 Programs.AttnNet.Step2G.δ η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
     Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
     Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering S S 2).idx (Programs.AttnNet.Tag.sc 2 p q)) ≠ 0)) ∧
@@ -332,6 +334,67 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
         (Programs.AttnNet.Htok Programs.AttnNet.Ch.xI (1 / 2 : ℝ)
           (Programs.AttnNet.Ch.dlY fun p : Fin S => if p.val = 0 then 1 else 0) Ws) ⟨2, hS⟩ ⟨1, by omega⟩)
       (1 / 12))
+""",
+)
+
+ATTENTION_STEP2_TOKENS = Claim(
+    name="attention_step2_tokens",
+    used_by=("the second-step scores of the muP attention limit with frozen embeddings for ANY token matrix (repeated "
+             "one-hot tokens included); `attention_step2_limit_general` is its G = delta case "
+             "(tests/test_claims_attention_limit.py::test_step2_tokens_oracle, tests/tp_helpers.py `_limit_exact`)"),
+    statement=("Setting: S positions, ANY frozen inputs x_p in R^d (any d; one-hot x_p = e_tok(p) with repeated tokens "
+               "included) with token Gram G = x x^T (`AttnNet.Gx x`), T = 2 SGD steps, squared loss dl p f = f - y p, the "
+               "network of `attention_limit`, ANY target y. THEOREM ABOUT THE LIMIT OBJECT: (1) the limit Gram table "
+               "Gt(a, b) of the G-vars agrees with `Ch.gramEntry` at G on every entry the moments read (<emb, emb> = "
+               "delta over the embedding columns, <fq, fq> = <fk, fk> = <fv, fv> = G, <fq, fk> = <rd, fo_0> = <bo_0, fv> "
+               "= 0, <rd, fo_1p> = -eta (M_G c)_p, <fo_0p', fo_1p> = (M_G)_p'p, <bo_1p, fv_q> = -eta c_1p (G g)_q, "
+               "<bo_1p, bo_0p'> = c_p' c_1p, with P the causal uniform window, M_G = P G P^T, c = -y, g = P^T c); "
+               "(2) the limit moments `attnMomStar` are the step-1 scores 0, f_1 = `Step2G.f1 G` = -3 eta M_G c, "
+               "dP_1 = `Step2G.dP1 G` = -3 eta c_1 (G g)^T and score_2 = `Step2G.score2 G` = -2 eta G dS_1 G, "
+               "dS_1 = P (dP_1 - sum dP_1 P); (3) the EXECUTED step-2 score converges in probability to it. "
+               "Repeated-token witness (S = 3, tokens (0, 0, 1), eta = 1/2, y = e_0): the last position's limit score "
+               "on itself is 1/3 and on both positions of the repeated token -1/3, and the executed score converges to "
+               "1/3. Proof: as `attention_step2_limit_general` (Gaussian parts with the Gram of their inputs, "
+               "`Gm.lin_gauss_cls_eq`, zero pivots allowed, so a singular G needs no hypothesis; Z-dot terms "
+               "`Gm.Z_gauss`), with the token Gram carried through every entry (`Gram2`, `Gram3`, `Chain`). Limits: "
+               "limit in probability (no finite-width rate); two SGD steps; one head; frozen embeddings; SGD; S, d "
+               "fixed."),
+    terms=(),
+    lean_identity="""
+(∀ {S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ),
+  (∀ e : Programs.AttnNet.Ch.GramQuery S d,
+    Programs.AttnNet.Ch.GT x η y (Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2
+      = Programs.AttnNet.Ch.gramEntry η y (Programs.AttnNet.Gx x) e) ∧
+  (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S d 2).idx (Programs.AttnNet.Tag.sc 1 p q)) = 0) ∧
+  (∀ p : Fin S, Programs.AttnNet.attnMomStar 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S d 2).idx (Programs.AttnNet.Tag.fm 1 p))
+      = Programs.AttnNet.Step2G.f1 (Programs.AttnNet.Gx x) η y p) ∧
+  (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S d 2).idx (Programs.AttnNet.Tag.dp 1 p q))
+      = Programs.AttnNet.Step2G.dP1 (Programs.AttnNet.Gx x) η y p q) ∧
+  (∀ p q : Fin S, Programs.AttnNet.attnMomStar 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((Programs.AttnNet.numbering S d 2).idx (Programs.AttnNet.Tag.sc 2 p q))
+      = Programs.AttnNet.Step2G.score2 (Programs.AttnNet.Gx x) η y p q) ∧
+  (∀ p q : Fin S, Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering S d 2) 4) n)
+      (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ))
+        (Programs.AttnNet.Htok x η (Programs.AttnNet.Ch.dlY y) Ws) p q)
+      (Programs.AttnNet.Step2G.score2 (Programs.AttnNet.Gx x) η y p q))) ∧
+(Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Step2G.xRep (1 / 2 : ℝ)
+    (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
+    ((Programs.AttnNet.numbering 3 2 2).idx (Programs.AttnNet.Tag.sc 2 2 2)) = 1 / 3 ∧
+  Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Step2G.xRep (1 / 2 : ℝ)
+    (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
+    ((Programs.AttnNet.numbering 3 2 2).idx (Programs.AttnNet.Tag.sc 2 2 0)) = -1 / 3 ∧
+  Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Step2G.xRep (1 / 2 : ℝ)
+    (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
+    ((Programs.AttnNet.numbering 3 2 2).idx (Programs.AttnNet.Tag.sc 2 2 1)) = -1 / 3 ∧
+  Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.AttnNet.numbering 3 2 2) 4) n)
+    (fun n Ws => Programs.AttnNet.nSc (Programs.AttnNet.exSt Programs.AttnNet.Step2G.xRep (1 / 2 : ℝ)
+        (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03) Ws ((2 : Fin 3) : ℕ))
+      (Programs.AttnNet.Htok Programs.AttnNet.Step2G.xRep (1 / 2 : ℝ)
+        (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03) Ws) 2 2)
+    (1 / 3))
 """,
 )
 
@@ -381,16 +444,16 @@ ATTENTION_STEP2_GENERAL_CLOSED_FORM = Claim(
     terms=(),
     lean_identity="""
 (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S),
-  Programs.AttnNet.Step2G.score2 η y p q =
-    6 * η ^ 2 * Programs.AttnNet.Step2G.c1 η y p * Programs.AttnNet.Step2G.P p q *
+  Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ η y p q =
+    6 * η ^ 2 * Programs.AttnNet.Step2G.c1 Programs.AttnNet.Step2G.δ η y p * Programs.AttnNet.Step2G.P p q *
       (Programs.AttnNet.Step2G.g y q - ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q')) ∧
 (∀ (η : ℝ) (y : Fin 2 → ℝ) (p q : Fin 2),
-  Programs.AttnNet.Step2G.score2 η y p q = Programs.AttnNet.Step2.score2 η y p q) ∧
+  Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ η y p q = Programs.AttnNet.Step2.score2 η y p q) ∧
 (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S), η ≠ 0 →
-  Programs.AttnNet.Step2G.c1 η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
+  Programs.AttnNet.Step2G.c1 Programs.AttnNet.Step2G.δ η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
   Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
-  Programs.AttnNet.Step2G.score2 η y p q ≠ 0) ∧
-(∀ {S : ℕ} (hS : 2 ≤ S), Programs.AttnNet.Step2G.score2 (1 / 2)
+  Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ η y p q ≠ 0) ∧
+(∀ {S : ℕ} (hS : 2 ≤ S), Programs.AttnNet.Step2G.score2 Programs.AttnNet.Step2G.δ (1 / 2)
   (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hS⟩ ⟨0, by omega⟩ ≠ 0)
 """,
 )
@@ -435,5 +498,5 @@ ATTENTION_ADAM_FIRST_STEP = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTENTION_T_STEPS_EXECUTED, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_LIMIT,
                              ATTENTION_T_STEPS_LIMIT, ATTENTION_INIT_UNIFORM, ATTENTION_STEP2_CLOSED_FORM,
-                             ATTENTION_STEP2_LIMIT_GENERAL, ATTENTION_STEP2_LIMIT, ATTENTION_STEP2_GENERAL_CLOSED_FORM,
-                             ATTENTION_ADAM_FIRST_STEP)
+                             ATTENTION_STEP2_LIMIT_GENERAL, ATTENTION_STEP2_TOKENS, ATTENTION_STEP2_LIMIT,
+                             ATTENTION_STEP2_GENERAL_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP)

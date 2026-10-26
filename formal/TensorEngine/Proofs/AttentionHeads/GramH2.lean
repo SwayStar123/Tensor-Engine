@@ -12,6 +12,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads.Hs
 
+open Programs.AttnNet (Gx Gx_comm)
+
 open Programs.AttnNet (bs Regular WellOrdered sameBefore oppBefore nIns pMat pTr lip_sub cls_ne_of_use)
 open Programs.AttnNet.Gm Programs.AttnNet.RE Fz
 open Programs.AttnNet.Step2G (P c0 g)
@@ -50,7 +52,7 @@ lemma lin_gV0_fz20 (hd : Fin H) (q q' : Fin S) : lin (gV0 x η y hd q) (γ (Tag.
   rw [lin_comm, lin_fz20_gV0]
 
 lemma G_bo1_fz21 (hd : Fin H) (p q : Fin S) :
-    GT (Tag.bo hd 1 p) (Tag.fz 2 hd 1 q) = -2 * η * C1 p * Step2H.gG GG y q := by
+    GT (Tag.bo hd 1 p) (Tag.fz 2 hd 1 q) = -2 * η * C1 p * Programs.AttnNet.Step2G.gG GG y q := by
   have hV : ∀ α, lin (γ (Tag.fz 2 hd 1 q) - η • ∑ p'', GG q p'' • gV0 x η y hd p'') α
       = lin (γ (Tag.fz 2 hd 1 q)) α - η * ∑ p'', GG q p'' * lin (gV0 x η y hd p'') α := fun α => by
     rw [lin_sub_left, lin_smul_left, lin_sum_left]
@@ -60,12 +62,12 @@ lemma G_bo1_fz21 (hd : Fin H) (p q : Fin S) :
     by simp [attnUse, wi_inj]), lin_gV0_bo1, lin_gV0_fz20,
     fun q' => lin_gg_eq x η y (a := Tag.fz 2 hd 1 q) (b := Tag.fz 2 hd 0 q') (by simp [attnUse]) (by simp [attnUse]),
     gam_fz10, mul_zero, Finset.sum_const_zero, sub_zero, zero_sub]
-  have h2 : ∑ p', -η * C1 p * c0 y p' * ∑ q', P p' q' * GG q q' = -η * C1 p * Step2H.gG GG y q := by
-    simp only [Step2H.gG, g, Finset.mul_sum]
+  have h2 : ∑ p', -η * C1 p * c0 y p' * ∑ q', P p' q' * GG q q' = -η * C1 p * Programs.AttnNet.Step2G.gG GG y q := by
+    simp only [Programs.AttnNet.Step2G.gG, g, Finset.mul_sum]
     rw [Finset.sum_comm]
     exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
-  have h1 : ∑ p'', GG q p'' * (g y p'' * C1 p) = C1 p * Step2H.gG GG y q := by
-    simp only [Step2H.gG, Finset.mul_sum]
+  have h1 : ∑ p'', GG q p'' * (g y p'' * C1 p) = C1 p * Programs.AttnNet.Step2G.gG GG y q := by
+    simp only [Programs.AttnNet.Step2G.gG, Finset.mul_sum]
     exact Finset.sum_congr rfl fun _ _ => by ring
   rw [h1, h2]
   ring
@@ -91,11 +93,11 @@ theorem mm_dp1 (hd : Fin H) (p q : Fin S) : MS (Tag.dp hd 1 p q) = Step2H.dP1 GG
   rw [gA1, ZV1]
   simp only [bil_sub_left, bil_sub_right, bil_smul_left, bil_smul_right, bil_sum_left, bil_sum_right, bil_single,
     G_bo1_fz21, G_bo1_bo0, G_fz20_fz21, G_fz20_bo0, mul_zero, Finset.sum_const_zero, sub_zero]
-  have hA : ∑ q', GG q' q * ∑ p'', P p'' q' * (c0 y p'' * C1 p) = C1 p * Step2H.gG GG y q := by
-    simp only [Step2H.gG, g, Finset.mul_sum]
+  have hA : ∑ q', GG q' q * ∑ p'', P p'' q' * (c0 y p'' * C1 p) = C1 p * Programs.AttnNet.Step2G.gG GG y q := by
+    simp only [Programs.AttnNet.Step2G.gG, g, Finset.mul_sum]
     exact Finset.sum_congr rfl fun q' _ => by rw [Gx_comm x q' q]; exact Finset.sum_congr rfl fun _ _ => by ring
-  have hB : ∑ p', c0 y p' * C1 p * ∑ q'', P p' q'' * GG q q'' = C1 p * Step2H.gG GG y q := by
-    simp only [Step2H.gG, g, Finset.mul_sum]
+  have hB : ∑ p', c0 y p' * C1 p * ∑ q'', P p' q'' * GG q q'' = C1 p * Programs.AttnNet.Step2G.gG GG y q := by
+    simp only [Programs.AttnNet.Step2G.gG, g, Finset.mul_sum]
     rw [Finset.sum_comm]
     exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
   rw [hA, hB, Step2H.dP1]

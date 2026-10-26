@@ -402,8 +402,8 @@ def test_claims_present_and_honest():
     # step 2: no hypothesis on the target, the executed scores, a witness for every H, and what is not covered
     step2 = " ".join(HEADS_STEP2_LIMIT.lean_identity.split())
     assert step2.startswith("(∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)") and "≠" not in step2.split("1 ≤ H →")[0]
-    for needle in ("Programs.Heads.nSc", "Programs.Heads.exSt", "Programs.CvP", "Step2H.score2 Programs.Heads.Step2H.δ",
-                   "Step2H.Gam Programs.Heads.Step2H.δ", "Step2H.e0", "60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4", "1 ≤ H →",
+    for needle in ("Programs.Heads.nSc", "Programs.Heads.exSt", "Programs.CvP", "Step2H.score2 Programs.AttnNet.Step2G.δ",
+                   "Step2H.Gam Programs.AttnNet.Step2G.δ", "Step2H.e0", "60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4", "1 ≤ H →",
                    "(H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0", "(H * (30 * H ^ 2 - 15 * H - 16) / 16))"):
         assert needle in step2, needle
     for needle in ("ANY target", "no finite-width rate", "G = delta case of `heads_step2_tokens`", "no Adam", "H -> inf"):
@@ -412,9 +412,9 @@ def test_claims_present_and_honest():
     tok = " ".join(HEADS_STEP2_TOKENS.lean_identity.split())
     assert tok.startswith("(∀ {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)")
     assert "≠" not in tok.split("1 ≤ H →")[0] and "δ" not in tok
-    for needle in ("Step2H.f1 (Programs.Heads.Gx x)", "Step2H.dP1 (Programs.Heads.Gx x)", "= Programs.Heads.Gx x p' p",
-                   "Step2H.Gam (Programs.Heads.Gx x)", "Step2H.score2 (Programs.Heads.Gx x)", "Programs.Heads.nSc",
-                   "Step2H.xRep", "(32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0", "(Programs.Heads.Tag.sc hd 2 2 0))",
+    for needle in ("Step2H.f1 (Programs.AttnNet.Gx x)", "Step2H.dP1 (Programs.AttnNet.Gx x)", "= Programs.AttnNet.Gx x p' p",
+                   "Step2H.Gam (Programs.AttnNet.Gx x)", "Step2H.score2 (Programs.AttnNet.Gx x)", "Programs.Heads.nSc",
+                   "Step2G.xRep", "(32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0", "(Programs.Heads.Tag.sc hd 2 2 0))",
                    "(32 * H * (H ^ 2 + 3) / 81))"):
         assert needle in tok, needle
     for needle in ("ANY inputs", "repeated tokens", "no finite-width rate", "no Adam", "H -> inf"):

@@ -18,9 +18,11 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads.Hs
 
+open Programs.AttnNet (Gx Gx_comm)
+
 open Programs.AttnNet (bs Regular WellOrdered sameBefore oppBefore nIns pMat pTr lip_sub cls_ne_of_use cls_idx_eq_iff)
 open Programs.AttnNet.Gm Programs.AttnNet.RE Fz
-open Programs.AttnNet.Step2G (P M c0 g)
+open Programs.AttnNet.Step2G (P c0 g)
 open Programs.AttnNet.Ch (xI dlY)
 
 variable {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ)
@@ -82,9 +84,6 @@ lemma lin_bs_left (b : Tag H S d 2) (α : Tag H S d 2 → ℝ) : lin (bs b) α =
   rw [lin_comm, lin_bs]
 
 /-! ### The initial embedding outputs h0_p = Σ_c x_pc u_c -/
-
-lemma Gx_comm (p q : Fin S) : Gx x p q = Gx x q p := by
-  simp only [Gx, mul_comm]
 
 lemma lin_h0_bs (p : Fin S) (a : Tag H S d 2) (ha : ∀ c, a ≠ Tag.emb c) : (h0 x p : Tag H S d 2 → ℝ) a = 0 := by
   simp [h0, Finset.sum_apply, bs_apply, ha]

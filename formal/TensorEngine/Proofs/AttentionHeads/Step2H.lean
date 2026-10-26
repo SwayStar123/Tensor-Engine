@@ -9,7 +9,7 @@
      Γ(p, r) = ⟨H_2p, H_1r⟩ = G + η² H (G w)_p (G g)_r, w = g + 4 Pᵀ c₁: the trained embedding moves after step 1;
      score₂ = -η (Γ dS₁ G + G dS₁ Γᵀ + 2 Γ dS₁ Γᵀ): the W_Q, W_K updates read the step-1 inputs through Γ, and the
        embedding update reaches W_Q, W_K through W Wᵀ / n (`Gm.Z_gauss`).
-   Orthonormal tokens are G = `δ`. -/
+   Orthonormal tokens are G = `Step2G.δ`. -/
 import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.AttentionLimit.Step2G
 
@@ -19,27 +19,13 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads.Step2H
 
-open AttnNet.Step2G (P c0 g)
+open AttnNet.Step2G (P c0 g δ MG gG GRep e03)
 
 variable {S : ℕ} (G : Fin S → Fin S → ℝ)
-
-/-- The token Gram of orthonormal tokens. -/
-def δ (p q : Fin S) : ℝ := if p = q then 1 else 0
-
-/-- P G Pᵀ, the Gram of the uniformly averaged values. -/
-def MG (p p' : Fin S) : ℝ := ∑ q, ∑ q', P p q * G q q' * P p' q'
-
-lemma MG_comm (hG : ∀ p q, G p q = G q p) (p p' : Fin S) : MG G p p' = MG G p' p := by
-  unfold MG
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun q _ => Finset.sum_congr rfl fun q' _ => by rw [hG q' q]; ring
 
 def f1 (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p : Fin S) : ℝ := -4 * H * η * ∑ p', c0 y p' * MG G p' p
 
 def c1 (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p : Fin S) : ℝ := f1 G H η y p - y p
-
-/-- G g. -/
-def gG (y : Fin S → ℝ) (q : Fin S) : ℝ := ∑ q', G q q' * g y q'
 
 def dP1 (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p q : Fin S) : ℝ := -4 * η * c1 G H η y p * gG G y q
 
@@ -84,15 +70,6 @@ theorem score2_witness (H : ℕ) (hH : 1 ≤ H) :
   · have h2 : (2 : ℝ) ≤ H := by exact_mod_cast h
     have : (0 : ℝ) < 60 * H ^ 2 * (1 / 2) ^ 3 - 15 * H * (1 / 2) ^ 2 - 4 := by nlinarith
     exact (mul_pos (by positivity) this).ne'
-
-/-- Three positions whose first two carry the same token: x_p = e_0 for p < 2, x_2 = e_1. -/
-abbrev xRep : Fin 3 → Fin 2 → ℝ := fun p c => if c.val = (if p.val = 2 then 1 else 0) then 1 else 0
-
-/-- The token Gram of `xRep`. -/
-abbrev GRep : Fin 3 → Fin 3 → ℝ := fun p q => if (p.val = 2 ↔ q.val = 2) then 1 else 0
-
-/-- The target supported at the first of three positions. -/
-abbrev e03 : Fin 3 → ℝ := fun p => if p.val = 0 then 1 else 0
 
 /-- **A nonzero witness with a repeated token**, for every number of heads: at η = 1/2 the last position's score on
     itself is 32 H (H² + 3) / 81 > 0, while its scores on the two positions of the repeated token are equal. -/

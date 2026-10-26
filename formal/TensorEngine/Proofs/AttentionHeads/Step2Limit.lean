@@ -18,8 +18,10 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads.Hs
 
+open Programs.AttnNet (Gx)
+
 open Programs.AttnNet (nMat lip_sub)
-open Programs.AttnNet.Ch (xI dlY)
+open Programs.AttnNet.Ch (xI dlY Gx_xI Gx_xRep)
 
 variable {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ)
 
@@ -61,10 +63,6 @@ theorem hd_exec_gram21 (r p : Fin S) :
 
 /-! ### Distinct one-hot tokens: G = δ -/
 
-lemma Gx_xI : Gx (xI : Fin S → Fin S → ℝ) = Step2H.δ := by
-  funext p p'
-  simp [Gx, xI, Step2H.δ]
-
 /-- For two positions and the target e₀ the step-2 score of every head is 2Hη³(60H²η³ − 15Hη² − 4) (it vanishes at
     one positive learning rate). -/
 theorem hd_sc2_e0 (H : ℕ) (hd : Fin H) :
@@ -87,21 +85,17 @@ theorem hd_witness (H : ℕ) (hH : 1 ≤ H) (hd : Fin H) :
 
 /-! ### A repeated token -/
 
-lemma Gx_xRep : Gx Step2H.xRep = Step2H.GRep := by
-  funext p q
-  fin_cases p <;> fin_cases q <;> simp [Gx, Fin.sum_univ_two, Step2H.xRep, Step2H.GRep]
-
 /-- **A nonzero witness with a repeated token** (S = 3, tokens (0, 0, 1), η = 1/2, target e₀): for every number of
     heads the limit score of the last position on itself is 32 H (H² + 3)/81 ≠ 0, its scores on the two positions of
     the repeated token are equal, and the executed score converges in probability to the limit. -/
 theorem hd_witness_rep (H : ℕ) (hH : 1 ≤ H) (hd : Fin H) :
-    hdMomStar H 2 Step2H.xRep (1 / 2) (dlY Step2H.e03) ((numbering H 3 2 2).idx (Tag.sc hd 2 2 2))
+    hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (dlY Programs.AttnNet.Step2G.e03) ((numbering H 3 2 2).idx (Tag.sc hd 2 2 2))
         = 32 * H * (H ^ 2 + 3) / 81 ∧
     (32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0 ∧
-    hdMomStar H 2 Step2H.xRep (1 / 2) (dlY Step2H.e03) ((numbering H 3 2 2).idx (Tag.sc hd 2 2 0))
-      = hdMomStar H 2 Step2H.xRep (1 / 2) (dlY Step2H.e03) ((numbering H 3 2 2).idx (Tag.sc hd 2 2 1)) ∧
+    hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (dlY Programs.AttnNet.Step2G.e03) ((numbering H 3 2 2).idx (Tag.sc hd 2 2 0))
+      = hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (dlY Programs.AttnNet.Step2G.e03) ((numbering H 3 2 2).idx (Tag.sc hd 2 2 1)) ∧
     CvP (fun n => matsLaw (nMat (numbering H 3 2 2) (4 * H)) n)
-      (fun _ Ws => nSc hd (exSt Step2H.xRep (1 / 2) (dlY Step2H.e03) Ws (2 : Fin 3).val) Step2H.xRep 2 2)
+      (fun _ Ws => nSc hd (exSt Programs.AttnNet.Step2G.xRep (1 / 2) (dlY Programs.AttnNet.Step2G.e03) Ws (2 : Fin 3).val) Programs.AttnNet.Step2G.xRep 2 2)
       (32 * H * (H ^ 2 + 3) / 81) := by
   obtain ⟨hv, hne, heq⟩ := Step2H.score2_rep H hH
   rw [← Gx_xRep] at hv hne heq

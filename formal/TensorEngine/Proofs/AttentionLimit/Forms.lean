@@ -51,6 +51,12 @@ variable (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
 /-- The token representation H_p = Σ_c x_pc u_c. -/
 def hF (p : Fin S) : LF S d T := ∑ c : Fin d, x p c • bs (Tag.emb c)
 
+/-- The token Gram G_pp' = Σ_c x_pc x_p'c. -/
+def Gx (p p' : Fin S) : ℝ := ∑ c, x p c * x p' c
+
+lemma Gx_comm (p q : Fin S) : Gx x p q = Gx x q p := by
+  simp only [Gx, mul_comm]
+
 /-- The causal softmax weight P_tpq of the score moments of block t. -/
 def pw (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p q : Fin S) : ℝ :=
   Ops.causalSoftmaxRow p (fun j => m (Tag.sc t p j)) q

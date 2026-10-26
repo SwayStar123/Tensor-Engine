@@ -14,10 +14,12 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads.Hs
 
+open Programs.AttnNet (Gx Gx_comm)
+
 open Programs.AttnNet (bs Regular WellOrdered sameBefore oppBefore nIns pMat pTr lip_sub cls_ne_of_use)
 open Programs.AttnNet.Gm Programs.AttnNet.RE Fz
 open Programs.AttnNet.Step2G (P c0 g)
-open Step2H (MG)
+open Programs.AttnNet.Step2G (MG)
 open Programs.AttnNet.Ch (dlY)
 
 variable {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ)
@@ -281,7 +283,7 @@ theorem mm_fm1 (p : Fin S) : MS (Tag.fm 1 p) = Step2H.f1 (Gx x) H η y p := by
   simp only [Step2H.f1, mv, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Finset.mul_sum]
   rw [← Finset.sum_sub_distrib, ← Finset.sum_sub_distrib, Finset.mul_sum]
   refine Finset.sum_congr rfl fun p' _ => ?_
-  rw [Step2H.MG_comm GG (Gx_comm x) p p']
+  rw [Programs.AttnNet.Step2G.MG_comm GG (Gx_comm x) p p']
   ring
 
 /-- The loss derivative at step 1. -/

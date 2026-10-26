@@ -111,7 +111,7 @@ def heads_onehot_embedding_identity : Prop :=
   ∀ {H S d T : ℕ} (tok : Fin S → Fin d) (η : ℝ) (dl : Fin S → ℝ → ℝ) {n : ℕ}
     (Ws : Programs.Idx (Programs.AttnNet.nMat (Programs.Heads.numbering H S d T) (4 * H)) n → ℝ) (t : Fin (T + 1)),
     (∀ (W : Programs.Heads.NW H d n) (p : Fin S) (i : Fin n), Programs.Heads.nH W (Programs.Heads.oneHotX tok) p i = W.E i (tok p)) ∧
-    (∀ p p' : Fin S, Programs.Heads.Gx (Programs.Heads.oneHotX tok) p p' = if tok p = tok p' then 1 else 0) ∧
+    (∀ p p' : Fin S, Programs.AttnNet.Gx (Programs.Heads.oneHotX tok) p p' = if tok p = tok p' then 1 else 0) ∧
     (∀ (i : Fin n) (c : Fin d), (Programs.Heads.exSt (Programs.Heads.oneHotX tok) η dl Ws t.val).E i c
         = Programs.Heads.rwA (Programs.Heads.oneHotX tok) η dl Ws i ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.emb c))
           - η * ∑ r : Fin t.val, ∑ p' ∈ Finset.univ.filter (fun p' => tok p' = c),
@@ -119,34 +119,34 @@ def heads_onehot_embedding_identity : Prop :=
     (∀ (i : Fin n) (c : Fin d), (∀ p, tok p ≠ c) → (Programs.Heads.exSt (Programs.Heads.oneHotX tok) η dl Ws t.val).E i c
         = Programs.Heads.rwA (Programs.Heads.oneHotX tok) η dl Ws i ((Programs.Heads.numbering H S d T).idx (Programs.Heads.Tag.emb c)))
 
-/-- Setting: H heads, S positions (any H, S), d = S distinct one-hot tokens (x = identity, `Programs.AttnNet.Ch.xI`), T = 2 SGD steps, squared loss dl p f = f - y_p, the network of `heads_limit` (trained embedding), ANY target y (no pivot hypothesis). Limit moments `hdMomStar`: (1) step-1 scores 0 in every head (P = causal uniform window); (2) step-1 outputs f_1 = `Step2H.f1 Step2H.δ` = -4 H eta P P^T c_0 (c_0 = -y); (3) dP_1 = `Step2H.dP1` = -4 eta c_1 g (c_1 = f_1 - y, g = P^T c_0); (4) embedding Grams <H_0p', H_1p> = delta and <H_1r, H_2p> = `Step2H.Gam` (p, r) = delta + eta^2 H g_r (g_p + 4 (P^T c_1)_p): the cross-Gram of steps 1 and 2 is no longer the identity; (5) step-2 scores of every head `Step2H.score2` = -eta (Gam dS_1 + dS_1 Gam^T + 2 Gam dS_1 Gam^T), dS_1 = P (dP_1 - sum dP_1 P). The EXECUTED step-2 scores and Gram <H_1r, H_2p>_n converge in probability to these. For S = 2, y = e_0: score_2(1, 0) = 2 H eta^3 (60 H^2 eta^3 - 15 H eta^2 - 4) for every H (it vanishes at particular eta); at eta = 1/2 it is H (30 H^2 - 15 H - 16) / 16 != 0 for every H >= 1, and the executed score converges to it. Proof: every G-var is a linear form in the Gaussian row of the limit map: a Gaussian part with the Gram of its inputs (`Gm.lin_gauss_cls_eq`, zero pivots allowed, `Gm.gs_horizon`) plus Z-dot terms from earlier opposite-class uses (`Gm.Z_gauss`: W W^T x / n = x + fresh); moments are bilinear forms of two forms (`RE.mstar_eq_bil`), evaluated in program order (`GramH0`-`GramH4`); this claim is the G = delta case of `heads_step2_tokens` (same proof). Limits: limit in probability (no finite-width rate); two SGD steps; distinct one-hot tokens here (any token matrix: `heads_step2_tokens`); squared loss; SGD (no Adam); H, S fixed (nothing about H -> inf or S -> inf).
+/-- Setting: H heads, S positions (any H, S), d = S distinct one-hot tokens (x = identity, `Programs.AttnNet.Ch.xI`), T = 2 SGD steps, squared loss dl p f = f - y_p, the network of `heads_limit` (trained embedding), ANY target y (no pivot hypothesis). Limit moments `hdMomStar`: (1) step-1 scores 0 in every head (P = causal uniform window); (2) step-1 outputs f_1 = `Step2H.f1 Step2G.δ` = -4 H eta P P^T c_0 (c_0 = -y); (3) dP_1 = `Step2H.dP1` = -4 eta c_1 g (c_1 = f_1 - y, g = P^T c_0); (4) embedding Grams <H_0p', H_1p> = delta and <H_1r, H_2p> = `Step2H.Gam` (p, r) = delta + eta^2 H g_r (g_p + 4 (P^T c_1)_p): the cross-Gram of steps 1 and 2 is no longer the identity; (5) step-2 scores of every head `Step2H.score2` = -eta (Gam dS_1 + dS_1 Gam^T + 2 Gam dS_1 Gam^T), dS_1 = P (dP_1 - sum dP_1 P). The EXECUTED step-2 scores and Gram <H_1r, H_2p>_n converge in probability to these. For S = 2, y = e_0: score_2(1, 0) = 2 H eta^3 (60 H^2 eta^3 - 15 H eta^2 - 4) for every H (it vanishes at particular eta); at eta = 1/2 it is H (30 H^2 - 15 H - 16) / 16 != 0 for every H >= 1, and the executed score converges to it. Proof: every G-var is a linear form in the Gaussian row of the limit map: a Gaussian part with the Gram of its inputs (`Gm.lin_gauss_cls_eq`, zero pivots allowed, `Gm.gs_horizon`) plus Z-dot terms from earlier opposite-class uses (`Gm.Z_gauss`: W W^T x / n = x + fresh); moments are bilinear forms of two forms (`RE.mstar_eq_bil`), evaluated in program order (`GramH0`-`GramH4`); this claim is the G = delta case of `heads_step2_tokens` (same proof). Limits: limit in probability (no finite-width rate); two SGD steps; distinct one-hot tokens here (any token matrix: `heads_step2_tokens`); squared loss; SGD (no Adam); H, S fixed (nothing about H -> inf or S -> inf).
     Used by: the second-step scores of the muP limit of multi-head attention with a trained one-hot embedding: a theorem about the limit object (`hdMomStar`) and the executed network for any number of heads and any sequence length (tests/test_claims_attention_heads.py::test_step2_closed_form_oracle, tests/tp_helpers.py `_limit_exact`). -/
 def heads_step2_limit_identity : Prop :=
   (∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ),
     (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
         ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.sc hd 1 p q)) = 0) ∧
     (∀ p : Fin S, Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.fm 1 p)) = Programs.Heads.Step2H.f1 Programs.Heads.Step2H.δ H η y p) ∧
+        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.fm 1 p)) = Programs.Heads.Step2H.f1 Programs.AttnNet.Step2G.δ H η y p) ∧
     (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.dp hd 1 p q)) = Programs.Heads.Step2H.dP1 Programs.Heads.Step2H.δ H η y p q) ∧
+        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.dp hd 1 p q)) = Programs.Heads.Step2H.dP1 Programs.AttnNet.Step2G.δ H η y p q) ∧
     (∀ p' p : Fin S, Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
         ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.gh 1 0 p' p)) = if p' = p then 1 else 0) ∧
     (∀ r p : Fin S, Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.gh 2 1 r p)) = Programs.Heads.Step2H.Gam Programs.Heads.Step2H.δ H η y p r) ∧
+        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.gh 2 1 r p)) = Programs.Heads.Step2H.Gam Programs.AttnNet.Step2G.δ H η y p r) ∧
     (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.sc hd 2 p q)) = Programs.Heads.Step2H.score2 Programs.Heads.Step2H.δ H η y p q) ∧
+        ((Programs.Heads.numbering H S S 2).idx (Programs.Heads.Tag.sc hd 2 p q)) = Programs.Heads.Step2H.score2 Programs.AttnNet.Step2G.δ H η y p q) ∧
     (∀ (hd : Fin H) (p q : Fin S),
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S S 2) (4 * H)) n)
         (fun _ Ws => Programs.Heads.nSc hd (Programs.Heads.exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ))
           Programs.AttnNet.Ch.xI p q)
-        (Programs.Heads.Step2H.score2 Programs.Heads.Step2H.δ H η y p q)) ∧
+        (Programs.Heads.Step2H.score2 Programs.AttnNet.Step2G.δ H η y p q)) ∧
     (∀ r p : Fin S,
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S S 2) (4 * H)) n)
         (fun n Ws => (∑ i, Programs.Heads.nH (Programs.Heads.exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((1 : Fin 3) : ℕ))
             Programs.AttnNet.Ch.xI r i
           * Programs.Heads.nH (Programs.Heads.exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ))
             Programs.AttnNet.Ch.xI p i) / n)
-        (Programs.Heads.Step2H.Gam Programs.Heads.Step2H.δ H η y p r))) ∧
+        (Programs.Heads.Step2H.Gam Programs.AttnNet.Step2G.δ H η y p r))) ∧
   (∀ (H : ℕ) (η : ℝ) (hd : Fin H),
     Programs.Heads.hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY Programs.Heads.Step2H.e0) ((Programs.Heads.numbering H 2 2 2).idx (Programs.Heads.Tag.sc hd 2 1 0))
       = 2 * H * η ^ 3 * (60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4)) ∧
@@ -159,42 +159,43 @@ def heads_step2_limit_identity : Prop :=
         Programs.AttnNet.Ch.xI 1 0)
       (H * (30 * H ^ 2 - 15 * H - 16) / 16))
 
-/-- Setting: H heads, S positions, ANY inputs x_p in R^d (any d; one-hot x_p = e_tok(p) with repeated tokens included) with token Gram G = x x^T (`Gx x`), T = 2 SGD steps, squared loss dl p f = f - y_p, the network of `heads_limit` (trained embedding), ANY target y. Limit moments `hdMomStar`: (1) step-1 scores 0 in every head; (2) f_1 = `Step2H.f1 G` = -4 H eta P G P^T c_0 (c_0 = -y, P the causal uniform window); (3) dP_1 = `Step2H.dP1 G` = -4 eta c_1 (G g)^T (c_1 = f_1 - y, g = P^T c_0); (4) embedding Grams <H_0p', H_1p> = G_p'p and <H_1r, H_2p> = `Step2H.Gam G` (p, r) = G_pr + eta^2 H (G w)_p (G g)_r, w = g + 4 P^T c_1; (5) step-2 scores of every head `Step2H.score2 G` = -eta (Gam dS_1 G + G dS_1 Gam^T + 2 Gam dS_1 Gam^T), dS_1 = P (dP_1 - sum dP_1 P). The EXECUTED step-2 scores and Gram <H_1r, H_2p>_n converge in probability to these. Repeated-token witness (S = 3, tokens (0, 0, 1), eta = 1/2, y = e_0): for every H >= 1 the last position's limit score on itself is 32 H (H^2 + 3) / 81 != 0, its scores on the two positions of the repeated token are equal, and the executed score converges to the limit. Proof: as `heads_step2_limit` (Gaussian parts with the Gram of their inputs, `Gm.lin_gauss_cls_eq`, zero pivots allowed, so a singular G needs no hypothesis; Z-dot terms `Gm.Z_gauss`), with the token Gram carried through every entry (`GramH0`-`GramH4`). Limits: limit in probability (no finite-width rate); two SGD steps; squared loss; SGD (no Adam); H, S, d fixed (nothing about H -> inf or S -> inf).
+/-- Setting: H heads, S positions, ANY inputs x_p in R^d (any d; one-hot x_p = e_tok(p) with repeated tokens included) with token Gram G = x x^T (`AttnNet.Gx x`), T = 2 SGD steps, squared loss dl p f = f - y_p, the network of `heads_limit` (trained embedding), ANY target y. Limit moments `hdMomStar`: (1) step-1 scores 0 in every head; (2) f_1 = `Step2H.f1 G` = -4 H eta P G P^T c_0 (c_0 = -y, P the causal uniform window); (3) dP_1 = `Step2H.dP1 G` = -4 eta c_1 (G g)^T (c_1 = f_1 - y, g = P^T c_0); (4) embedding Grams <H_0p', H_1p> = G_p'p and <H_1r, H_2p> = `Step2H.Gam G` (p, r) = G_pr + eta^2 H (G w)_p (G g)_r, w = g + 4 P^T c_1; (5) step-2 scores of every head `Step2H.score2 G` = -eta (Gam dS_1 G + G dS_1 Gam^T + 2 Gam dS_1 Gam^T), dS_1 = P (dP_1 - sum dP_1 P). The EXECUTED step-2 scores and Gram <H_1r, H_2p>_n converge in probability to these. Repeated-token witness (S = 3, tokens (0, 0, 1), eta = 1/2, y = e_0): for every H >= 1 the last position's limit score on itself is 32 H (H^2 + 3) / 81 != 0, its scores on the two positions of the repeated token are equal, and the executed score converges to the limit. Proof: as `heads_step2_limit` (Gaussian parts with the Gram of their inputs, `Gm.lin_gauss_cls_eq`, zero pivots allowed, so a singular G needs no hypothesis; Z-dot terms `Gm.Z_gauss`), with the token Gram carried through every entry (`GramH0`-`GramH4`). Limits: limit in probability (no finite-width rate); two SGD steps; squared loss; SGD (no Adam); H, S, d fixed (nothing about H -> inf or S -> inf).
     Used by: the second-step scores of the muP limit of multi-head attention with a trained embedding for ANY token matrix (repeated one-hot tokens included); `heads_step2_limit` is its G = delta case (tests/test_claims_attention_heads.py::test_step2_closed_form_oracle, tests/tp_helpers.py `_limit_exact`). -/
 def heads_step2_tokens_identity : Prop :=
   (∀ {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ),
     (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
         ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.sc hd 1 p q)) = 0) ∧
     (∀ p : Fin S, Programs.Heads.hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.fm 1 p)) = Programs.Heads.Step2H.f1 (Programs.Heads.Gx x) H η y p) ∧
+        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.fm 1 p)) = Programs.Heads.Step2H.f1 (Programs.AttnNet.Gx x) H η y p) ∧
     (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.dp hd 1 p q)) = Programs.Heads.Step2H.dP1 (Programs.Heads.Gx x) H η y p q) ∧
+        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.dp hd 1 p q)) = Programs.Heads.Step2H.dP1 (Programs.AttnNet.Gx x) H η y p q) ∧
     (∀ p' p : Fin S, Programs.Heads.hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.gh 1 0 p' p)) = Programs.Heads.Gx x p' p) ∧
+        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.gh 1 0 p' p)) = Programs.AttnNet.Gx x p' p) ∧
     (∀ r p : Fin S, Programs.Heads.hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.gh 2 1 r p)) = Programs.Heads.Step2H.Gam (Programs.Heads.Gx x) H η y p r) ∧
+        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.gh 2 1 r p)) = Programs.Heads.Step2H.Gam (Programs.AttnNet.Gx x) H η y p r) ∧
     (∀ (hd : Fin H) (p q : Fin S), Programs.Heads.hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
-        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.sc hd 2 p q)) = Programs.Heads.Step2H.score2 (Programs.Heads.Gx x) H η y p q) ∧
+        ((Programs.Heads.numbering H S d 2).idx (Programs.Heads.Tag.sc hd 2 p q)) = Programs.Heads.Step2H.score2 (Programs.AttnNet.Gx x) H η y p q) ∧
     (∀ (hd : Fin H) (p q : Fin S),
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d 2) (4 * H)) n)
         (fun _ Ws => Programs.Heads.nSc hd (Programs.Heads.exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ)) x p q)
-        (Programs.Heads.Step2H.score2 (Programs.Heads.Gx x) H η y p q)) ∧
+        (Programs.Heads.Step2H.score2 (Programs.AttnNet.Gx x) H η y p q)) ∧
     (∀ r p : Fin S,
       Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H S d 2) (4 * H)) n)
         (fun n Ws => (∑ i, Programs.Heads.nH (Programs.Heads.exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((1 : Fin 3) : ℕ)) x r i
           * Programs.Heads.nH (Programs.Heads.exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ)) x p i) / n)
-        (Programs.Heads.Step2H.Gam (Programs.Heads.Gx x) H η y p r))) ∧
+        (Programs.Heads.Step2H.Gam (Programs.AttnNet.Gx x) H η y p r))) ∧
   (∀ (H : ℕ), 1 ≤ H → ∀ hd : Fin H,
-    Programs.Heads.hdMomStar H 2 Programs.Heads.Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.Heads.Step2H.e03)
+    Programs.Heads.hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
         ((Programs.Heads.numbering H 3 2 2).idx (Programs.Heads.Tag.sc hd 2 2 2)) = 32 * H * (H ^ 2 + 3) / 81 ∧
     (32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0 ∧
-    Programs.Heads.hdMomStar H 2 Programs.Heads.Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.Heads.Step2H.e03)
+    Programs.Heads.hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
         ((Programs.Heads.numbering H 3 2 2).idx (Programs.Heads.Tag.sc hd 2 2 0))
-      = Programs.Heads.hdMomStar H 2 Programs.Heads.Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.Heads.Step2H.e03)
+      = Programs.Heads.hdMomStar H 2 Programs.AttnNet.Step2G.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
         ((Programs.Heads.numbering H 3 2 2).idx (Programs.Heads.Tag.sc hd 2 2 1)) ∧
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (Programs.Heads.numbering H 3 2 2) (4 * H)) n)
-      (fun _ Ws => Programs.Heads.nSc hd (Programs.Heads.exSt Programs.Heads.Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.Heads.Step2H.e03) Ws ((2 : Fin 3) : ℕ))
-        Programs.Heads.Step2H.xRep 2 2)
+      (fun _ Ws => Programs.Heads.nSc hd (Programs.Heads.exSt Programs.AttnNet.Step2G.xRep (1 / 2) (Programs.AttnNet.Ch.dlY Programs.AttnNet.Step2G.e03)
+          Ws ((2 : Fin 3) : ℕ))
+        Programs.AttnNet.Step2G.xRep 2 2)
       (32 * H * (H ^ 2 + 3) / 81))
 
 end TensorEngine

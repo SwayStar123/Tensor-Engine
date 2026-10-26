@@ -22,6 +22,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
+open Programs.AttnNet (Gx)
+
 open Programs.AttnNet (bs nMat nIns freshMat flipW flipE flipE_apply flipE_measurePreserving cvp_zero_of_odd)
 
 variable {H S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
