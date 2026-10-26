@@ -178,8 +178,8 @@ def test_incomparable_weight_parts_are_undetermined():
     assert record.ratio == exponent and record.crossings == {} and exponent.reason in record.why
 
 
-@pytest.mark.parametrize("optimizer, scale, walk", [(ADAM, WEAK, 1), (FIXED_ADAM, CENTRED, 2)],
-                         ids=["adam_slow", "adam_fixed"])
+@pytest.mark.parametrize("optimizer, scale, walk", [(ADAM, WEAK, 1), (SGD, WEAK, 1), (FIXED_ADAM, CENTRED, 2)],
+                         ids=["adam_slow", "sgd_slow", "adam_fixed"])
 def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
     # iso-horizon: over steps = D/B the accumulated step is O(1), a drift (slow memory: steps x step) or a walk
     # (fixed memory, noise-driven: sqrt(steps) x step)
@@ -191,15 +191,6 @@ def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
         part = exponent - without[name][0]
         assert part * walk + steps == Mono(), name
         assert not part.axes - {"batch", "tokens"}
-
-
-def test_heavy_ball_sgd_step_does_not_shrink_with_the_horizon():
-    # a recorded engine finding, not an intended rule: SGD's lr reads a normalised first moment (lr = h - a), but heavy
-    # ball executes the uncorrected sum, gain 1/(1 - beta1) = D/B on the slow clock, so one stored step is O(1) in B
-    # and D and the run's displacement grows as D/B instead of staying O(1)
-    d = derive(mlp())
-    without, scheduled = ratio(d, SGD), ratio(d, SGD, WEAK)
-    assert all(scheduled[name][0] == without[name][0] for name in without)
 
 
 def test_muon_vector_groups_take_its_fixed_memory_adam():
