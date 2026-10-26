@@ -3,8 +3,9 @@
 by the executed op, Q/K/V/Y/gA as G-var minus eta times the exact OUTER average of the summed Adam updates, scores,
 outputs and <gA, V>_n as moments) equals the shipped `EngineOptimizer` Adam run of the attention network at finite
 width, and the run is the engine's muP Adam rule set (`derive_for`) in another gauge. `AttnProg` is the same program
-as a spec for `_limit_m`; the limit (`attention_adam_t_steps_limit`, S = d = 2, T = 1) is checked against a Monte Carlo
-of its ideal program (outer averages over the limit samples)."""
+as a spec for `_limit_m`: the proved one-position limit (`attention_adam_one_position_limit`, S = 1, T = 2) is checked
+against a Monte Carlo of its ideal program; S = d = 2 is checked the same way as numerical evidence only (its step-1
+W_O limit pivots are 0, `attention_adam_step1_pivots_fail`, so no Lean theorem covers it)."""
 from __future__ import annotations
 
 import math
@@ -394,41 +395,60 @@ def test_attention_program_spec_is_the_executed_program():
                     assert abs(m[ap.idx(("dp", t, p, q))] - float(dP[p, q])) < 1e-10
 
 
-ATT_X, ATT_Y = np.array([[1.0, 0.3], [-0.4, 1.2]]), np.array([0.5, -1.0])      # S = d = 2, independent tokens
-ATT_KEYS = ([("fm", 1, p) for p in range(2)] + [("sc", 1, p, q) for p in range(2) for q in range(2)]
-            + [("dp", 0, p, q) for p in range(2) for q in range(2)])
-
-
-def _att_limit(wo_outer, seeds, samples=3000):
-    """`Prog.momLim` of ATT_KEYS (T = 1) by Monte Carlo of the ideal program (`_limit_m`, outer functions as averages
-    over the limit samples), averaged over independent seeds; returns (mean, s.e.)."""
-    ap = AttnProg(ATT_X, ATT_Y, 1, wo_outer)
-    v = np.array([[_limit_m(ap.prog(), samples=samples, seed=s)[3][ap.idx(k)] for k in ATT_KEYS]
-                  for s in range(seeds)])
+def _mc_limit(ap_args, keys, seeds, samples):
+    """The ideal program's limit moments of `keys` by Monte Carlo (`_limit_m`, outer functions as averages over the
+    limit samples), averaged over independent seeds; returns (mean, s.e.)."""
+    ap = AttnProg(*ap_args)
+    v = np.array([[m[ap.idx(k)] for k in keys]
+                  for m in (_limit_m(ap.prog(), samples=samples, seed=s)[3] for s in range(seeds))])
     return v.mean(axis=0), v.std(axis=0, ddof=1) / math.sqrt(seeds)
 
 
-@pytest.mark.slow
-def test_attention_adam_t_steps_limit():
-    """`attention_adam_t_steps_limit` at S = d = 2, T = 1 (the step-1 W_O pivots are a hypothesis there; this checks
-    the limit numerically): the executed outputs f_1p, scores sc_1pq and attendBackP dp_0pq approach the ideal
-    program's Monte Carlo limit, and the limit without W_O's forward outer term is rejected.
-
-    Calibration: the limit's Monte Carlo s.e. (8 seeds of 3000 samples) and the executed s.e. (16 seeds at n = 2048)
-    are measured here; z = 4 on their combination (~0.07 for f_11). The Monte Carlo's O(1/samples) bias (f*_11 moves
-    by 0.03 from 2000 to 4000 samples, 12 and 6 seeds) is below it; the mutation (3 seeds) moves f*_11 by ~0.13
-    (measured: null |mean - lim| / bound <= 0.6 per key, mutation 1.6)."""
-    lim, se_lim = _att_limit(True, seeds=8)
-    mut, _ = _att_limit(False, seeds=3)
-    ap = AttnProg(ATT_X, ATT_Y, 1)
-    vals = {n: np.array([[m[ap.idx(k)] for k in ATT_KEYS]
+def _check_limit(x, y, T, keys, zero_keys, samples, seeds_lim, seeds_exec):
+    """Executed moments at n = 128 and 2048 against the Monte Carlo limit: the RMS gap shrinks with the width, the
+    n = 2048 means lie within z = 4 combined standard errors (both measured here) of the limit on the discriminating
+    `keys`, the limit without W_O's forward outer term is rejected, and on `zero_keys` (limit exactly 0) both the
+    executed means and the Monte Carlo are within that bound of 0. Returns (mean, limit, mutated limit, bound)."""
+    lim, se = _mc_limit((x, y, T), keys + zero_keys, seeds_lim, samples)
+    mut, _ = _mc_limit((x, y, T, False), keys, max(2, seeds_lim // 2), samples)
+    ap = AttnProg(x, y, T)
+    vals = {n: np.array([[m[ap.idx(k)] for k in keys + zero_keys]
                          for m in (run_program(ap.prog(), n, torch.Generator().manual_seed(1000 * n + s),
-                                               shared=(0, 1, 2, 3))[1] for s in range(seeds))])
-            for n, seeds in ((128, 8), (2048, 16))}
-    assert abs(lim[1]) > 0.2                                          # the outputs move by Θ(1) in one step
+                                               shared=(0, 1, 2, 3))[1] for s in range(reps))])
+            for n, reps in ((128, seeds_exec // 2), (2048, seeds_exec))}
     rms = {n: np.sqrt(((v - lim) ** 2).mean(axis=0)) for n, v in vals.items()}
     assert np.all(rms[2048] < rms[128]), rms                          # the gap shrinks with the width
-    bound = 4 * np.sqrt(se_lim ** 2 + vals[2048].var(axis=0, ddof=1) / len(vals[2048]))
+    bound = 4 * np.sqrt(se ** 2 + vals[2048].var(axis=0, ddof=1) / len(vals[2048]))
     mean = vals[2048].mean(axis=0)
-    assert np.all(np.abs(mean - lim) < bound), (mean, lim, bound)
-    assert np.abs(mean - mut).max() > bound[np.abs(mean - mut).argmax()], (mean, mut, bound)   # rejected
+    k = len(keys)
+    assert np.all(np.abs(lim[:k]) > 2 * bound[:k]), (lim, bound)     # the keys discriminate
+    assert np.all(np.abs(mean[:k] - lim[:k]) < bound[:k]), (mean, lim, bound)
+    assert np.all(np.abs(mean[k:]) < bound[k:]) and np.all(np.abs(lim[k:]) < bound[k:]), (mean, lim, bound)
+    return mean[:k], lim[:k], mut, bound[:k]
+
+
+@pytest.mark.slow
+def test_attention_adam_one_position_limit():
+    """`attention_adam_one_position_limit` (S = 1, d = 2, T = 2, squared loss with target 1, so ℓ' ≠ 0 at the limit
+    outputs): the executed outputs f_1, f_2 and attendBackP dp_1 approach the ideal program's Monte Carlo limit
+    (|f*_1| ≈ 0.9, |f*_2| ≈ 1.6), f_0 and the scores (W_Q, W_K never move, sc_t = sc_0) have limit 0, and the limit
+    without W_O's forward outer term (f*_1 ≈ 0.64, f*_2 ≈ 1.23) is rejected with margin > 3 bounds."""
+    mean, lim, mut, bound = _check_limit(np.array([[1.0, 0.5]]), np.array([1.0]), 2,
+                                         [("fm", 1, 0), ("fm", 2, 0)], [("fm", 0, 0), ("sc", 0, 0, 0), ("sc", 2, 0, 0)],
+                                         samples=2000, seeds_lim=4, seeds_exec=8)
+    assert np.all(np.abs(mean - mut) > 3 * bound), (mean, mut, bound)
+
+
+@pytest.mark.slow
+def test_attention_two_positions_numerical():
+    """Numerical evidence OUTSIDE every theorem (S = d = 2, T = 1): the step-1 W_O limit pivots vanish
+    (`attention_adam_step1_pivots_fail`), so no Lean theorem covers this limit; this only checks that the executed
+    program approaches the Monte Carlo of the ideal program. Discriminating key f_11 (|f*_11| ≈ 0.45, bound ≈ 0.07;
+    f*_0p = 0, so the output moves by Θ(1) in one step); f_0p and dp_0pq have limit 0 (v_0 and the transposed G-var of
+    W_O at step 0 are fresh); the limit without W_O's forward outer term (f*_11 ≈ 0.31) is rejected with margin > 1.5
+    bounds (measured 1.6)."""
+    mean, lim, mut, bound = _check_limit(np.array([[1.0, 0.3], [-0.4, 1.2]]), np.array([0.5, -1.0]), 1,
+                                         [("fm", 1, 1)], [("fm", 0, p) for p in range(2)] +
+                                         [("dp", 0, p, q) for p in range(2) for q in range(2)],
+                                         samples=3000, seeds_lim=8, seeds_exec=16)
+    assert np.all(np.abs(mean - mut) > 1.5 * bound), (mean, mut, bound)

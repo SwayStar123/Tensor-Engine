@@ -184,9 +184,9 @@ def test_norm_adam_t_steps_limit():
     program's Monte Carlo limit, and the limit computed without the norm scale s(μ_t) is rejected.
 
     Calibration: the limit's Monte Carlo s.e. (4 seeds) and the executed runs' s.e. (8 seeds at n = 2048) are measured
-    here; z = 4 on their combination (bound ~0.02). The Monte Carlo's own O(1/samples) bias (~0.003 at 4000 samples:
-    f*_1 moves by 0.009 from 1000 to 4000 samples, 16 seeds each) and the executed O(1/n) bias at n = 2048 are below
-    it; the mutation moves f*_1, f*_2 by ~0.06."""
+    here; z = 4 on their combination (bound ~0.02). The Monte Carlo's O(1/samples) bias was not resolved above noise
+    (f*_1 at 1000 vs 4000 samples, 16 seeds each: 0.009 ± 0.005), nor the executed O(1/n) bias at n = 2048; neither is
+    included in the bound. The mutation moves f*_1, f*_2 by ~0.06."""
     lim, se_lim = _limit_f(True, seeds=4)
     mut, _ = _limit_f(False, seeds=2)
     assert abs(lim[1] - lim[0]) > 0.1                                 # Θ(1) change of the output along training
