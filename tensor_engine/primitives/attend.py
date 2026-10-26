@@ -7,7 +7,7 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
+from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, TRAINED_GAIN_READING, Coherence, GradientScale
 from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
@@ -17,6 +17,7 @@ from .base import Accumulation, Primitive, RegimeRead, count_attrs, finite_keys,
 
 class Attend(Primitive):
     kind = "attend"
+    sums = "declared"
     assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
 
@@ -100,16 +101,19 @@ class Attend(Primitive):
         return (1,)  # sum_k p_k v_k: linear in the values
 
     def accumulations(self, op, d):
-        """The weighted sum of the values over the keys; backward, the values' gradient over the queries and the
-        weights' gradient over the value dims: at the derivation's trained scales and training gradients."""
+        """Trained readings: the values weighted over the keys; backward, a value's gradient over the queries (the
+        graph's positions, `Graph.seq`) and the weights' gradient over the value dims."""
         probs, v = op.inputs
-        out, keys = op.output.name, op.attrs["keys"]
-        sums = [Accumulation("values", keys, d.trained(out) - d.trained(probs.name) - d.trained(v.name))]
+        out, trained = op.output.name, (TRAINED_GAIN_READING,)
+        sums = [Accumulation("values", op.attrs["keys"], d.trained(out) - d.trained(probs.name) - d.trained(v.name),
+                             trained)]
         g = d.grad.get(out)
         if g is not None and d.grad.get(v.name) is not None:
-            sums.append(Accumulation("value gradient", keys, d.grad[v.name] - d.trained(probs.name) - g))
+            sums.append(Accumulation("value gradient", d.graph.seq, d.grad[v.name] - d.trained(probs.name) - g,
+                                     trained))
         if g is not None and d.grad.get(probs.name) is not None:
-            sums.append(Accumulation("weight gradient", v.size - probs.size, d.grad[probs.name] - g - d.trained(v.name)))
+            sums.append(Accumulation("probability gradient", v.size - probs.size,
+                                     d.grad[probs.name] - g - d.trained(v.name), trained))
         return tuple(sums)
 
     def carried(self, op):

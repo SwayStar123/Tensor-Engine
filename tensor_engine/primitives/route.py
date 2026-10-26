@@ -38,7 +38,7 @@ from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, RO
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..sde import Exposure
-from .base import Primitive, undeclared
+from .base import Primitive
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -85,8 +85,7 @@ class Route(Primitive):
 
     builders = ("route",)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its routed sums")
+    undeclared_sums = "its routed sums"
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

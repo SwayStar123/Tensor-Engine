@@ -33,7 +33,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, RegimeRead, undeclared
+from .base import Primitive, RegimeRead
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -106,8 +106,7 @@ class DeltaRule(Primitive):
 
     builders = ("delta_rule",)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its recurrent state sums")
+    undeclared_sums = "its recurrent state sums"
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:

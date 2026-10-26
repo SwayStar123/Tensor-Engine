@@ -25,8 +25,7 @@ class StopGradient(Primitive):
 
     builders = ("stop_gradient",)
 
-    def accumulations(self, op, d):
-        return ()
+    sums = "none"  # the identity forward, no backward
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

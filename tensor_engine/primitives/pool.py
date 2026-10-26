@@ -34,7 +34,7 @@ from ..capture import Law, averaged
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from .base import Primitive, RegimeRead, undeclared
+from .base import Primitive, RegimeRead
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -56,8 +56,7 @@ class Pool(Primitive):
 
     builders = ("pool",)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its pooled sum and weight gradient")
+    undeclared_sums = "its pooled sum and weight gradient"
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,

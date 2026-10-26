@@ -22,8 +22,7 @@ class Offset(Primitive):
 
     builders = ("offset",)
 
-    def accumulations(self, op, d):
-        return ()  # adds a fixed table elementwise
+    sums = "none"  # adds a fixed table elementwise
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:

@@ -21,7 +21,7 @@ from ..capture import averaged
 from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, undeclared, weight_std
+from .base import Primitive, weight_std
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -39,8 +39,7 @@ class ShortConv(Primitive):
 
     builders = ("shortconv",)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its convolution sums and weight gradient")
+    undeclared_sums = "its convolution sums and weight gradient"
 
     def local_along(self, op, dim, index):
         return True                             # depthwise over a fixed window of positions

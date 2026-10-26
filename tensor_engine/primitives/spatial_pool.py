@@ -1,6 +1,6 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
 from .. import provenance, rules
-from .base import passes, undeclared
+from .base import passes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -68,8 +68,7 @@ class SpatialPool(Reshape):
 
     claims = ()
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its pooled sum")
+    undeclared_sums = "its pooled sum"
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""

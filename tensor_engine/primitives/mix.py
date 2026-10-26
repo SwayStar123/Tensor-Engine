@@ -26,7 +26,7 @@ from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM
                       WEIGHTED_SUM_VJP)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import ALL, SCALE, Primitive, passes, undeclared
+from .base import ALL, SCALE, Primitive, passes
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -75,8 +75,7 @@ class Mix(Primitive):
 
     builders = ("mix",)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its stream mixing sums")
+    undeclared_sums = "its stream mixing sums"
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

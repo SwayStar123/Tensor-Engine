@@ -4,8 +4,8 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
-                           GradientScale, Stated, Structure)
+from ..assumptions import (TRAINED_GAIN_READING, USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION,
+                           VANISHING_Z_DOT, GradientScale, Stated, Structure)
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, ROUTED_EFFECTIVE_POSITIONS, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
@@ -42,6 +42,7 @@ ROUTED_SIGN_COHERENCE = Stated(
 
 class Linear(Primitive):
     kind = "linear"
+    sums = "declared"
     equivariant = True
     affine = True
     output_factor = True
@@ -257,11 +258,12 @@ class Linear(Primitive):
         x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
         entry = mono_max([scale for scale in (s.sigma, s.grown) if scale is not None])  # the weight's trained entries
         factor = derived_factor(op, d)
-        sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x))]
+        trained = (TRAINED_GAIN_READING,)
+        sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if op.inputs[0].producer is not None and d.grad.get(x) is not None:    # a graph input's gradient is not formed
             p = d.params[op.param.name]
             contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
-            sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out))
+            sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out, trained))
         if op.param.trainable:
             sums.append(weight_gradient(op, d, _positions(op)))
         return tuple(sums)

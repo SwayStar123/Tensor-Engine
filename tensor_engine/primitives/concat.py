@@ -23,8 +23,7 @@ class Concat(Primitive):
 
     builders = ("concat",)
 
-    def accumulations(self, op, d):
-        return ()  # joins operands
+    sums = "none"  # joins operands
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",

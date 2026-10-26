@@ -23,6 +23,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    sums = "declared"
     elementwise = True
     layout_preserving = True
     equivariant = True

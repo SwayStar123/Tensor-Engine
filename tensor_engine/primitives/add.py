@@ -21,8 +21,7 @@ class Add(Primitive):
 
     builders = ("add",)
 
-    def accumulations(self, op, d):
-        return ()  # two operands: an O(1) sum, not an accumulation
+    sums = "none"  # two operands: an O(1) sum, not an accumulation
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

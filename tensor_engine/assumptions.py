@@ -285,9 +285,15 @@ MEAN_INDEPENDENT_ROUNDING = Stated(
 
 BOUNDED_PARTIAL_SUMS = Stated(
     "bounded partial sums",
-    "every partial sum of a recursively computed sum has second moment at most the whole sum's (true when the terms "
-    "have nonnegative pairwise correlations, in any order, e.g. the `rules.sum_gains` model); the computed partial "
-    "sums are read as the exact ones, to first order in u K")
+    "every partial sum of a recursively computed sum has second moment at most the whole sum's (true, in any order, "
+    "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
+    "partial sums are read as the exact ones, to first order in u K")
+
+TRAINED_GAIN_READING = Stated(
+    "trained gain reading",
+    "a sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "
+    "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
+    "is early there")
 
 
 @dataclass(frozen=True)

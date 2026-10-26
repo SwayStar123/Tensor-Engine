@@ -54,8 +54,7 @@ class Dropout(Primitive):
 
     builders = ("dropout",)
 
-    def accumulations(self, op, d):
-        return ()  # elementwise
+    sums = "none"  # elementwise
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,

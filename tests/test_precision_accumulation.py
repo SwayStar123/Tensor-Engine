@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, Mono, derive, parameterize
+from tensor_engine.assumptions import TRAINED_GAIN_READING
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import MLP
@@ -94,7 +95,7 @@ def run(width: float, seq: int, batch: int, seed: int = 0, setup: str = "block",
     graph, _, base, _, input_dim = SETUPS[setup]
     x = torch.randn(batch, seq, model.shape.size(graph, input_dim), dtype=torch.float64)
     (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
-    (logits * torch.randn_like(logits)).sum().backward()
+    (logits * torch.randn_like(logits)).sum().backward(retain_graph=True)    # kept for input-gradient contributions
     return model, {"x": x, "@layers": recorded, **{name: values[0] for name, values in recorded.items()}}
 
 
@@ -189,6 +190,67 @@ def _depth(model, rec):
     return writes[..., 1:], writes.sum(-1), layers["res"][-1]
 
 
+def _contribution(output, operand):
+    """The op's own part of ``operand``'s gradient: its output's gradient pulled back through the shipped graph (this
+    also adds it to ``operand``'s retained .grad, so read that first)."""
+    contribution, = torch.autograd.grad(output, operand, output.grad, retain_graph=True)
+    return contribution
+
+
+def _depth_gradient(model, rec):
+    """The stream gradient at its start: the top's, then each block's branch gradient from the last block down."""
+    layers = rec["@layers"]
+    shipped, top = rec["stream"].grad.clone(), layers["res"][-1].grad    # read before `_contribution` adds to them
+    inputs = [rec["stream"]] + layers["res"][:-1]
+    branches = [_contribution(ln, h) for ln, h in zip(layers["ln"], inputs)]
+    terms = torch.stack([top] + branches[::-1], -1)
+    return terms[..., 1:], terms.sum(-1), shipped
+
+
+def _weighted_gradient(model, rec):
+    """sum_k p_k g_k for the query seeing every key; the scores' gradient is p (g - that sum)."""
+    p, g = _last_query(rec["probs"]), _last_query(rec["probs"].grad)
+    terms = p * g
+    return terms, p * (g - terms.sum(-1, keepdim=True)), _last_query(rec["scores"].grad)
+
+
+def _query_gradient(model, rec):
+    f = model.factor(model.graph.tensors["scores"].producer)
+    ds = rec["scores"].grad[:, -1]                                          # (B, Tk, H): the query seeing every key
+    terms = (ds[..., None] * rec["W_k"]).permute(0, 2, 3, 1)                # (B, H, d, Tk)
+    return terms, f * terms.sum(-1), rec["W_q"].grad[:, -1]
+
+
+def _key_gradient(model, rec):
+    f = model.factor(model.graph.tensors["scores"].producer)
+    ds = rec["scores"].grad[:, :, 0]                                        # (B, Tq, H): key 0, seen by every query
+    terms = (ds[..., None] * rec["W_q"]).permute(0, 2, 3, 1)                # (B, H, d, Tq)
+    return terms, f * terms.sum(-1), rec["W_k"].grad[:, 0]
+
+
+def _radial_gradient(name):
+    """sum_i xhat_i (gain g)_i of an RMSNorm: its input gradient is (gain g - xhat that sum / n) / rms."""
+    def terms(model, rec):
+        op, _, gain, _ = weight(model, name)
+        x = rec[op.inputs[0].name]
+        rms = torch.sqrt(x.pow(2).mean(-1, keepdim=True) + op.attrs["eps"])
+        xhat, wg = x / rms, gain * rec[name].grad
+        t = xhat * wg
+        return t, (wg - xhat * t.sum(-1, keepdim=True) / x.shape[-1]) / rms, _contribution(rec[name], x)
+    return terms
+
+
+def _mean_gradient(model, rec):
+    """sum_i (gain g)_i of a LayerNorm: its input gradient is (gain g - that sum / n - xhat mean(xhat gain g)) / sd."""
+    op, _, gain, _ = weight(model, "ln_f")
+    x = rec[op.inputs[0].name]
+    centred = x - x.mean(-1, keepdim=True)
+    sd = torch.sqrt(centred.pow(2).mean(-1, keepdim=True) + op.attrs["eps"])
+    xhat, wg = centred / sd, gain * rec["ln_f"].grad
+    computed = (wg - wg.sum(-1, keepdim=True) / x.shape[-1] - xhat * (xhat * wg).mean(-1, keepdim=True)) / sd
+    return wg, computed, _contribution(rec["ln_f"], x)
+
+
 def _copies_gradient(model, rec):
     terms = rec["copied"].grad.movedim(-2, -1)                             # (B, T, d, copies)
     return terms, terms.sum(-1), rec["W_in"].grad
@@ -217,18 +279,27 @@ CASES = {
     ("softmax", "denominator"): ("block", "probs", "seq", _denominator),
     ("attend", "values"): ("block", "attn", "seq", _values),
     ("attend", "value gradient"): ("block", "attn", "seq", _value_gradient),
-    ("attend", "weight gradient"): ("block", "attn", "width", _probability_gradient),
+    ("attend", "probability gradient"): ("block", "attn", "width", _probability_gradient),
+    ("softmax", "weighted gradient"): ("block", "probs", "seq", _weighted_gradient),
+    ("contract", "query gradient"): ("block", "scores", "seq", _query_gradient),
+    ("contract", "key gradient"): ("block", "scores", "seq", _key_gradient),
+    ("norm", "radial gradient"): ("stack", "ln", "width", _radial_gradient("ln")),
+    ("norm", "mean gradient"): ("block", "ln_f", "width", _mean_gradient),
+    ("residual", "depth gradient"): ("stack", "res", "depth", _depth_gradient),
     ("residual", "depth"): ("stack", "res", "depth", _depth),
     ("expand", "copies gradient"): ("copies", "copied", "width", _copies_gradient),
 }
-# Sums whose growth is checked only against the bound: a causal key's value gradient weights its queries by ~1/query,
-# so its late terms are tiny next to the partial sum and the measured slope is noisy (0.37-0.70 per octave of seq).
-BOUND_ONLY = {("attend", "value gradient")}
-# Declared gains that are trained readings (`Derivation.trained`, training gradients, a stream's own changes adding
-# coherently over depth), which init cannot show; the linear forward's is measured after training in
-# `test_trained_readout_forward_gain`.
-TRAINED_GAINS = {("contract", "contraction"), ("attend", "values"), ("attend", "value gradient"),
-                 ("attend", "weight gradient"), ("residual", "depth"), ("expand", "copies gradient")}
+# Sums whose growth is checked only against the bound: a causal key's gradients weight its queries by ~1/query, so
+# their late terms are tiny next to the partial sum and the slope is noisy (synthetic g_q / q terms in fp16, K = 16 to
+# 4096, 512 rows: per-octave slopes 0.37-0.70, round to nearest and stochastic).
+BOUND_ONLY = {("attend", "value gradient"), ("contract", "key gradient")}
+# Declared gains that are trained readings (`TRAINED_GAIN_READING`), which init cannot show. Measured after training:
+# the linear forward's (`test_trained_readout_forward_gain`) and the residual depth's
+# (`test_trained_depth_gain_is_an_upper_bound`); the others are unvalidated.
+TRAINED_GAINS = {("contract", "contraction"), ("contract", "query gradient"), ("contract", "key gradient"),
+                 ("attend", "values"), ("attend", "value gradient"), ("attend", "probability gradient"),
+                 ("softmax", "weighted gradient"), ("norm", "radial gradient"), ("norm", "mean gradient"),
+                 ("residual", "depth"), ("residual", "depth gradient"), ("expand", "copies gradient")}
 SIZES = {"width": [(w, 8, 64, 1.0) for w in WIDTHS], "seq": [(1.0, t, 64, 1.0) for t in SEQS],
          "batch": [(1.0, 16, b, 1.0) for b in BATCHES], "depth": [(1.0, 8, 16, r) for r in (1, 2, 4, 8, 16)]}
 
@@ -240,19 +311,21 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 
 
 def test_every_primitive_states_its_sums():
-    """Each primitive overrides `accumulations`: () when it sums nothing, `undeclared` (raises) when its sums are not
-    declared yet, else a declaration that reads the op (and has a conformance case)."""
-    sum_free, undeclared, declaring = set(), set(), set()
-    for kind, p in PRIMITIVES.items():
-        assert "accumulations" in type(p).__dict__, kind
-        try:
-            assert p.accumulations(None, None) == (), kind
-            sum_free.add(kind)
-        except NotImplementedError:
-            undeclared.add(kind)
-        except (AttributeError, TypeError):
-            declaring.add(kind)
+    """Every primitive states its sums by its marker: ``undeclared_sums`` (it raises), ``sums = "none"`` (the base
+    rule returns none), or ``sums = "declared"`` (its own rule, with conformance cases)."""
+    undeclared = {kind for kind, p in PRIMITIVES.items() if p.undeclared_sums}
+    sum_free = {kind for kind, p in PRIMITIVES.items() if p.sums == "none" and kind not in undeclared}
+    declaring = {kind for kind, p in PRIMITIVES.items() if p.sums == "declared" and kind not in undeclared}
+    assert undeclared | sum_free | declaring == set(PRIMITIVES)
+    for kind in undeclared:
+        with pytest.raises(NotImplementedError, match="not declared"):
+            PRIMITIVES[kind].accumulations(None, None)
+    assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
+    assert all(type(PRIMITIVES[kind]).accumulations is not Primitive.accumulations for kind in declaring)
     assert declaring == {kind for kind, _ in CASES}
+    for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
+        setup, name, *_ = CASES[case]
+        assert TRAINED_GAIN_READING in declared(setup, name, case[1]).assumes, case
     assert {(op.kind, s.what) for graph, d, *_ in SETUPS.values() for op in graph.ops
             for s in of(op).accumulations(op, d)} == set(CASES)
     assert {"grouped", "hyper_residual", "mix", "position_reduce", "sink_softmax"} <= undeclared
@@ -356,7 +429,9 @@ def test_conformance(case):
 
 def test_trained_readout_forward_gain():
     """The readout's forward gain is a trained reading (fan-in: its grown part, aligned with the inputs it was trained
-    on, dominates its entries); measured after Adam steps on a fixed batch, against the init reading fan-in / 2."""
+    on, dominates its entries); measured after Adam steps on a fixed batch, against the init reading fan-in / 2.
+    Tolerance: at this lr and step count three seeds gave slopes 0.94-0.98 (0.94-1.16 at 30 steps; 0.77-0.87 at lr
+    3e-2, where the grown part no longer acts like one aligned update), so SLOPE_TOL is twice the seed spread here."""
     declared_gain = float(declared("block", "unembed", "forward").gain.get("width"))
     widths, gains = (0.5, 1, 2, 4), {}
     for steps in (0, 50):
@@ -376,9 +451,39 @@ def test_trained_readout_forward_gain():
                 _, _, w, _ = weight(model, "unembed")
                 terms = rows(rec["ln_f"][0][..., None, :] * w)
             gains[steps].append(float(terms.sum(1).pow(2).mean().sqrt() / terms.pow(2).mean().sqrt()))
-    assert declared_gain == 1
     assert slope(widths, gains[0]) == pytest.approx(0.5, abs=SLOPE_TOL)
     assert slope(widths, gains[50]) == pytest.approx(declared_gain, abs=SLOPE_TOL)
+
+
+def test_trained_depth_gain_is_an_upper_bound():
+    """The residual's depth gain L is a trained reading (`TRAINED_GAIN_READING`): own changes add coherently over the
+    blocks. Measured on the branch writes at init (L / 2) and after 30 Adam steps on a fixed batch, the slope moves off
+    L / 2 but stays well below L (0.62 after 30 steps, 0.62-0.68 after 100 at lr 1e-2 / 3e-2, L = 4 to 16): the
+    reading is an upper bound, not attained at this horizon, so `breaks` is early here."""
+    graph, d, *_ = SETUPS["stack"]
+    assert TRAINED_GAIN_READING in declared("stack", "res", "depth").assumes
+    declared_gain = float(declared("stack", "res", "depth").gain.get("depth"))
+    blocks, gains = (4, 8, 16), {}
+    for steps in (0, 30):
+        gains[steps] = []
+        for count in blocks:
+            model = model_at(1.0, 0, "stack", count / 4)
+            torch.manual_seed(100)
+            x = torch.randn(16, 8, 16, dtype=torch.float64)
+            target = torch.randn(16, 8, 8, dtype=torch.float64)
+            optimizer = torch.optim.Adam(param_groups(model, 1e-2))
+            for _ in range(steps):
+                optimizer.zero_grad()
+                (y,), _ = model(None, inputs={"x": x})
+                ((y - target) ** 2).mean().backward()
+                optimizer.step()
+            with torch.no_grad():
+                _, rec = model(None, record=True, inputs={"x": x})
+                f = model.factor(graph.tensors["res"].producer)
+                writes = torch.stack([f * b for b in rec["W_b"]], -1).reshape(-1, count)
+            gains[steps].append(float(writes.sum(1).pow(2).mean().sqrt() / writes.pow(2).mean().sqrt()))
+    assert slope(blocks, gains[0]) == pytest.approx(0.5, abs=SLOPE_TOL)
+    assert slope(blocks, gains[0]) < slope(blocks, gains[30]) < declared_gain
 
 
 @pytest.mark.parametrize("stochastic, exponent", [(False, 1), (True, Fraction(1, 2))])

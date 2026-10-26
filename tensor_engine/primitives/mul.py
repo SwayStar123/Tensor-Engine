@@ -20,8 +20,7 @@ class Mul(Primitive):
 
     builders = ("mul",)
 
-    def accumulations(self, op, d):
-        return ()  # elementwise
+    sums = "none"  # elementwise
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

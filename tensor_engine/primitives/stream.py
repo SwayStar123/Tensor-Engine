@@ -19,8 +19,7 @@ class Stream(Primitive):
 
     builders = ("stream",)
 
-    def accumulations(self, op, d):
-        return ()  # starts a stream; its blocks' writes are summed by the stream's update ops
+    sums = "none"  # starts a stream; its blocks' writes are summed by the stream's update ops
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:

@@ -13,6 +13,7 @@ from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes, weight_gradien
 
 class Bias(Primitive):
     kind = "bias"
+    sums = "declared"
     elementwise = True
     layout_preserving = True
     equivariant = True

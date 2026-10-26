@@ -3,7 +3,7 @@ from ..assumptions import Stated
 from ..capture import averaged
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
-from .base import POSITION, Primitive, passes, undeclared
+from .base import POSITION, Primitive, passes
 from .feature_reduce import linear_reduction_delta, linear_reduction_forward
 
 
@@ -30,8 +30,7 @@ class PositionReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its reduction over positions")
+    undeclared_sums = "its reduction over positions"
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient

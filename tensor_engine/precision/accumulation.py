@@ -29,8 +29,7 @@ class Rounding(Choice):
 
 @dataclass(frozen=True)
 class AccumulationError:
-    """One sum's relative error with a ``format`` accumulator; base values are the bounds at the caller's base length
-    K0 (u sqrt(K0), u_r K0, u K0^rho), so each `Quantity` is its bound exactly."""
+    """One sum's relative error with a ``format`` accumulator; base values are the bounds at the caller's K0."""
     op: str                     # the op's output tensor
     sum: Accumulation
     format: Format
@@ -72,7 +71,7 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     nearest = rounding == Rounding.NEAREST
     error = Quantity(k / 2, None if base is None else u * math.sqrt(base))
     worst = Quantity(k, None if base is None else (u if nearest else 2 * u) * base)
-    stated = (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING,) if nearest else ())
+    stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING,) if nearest else ())
     if not nearest:
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
     rho, why = _gain_fraction(gain, k)

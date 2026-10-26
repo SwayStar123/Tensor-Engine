@@ -8,7 +8,7 @@ from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import MixingBound, Primitive, RegimeRead, undeclared
+from .base import MixingBound, Primitive, RegimeRead
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
@@ -63,8 +63,7 @@ class Sinkhorn(Primitive):
 
     builders = ("sinkhorn",)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its normalisation sums")
+    undeclared_sums = "its normalisation sums"
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN

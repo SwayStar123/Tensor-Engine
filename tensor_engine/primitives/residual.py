@@ -8,13 +8,14 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
+from ..assumptions import (DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING,
+                           Coherence, Stated)
 from ..capture import Law, factor_scale, join, join_scaled, leading_indices, renormalized
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from .base import POSITION, Accumulation, Primitive, mix, passes, undeclared
+from .base import POSITION, Accumulation, Primitive, backward_coherence, mix, passes, undeclared
 
 
 def _normalized(op) -> bool:
@@ -23,6 +24,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    sums = "declared"
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
@@ -34,8 +36,8 @@ class Residual(Primitive):
     builders = ("residual",)
 
     def accumulations(self, op, d):
-        """The stream's sum of one branch write per block over its depth: each part of the branch (init, own change,
-        propagated change) adds over the blocks as the forward rule and `rules.depth_coherence` read it."""
+        """Over the depth: one branch write per block, its init, own and propagated parts adding as the forward rule
+        and `rules.depth_coherence` read them; backward, one branch gradient per block."""
         if _normalized(op):
             undeclared(self.kind, "a normalised stream's renormalisation and step weight gradient")
         depth, branch, tied = op.attrs["depth"], op.inputs[1].name, rules.stream_depth_tied(op, d.assumptions)
@@ -45,7 +47,13 @@ class Residual(Primitive):
         present = [(scale, how) for scale, how in parts if scale is not None]
         gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
                 - mono_max([scale for scale, _ in present]))
-        return (Accumulation("depth", depth, gain),)
+        sums = (Accumulation("depth", depth, gain, (TRAINED_GAIN_READING,) if len(present) > 1 else ()),)
+        if d.grad.get(op.output.name) is None:
+            return sums
+        how, stated = backward_coherence(d)
+        if how == Coherence.INDEPENDENT:
+            how = rules.depth_coherence(rules.Channel.PROP, tied)     # untied blocks' Jacobians are independent
+        return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

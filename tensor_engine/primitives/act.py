@@ -27,8 +27,7 @@ class Act(Primitive):
 
     builders = ("act",)
 
-    def accumulations(self, op, d):
-        return ()  # elementwise
+    sums = "none"  # elementwise
 
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:

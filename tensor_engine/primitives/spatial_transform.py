@@ -17,8 +17,7 @@ class SpatialTransform(Primitive):
     affine = True
     builders = ("spatial_transform",)
 
-    def accumulations(self, op, d):
-        return ()  # padding and nearest resizing: its backward adds O(1) copies
+    sums = "none"  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):

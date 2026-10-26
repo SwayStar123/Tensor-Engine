@@ -14,6 +14,7 @@ from .base import Primitive, weight_gradient
 
 class Lerp(Primitive):
     kind = "lerp"
+    sums = "declared"
     elementwise = True
     layout_preserving = True
     affine = True

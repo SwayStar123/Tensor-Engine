@@ -11,8 +11,7 @@ class Zero(Primitive):
     affine = True
     builders = ("zero",)
 
-    def accumulations(self, op, d):
-        return ()
+    sums = "none"  # a constant
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

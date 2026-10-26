@@ -11,8 +11,7 @@ class Unfold(Reshape):
     builders = ("unfold",)
     claims = ()
 
-    def accumulations(self, op, d):
-        return ()  # a gather over a fixed window: its backward adds O(1) overlapping copies
+    sums = "none"  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

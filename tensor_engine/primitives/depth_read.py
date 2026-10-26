@@ -37,7 +37,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, base_std, undeclared
+from .base import Primitive, base_std
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -79,8 +79,7 @@ class DepthRead(Primitive):
 
     builders = ("depth_read",)
 
-    def accumulations(self, op, d):
-        undeclared(self.kind, "its sums over the depth stack and weight gradient")
+    undeclared_sums = "its sums over the depth stack and weight gradient"
 
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
