@@ -125,7 +125,9 @@ theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity 
 
 theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
   intro C μ ks act dact dl η lam ε0 hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb
-  exact Programs.GenX.MuonBatch.muon_batch_out_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb
+  exact ⟨Programs.GenX.MuonBatch.muon_batch_out_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb,
+    fun k φ hφ => Programs.GenX.MuonBatch.muon_batch_avg_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb
+      k hφ⟩
 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩

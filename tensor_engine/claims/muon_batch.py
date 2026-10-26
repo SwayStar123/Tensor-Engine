@@ -25,7 +25,7 @@ AREA = "MuonBatch"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup", "TensorEngine.Proofs.MuonBatch.PivotsRel",
                                  "TensorEngine.Proofs.MuonBatch.RankCap",
                                  "TensorEngine.Proofs.Programs.General.X.YLogistic",
-                                 "TensorEngine.Proofs.MuonBatch.Witness")
+                                 "TensorEngine.Proofs.MuonBatch.Witness", "TensorEngine.Proofs.MuonBatch.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")
 
 
@@ -214,6 +214,47 @@ MUON_BATCH_LIMIT = Claim(
   Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
 """ + _MLIM + """
+"""),
+)
+
+_HYPS_FWD = """0 < C.B → §FwdCond C act dact →
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
+  (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
+  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →"""
+
+TRAINED_LIMIT = """§trainB C μ ks act dact dl η lam (Programs.GenX.Muon.nzExec ε0) k t b
+          (Programs.eg (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
+            (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK
+            (Programs.GenX.thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
+              (§muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
+              (§muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ))
+          (""" + MOM_STAR + """)"""
+
+MUON_BATCH_TRAINED_AVERAGES = Claim(
+    name="muon_batch_trained_averages",
+    used_by=("the empirical distribution of the trained first layer, second layer and readout weights of the executed "
+             "batch Muon network converges at infinite width (the Muon analogue of `batch_mlp_trained_averages`)"),
+    statement=("The executed network of `muon_batch_executed` (`MuonBatch.muState`), under the hypotheses of "
+               "`muon_batch_dependent` (`MuonBatch.FwdCond`: nonsingular input Gram with act injective, or "
+               "ridge-separated inputs; act, act', ℓ'_b Lipschitz, act bounded, act' never 0 and not constant, ℓ'_b "
+               "never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1). For every t ≤ T, training input b < B, Lipschitz φ and "
+               "k ∈ {h1 on x_b, h2 on x_b, readout weights} (`MuonBatch.trainQ`), the average over the n coordinates "
+               "of φ(k-th quantity after t steps) converges in probability to E φ(trainB) with `MuonBatch.trainB` the "
+               "program's row functions h1B / h2B / vB at the limit row (`GenX.zG … thetaStarG`, ξ ~ N(0, I_K)) and "
+               "the limit moments. Proof: the quantities are `trainB` of the executed rows and moments "
+               "(`muState_out`); on an event of probability → 1 they are `trainB` of the clipped program "
+               "(`exec_clip_event`), whose averages converge by the law of large numbers with empirical moments "
+               "(`InProb.lln_mom`; `trainB` is jointly pseudo-Lipschitz). The three quantities are treated one at a "
+               "time. From iid N(0, 1) weights: `muon_batch_network_law`."),
+    terms=(),
+    lean_identity=lean_ns("""
+∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
+  """ + _HYPS_FWD + """
+  ∀ t ≤ C.T, ∀ b < C.B, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
+        |(∑ i, φ (§trainQ C μ ks act dact dl η lam ε0 Ws k t b i)) / n
+          - ∫ ξ, φ (""" + TRAINED_LIMIT + """) ∂(Programs.stdPi C.lay.tK)|})
+      Filter.atTop (nhds 0)
 """),
 )
 
@@ -413,6 +454,7 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_DEPENDENT,
+                             MUON_BATCH_TRAINED_AVERAGES,
                              MUON_BATCH_WITNESS,
                              MUON_RANK_CAP, MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED)
 

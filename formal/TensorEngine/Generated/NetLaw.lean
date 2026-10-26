@@ -248,18 +248,28 @@ def adam_batch_network_law_identity : Prop :=
         - ∫ ξ, f (fun e => Programs.AdamBatch.trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|})
         Filter.atTop (nhds 0))
 
-/-- The output conclusion of `muon_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`), Muon buffer 0, trained on the batch by t ≤ T executed steps (`MuonBatch.muRunD`: μP SGD on U and v, Muon on W, from any weights). Hypotheses of `muon_batch_dependent` (`MuonBatch.FwdCond`: a nonsingular input Gram with act injective, or ridge-separated inputs; act, act', ℓ'_b Lipschitz, act bounded, act' never 0 and not constant, ℓ'_b never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1; non-vacuity: `muon_batch_witness`). Then the output on every training input converges in probability to the limit moment. Proof: the program's state `muState` is `muRunD` from the network read from d + 2 distinct blocks (`MuonBatch.muState_eq`), whose law is `netLawD`; Newton–Schulz is continuous, so the run is measurable.
-    Used by: the output limit of `muon_batch_limit` (batch Muon) for the network's own iid-Gaussian initialization. -/
+/-- The output conclusion of `muon_batch_limit` and the conclusion of `muon_batch_trained_averages` under the iid NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`), Muon buffer 0, trained on the batch by t ≤ T executed steps (`MuonBatch.muRunD`: μP SGD on U and v, Muon on W, from any weights). Hypotheses of `muon_batch_dependent` (`MuonBatch.FwdCond`: a nonsingular input Gram with act injective, or ridge-separated inputs; act, act', ℓ'_b Lipschitz, act bounded, act' never 0 and not constant, ℓ'_b never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1; non-vacuity: `muon_batch_witness`). Then the output on every training input converges in probability to the limit moment, and the averages of Lipschitz φ of h1, h2 on x_b and of the readout weights (`MuonBatch.trainQD`) converge to their limits. Proof: the program's state `muState` is `muRunD` from the network read from d + 2 distinct blocks (`MuonBatch.muState_eq`), whose law is `netLawD`; Newton–Schulz is continuous, so the run is measurable.
+    Used by: the output limit of `muon_batch_limit` and the trained averages of `muon_batch_trained_averages` (batch Muon) for the network's own iid-Gaussian initialization. -/
 def muon_batch_network_law_identity : Prop :=
   ∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
     0 < C.B → Programs.GenX.MuonBatch.FwdCond C act dact →
     Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
     (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
     (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-    ∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+    ∀ t ≤ C.T, ∀ b < C.B,
+    (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
+        |BatchLimit.netOut act (Programs.GenX.MuonBatch.muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (Programs.GenX.MuonBatch.muRunD C μ ks act dact dl η lam ε0 θ t).1 (Programs.GenX.MuonBatch.muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 (C.x b)
+          - Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b))|}) Filter.atTop (nhds 0)) ∧
+    ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
-          |BatchLimit.netOut act (Programs.GenX.MuonBatch.muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (Programs.GenX.MuonBatch.muRunD C μ ks act dact dl η lam ε0 θ t).1 (Programs.GenX.MuonBatch.muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 (C.x b)
-            - Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b))|})
+          |(∑ i, φ (Programs.GenX.MuonBatch.trainQD C μ ks act dact dl η lam ε0 θ k t b i)) / n
+            - ∫ ξ, φ (Programs.GenX.MuonBatch.trainB C μ ks act dact dl η lam (Programs.GenX.Muon.nzExec ε0) k t b
+            (Programs.eg (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
+              (Programs.GenX.MuonBatch.muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK
+              (Programs.GenX.thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
+                (Programs.GenX.MuonBatch.muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
+                (Programs.GenX.MuonBatch.muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ))
+            (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)) ∂(Programs.stdPi C.lay.tK)|})
         Filter.atTop (nhds 0)
 
 /-- The output conclusion of `muon_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T executed steps (`Muon.muRun`: μP SGD on U and v, Muon on W). Same hypotheses (act, act', ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1). Then the output converges in probability to the limit moment f*_t. Non-vacuity (second conjunct): tanh with the logistic loss satisfies every activation and loss hypothesis.

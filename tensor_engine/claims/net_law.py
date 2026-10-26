@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .adam_batch import TRANSPOSED_PIVOT, lean_ns as adam_batch_ns
 from .adam_limit import PIVOT
-from .muon_batch import MOM_STAR, lean_ns as muon_batch_ns
+from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
@@ -396,14 +396,18 @@ _MRUND = "(§muRunD C μ ks act dact dl η lam ε0 θ t)"
 
 MUON_BATCH_NETWORK_LAW = Claim(
     name="muon_batch_network_law",
-    used_by="the output limit of `muon_batch_limit` (batch Muon) for the network's own iid-Gaussian initialization",
-    statement=("The output conclusion of `muon_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) "
+    used_by=("the output limit of `muon_batch_limit` and the trained averages of `muon_batch_trained_averages` (batch "
+             "Muon) for the network's own iid-Gaussian initialization"),
+    statement=("The output conclusion of `muon_batch_limit` and the conclusion of `muon_batch_trained_averages` under "
+               "the iid NETWORK law: U (n × d), W (n × n), v (n) "
                "independent with iid N(0, 1) entries (`GenX.netLawD`), Muon buffer 0, trained on the batch by t ≤ T "
                "executed steps (`MuonBatch.muRunD`: μP SGD on U and v, Muon on W, from any weights). Hypotheses of "
                "`muon_batch_dependent` (`MuonBatch.FwdCond`: a nonsingular input Gram with act injective, or "
                "ridge-separated inputs; act, act', ℓ'_b Lipschitz, act bounded, act' never 0 and not constant, ℓ'_b "
                "never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1; non-vacuity: `muon_batch_witness`). Then the "
-               "output on every training input converges in probability to the limit moment. Proof: the program's "
+               "output on every training input converges in probability to the limit moment, and the averages of "
+               "Lipschitz φ of h1, h2 on x_b and of the readout weights (`MuonBatch.trainQD`) converge to their "
+               "limits. Proof: the program's "
                "state `muState` is `muRunD` from the network read from d + 2 distinct blocks (`MuonBatch.muState_eq`), "
                "whose law is `netLawD`; Newton–Schulz is continuous, so the run is measurable."),
     terms=(),
@@ -413,10 +417,14 @@ MUON_BATCH_NETWORK_LAW = Claim(
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
   (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  ∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+  ∀ t ≤ C.T, ∀ b < C.B,
+  (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
+      |BatchLimit.netOut act """ + _MRUND + """.2.1 """ + _MRUND + """.1 """ + _MRUND + """.2.2.1 (C.x b)
+        - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b))|}) Filter.atTop (nhds 0)) ∧
+  ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
-        |BatchLimit.netOut act """ + _MRUND + """.2.1 """ + _MRUND + """.1 """ + _MRUND + """.2.2.1 (C.x b)
-          - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b))|})
+        |(∑ i, φ (§trainQD C μ ks act dact dl η lam ε0 θ k t b i)) / n
+          - ∫ ξ, φ (""" + TRAINED_LIMIT + """) ∂(Programs.stdPi C.lay.tK)|})
       Filter.atTop (nhds 0)
 """),
 )
