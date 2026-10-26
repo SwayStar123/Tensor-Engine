@@ -118,7 +118,8 @@ class _Basis:
         key = tuple(sorted(parity.items()))
         table = self._masks.get(key)
         if table is None:
-            table = torch.tensor([p is not None and odd_product(p, parity) for p in self.parities], dtype=torch.bool)
+            table = torch.tensor([p is not None and odd_product(self.along(par_mul(p, parity)), {})
+                                  for p in self.parities], dtype=torch.bool)
             self._masks[key] = table
         return table[self.parity_of] if len(self.parities) else torch.zeros(0, dtype=torch.bool)
 

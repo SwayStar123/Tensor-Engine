@@ -101,8 +101,9 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     vary along): a part of the copies' gradients odd under flipping V has a nonzero mean over the copies for the V drawn, so
     their sum is a law of large numbers, not a CLT sum (`tape.Layout.along`). Read as CLT, its particle sum scaled by
     sqrt(base / particles) grew like sqrt(particles): the step-1 CLT coefficient was 0.27, 0.36, 0.48 at 128, 512, 2048
-    particles per base unit with V of fixed size (in x slot), 0.10, 0.20, 0.37 at 16, 64, 256 with a growing slot (SGD).
-    Now it does not depend on the particle count beyond Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian
+    particles per base unit with V of fixed size (in x slot), 0.10, 0.20, 0.37 at 16, 64, 256 with a growing slot (SGD,
+    measured while W_c's Gaussian part summed one of its two growing input dims). Now it does not depend on the particle
+    count beyond Monte Carlo error (growing slot, SGD, mean of three seeds: 0.088, 0.090, 0.086): with a fixed slot the RMS of 16 sampled Gaussian
     entries (relative spread 1 / sqrt(32) = 0.18 per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means)
     within 1.5x where the artifact was 2.8x (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the
     ratio) within 1.25x where it was 2x. The law-of-large-numbers coefficient with a fixed slot within 10%."""

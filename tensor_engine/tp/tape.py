@@ -30,6 +30,7 @@ from ..graph import Dim, Graph
 from ..provenance import OWN
 
 
+DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
 
 
@@ -61,31 +62,29 @@ class Layout:
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
         draws. (Unregistered keys are kept.)"""
         names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
-        return {k: v for k, v in parity.items()
+        kept = {k: v for k, v in parity.items()
                 if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
+        _reject_shared_draws(kept, names)
+        return kept
 
     def collapsed(self, parity: dict, kept) -> dict:
-        """The parity of the CLT fluctuation of a sum with output axes ``kept``: a random variable of the
-        limit per output coordinate, which a source enters through draws shared by the sum's coordinates. It stays a
-        source only along the output's growing axes it varies along (a derived source with those dims, so that a later
-        sum over them is again a CLT) and is dropped when none remain (a global constant, `series.bilinear`);
-        unregistered sources are dropped."""
+        """The parity of the CLT fluctuation of a sum with output axes ``kept`` (registering its derived sources): per
+        output coordinate a global variable of the draws it sums over. A source stays one only along the output's growing
+        axes it varies along (derived ``S@axes``: a later sum over them is again a CLT) and is dropped when none remain;
+        unregistered sources are dropped. A derived source is correlated with its base (`_reject_shared_draws`)."""
         out_names = {d.name for d in kept if isinstance(d, Dim) and self.grows(d)}
         out = {}
         for key, value in parity.items():
             base = key.removesuffix(OWN)
             dims = self.sources.get(base)
-            if dims is None:
-                continue
-            remaining = dims & out_names
+            remaining = frozenset() if dims is None else dims & out_names
             if not remaining:
                 continue
-            if remaining == dims:
-                out[key] = value
-            else:
-                derived = f"{base}@{','.join(sorted(remaining))}"
-                self.sources[derived] = frozenset(remaining)
-                out[derived + key[len(base):]] = value
+            if remaining != dims:
+                derived = f"{base}{DERIVED}{','.join(sorted(remaining))}"
+                self.sources[derived] = remaining
+                key = derived + key[len(base):]
+            out = par_mul(out, {key: value})        # two sources can collapse into one derived key
         return out
 
     def vsize(self, d: Dim) -> int:
@@ -179,6 +178,21 @@ class _Entry:
     inputs: list
     vjp: object
     exact: bool = False         # vjp reads the output node (its covered part) and returns `Pull`s
+
+
+def _reject_shared_draws(parity: dict, names) -> None:
+    """A sum over ``names`` of a term depending on one source through two keys that both vary along them (S and a CLT
+    fluctuation S@i of a sum over S, or two such): the fluctuation contains the summands it is multiplied by (sum_ij
+    S_ij x_j Y_i = sum_i Y_i^2 for Y_i = sum_j S_ij x_j), a correlation neither the parity nor the particle sum's
+    exponent represents."""
+    roots: dict = {}
+    for key in parity:
+        name = key.removesuffix(OWN)
+        roots.setdefault(name.split(DERIVED)[0], set()).add(name)
+    shared = sorted(keys for keys in map(sorted, roots.values()) if len(keys) > 1)
+    if shared:
+        raise NotImplementedError(f"a sum over {sorted(names)} reads one source through {shared[0]}: the correlation of "
+                                  "a CLT fluctuation with its own summands is not represented")
 
 
 def _scale(g: Series) -> float:
@@ -306,6 +320,13 @@ class Tape:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`)."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
+        names = {d.name for d in axes if isinstance(d, Dim)}
+        for t in x.value.terms.values():
+            for _, parity, _ in t.parts():
+                lost = [k for k in parity if DERIVED in k and not self.layout.sources[k.removesuffix(OWN)] <= names]
+                if lost:
+                    raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources "
+                                              f"{lost} (`Layout.along` matches dims by name)")
         out = x.value.map(fn)
         node = Node(out, axes, shape, name)
 

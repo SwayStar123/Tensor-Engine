@@ -12,10 +12,11 @@ from fractions import Fraction
 import pytest
 import torch
 
+from tensor_engine.graph import Graph
 from tensor_engine.provenance import source
 from tensor_engine.tp.series import Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
-from tensor_engine.tp.tape import Layout, Tape
+from tensor_engine.tp.tape import Layout, Node, Tape
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -65,7 +66,6 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
 
 def _two_axes(virtual: int):
     """A tape over two growing dims i (kept) and j (summed) of base size 1, so a true size is n = r."""
-    from tensor_engine.graph import Graph
     graph = Graph()
     i, j = graph.dim("i", width=1), graph.dim("j", width=1)
     return Tape(Layout(graph, {"i": 1, "j": 1}, virtual)), i, j
@@ -73,7 +73,6 @@ def _two_axes(virtual: int):
 
 def _reduced(tape, i, j, left, right):
     """Y_i = sum_j left_ij right_ij (a growing output), then T = sum_i Y_i: the limit's series of both."""
-    from tensor_engine.tp.tape import Node
     shape = left[0].shape
     nodes = [Node(Series.of(value, 0, parity), (i, j), shape) for value, parity in (left, right)]
     y = tape.bilinear(lambda a, b: (a * b).sum(-1), *nodes, (i,), moment=(j,))
@@ -133,6 +132,32 @@ def test_growing_output_fluctuation_laws_match_finite_width_sums():
             finite = torch.stack(finite)
             error = (finite.var() / draws + limit.var() / draws).sqrt()
             assert abs(finite.mean() - limit.mean()) <= 4 * error, (law, n, finite.mean(), limit.mean())
+
+
+def test_a_sum_of_a_fluctuation_against_its_own_summands_is_refused():
+    """T = sum_ij S_ij x_j Y_i = sum_i Y_i^2 for Y_i = sum_j S_ij x_j (lead 2): parity reads S times S@i as odd (a CLT,
+    lead 3/2, coefficient growing like sqrt(V)); the correlation is not represented, so the sum raises. Summing over j
+    alone is exact (Y_i^2, even in S@i: the particle sum contains the diagonal)."""
+    tape, i, j = _two_axes(16)
+    (s, ps), (x, px) = _laws(16, torch.Generator().manual_seed(2))["fresh"][0]
+    tape.layout.add_source("S", (i, j))
+    y, _ = _reduced(tape, i, j, (s, ps), (x, px))
+    pair = Node(Series.of(s * x, 0, ps), (i, j), s.shape)
+    copies = Node(y.value.map(lambda c: c[:, None].expand(16, 16)), (i, j), s.shape)
+    with pytest.raises(NotImplementedError, match=r"\['S', 'S@i'\]"):
+        tape.bilinear(lambda a, b: (a * b).sum(), pair, copies, (), moment=(i, j))
+    square = tape.bilinear(lambda a, b: (a * b).sum(-1), pair, copies, (i,), moment=(j,)).value
+    torch.testing.assert_close(square.coef(1), y.value.coef(Fraction(1, 2)).square())
+    assert square.terms[Fraction(1)].parity == {}
+
+
+def test_a_map_renaming_a_fluctuations_axes_is_refused():
+    tape, i, j = _two_axes(8)
+    (s, ps), (x, px) = _laws(8, torch.Generator().manual_seed(3))["fresh"][0]
+    tape.layout.add_source("S", (i, j))
+    y, _ = _reduced(tape, i, j, (s, ps), (x, px))
+    with pytest.raises(NotImplementedError, match="S@i"):
+        tape.linear_map(y, lambda c: c, (j,), "rename")
 
 
 def test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative():

@@ -22,9 +22,9 @@ Scope and approximations (each one says where a mismatch with finite width could
   (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
   exactly zero (the logits of a muP head, a LoRA's A x with the rank fixed, per-head scores over growing heads) is
-  kept as its fluctuation: a sampled Gaussian term of the series per output coordinate (`series.bilinear`), shared by
-  every later use, a source of it only along the output's own axes (`Layout.collapsed`); `fluctuations=False` reports
-  them at init in `Trace.fluctuations` instead (the LLN-only limit, in which a LoRA's adapters never move);
+  kept as its fluctuation, a sampled Gaussian term per output coordinate (`series.bilinear`, `Layout.collapsed`);
+  `fluctuations=False` reports them at init in `Trace.fluctuations` instead (the LLN-only limit, in which a LoRA's
+  adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
   which every step raises
@@ -148,9 +148,8 @@ class GrownMatrix:
     def __init__(self, key: str, layout: Layout, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
                  gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
         self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
-        self.c_out, self.base_out, grow_out = layout.space(out_dims)
-        self.c_in, self.base_in, grow_in = layout.space(in_dims)
-        self.multi_growing = grow_out > 1 or grow_in > 1
+        self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
+        self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         # the parities that can zero a moment over the input side and over the output side (`Layout.along`)
@@ -171,14 +170,19 @@ class GrownMatrix:
             self.updates.append(self.own)
 
     def act(self, x: Series, transpose: bool) -> Series:
-        """W x (or W^T x) for x a series of (coords, columns) arrays."""
+        """W x (or W^T x) for x a series of (coords, columns) arrays. The Gaussian's variance ratio and Z-dot factor
+        (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
+        r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot r^((p_in - p_out) / 2)
+        (p: a side's number of growing dims)."""
         out = Series()
         if self.gauss is not None:
+            skew = Fraction(self.grow_out - self.grow_in, 2)
+            shifts = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
             for e, t in x.terms.items():
-                parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
-                out.add_parts(e + self.scale.exp,
-                              [(z * self.scale.coef, par, dependencies)
-                               for z, par, dependencies in parts], t.origin)
+                parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)    # Z-hat, then any Z-dot
+                for index, (z, par, dependencies) in enumerate(parts):
+                    out.add_parts(e + self.scale.exp + shifts[min(index, 1)],
+                                  [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
@@ -189,9 +193,6 @@ class GrownMatrix:
 
     def step(self, t: int) -> list:
         """Apply update t (1-based) from the gradient factors recorded since the last step."""
-        if self.multi_growing:
-            raise NotImplementedError(f"{self.key}: updates sum one power of r per side (`updates`), but a side has "
-                                      "several growing dims")
         self.history.append(self.pairs)
         self.pairs = []
         added = self.rule.grown_step(self, t)

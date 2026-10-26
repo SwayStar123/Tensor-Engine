@@ -3,13 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-25 — Growing-output CLT terms need only per-source output axes
+## 2026-10-25 — Growing-output CLT terms need per-source output axes, and their base correlation
 
-A zero-LLN moment Y_i = sum_j f_ij is, per coordinate, a global variable of the draws it sums over. A source enters it
-freshly only along output axes the source itself varies along; along any other axis Y is shared. Re-keying each source
-of the CLT term to those axes (dropping it when none remain) makes a later sum a CLT along fresh axes and an LLN along
-shared ones, including mixed U_j B_i; separate per-term coordinate provenance (the parked 2026-10-22 attempt) is not
-needed. Finite sums at n = 32 and 256 match the limit's leads (1, 3/2, 1) for S_ij x_j, U_j (1 + B_i) and U_j B_i.
+A zero-LLN moment Y_i = sum_j f_ij is, per coordinate, a global variable of the draws it sums over: a source enters it
+freshly only along output axes the source varies along. Re-keying each source of the CLT term to those axes makes a
+later sum a CLT along fresh axes and an LLN along shared ones (U_j(1 + B_i), U_j B_i); finite sums at n = 32 and 256
+match the leads 1, 3/2, 1. The derived source stays correlated with its base: sum_ij S_ij x_j Y_i = sum_i Y_i^2 has
+lead 2, while parity reads S x S@i as odd (lead 3/2). Such sums, and maps renaming a derived source's axes, raise.
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 

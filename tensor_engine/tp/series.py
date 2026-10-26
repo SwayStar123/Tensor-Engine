@@ -295,7 +295,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
                 continue
             for ca, pa, da in ta.parts():
                 for cb, pb, db in tb.parts():
-                    if not odd_product(along(pa), along(pb)):
+                    if not odd_product(along(par_mul(pa, pb)), {}):
                         out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb),
                                      derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)
                     elif fluctuation is not None:

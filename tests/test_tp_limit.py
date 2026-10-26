@@ -141,7 +141,8 @@ def test_damped_muon_per_member_is_orthogonalise_at_true_scale():
     gap = Fraction(1, 2)
     eps = Scalar(2000.0, sum_power(1, zero_mean=False) / 2 + gap)
     hyper = _damped_hyper(eps)
-    m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None)
+    m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None,
+                        grow_in=1, grow_out=1)
     updates = ORTHOGONAL.per_member(m, hyper, ds, xs, coefs, Fraction(0), Fraction(0), None, None, frozenset(), frozenset(),
                                      None)
 

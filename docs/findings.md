@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Growing-output CLT terms need only per-source output axes](findings_log.md#2026-10-25--growing-output-clt-terms-need-only-per-source-output-axes)
+- [Growing-output CLT terms need per-source output axes, and their base correlation](findings_log.md#2026-10-25--growing-output-clt-terms-need-per-source-output-axes-and-their-base-correlation)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
 
