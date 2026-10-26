@@ -6,7 +6,8 @@ from .core import Claim, claim_exports
 
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.NetLaw.NormAdam",
-                "TensorEngine.Proofs.NormAdam.Tanh", "TensorEngine.Proofs.AdamRelu.Cfg")
+                "TensorEngine.Proofs.NetLaw.Batch", "TensorEngine.Proofs.NormAdam.Tanh",
+                "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -298,6 +299,40 @@ ADAM_RELU_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_BRUN = "(c.netRun θ t)"
+_BLAW = "Programs.GenX.netLawD c.d n"
+
+BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
+    name="batch_mlp_t_steps_network_law",
+    used_by=("the limits of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` (batch SGD, any batch "
+             "size B and input dimension d) for the network's own iid-Gaussian initialization"),
+    statement=("The conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` under the iid "
+               "NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`), "
+               "trained by t ≤ T executed batch SGD steps (`BatchLimit.Cfg.netRun`: `stepU/W/V` from any weights). "
+               "Same hypotheses (act, act' Lipschitz, act' bounded, every ℓ'_b Lipschitz; no pivot or rank "
+               "condition; non-vacuity: `batch_mlp_tanh_logistic`). Then on every batch or evaluation input b < B + E "
+               "the output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first "
+               "layer, second layer and readout weights converge to their Gaussian limits. Proof: the program's "
+               "initial G-vars are the normalised row sums of d + 1 distinct blocks, which with block 0 are exactly "
+               "iid N(0, 1) (`GenX.matsLaw_map_blockNetworkD`, by `Blocks.map_sel_sum_var` on disjoint coordinate "
+               "sets), so `Cfg.tState` is `netRun` from that read-off (`Cfg.tState_zero`, `tState_eq_netRun`)."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
+  (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |BatchLimit.netOut c.act {_BRUN}.2.1 {_BRUN}.1
+      {_BRUN}.2.2 (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)) ∧
+  ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ (BatchLimit.netH1 {_BRUN}.1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act {_BRUN}.2.1
+        {_BRUN}.1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ ({_BRUN}.2.2 i)) / n
+      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
+""",
+)
+
 _M = "Programs.GenX.Muon."
 _MRUN = f"({_M}muRun μ ks act dact dl η lam ε0 θ t)"
 
@@ -370,6 +405,7 @@ CLAIMS: tuple[Claim, ...] = (
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,
+    BATCH_MLP_T_STEPS_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
 )

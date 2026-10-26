@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.NetLaw.Muon
 import TensorEngine.Proofs.NetLaw.NormAdam
+import TensorEngine.Proofs.NetLaw.Batch
 import TensorEngine.Proofs.NormAdam.Tanh
 import TensorEngine.Proofs.AdamRelu.Cfg
 
@@ -195,6 +196,22 @@ def adam_relu_t_steps_network_law_identity : Prop :=
           Programs.AdamMlp.stateQ c (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) (sel d).2) (sel d).1 i) / n
         - ∫ ξ, f (fun d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2 (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ) (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0))) ∧
   (Programs.GenX.Lip Programs.GenX.dlogistic ∧ ∀ f, Programs.GenX.dlogistic f ≠ 0)
+
+/-- The conclusions of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` under the iid NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`), trained by t ≤ T executed batch SGD steps (`BatchLimit.Cfg.netRun`: `stepU/W/V` from any weights). Same hypotheses (act, act' Lipschitz, act' bounded, every ℓ'_b Lipschitz; no pivot or rank condition; non-vacuity: `batch_mlp_tanh_logistic`). Then on every batch or evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits. Proof: the program's initial G-vars are the normalised row sums of d + 1 distinct blocks, which with block 0 are exactly iid N(0, 1) (`GenX.matsLaw_map_blockNetworkD`, by `Blocks.map_sel_sum_var` on disjoint coordinate sets), so `Cfg.tState` is `netRun` from that read-off (`Cfg.tState_zero`, `tState_eq_netRun`).
+    Used by: the limits of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` (batch SGD, any batch size B and input dimension d) for the network's own iid-Gaussian initialization. -/
+def batch_mlp_t_steps_network_law_identity : Prop :=
+  ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
+    (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |BatchLimit.netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1
+        (c.netRun θ t).2.2 (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0)) ∧
+    ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ (BatchLimit.netH1 (c.netRun θ t).1 (c.inp b) i)) / n
+        - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act (c.netRun θ t).2.1
+          (c.netRun θ t).1 (c.inp b) i)) / n
+        - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ ((c.netRun θ t).2.2 i)) / n
+        - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
 /-- The output conclusion of `muon_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T executed steps (`Muon.muRun`: μP SGD on U and v, Muon on W). Same hypotheses (act, act', ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1). Then the output converges in probability to the limit moment f*_t. Non-vacuity (second conjunct): tanh with the logistic loss satisfies every activation and loss hypothesis.
     Used by: the output limit of `muon_mlp_t_steps_limit` for the network's own iid-Gaussian initialization. -/

@@ -242,7 +242,7 @@ def test_claims_statements():
         assert "Lip c.act" in ident and "Lip c.dact" in ident and "|c.dact x| ≤ B" in ident
         assert "NOT assumed" in text and "fixed number of steps T" in text and "no rate" in text
         assert "relu is excluded" in text
-    assert "Not formalized" in BATCH_MLP_T_STEPS_EXECUTED_FREE.statement
+    assert "`batch_mlp_t_steps_network_law`" in BATCH_MLP_T_STEPS_EXECUTED_FREE.statement
     assert "evaluation" in BATCH_MLP_T_STEPS_EXECUTED.statement
     # the relu theorem is conditional: ND and KO are hypotheses, and what remains is said
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity

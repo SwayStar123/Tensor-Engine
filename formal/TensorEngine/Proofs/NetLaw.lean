@@ -106,6 +106,11 @@ theorem adam_relu_t_steps_network_law_identity_holds : adam_relu_t_steps_network
     fun sel hsel f L hf => Programs.AdamMlp.avg_netLaw hr measurable_heav hd sel hf.continuous
       (havg sel hsel f L hf)⟩
 
+theorem batch_mlp_t_steps_network_law_identity_holds : batch_mlp_t_steps_network_law_identity := by
+  intro c ha hd ⟨B, hB⟩ hl t ht b hb
+  exact ⟨BatchLimit.Cfg.out_limit_netLawD ha hd hB hl ht hb,
+    fun φ hφ => BatchLimit.Cfg.avg_limit_netLawD ha hd hB hl ht hb hφ⟩
+
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩
   swap
