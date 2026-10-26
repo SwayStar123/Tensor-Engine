@@ -1015,6 +1015,12 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   uniform. Proof via the frozen program (`Fz.momStar_cvp_frozen`, a generic lemma: a limit moment is the limit of the frozen
   forms' product average) and two sign flips (v_0's fresh block; W_Q → −W_Q). That the scores are nonzero after two steps
   is numerical only (|score_2| ≈ 1.0 vs |score_1| ≈ 0.01)
+- [x] Step 2 with H heads and a trained one-hot embedding (`heads_step2_limit`, task 12; `Proofs/AttentionHeads/{Step2H,
+  GramH0..4,Step2Limit}.lean`): distinct tokens, T = 2, squared loss, any target; limit f₁ = −4Hη M c₀, dP₁ = −4η c₁ g,
+  ⟨H₁,H₂⟩ = Γ ≠ δ, score₂ = −η(ΓdS₁ + dS₁Γᵀ + 2ΓdS₁Γᵀ) in every head; the executed scores and Gram converge; for S = 2,
+  y = e₀, score₂(1,0) = 2Hη³(60H²η³ − 15Hη² − 4), nonzero at η = ½ for every H ≥ 1 (and zero at one η > 0). Generic
+  zero-pivot toolkit for limit Gram tables (`AttentionLimit/{Classes,LinForm,Recon}.lean`: `Z_gauss`,
+  `lin_gauss_cls_eq`), exact row-map oracle `_limit_exact` (tests/tp_helpers.py). Not covered: repeated tokens, T > 2
 - Not covered: S → ∞, H → ∞, Adam with attention, steps ≥ 2 for the scores, a Float differential of the heads network (round 6, T2: Adam's
   first-update calculus and the algebra of the step-2 closed form, `attention_adam_first_step`, `attention_step2_closed_form`, below; neither
   is a statement about the limit `attnMomStar` or Adam inside the attention program)
@@ -1026,7 +1032,7 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   Gram table, `attnMomStar` of f₁, dP₁ and score₂ equal `Step2G`'s closed forms; the executed step-2 score converges in
   probability; witness score₂(2,1) = 1/12 for every S ≥ 3. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chol,Gram,
   Gram2,Gram3,Chain,Step2Limit}.lean`, plus `Proofs/Programs/General/X/MCalc.lean`. `attention_step2_limit` (S = 2) is a
-  corollary. Not covered: other tokens, T > 2, Adam, several heads, trained embedding, a finite-width rate.
+  corollary. Not covered: other tokens, T > 2, Adam, a finite-width rate (several heads with a trained embedding: `heads_step2_limit`).
 - [x] General-S step-2 polynomial calculus (`attention_step2_general_closed_form`, `Step2G.lean`): hand-derived candidate score,
   nonzero factor condition, specialization to S = 2, and the S = 2 polynomial witness embedded at every S ≥ 2 (positions ≥ 2 not exercised). The
   numbering's general `fo`/`bo` same/opposite-before families are symbolic (`Pos.lean`); the identification with
