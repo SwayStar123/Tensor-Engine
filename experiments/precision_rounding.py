@@ -205,7 +205,7 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
             continue
         print(f"\nlog-log slopes along {axis} ({fixed[0]}={fixed[1]}): measured mean +- SE over seeds | predicted")
         for n in names:
-            parts = []
+            parts, measured = [], {}
             for quantity in ("ratio", "weight", "update", "diffusion"):
                 slopes, predicted = [], []
                 for seed in range(seeds):
@@ -220,11 +220,17 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
                         predicted.append(power * float(exponent[quantity](records[seed][n]).get(axis)))
                 se = float(np.std(slopes, ddof=1) / math.sqrt(seeds))
                 pred = float(np.mean(predicted))
-                if quantity == "ratio":
-                    check(abs(np.mean(slopes) - pred) <= 3 * se + 0.05,
-                          f"{n} ratio slope along {axis}: {np.mean(slopes):+.2f} +- {se:.2f} vs {pred:+.2f}")
+                measured[quantity] = (float(np.mean(slopes)), se, pred)
                 parts.append(f"{quantity} {np.mean(slopes):+.2f}+-{se:.2f} | {pred:+.2f}")
             print(f"  {n:6s} " + "   ".join(parts))
+            got, se, pred = measured["ratio"]
+            top = [r["mean_to_noise"] for r in rows if r["param"] == n and r[fixed[0]] == fixed[1]
+                   and r[axis] == values[-1]]
+            check(abs(got - pred) <= 3 * se + 0.05,
+                  f"{n} ratio slope along {axis}: {got:+.2f} +- {se:.2f} vs {pred:+.2f}; measured slopes of its inputs "
+                  + ", ".join(f"{q} {measured[q][0]:+.2f} vs {measured[q][2]:+.2f}" for q in ("weight", "update",
+                                                                                         "diffusion"))
+                  + f"; |A|/sigma_B at {axis} {values[-1]}: {np.mean(top):.2f}")
     print("\nFAILED:" if failures else "\nall checks passed")
     for failure in failures:
         print("  " + failure)
