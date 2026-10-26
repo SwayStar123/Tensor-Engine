@@ -293,8 +293,9 @@ ATTENTION_STEP2_LIMIT_GENERAL = Claim(
                "probability to `Step2G.score2`; (4) the limit score is nonzero when eta, c_1p, P_pq and g_q - <g, P_p> "
                "are; witness at a position >= 2 for every S >= 3 (eta = 1/2, y = e_0): attnMomStar of score_2(2, 1) = "
                "1/12 and the executed score converges in probability to 1/12. Proof: the table is evaluated from the "
-               "limit row map family by family (`Chol`, `Gram2`, `Gram3`); the step-0 transposed uses of W_O are a "
-               "rank-one family pivoting at the first nonzero c_p, so no pivot hypothesis is needed. Limits: limit in "
+               "limit row map (`Gram2`, `Gram3`): every G-var is its Gaussian part, whose Gram is that of its inputs "
+               "(`Gm.lin_gauss_cls_eq`, zero pivots allowed), plus Z-dot terms that are inputs of earlier opposite uses "
+               "(`Gm.Z_gauss`), so no pivot hypothesis is needed. Limits: limit in "
                "probability (no finite-width rate); two SGD steps; exactly orthonormal tokens (d = S); one head; frozen "
                "embeddings; SGD."),
     terms=(),
