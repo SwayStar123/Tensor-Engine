@@ -12,7 +12,7 @@ from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, M
                                     TransformRuleData, transform_rule_data)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
+from tensor_engine.sde import (FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tests import references as ref
@@ -589,35 +589,59 @@ def test_step_rms_undetermined():
     # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
     exps = schedule(Elementwise(memory_class="fixed"), MEAN)
     assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
-    # a nondefault first clock (B/D)^2 averages more: filtered noise -B/2 + (B - D) = B/2 - D, mean D^-1/2 below it at
-    # the base; step = lr + (B/2 - D) - (-B/2) with the declared lr = B/2 - D/2
-    data = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT))
+    # the bias-corrected first moment averages max(1 - beta, 1/steps): a first clock (B/D)^2, slower than the run,
+    # still averages only the run's D/B steps, so its noise is -B/2 + (B - D)/2 = -D/2 (as the default clock B/D)
     declared = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
-    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5,
-                                        **declared))
-    assert (exps.lr, exps.update) == (HALF, Mono.of(batch="3/2", tokens="-3/2"))
-    # mean / filtered noise = (1/12) (D/B)^(1/2) crosses 1 inside the ranges: the step RMS alone is undetermined
-    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                                        mean_noise_ratio=1 / 12, **declared))
+    slow = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT))
+    slow_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5, **declared)
+    exps = schedule(slow, slow_scale)
+    assert (exps.lr, exps.update) == (HALF, DRIFT)
+    assert FILTERED_RMS in exps.assumes        # the step RMS rests on its stated model where it is derived
+    # a clock (B/D)^(1/2), faster than the run: noise -B/2 + (B - D)/4 = -B/4 - D/4, above the mean D^-1/2 at the
+    # base, so step = lr - B/4 - D/4 + B/2
+    fast = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT))
+    assert schedule(fast, slow_scale).update == Mono.of(batch="3/4", tokens="-3/4")
+    # a clock 1/B against 1/steps = B/D: D / B^2 crosses 1 inside batch 32..128, tokens 4096..16384
+    crossing = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(batch=-1), DRIFT))
+    exps = schedule(crossing, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 32, 128),
+                                                                                 ("tokens", 4096, 16384)),
+                                            mean_noise_ratio=0.5, **declared))
     assert exps.lr == HALF and isinstance(exps.update, Undetermined)
-    assert "filtered first moment: A and noise cross" in exps.update.reason
+    assert "cross or meet inside the stated axis ranges" in exps.update.reason
+    assert FILTERED_RMS not in exps.assumes
 
 
-@pytest.mark.parametrize("batch, tokens", [(16, 4096), (64, 4096), (16, 16384)])
-@pytest.mark.parametrize("slow", [True, False])
-def test_filtered_noise_rms_simulated(batch, tokens, slow):
-    # an EMA of per-step noise of variance 1/B, clock 1 - beta = 4 B/D (slow) or 0.1 (fixed): stationary variance
-    # (1 - beta)/(1 + beta)/B (claim SDE_FILTERED_NOISE), so RMS ~ D^-1/2 (slow) or B^-1/2 (fixed)
-    from tensor_engine.claims import SDE_FILTERED_NOISE
-    one_minus_beta = 4 * batch / tokens if slow else 0.1
-    gen = torch.Generator().manual_seed(batch + tokens)
-    chains, burn = 20_000, int(12 / one_minus_beta)
-    m = torch.zeros(chains, dtype=torch.float64)
-    for _ in range(burn):
-        m = (1 - one_minus_beta) * m + one_minus_beta * torch.randn(chains, generator=gen, dtype=torch.float64) / batch ** 0.5
-    variance = one_minus_beta / (2 - one_minus_beta) / batch
-    assert abs(m.var().item() / variance - 1) <= 5 * (2 / chains) ** 0.5
-    exponent = SDE_FILTERED_NOISE.exponent(noise=Mono.of(batch="-1/2"), clock=DRIFT if slow else Mono())[0]
-    assert exponent == (Mono.of(tokens="-1/2") if slow else Mono.of(batch="-1/2"))
-    # its value up to the (1 + beta) factor, which lies in [1, 2)
-    assert 1 <= one_minus_beta / batch / variance < 2
+POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
+
+
+@pytest.mark.parametrize("power", [0, Fraction(1, 2), 1, 2])
+def test_bias_corrected_adam_step_rms_executed(power, one_thread):
+    # torch Adam, bias-corrected, run for the k = D/B steps of each (B, D) on gradients of mean 0.01 D^-1/2 plus noise
+    # of variance 1/B, first clock 1 - beta1 = (B/D)^power (0.1 when fixed). Its last step over lr is the transform
+    # output, whose exponent is update - lr. Tolerance 10%: constants such as 1/(1 + beta) move the RMS by at most 4%
+    # across the points, and N = 4000 coordinates give about 1% RMS error per point
+    if power == 0:
+        data, extra = Elementwise(memory_class="fixed"), {"stationary_response": "centred"}
+    elif power == 1:
+        data, extra = Elementwise(), {}
+    else:
+        data = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * power, DRIFT))
+        extra = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.01,
+                                        **extra))
+    output = exps.update - exps.lr
+    gen = torch.Generator().manual_seed(7)
+    rms = []
+    for batch, tokens in POINTS:
+        x = torch.zeros(4000, dtype=torch.float64, requires_grad=True)
+        beta1 = 0.9 if power == 0 else 1 - (batch / tokens) ** float(power)
+        # beta2 near 1: v is the bias-corrected mean of g^2 over the run, whose scale b the exponent reads
+        optimizer = torch.optim.Adam([x], lr=1.0, betas=(beta1, 1 - 1e-6), eps=1e-12)
+        for _ in range(tokens // batch):
+            before = x.detach().clone()
+            x.grad = 0.01 / tokens ** 0.5 + torch.randn(4000, generator=gen, dtype=torch.float64) / batch ** 0.5
+            optimizer.step()
+        rms.append((x.detach() - before).square().mean().sqrt().item())
+    for (batch, tokens), measured in zip(POINTS[1:], rms[1:]):
+        predicted = output.value({"batch": batch / POINTS[0][0], "tokens": tokens / POINTS[0][1]})
+        assert measured / rms[0] == pytest.approx(predicted, rel=0.1), (batch, tokens)

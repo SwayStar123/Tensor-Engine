@@ -723,22 +723,91 @@ theorem momentum_walk_ema_covariance_identity_holds : momentum_walk_ema_covarian
     field_simp
 
 theorem sde_filtered_noise_identity_holds : sde_filtered_noise_identity := by
-  intro β s2 h0 h1 hs
-  have hb : 0 ≤ 1 - β := by linarith
-  refine ⟨?_, ?_, ?_⟩
-  · have := (momentum_walk_ema_covariance_identity_holds β 0 h0 h1).mul_right s2
-    convert this using 1
-    · funext l
-      simp only [add_zero]
+  intro β k h0 h1 hk
+  have hbk : β ^ k < 1 := pow_lt_one₀ h0 h1 hk.ne'
+  have hS : 0 < 1 - β ^ k := by linarith
+  have hb : 0 < 1 - β := by linarith
+  -- G (1 - β) = 1 - β^k for the geometric sum G
+  have hG : (∑ j ∈ Finset.range k, β ^ j) * (1 - β) = 1 - β ^ k := by
+    have := geom_sum_mul β k
+    linarith
+  have hG2 : (∑ j ∈ Finset.range k, (β ^ 2) ^ j) * (1 - β ^ 2) = (1 - β ^ k) * (1 + β ^ k) := by
+    have := geom_sum_mul (β ^ 2) k
+    rw [← pow_mul, mul_comm 2 k, pow_mul] at this
+    nlinarith [this]
+  have hGpos : 0 < ∑ j ∈ Finset.range k, β ^ j := by
+    have := hG
+    nlinarith
+  set w : ℕ → ℝ := fun j => (1 - β) * β ^ j / (1 - β ^ k) with hw
+  have hsum : ∑ j ∈ Finset.range k, w j = 1 := by
+    simp only [hw, ← Finset.sum_div, ← Finset.mul_sum]
+    rw [div_eq_one_iff_eq hS.ne', mul_comm, hG]
+  have hsq : ∑ j ∈ Finset.range k, w j ^ 2
+      = (1 - β) * (1 + β ^ k) / ((1 + β) * (1 - β ^ k)) := by
+    have h : ∀ j, w j ^ 2 = (1 - β) ^ 2 / (1 - β ^ k) ^ 2 * (β ^ 2) ^ j := by
+      intro j
+      simp only [hw]
+      rw [div_pow, mul_pow, ← pow_mul, ← pow_mul, mul_comm j 2]
       ring
-    · simp
-  · apply mul_le_mul_of_nonneg_right _ hs
-    exact div_le_div_of_nonneg_left hb (by linarith) (by linarith)
-  · apply mul_le_mul_of_nonneg_right _ hs
-    exact div_le_self hb (by linarith)
+    simp only [h, ← Finset.mul_sum]
+    have h1b : 0 < 1 + β := by linarith
+    have hden : (1 - β ^ 2) = (1 - β) * (1 + β) := by ring
+    have hH : ∑ j ∈ Finset.range k, (β ^ 2) ^ j = (1 - β ^ k) * (1 + β ^ k) / ((1 - β) * (1 + β)) := by
+      rw [eq_div_iff (by positivity), ← hden, hG2]
+    rw [hH]
+    field_simp
+  have hw0 : ∀ j ∈ Finset.range k, 0 ≤ w j ∧ w j ≤ (1 - β) / (1 - β ^ k) := by
+    intro j _
+    simp only [hw]
+    refine ⟨by positivity, ?_⟩
+    apply div_le_div_of_nonneg_right _ hS.le
+    exact mul_le_of_le_one_right hb.le (pow_le_one₀ h0 h1.le)
+  refine ⟨hsum, ?_, ?_⟩
+  · apply max_le
+    · -- Cauchy–Schwarz: 1 = (∑ w)^2 ≤ k ∑ w^2
+      have cs := sq_sum_le_card_mul_sum_sq (s := Finset.range k) (f := w)
+      rw [hsum, Finset.card_range] at cs
+      have hk' : (0 : ℝ) < k := by exact_mod_cast hk
+      rw [div_le_iff₀ hk']
+      linarith
+    · rw [hsq]
+      have h1b : 0 < 1 + β := by linarith
+      rw [le_div_iff₀ (by positivity)]
+      nlinarith [pow_nonneg h0 k, mul_pos hb hS]
+  · -- ∑ w^2 ≤ (max w) ∑ w = (1 - β) / (1 - β^k) = 1 / G ≤ 2 max (1/k) (1 - β)
+    have hle : ∑ j ∈ Finset.range k, w j ^ 2 ≤ (1 - β) / (1 - β ^ k) := by
+      calc ∑ j ∈ Finset.range k, w j ^ 2 ≤ ∑ j ∈ Finset.range k, (1 - β) / (1 - β ^ k) * w j := by
+            apply Finset.sum_le_sum
+            intro j hj
+            obtain ⟨a, b⟩ := hw0 j hj
+            nlinarith
+        _ = (1 - β) / (1 - β ^ k) := by rw [← Finset.mul_sum, hsum, mul_one]
+    refine hle.trans ?_
+    rcases le_or_gt (1 / 2) (β ^ k) with hbig | hsmall
+    · -- every β^j ≥ β^k ≥ 1/2, so G ≥ k/2
+      have hGk : (k : ℝ) / 2 ≤ ∑ j ∈ Finset.range k, β ^ j := by
+        have : ∀ j ∈ Finset.range k, (1 : ℝ) / 2 ≤ β ^ j := by
+          intro j hj
+          exact hbig.trans (pow_le_pow_of_le_one h0 h1.le (Finset.mem_range.mp hj).le)
+        have := Finset.card_nsmul_le_sum (Finset.range k) (fun j => β ^ j) (1 / 2) this
+        simp only [Finset.card_range, nsmul_eq_mul] at this
+        linarith
+      have hk' : (0 : ℝ) < k := by exact_mod_cast hk
+      have : (1 - β) / (1 - β ^ k) = 1 / ∑ j ∈ Finset.range k, β ^ j := by
+        rw [← hG]
+        field_simp
+      rw [this]
+      calc 1 / ∑ j ∈ Finset.range k, β ^ j ≤ 1 / ((k : ℝ) / 2) :=
+            one_div_le_one_div_of_le (by positivity) hGk
+        _ = 2 * (1 / (k : ℝ)) := by ring
+        _ ≤ 2 * max (1 / (k : ℝ)) (1 - β) := by gcongr; exact le_max_left _ _
+    · have : (1 - β) / (1 - β ^ k) ≤ 2 * (1 - β) := by
+        rw [div_le_iff₀ hS]
+        nlinarith
+      exact this.trans (by gcongr; exact le_max_right _ _)
 
 theorem sde_filtered_noise_scaling_holds : sde_filtered_noise_scaling := by
-  intro N n k hN
+  intro N n v hN
   rw [← Real.rpow_natCast (N ^ n) 2, ← Real.rpow_mul hN.le, ← Real.rpow_add hN, Real.sqrt_eq_rpow,
     ← Real.rpow_mul hN.le]
   congr 1
