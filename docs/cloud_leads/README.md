@@ -14,7 +14,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 11 | paper references; start now; no overlap |
 | 12 | TP Master Theorem (Lean); start now; stay out of `Rules/` (task 6) |
 | 13 | Adam feature learning + gain lr (theory/Lean); start now |
-| 14 | normalised-stream leftovers (theory); start now |
+| 14 | PR open |
 | 15 | TP limit calculator follow-ups; start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.

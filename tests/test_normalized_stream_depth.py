@@ -215,6 +215,16 @@ def test_verdict_calibration_fires_correctly_on_clean_nulls_and_not_on_noise():
     assert all(sum(row.values()) == pytest.approx(1.0) for row in noisy.values())
 
 
+def test_verdict_calibration_accepts_supplied_laws():
+    means = [0.8 + 0.4 / depth for depth in DEPTHS]
+    law = experiment.inverse_depth_law(DEPTHS, means)
+    assert law == pytest.approx(means)
+    result = experiment.verdict_calibration(DEPTHS, means, [1e-6] * len(DEPTHS), 4, trials=3, resamples=50,
+                                            laws={"1/L": law})
+    assert list(result) == ["1/L"]
+    assert sum(result["1/L"].values()) == pytest.approx(1.0)
+
+
 def _slope_derivative(corrections=experiment.DEPTH_CORRECTIONS, h=1e-4):
     f = experiment.movement_slope_depth_limit
     return (f(h, corrections=corrections) - f(-h, corrections=corrections)) / (2 * h)

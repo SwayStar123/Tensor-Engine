@@ -10,7 +10,7 @@ from experiments.normalized_stream_depth import _block_values, _forward, _states
 from experiments.normalized_stream_transport import (
     _flat_block,
     _minimal_rotation,
-    _project,
+    _tangent,
     _transport_statistics,
     block_tangent_jacobians,
     coherent_control,
@@ -63,11 +63,11 @@ def test_cached_block_jacobian_matches_shipped_block_jvp():
     _, recorded = _forward(model, x, record=True)
     states = _states(recorded)
     raw = torch.arange(5, dtype=x.dtype).reshape_as(states[0])
-    vector = _project(raw, states[0])
+    vector = _tangent(states[0]) @ raw.reshape(-1)
 
     _, jvp = torch.func.jvp(_flat_block(model, 0, states[0].shape),
                             (states[0].reshape(-1),), (vector.reshape(-1),))
-    expected = _project(jvp.reshape_as(states[1]), states[1]).reshape(-1)
+    expected = _tangent(states[1]) @ jvp.reshape(-1)
 
     assert torch.allclose(block_tangent_jacobians(model, states)[0] @ raw.reshape(-1), expected,
                           rtol=1e-12, atol=1e-12)

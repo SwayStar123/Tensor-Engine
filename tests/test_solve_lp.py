@@ -185,7 +185,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: True, unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, False))
+                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}

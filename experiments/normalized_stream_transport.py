@@ -8,16 +8,8 @@ from dataclasses import dataclass
 
 import torch
 
-from experiments.normalized_stream_depth import D, _block_values, _forward, _states, build_case
+from experiments.normalized_stream_depth import D, _block_values, _forward, _ms, _states, build_case
 from tensor_engine.torch_optim import EngineOptimizer
-
-
-def _rms(x: torch.Tensor) -> float:
-    return float(x.square().mean().sqrt().detach())
-
-
-def _project(x: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-    return x - h * (x * h).mean() / h.square().mean()
 
 
 def _tangent(state: torch.Tensor) -> torch.Tensor:
@@ -94,10 +86,11 @@ def measure_model(model, x):
     states = _states(recorded)
     maximum, median, full_maximum, log_growth = _transport_statistics(
         block_tangent_jacobians(model, states))
-    branch_rms = min(_rms(value) for value in recorded["W_b"])
+    branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
     factor = _residual_factor(model)
     assert math.isclose(factor, len(recorded["res"]) ** -0.5), factor
-    pre_rms = [_rms(pre_normalisation(model, layer, state)) for layer, state in enumerate(states[:-1])]
+    pre_rms = [_ms(pre_normalisation(model, layer, state).detach()) ** 0.5
+               for layer, state in enumerate(states[:-1])]
     return TransportMeasurement(maximum, median, full_maximum, log_growth, branch_rms, min(pre_rms))
 
 
@@ -148,7 +141,7 @@ def init_statistics(model, x):
     tangent_dim = jacobians[0].shape[0] - 1
     drift = sum(float(a.detach().square().sum()) / tangent_dim - 1 for a in jacobians)
     mean_map = math.prod(float(torch.trace(a)) / tangent_dim for a in moving_frame_maps(jacobians, states))
-    branch_rms = min(_rms(value) for value in recorded["W_b"])
+    branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
     return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms
 
 
@@ -314,7 +307,8 @@ def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps:
             variants += [(name, draw, maps) for name, maps in
                          insertion_nulls(perturbations, initial_states, generator).items()]
         flips = relu_flips(initial_model, model, initial_states, trained_states) / depth
-        displacement = sum(_rms(new - old) for old, new in zip(initial_states, trained_states)) / (depth + 1)
+        displacement = sum(_ms((new - old).detach()) ** 0.5
+                           for old, new in zip(initial_states, trained_states)) / (depth + 1)
         for name, draw, maps in variants:
             maxima, full = insertion_norms(initial, maps, order)
             norms = torch.stack([torch.linalg.matrix_norm(matrix, ord=2) for matrix in maps])

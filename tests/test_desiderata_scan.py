@@ -28,11 +28,18 @@ EXPECTED_LABELS = (
 )
 CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: HiGHS Infeasible; "
             "stability and desiderata constraints are infeasible)")
-UNSATISFIED = "order solution kept: enforced solution still violates the requested desiderata"
-COUPLED_REASONS = {f"model_zoo/completep_transformer/{optimizer}": UNSATISFIED for optimizer in OPTIMIZERS}
+# CompleteP's literal 1/N score factor caps the scores' change at N^-1 while ALiBi keeps scores_alibi Θ(1): non-lazy
+# scores_alibi / probs is infeasible on width (the relaxation hid it behind a loose Dshared[scores])
+SCORES_SPLIT = ("the stated desiderata conflict with stability ([{}] no alternative of the stability case split "
+                "'Dshared[scores] attains one of its terms' is attainable)")
 CONFLICTS = {
     f"model_zoo/{model}/{optimizer}": {"depth=1": CONFLICT, "depth=1, width=1": CONFLICT}
     for model in ("deep_transformer_alpha_half", "dropout_stack_alpha_half", "prenorm_tanh_stack")
+    for optimizer in OPTIMIZERS
+} | {
+    f"model_zoo/completep_transformer/{optimizer}": {ray: SCORES_SPLIT.format(axis)
+                                                     for ray, axis in (("width=1", "width"),
+                                                                       ("depth=1, width=1", "depth=1, width=1"))}
     for optimizer in OPTIMIZERS
 }
 
@@ -44,8 +51,6 @@ def test_shipped_derivation_desiderata_outcomes_are_stable():
     assert len(EXPECTED_LABELS) == 183
     assert set(outcomes) == EXPECTED_LABELS
     expected = {label: {"enforced": (), "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
-    for label, reason in COUPLED_REASONS.items():
-        expected[label]["coupled_unmet"] = {"depth=1, width=1": reason}
     for label, rays in CONFLICTS.items():
         expected[label]["conflicts"] = rays
     assert outcomes == expected
