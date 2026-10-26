@@ -6,8 +6,8 @@
      the network read from blocks 0, 1, 2 with U's second column 0;
    * U's second column is unused (x0 = (1, 0)): every normalised-network quantity reads U only through `netH1 U x0`,
      so filling the column changes no trained quantity (`run_replace_second`);
-   * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_unused` transports. -/
-import TensorEngine.Proofs.NetLaw.Transport
+   * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_cols` transports. -/
+import TensorEngine.Proofs.NetLaw.NormNet
 import TensorEngine.Proofs.NormAdam.Limit
 
 open MeasureTheory Filter Topology Finset
@@ -21,55 +21,19 @@ open AdamMlp (networkState)
 
 variable (c : Cfg) {n : ℕ}
 
-/-! ### U's second column is unused -/
-
-section Replace
-
-variable (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v z : Fin n → ℝ)
-
-lemma netAN_replace_second : NormNet.netAN c.act (replaceSecond U z) x0 = NormNet.netAN c.act U x0 := by
-  funext i
-  simp only [NormNet.netAN, netH1_replace_second]
-
-lemma netX1_replace_second :
-    NormNet.netX1 c.act c.εNorm c.γ (replaceSecond U z) x0 = NormNet.netX1 c.act c.εNorm c.γ U x0 := by
-  simp only [NormNet.netX1, netAN_replace_second]
-
-lemma netH2N_replace_second :
-    NormNet.netH2N c.act c.εNorm c.γ W (replaceSecond U z) x0 = NormNet.netH2N c.act c.εNorm c.γ W U x0 := by
-  simp only [NormNet.netH2N, netX1_replace_second]
-
-lemma netOutN_replace_second :
-    NormNet.netOutN c.act c.εNorm c.γ W (replaceSecond U z) v x0 = NormNet.netOutN c.act c.εNorm c.γ W U v x0 := by
-  simp only [NormNet.netOutN, netH2N_replace_second]
-
-lemma netDelta2N_replace_second :
-    NormNet.netDelta2N c.act c.dact c.dl c.εNorm c.γ W (replaceSecond U z) v x0 =
-      NormNet.netDelta2N c.act c.dact c.dl c.εNorm c.γ W U v x0 := by
-  unfold NormNet.netDelta2N
-  rw [netOutN_replace_second, netH2N_replace_second]
-
-lemma netDAN_replace_second :
-    NormNet.netDAN c.act c.dact c.dl c.εNorm c.γ W (replaceSecond U z) v x0 =
-      NormNet.netDAN c.act c.dact c.dl c.εNorm c.γ W U v x0 := by
-  unfold NormNet.netDAN NormNet.netDx1N
-  rw [netDelta2N_replace_second, netAN_replace_second]
-
-end Replace
-
 /-- One step from a state whose U-moments vanish in column 1 commutes with filling that column. -/
 lemma step_replace_second (S : Net n) (z : Fin n → ℝ) (t : ℕ) (hm : ∀ i, S.mU i 1 = 0) (hw : ∀ i, S.wU i 1 = 0) :
     NormAdam.step c { S with U := replaceSecond S.U z } t =
       { NormAdam.step c S t with U := replaceSecond (NormAdam.step c S t).U z } := by
   have hgu : NormAdam.gradU c { S with U := replaceSecond S.U z } = NormAdam.gradU c S := by
     funext i j
-    simp only [NormAdam.gradU, NormNet.netGradUN, netH1_replace_second, netDAN_replace_second]
+    simp only [NormAdam.gradU, NormNet.netGradUN, netH1_replace_second, NormNet.netDAN_replace_second]
   have hgw : NormAdam.gradW c { S with U := replaceSecond S.U z } = NormAdam.gradW c S := by
     funext i j
-    simp only [NormAdam.gradW, NormNet.netGradWN, netDelta2N_replace_second, netX1_replace_second]
+    simp only [NormAdam.gradW, NormNet.netGradWN, NormNet.netDelta2N_replace_second, NormNet.netX1_replace_second]
   have hgv : NormAdam.gradV c { S with U := replaceSecond S.U z } = NormAdam.gradV c S := by
     funext i
-    simp only [NormAdam.gradV, NormNet.netGradVN, netOutN_replace_second, netH2N_replace_second]
+    simp only [NormAdam.gradV, NormNet.netGradVN, NormNet.netOutN_replace_second, NormNet.netH2N_replace_second]
   have hgu1 (i : Fin n) : NormAdam.gradU c S i 1 = 0 := by
     simp [NormAdam.gradU, NormNet.netGradUN]
   unfold NormAdam.step
@@ -143,8 +107,8 @@ lemma stateQ_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n 
     stateQ c (run c (networkState (replaceSecond θ.1 z, θ.2)) t) k i =
       stateQ c (run c (networkState θ) t) k i := by
   rw [(run_replace_second c θ z t).1]
-  fin_cases k <;> simp [stateQ, netH1_replace_second, netX1_replace_second, netH2N_replace_second,
-    netDelta2N_replace_second]
+  fin_cases k <;> simp [stateQ, netH1_replace_second, NormNet.netX1_replace_second, NormNet.netH2N_replace_second,
+    NormNet.netDelta2N_replace_second]
 
 lemma out_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ) (t : ℕ) :
     let a := run c (networkState θ) t
@@ -152,13 +116,11 @@ lemma out_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n →
     NormNet.netOutN c.act c.εNorm c.γ b.W b.U b.v x0 = NormNet.netOutN c.act c.εNorm c.γ a.W a.U a.v x0 := by
   dsimp only
   rw [(run_replace_second c θ z t).1]
-  exact netOutN_replace_second c _ _ _ _
+  exact NormNet.netOutN_replace_second _ _ _ _ _ _ _
 
 /-! ### `init` is the network read from blocks 0, 1, 2 -/
 
 variable (T : ℕ)
-
-lemma three_lt : 3 < K T + 1 := by unfold K; omega
 
 lemma aA_eq_gaussianColumn (Ws : Idx (K T + 1) n → ℝ) {k : ℕ} (hk : k < 2) :
     (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by unfold K; omega⟩ := by
@@ -173,17 +135,6 @@ lemma aA_eq_gaussianColumn (Ws : Idx (K T + 1) n → ℝ) {k : ℕ} (hk : k < 2)
   rw [aA_col c T Ws (by unfold K; omega) i]
   simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
 
-/-- `init` is the network read as U = [block 1 column, 0], W = block 0, v = block 2 column, with zero moments. -/
-lemma init_eq (Ws : Idx (K T + 1) n → ℝ) :
-    init c T Ws = networkState ((fun i => ![gaussianColumn Ws (blkI (three_lt T) 1) i, 0]),
-      blk Ws (blkI (three_lt T) 0), gaussianColumn Ws (blkI (three_lt T) 2)) := by
-  have h0 := aA_eq_gaussianColumn c T Ws (k := 0) (by omega)
-  have h1 := aA_eq_gaussianColumn c T Ws (k := 1) (by omega)
-  show networkState ((fun i => ![aA c T Ws i 0, 0]), blk Ws 0, fun i => aA c T Ws i 1) = _
-  rw [h1, show (fun i => ![aA c T Ws i 0, 0]) = fun i => ![gaussianColumn Ws ⟨0 + 1, by unfold K; omega⟩ i, 0] from
-    funext fun i => by rw [← congrFun h0 i]]
-  rfl
-
 /-! ### Transfer to the iid network law (any measurable configuration, any program-array limit) -/
 
 section Transfer
@@ -196,10 +147,12 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
       (run c (init c T Ws) t).W (run c (init c T Ws) t).U (run c (init c T Ws) t).v x0) L) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD 2 n {θ | ε ≤ |NormNet.netOutN c.act c.εNorm c.γ (run c (networkState θ) t).W
         (run c (networkState θ) t).U (run c (networkState θ) t).v x0 - L|}) atTop (𝓝 0) := by
-  refine netLaw_tendsto_unused (three_lt T)
+  refine netLaw_tendsto_cols (by unfold K; omega)
     (fun n θ => NormNet.netOutN c.act c.εNorm c.γ (run c (networkState θ) t).W (run c (networkState θ) t).U
       (run c (networkState θ) t).v x0) (fun n => ?_) (fun n θ z => out_replace_second c θ z t)
-    (by simpa only [init_eq] using h)
+    (fun n Ws i k => aA c T Ws i k)
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 0) (by omega))
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 1) (by omega)) h
   obtain ⟨hU, hW, hv, -⟩ := measurable_run c (n := n) ha hd hl t
   have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
   simp only [NormNet.netOutN, NormNet.netH2N, NormNet.netX1, NormNet.netAN, netH1, Ops.rmsnormGain, Ops.rmsnorm,
@@ -210,14 +163,14 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
 theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) {L : ℝ}
     (h : ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
-      {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n - L|}) atTop (𝓝 0) := by
-  refine netLaw_tendsto_unused (three_lt T)
-    (fun n θ => (∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n) (fun n => ?_)
-    (fun n θ z => by simp only [stateQ_replace_second]) ?_
-  · refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
-    exact hf.measurable.comp (measurable_pi_iff.2 fun d => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
-  · simpa only [init_eq] using (show ToConst (M := K T + 1) (fun n Ws =>
-      (∑ i, f fun d => stateQ c (run c (init c T Ws) (sel d).2) (sel d).1 i) / n) L from h)
+      {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n - L|}) atTop (𝓝 0) :=
+  netLaw_tendsto_avg_cols (by unfold K; omega)
+    (fun n θ d i => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i)
+    (fun n d i => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
+    (fun n θ z => funext fun d => funext fun i => stateQ_replace_second c θ z (sel d).2 (sel d).1 i) hf
+    (fun n Ws i k => aA c T Ws i k)
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 0) (by omega))
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 1) (by omega)) h
 
 end Transfer
 

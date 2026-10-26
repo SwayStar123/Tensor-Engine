@@ -2,11 +2,11 @@
    when the network's initial weights U (n × 2), W (n × n), v (n) have iid N(0, 1) entries and zero Adam moments
    (`netLawD 2`, `networkState`), not only when they are read from the program's arrays (`AdamMlp.init`).
 
-   * the program's first two G-vars are the Gaussian columns of its blocks 1 and 2 (`aA_zero_eq_gaussianColumn`,
-     `aA_one_eq_gaussianColumn`), so `init` is the network read from blocks 0, 1, 2 with U's second column 0;
+   * the program's first two G-vars are the Gaussian columns of its blocks 1 and 2 (`aA_eq_gaussianColumn`), so
+     `init` is the network read from blocks 0, 1, 2 with U's second column 0;
    * U's second column is unused (x0 = (1, 0)): filling it from the unused block 3 changes no trained quantity
      (`run_replace_second`);
-   * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_unused` transports. -/
+   * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_cols` transports. -/
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Adam.Limit
 
@@ -63,8 +63,6 @@ lemma stateQ_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n 
 
 variable (T : ℕ)
 
-lemma three_lt : 3 < K T + 1 := by unfold K; omega
-
 lemma aA_eq_gaussianColumn (Ws : Idx (K T + 1) n → ℝ) {k : ℕ} (hk : k < 2) :
     (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by unfold K; omega⟩ := by
   funext i
@@ -78,17 +76,6 @@ lemma aA_eq_gaussianColumn (Ws : Idx (K T + 1) n → ℝ) {k : ℕ} (hk : k < 2)
   rw [aA_col c T Ws (by unfold K; omega) i]
   simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
 
-/-- `init` is the network read as U = [block 1 column, 0], W = block 0, v = block 2 column, with zero moments. -/
-lemma init_eq (Ws : Idx (K T + 1) n → ℝ) :
-    init c T Ws = networkState ((fun i => ![gaussianColumn Ws (blkI (three_lt T) 1) i, 0]),
-      blk Ws (blkI (three_lt T) 0), gaussianColumn Ws (blkI (three_lt T) 2)) := by
-  have h0 := aA_eq_gaussianColumn c T Ws (k := 0) (by omega)
-  have h1 := aA_eq_gaussianColumn c T Ws (k := 1) (by omega)
-  show networkState ((fun i => ![aA c T Ws i 0, 0]), blk Ws 0, fun i => aA c T Ws i 1) = _
-  rw [h1, show (fun i => ![aA c T Ws i 0, 0]) = fun i => ![gaussianColumn Ws ⟨0 + 1, by unfold K; omega⟩ i, 0] from
-    funext fun i => by rw [← congrFun h0 i]]
-  rfl
-
 /-! ### Transfer to the iid network law (any measurable configuration, any program-array limit) -/
 
 section Transfer
@@ -101,9 +88,12 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
       (run c (init c T Ws) t).U (run c (init c T Ws) t).v x0) L) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD 2 n {θ | ε ≤ |netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U
         (run c (networkState θ) t).v x0 - L|}) atTop (𝓝 0) := by
-  refine netLaw_tendsto_unused (three_lt T)
+  refine netLaw_tendsto_cols (by unfold K; omega)
     (fun n θ => netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U (run c (networkState θ) t).v x0)
-    (fun n => ?_) (fun n θ z => run_out_replace_second c θ z t) (by simpa only [init_eq] using h)
+    (fun n => ?_) (fun n θ z => run_out_replace_second c θ z t)
+    (fun n Ws i k => aA c T Ws i k)
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 0) (by omega))
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 1) (by omega)) h
   obtain ⟨hU, hW, hv, -⟩ := measurable_run c (n := n) ha hd hl t
   simp only [netOut, netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
   fun_prop
@@ -112,14 +102,14 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
 theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) {L : ℝ}
     (h : ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
-      {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n - L|}) atTop (𝓝 0) := by
-  refine netLaw_tendsto_unused (three_lt T)
-    (fun n θ => (∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n) (fun n => ?_)
-    (fun n θ z => by simp only [stateQ_replace_second]) ?_
-  · refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
-    exact hf.measurable.comp (measurable_pi_iff.2 fun d => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
-  · simpa only [init_eq] using (show ToConst (M := K T + 1) (fun n Ws =>
-      (∑ i, f fun d => stateQ c (run c (init c T Ws) (sel d).2) (sel d).1 i) / n) L from h)
+      {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n - L|}) atTop (𝓝 0) :=
+  netLaw_tendsto_avg_cols (by unfold K; omega)
+    (fun n θ d i => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i)
+    (fun n d i => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
+    (fun n θ z => funext fun d => funext fun i => stateQ_replace_second c θ z (sel d).2 (sel d).1 i) hf
+    (fun n Ws i k => aA c T Ws i k)
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 0) (by omega))
+    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 1) (by omega)) h
 
 end Transfer
 

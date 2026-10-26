@@ -28,9 +28,8 @@ from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import adam_hist, outer_avg, outer_avg_T, run_program
+from .adam_programs import adam_hist, check_limit, outer_avg, outer_avg_T, run_program
 from .test_claims_attention_limit import _engine_graph
-from .tp_helpers import _limit_m
 
 D = torch.float64
 ETA, EPS0, BETAS = 0.5, 0.3, (0.9, 0.99)
@@ -395,36 +394,11 @@ def test_attention_program_spec_is_the_executed_program():
                     assert abs(m[ap.idx(("dp", t, p, q))] - float(dP[p, q])) < 1e-10
 
 
-def _mc_limit(ap_args, keys, seeds, samples):
-    """The ideal program's limit moments of `keys` by Monte Carlo (`_limit_m`, outer functions as averages over the
-    limit samples), averaged over independent seeds; returns (mean, s.e.)."""
-    ap = AttnProg(*ap_args)
-    v = np.array([[m[ap.idx(k)] for k in keys]
-                  for m in (_limit_m(ap.prog(), samples=samples, seed=s)[3] for s in range(seeds))])
-    return v.mean(axis=0), v.std(axis=0, ddof=1) / math.sqrt(seeds)
-
-
 def _check_limit(x, y, T, keys, zero_keys, samples, seeds_lim, seeds_exec):
-    """Executed moments at n = 128 and 2048 against the Monte Carlo limit: the RMS gap shrinks with the width, the
-    n = 2048 means lie within z = 4 combined standard errors (both measured here) of the limit on the discriminating
-    `keys`, the limit without W_O's forward outer term is rejected, and on `zero_keys` (limit exactly 0) both the
-    executed means and the Monte Carlo are within that bound of 0. Returns (mean, limit, mutated limit, bound)."""
-    lim, se = _mc_limit((x, y, T), keys + zero_keys, seeds_lim, samples)
-    mut, _ = _mc_limit((x, y, T, False), keys, max(2, seeds_lim // 2), samples)
-    ap = AttnProg(x, y, T)
-    vals = {n: np.array([[m[ap.idx(k)] for k in keys + zero_keys]
-                         for m in (run_program(ap.prog(), n, torch.Generator().manual_seed(1000 * n + s),
-                                               shared=(0, 1, 2, 3))[1] for s in range(reps))])
-            for n, reps in ((128, seeds_exec // 2), (2048, seeds_exec))}
-    rms = {n: np.sqrt(((v - lim) ** 2).mean(axis=0)) for n, v in vals.items()}
-    assert np.all(rms[2048] < rms[128]), rms                          # the gap shrinks with the width
-    bound = 4 * np.sqrt(se ** 2 + vals[2048].var(axis=0, ddof=1) / len(vals[2048]))
-    mean = vals[2048].mean(axis=0)
-    k = len(keys)
-    assert np.all(np.abs(lim[:k]) > 2 * bound[:k]), (lim, bound)     # the keys discriminate
-    assert np.all(np.abs(mean[:k] - lim[:k]) < bound[:k]), (mean, lim, bound)
-    assert np.all(np.abs(mean[k:]) < bound[k:]) and np.all(np.abs(lim[k:]) < bound[k:]), (mean, lim, bound)
-    return mean[:k], lim[:k], mut, bound[:k]
+    """`adam_programs.check_limit` on the attention program; the mutation drops W_O's forward outer term."""
+    idx = AttnProg(x, y, T).idx
+    return check_limit(lambda: AttnProg(x, y, T).prog(), lambda: AttnProg(x, y, T, False).prog(), idx, keys,
+                       zero_keys, samples, seeds_lim, seeds_exec, shared=(0, 1, 2, 3))
 
 
 @pytest.mark.slow

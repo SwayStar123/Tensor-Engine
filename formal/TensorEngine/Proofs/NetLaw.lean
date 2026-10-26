@@ -96,6 +96,18 @@ theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_netwo
   exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
     fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
 
+theorem norm_mlp_t_steps_network_law_identity_holds : norm_mlp_t_steps_network_law_identity := by
+  intro act dact dl η γ ε T ha hd ⟨B, hB⟩ hl hε t ht
+  exact Programs.NormNet.normNet_out_limit_netLaw ha hd hB hl hε η γ T ht
+
+theorem norm_mlp_tanh_network_law_identity_holds : norm_mlp_tanh_network_law_identity := by
+  obtain ⟨-, -, hl1, hl2, hl3, -, -, -⟩ := Programs.GenX.tanh_logistic_hyps
+  intro η γ ε T hε t ht
+  refine Programs.NormNet.normNet_out_limit_netLaw hl1 hl2 (B := 1) (fun x => ?_) hl3 hε η γ T ht
+  have := Programs.GenX.tanh_sq_le_one x
+  rw [abs_le]
+  constructor <;> nlinarith [sq_nonneg (Real.tanh x)]
+
 open Programs.GenX.NonSmooth in
 theorem adam_relu_t_steps_network_law_identity_holds : adam_relu_t_steps_network_law_identity := by
   refine ⟨fun dl η β₁ β₂ ε T hl hne hη hb0 hb1 hb2 hb2' hε => ?_,
