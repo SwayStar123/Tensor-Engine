@@ -23,26 +23,23 @@ include hℓ in
 theorem gradV_hasDerivAt (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i : Fin n) :
     HasDerivAt (fun t => batchLoss (act := act) B xs ℓ W U (fun k => v k + if k = i then t else 0))
       (gradV act B xs dl W U v i) 0 := by
-  have h := (HasDerivAt.fun_sum (u := range B) fun b _ =>
+  exact (HasDerivAt.fun_sum (u := range B) fun b _ =>
     BatchLimit.netGradV_hasDerivAt (act := act) (hℓ b) W U v (xs b) i).div_const (B : ℝ)
-  exact h
 
 include hact hℓ in
 /-- ∂L/∂W_ij of the batch-mean loss is `gradW`. -/
 theorem gradW_hasDerivAt (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i j : Fin n) :
     HasDerivAt (fun t => batchLoss (act := act) B xs ℓ (fun k l => W k l + if k = i ∧ l = j then t else 0) U v)
       (gradW act dact B xs dl W U v i j) 0 := by
-  have h := (HasDerivAt.fun_sum (u := range B) fun b _ =>
+  exact (HasDerivAt.fun_sum (u := range B) fun b _ =>
     BatchLimit.netGradW_hasDerivAt hact (hℓ b) W U v (xs b) i j).div_const (B : ℝ)
-  exact h
 
 include hact hℓ in
 /-- ∂L/∂U_ij of the batch-mean loss is `gradU`. -/
 theorem gradU_hasDerivAt (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (i : Fin n) (j : Fin d) :
     HasDerivAt (fun t => batchLoss (act := act) B xs ℓ W (fun k l => U k l + if k = i ∧ l = j then t else 0) v)
       (gradU act dact B xs dl W U v i j) 0 := by
-  have h := (HasDerivAt.fun_sum (u := range B) fun b _ =>
+  exact (HasDerivAt.fun_sum (u := range B) fun b _ =>
     BatchLimit.netGradU_hasDerivAt hact (hℓ b) W U v (xs b) i j).div_const (B : ℝ)
-  exact h
 
 end TensorEngine.Programs.AdamBatch

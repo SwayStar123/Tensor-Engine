@@ -133,6 +133,19 @@ theorem netLawD_tendsto (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀)
       (measurableSet_le measurable_const (((hF n).sub_const _).abs))]
   rfl
 
+/-- The standard read-off: W = block 0, U's column j = block j + 1, v = block d + 1. -/
+noncomputable def stdNetworkD (hM : d + 1 < M) (Ws : Idx M n → ℝ) :
+    (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) :=
+  blockNetworkD Ws ⟨0, by omega⟩ ⟨d + 1, hM⟩ fun j => ⟨j + 1, by omega⟩
+
+/-- `netLawD_tendsto` for the standard read-off. -/
+theorem netLawD_tendsto_std (hM : d + 1 < M)
+    (F : ∀ n, (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (stdNetworkD hM Ws) - L|}) atTop (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) :=
+  netLawD_tendsto (fun j j' h => Fin.ext (by simpa using h)) (fun j h => by simp [Fin.ext_iff] at h)
+    (fun j h => by simp [Fin.ext_iff] at h; omega) (by simp [Fin.ext_iff]) F hF h
+
 end Law
 
 end TensorEngine.Programs.GenX
@@ -173,24 +186,20 @@ lemma o_lt_K : c.d + 1 < c.K + 1 := by unfold K o; omega
 
 /-- The program's initial state is the network read from blocks 0 (W), 1, ..., d (U's columns), d + 1 (v). -/
 lemma tState_zero {n : ℕ} (Ws : Idx (c.K + 1) n → ℝ) :
-    c.tState Ws 0 = GenX.blockNetworkD Ws 0 ⟨c.d + 1, c.o_lt_K⟩
-      (fun j => ⟨j + 1, by have := c.o_lt_K; omega⟩) := by
-  simp only [tState, GenX.blockNetworkD]
+    c.tState Ws 0 = GenX.stdNetworkD c.o_lt_K Ws := by
+  simp only [tState, GenX.stdNetworkD, GenX.blockNetworkD]
   refine Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext rfl (funext fun i => ?_))
   · simp [c.tRw_init Ws j.isLt.le, GenX.gaussianColumn, blk]
   · simp [c.tRw_init Ws le_rfl, GenX.gaussianColumn, blk]
 
 /-- A convergence in probability of an observable of the run from the program's arrays holds for the run from iid
     N(0, 1) weights. -/
-theorem netLawD_tendsto {t : ℕ}
+theorem netRun_netLawD {t : ℕ}
     (F : ∀ n, (Fin n → Fin c.d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ)
     (hF : ∀ n, Measurable fun θ => F n (c.netRun θ t)) {L : ℝ}
     (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |F n (c.tState Ws t) - L|}) atTop (𝓝 0)) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |F n (c.netRun θ t) - L|}) atTop (𝓝 0) :=
-  GenX.netLawD_tendsto (M := c.K + 1) (w₀ := 0) (wv := ⟨c.d + 1, c.o_lt_K⟩)
-    (wU := fun j => ⟨j + 1, by have := c.o_lt_K; omega⟩) (fun j j' h => Fin.ext (by simpa using h))
-    (fun j h => by simp [Fin.ext_iff] at h)
-    (fun j h => by simp [Fin.ext_iff] at h; omega) (by simp [Fin.ext_iff]) (fun n θ => F n (c.netRun θ t)) hF
+  GenX.netLawD_tendsto_std c.o_lt_K (fun n θ => F n (c.netRun θ t)) hF
     (by simpa only [← c.tState_zero, ← c.tState_eq_netRun] using h)
 
 section Limits
@@ -204,7 +213,7 @@ include ha hd hB hl ht hb
 theorem out_limit_netLawD : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1 (c.netRun θ t).2.2
       (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) := by
-  refine c.netLawD_tendsto (fun n θ => netOut c.act θ.2.1 θ.1 θ.2.2 (c.inp b)) (fun n => ?_)
+  refine c.netRun_netLawD (fun n θ => netOut c.act θ.2.1 θ.1 θ.2.2 (c.inp b)) (fun n => ?_)
     (c.exec_out_limit_free ha hd hB hl ht hb)
   have hr := c.measurable_netRun ha.continuous.measurable hd.continuous.measurable
     (fun b => (hl b).continuous.measurable) (n := n) t
@@ -227,9 +236,9 @@ theorem avg_limit_netLawD {φ : ℝ → ℝ} (hφ : GenX.Lip φ) :
     (fun b => (hl b).continuous.measurable) (n := n) t
   have hact := ha.continuous.measurable
   have hp := hφ.continuous.measurable
-  refine ⟨c.netLawD_tendsto (fun n θ => (∑ i, φ (netH1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h1,
-    c.netLawD_tendsto (fun n θ => (∑ i, φ (netH2 c.act θ.2.1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h2,
-    c.netLawD_tendsto (fun n θ => (∑ i, φ (θ.2.2 i)) / n) (fun n => ?_) h3⟩ <;>
+  refine ⟨c.netRun_netLawD (fun n θ => (∑ i, φ (netH1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h1,
+    c.netRun_netLawD (fun n θ => (∑ i, φ (netH2 c.act θ.2.1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h2,
+    c.netRun_netLawD (fun n θ => (∑ i, φ (θ.2.2 i)) / n) (fun n => ?_) h3⟩ <;>
     have := hr n <;> (try simp only [netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]) <;> fun_prop
 
 end Limits

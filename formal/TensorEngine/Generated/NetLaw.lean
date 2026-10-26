@@ -187,9 +187,9 @@ def norm_mlp_adam_tanh_network_law_identity : Prop :=
 /-- The conclusions of `adam_relu_t_steps_limit_momentum` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps with momentum of the relu MLP (`AdamRelu.rcfg`: act = relu, act' = 1[· > 0], relu'(0) = 0 as torch). Same hypotheses (ℓ' Lipschitz and never 0; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0). Then the output converges in probability to E[v*_t relu(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, relu(h1_t), h2_t, v_t, δh2_t (`AdamMlp.stateQ`) converges to its limit expectation. Proof: the transport of `adam_mlp_t_steps_network_law` (`AdamMlp.out_netLaw`, `avg_netLaw`) needs only measurable act, act', ℓ' (relu' is measurable, not continuous). Non-vacuity (second conjunct): the logistic loss's ℓ' is Lipschitz and never 0.
     Used by: the limit of `adam_relu_t_steps_limit_momentum` for the network's own iid-Gaussian initialization. -/
 def adam_relu_t_steps_network_law_identity : Prop :=
-  (∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
-    0 < β₂ → β₂ < 1 → 0 < ε →
-    let c := Programs.AdamRelu.rcfg dl η β₁ β₂ ε
+  (∀ (dl : ℝ → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+    0 < β₂ → β₂ < 1 → 0 < e0 →
+    let c := Programs.AdamRelu.rcfg dl η β₁ β₂ e0
     (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLaw n {θ | ε ≤ |Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).W (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).U
           (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).v Programs.AdamMlp.x0

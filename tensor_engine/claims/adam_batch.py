@@ -20,7 +20,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Weighted", "Tens
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det",)
 
 
-def _l(text: str) -> str:
+def lean_ns(text: str) -> str:
     """Lean text with `§` standing for the namespace `Programs.AdamBatch.`."""
     return text.replace("§", "Programs.AdamBatch.")
 
@@ -50,7 +50,7 @@ ADAM_BATCH_GRADIENT = Claim(
                "the executed ops (per-sample: `BatchLimit.netGradV/W/U_hasDerivAt`, of which `gradV/W/U` are the batch "
                "means), then the sum over the batch."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d n B : ℕ} (act dact : ℝ → ℝ) (xs : ℕ → Fin d → ℝ) (ℓ dl : ℕ → ℝ → ℝ),
   (∀ x, HasDerivAt act (dact x) x) → (∀ b f, HasDerivAt (ℓ b) (dl b f) f) →
   ∀ (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ),
@@ -89,7 +89,7 @@ ADAM_BATCH_EXECUTED = Claim(
                "uniform: it includes the transposed uses at step T, which the trained quantities do not read. The "
                "iid N(0, 1) network initialization: `adam_batch_network_law`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ),
   (∀ k < §K c.B d T, ∀ i : Fin n,
     §aA c T Ws i k = (if §aTr d k then
@@ -138,19 +138,19 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
                "an event reads depends only on the earlier outer functions (`GenX.thetaStarG_congr`, "
                "`GenX.zG_lt_congr`)."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c →
   §OuterPL (§Fstar c T) ∧ §OuterPL (§Gstar c T) ∧ §Consistent c T (§Fstar c T) (§Gstar c T)
 """),
 )
 
-_PIV = _l("""Programs.cholRec (Programs.cls (§aMat c.B d T) (§aTr d))
+TRANSPOSED_PIVOT = lean_ns("""Programs.cholRec (Programs.cls (§aMat c.B d T) (§aTr d))
         (Programs.GenX.gramG (§aMat c.B d T) (§aTr d) (fun _ => 1) (§idealPhi c (§Fstar c T) (§Gstar c T)) (§bI c.B d t b)
           (Programs.GenX.thetaStarG (§aMat c.B d T) (§aTr d) (fun _ => 1) (§idealPhi c (§Fstar c T) (§Gstar c T))
             (§idealPsi c (§Fstar c T) (§Gstar c T)) (§K c.B d T) (§bI c.B d t b)))
         (§bI c.B d t b) (§bI c.B d t b) ≠ 0""")
 
-_LIMIT = _l("""
+_LIMIT = lean_ns("""
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw (§K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act
         (§run c (§init c T Ws) t).W (§run c (§init c T Ws) t).U (§run c (§init c T Ws) t).v (c.xs b)
@@ -201,12 +201,13 @@ ADAM_BATCH_LIMIT = Claim(
                "excluded. Not covered: the first-layer weights U_t themselves are not among the selectable quantities "
                "(their products with the inputs h1_(t,b) are). From iid N(0, 1) weights: `adam_batch_network_law`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c →
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _PIV + _l(""") →""") + _LIMIT + "\n",
+  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + TRANSPOSED_PIVOT + lean_ns(""") →""") + _LIMIT + "\n",
 )
 
-_FPIV = _PIV.replace("§bI c.B d t b", "§fI c.B d t b").replace("Programs.AdamBatch.bI c.B d t b", "Programs.AdamBatch.fI c.B d t b")
+_FPIV = TRANSPOSED_PIVOT.replace("§bI c.B d t b", "§fI c.B d t b").replace("Programs.AdamBatch.bI c.B d t b",
+                                                                           "Programs.AdamBatch.fI c.B d t b")
 
 ADAM_BATCH_PIVOTS = Claim(
     name="adam_batch_pivots",
@@ -224,10 +225,10 @@ ADAM_BATCH_PIVOTS = Claim(
                "act'(h2_(t,b)) then depends on that coordinate (act' not constant, ℓ'_b ≠ 0, v_t ≠ 0 at a row with large "
                "v_0), so `GenX.pivot_ne_of_dep` gives the pivot given the earlier transposed pivots."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ b < c.B, ∀ f, c.dl b f ≠ 0) →
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _FPIV + _l(""") →
-  ∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _PIV + "\n",
+  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _FPIV + lean_ns(""") →
+  ∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + TRANSPOSED_PIVOT + "\n",
 )
 
 ADAM_BATCH_TANH_LOGISTIC = Claim(
@@ -249,15 +250,15 @@ ADAM_BATCH_TANH_LOGISTIC = Claim(
                "(`adam_batch_tanh_weighted_limit`); open for linearly dependent distinct inputs. From iid N(0, 1) "
                "weights: `adam_batch_network_law`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
   (∀ b < B, ys b ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 →
   let c := §tanhCfg B hB ys xs η β₁ β₂ e0
-  §Reg c ∧ ((∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _FPIV + _l(""") →
-    (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _PIV + ") ∧" + _LIMIT.replace("\n  ", "\n    ") + ")\n",
+  §Reg c ∧ ((∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + _FPIV + lean_ns(""") →
+    (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + TRANSPOSED_PIVOT + ") ∧" + _LIMIT.replace("\n  ", "\n    ") + ")\n",
 )
 
-_DIAG = _l("""(∀ b < c.B, ∃ (j : Fin d) (a : ℝ), a ≠ 0 ∧ ∀ j', c.xs b j' = if j' = j then a else 0) ∧
+_DIAG = lean_ns("""(∀ b < c.B, ∃ (j : Fin d) (a : ℝ), a ≠ 0 ∧ ∀ j', c.xs b j' = if j' = j then a else 0) ∧
     (∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j ≠ 0 → c.xs b' j = 0)""")
 
 ADAM_BATCH_DIAG_PIVOTS = Claim(
@@ -279,10 +280,10 @@ ADAM_BATCH_DIAG_PIVOTS = Claim(
                "supports or several nonzero entries and a nonsingular Gram: `adam_batch_gram_pivots` (a first-order "
                "argument); singular-Gram batches are not covered."),
     terms=(),
-    lean_identity=_l("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _DIAG + _l(""" → c.η ≠ 0 → Function.Injective c.act →
+    lean_identity=lean_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _DIAG + lean_ns(""" → c.η ≠ 0 → Function.Injective c.act →
   (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ b < c.B, ∀ f, c.dl b f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
-  ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + ")\n",
+  ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
 )
 
 ADAM_BATCH_TANH_DIAG = Claim(
@@ -299,15 +300,16 @@ ADAM_BATCH_TANH_DIAG = Claim(
                "diagonal form of the inputs. From iid N(0, 1) weights: "
                "`adam_batch_network_law`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
   (∀ b < B, ys b ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
   let c := §tanhCfg B hB ys xs η β₁ β₂ e0
-  """) + _DIAG + _l(""" →
-  §Reg c ∧ (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + ")) ∧" + _LIMIT.replace("\n  ", "\n    ") + "\n",
+  """) + _DIAG + lean_ns(""" →
+  §Reg c ∧ (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")) ∧" +
+    _LIMIT.replace("\n  ", "\n    ") + "\n",
 )
 
-_GRAM = _l("""(Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).det ≠ 0""")
+_GRAM = lean_ns("""(Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).det ≠ 0""")
 
 ADAM_BATCH_GRAM_PIVOTS = Claim(
     name="adam_batch_gram_pivots",
@@ -335,10 +337,10 @@ ADAM_BATCH_GRAM_PIVOTS = Claim(
                "replaced by a first-order argument along the family). `gram_witness_det`: for every B ≥ 1 the standard "
                "basis of ℝ^B (d = B) has Gram matrix the identity, so the hypothesis is met on the whole ray B → ∞."),
     terms=(),
-    lean_identity=_l("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _GRAM + _l(""" → (∀ x, HasDerivAt c.act (c.dact x) x) →
+    lean_identity=lean_ns("""
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → """) + _GRAM + lean_ns(""" → (∀ x, HasDerivAt c.act (c.dact x) x) →
   c.η ≠ 0 → (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ b < c.B, ∀ f, c.dl b f ≠ 0) → 0 ≤ c.β₁ →
-  c.β₁ < 1 → ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + ")\n",
+  c.β₁ < 1 → ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")\n",
 )
 
 ADAM_BATCH_TANH_GRAM = Claim(
@@ -357,15 +359,16 @@ ADAM_BATCH_TANH_GRAM = Claim(
                "the remaining hypotheses are ranges of reals. From iid N(0, 1) weights: "
                "`adam_batch_network_law`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
   (∀ b < B, ys b ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
   let c := §tanhCfg B hB ys xs η β₁ β₂ e0
-  """) + _GRAM + _l(""" →
-  §Reg c ∧ (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + ")) ∧" + _LIMIT.replace("\n  ", "\n    ") + "\n",
+  """) + _GRAM + lean_ns(""" →
+  §Reg c ∧ (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + ")) ∧" +
+    _LIMIT.replace("\n  ", "\n    ") + "\n",
 )
 
-_OUT = _l("""BatchLimit.netOut {act} (§run {c} (§init {c} T Ws) t).W (§run {c} (§init {c} T Ws) t).U
+_OUT = lean_ns("""BatchLimit.netOut {act} (§run {c} (§init {c} T Ws) t).W (§run {c} (§init {c} T Ws) t).U
           (§run {c} (§init {c} T Ws) t).v ({x})""")
 
 ADAM_BATCH_DEDUP = Claim(
@@ -376,14 +379,14 @@ ADAM_BATCH_DEDUP = Claim(
                "convergence of any trained-network observable transfers from the deduplicated batch. Dependent "
                "distinct inputs and B > d with distinct inputs remain open."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ), §Dedup c c' σ →
   (∀ {n : ℕ} (S0 : §Net n d) (t : ℕ), §run c' S0 t = §run c S0 t) ∧
   (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ), b < c.B →
     Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
-      """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + _l(""") L →
+      """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + lean_ns(""") L →
     Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
-      """) + _OUT.format(act="c.act", c="c", x="c.xs b") + _l(""") L) ∧
+      """) + _OUT.format(act="c.act", c="c", x="c.xs b") + lean_ns(""") L) ∧
   (c'.B ≤ c.B → ∀ (T t : ℕ) (F : ∀ n, §Net n d → ℝ) (L : ℝ),
     Programs.InProb.ToConst (M := §K c'.B d T + 1)
       (fun n Ws => F n (§run c' (§init c' T Ws) t)) L →
@@ -400,7 +403,7 @@ ADAM_BATCH_DEDUP_QUANTITIES = Claim(
                "(h1, act(h1), h2, v and delta2) agree coordinatewise. This is the finite-width identification "
                "behind empirical averages of the repeated batch."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d n : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ), §Dedup c c' σ → ∀ (S : §Net n d) (b : ℕ), b < c.B →
   c'.dl (σ b) = c.dl b → ∀ (k : Fin 5) (i : Fin n),
   ![BatchLimit.netH1 S.U (c'.xs (σ b)) i, c'.act (BatchLimit.netH1 S.U (c'.xs (σ b)) i),
@@ -422,7 +425,7 @@ ADAM_BATCH_TANH_WEIGHTED = Claim(
                "regularity, or Gaussian hypothesis; its fiber hypotheses are satisfiable (e.g. B = 3, fibers 2 and "
                "1). The weighted pivots and limit: `adam_batch_tanh_weighted_limit`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ)
   (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ),
   (∀ b < B, σ b < B') →
@@ -433,7 +436,7 @@ ADAM_BATCH_TANH_WEIGHTED = Claim(
 """),
 )
 
-_STAR_W = _l("(§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ)")
+_STAR_W = lean_ns("(§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ)")
 
 ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
     name="adam_batch_tanh_weighted_limit",
@@ -453,7 +456,7 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
                "matrix is singular. Not covered: dependent distinct inputs, B' > d, and the initial-weight law in network "
                "form."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
   (η β₁ β₂ e0 : ℝ) (T : ℕ),
   (∀ b < B, σ b < B') → (∀ u < B', ((Finset.range B).filter fun b => σ b = u).card = mult u) →
@@ -461,19 +464,19 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
   (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
   let c := §wCfg B hB' mult ys xs η β₁ β₂ e0
   let ce := §expCfg hB σ ys xs η β₁ β₂ e0
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + _l(""")) ∧
+  (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + lean_ns(""")) ∧
   (∀ t : ℕ, t ≤ T → ∀ b < B,
     Programs.InProb.ToConst (M := §K B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K B d T + 1) n → ℝ) =>
       BatchLimit.netOut Real.tanh (§run ce (§init ce T Ws) t).W (§run ce (§init ce T Ws) t).U (§run ce (§init ce T Ws) t).v
         (xs (σ b)))
-      (∫ ξ, §vv c """) + _STAR_W + _l(""" t * Real.tanh (§h2 c """) + _STAR_W + _l(""" t (σ b))
+      (∫ ξ, §vv c """) + _STAR_W + lean_ns(""" t * Real.tanh (§h2 c """) + _STAR_W + lean_ns(""" t (σ b))
         ∂(Programs.stdPi (§K B' d T)))) ∧
   (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B) →
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
     Programs.InProb.ToConst (M := §K B d T + 1)
       (fun n Ws => (∑ i, f fun e => §netQ ce T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
       (∫ ξ, f (fun e => §dScale ((B' : ℝ) * mult (σ (sel e).2.2) / B) (sel e).1
-          * §trainQ c (sel e).1 (sel e).2.1 (σ (sel e).2.2) """) + _STAR_W + _l(""")
+          * §trainQ c (sel e).1 (sel e).2.1 (σ (sel e).2.2) """) + _STAR_W + lean_ns(""")
         ∂(Programs.stdPi (§K B' d T))))) ∧
 (let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
   let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
@@ -503,7 +506,7 @@ ADAM_BATCH_TANH_REPEATED = Claim(
                "Unequal multiplicities: `adam_batch_tanh_weighted_limit`. Not covered: batches of dependent distinct inputs, and B' > d "
                "(the Gram matrix of the distinct inputs must be nonsingular)."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 (∀ {d : ℕ} (B' m : ℕ) (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
   (∀ b < B', ys b ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
   (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
@@ -533,7 +536,7 @@ ADAM_BATCH_TANH_REPEATED_AVG = Claim(
                "the distinct input Gram is singular; standard-basis inputs and nonzero labels are nondegenerate "
                "witnesses. Unequal multiplicities: `adam_batch_tanh_weighted_limit`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {d : ℕ} (B' m : ℕ) (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
   (η β₁ β₂ e0 : ℝ) (T : ℕ), (∀ b < B', ys b ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 →
   0 ≤ β₁ → β₁ < 1 → (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →

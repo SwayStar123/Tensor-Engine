@@ -52,4 +52,21 @@ theorem netLaw_tendsto_blk {M : ℕ} (hM : 3 < M)
   netLaw_tendsto _ _ _ _ (by simp [blkI]) (by simp [blkI]) (by simp [blkI]) (by simp [blkI]) (by simp [blkI])
     (by simp [blkI]) F hF h
 
+/-- **Transfer for programs whose network ignores U's second column** (input x0 = (1, 0)): a limit of an observable
+    of the network read as U = [block 1 column, 0], W = block 0, v = block 2 column holds under `netLaw`, when the
+    observable does not read U's second column. -/
+theorem netLaw_tendsto_unused {M : ℕ} (hM : 3 < M)
+    (G : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hG : ∀ n, Measurable (G n))
+    (hinv : ∀ n θ z, G n (replaceSecond θ.1 z, θ.2) = G n θ) {L : ℝ}
+    (h : InProb.ToConst (M := M) (fun n Ws => G n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]),
+      blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2))) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLaw n {θ | ε ≤ |G n θ - L|}) atTop (𝓝 0) := by
+  refine netLaw_tendsto_blk hM G hG ?_
+  convert h using 3 with n Ws
+  refine (congrArg (G n) ?_).trans (hinv n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]), blk Ws (blkI hM 0),
+    gaussianColumn Ws (blkI hM 2)) (gaussianColumn Ws (blkI hM 3)))
+  simp only [blockNetwork, programNetworkWeights, networkWeights]
+  refine Prod.ext (funext fun i => funext fun j => ?_) rfl
+  fin_cases j <;> simp [replaceSecond]
+
 end TensorEngine.Programs.GenX

@@ -1,9 +1,9 @@
 """Exact network facts needed to transfer program-array limits to iid network weights."""
 from __future__ import annotations
 
-from .adam_batch import _PIV as BATCH_PIVOT, _l
+from .adam_batch import TRANSPOSED_PIVOT, lean_ns as adam_batch_ns
 from .adam_limit import PIVOT
-from .muon_batch import _MS as MUON_MS, _l as _lm
+from .muon_batch import MOM_STAR, lean_ns as muon_batch_ns
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
@@ -297,9 +297,9 @@ ADAM_RELU_T_STEPS_NETWORK_LAW = Claim(
                "Lipschitz and never 0."),
     terms=(),
     lean_identity=f"""
-(∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
-  0 < β₂ → β₂ < 1 → 0 < ε →
-  let c := Programs.AdamRelu.rcfg dl η β₁ β₂ ε{_ADAM_NETLAW}) ∧
+(∀ (dl : ℝ → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+  0 < β₂ → β₂ < 1 → 0 < e0 →
+  let c := Programs.AdamRelu.rcfg dl η β₁ β₂ e0{_ADAM_NETLAW}) ∧
 (Programs.GenX.Lip Programs.GenX.dlogistic ∧ ∀ f, Programs.GenX.dlogistic f ≠ 0)
 """,
 )
@@ -355,9 +355,9 @@ ADAM_BATCH_NETWORK_LAW = Claim(
                "network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` "
                "(`GenX.matsLaw_map_blockNetworkD`); the run is measurable (`AdamBatch.measurable_run`)."),
     terms=(),
-    lean_identity=_l(f"""
+    lean_identity=adam_batch_ns(f"""
 ∀ {{d : ℕ}} (c : §Cfg d) (T : ℕ), §Reg c →
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + BATCH_PIVOT + _l(f""") →
+  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + TRANSPOSED_PIVOT + adam_batch_ns(f""") →
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD d n {{θ | ε ≤ |BatchLimit.netOut c.act {_ARUN}.W {_ARUN}.U
         {_ARUN}.v (c.xs b)
@@ -385,7 +385,7 @@ MUON_BATCH_NETWORK_LAW = Claim(
                "state `muState` is `muRunD` from the network read from d + 2 distinct blocks (`MuonBatch.muState_eq`), "
                "whose law is `netLawD`; Newton–Schulz is continuous, so the run is measurable."),
     terms=(),
-    lean_identity=_lm("""
+    lean_identity=muon_batch_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   0 < C.B → (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
@@ -394,7 +394,7 @@ MUON_BATCH_NETWORK_LAW = Claim(
   ∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
         |BatchLimit.netOut act """ + _MRUND + """.2.1 """ + _MRUND + """.1 """ + _MRUND + """.2.2.1 (C.x b)
-          - """ + MUON_MS + """ (C.lay.outIdx (t * C.B + b))|})
+          - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b))|})
       Filter.atTop (nhds 0)
 """),
 )

@@ -1,7 +1,7 @@
 /- The iid network law for T executed μP Adam steps on a batch (`AdamBatch`): the limits of `adam_batch_limit` hold
    when U (n × d), W (n × n), v (n) have iid N(0, 1) entries and zero Adam moments (`netLawD`, `networkStateD`), not
    only when read from the program's arrays (`init`): `init` is the network read from blocks 0, 1, ..., d + 1
-   (`init_eq`), the run is measurable (`measurable_run`), and `GenX.netLawD_tendsto` transports. -/
+   (`init_eq`), the run is measurable (`measurable_run`), and `GenX.netLawD_tendsto_std` transports. -/
 import TensorEngine.Proofs.AdamBatch.Limit
 import TensorEngine.Proofs.NetLaw.Batch
 
@@ -67,8 +67,7 @@ lemma o_lt_K : d + 1 < K c.B d T + 1 := by unfold K; have := c.Bpos; nlinarith
 
 /-- `init` is the network read from blocks 0 (W), 1, ..., d (U's columns), d + 1 (v), with zero moments. -/
 lemma init_eq (Ws : Idx (K c.B d T + 1) n → ℝ) :
-    init c T Ws = networkStateD (blockNetworkD Ws 0 ⟨d + 1, o_lt_K c T⟩
-      (fun j => ⟨j + 1, by have := o_lt_K c T; omega⟩)) := by
+    init c T Ws = networkStateD (stdNetworkD (o_lt_K c T) Ws) := by
   have hK := o_lt_K c T
   have hcol : ∀ k (hk : k ≤ d), (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by omega⟩ := fun k hk => by
     funext i
@@ -84,8 +83,8 @@ lemma init_eq (Ws : Idx (K c.B d T + 1) n → ℝ) :
         show ¬ (d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 2) by omega, ↓reduceIte]
     rw [aA_col c T Ws (by omega) i]
     simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
-  simp only [init, networkStateD, blockNetworkD, Net.mk.injEq, and_true, true_and]
-  exact ⟨funext fun i => funext fun j => congrFun (hcol j j.isLt.le) i, funext fun i => congrFun (hcol d le_rfl) i⟩
+  simp only [init, networkStateD, stdNetworkD, blockNetworkD, Net.mk.injEq, and_true]
+  exact ⟨funext fun i => funext fun j => congrFun (hcol j j.isLt.le) i, rfl, funext fun i => congrFun (hcol d le_rfl) i⟩
 
 section Limit
 
@@ -100,10 +99,7 @@ lemma netLawD_of {F : ∀ n, Net n d → ℝ} (hF : ∀ n, Measurable fun θ : (
       (Fin n → ℝ) => F n (networkStateD θ)) {L : ℝ}
     (h : ToConst (M := K c.B d T + 1) (fun n Ws => F n (init c T Ws)) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n (networkStateD θ) - L|}) atTop (𝓝 0) := by
-  have hK := o_lt_K c T
-  refine netLawD_tendsto (M := K c.B d T + 1) (w₀ := 0) (wv := ⟨d + 1, hK⟩) (wU := fun j => ⟨j + 1, by omega⟩)
-    (fun j j' h => Fin.ext (by simpa using h)) (fun j h => by simp [Fin.ext_iff] at h)
-    (fun j h => by simp [Fin.ext_iff] at h; omega) (by simp [Fin.ext_iff]) (fun n θ => F n (networkStateD θ)) hF ?_
+  refine netLawD_tendsto_std (o_lt_K c T) (fun n θ => F n (networkStateD θ)) hF ?_
   simpa only [init_eq, ToConst, InProb.ToZero] using h
 
 /-- **iid network law: the executed output on every training input after t ≤ T batch Adam steps converges in

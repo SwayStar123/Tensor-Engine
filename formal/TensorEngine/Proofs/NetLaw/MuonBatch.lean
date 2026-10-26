@@ -1,7 +1,7 @@
 /- The iid network law for T executed steps of batch Muon (`MuonBatch`): the output limit of `muon_batch_limit` holds
    when U (n × d), W (n × n), v (n) have iid N(0, 1) entries and the Muon buffer starts at 0 (`netLawD`): the
    program's state `muState` is the run from any weights (`muRunD`) started at the network read from distinct blocks
-   (`muState_eq`), the run is measurable (`measurable_muRunD`), and `netLawD_tendsto` transports. -/
+   (`muState_eq`), the run is measurable (`measurable_muRunD`), and `netLawD_tendsto_std` transports. -/
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.NetLaw.Batch
@@ -31,11 +31,10 @@ lemma d_lt_tK : C.d + 1 < C.lay.tK + 1 := by have := e_le_tK' C; have he : C.lay
 
 /-- The program's state is the run from the network read from blocks 0 (W), 1, ..., d (U's columns), d + 1 (v). -/
 lemma muState_eq (Ws : Idx (C.lay.tK + 1) n → ℝ) (t : ℕ) :
-    muState C μ ks act dact dl η lam Ws ε0 t = muRunD C μ ks act dact dl η lam ε0
-      (blockNetworkD Ws 0 ⟨C.d + 1, d_lt_tK C⟩ (fun j => ⟨j + 1, by have := d_lt_tK C; omega⟩)) t := by
+    muState C μ ks act dact dl η lam Ws ε0 t = muRunD C μ ks act dact dl η lam ε0 (stdNetworkD (d_lt_tK C) Ws) t := by
   induction t with
   | zero =>
-    simp only [muState, muRunD, blockNetworkD]
+    simp only [muState, muRunD, stdNetworkD, blockNetworkD]
     refine Prod.ext (funext fun i => funext fun j => ?_) (Prod.ext rfl (Prod.ext (funext fun i => ?_) rfl))
     · simp [muRw_init C act dact dl μ ks _ η lam Ws j.isLt.le i, gaussianColumn, blk]
     · simp [muRw_init C act dact dl μ ks _ η lam Ws le_rfl i, gaussianColumn, blk]
@@ -90,9 +89,7 @@ theorem muon_batch_out_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (d
   have hK' := d_lt_tK C
   have h := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ).2.2.2
     t ht b hb
-  refine netLawD_tendsto (M := C.lay.tK + 1) (w₀ := 0) (wv := ⟨C.d + 1, hK'⟩) (wU := fun j => ⟨j + 1, by omega⟩)
-    (fun j j' h => Fin.ext (by simpa using h)) (fun j h => by simp [Fin.ext_iff] at h)
-    (fun j h => by simp [Fin.ext_iff] at h; omega) (by simp [Fin.ext_iff])
+  refine netLawD_tendsto_std hK'
     (fun n θ => BatchLimit.netOut act (muRunD C μ ks act dact dl η lam ε0 θ t).2.1
       (muRunD C μ ks act dact dl η lam ε0 θ t).1 (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 (C.x b))
     (fun n => ?_) (by simpa only [muState_eq] using h)
