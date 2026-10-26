@@ -1,7 +1,8 @@
-/- Unequal multiplicities, tanh with the logistic loss: B' distinct samples with a nonsingular input Gram matrix,
+/- Unequal multiplicities, tanh with the logistic loss: B' distinct samples with nonzero inputs, pairwise distinct up to
+   sign (`SignDistinct`; any rank, B' > d allowed),
    sample u repeated m_u ≥ 1 times (B = Σ m_u). The expanded batch trains exactly like the distinct batch with loss
    derivatives weighted by B' m_u / B (`tanh_weighted_run_eq`); that weighted configuration is regular, its loss
-   derivatives never vanish, so `gram_pivots` gives all its pivots and its limit transfers to the expanded batch. -/
+   derivatives never vanish, so `sep_pivots` gives all its pivots and its limit transfers to the expanded batch. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.DedupThm
 
@@ -40,19 +41,20 @@ lemma reg_weightedTanhCfg (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < 
 
 variable (T : ℕ) (hys : ∀ b < B, ys b ≠ 0) (hw : ∀ b < B, w b ≠ 0) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
   (hη : η ≠ 0) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-  (hK : (Matrix.of fun a b : Fin B => ∑ j, xs a j * xs b j).det ≠ 0)
-include hys hw hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  (hx : SignDistinct B xs)
+include hys hw hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
 
-/-- **Nonzero weights, nonsingular Gram matrix: all pivots of the weighted tanh / logistic configuration are
+/-- **Nonzero weights, sign-distinct nonzero inputs: all pivots of the weighted tanh / logistic configuration are
     nonzero.** -/
-lemma gram_pivots_weightedTanhCfg : ∀ t ≤ T, ∀ b < B,
+lemma sep_pivots_weightedTanhCfg : ∀ t ≤ T, ∀ b < B,
     pPiv (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)
       (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T) (fI B d t b) ∧
     pPiv (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)
       (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T) (bI B d t b) := by
   obtain ⟨-, hd, hd2, -, -⟩ := tanh_logistic_T_hyps
   have hreg := reg_weightedTanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (w := w) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  exact gram_pivots hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 hK hasDerivAt_tanh hη hd hd2
+  exact sep_pivots hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη
+    hd hd2
     (fun b hb f => mul_ne_zero (hw b hb) (ylogistic_ne_zero (hys b hb) f)) hβ₁ hβ₁'
 
 lemma rankStable_weightedTanhCfg : RankStableG (aMat B d T) (aTr d) (fun _ => 1)
@@ -62,7 +64,7 @@ lemma rankStable_weightedTanhCfg : RankStableG (aMat B d T) (aTr d) (fun _ => 1)
       (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)) (K B d T) := by
   have hreg := reg_weightedTanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (w := w) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
   exact rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
-    (fun t ht b hb => (gram_pivots_weightedTanhCfg T hys hw hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK t ht b hb).2)
+    (fun t ht b hb => (sep_pivots_weightedTanhCfg T hys hw hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx t ht b hb).2)
 
 end Cfg
 
@@ -114,8 +116,8 @@ variable (T : ℕ) (hmap : ∀ b < B, σ b < B')
   (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u).card = mult u) (hmult : ∀ u < B', 0 < mult u)
   (hys : ∀ u < B', ys u ≠ 0) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (hη : η ≠ 0)
   (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-  (hK : (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0)
-include hmap hfiber hmult hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  (hx : SignDistinct B' xs)
+include hmap hfiber hmult hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
 
 lemma rankStable_wCfg : RankStableG (aMat B' d T) (aTr d) (fun _ => 1)
     (idealPhi (wCfg B hB' mult ys xs η β₁ β₂ ε) (Fstar (wCfg B hB' mult ys xs η β₁ β₂ ε) T)
@@ -124,7 +126,7 @@ lemma rankStable_wCfg : RankStableG (aMat B' d T) (aTr d) (fun _ => 1)
       (Gstar (wCfg B hB' mult ys xs η β₁ β₂ ε) T)) (K B' d T) :=
   rankStable_weightedTanhCfg T hys
     (fun u hu => weight_ne_zero hB hB' (hmult u hu))
-    hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+    hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
 
 /-- **Unequal multiplicities: the executed output of the expanded batch converges to the weighted limit.** On x_b after
     t ≤ T μP Adam steps it converges in probability to E[v*_t tanh(h2*_(t,σ b))] of the weighted distinct batch. -/
@@ -147,7 +149,7 @@ theorem weighted_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
         ∂(stdPi (K B' d T))) := by
   have hreg := reg_weightedTanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs)
     (w := fun u => (B' : ℝ) * mult u / B) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hRS := rankStable_wCfg hB hB' T hmap hfiber hmult hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  have hRS := rankStable_wCfg hB hB' T hmap hfiber hmult hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
   have hD := dedup_tanh_weighted hB hB' σ mult ys xs η β₁ β₂ ε hmap hfiber
   exact hD.toConst (le_of_fibers hfiber hmult) T t hb (adam_out_limit hreg hRS ht (hmap b hb))
 
@@ -170,7 +172,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   let s : Fin D → ℝ := fun e => dScale ((B' : ℝ) * mult (σ (sel e).2.2) / B) (sel e).1
   have hreg := reg_weightedTanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs)
     (w := fun u => (B' : ℝ) * mult u / B) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hRS := rankStable_wCfg hB hB' T hmap hfiber hmult hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  have hRS := rankStable_wCfg hB hB' T hmap hfiber hmult hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
   have hD : Dedup c c' σ := dedup_tanh_weighted hB hB' σ mult ys xs η β₁ β₂ ε hmap hfiber
   obtain ⟨L', hf'⟩ := pl_scale hf s
   let sel' : Fin D → Fin 5 × ℕ × ℕ := fun e => ((sel e).1, (sel e).2.1, σ (sel e).2.2)
@@ -198,18 +200,15 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
 
 end Expanded
 
-/-! ### Non-vacuity: unequal multiplicities -/
+/-! ### Non-vacuity: unequal multiplicities, B' > d -/
 
-/-- The standard basis of ℝ² with three samples in two classes of sizes 2 and 1 (σ = 0, 0, 1): the fiber and Gram
-    hypotheses hold with unequal multiplicities, and the expanded batch's Gram matrix is singular. -/
+/-- The inputs (1), (2) of ℝ¹ (B' = 2 > d = 1, singular Gram matrix) with three samples in two classes of sizes 2 and 1
+    (σ = 0, 0, 1): the fiber and input hypotheses hold with unequal multiplicities. -/
 theorem weighted_witness :
     let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
     let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
     (∀ b < 3, σ b < 2) ∧ (∀ u < 2, ((range 3).filter fun b => σ b = u).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
-      mult 0 ≠ mult 1 ∧ (Matrix.of fun a b : Fin 2 => ∑ j, basisXs 2 a j * basisXs 2 b j).det ≠ 0 ∧
-      (Matrix.of fun a b : Fin 3 => ∑ j, basisXs 2 ((fun b => if b < 2 then 0 else 1) (a : ℕ)) j
-        * basisXs 2 ((fun b => if b < 2 then 0 else 1) (b : ℕ)) j).det = 0 := by
-  refine ⟨by decide, by decide, by decide, by decide, gram_witness_det (by norm_num), ?_⟩
-  exact Matrix.det_zero_of_row_eq (i := 0) (j := 1) (by decide) (by funext k; simp)
+      mult 0 ≠ mult 1 ∧ SignDistinct 2 depXs ∧ (Matrix.of fun a b : Fin 2 => ∑ j, depXs a j * depXs b j).det = 0 :=
+  ⟨by decide, by decide, by decide, by decide, dep_witness.1 2, dep_witness.2⟩
 
 end TensorEngine.Programs.AdamBatch

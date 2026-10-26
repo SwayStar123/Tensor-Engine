@@ -11,6 +11,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamBatch
 import TensorEngine.Proofs.AdamBatch.DiagThm
+import TensorEngine.Proofs.AdamBatch.GramThm
 
 open MeasureTheory ProbabilityTheory
 
@@ -22,13 +23,13 @@ theorem adam_batch_tanh_weighted_identity_holds : adam_batch_tanh_weighted_ident
 
 theorem adam_batch_tanh_weighted_limit_identity_holds : adam_batch_tanh_weighted_limit_identity := by
   refine ⟨?_, Programs.AdamBatch.weighted_witness⟩
-  intro d B B' hB hB' σ mult ys xs η β₁ β₂ e0 T hmap hfiber hmult hys hb2 hb2' he hη hb0 hb1 hK c ce
-  refine ⟨fun t ht b hb => Programs.AdamBatch.gram_pivots_weightedTanhCfg T hys
-      (fun u hu => Programs.AdamBatch.weight_ne_zero hB hB' (hmult u hu)) hb2 hb2' he hη hb0 hb1 hK t ht b hb,
-    fun t ht b hb => Programs.AdamBatch.weighted_out_limit hB hB' T hmap hfiber hmult hys hb2 hb2' he hη hb0 hb1 hK
+  intro d B B' hB hB' σ mult ys xs η β₁ β₂ e0 T hmap hfiber hmult hys hb2 hb2' he hη hb0 hb1 hx c ce
+  refine ⟨fun t ht b hb => Programs.AdamBatch.sep_pivots_weightedTanhCfg T hys
+      (fun u hu => Programs.AdamBatch.weight_ne_zero hB hB' (hmult u hu)) hb2 hb2' he hη hb0 hb1 hx t ht b hb,
+    fun t ht b hb => Programs.AdamBatch.weighted_out_limit hB hB' T hmap hfiber hmult hys hb2 hb2' he hη hb0 hb1 hx
       ht hb,
     fun sel hsel hselB f L hf => Programs.AdamBatch.weighted_avg_limit hB hB' T hmap hfiber hmult hys hb2 hb2' he hη
-      hb0 hb1 hK sel hsel hselB hf⟩
+      hb0 hb1 hx sel hsel hselB hf⟩
 
 theorem adam_batch_gradient_identity_holds : adam_batch_gradient_identity := by
   intro d n B act dact xs ℓ dl hact hℓ W U v
@@ -75,25 +76,22 @@ theorem adam_batch_diag_pivots_identity_holds : adam_batch_diag_pivots_identity 
   exact Programs.AdamBatch.diag_pivots hD hc (Programs.AdamBatch.outerPL_star T hc).1
     (Programs.AdamBatch.outerPL_star T hc).2 hη hinj hd hd2 hdl hb0 hb1 t ht b hb
 
-theorem adam_batch_tanh_diag_identity_holds : adam_batch_tanh_diag_identity := by
-  intro d B hB ys xs η β₁ β₂ e0 T hys hη hb0 hb1 hb2 hb2' he c hdiag
-  have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
-  have hp := Programs.AdamBatch.diag_pivots_tanhCfg T hys hb2 hb2' he hη hb0 hb1 hdiag
-  have hRS := Programs.AdamBatch.rankStable_of_pivots hreg T (Programs.AdamBatch.outerPL_star T hreg).1
-    (Programs.AdamBatch.outerPL_star T hreg).2 (fun t ht b hb => (hp t ht b hb).2)
-  exact ⟨hreg, fun t ht b hb => hp t ht b hb,
-    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg hRS ht hb ε hε,
-    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg hRS sel hsel hselB hf ε hε⟩
-
 theorem adam_batch_gram_pivots_identity_holds : adam_batch_gram_pivots_identity := by
   intro d c T hc hK hact hd hdn hd2 hdl hb0 hb1 t ht b hb
   exact Programs.AdamBatch.gram_pivots hc (Programs.AdamBatch.outerPL_star T hc).1
     (Programs.AdamBatch.outerPL_star T hc).2 hK hact hd hdn hd2 hdl hb0 hb1 t ht b hb
 
-theorem adam_batch_tanh_gram_identity_holds : adam_batch_tanh_gram_identity := by
-  intro d B hB ys xs η β₁ β₂ e0 T hys hη hb0 hb1 hb2 hb2' he c hK
+theorem adam_batch_sep_pivots_identity_holds : adam_batch_sep_pivots_identity := by
+  intro d c T hc hsep hact hd hdn hd2 hdl hb0 hb1 t ht b hb
+  exact Programs.AdamBatch.sep_pivots hc (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 hsep hact hd hdn hd2 hdl hb0 hb1 t ht b hb
+
+theorem adam_batch_tanh_dependent_identity_holds : adam_batch_tanh_dependent_identity := by
+  refine ⟨?_, Programs.AdamBatch.dep_witness⟩
+  intro d B hB ys xs η β₁ β₂ e0 T hys hη hb0 hb1 hb2 hb2' he hx c
   have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
-  have hp := Programs.AdamBatch.gram_pivots_tanhCfg (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hb2 hb2' he hη hb0 hb1 hK
+  have hp := Programs.AdamBatch.sep_pivots_tanhCfg (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hb2 hb2'
+    he hη hb0 hb1 hx
   have hRS := Programs.AdamBatch.rankStable_of_pivots hreg T (Programs.AdamBatch.outerPL_star T hreg).1
     (Programs.AdamBatch.outerPL_star T hreg).2 (fun t ht b hb => (hp t ht b hb).2)
   exact ⟨hreg, fun t ht b hb => hp t ht b hb,
@@ -110,12 +108,12 @@ theorem adam_batch_dedup_quantities_identity_holds : adam_batch_dedup_quantities
   exact h.netQState_eq S hb hdl k i
 
 theorem adam_batch_tanh_repeated_identity_holds : adam_batch_tanh_repeated_identity := by
-  refine ⟨?_, fun B' hB' => Programs.AdamBatch.gram_witness_det hB'⟩
-  intro d B' m hm hB' ys xs η β₁ β₂ e0 T hys hb2 hb2' he hη hb0 hb1 hK t ht b hb
-  exact Programs.AdamBatch.tanh_repeat_out_limit hm hB' T hys hb2 hb2' he hη hb0 hb1 hK ht hb
+  refine ⟨?_, Programs.AdamBatch.dep_witness.1⟩
+  intro d B' m hm hB' ys xs η β₁ β₂ e0 T hys hb2 hb2' he hη hb0 hb1 hx t ht b hb
+  exact Programs.AdamBatch.tanh_repeat_out_limit hm hB' T hys hb2 hb2' he hη hb0 hb1 hx ht hb
 
 theorem adam_batch_tanh_repeated_avg_identity_holds : adam_batch_tanh_repeated_avg_identity := by
-  intro d B' m hm hB' ys xs η β₁ β₂ e0 T hys hb2 hb2' he hη hb0 hb1 hK D sel hsel hselB f L hf
-  exact Programs.AdamBatch.tanh_repeat_avg_limit hm hB' T hys hb2 hb2' he hη hb0 hb1 hK sel hsel hselB hf
+  intro d B' m hm hB' ys xs η β₁ β₂ e0 T hys hb2 hb2' he hη hb0 hb1 hx D sel hsel hselB f L hf
+  exact Programs.AdamBatch.tanh_repeat_avg_limit hm hB' T hys hb2 hb2' he hη hb0 hb1 hx sel hsel hselB hf
 
 end TensorEngine

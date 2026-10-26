@@ -1,9 +1,9 @@
 /- Repeated inputs, tanh with the logistic loss: a batch in which every distinct sample is repeated m times trains exactly
    like the batch of the distinct samples (`Dedup`, with B'/B · m = 1 the aggregated loss derivative is the sample's own),
-   so the infinite-width limit of `adam_batch_tanh_gram` holds for it although its input Gram matrix is singular. -/
+   so the infinite-width limit of `adam_batch_tanh_dependent` holds for it although its input Gram matrix is singular. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Dedup
-import TensorEngine.Proofs.AdamBatch.GramThm
+import TensorEngine.Proofs.AdamBatch.SepThm
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -98,10 +98,10 @@ section Limit
 variable {B' m : ℕ} (hm : 0 < m) (hB' : 0 < B') {ys : ℕ → ℝ} {xs : ℕ → Fin d → ℝ} {η β₁ β₂ ε : ℝ} (T : ℕ)
   (hys : ∀ b < B', ys b ≠ 0) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (hη : η ≠ 0)
   (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-  (hK : (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0)
-include hm hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  (hx : SignDistinct B' xs)
+include hm hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
 
-/-- **Repeating every sample of a nonsingular-Gram tanh / logistic batch m times leaves the infinite-width limit
+/-- **Repeating every sample of a tanh / logistic batch of sign-distinct inputs m times leaves the infinite-width limit
     unchanged**: the executed output of the repeated batch (input Gram matrix singular for m ≥ 2) on x_b after t ≤ T μP
     Adam steps converges in probability to the limit of the distinct batch at the class b / m. -/
 theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
@@ -126,7 +126,7 @@ theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
             (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ) t (b / m))
         ∂(stdPi (K B' d T))) := by
   have hreg := reg_tanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hp := gram_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  have hp := sep_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
   have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
     (fun t ht b hb => (hp t ht b hb).2)
   have hb' : b / m < B' := (Nat.div_lt_iff_lt_mul hm).2 (by rw [mul_comm]; exact hb)
@@ -152,7 +152,7 @@ theorem tanh_repeat_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   let c := tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε
   let c' := tanhCfg B' hB' ys xs η β₁ β₂ ε
   have hreg := reg_tanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hp := gram_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  have hp := sep_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
   have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
     (fun t ht b hb => (hp t ht b hb).2)
   have hD : Dedup c c' (fun b => b / m) := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
