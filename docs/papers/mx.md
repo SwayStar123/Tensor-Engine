@@ -6,7 +6,7 @@ Anchor convention: `[tex:N]` = `main.tex:N`; `[tab:N]` = `tab_concrete.tex:N`; `
 ## Block and value
 
 - An MX block is one shared scale $X$ and $k$ elements $P_i$; block size, scale format and element format define it, and all elements share one format [tex:82]. Each block encodes the $k$ values $XP_i$ [tex:88].
-- If $X$ is NaN every value is NaN; if $|XP_i|$ exceeds the largest Float32 the value is implementation-defined [tex:91-97, spec p9-10:288-303]. $X$ does not encode Inf [tex:104].
+- If $X$ is NaN every value is NaN; otherwise an element that is Inf or NaN passes through, $v_i=P_i$ [spec p9:292]; if $|XP_i|$ exceeds the largest Float32 the value is implementation-defined [tex:91-97, spec p9-10:288-303]. $X$ does not encode Inf [tex:104].
 
 ## Concrete formats
 
@@ -21,7 +21,7 @@ Anchor convention: `[tex:N]` = `main.tex:N`; `[tab:N]` = `tab_concrete.tex:N`; `
 - For tensors a principal axis carries the shared scale (typically the reduction dimension); conversion does not commute with transposition [tex:139].
 - Neither source says what conversion does when $shared\_exp$ falls outside E8M0's $[-127,127]$.
 
-## 9. Our notes
+## Engine notes
 
 - The engine derives $emax_{elem}$ from the element `Format.max` in `formats.py` (`Format.emax` = $\lfloor\log_2\max\rfloor$: 8 for E4M3, 15 for E5M2), which agrees with the specification's FP8 table [spec p11:368-375].
 - `block_fractions` holds for the Algorithm 1 / section 6.3 recipe (round-to-nearest-even, clamping) with $shared\_exp$ inside E8M0's range; it refuses a tensor RMS whose bulk would need a scale outside it.

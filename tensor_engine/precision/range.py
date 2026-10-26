@@ -26,7 +26,8 @@ from .quantity import Quantity
 
 GAUSSIAN_ENTRIES = Stated(
     "gaussian entries", "Each stored tensor's entries are i.i.d. N(0, rms^2): overflow, subnormal and flush fractions "
-    "are this law's tails.")
+    "are this law's tails. It is also applied to the readout's tensors (the loss gradient, softmax minus one-hot, and "
+    "what is affine in it), where it does not hold.")
 INSTANTANEOUS_SQUARE = Stated(
     "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (exact at the "
     "first step up to the factor 1 - beta2); its time average over ~1 / (1 - beta2) steps narrows the spread of v, "

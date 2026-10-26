@@ -50,6 +50,8 @@ def test_rounding_boundaries_match_torch_casts(name):
 
 @pytest.mark.parametrize("graph", sorted(GRAPHS))
 def test_stored_exponents_follow_the_gauge(graph):
+    """Checks against independent sources (calculus's eps rule, the other gauge, the zero-init flag); the per-row
+    formulas themselves are pinned by hand in `test_mlp_exponents_by_hand`."""
     d = derive(GRAPHS[graph])
     tensors = {gauge.name: by_key(stored_tensors(d, parameterize(d, ADAM, gauge), ADAM)[0])
                for gauge in (MultiplierFree(), UnitInit())}
@@ -57,30 +59,19 @@ def test_stored_exponents_follow_the_gauge(graph):
         rules = parameterize(d, ADAM, gauge)
         stored = tensors[gauge.name]
         for name, r in d.params.items():
-            alpha = rules[name].multiplier
-            grad = stored[Kind.GRADIENT, name, TRAINED].rms
-            assert grad == alpha + r.grad
             # Adam's eps tracks the stored gradient it is added to (`calculus`): an independent derivation of it
-            assert rules[name].eps == grad
-            assert stored[Kind.SECOND_MOMENT, name, TRAINED].rms == grad
-            assert stored[Kind.SECOND_MOMENT, name, TRAINED].power == 2
-            assert stored[Kind.UPDATE, name, TRAINED].rms == r.mu - alpha
-            trained = stored[Kind.WEIGHT, name, TRAINED].rms
-            assert stored[Kind.EFFECTIVE_WEIGHT, name, TRAINED].rms == trained + alpha
-            if r.sigma is None:
-                assert stored[Kind.WEIGHT, name, INIT].rms == Undetermined(ZERO_INIT)
-                assert trained == d.scales[name].grown - alpha       # built from its updates alone
-                continue
-            assert stored[Kind.EFFECTIVE_WEIGHT, name, INIT].rms == r.sigma
-            weight = stored[Kind.WEIGHT, name, INIT].rms
-            assert weight == r.sigma - alpha
-            # stored weight x gradient and update / weight do not depend on the gauge
-            assert weight + grad == r.sigma + r.grad
-            assert stored[Kind.UPDATE, name, TRAINED].rms - weight == r.mu - r.sigma
+            assert rules[name].eps == stored[Kind.GRADIENT, name, TRAINED].rms
+            assert isinstance(stored[Kind.WEIGHT, name, INIT].rms, Undetermined) is (r.sigma is None)
     mup, unit = tensors["mup"], tensors["unit"]
     for key, t in mup.items():
-        if t.kind in (Kind.ACTIVATION, Kind.BACKWARD, Kind.EFFECTIVE_WEIGHT):
+        if t.kind in (Kind.ACTIVATION, Kind.BACKWARD, Kind.EFFECTIVE_WEIGHT):     # the gauge moves only stored scale
             assert unit[key].rms == t.rms, key
+        if t.kind in (Kind.WEIGHT, Kind.GRADIENT) and not isinstance(t.rms, Undetermined):
+            # stored weight x gradient and update / weight are gauge-invariant
+            weight, grad = (Kind.WEIGHT, t.name, t.regime), (Kind.GRADIENT, t.name, TRAINED)
+            assert mup[weight].rms + mup[grad].rms == unit[weight].rms + unit[grad].rms
+            update = (Kind.UPDATE, t.name, TRAINED)
+            assert mup[update].rms - mup[weight].rms == unit[update].rms - unit[weight].rms
     # unit scaling makes every nonzero-init stored weight width/depth-free at init; gradients keep width exponents
     assert all(t.rms == Mono() for t in unit.values() if t.kind is Kind.WEIGHT and t.regime is INIT
                and not isinstance(t.rms, Undetermined))
@@ -96,6 +87,9 @@ def test_mlp_exponents_by_hand():
     assert mup[Kind.WEIGHT, "W_h1", INIT].rms == N * "-1/2" and unit[Kind.WEIGHT, "W_h1", INIT].rms == Mono()
     assert mup[Kind.GRADIENT, "W_h1", TRAINED].rms == -N and unit[Kind.GRADIENT, "W_h1", TRAINED].rms == N * "-3/2"
     assert mup[Kind.UPDATE, "W_h1", TRAINED].rms == -N and unit[Kind.UPDATE, "W_h1", TRAINED].rms == N * "-1/2"
+    assert unit[Kind.EFFECTIVE_WEIGHT, "W_h1", INIT].rms == N * "-1/2"      # the multiplier n^-1/2 times unit storage
+    v = unit[Kind.SECOND_MOMENT, "W_h1", TRAINED]
+    assert (v.rms, v.power) == (N * "-3/2", 2)                              # v ~ g^2 entries: (n^-3/2)^2
     # the readout is n^-1/2 at init and Theta(1) once its updates have moved it
     assert mup[Kind.ACTIVATION, "W_out", INIT].rms == N * "-1/2" and mup[Kind.ACTIVATION, "W_out", TRAINED].rms == Mono()
     assert (Kind.ACTIVATION, "h1", TRAINED) not in mup                 # training does not change its scale
