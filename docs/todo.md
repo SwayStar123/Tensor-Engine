@@ -697,6 +697,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
        (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim. GroupNorm
        ("groups" statistics), like BatchNorm's, has no init prediction, first-step constants or unit-scaling constants.
+       FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
+       rejects (Dynamo keeps the computation).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage
        through reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout
        propagation, finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are
