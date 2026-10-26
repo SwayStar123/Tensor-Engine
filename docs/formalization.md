@@ -379,7 +379,9 @@ Not done:
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
 - Still open: the per-shipped-derivation all-orders claim; forward homogeneity for the other rule-model primitives and delta and
-  backward homogeneity for every primitive; a real branched enforcement. Todo P0.7.5 follow-ups.
+  backward homogeneity for every primitive; a real branched enforcement; that S still contains the exact set once an enforced
+  solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
+  scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived

@@ -185,7 +185,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: True, unmet=unmet,
-                     conflicts=conflicts)
+                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, False))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
@@ -287,7 +287,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     order = [variable, left, right, sigma]
     pruning = solve.Pruning((), (), ())
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
-                        forward_attainment={}, imposed=(), pruning=pruning)
+                        forward_attainment={}, imposed=(), pruning=pruning, splits=(), frozen_splits=())
     monkeypatch.setattr(solve, "_build", lambda *args: built)
     monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
 
