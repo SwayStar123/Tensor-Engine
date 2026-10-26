@@ -1,11 +1,10 @@
 """Update stagnation: a weight stored in format F keeps its value when a step is below half its grid spacing.
 
 `stays` is the exact per-entry condition: since ulp(w)/|w| lies in (u, 2u], an entry surely stalls when |d| < u|w|/2
-and surely moves when |d| > u|w|
-(at |d| = u|w| a power of two keeps its even significand). `unchanged_fraction` sums `stays` over the format grid for Gaussian weights;
-`guaranteed_fraction` is the sure-stall part. `ratio` is the gauge-invariant exponent of the stored step RMS over the
-stored weight RMS; `stagnation` reports where a caller-chosen stalled fraction is reached, at caller-supplied base values
-and step law only.
+and surely moves when |d| > u|w| (at |d| = u|w| a power of two keeps its even significand). `unchanged_fraction` sums
+`stays` over the format grid for Gaussian weights; `guaranteed_fraction` is the sure-stall part. `ratio` is the
+gauge-invariant exponent of the stored step RMS over the stored weight RMS; `stagnation` reports where a caller-chosen
+stalled fraction is reached, at caller-supplied base values and step law only.
 """
 from __future__ import annotations
 
