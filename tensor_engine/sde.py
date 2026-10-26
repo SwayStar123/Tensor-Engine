@@ -8,8 +8,8 @@ from fractions import Fraction
 
 from .assumptions import Choice, Stated
 from .calculus import MemoryClass, MemoryClocks, Transform, TransformRuleData, transform_rule_data
-from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
+from .claims import (ANYTIME_RULE, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_RMS,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
 from .graph import Graph
@@ -226,6 +226,7 @@ class Undetermined:
 class ScheduleExponents:
     steps: Mono
     lr: Mono | Undetermined
+    update: Mono | Undetermined    # one step's entry RMS (claim SDE_STEP_RMS), not the mean response
     eps: Mono | Undetermined | None
     weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
@@ -289,6 +290,17 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
 def _filter_moment_scales(memory: MemoryClass, a: Mono, b: Mono) -> tuple[Mono, Mono]:
     # With fixed memory, the first-moment filter averages O(1) steps (adam_clock_rule.md).
     return (b, b) if memory is MemoryClass.FIXED else (a, b)
+
+
+def _filter_rms_scales(scale: TrainingScale, first_clock: Mono, batch: Mono,
+                       b: Mono) -> tuple[Mono | None, Mono, str | None]:
+    """RMS scales of the filtered first moment and the root second moment (with the reason the first is unresolved):
+    the first is the larger of the mean and the per-step noise averaged by its EMA clock (claim SDE_FILTERED_NOISE),
+    a for a slow clock, b for a fixed one."""
+    step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
+    first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
+                                                                                       clock=first_clock)[0])
+    return first, b, error
 
 
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
@@ -359,7 +371,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
 
     if moment_error:
         unknown = Undetermined(moment_error)
-        return ScheduleExponents(steps=steps, lr=unknown,
+        return ScheduleExponents(steps=steps, lr=unknown, update=unknown,
                                  eps=unknown if data.damping_homogeneity else None, weight_decay=unknown,
                                  weight_decay_decoupled=unknown,
                                  weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
@@ -451,7 +463,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = a - parameter_scale
-    return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
+    if isinstance(lr, Undetermined):
+        update = lr
+    else:
+        first, second, error = _filter_rms_scales(scale, beta1, batch, b)
+        update = (Undetermined(f"step RMS: {error}") if error and output[0] else
+                  SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * (first or Mono()),
+                                        second_contribution=output[1] * second)[0])
+    return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
                              assumes=tuple(assumptions), response_source=response_source,

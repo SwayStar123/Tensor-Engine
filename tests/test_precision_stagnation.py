@@ -1,0 +1,312 @@
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize
+from tensor_engine.calculus import Chain, Elementwise
+from tensor_engine.exponents import Mono
+from tensor_engine.formats import BF16, FP16, FP32
+from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.precision.stagnation import (StepLaw, fixes, guaranteed_fraction, ratio, schedule_tail,
+                                                stagnation, stall_ratio, stays, unchanged_fraction)
+from tensor_engine.rules import ParamScales
+from tensor_engine.sde import TrainingScale, Undetermined, schedule
+
+DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
+FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "adam_fixed")
+WEAK = TrainingScale.weak_force()
+CENTRED = TrainingScale(WEAK.mean_gradient, axis_ranges=WEAK.axis_ranges, mean_noise_ratio=WEAK.mean_noise_ratio,
+                        stationary_response="centred")
+
+
+def _grid_points(fmt):
+    """Representable values: zero, subnormals, the lowest normal binade's edge, powers of two and their neighbours."""
+    tiny, normal = fmt.min_subnormal, fmt.min_normal
+    points = {Fraction(0), tiny, 3 * tiny, normal, normal + fmt.ulp(normal)}
+    for e in range(-12, 4):
+        edge = Fraction(2) ** e
+        points |= {edge, edge + fmt.ulp(edge), edge + 2 * fmt.ulp(edge), 2 * edge - fmt.ulp(edge)}
+    return sorted(points | {-p for p in points})
+
+
+@pytest.mark.parametrize("fmt", [BF16, FP16])
+def test_stays_is_torch_round_to_nearest_even(fmt):
+    # w + j ulp/16 needs at most t + 6 bits, so float64 -> float32 is exact and only the final cast rounds
+    seen = set()
+    for w in _grid_points(fmt):
+        for j in range(-20, 21):
+            delta = j * fmt.ulp(w) / 16
+            stored = torch.tensor(float(w + delta), dtype=torch.float64).to(torch.float32).to(DTYPES[fmt])
+            torch_stays = Fraction(stored.item()) == w
+            assert stays(fmt, w, delta) == torch_stays, (fmt.name, w, delta)
+            seen.add((abs(j) in (4, 8), torch_stays))
+    # the cases that matter were exercised: ties and binade-edge quarter spacings, both kept and lost
+    assert seen == {(True, True), (True, False), (False, True), (False, False)}
+
+
+def test_stays_rejects_unrepresentable():
+    with pytest.raises(ValueError):
+        stays(BF16, Fraction(1) + FP32.ulp(Fraction(1)), 0)
+
+
+@pytest.mark.parametrize("fmt", [BF16, FP16])
+def test_sure_stall_and_sure_move_bounds(fmt):
+    u = fmt.unit_roundoff
+    for w in _grid_points(fmt):
+        if abs(w) < fmt.min_normal:
+            continue
+        for k in range(1, 40):
+            small, large = abs(w) * u / 2 * k / 40, abs(w) * u * (1 + Fraction(k, 40))
+            assert stays(fmt, w, small) and stays(fmt, w, -small)
+            assert not stays(fmt, w, large) and not stays(fmt, w, -large)
+
+
+def _monte_carlo(fmt, weight_rms, step, n, seed):
+    gen = torch.Generator().manual_seed(seed)
+    w = (torch.randn(n, generator=gen, dtype=torch.float64) * weight_rms).to(torch.float32).to(DTYPES[fmt])
+    sign = torch.randint(0, 2, (n,), generator=gen, dtype=torch.float64) * 2 - 1
+    after = (w.double() + sign * step(gen, n)).to(torch.float32).to(DTYPES[fmt])
+    return (after == w).double().mean().item()
+
+
+def _steps(law, rms):
+    if law is StepLaw.CONSTANT:
+        return lambda gen, n: torch.full((n,), rms, dtype=torch.float64)
+    return lambda gen, n: torch.randn(n, generator=gen, dtype=torch.float64).abs() * rms
+
+
+@pytest.mark.parametrize("fmt", [BF16, FP16])
+@pytest.mark.parametrize("ratio_to_u", [0.13, 0.5, 1.37])
+@pytest.mark.parametrize("law", list(StepLaw))
+def test_unchanged_fraction_matches_monte_carlo(fmt, ratio_to_u, law):
+    weight_rms = 0.0371
+    rms = ratio_to_u * float(fmt.unit_roundoff) * weight_rms    # magnitudes avoid grid atoms
+    n = 400_000
+    predicted = unchanged_fraction(fmt, weight_rms, lambda x: law.cdf(x / rms))
+    measured = _monte_carlo(fmt, weight_rms, _steps(law, rms), n, seed=0)
+    # 5 binomial standard errors (double rounding through float32 moves a fraction ~2^-16 of the tie band only)
+    assert abs(measured - predicted) <= 5 * math.sqrt(predicted * (1 - predicted) / n) + 1 / n
+
+
+@pytest.mark.parametrize("fmt", [BF16, FP16])
+def test_unchanged_fraction_is_the_grid_sum_of_stays(fmt):
+    # exact to float error, so it checks the binade-edge term the Monte Carlo cannot resolve: every positive finite
+    # value v, weighted by the Gaussian mass rounding to it, kept for +step and -step by `stays`
+    bits = torch.arange(1, 2 ** 15, dtype=torch.int32).to(torch.int16).view(DTYPES[fmt])
+    values = [Fraction(v) for v in bits.float().tolist() if math.isfinite(v)]
+    weight_rms, step = 0.0371, Fraction(0.61) * fmt.unit_roundoff * Fraction(0.0371)
+
+    def mass(lo, hi):
+        return math.erf(float(hi) / (weight_rms * math.sqrt(2))) - math.erf(float(lo) / (weight_rms * math.sqrt(2)))
+    total = mass(0, fmt.min_subnormal / 2) * float(stays(fmt, 0, step))
+    for v in values:
+        down, up = fmt.ulp(v - fmt.min_subnormal), fmt.ulp(v)
+        total += mass(v - down / 2, v + up / 2) * (stays(fmt, v, step) + stays(fmt, v, -step)) / 2
+    assert unchanged_fraction(fmt, weight_rms, lambda x: float(step < x)) == pytest.approx(total, abs=1e-12)
+
+
+@pytest.mark.parametrize("law", list(StepLaw))
+def test_guaranteed_fraction_matches_monte_carlo(law):
+    gen = torch.Generator().manual_seed(1)
+    n, r, bound = 400_000, 0.7, 0.5
+    w = torch.randn(n, generator=gen, dtype=torch.float64)
+    d = _steps(law, r)(gen, n)
+    measured = (d < bound * w.abs()).double().mean().item()
+    predicted = guaranteed_fraction(bound, r, law)
+    assert abs(measured - predicted) <= 5 * math.sqrt(predicted * (1 - predicted) / n)
+
+
+@pytest.mark.parametrize("law", list(StepLaw))
+@pytest.mark.parametrize("level", [0.1, 0.5, 0.9])
+def test_stall_ratio_is_where_the_level_of_entries_stall(law, level):
+    # the meaning of a crossing: at the solved ratio at least `level` stall, just above it fewer do, and the
+    # sure-stall part (|d| < u|w|/2) never exceeds it
+    weight_rms = 0.05
+    r = stall_ratio(BF16, weight_rms, law, level)
+    fraction = lambda ratio_: unchanged_fraction(BF16, weight_rms, lambda x: law.cdf(x / (ratio_ * weight_rms)))
+    assert fraction(r) >= level > fraction(r * (1 + 1e-9))
+    assert guaranteed_fraction(float(BF16.unit_roundoff) / 2, r, law) <= fraction(r)
+    n = 400_000
+    # just below r: a constant step at r sits on a tie, and float32 resolves 2^-16 of a bf16 spacing only
+    measured = _monte_carlo(BF16, weight_rms, _steps(law, r * weight_rms * (1 - 1e-3)), n, seed=2)
+    assert abs(measured - fraction(r)) <= 5 * math.sqrt(level * (1 - level) / n)
+
+
+def test_unchanged_fraction_limits():
+    assert unchanged_fraction(BF16, 0.02, lambda x: 0.0) == 0.0
+    assert unchanged_fraction(BF16, 0.02, lambda x: 1.0) == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("graph", [mlp(), deep_transformer()], ids=["mlp", "deep_transformer"])
+@pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=["mup", "unit"])
+def test_ratio_is_adam_lr_over_stored_weight_scale(graph, gauge):
+    # Adam's stored step is its lr; a randomly initialised group's stored weight is its init std (sigma dominates);
+    # a zero-init group's weight is its accumulated updates, one step's scale on the derivation's axes (`ParamScales`)
+    d = derive(graph)
+    rules = parameterize(d, ADAM, gauge)
+    checked = 0
+    for name, (exponent, unknown) in ratio(d, ADAM).items():
+        scales = d.scales[name]
+        assert unknown is None
+        if scales.sigma is not None and scales.grown.le(scales.sigma):
+            assert exponent == rules[name].lr - rules[name].init_std, name
+            checked += 1
+        else:
+            assert scales.sigma is None and exponent == Mono(), name
+    assert checked == sum(r.sigma is not None for r in d.params.values() if r.mu is not None)
+
+
+def test_hidden_matrix_ratio_falls_as_inverse_sqrt_width():
+    exponents = ratio(derive(mlp()), ADAM)
+    assert exponents["W_h1"][0] == Mono.of(width="-1/2")
+    assert exponents["W_in"][0] == Mono() and exponents["W_out"][0] == Mono()
+
+
+def test_incomparable_weight_parts_are_undetermined():
+    d = derive(mlp())
+    d.scales["W_h1"] = ParamScales(Mono.of(width="-1/2"), d.scales["W_h1"].mu, Mono.of(depth=-1))
+    exponent, _ = ratio(d, ADAM)["W_h1"]
+    assert isinstance(exponent, Undetermined)
+    record = next(r for r in stagnation(d, ADAM, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.1, 1e-4)},
+                                        {"width": 64}) if r.param == "W_h1")
+    assert record.ratio == exponent and record.crossings == {} and exponent.reason in record.why
+
+
+@pytest.mark.parametrize("optimizer, scale, walk", [(ADAM, WEAK, 1), (SGD, WEAK, 1), (FIXED_ADAM, CENTRED, 2)],
+                         ids=["adam_slow", "sgd_slow", "adam_fixed"])
+def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
+    # iso-horizon: over steps = D/B the accumulated step is O(1), a drift (slow memory: steps x step) or a walk
+    # (fixed memory, noise-driven: sqrt(steps) x step)
+    d = derive(mlp())
+    without, scheduled = ratio(d, optimizer), ratio(d, optimizer, scale)
+    steps = schedule(optimizer.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), scale).steps
+    for name, (exponent, unknown) in scheduled.items():
+        assert unknown is None
+        part = exponent - without[name][0]
+        assert part * walk + steps == Mono(), name
+        assert not part.axes - {"batch", "tokens"}
+
+
+def test_muon_vector_groups_take_its_fixed_memory_adam():
+    # Muon's descriptor runs its vectors on a fixed-beta Adam (not ADAM's slow memory): a noise walk, B^(1/2) D^(-1/2)
+    d = derive(mlp())
+    r = d.params["b_in"]
+    assert MUON.rule_data_for(r.param, r.geometry).memory_class == "fixed"
+    exponent, unknown = ratio(d, MUON, WEAK)["b_in"]
+    assert unknown is None and exponent == Mono.of(batch="1/2", tokens="-1/2")
+
+
+def test_undetermined_schedule_keeps_width_and_reports_why():
+    d = derive(mlp())
+    exponent, unknown = ratio(d, MUON, WEAK)["W_h1"]
+    assert unknown is not None and exponent == ratio(d, MUON)["W_h1"][0]
+    record = next(r for r in stagnation(d, MUON, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 1e-3)},
+                                        {"width": 64, "batch": 32, "tokens": 1e6}, WEAK) if r.param == "W_h1")
+    assert record.crossings["batch"] is None and record.crossings["tokens"] is None
+    limit = stall_ratio(BF16, 0.125, StepLaw.CONSTANT, 0.5)
+    assert record.crossings["width"] == pytest.approx(64 * (0.008 / limit) ** 2)
+    assert any(unknown.reason in why for why in record.why)
+
+
+@pytest.mark.parametrize("law", list(StepLaw))
+def test_crossings_at_supplied_base_only(law):
+    d = derive(mlp())
+    weight, step, level = 0.125, 1e-3, 0.5
+    records = {r.param: r for r in stagnation(d, ADAM, BF16, law, level, {"W_h1": (weight, step)}, {"width": 64})}
+    hidden = records["W_h1"]
+    base = step / weight
+    exact = stall_ratio(BF16, weight, law, level)
+    assert hidden.crossings["width"] == pytest.approx(64 * (base / exact) ** 2)
+    for size, bound in [(hidden.guaranteed["width"], BF16.unit_roundoff / 2),
+                        (hidden.fix_crossings["fp32 master weights"]["width"], FP32.unit_roundoff / 2),
+                        (hidden.fix_crossings["Kahan-compensated update"]["width"], BF16.unit_roundoff ** 2 / 4)]:
+        at = hidden.ratio.at({"width": size / 64})
+        assert guaranteed_fraction(float(bound), at, law) == pytest.approx(level, rel=1e-6)
+    # stalls set in first, then surely, then under Kahan (a 2t-bit accumulator), then in fp32
+    assert hidden.crossings["width"] < hidden.guaranteed["width"] \
+        < hidden.fix_crossings["Kahan-compensated update"]["width"] < hidden.fix_crossings["fp32 master weights"]["width"]
+    assert records["W_in"].crossings == {"width": None}       # no base supplied
+    assert records["W_in"].why == ("no base weight and step RMS supplied", "batch and tokens: no training scale given")
+    assert "step RMS along batch and tokens" not in {s.name for s in hidden.assumes}
+
+
+def test_nonpositive_base_is_rejected():
+    with pytest.raises(ValueError):
+        stagnation(derive(mlp()), ADAM, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 0.0)}, {"width": 64})
+
+
+def _kahan(w, step, steps):
+    """Kahan-compensated updates in the storage dtype: every op rounds to it."""
+    c = torch.zeros_like(w)
+    for _ in range(steps):
+        y = step - c
+        t = w + y
+        c = (t - w) - y
+        w = t
+    return w
+
+
+@pytest.mark.parametrize("fmt", [BF16, FP16])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_kahan_bound_in_torch(fmt, sign):
+    # with h the spacing toward the step (below a power of two: ulp(w)/2), no entry ever moves below u h/4 nor below
+    # u^2 |w|/4; above u h/2 every entry carries
+    gen = torch.Generator().manual_seed(3)
+    w0 = torch.cat([torch.rand(4000, generator=gen) * 2 + 0.5, torch.tensor([0.5, 1.0, 2.0] * 50)]).to(DTYPES[fmt])
+    assert w0.abs().min() >= float(4 * fmt.min_normal / fmt.unit_roundoff)     # c is normal where it carries
+    u = float(fmt.unit_roundoff)
+    h = torch.tensor([float(fmt.ulp(Fraction(v) if sign > 0 else Fraction(v) - fmt.min_subnormal))
+                      for v in w0.float().tolist()])
+    steps = int(4 / u)       # sums to at least h at the bound
+    for bound in (u * h / 4, u * u * w0.double().abs() / 4):
+        for factor in (0.5, 0.9):
+            step = (sign * bound * factor).to(DTYPES[fmt])
+            assert torch.equal(_kahan(w0, step, steps), w0)
+    step = (sign * u * h * 3 / 4).to(DTYPES[fmt])
+    assert torch.equal(w0 + step, w0)       # plain storage stalls
+    assert ((_kahan(w0, step, steps) - w0) * sign > 0).all()
+    kahan = next(fix for fix in fixes(fmt) if fix.name == "Kahan-compensated update")
+    assert kahan.bound == fmt.unit_roundoff ** 2 / 4
+
+
+def test_kahan_needs_a_normal_compensation_in_fp16():
+    # below |w| = 4 min_normal / u the compensation is subnormal where it carries: steps under min_subnormal / 2
+    # stall although they exceed u ulp(w)/4
+    w = torch.full((8,), 2.0 ** -6, dtype=torch.float16)
+    assert 2.0 ** -6 < float(4 * FP16.min_normal / FP16.unit_roundoff)
+    step = torch.full((8,), 2.0 ** -26, dtype=torch.float16)       # rounds to 0 in fp16: below min_subnormal / 2
+    assert 2.0 ** -26 > float(FP16.unit_roundoff * FP16.ulp(Fraction(2) ** -6)) / 4
+    assert torch.equal(_kahan(w, step, 4000), w)
+    moving = torch.full((8,), 2.0 ** -24, dtype=torch.float16)      # min_subnormal: registers in c, carries
+    assert not torch.equal(_kahan(w, moving, 600), w)
+
+
+def test_fp32_master_sure_stall_bound():
+    # an fp32 master keeps steps far below the bf16 bound; below u_fp32 |w| / 2 it stalls too
+    w = torch.tensor([0.75, -1.3, 0.011], dtype=torch.float32)
+    master = next(fix for fix in fixes(BF16) if fix.name == "fp32 master weights")
+    for factor, moves in ((0.9, False), (2.5, True)):
+        step = w.abs() * float(master.bound) * factor
+        assert torch.equal(w + step, w) != moves
+    assert torch.equal(w.to(torch.bfloat16) + (w.abs() * float(master.bound) * 2.5).to(torch.bfloat16),
+                       w.to(torch.bfloat16))
+
+
+@pytest.mark.parametrize("peak", [0.01, 0.004])
+def test_schedule_tail_closed_forms(peak):
+    level, weight = 0.5, 0.05
+    limit = stall_ratio(BF16, weight, StepLaw.GAUSSIAN, level)
+    tail = lambda shape: schedule_tail(BF16, weight, peak, StepLaw.GAUSSIAN, level, shape)
+    assert tail(lambda t: 1 - t) == pytest.approx(limit / peak, abs=1e-9)
+    assert tail(lambda t: (1 + math.cos(math.pi * t)) / 2) == pytest.approx(
+        1 - math.acos(2 * limit / peak - 1) / math.pi, abs=1e-9)
+    # a warmup below the level does not count: only the final stretch
+    assert tail(lambda t: t / 0.5 if t < 0.5 else 2 * (1 - t)) == pytest.approx(limit / (2 * peak), abs=1e-9)
+
+
+def test_schedule_tail_edges():
+    limit = stall_ratio(BF16, 0.05, StepLaw.CONSTANT, 0.5)
+    assert schedule_tail(BF16, 0.05, 2 * limit, StepLaw.CONSTANT, 0.5, lambda t: 1.0) == 0.0
+    assert schedule_tail(BF16, 0.05, limit / 2, StepLaw.CONSTANT, 0.5, lambda t: 1.0) == 1.0

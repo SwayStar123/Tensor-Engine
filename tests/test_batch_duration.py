@@ -9,7 +9,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
-                                    TransformRuleData)
+                                    TransformRuleData, transform_rule_data)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
@@ -556,3 +556,68 @@ def test_fixed_memory_ignores_unused_first_moment_crossing():
     result = schedule(Identity(memory_class="fixed"), scale)
     assert not isinstance(result.lr, Undetermined)
     assert result.lr == Mono.of(batch="1/2", tokens="-1/2")
+
+
+WEAK = TrainingScale.weak_force()      # A ~ D^-1/2, noise dominant at the base: a = -D/2, b = -B/2
+MEAN = TrainingScale(Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=4)    # a = b = A = 0
+HALF = Mono.of(batch="1/2", tokens="-1/2")
+DRIFT = Mono.of(batch=1, tokens=-1)
+
+
+@pytest.mark.parametrize("transform, scale, lr, update", [
+    # slow Adam (p = (1, -1)): lr = h - (a - b) = B/2 - D/2; the slow first moment's RMS is a, so update = lr + a - b
+    (Elementwise(), WEAK, HALF, DRIFT),
+    # slow SGD (p = (1, 0)): lr = h - a = B - D/2, update = lr + a
+    (Identity(), WEAK, Mono.of(batch=1, tokens="-1/2"), DRIFT),
+    # hybrid Adam: the drift reads a (lr = h - (a - b)) but its fixed first moment's RMS is b: update = lr + b - b,
+    # where drift and noise exponents differ the step RMS is not the mean response
+    (Elementwise(memory_class="hybrid"), WEAK, HALF, HALF),
+    # with the mean dominant a = b = 0, so drift and RMS agree: update = lr = h
+    (Elementwise(memory_class="hybrid"), MEAN, DRIFT, DRIFT),
+    (Elementwise(), MEAN, DRIFT, DRIFT),
+    # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
+    (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
+                                                      mean_noise_ratio=0.5, stationary_response="centred"),
+     HALF, HALF),
+])
+def test_step_rms_hand_derived(transform, scale, lr, update):
+    exps = schedule(transform, scale)
+    assert (exps.lr, exps.update) == (lr, update)
+
+
+def test_step_rms_undetermined():
+    # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
+    exps = schedule(Elementwise(memory_class="fixed"), MEAN)
+    assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
+    # a nondefault first clock (B/D)^2 averages more: filtered noise -B/2 + (B - D) = B/2 - D, mean D^-1/2 below it at
+    # the base; step = lr + (B/2 - D) - (-B/2) with the declared lr = B/2 - D/2
+    data = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT))
+    declared = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5,
+                                        **declared))
+    assert (exps.lr, exps.update) == (HALF, Mono.of(batch="3/2", tokens="-3/2"))
+    # mean / filtered noise = (1/12) (D/B)^(1/2) crosses 1 inside the ranges: the step RMS alone is undetermined
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                                        mean_noise_ratio=1 / 12, **declared))
+    assert exps.lr == HALF and isinstance(exps.update, Undetermined)
+    assert "filtered first moment: A and noise cross" in exps.update.reason
+
+
+@pytest.mark.parametrize("batch, tokens", [(16, 4096), (64, 4096), (16, 16384)])
+@pytest.mark.parametrize("slow", [True, False])
+def test_filtered_noise_rms_simulated(batch, tokens, slow):
+    # an EMA of per-step noise of variance 1/B, clock 1 - beta = 4 B/D (slow) or 0.1 (fixed): stationary variance
+    # (1 - beta)/(1 + beta)/B (claim SDE_FILTERED_NOISE), so RMS ~ D^-1/2 (slow) or B^-1/2 (fixed)
+    from tensor_engine.claims import SDE_FILTERED_NOISE
+    one_minus_beta = 4 * batch / tokens if slow else 0.1
+    gen = torch.Generator().manual_seed(batch + tokens)
+    chains, burn = 20_000, int(12 / one_minus_beta)
+    m = torch.zeros(chains, dtype=torch.float64)
+    for _ in range(burn):
+        m = (1 - one_minus_beta) * m + one_minus_beta * torch.randn(chains, generator=gen, dtype=torch.float64) / batch ** 0.5
+    variance = one_minus_beta / (2 - one_minus_beta) / batch
+    assert abs(m.var().item() / variance - 1) <= 5 * (2 / chains) ** 0.5
+    exponent = SDE_FILTERED_NOISE.exponent(noise=Mono.of(batch="-1/2"), clock=DRIFT if slow else Mono())[0]
+    assert exponent == (Mono.of(tokens="-1/2") if slow else Mono.of(batch="-1/2"))
+    # its value up to the (1 + beta) factor, which lies in [1, 2)
+    assert 1 <= one_minus_beta / batch / variance < 2
