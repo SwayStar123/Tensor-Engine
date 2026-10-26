@@ -13,7 +13,9 @@ float64 on CPU:
   * `muon_batch_limit`: the outputs, the Frobenius moments τ_w of the Nesterov inputs approach the Monte Carlo limit row
     map, errors shrinking with the width; the pivots (proved nonzero in Lean under the input condition) and τ*_w (proved
     positive) are positive; identical inputs (singular Gram matrix) give a zero pivot (why the input condition is
-    stated); the limit update's singular values lie in the Newton-Schulz band when the input's exceed the threshold.
+    stated); the limit update's singular values lie in the Newton-Schulz band when the input's exceed the threshold;
+  * `muon_batch_dependent`: B = 3 > d = 2 linearly dependent inputs (nonzero, pairwise distinct up to sign) give
+    nonzero pivots, x_1 = −x_0 a zero one.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
@@ -28,7 +30,8 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS
+from tensor_engine.claims import (MUON_BATCH_DEPENDENT, MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT,
+                                  MUON_BATCH_WITNESS)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
@@ -328,3 +331,22 @@ def test_singular_gram_gives_zero_pivot():
     assert L[lay["f"](1), lay["f"](1)] < 1e-6                                # the second is the same input
     assert [k for k in range(len(prog[0])) if _cls_g(prog[0], prog[1], k) == _cls_g(prog[0], prog[1], lay["f"](0))][:2] \
         == [lay["f"](0), lay["f"](1)]
+
+
+def test_dependent_inputs_give_nonzero_pivots():
+    """`muon_batch_dependent`: B = 3 > d = 2 inputs (1, 0), (0, 1), (1, 1) (singular Gram matrix, nonzero, pairwise
+    distinct up to sign): every pivot the nondegeneracy reads is nonzero. With x_1 = −x_0 the second forward input is
+    tanh(−h1_0) = −tanh(h1_0) exactly, a zero pivot (the input condition is needed)."""
+    assert "RidgeSep dact C.x C.B" in MUON_BATCH_DEPENDENT.lean_identity
+    X = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+    assert abs(np.linalg.det(X @ X.T)) < 1e-12
+    prog, fns = _prog_batch(B=3, X=X)
+    lay = fns["lay"]
+    _, L, _, _ = _limit_m(prog, samples=20_000)
+    for p in range(lay["nb"] - 1):
+        assert L[lay["f"](p), lay["f"](p)] > 1e-3, (p, L[lay["f"](p), lay["f"](p)])
+    for p in range(lay["S"]):
+        assert L[lay["b"](p), lay["b"](p)] > 1e-3, (p, L[lay["b"](p), lay["b"](p)])
+    prog, fns = _prog_batch(X=np.array([[1.0, 0.3, -0.2], [-1.0, -0.3, 0.2]]))
+    _, L, _, _ = _limit_m(prog, samples=20_000)
+    assert abs(L[fns["lay"]["f"](1), fns["lay"]["f"](1)]) < 1e-6

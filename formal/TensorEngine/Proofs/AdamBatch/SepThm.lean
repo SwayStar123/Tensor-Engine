@@ -1,6 +1,6 @@
 /- The pivots of all uses of W for a batch whose inputs act' separates (`RidgeSep`), with no rank condition on the
    inputs; for tanh with the logistic loss every batch of nonzero inputs with x_a ≠ ±x_b (a ≠ b) qualifies, including
-   B > d (`sep_pivots_tanhCfg`; witness `dep_witness`: x_b = (b + 1) ∈ ℝ¹ for every B, Gram matrix singular). -/
+   B > d (`sep_pivots_tanhCfg`). -/
 import TensorEngine.Proofs.AdamBatch.FwdRel
 import TensorEngine.Proofs.AdamBatch.Ridge
 import TensorEngine.Proofs.AdamBatch.TanhBatch
@@ -57,10 +57,6 @@ end Thm
 
 /-! ### tanh with the logistic loss on a batch of nonzero inputs, pairwise distinct up to sign -/
 
-/-- The inputs are nonzero and x_a ≠ ±x_b for a ≠ b (a, b < B). -/
-def SignDistinct (B : ℕ) (xs : ℕ → Fin d → ℝ) : Prop :=
-  (∀ b < B, xs b ≠ 0) ∧ ∀ a < B, ∀ b < B, a ≠ b → xs a ≠ xs b ∧ xs a ≠ -xs b
-
 section Tanh
 
 variable {B : ℕ} {hB : 0 < B} {ys : ℕ → ℝ} {xs : ℕ → Fin d → ℝ} {η β₁ β₂ ε : ℝ}
@@ -76,30 +72,9 @@ lemma sep_pivots_tanhCfg : ∀ t ≤ T, ∀ b < B,
       (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) := by
   obtain ⟨-, hd, -, -, -⟩ := tanh_logistic_T_hyps
   exact sep_pivots (reg_tanhCfg hβ₂ hβ₂' hε) (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 (ridgeSep_tanh xs hx.1 hx.2) hasDerivAt_tanh hη hd dact_tanhCfg
+    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη hd dact_tanhCfg
     (dl_tanhCfg hys) hβ₁ hβ₁'
 
 end Tanh
-
-/-! ### Witness: B > d = 1 -/
-
-/-- The inputs x_b = (b + 1) of ℝ¹. -/
-def depXs : ℕ → Fin 1 → ℝ := fun b _ => b + 1
-
-/-- The inputs x_b = (b + 1) ∈ ℝ¹ are nonzero and distinct up to sign for every B (so B > d = 1 on the whole ray), and
-    their Gram matrix is singular already at B = 2. -/
-theorem dep_witness :
-    (∀ B, SignDistinct B depXs) ∧ (Matrix.of fun a b : Fin 2 => ∑ j, depXs a j * depXs b j).det = 0 := by
-  refine ⟨fun B => ⟨fun b _ h => ?_, fun a ha b hb hab => ⟨fun h => ?_, fun h => ?_⟩⟩, ?_⟩
-  · have := congrFun h 0
-    simp only [depXs, Pi.zero_apply] at this
-    linarith [(Nat.cast_nonneg b : (0 : ℝ) ≤ b)]
-  · have := congrFun h 0
-    simp only [depXs, add_left_inj, Nat.cast_inj] at this
-    exact hab this
-  · have := congrFun h 0
-    simp only [depXs, Pi.neg_apply] at this
-    linarith [(Nat.cast_nonneg a : (0 : ℝ) ≤ a), (Nat.cast_nonneg b : (0 : ℝ) ≤ b)]
-  · simp [Matrix.det_fin_two, depXs]
 
 end TensorEngine.Programs.AdamBatch

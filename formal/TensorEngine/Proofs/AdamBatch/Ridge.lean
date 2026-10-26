@@ -1,12 +1,15 @@
 /- Ridge separation: the forward pivots of a batch of linearly dependent inputs.
 
    A zero forward pivot of the batch Adam program forces, at a point u within a fixed distance R of every Z ∈ ℝ^d, the
-   relation g(⟨u, x_b⟩) x_b = Σ_(i<b) β_i g(⟨u, x_i⟩) x_i with g = act' (`fwd_rel`). `RidgeSep g xs B` says that no such
+   relation g(⟨u, x_b⟩) x_b = Σ_(i<b) β_i g(⟨u, x_i⟩) x_i with g = act' (`fwd_rel`; for batch Muon, whose first layer
+   takes SGD steps, at u = Z itself: `MuonBatch.mu_fwd_rel`). `RidgeSep g xs B` says that no such
    relation holds. For g = tanh' = 1 − tanh² it holds for every batch of nonzero inputs with x_a ≠ ±x_b (a ≠ b), with no
    rank condition, so B > d is allowed (`ridgeSep_tanh`): pick e with the |⟨e, x_i⟩| nonzero and distinct, let m minimise
    |⟨e, x_i⟩| over the terms with a nonzero coefficient and go to Z = s e, s → ∞. Since e^(−2|y|) ≤ tanh'(y) ≤ 4 e^(−2|y|),
-   the m-term of the relation paired with x_m decays like e^(−2 s |⟨e, x_m⟩|) and every other term strictly faster. -/
+   the m-term of the relation paired with x_m decays like e^(−2 s |⟨e, x_m⟩|) and every other term strictly faster.
+   Witness (`dep_witness`): x_b = (b + 1) ∈ ℝ¹ for every B, Gram matrix singular. -/
 import Mathlib.Algebra.Module.Submodule.Union
+import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 
 open Finset Filter Topology
@@ -102,10 +105,14 @@ lemma exists_sep_dir {d b : ℕ} (xs : ℕ → Fin d → ℝ) (hx0 : ∀ i ≤ b
 
 /-! ### tanh' separates every batch of nonzero inputs that are pairwise distinct up to sign -/
 
+/-- The inputs are nonzero and x_a ≠ ±x_b for a ≠ b (a, b < B). -/
+def SignDistinct {d : ℕ} (B : ℕ) (xs : ℕ → Fin d → ℝ) : Prop :=
+  (∀ b < B, xs b ≠ 0) ∧ ∀ a < B, ∀ b < B, a ≠ b → xs a ≠ xs b ∧ xs a ≠ -xs b
+
 /-- **tanh' separates nonzero inputs with x_a ≠ ±x_b (a ≠ b)**, whatever their rank (B > d allowed). -/
-theorem ridgeSep_tanh {d B : ℕ} (xs : ℕ → Fin d → ℝ) (hx0 : ∀ b < B, xs b ≠ 0)
-    (hpm : ∀ a < B, ∀ b < B, a ≠ b → xs a ≠ xs b ∧ xs a ≠ -xs b) :
+theorem ridgeSep_tanh {d B : ℕ} (xs : ℕ → Fin d → ℝ) (hx : SignDistinct B xs) :
     RidgeSep (fun y => 1 - Real.tanh y ^ 2) xs B := by
+  obtain ⟨hx0, hpm⟩ := hx
   intro b hb β R hrel
   choose u hu hrelu using hrel
   set g : ℝ → ℝ := fun y => 1 - Real.tanh y ^ 2 with hg
@@ -234,5 +241,26 @@ theorem ridgeSep_tanh {d B : ℕ} (xs : ℕ → Fin d → ℝ) (hx0 : ∀ b < B,
     exact (Real.tendsto_exp_neg_atTop_nhds_zero.comp h2).congr fun s => rfl
   obtain ⟨s, hs1, hs2⟩ := ((hFlim.eventually (gt_mem_nhds hLpos)).and (eventually_ge_atTop 0)).exists
   exact absurd (hbound s hs2) (not_le.2 hs1)
+
+/-! ### Witness: B > d = 1 -/
+
+/-- The inputs x_b = (b + 1) of ℝ¹. -/
+def depXs : ℕ → Fin 1 → ℝ := fun b _ => b + 1
+
+/-- The inputs x_b = (b + 1) ∈ ℝ¹ are nonzero and distinct up to sign for every B (so B > d = 1 on the whole ray), and
+    their Gram matrix is singular already at B = 2. -/
+theorem dep_witness :
+    (∀ B, SignDistinct B depXs) ∧ (Matrix.of fun a b : Fin 2 => ∑ j, depXs a j * depXs b j).det = 0 := by
+  refine ⟨fun B => ⟨fun b _ h => ?_, fun a ha b hb hab => ⟨fun h => ?_, fun h => ?_⟩⟩, ?_⟩
+  · have := congrFun h 0
+    simp only [depXs, Pi.zero_apply] at this
+    linarith [(Nat.cast_nonneg b : (0 : ℝ) ≤ b)]
+  · have := congrFun h 0
+    simp only [depXs, add_left_inj, Nat.cast_inj] at this
+    exact hab this
+  · have := congrFun h 0
+    simp only [depXs, Pi.neg_apply] at this
+    linarith [(Nat.cast_nonneg a : (0 : ℝ) ≤ a), (Nat.cast_nonneg b : (0 : ℝ) ≤ b)]
+  · simp [Matrix.det_fin_two, depXs]
 
 end TensorEngine.Programs.AdamBatch
