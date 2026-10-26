@@ -1,8 +1,8 @@
-/- The limit row map of the attention program at tag level: decomposition of a G-var, its directions, the Cholesky
-   entries and the Gram of the inputs, all in terms of tags (positions are eliminated with `Pos`). -/
+/- The limit row map of a linear-coefficient program (any `Numbering`, any `Spec` that is `Regular` and `WellOrdered`)
+   at tag level: decomposition of a G-var, its directions, the Cholesky entries and the Gram of the inputs, all in terms
+   of tags (positions are eliminated with `Classes`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AttentionLimit.FormsPl
-import TensorEngine.Proofs.AttentionLimit.Pos
+import TensorEngine.Proofs.AttentionLimit.Classes
 import TensorEngine.Proofs.AttentionLimit.RowEval
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -13,237 +13,145 @@ namespace TensorEngine.Programs.AttnNet.Gm
 
 open Heads.Fz RE
 
-section Gen
-
-variable {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
-
-abbrev NN : Numbering (Tag S d T) := numbering S d T
-abbrev KK : ℕ := nIns (numbering S d T)
-
-/-- The G-var of tag a on the horizon stage. -/
-abbrev ZA (a : Tag S d T) : (Fin (nIns (numbering S d T)) → ℝ) → ℝ := ZF (numbering S d T) (attnSpec x η dl) a
+variable {Tag : Type} [Fintype Tag] (N : Numbering Tag) {W : ℕ} (sp : Spec Tag W)
 
 /-- The G-var row of the horizon stage. -/
-abbrev ZRow (ζ : Fin (nIns (numbering S d T)) → ℝ) : Fin (nIns (numbering S d T)) → ℝ :=
-  GenX.zG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-    (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-    (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) ζ
+abbrev ZRow (ζ : Fin (nIns N) → ℝ) : Fin (nIns N) → ℝ :=
+  GenX.zG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N)) ζ
 
-abbrev LA (a b : Tag S d T) : ℝ :=
-  GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0 ((numbering S d T).idx a)
-    ((numbering S d T).idx b)
+/-- The Cholesky entry of tags a, b at the horizon stage. -/
+abbrev LA (a b : Tag) : ℝ := GenX.pg (thF N sp (nIns N)) 0 (N.idx a) (N.idx b)
 
 /-- The direction of tag b (Gram-Schmidt direction of its input) at the horizon stage. -/
-abbrev DA (b : Tag S d T) (ζ : Fin (nIns (numbering S d T)) → ℝ) : ℝ :=
-  sg (GenX.stG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-    (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-    (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) ζ) 1 ((numbering S d T).idx b)
+abbrev DA (b : Tag) (ζ : Fin (nIns N) → ℝ) : ℝ :=
+  sg (GenX.stG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N)) ζ) 1 (N.idx b)
 
 /-- The covariance of the coordinate of b with the whole input of a. -/
-abbrev cxA (a b : Tag S d T) : ℝ :=
-  GenX.cxU (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-    (phiF (numbering S d T) (attnSpec x η dl)) (pPsi (numbering S d T) (attnSpec x η dl))
-    (nIns (numbering S d T)) (nIns (numbering S d T)) ((numbering S d T).idx a) ((numbering S d T).idx b)
+abbrev cxA (a b : Tag) : ℝ :=
+  GenX.cxU (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (pPsi N sp) (nIns N) (nIns N) (N.idx a) (N.idx b)
 
 /-- The limit Gram of the inputs of two tags. -/
-abbrev GamA (a b : Tag S d T) : ℝ :=
-  GenX.gramG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-    (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-    (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) ((numbering S d T).idx a)
-    ((numbering S d T).idx b)
+abbrev GamA (a b : Tag) : ℝ :=
+  GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N)) (N.idx a) (N.idx b)
 
-variable (hl : ∀ p, GenX.Lip (dl p))
-include hl
-
-lemma hR_A : Regular (N := numbering S d T) (attnSpec x η dl) := attn_regular hl x
-omit hl in
-lemma hW_A : WellOrdered (numbering S d T) (attnSpec x η dl) := attn_wellOrdered x
+variable {N sp} (hR : Regular (N := N) sp)
+include hR
 
 /-- **The decomposition of a G-var at tag level.** -/
-theorem ZA_decomp (a : Tag S d T) (ζ : Fin (nIns (numbering S d T)) → ℝ) :
-    ZA x η dl a ζ
-      = (∑ b ∈ sameBefore x η dl a, LA x η dl a b * Xc (N := numbering S d T) b ζ)
-        + LA x η dl a a * Xc (N := numbering S d T) a ζ
-        + ∑ b ∈ oppBefore x η dl a, cxA x η dl a b * DA x η dl b ζ := by
-  have hφ := jointPL_phiF (hR_A (T := T) x η dl hl)
-  have h := GenX.zG_decomp (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl))
-    (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl)) (pPsi (numbering S d T) (attnSpec x η dl)) hφ
-    (K := nIns (numbering S d T)) (u := nIns (numbering S d T)) le_rfl ((numbering S d T).lt_card a)
-    (k := (numbering S d T).idx a) ζ
-  rw [sameSum_eq x η dl a (fun s => GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0
-      ((numbering S d T).idx a) s * eg ζ s)] at h
-  rw [oppSum_eq x η dl a (fun t => GenX.cxU _ _ _ _ _ _ _ ((numbering S d T).idx a) t * sg (GenX.stG _ _ _ _ _ _ ζ) 1 t)] at h
+theorem ZA_decomp (a : Tag) (ζ : Fin (nIns N) → ℝ) :
+    ZF N sp a ζ
+      = (∑ b ∈ sameBefore N sp a, LA N sp a b * Xc (N := N) b ζ) + LA N sp a a * Xc (N := N) a ζ
+        + ∑ b ∈ oppBefore N sp a, cxA N sp a b * DA N sp b ζ := by
+  have h := GenX.zG_decomp (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (pPsi N sp) (jointPL_phiF hR)
+    (K := nIns N) (u := nIns N) le_rfl (N.lt_card a) (k := N.idx a) ζ
+  rw [sameSum_eq N sp a (fun s => GenX.pg (thF N sp (nIns N)) 0 (N.idx a) s * eg ζ s)] at h
+  rw [oppSum_eq N sp a (fun t => GenX.cxU _ _ _ _ _ _ _ (N.idx a) t * sg (GenX.stG _ _ _ _ _ _ ζ) 1 t)] at h
   exact h
 
+/-- The Cholesky entries at the horizon stage are the Cholesky recursion of the limit Gram. -/
+lemma LA_chol {s t : ℕ} (hs : s < nIns N) (ht : t ≤ s) :
+    GenX.pg (thF N sp (nIns N)) 0 s t
+      = cholRec (cls (pMat N sp) (pTr N sp))
+        (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) s t :=
+  GenX.pg_star_chol (pMat N sp) (pTr N sp) (fun _ => 1) (pPsi N sp) (jointPL_phiF hR) hs ht
+
+/-- The Cholesky off-diagonal entry. -/
+theorem LA_off (a b : Tag) (hb : b ∈ sameBefore N sp a) :
+    LA N sp a b = (GamA N sp a b - ∑ c ∈ sameBefore N sp b, LA N sp b c * LA N sp a c) / LA N sp b b := by
+  have hb' := (Finset.mem_filter.1 hb).2
+  have hsum : (∑ t : Fin (N.idx b), if cls (pMat N sp) (pTr N sp) t = cls (pMat N sp) (pTr N sp) (N.idx a) then
+        cholRec (cls (pMat N sp) (pTr N sp))
+          (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx b) t
+        * cholRec (cls (pMat N sp) (pTr N sp))
+          (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx a) t
+        else 0)
+      = ∑ c ∈ sameBefore N sp b, LA N sp b c * LA N sp a c := by
+    rw [← hb'.2, sameSum_eq N sp b (fun t => cholRec (cls (pMat N sp) (pTr N sp))
+      (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx b) t
+      * cholRec (cls (pMat N sp) (pTr N sp))
+        (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx a) t)]
+    refine Finset.sum_congr rfl fun c hc => ?_
+    have hc' := (Finset.mem_filter.1 hc).2
+    unfold LA
+    rw [LA_chol hR (N.lt_card b) hc'.1.le, LA_chol hR (N.lt_card a) (hc'.1.trans hb'.1).le]
+  unfold LA GamA
+  rw [LA_chol hR (N.lt_card a) hb'.1.le, LA_chol hR (N.lt_card b) le_rfl, cholRec_lt_same _ _ hb'.1 hb'.2, hsum]
+
+/-- The Cholesky diagonal entry. -/
+theorem LA_diag (a : Tag) :
+    LA N sp a a = Real.sqrt (GamA N sp a a - ∑ c ∈ sameBefore N sp a, (LA N sp a c) ^ 2) := by
+  unfold LA GamA
+  rw [LA_chol hR (N.lt_card a) le_rfl, cholRec_diag]
+  have hsum : (∑ t : Fin (N.idx a), if cls (pMat N sp) (pTr N sp) t = cls (pMat N sp) (pTr N sp) (N.idx a) then
+        cholRec (cls (pMat N sp) (pTr N sp))
+          (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx a) t ^ 2
+        else 0)
+      = ∑ c ∈ sameBefore N sp a, (GenX.pg (thF N sp (nIns N)) 0 (N.idx a) (N.idx c)) ^ 2 := by
+    rw [sameSum_eq N sp a (fun t => cholRec (cls (pMat N sp) (pTr N sp))
+      (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx a) t ^ 2)]
+    refine Finset.sum_congr rfl fun c hc => ?_
+    rw [LA_chol hR (N.lt_card a) (Finset.mem_filter.1 hc).2.1.le]
+  rw [hsum]
+
+variable (hW : WellOrdered N sp)
+include hW
+
 /-- **The direction recursion at tag level.** -/
-theorem DA_eq (b : Tag S d T) (ζ : Fin (nIns (numbering S d T)) → ℝ) :
-    DA x η dl b ζ
-      = GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 3 ((numbering S d T).idx b)
-          ((numbering S d T).idx b)
-        * ((attnSpec x η dl).cst b (mstar (numbering S d T) (attnSpec x η dl))
-          + ∑ c, (attnSpec x η dl).inp b (mstar (numbering S d T) (attnSpec x η dl)) c * ZA x η dl c ζ
-          - ∑ v ∈ sameBefore x η dl b, LA x η dl b v * DA x η dl v ζ) := by
-  have hφ := jointPL_phiF (hR_A (T := T) x η dl hl)
-  have hW := hW_A (T := T) x η dl
-  have h := GenX.sg_eq_lam_resU (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl))
-    (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl)) (pPsi (numbering S d T) (attnSpec x η dl)) hφ
-    (K := nIns (numbering S d T)) (u := nIns (numbering S d T)) (s := (numbering S d T).idx b)
-    ((numbering S d T).lt_card b) ζ
+theorem DA_eq (b : Tag) (ζ : Fin (nIns N) → ℝ) :
+    DA N sp b ζ
+      = GenX.pg (thF N sp (nIns N)) 3 (N.idx b) (N.idx b)
+        * (sp.cst b (mstar N sp) + ∑ c, sp.inp b (mstar N sp) c * ZF N sp c ζ
+          - ∑ v ∈ sameBefore N sp b, LA N sp b v * DA N sp v ζ) := by
+  have h := GenX.sg_eq_lam_resU (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (pPsi N sp) (jointPL_phiF hR)
+    (K := nIns N) (u := nIns N) (s := N.idx b) (N.lt_card b) ζ
   unfold GenX.resU at h
-  rw [inpM_eq hW b ζ,
-    sameSum_eq x η dl b (fun v => GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0
-      ((numbering S d T).idx b) v * sg (GenX.stG _ _ _ _ _ _ ζ) 1 v)] at h
+  rw [inpM_eq hW b ζ, sameSum_eq N sp b (fun v => GenX.pg (thF N sp (nIns N)) 0 (N.idx b) v
+    * sg (GenX.stG _ _ _ _ _ _ ζ) 1 v)] at h
   exact h
 
 /-- The covariance of a coordinate with the input of a use (constant part zero). -/
-theorem cxA_eq (a b : Tag S d T) (hc : (attnSpec x η dl).cst a (mstar (numbering S d T) (attnSpec x η dl)) = 0) :
-    cxA x η dl a b = ∑ c, (attnSpec x η dl).inp a (mstar (numbering S d T) (attnSpec x η dl)) c
-      * ∫ ζ, Xc (N := numbering S d T) b ζ * ZA x η dl c ζ ∂(stdPi (nIns (numbering S d T))) := by
-  have hR := hR_A (T := T) x η dl hl
-  have hW := hW_A (T := T) x η dl
+theorem cxA_eq (a b : Tag) (hc : sp.cst a (mstar N sp) = 0) :
+    cxA N sp a b = ∑ c, sp.inp a (mstar N sp) c * ∫ ζ, Xc (N := N) b ζ * ZF N sp c ζ ∂(stdPi (nIns N)) := by
   unfold cxA GenX.cxU
-  have hpt : ∀ ζ : Fin (nIns (numbering S d T)) → ℝ,
-      eg ζ ((numbering S d T).idx b) * GenX.inpM (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl))
-        (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) (nIns (numbering S d T))
-        ((numbering S d T).idx a) (ZRow x η dl ζ)
-      = ∑ c, (attnSpec x η dl).inp a (mstar (numbering S d T) (attnSpec x η dl)) c
-          * (Xc (N := numbering S d T) b ζ * ZA x η dl c ζ) := by
+  have hpt : ∀ ζ : Fin (nIns N) → ℝ,
+      eg ζ (N.idx b) * GenX.inpM (fun _ => 1) (phiF N sp) (thF N sp (nIns N)) (nIns N) (N.idx a) (ZRow N sp ζ)
+      = ∑ c, sp.inp a (mstar N sp) c * (Xc (N := N) b ζ * ZF N sp c ζ) := by
     intro ζ
     rw [inpM_eq hW a ζ, hc, zero_add, Finset.mul_sum]
     refine Finset.sum_congr rfl fun c _ => ?_
     simp only [Xc]
     ring
   simp_rw [hpt]
-  rw [integral_finset_sum _ fun c _ => ((GenX.integrable_mul_plx (plx_Xc (N := numbering S d T) b) (plx_ZF hR hW c)).const_mul _)]
+  rw [integral_finsetSum _ fun c _ => ((GenX.integrable_mul_plx (plx_Xc (N := N) b) (plx_ZF hR hW c)).const_mul _)]
   refine Finset.sum_congr rfl fun c _ => ?_
   rw [integral_const_mul]
 
 /-- The Gram of the inputs of two uses (constant parts zero) is the bilinear form of their input forms. -/
-theorem GamA_eq (a b : Tag S d T) (ha : (attnSpec x η dl).cst a (mstar (numbering S d T) (attnSpec x η dl)) = 0)
-    (hb : (attnSpec x η dl).cst b (mstar (numbering S d T) (attnSpec x η dl)) = 0) :
-    GamA x η dl a b = bil (numbering S d T) (attnSpec x η dl)
-      ((attnSpec x η dl).inp a (mstar (numbering S d T) (attnSpec x η dl)))
-      ((attnSpec x η dl).inp b (mstar (numbering S d T) (attnSpec x η dl))) := by
-  have hR := hR_A (T := T) x η dl hl
-  have hW := hW_A (T := T) x η dl
+theorem GamA_eq (a b : Tag) (ha : sp.cst a (mstar N sp) = 0) (hb : sp.cst b (mstar N sp) = 0) :
+    GamA N sp a b = bil N sp (sp.inp a (mstar N sp)) (sp.inp b (mstar N sp)) := by
   unfold GamA GenX.gramG
-  have hpt : ∀ ζ : Fin (nIns (numbering S d T)) → ℝ,
-      GenX.inpM (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl))
-        (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) (nIns (numbering S d T))
-        ((numbering S d T).idx a) (ZRow x η dl ζ)
-      * GenX.inpM (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl))
-        (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) (nIns (numbering S d T))
-        ((numbering S d T).idx b) (ZRow x η dl ζ)
-      = (∑ c, (attnSpec x η dl).inp a (mstar (numbering S d T) (attnSpec x η dl)) c * ZA x η dl c ζ)
-        * (∑ c, (attnSpec x η dl).inp b (mstar (numbering S d T) (attnSpec x η dl)) c * ZA x η dl c ζ) := by
+  have hpt : ∀ ζ : Fin (nIns N) → ℝ,
+      GenX.inpM (fun _ => 1) (phiF N sp) (thF N sp (nIns N)) (nIns N) (N.idx a) (ZRow N sp ζ)
+      * GenX.inpM (fun _ => 1) (phiF N sp) (thF N sp (nIns N)) (nIns N) (N.idx b) (ZRow N sp ζ)
+      = (∑ c, sp.inp a (mstar N sp) c * ZF N sp c ζ) * (∑ c, sp.inp b (mstar N sp) c * ZF N sp c ζ) := by
     intro ζ
     rw [inpM_eq hW a ζ, inpM_eq hW b ζ, ha, hb, zero_add, zero_add]
   simp_rw [hpt]
   exact int_bil hR hW _ _
 
-/-- The Gram of the input of a placeholder with itself is 1 (the input is the constant 1). -/
-theorem GamA_ph (a : Tag S d T) (ha : attnUse a = none) : GamA x η dl a a = 1 := by
-  have hR := hR_A (T := T) x η dl hl
-  have hW := hW_A (T := T) x η dl
+omit hR in
+/-- The Gram of the input of a placeholder (constant input 1, no linear part) with itself is 1. -/
+theorem GamA_ph (a : Tag) (hc : sp.cst a (mstar N sp) = 1) (hi : ∀ c, sp.inp a (mstar N sp) c = 0) :
+    GamA N sp a a = 1 := by
   unfold GamA GenX.gramG
-  have hc : (attnSpec x η dl).cst a (mstar (numbering S d T) (attnSpec x η dl)) = 1 := by
-    simp [attnSpec, attnCst, ha]
-  have hi : ∀ c, (attnSpec x η dl).inp a (mstar (numbering S d T) (attnSpec x η dl)) c = 0 := by
-    intro c
-    cases a <;> simp_all [attnUse, attnInp, attnSpec]
-  have hpt : ∀ ζ : Fin (nIns (numbering S d T)) → ℝ,
-      GenX.inpM (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl))
-        (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) (nIns (numbering S d T))
-        ((numbering S d T).idx a) (ZRow x η dl ζ)
-      * GenX.inpM (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl))
-        (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) (nIns (numbering S d T))
-        ((numbering S d T).idx a) (ZRow x η dl ζ)
-      = 1 := by
+  have hpt : ∀ ζ : Fin (nIns N) → ℝ,
+      GenX.inpM (fun _ => 1) (phiF N sp) (thF N sp (nIns N)) (nIns N) (N.idx a) (ZRow N sp ζ)
+      * GenX.inpM (fun _ => 1) (phiF N sp) (thF N sp (nIns N)) (nIns N) (N.idx a) (ZRow N sp ζ) = 1 := by
     intro ζ
     rw [inpM_eq hW a ζ, hc]
     simp [hi]
   simp_rw [hpt]
   simp
-
-/-- The Cholesky off-diagonal entry. -/
-theorem LA_off (a b : Tag S d T) (hb : b ∈ sameBefore x η dl a) :
-    LA x η dl a b = (GamA x η dl a b - ∑ c ∈ sameBefore x η dl b, LA x η dl b c * LA x η dl a c) / LA x η dl b b := by
-  have hφ := jointPL_phiF (hR_A (T := T) x η dl hl)
-  have hb' := (Finset.mem_filter.1 hb).2
-  have hL : ∀ s t, s < nIns (numbering S d T) → t ≤ s →
-      GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0 s t
-        = cholRec (cls (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)))
-          (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-            (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-            (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T)))) s t :=
-    fun s t hs ht => GenX.pg_star_chol (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl))
-      (fun _ => 1) (pPsi (numbering S d T) (attnSpec x η dl)) hφ hs ht
-  have hsum : (∑ t : Fin ((numbering S d T).idx b), if cls (pMat (numbering S d T) (attnSpec x η dl))
-        (pTr (numbering S d T) (attnSpec x η dl)) t = cls (pMat (numbering S d T) (attnSpec x η dl))
-        (pTr (numbering S d T) (attnSpec x η dl)) ((numbering S d T).idx a) then
-        cholRec (cls (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)))
-          (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-            (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-            (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T)))) ((numbering S d T).idx b) t
-        * cholRec (cls (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)))
-          (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-            (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-            (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T)))) ((numbering S d T).idx a) t else 0)
-      = ∑ c ∈ sameBefore x η dl b, LA x η dl b c * LA x η dl a c := by
-    rw [← hb'.2]
-    rw [sameSum_eq x η dl b (fun t => cholRec (cls (pMat (numbering S d T) (attnSpec x η dl))
-      (pTr (numbering S d T) (attnSpec x η dl))) (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl))
-        (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl))
-        (nIns (numbering S d T)) (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))))
-        ((numbering S d T).idx b) t
-      * cholRec (cls (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)))
-        (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-          (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-          (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T)))) ((numbering S d T).idx a) t)]
-    refine Finset.sum_congr rfl fun c hc => ?_
-    have hc' := (Finset.mem_filter.1 hc).2
-    unfold LA
-    rw [hL _ _ ((numbering S d T).lt_card b) hc'.1.le,
-      hL _ _ ((numbering S d T).lt_card a) (hc'.1.trans hb'.1).le]
-  unfold LA GamA
-  rw [hL _ _ ((numbering S d T).lt_card a) hb'.1.le, hL _ _ ((numbering S d T).lt_card b) le_rfl,
-    cholRec_lt_same _ _ hb'.1 hb'.2, hsum]
-
-/-- The Cholesky diagonal entry. -/
-theorem LA_diag (a : Tag S d T) :
-    LA x η dl a a = Real.sqrt (GamA x η dl a a - ∑ c ∈ sameBefore x η dl a, (LA x η dl a c) ^ 2) := by
-  have hφ := jointPL_phiF (hR_A (T := T) x η dl hl)
-  have hL : ∀ s t, s < nIns (numbering S d T) → t ≤ s →
-      GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0 s t
-        = cholRec (cls (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)))
-          (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-            (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-            (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T)))) s t :=
-    fun s t hs ht => GenX.pg_star_chol (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl))
-      (fun _ => 1) (pPsi (numbering S d T) (attnSpec x η dl)) hφ hs ht
-  unfold LA GamA
-  rw [hL _ _ ((numbering S d T).lt_card a) le_rfl, cholRec_diag]
-  have hsum : (∑ t : Fin ((numbering S d T).idx a), if cls (pMat (numbering S d T) (attnSpec x η dl))
-        (pTr (numbering S d T) (attnSpec x η dl)) t = cls (pMat (numbering S d T) (attnSpec x η dl))
-        (pTr (numbering S d T) (attnSpec x η dl)) ((numbering S d T).idx a) then
-        cholRec (cls (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)))
-          (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-            (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-            (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T)))) ((numbering S d T).idx a) t ^ 2
-        else 0)
-      = ∑ c ∈ sameBefore x η dl a, (GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0
-          ((numbering S d T).idx a) ((numbering S d T).idx c)) ^ 2 := by
-    rw [sameSum_eq x η dl a (fun t => cholRec (cls (pMat (numbering S d T) (attnSpec x η dl))
-      (pTr (numbering S d T) (attnSpec x η dl))) (GenX.gramG (pMat (numbering S d T) (attnSpec x η dl))
-        (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1) (phiF (numbering S d T) (attnSpec x η dl))
-        (nIns (numbering S d T)) (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))))
-        ((numbering S d T).idx a) t ^ 2)]
-    refine Finset.sum_congr rfl fun c hc => ?_
-    have hc' := (Finset.mem_filter.1 hc).2
-    rw [hL _ _ ((numbering S d T).lt_card a) hc'.1.le]
-  rw [hsum]
-
-end Gen
 
 end TensorEngine.Programs.AttnNet.Gm
 

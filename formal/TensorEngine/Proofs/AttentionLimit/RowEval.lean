@@ -307,9 +307,18 @@ lemma bil_sum_right {ι : Type*} (s : Finset ι) (c : Tag → ℝ) (c' : ι → 
   | empty => simp [bil_zero_right]
   | insert i s hi ih => rw [Finset.sum_insert hi, Finset.sum_insert hi, bil_add_right, ih]
 
-lemma bil_single [DecidableEq Tag] (a b : Tag) :
-    bil N sp (Pi.single a 1) (Pi.single b 1) = Gt N sp a b := by
-  simp only [bil, Pi.single_apply]
+lemma bil_comm (c c' : Tag → ℝ) : bil N sp c c' = bil N sp c' c := by
+  unfold bil Gt
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => ?_
+  rw [mul_comm (c b)]
+  congr 1
+  congr 1
+  funext ζ
+  exact mul_comm _ _
+
+lemma bil_single [DecidableEq Tag] (a b : Tag) : bil N sp (bs a) (bs b) = Gt N sp a b := by
+  simp only [bil, bs, Pi.single_apply]
   simp
 
 end Bil

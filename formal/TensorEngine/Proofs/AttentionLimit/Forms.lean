@@ -25,9 +25,6 @@ variable {S d T : ℕ}
 /-- A linear form in the G-vars of the program (the coefficient of the G-var of each tag). -/
 abbrev LF (S d T : ℕ) : Type := Tag S d T → ℝ
 
-/-- The basis form of a tag. -/
-def bs (a : Tag S d T) : LF S d T := Pi.single a 1
-
 /-- The step quantities of one block. -/
 structure Loc (S d T : ℕ) where
   Q : Fin S → LF S d T

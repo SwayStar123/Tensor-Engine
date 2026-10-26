@@ -6,11 +6,13 @@
    coefficients), `Net` / `Grad` (the executed network and its gradient, embedding included), `Exec1`-`Exec4` (the program
    is T executed SGD steps), `Init` (the sign-flip symmetry), `Limit` (the limits), `OneHot` (one-hot inputs), `FrozenEval` / `Dp0` /
    `FirstStep` (exact symmetry arguments on the frozen program: the first-step gradient at the attention logits and the
-   first-step scores vanish in the limit). -/
+   first-step scores vanish in the limit), `Step2H` / `GramH0`-`GramH4` / `Step2Limit` (the second step with distinct
+   one-hot tokens and the squared loss, from the limit row map). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionHeads
 import TensorEngine.Proofs.AttentionHeads.FirstStep
 import TensorEngine.Proofs.AttentionHeads.Grad
+import TensorEngine.Proofs.AttentionHeads.Step2Limit
 
 open MeasureTheory ProbabilityTheory
 
@@ -59,5 +61,11 @@ theorem heads_onehot_embedding_identity_holds : heads_onehot_embedding_identity 
   exact ⟨fun W p i => Programs.Heads.nH_oneHot W tok p i, fun p p' => Programs.Heads.gx_oneHot tok p p',
     fun i c => Programs.Heads.inv_E_oneHot tok rfl (Programs.Heads.inv_all t) i c,
     fun i c hc => Programs.Heads.E_unseen tok rfl (Programs.Heads.inv_all t) i c hc⟩
+
+theorem heads_step2_limit_identity_holds : heads_step2_limit_identity :=
+  ⟨fun η y => ⟨Programs.Heads.Hs.hd_sc1 η y, Programs.Heads.Hs.hd_f1 η y, Programs.Heads.Hs.hd_dP1 η y,
+    Programs.Heads.Hs.hd_gh10 η y, Programs.Heads.Hs.hd_gh21 η y, Programs.Heads.Hs.hd_sc2 η y,
+    Programs.Heads.Hs.hd_exec_score2 η y, Programs.Heads.Hs.hd_exec_gram21 η y⟩,
+    fun H η => Programs.Heads.Hs.hd_sc2_e0 η H, Programs.Heads.Hs.hd_witness⟩
 
 end TensorEngine
