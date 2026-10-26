@@ -5,9 +5,9 @@
    * the program's first two G-vars are the Gaussian columns of its blocks 1 and 2 (`aA_zero_eq_gaussianColumn`,
      `aA_one_eq_gaussianColumn`), so `init` is the network read from blocks 0, 1, 2 with U's second column 0;
    * U's second column is unused (x0 = (1, 0)): filling it from the unused block 3 changes no trained quantity
-     (`run_replace_second`), so the observables of `init` are those of `programNetworkWeights Ws 0 1 2 3`;
+     (`run_replace_second`), so the observables of `init` are those of `blockNetwork`;
    * the run is a measurable function of the weights (`measurable_run`), and the read-off map pushes the array law
-     forward to `netLaw` (`netLaw_tendsto`). -/
+     forward to `netLaw` (`netLaw_tendsto_blk`). -/
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Adam.Limit
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
@@ -65,53 +65,65 @@ lemma stateQ_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n 
 
 variable (T : ℕ)
 
-/-- The four distinct blocks read off by `programNetworkWeights`: W = block 0, U's columns = blocks 1 and 3,
-    v = block 2 (block 3 is not used by the program). -/
-def blk0 : Fin (K T + 1) := 0
-def blk1 : Fin (K T + 1) := ⟨1, by unfold K; omega⟩
-def blk2 : Fin (K T + 1) := ⟨2, by unfold K; omega⟩
-def blk3 : Fin (K T + 1) := ⟨3, by unfold K; omega⟩
+lemma three_lt : 3 < K T + 1 := by unfold K; omega
 
 lemma aA_eq_gaussianColumn (Ws : Idx (K T + 1) n → ℝ) {k : ℕ} (hk : k < 2) :
     (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by unfold K; omega⟩ := by
   funext i
   have hW : ¬ IsW k := by unfold IsW; omega
   have hmat : aMat T k = ⟨k + 1, by unfold K; omega⟩ := by
-    unfold aMat; rw [if_neg hW]; exact Fin.ext (by simp; unfold K; omega)
+    unfold aMat; simp only [hW, ↓reduceIte]; exact Fin.ext (by simp; unfold K; omega)
   have htr : aTr k = false := by unfold aTr; simp; omega
   have hphi : ∀ u z : ℕ → ℝ, phiRow c k u z = 1 := fun u z => by
-    unfold phiRow; rw [if_neg (by omega), if_neg (by omega)]
+    unfold phiRow
+    simp only [show ¬ (2 ≤ k ∧ (k - 2) % 3 = 0) by omega, show ¬ (2 ≤ k ∧ (k - 2) % 3 = 2) by omega, ↓reduceIte]
   rw [aA_col c T Ws (by unfold K; omega) i]
-  simp only [htr, Bool.false_eq_true, if_false, hmat, hphi, gaussianColumn]
+  simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
 
-/-- The network read from blocks 0, 1, 2, 3 is `init` with U's unused second column filled from block 3. -/
-lemma programNetworkWeights_eq (Ws : Idx (K T + 1) n → ℝ) :
-    programNetworkWeights Ws (blk0 T) (blk1 T) (blk2 T) (blk3 T) =
-      (replaceSecond (fun i => ![aA c T Ws i 0, 0]) (gaussianColumn Ws (blk3 T)), blk Ws 0,
-        fun i => aA c T Ws i 1) := by
+/-- `init` is the network read as U = [block 1 column, 0], W = block 0, v = block 2 column, with zero moments. -/
+lemma init_eq (Ws : Idx (K T + 1) n → ℝ) :
+    init c T Ws = networkState ((fun i => ![gaussianColumn Ws (blkI (three_lt T) 1) i, 0]),
+      blk Ws (blkI (three_lt T) 0), gaussianColumn Ws (blkI (three_lt T) 2)) := by
   have h0 := aA_eq_gaussianColumn c T Ws (k := 0) (by omega)
   have h1 := aA_eq_gaussianColumn c T Ws (k := 1) (by omega)
-  simp only [programNetworkWeights, networkWeights]
-  refine Prod.ext ?_ (Prod.ext rfl ?_)
-  · funext i j
-    fin_cases j <;> simp [replaceSecond, ← h0, blk1]
-  · exact (congrArg (fun f => f) h1).symm.trans (by rfl)
+  show networkState ((fun i => ![aA c T Ws i 0, 0]), blk Ws 0, fun i => aA c T Ws i 1) = _
+  rw [h1, show (fun i => ![aA c T Ws i 0, 0]) = fun i => ![gaussianColumn Ws ⟨0 + 1, by unfold K; omega⟩ i, 0] from
+    funext fun i => by rw [← congrFun h0 i]]
+  rfl
 
-lemma init_eq_networkState (Ws : Idx (K T + 1) n → ℝ) :
-    init c T Ws = networkState ((fun i => ![aA c T Ws i 0, 0]), blk Ws 0, fun i => aA c T Ws i 1) := rfl
+/-! ### Transfer to the iid network law (any measurable configuration, any program-array limit) -/
 
-lemma blocks_ne : blk0 T ≠ blk1 T ∧ blk0 T ≠ blk2 T ∧ blk0 T ≠ blk3 T ∧ blk1 T ≠ blk2 T ∧ blk1 T ≠ blk3 T ∧
-    blk2 T ≠ blk3 T := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intro h <;> simp [blk0, blk1, blk2, blk3, Fin.ext_iff] at h
+section Transfer
 
-/-- An observable of `init` is the same observable of the network read from blocks 0, 1, 2, 3. -/
-lemma init_observable (Ws : Idx (K T + 1) n → ℝ) (t : ℕ) (F : Net n → ℝ)
-    (hF : ∀ (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ),
-      F (run c (networkState (replaceSecond θ.1 z, θ.2)) t) = F (run c (networkState θ) t)) :
-    F (run c (networkState (programNetworkWeights Ws (blk0 T) (blk1 T) (blk2 T) (blk3 T))) t) =
-      F (run c (init c T Ws) t) := by
-  rw [programNetworkWeights_eq, init_eq_networkState]
-  exact hF ((fun i => ![aA c T Ws i 0, 0]), blk Ws 0, fun i => aA c T Ws i 1) _
+variable {c T} (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measurable c.dl)
+include ha hd hl
+
+/-- An output limit of the run from `init` holds for the run from iid N(0, 1) weights and zero moments. -/
+theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W
+      (run c (init c T Ws) t).U (run c (init c T Ws) t).v x0) L) : ∀ ε : ℝ, 0 < ε →
+    Tendsto (fun n => netLaw n {θ | ε ≤ |netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U
+        (run c (networkState θ) t).v x0 - L|}) atTop (𝓝 0) := by
+  refine netLaw_tendsto_unused (three_lt T)
+    (fun n θ => netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U (run c (networkState θ) t).v x0)
+    (fun n => ?_) (fun n θ z => run_out_replace_second c θ z t) (by simpa only [init_eq] using h)
+  obtain ⟨hU, hW, hv, -⟩ := measurable_run c (n := n) ha hd hl t
+  simp only [netOut, netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
+  fun_prop
+
+/-- An average limit of the trained quantities of the run from `init` holds for the run from iid N(0, 1) weights. -/
+theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) {L : ℝ}
+    (h : ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLaw n
+      {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n - L|}) atTop (𝓝 0) := by
+  refine netLaw_tendsto_unused (three_lt T)
+    (fun n θ => (∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n) (fun n => ?_)
+    (fun n θ z => by simp only [stateQ_replace_second]) ?_
+  · refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
+    exact hf.measurable.comp (measurable_pi_iff.2 fun d => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
+  · simpa only [init_eq] using (show ToConst (M := K T + 1) (fun n Ws =>
+      (∑ i, f fun d => stateQ c (run c (init c T Ws) (sel d).2) (sel d).1 i) / n) L from h)
+
+end Transfer
 
 section Limit
 
@@ -127,27 +139,9 @@ theorem adam_out_limit_netLaw {t : ℕ} (ht : t ≤ T) : ∀ ε : ℝ, 0 < ε �
         (run c (networkState θ) t).v x0
       - ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
-          ∂(stdPi (K T))|}) atTop (𝓝 0) := by
-  obtain ⟨h01, h02, h03, h12, h13, h23⟩ := blocks_ne T
-  have ha := (Lip.continuous hc.act).measurable
-  have hm := fun n => measurable_run c (n := n) ha (Lip.continuous hc.dact).measurable
-    (Lip.continuous hc.dl).measurable t
-  refine netLaw_tendsto _ _ _ _ h01 h02 h03 h12 h13 h23
-    (fun n θ => netOut c.act (run c (networkState θ) t).W (run c (networkState θ) t).U (run c (networkState θ) t).v x0)
-    (fun n => ?_) ?_
-  · obtain ⟨hU, hW, hv, -⟩ := hm n
-    simp only [netOut, netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
-    fun_prop
-  · have e : (fun n (Ws : Idx (K T + 1) n → ℝ) => netOut c.act
-        (run c (networkState (programNetworkWeights Ws (blk0 T) (blk1 T) (blk2 T) (blk3 T))) t).W
-        (run c (networkState (programNetworkWeights Ws (blk0 T) (blk1 T) (blk2 T) (blk3 T))) t).U
-        (run c (networkState (programNetworkWeights Ws (blk0 T) (blk1 T) (blk2 T) (blk3 T))) t).v x0) =
-        fun (n : ℕ) Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
-          (run c (init c T Ws) t).v x0 := by
-      funext n Ws
-      exact init_observable c T Ws t (fun S => netOut c.act S.W S.U S.v x0) (fun θ z => run_out_replace_second c θ z t)
-    rw [e]
-    exact adam_out_limit hc hRS ht
+          ∂(stdPi (K T))|}) atTop (𝓝 0) :=
+  out_netLaw (Lip.continuous hc.act).measurable (Lip.continuous hc.dact).measurable
+    (Lip.continuous hc.dl).measurable (adam_out_limit hc hRS ht)
 
 /-- **iid network law: every degree-1 pseudo-Lipschitz average of the trained quantities converges in probability**
     (h1_t, act(h1_t), h2_t, v_t, δh2_t after t ≤ T executed μP Adam steps from iid N(0, 1) weights). -/
@@ -155,28 +149,9 @@ theorem adam_avg_limit_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : �
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLaw n {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
-          (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))|}) atTop (𝓝 0) := by
-  obtain ⟨h01, h02, h03, h12, h13, h23⟩ := blocks_ne T
-  have hq := fun (n : ℕ) d i => measurable_stateQ c (Lip.continuous hc.act).measurable
-    (Lip.continuous hc.dact).measurable
-    (Lip.continuous hc.dl).measurable (n := n) (sel d).2 (sel d).1 i
-  refine netLaw_tendsto _ _ _ _ h01 h02 h03 h12 h13 h23
-    (fun n θ => (∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n)
-    (fun n => ?_) ?_
-  · refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
-    exact hf.continuous.measurable.comp (measurable_pi_iff.2 fun d => hq n d i)
-  · have e : (fun n (Ws : Idx (K T + 1) n → ℝ) => (∑ i, f fun d => stateQ c
-        (run c (networkState (programNetworkWeights Ws (blk0 T) (blk1 T) (blk2 T) (blk3 T))) (sel d).2)
-          (sel d).1 i) / n) = fun (n : ℕ) Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n := by
-      funext n Ws
-      congr 2
-      funext i
-      congr 1
-      funext d
-      exact init_observable c T Ws (sel d).2 (fun S => stateQ c S (sel d).1 i)
-        (fun θ z => stateQ_replace_second c θ z (sel d).2 (sel d).1 i)
-    rw [e]
-    exact adam_net_avg_limit hc hRS sel hsel hf
+          (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))|}) atTop (𝓝 0) :=
+  avg_netLaw (Lip.continuous hc.act).measurable (Lip.continuous hc.dact).measurable
+    (Lip.continuous hc.dl).measurable sel hf.continuous (adam_net_avg_limit hc hRS sel hsel hf)
 
 end Limit
 

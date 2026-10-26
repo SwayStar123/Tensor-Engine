@@ -29,7 +29,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup", "TensorE
 EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")
 
 
-def _l(text: str) -> str:
+def lean_ns(text: str) -> str:
     """Lean text with `§` standing for the namespace `Programs.GenX.MuonBatch.`."""
     return text.replace("§", "Programs.GenX.MuonBatch.")
 
@@ -79,7 +79,7 @@ MUON_BATCH_GRADIENT = Claim(
                "value + t is `bGradV` i, resp. `bGradW` i j, resp. `bGradU` i k. The per-sample statements are round 2's "
                "`netGrad*_hasDerivAt` with input dimension d instead of 2 (chain rule through `Ops.linear`)."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ (C : §Cfg) (act dact : ℝ → ℝ) (ℓ dl : ℕ → ℝ → ℝ), (∀ x, HasDerivAt act (dact x) x) →
   (∀ b f, HasDerivAt (ℓ b) (dl b f) f) →
   ∀ {n : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin C.d → ℝ) (v : Fin n → ℝ),
@@ -106,12 +106,11 @@ MUON_BATCH_EXECUTED = Claim(
                "G-vars (`muRw`) and moments (`muMo`). The proof's invariant (`muInv`) also gives the buffer "
                "M_t = Σ_(s<t) μ^(t−1−s) G_s and W_t x/√n = W_0 x/√n − λ Σ_(w<t) A_w R_w B_wᵀ x/n (by "
                "`muon_orthogonalise_core` of round 3 with K = (w + 1) B columns and the Gram matrices equal to the "
-               "program's moments). Not formalized: that the first d + 1 G-vars (the columns of U and v) have iid "
-               "N(0, 1) entries. Division by 0 reads as 0 in the Lean op: at ε0 = 0 and a zero momentum input torch's "
-               "orthogonalise returns NaN (0/0) where `Ops.orthogonalise` returns 0 (a null event under the Gaussian "
-               "law)."),
+               "program's moments). The iid N(0, 1) network initialization: `muon_batch_network_law`. Division by 0 "
+               "reads as 0 in the Lean op: at ε0 = 0 and a zero momentum input torch's orthogonalise returns NaN "
+               "(0/0) where `Ops.orthogonalise` returns 0 (a null event under the Gaussian law)."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
   (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), 0 < C.B → ∀ t ≤ C.T, ∀ b < C.B,
   BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
@@ -133,13 +132,13 @@ MUON_BATCH_EXECUTED = Claim(
 """),
 )
 
-_MS = "§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
+MOM_STAR = "§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
 
-_MLIM = _l("""
-  (∀ w < C.T, 0 < §tauB C μ (""" + _MS + """) w) ∧
+_MLIM = lean_ns("""
+  (∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) ∧
     (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
-          |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
+          |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + MOM_STAR + """ b|})
         Filter.atTop (nhds 0)) ∧
     (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
@@ -155,7 +154,7 @@ _MLIM = _l("""
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
               (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
-            - """ + _MS + """ (C.lay.outIdx (t * C.B + b))|})
+            - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b))|})
         Filter.atTop (nhds 0))
 """)
 
@@ -204,11 +203,11 @@ MUON_BATCH_LIMIT = Claim(
                "image of the normalised singular values of the Nesterov input; the proved band [0.68, 1.21] after 5 "
                "steps (`newton_schulz_band`) needs each normalised singular value ≥ 7/2500 = 0.0028; with more aligned "
                "gradients, batches of nearly parallel inputs or longer horizons a direction can stay below the band "
-               "(engine finding 2 of round 3). Not formalized: that the first d + 1 G-vars (the columns of U and v) "
-               "have iid N(0, 1) entries; for the engine's Muon rules (rank-capped `Orthogonal(rank=...)`), that the "
+               "(engine finding 2 of round 3). From iid N(0, 1) weights: `muon_batch_network_law`. Not formalized: "
+               "for the engine's Muon rules (rank-capped `Orthogonal(rank=...)`), that the "
                "update rank is min(B (w + 1), n)."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   0 < C.B → (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
@@ -241,7 +240,7 @@ MUON_BATCH_DEPENDENT = Claim(
                "singular at B = 2, so `muon_batch_limit` does not apply. Not covered: a zero input or x_a = −x_b. Not "
                "formalized: as in `muon_batch_limit`."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 (∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   0 < C.B → Programs.AdamBatch.RidgeSep dact C.x C.B → (∀ x, HasDerivAt act (dact x) x) →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
@@ -267,7 +266,7 @@ MUON_BATCH_WITNESS = Claim(
                "the nonsingular Gram matrix, so this family discharges them along B → ∞ and T → ∞; the width n is the "
                "limit variable of the theorem itself (n : ℕ)."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ T B : ℕ, 0 < B → ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
   Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
   (∀ b : ℕ, Programs.GenX.Lip ((fun _ : ℕ => Programs.GenX.dlogistic) b)) ∧ Function.Injective Real.tanh ∧
@@ -306,7 +305,7 @@ MUON_RANK_CAP = Claim(
                "hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), the momentum "
                "horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about training dynamics."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 ∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
   (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (121 / 100) ^ 2 * R) ∧
   (m ≤ n → ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
@@ -347,7 +346,7 @@ MUON_BATCH_REPEATED = Claim(
                "`muon_batch_tanh_weighted`. The statement is about the output; the other "
                "trained quantities of the distinct batch transfer the same way (not formalized)."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 (∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (dl dl' : ℕ → ℝ → ℝ) (hB : 0 < C.B) (hle : C.B ≤ B),
    Programs.Agg C.B B σ dl dl' → ∀ (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
    (Ws : Programs.Idx ((§expCfg C B σ).lay.tK + 1) n → ℝ) (t : ℕ),
@@ -363,7 +362,7 @@ MUON_BATCH_REPEATED = Claim(
         |BatchLimit.netOut act (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.2.1 ((§repCfg m C).x b)
-          - """ + _MS + """ (C.lay.outIdx (t * C.B + b / m))|})
+          - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b / m))|})
       Filter.atTop (nhds 0)) ∧
 (∀ T B' m : ℕ, 0 < B' → 2 ≤ m →
   (Matrix.of fun a b : Fin (§witnessCfg T B').B => (§witnessCfg T B').ker a b).det ≠ 0 ∧
@@ -389,7 +388,7 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
                "input hypotheses with unequal multiplicities. Not covered: a zero input or x_a = −x_b. The statement is "
                "about the output."),
     terms=(),
-    lean_identity=_l("""
+    lean_identity=lean_ns("""
 (∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
   (∀ b < B, σ b < C.B) → (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u).card = mult u) →
   (∀ u < C.B, 0 < mult u) → (∀ u < C.B, ys u ≠ 0) → 0 < C.B → Programs.AdamBatch.SignDistinct C.B C.x →
