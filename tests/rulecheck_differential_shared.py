@@ -1078,6 +1078,10 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                         rules.ParamScales(None, None, Mono.of(positions=Fraction(-4, 9))))):
             queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=dxs, p=p,
                                          assumptions=assumptions))
+        # a random query on a changed key, in the propagated channels (the init map's logit change)
+        queries.update(_direct_query(graph, "depth_read", "delta", xs, dxs=[None, Mono.of(width=Fraction(-1, 5))],
+                                     p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None, None),
+                                     assumptions=assumptions, channel="prop"))
     if graphs is None or "frontier_grouped_routed" in graphs:
         graph = grouped_routed_graph()
         op = next(op for op in graph.ops if op.kind == "grouped")
