@@ -7,6 +7,7 @@
    * the program's initial G-vars are those columns (`Cfg.tRw_init`), so its initial state is `blockNetworkD`;
    * the executed run from any weights (`Cfg.netRun`) is measurable and is the program's `tState` from its arrays. -/
 import TensorEngine.Proofs.BatchLimit.Dedup
+import TensorEngine.Proofs.BatchLimit.Relu
 import TensorEngine.Proofs.BatchLimit.Trained
 import TensorEngine.Proofs.Blocks.Iid
 import TensorEngine.Proofs.NetLaw.Lemmas
@@ -242,5 +243,23 @@ theorem avg_limit_netLawD {φ : ℝ → ℝ} (hφ : GenX.Lip φ) :
     have := hr n <;> (try simp only [netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]) <;> fun_prop
 
 end Limits
+
+open GenX.NonSmooth (KinksOK heav measurable_heav) in
+/-- **iid network law for relu batch SGD** (`batch_relu_mlp_t_steps`, under its nondegeneracy and no-atom
+    hypotheses): the executed outputs on every batch and evaluation input converge from iid N(0, 1) weights. -/
+theorem relu_out_limit_netLawD {c : Cfg} (hact : c.act = Ops.relu) (hdact : c.dact = heav)
+    (hl : ∀ b, GenX.Lip (c.dl b))
+    (hND : GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K)
+    (hKO : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < c.P) :
+    ∀ ε : ℝ, 0 < ε →
+    Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1 (c.netRun θ t).2.2
+      (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) := by
+  have ha : Measurable c.act := by rw [hact]; unfold Ops.relu; fun_prop
+  refine c.netRun_netLawD (fun n θ => netOut c.act θ.2.1 θ.1 θ.2.2 (c.inp b)) (fun n => ?_)
+    ((c.relu_limit_of_pivots hact hdact hl hND hKO).2.2 t ht b hb)
+  have hr := c.measurable_netRun ha (by rw [hdact]; exact measurable_heav) (fun b => (hl b).continuous.measurable)
+    (n := n) t
+  simp only [netOut, netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
+  fun_prop
 
 end TensorEngine.BatchLimit.Cfg

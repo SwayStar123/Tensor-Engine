@@ -184,6 +184,7 @@ NETSOR_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_NS = "Programs.GenX.NonSmooth"
 _A = "Programs.AdamMlp."
 _STAR = (f"({_A}uStar c T ({_A}Fstar c T) ({_A}Gstar c T) ξ) ({_A}zStar c T ({_A}Fstar c T) ({_A}Gstar c T) ξ)")
 _RUN = f"({_A}run c ({_A}networkState θ) t)"
@@ -341,6 +342,26 @@ BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
 _ARUN = "(§run c (§networkStateD θ) t)"
 _ASTAR = "(§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ)"
 
+BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
+    name="batch_relu_mlp_t_steps_network_law",
+    used_by="the output limit of `batch_relu_mlp_t_steps` for the network's own iid-Gaussian initialization",
+    statement=("The output conclusion of `batch_relu_mlp_t_steps` under the iid NETWORK law (`GenX.netLawD`), "
+               "trained by t ≤ T executed batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, "
+               "act' = relu' = 1[· > 0]. Same hypotheses, including the conditional ones: every ℓ'_b Lipschitz, the "
+               "program's nondegeneracy (`NonDegenerateG`) and no atom at the kinks (`KinksOK`), which are assumed, not "
+               "proved, as in `batch_relu_mlp_t_steps`. Then on every batch or evaluation input the output converges "
+               "in probability to f*_(tP+b). relu' is measurable, which is all the transfer needs."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
+  {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
+  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |BatchLimit.netOut c.act {_BRUN}.2.1 {_BRUN}.1 {_BRUN}.2.2 (c.inp b)
+      - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)
+""",
+)
+
 ADAM_BATCH_NETWORK_LAW = Claim(
     name="adam_batch_network_law",
     used_by="the limits of `adam_batch_limit` (batch Adam, B ≥ 1) for the network's own iid-Gaussian initialization",
@@ -348,8 +369,8 @@ ADAM_BATCH_NETWORK_LAW = Claim(
                "independent with iid N(0, 1) entries (`GenX.netLawD`) and zero Adam moments "
                "(`AdamBatch.networkStateD`), trained on the batch by t ≤ T executed μP Adam steps (`AdamBatch.run`). "
                "Same hypotheses (`AdamBatch.Reg c` and the transposed pivot condition; discharged for tanh with the "
-               "logistic loss under the forward pivots, e.g. diagonal or nonsingular-Gram batches: "
-               "`adam_batch_tanh_diag`, `adam_batch_tanh_gram`). Then the output on every training input converges in "
+               "logistic loss for inputs nonzero and distinct up to sign: `adam_batch_tanh_logistic`, "
+               "`adam_batch_tanh_dependent`). Then the output on every training input converges in "
                "probability to E[v*_t act(h2*_(t,b))] and every degree-1 pseudo-Lipschitz average of the trained "
                "quantities (`AdamBatch.netQState`) converges to its limit expectation. Proof: `AdamBatch.init` is the "
                "network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` "
@@ -429,7 +450,6 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
-_NS = "Programs.GenX.NonSmooth"
 _RRUN = f"(Programs.GenX.sgdRun Ops.relu {_NS}.heav dl η θ t)"
 _RTH = ("(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) "
         f"(Programs.GenX.tPhi Ops.relu {_NS}.heav dl η T) (Programs.GenX.tPsi Ops.relu {_NS}.heav dl η T) "
@@ -473,6 +493,7 @@ CLAIMS: tuple[Claim, ...] = (
     NORM_MLP_ADAM_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,
     BATCH_MLP_T_STEPS_NETWORK_LAW,
+    BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
     ADAM_BATCH_NETWORK_LAW,
     MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
