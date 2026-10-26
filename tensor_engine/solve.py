@@ -140,6 +140,7 @@ class Build:
     forward_attainment: dict
     imposed: tuple[tuple[frozenset[str], Desideratum], ...]
     pruning: Pruning
+    splits: tuple[Desideratum, ...] = ()     # what the desiderata solve adds to make them exact (`_term_splits`)
 
 
 @dataclass
@@ -879,15 +880,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         term_attained = [not forward_upper_only(op, term, role, term_reads, positivity)
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
-    if desiderata:
-        desiderata += _term_splits(desiderata, ctx)
     pruning = _pruned(desiderata)
     return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
-                 forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning)
+                 forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
+                 splits=_term_splits(pruning.after, ctx))
 
 
-def _term_splits(desiderata: list[Desideratum], ctx: _LPContext) -> list[Desideratum]:
+def _term_splits(desiderata: tuple[Desideratum, ...], ctx: _LPContext) -> tuple[Desideratum, ...]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms
     (otherwise only rows below it bound it, and a loose one meets the alternative), and so on through those terms and
     the pieces of exact minimums (`_LPContext.minimum`). Every point of the rows and the other stability splits has a
@@ -906,7 +906,7 @@ def _term_splits(desiderata: list[Desideratum], ctx: _LPContext) -> list[Desider
         else:
             alternatives = ctx.pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
-    return found
+    return tuple(found)
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
@@ -1903,8 +1903,14 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         if not wanted:
             built = _build(graph, assumptions, known, zero, grown, True)
             wanted.append(built.desiderata)
+            wanted.append(built.desiderata + built.splits)
             pruning.append(built.pruning)
         return wanted[0]
+
+    def enforced() -> tuple[Desideratum, ...]:
+        """The desiderata with the case splits that make them exact (`_term_splits`): what a desiderata solve asks."""
+        desiderata()
+        return wanted[1]
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, str] = {}
@@ -1913,7 +1919,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         try:
             requested = stability + mandatory(axis)
             if mode[axis] == "enforced":
-                requested += desiderata()
+                requested += enforced()
             return _solve_axis(rows, variables, order, axis, pins(axis), requested)
         except CertificateValidationError:
             raise
@@ -1987,7 +1993,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
     envelopes, sampled, unchecked = _couplings(graph, rows, stability, variables, order, axes, values, pins,
-                                               evaluate_at, desiderata if assumptions.desiderata else None, violated,
+                                               evaluate_at, enforced if assumptions.desiderata else None, violated,
                                                unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts)
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
