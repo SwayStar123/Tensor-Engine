@@ -12,6 +12,8 @@ unit-gain point on the α = ½ normalised and pre-norm transformers, and `attn_p
 β = ½ value independence is now non-lazy (W_v init seq^-1/4, W_o seq^1/2) for all five optimizers; no other derivation
 changes. Where the term row is `Frozen` the split holds at the previous solve's divisor scales, so a conflict resting on
 one is qualified.
+`completep_transformer` now reports a width conflict instead of a failed enforcement: its literal 1/N score factor caps
+Δscores at N^-1 while ALiBi keeps `scores_alibi` Θ(1), so non-lazy `scores_alibi` / `probs` is unattainable.
 
 ## 2026-10-25 — The α = ½ score read is a forced corner, not a gauge artifact
 
