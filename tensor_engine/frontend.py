@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import inspect
 import math
 import numbers
@@ -1169,19 +1170,21 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
     """Make ``conv2d(x, weight, bias, ...)`` a call of the `nn.Conv2d` that owns that weight and bias when its options
     are that module's (Dynamo inlines modules into functional calls), so the module rule applies."""
     defaults = (None, 1, 0, 1, 1)
+    owners = {id(module.weight): (path, module) for path, module in model.named_modules()
+              if type(module) is nn.Conv2d}
+    parameters = dict(model.named_parameters(remove_duplicate=False))
     for node in list(gm.graph.nodes):
-        if node.target is not torch.conv2d or not isinstance(node.args[1], fx.Node) \
-                or node.args[1].op != "get_attr" or not node.args[1].target.endswith(".weight"):
+        weight = node.args[1] if node.target is torch.conv2d and len(node.args) > 1 else None
+        if not isinstance(weight, fx.Node) or weight.op != "get_attr" \
+                or id(parameters.get(weight.target)) not in owners:
             continue
-        path = node.args[1].target.removesuffix(".weight")
-        module = model.get_submodule(path)
+        path, module = owners[id(parameters[weight.target])]
         options = [node.kwargs.get(name, node.args[k + 2] if len(node.args) > k + 2 else default)
                    for k, (name, default) in enumerate(zip(("bias", "stride", "padding", "dilation", "groups"),
                                                            defaults))]
         bias, stride, padding, dilation, groups = options
-        expected_bias = None if module.bias is None else f"{path}.bias"
-        if type(module) is not nn.Conv2d or module.padding_mode != "zeros" \
-                or (bias.target if isinstance(bias, fx.Node) and bias.op == "get_attr" else bias) != expected_bias \
+        bound_bias = parameters.get(bias.target) if isinstance(bias, fx.Node) and bias.op == "get_attr" else bias
+        if module.padding_mode != "zeros" or bound_bias is not module.bias \
                 or _spatial_tuple(stride, 2) != module.stride or groups != module.groups \
                 or _spatial_tuple(dilation, 2) != module.dilation \
                 or (padding if isinstance(padding, str) else _spatial_tuple(padding, 2)) != module.padding:
@@ -1205,7 +1208,7 @@ def _computes(template, node, binding: dict) -> bool:
     """Whether ``node`` computes the template expression, up to the order of add / mul operands; ``binding`` maps the
     template's placeholder to the one node it reads."""
     if not isinstance(template, fx.Node):
-        return not isinstance(node, fx.Node) and isinstance(node, numbers.Number) and float(node) == float(template)
+        return not isinstance(node, fx.Node) and node == template
     if template.op == "placeholder":
         return binding.setdefault(template, node) is node
     if not isinstance(node, fx.Node) or _op_key(node) != _op_key(template) or node.kwargs \
@@ -1222,13 +1225,18 @@ def _computes(template, node, binding: dict) -> bool:
     return False
 
 
+@functools.cache
+def _formula_root(formula: Callable) -> fx.Node:
+    """The node a formula's FX trace returns."""
+    return next(node for node in fx.symbolic_trace(formula).graph.nodes if node.op == "output").args[0]
+
+
 def _canonical_activations(gm: fx.GraphModule) -> None:
     """Rewrite a subgraph that computes a registry activation's hand-written formula (`Activation.formulas`, e.g.
     GPT-2's tanh GELU) to that activation's call, when no other node reads its intermediates."""
     for formula, name in traced_formulas().items():
         activation = ACTIVATIONS[name]
-        template = fx.symbolic_trace(formula).graph
-        root = next(node for node in template.nodes if node.op == "output").args[0]
+        root = _formula_root(formula)
         erased = set()
         for node in list(gm.graph.nodes):
             binding = {}
@@ -2473,7 +2481,8 @@ class _Builder:
         path = n.target
         if isinstance(x, Value) and x.kind == "feature_map":
             if not isinstance(mod, nn.Linear):
-                raise FrontendError(f"{path}: {EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE}")
+                reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
+                raise FrontendError(f"{path}: {reason}")
             x = self.feature_input(n.args[0])
         if isinstance(mod, nn.MultiheadAttention):
             return self.multihead_attention(n, mod)
@@ -3357,8 +3366,8 @@ class _Builder:
         if roles[:2] != ["batch", "feat"] or any(role != "pos" for role in roles[2:]):
             raise FrontendError(f"{n.name}: F.interpolate requires (batch, feature, spatial...) layout")
         factors = tuple(scale) if isinstance(scale, (tuple, list)) else (scale,) * (len(x.axes) - 2)
-        if len(factors) != len(x.axes) - 2 or any(
-                type(factor) not in (int, float) or factor <= 0 or not float(factor).is_integer() for factor in factors):
+        if len(factors) != len(x.axes) - 2 or any(type(factor) not in (int, float) or factor <= 0
+                                                  or not float(factor).is_integer() for factor in factors):
             raise FrontendError(f"{n.name}: F.interpolate scale_factor must be a fixed positive integer per spatial axis")
         factors = tuple(int(factor) for factor in factors)       # 2.0 scales exactly as 2
         if x.physical_axes is None:
