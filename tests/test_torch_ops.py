@@ -1,6 +1,7 @@
 """CPU execution regressions for tensor operations."""
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Assumptions, Graph, Mono
@@ -98,3 +99,25 @@ def test_feature_l2_coefficients_match_output_and_backward_scaling(over_count):
     expected_gradient = torch.tensor(backward.value({"width": 2}), dtype=torch.float64)
     torch.testing.assert_close(outputs[1] / outputs[0], expected_output)
     torch.testing.assert_close(gradients[1] / gradients[0], expected_gradient)
+
+
+@pytest.mark.parametrize("gain", [False, True])
+def test_group_statistics_norm_executes_group_norm(gain):
+    """"groups" statistics centre and normalise each channel group over its positions (`F.group_norm`)."""
+    graph = Graph()
+    channels = graph.dim("channels", width=1)
+    x = graph.input("x", channels, encoding="dense")
+    y = graph.norm(x, "norm", gain=gain, kind="layer", stats="groups", groups=2, eps=1e-5)
+    roles = parameter_roles(graph)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True)
+             for name in graph.params}
+    engine = GraphModel(graph, None, rules, Shape({"channels": 4}, {"width": 2}, {})).double()
+    inputs = torch.linspace(-1.3, 2.1, 2 * 5 * 8, dtype=torch.float64).reshape(2, 5, 8).sin().requires_grad_()
+    weight = engine.params[engine.key("norm", 0)] if gain else None
+    _, values = engine(None, inputs={"x": inputs}, record=True, retain_grad=True)
+    expected = F.group_norm(inputs.movedim(-1, 1), 2, weight, None, 1e-5).movedim(1, -1)
+    torch.testing.assert_close(values[y.name][0], expected)
+    with pytest.raises(ValueError, match="group count is given exactly"):
+        graph.norm(x, "missing", kind="layer", stats="groups")
+    with pytest.raises(ValueError, match="centred"):
+        graph.norm(x, "uncentred", kind="rms", stats="groups", groups=2)

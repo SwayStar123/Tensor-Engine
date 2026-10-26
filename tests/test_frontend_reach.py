@@ -368,3 +368,32 @@ class _Spatial(nn.Module):
 def test_spatial_layout_pieces_execute_exactly(piece, use_export):
     trace(lambda width: _Spatial(width, piece), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"},
           use_export=use_export)
+
+
+class _GroupedStack(nn.Module):
+    """Bias-free, so every quantity is observed: a pre-bias output has no FX node."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.norm = nn.GroupNorm(4, width, affine=False)
+        self.mix = nn.Conv2d(width, width, 3, padding=1, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, image):
+        return self.out(self.mix(F.silu(self.norm(self.conv(image)))).mean((2, 3)))
+
+
+@pytest.mark.slow
+def test_group_norm_coefficients_conform_across_widths():
+    from tensor_engine import ADAM, derive, parameterize, validate
+    example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
+    traced = trace(_GroupedStack, example, (8, 16), {"image": "BCHW"})
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(_GroupedStack, example, traced, derivation,
+                                         parameterize(derivation, ADAM), ADAM, ratios=(4, 8, 16), seeds=8,
+                                         device="cpu")
+    assert {(check.quantity, check.name) for check in checks["width"]} >= {
+        ("forward", "norm"), ("grad", "norm"), ("delta", "norm"), ("forward", "mix.weight")}
+    failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.4)]
+    assert not failures, "\n".join(map(str, failures))
