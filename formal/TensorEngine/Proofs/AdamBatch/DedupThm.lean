@@ -1,9 +1,12 @@
-/- Repeated inputs, tanh with the logistic loss: a batch in which every distinct sample is repeated m times trains exactly
-   like the batch of the distinct samples (`Dedup`, with B'/B · m = 1 the aggregated loss derivative is the sample's own),
-   so the infinite-width limit of `adam_batch_tanh_dependent` holds for it although its input Gram matrix is singular. -/
+/- Expanded batches, tanh with the logistic loss: a signed expanded batch (repeated, antipodal and zero inputs, signed
+   labels consistent on each class) trains exactly like the distinct batch with labels κ_u and weights B' m_u / B
+   (`dedup_tanh_weighted`); a batch in which every distinct sample is repeated m times trains exactly like the distinct
+   batch itself (`dedup_tanh_repeat`), so the infinite-width limit of `adam_batch_tanh_dependent` holds for it although
+   its input Gram matrix is singular. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.SepThm
+import TensorEngine.Proofs.Programs.Signs
 
 set_option linter.deprecated false
 set_option linter.unusedSectionVars false
@@ -34,64 +37,56 @@ def weightedTanhCfg (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin 
   β₂ := β₂
   ε := ε
 
-/-- An expanded tanh/logistic batch deduplicates to the distinct batch with
-    normalized multiplicity weights. This is the exact finite-width identity
-    underlying weighted Adam; no Gram or limit hypothesis is needed. -/
-theorem dedup_tanh_weighted {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B')
-    (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ)
-    (hmap : ∀ b < B, σ b < B')
-    (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u).card = mult u) :
-    Dedup
-      (tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ ε)
-      (weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ ε) σ where
+/-- The signed expanded batch: sample b has the input s_b x_(σ b) and the label y_b. -/
+abbrev expCfg {B : ℕ} (hB : 0 < B) (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) : Cfg d :=
+  tanhCfg B hB ys (fun b j => s b * xs (σ b) j) η β₁ β₂ ε
+
+/-- **A signed expanded tanh / logistic batch deduplicates to the distinct batch with labels κ_u and normalised
+    multiplicity weights B' m_u / B** (s_b ∈ {1, −1, 0}; signed labels s_b y_b = κ_(σ b) when s_b ≠ 0; m_u the number of
+    samples of class u with s_b ≠ 0): the exact finite-width identity behind weighted Adam; no Gram or limit
+    hypothesis. -/
+theorem dedup_tanh_weighted {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ)
+    (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) (hmap : ∀ b < B, σ b < B') (hsgn : ∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0)
+    (hκ : ∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b))
+    (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) :
+    Dedup (expCfg hB σ s ys xs η β₁ β₂ ε) (weightedTanhCfg B' hB' κ xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ ε)
+      σ s where
   act := rfl
   dact := rfl
   η := rfl
   β₁ := rfl
   β₂ := rfl
   ε := rfl
-  maps := hmap
+  agg := agg_fibers s (fun b => ylogistic (ys b)) (fun u => ylogistic (κ u)) hmap
+    (fun b hb h0 f => by rw [GenX.ylogistic_smul, hκ b hb h0]) hfiber
+  act_s := fun b hb z => GenX.tanh_sign (hsgn b hb) z
+  dact_s := fun b hb h0 z => GenX.dtanh_sign (hsgn b hb) h0 z
   xs := fun _ _ => rfl
-  dl := by
-    intro u hu f
-    simp only [weightedTanhCfg, tanhCfg]
-    rw [Finset.sum_congr rfl (fun b hb => by rw [(Finset.mem_filter.1 hb).2]),
-      Finset.sum_const, nsmul_eq_mul, hfiber u hu]
-    ring
 
-/-- Every step of weighted Adam on the distinct samples is exactly every step
-    on the expanded batch, at every width and from every initial state. -/
-theorem tanh_weighted_run_eq {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B')
-    (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ)
-    (hmap : ∀ b < B, σ b < B')
-    (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u).card = mult u)
-    {n : ℕ} (S : Net n d) (t : ℕ) :
-    run (weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ ε) S t =
-      run (tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ ε) S t :=
-  (dedup_tanh_weighted hB hB' σ mult ys xs η β₁ β₂ ε hmap hfiber).run_eq S t
+/-- Every step of weighted Adam on the distinct samples is exactly every step on the signed expanded batch, at every
+    width and from every initial state. -/
+theorem tanh_weighted_run_eq {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ)
+    (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) (hmap : ∀ b < B, σ b < B') (hsgn : ∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0)
+    (hκ : ∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b))
+    (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) {n : ℕ} (S : Net n d) (t : ℕ) :
+    run (weightedTanhCfg B' hB' κ xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ ε) S t =
+      run (expCfg hB σ s ys xs η β₁ β₂ ε) S t :=
+  (dedup_tanh_weighted hB hB' σ mult s ys κ xs η β₁ β₂ ε hmap hsgn hκ hfiber).run_eq S t
 
 /-- The m-fold repetition of a tanh / logistic batch is deduplicated, along b ↦ b / m, to the batch itself. -/
 theorem dedup_tanh_repeat {B' m : ℕ} (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) :
     Dedup (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)
-      (tanhCfg B' hB' ys xs η β₁ β₂ ε) (fun b => b / m) where
+      (tanhCfg B' hB' ys xs η β₁ β₂ ε) (fun b => b / m) (fun _ => 1) where
   act := rfl
   dact := rfl
   η := rfl
   β₁ := rfl
   β₂ := rfl
   ε := rfl
-  maps := fun b hb => (Nat.div_lt_iff_lt_mul hm).2 (by rw [mul_comm]; exact hb)
-  xs := fun b _ => rfl
-  dl := by
-    intro u hu f
-    have hu' : u < B' := hu
-    simp only [tanhCfg]
-    rw [Finset.sum_congr rfl (fun b hb => by rw [(Finset.mem_filter.1 hb).2]), Finset.sum_const, nsmul_eq_mul,
-      card_fiber_div hm hu']
-    have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
-    have hB'' : (B' : ℝ) ≠ 0 := by exact_mod_cast hB'.ne'
-    push_cast
-    field_simp
+  agg := agg_rep hm (fun b => ylogistic (ys b))
+  act_s := fun _ _ z => by simp [tanhCfg]
+  dact_s := fun _ _ _ z => by simp [tanhCfg]
+  xs := fun b _ => by funext j; simp [tanhCfg]
 
 section Limit
 
@@ -132,7 +127,8 @@ theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
   have hb' : b / m < B' := (Nat.div_lt_iff_lt_mul hm).2 (by rw [mul_comm]; exact hb)
   have hD := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
   have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
-  exact hD.toConst hle T t hb (adam_out_limit hreg hRS ht hb')
+  have h := hD.toConst hle T t hb (adam_out_limit hreg hRS ht hb')
+  rwa [one_mul] at h
 
 /-- **Every degree-one pseudo-Lipschitz empirical average of the executed repeated-batch quantities has the
     distinct-batch limit.** The selected sample `u` in the distinct batch is represented by sample `m * u` in the
@@ -155,7 +151,7 @@ theorem tanh_repeat_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   have hp := sep_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
   have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
     (fun t ht b hb => (hp t ht b hb).2)
-  have hD : Dedup c c' (fun b => b / m) := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
+  have hD : Dedup c c' (fun b => b / m) (fun _ => 1) := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
   have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
   let F : ∀ n, (ℕ → Net n d) → ℝ := fun n S =>
     (∑ i, f fun e => netQState c' (S (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
@@ -179,8 +175,11 @@ theorem tanh_repeat_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
     have hs : (m * (sel e).2.2) / m = (sel e).2.2 := by
       rw [Nat.mul_comm]
       exact Nat.mul_div_left _ hm
-    simpa only [hs] using hD.netQState_eq (run c (init c T Ws) (sel e).2.1)
-      ((Nat.mul_lt_mul_left hm).2 (hselB e)) (by simp [c, c', tanhCfg, hs]) (sel e).1 i
+    have hq := hD.netQState_eq (run c (init c T Ws) (sel e).2.1) ((Nat.mul_lt_mul_left hm).2 (hselB e)) 1
+      (fun _ f => by simp [c, c', tanhCfg, hs]) (sel e).1 i
+    beta_reduce at hq
+    rw [qCoef_one, qIdx_one, one_mul, hs] at hq
+    exact hq.symm
   rw [havg]
   rfl
 

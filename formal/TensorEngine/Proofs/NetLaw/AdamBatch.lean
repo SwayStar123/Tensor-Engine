@@ -4,7 +4,6 @@
    (`init_eq`), the run is measurable (`measurable_run`), and `GenX.netLawD_tendsto_std` transports. -/
 import TensorEngine.Proofs.AdamBatch.Limit
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory Filter Topology Finset
 

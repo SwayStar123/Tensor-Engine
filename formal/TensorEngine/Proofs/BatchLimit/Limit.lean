@@ -3,7 +3,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.BatchLimit.InvStep
 import TensorEngine.Proofs.BatchLimit.Stab
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
 
 open Filter Topology
 

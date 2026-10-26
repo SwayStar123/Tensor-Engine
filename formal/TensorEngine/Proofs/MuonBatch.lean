@@ -63,8 +63,8 @@ theorem muon_rank_cap_identity_holds : muon_rank_cap_identity := by
   exact Rules.Actions.exists_orth_diag _ (by simp)
 
 theorem muon_batch_repeated_identity_holds : muon_batch_repeated_identity := by
-  refine ⟨fun C B σ dl dl' hB hle hagg μ ks act dact η lam ε0 {n} Ws t =>
-    Programs.GenX.MuonBatch.muState_exp hB hle hagg act dact μ ks η lam ε0 Ws t, ?_, ?_⟩
+  refine ⟨fun C B σ s dl dl' act dact hB hle hagg hs hds μ ks η lam ε0 {n} Ws t =>
+    Programs.GenX.MuonBatch.muState_exp hB hle hagg hs hds μ ks η lam ε0 Ws t, ?_, ?_⟩
   · intro C μ ks act dact dl η lam ε0 m hm hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb ε hε'
     exact Programs.GenX.MuonBatch.muon_rep_output_limit ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ hm ht hb ε hε'
   · intro T B' m hB' hm
@@ -72,13 +72,10 @@ theorem muon_batch_repeated_identity_holds : muon_batch_repeated_identity := by
       Programs.GenX.MuonBatch.rep_gram_singular hm _ hB'⟩
 
 theorem muon_batch_tanh_weighted_identity_holds : muon_batch_tanh_weighted_identity := by
-  refine ⟨?_, fun T => ?_⟩
-  swap
-  · have hB : (Programs.GenX.MuonBatch.depCfg T 2).B = 2 := rfl
-    simp only [hB]
-    exact ⟨by decide, by decide, by decide, by decide, Programs.AdamBatch.dep_witness.1 2,
-      Programs.AdamBatch.dep_witness.2⟩
-  intro C B σ mult ys μ ks η lam ε0 hmap hfiber hmult hys hB hx hη hε hμ t ht b hb ε hε'
-  exact Programs.GenX.MuonBatch.muon_tanh_weighted_output_limit hmap hfiber hmult hys hB hx hη hε hμ ht hb ε hε'
+  refine ⟨?_, fun T => ⟨Programs.AdamBatch.dep_witness.1 2, Programs.AdamBatch.dep_witness.2,
+    Programs.GenX.signed_fibers_witness⟩⟩
+  intro C B σ mult s ys κ μ ks η lam ε0 hmap hsgn hκ hfiber hmult hκ0 hB hx hη hε hμ t ht b hb ε hε'
+  exact Programs.GenX.MuonBatch.muon_tanh_weighted_output_limit hmap hsgn hκ hfiber hmult hκ0 hB hx hη hε hμ ht hb ε
+    hε'
 
 end TensorEngine

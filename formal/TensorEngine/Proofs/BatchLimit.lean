@@ -48,10 +48,11 @@ theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identit
   exact BatchLimit.tanhLogistic_exec_out d B E T hB X y η ht hb ε hε
 
 theorem batch_mlp_tanh_weighted_identity_holds : batch_mlp_tanh_weighted_identity := by
-  refine ⟨fun c B hB σ dl hE hle hagg => ⟨fun Ws t => BatchLimit.Cfg.tState_exp hE hle hagg Ws t, ?_⟩, ?_⟩
+  refine ⟨fun c B hB σ s dl hE hle hagg hs hds =>
+    ⟨fun Ws t => BatchLimit.Cfg.tState_exp hE hle hagg hs hds Ws t, ?_⟩, ?_⟩
   · intro ha hd ⟨L, hL⟩ hl t ht b hb ε hε
-    exact BatchLimit.Cfg.exp_out_limit hE hle hagg ha hd hL hl ht hb ε hε
-  · intro d B B' T hB hB' σ mult X y η hmap hfiber hmult t ht b hb ε hε
-    exact BatchLimit.tanh_weighted_out_limit hB hB' hmap hfiber hmult ht hb ε hε
+    exact BatchLimit.Cfg.exp_out_limit hE hle hagg hs hds ha hd hL hl ht hb ε hε
+  · intro d B B' T hB hB' σ mult s ys κ X η hmap hsgn hκ hfiber hmult t ht b hb ε hε
+    exact BatchLimit.tanh_weighted_out_limit hB hB' hmap hsgn hκ hfiber hmult ht hb ε hε
 
 end TensorEngine
