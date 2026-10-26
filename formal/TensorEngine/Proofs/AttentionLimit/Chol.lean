@@ -1,4 +1,5 @@
-/- The limit row map of the attention program for whole families of uses of one matrix (any S, d, T):
+/- The limit row map of a linear-coefficient program (any `Numbering`, any `Regular`, `WellOrdered` spec) for whole
+   families of uses of one matrix, indexed by `Fin S`:
    * linear forms in the Gaussian coordinates (`ev`), a G-var as such a form once the directions of its opposite
      class are (`Z_ev`), and the Gram / covariance of two such forms;
    * a family whose inputs have a lower-triangular Gram factor `Lt` with nonzero diagonal (W_Q, W_K, W_V on
@@ -21,135 +22,130 @@ namespace TensorEngine.Programs.AttnNet.Gm
 
 open Heads.Fz RE
 
-variable {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
+variable {Tag : Type} [Fintype Tag] [DecidableEq Tag] {N : Numbering Tag} {W : ℕ} {sp : Spec Tag W} {S : ℕ}
 
-local notation "XX" => RE.Xc (N := numbering S d T)
-local notation "Row" => Fin (nIns (numbering S d T)) → ℝ
+local notation "XX" => RE.Xc (N := N)
+local notation "Row" => Fin (nIns N) → ℝ
 
 /-! ### Linear forms in the coordinates -/
 
 /-- The linear functional F applied to a coefficient vector. -/
-def lin (F α : Tag S d T → ℝ) : ℝ := ∑ c, α c * F c
+def lin (F α : Tag → ℝ) : ℝ := ∑ c, α c * F c
 
-lemma lin_bs (F : Tag S d T → ℝ) (b : Tag S d T) : lin F (bs b) = F b := by
+lemma lin_bs (F : Tag → ℝ) (b : Tag) : lin F (bs b) = F b := by
   simp [lin, bs, Pi.single_apply]
 
-lemma lin_add (F α β : Tag S d T → ℝ) : lin F (α + β) = lin F α + lin F β := by
+lemma lin_add (F α β : Tag → ℝ) : lin F (α + β) = lin F α + lin F β := by
   simp [lin, add_mul, Finset.sum_add_distrib]
 
-lemma lin_sub (F α β : Tag S d T → ℝ) : lin F (α - β) = lin F α - lin F β := by
+lemma lin_sub (F α β : Tag → ℝ) : lin F (α - β) = lin F α - lin F β := by
   simp [lin, sub_mul, Finset.sum_sub_distrib]
 
-lemma lin_smul (F : Tag S d T → ℝ) (r : ℝ) (α : Tag S d T → ℝ) : lin F (r • α) = r * lin F α := by
+lemma lin_smul (F : Tag → ℝ) (r : ℝ) (α : Tag → ℝ) : lin F (r • α) = r * lin F α := by
   simp [lin, Finset.mul_sum, mul_assoc]
 
-lemma lin_sum {ι : Type*} (F : Tag S d T → ℝ) (s : Finset ι) (α : ι → Tag S d T → ℝ) :
+lemma lin_sum {ι : Type*} (F : Tag → ℝ) (s : Finset ι) (α : ι → Tag → ℝ) :
     lin F (∑ i ∈ s, α i) = ∑ i ∈ s, lin F (α i) := by
   simp only [lin, Finset.sum_apply, Finset.sum_mul]
   exact Finset.sum_comm
 
-lemma lin_comm (α β : Tag S d T → ℝ) : lin β α = lin α β := by
+lemma lin_comm (α β : Tag → ℝ) : lin β α = lin α β := by
   simp only [lin]
   exact Finset.sum_congr rfl fun c _ => mul_comm _ _
 
 /-- The linear form with coefficient vector α in the Gaussian coordinates. -/
-def ev (α : Tag S d T → ℝ) (ζ : Row) : ℝ := lin (fun c => XX c ζ) α
+def ev (N : Numbering Tag) (α : Tag → ℝ) (ζ : Fin (nIns N) → ℝ) : ℝ := lin (fun c => RE.Xc (N := N) c ζ) α
 
-lemma bs_apply (a c : Tag S d T) : bs a c = if c = a then 1 else 0 := Pi.single_apply a 1 c
+lemma bs_apply (a c : Tag) : bs a c = if c = a then 1 else 0 := Pi.single_apply a 1 c
 
 /-- The coefficient of an injective family's member in a combination of that family. -/
-lemma sum_fam_apply {ι : Type*} [Fintype ι] (g : ι → Tag S d T) (hg : Function.Injective g) (f : ι → ℝ) (j : ι) :
+lemma sum_fam_apply {ι : Type*} [Fintype ι] (g : ι → Tag) (hg : Function.Injective g) (f : ι → ℝ) (j : ι) :
     (∑ q, f q • bs (g q)) (g j) = f j := by
   simp only [Finset.sum_apply, Pi.smul_apply, bs_apply, smul_eq_mul, mul_ite, mul_one, mul_zero]
   rw [Finset.sum_eq_single j (fun b _ hb => if_neg fun e => hb (hg e).symm) (by simp), if_pos rfl]
 
-lemma sum_fam_apply_ne {ι : Type*} [Fintype ι] (g : ι → Tag S d T) (f : ι → ℝ) (c : Tag S d T)
+lemma sum_fam_apply_ne {ι : Type*} [Fintype ι] (g : ι → Tag) (f : ι → ℝ) (c : Tag)
     (hc : ∀ q, c ≠ g q) : (∑ q, f q • bs (g q)) c = 0 := by
   simp [Finset.sum_apply, bs_apply, hc]
 
 /-- The coefficient of c in a sum of basis forms. -/
-lemma sum_bs_apply (s : Finset (Tag S d T)) (f : Tag S d T → ℝ) (c : Tag S d T) :
+lemma sum_bs_apply (s : Finset (Tag)) (f : Tag → ℝ) (c : Tag) :
     (∑ b ∈ s, f b • bs b) c = if c ∈ s then f c else 0 := by
   simp [Finset.sum_apply, bs, Pi.single_apply]
 
-variable (hl : ∀ p, GenX.Lip (dl p))
-include hl
+variable (hR : Regular (N := N) sp) (hW : WellOrdered N sp)
+include hR hW
 
 /-- The Gram of two G-vars that are linear forms. -/
-lemma Gt_ev {a b : Tag S d T} {α β : Tag S d T → ℝ} (ha : ∀ ζ, ZA x η dl a ζ = ev α ζ)
-    (hb : ∀ ζ, ZA x η dl b ζ = ev β ζ) : Gt (numbering S d T) (attnSpec x η dl) a b = ∑ c, α c * β c :=
-  Gt_lin (hR_A x η dl hl) (hW_A x η dl) ha hb
+lemma Gt_ev {a b : Tag} {α β : Tag → ℝ} (ha : ∀ ζ, ZF N sp a ζ = ev N α ζ)
+    (hb : ∀ ζ, ZF N sp b ζ = ev N β ζ) : Gt N sp a b = ∑ c, α c * β c :=
+  Gt_lin hR hW ha hb
 
 /-- The covariance of a coordinate with a G-var that is a linear form. -/
-lemma Ct_ev {c : Tag S d T} {α : Tag S d T → ℝ} (hc : ∀ ζ, ZA x η dl c ζ = ev α ζ) (b : Tag S d T) :
-    ∫ ζ, XX b ζ * ZA x η dl c ζ ∂(stdPi (nIns (numbering S d T))) = α b :=
-  Ct_lin (hR_A x η dl hl) (hW_A x η dl) hc
+lemma Ct_ev {c : Tag} {α : Tag → ℝ} (hc : ∀ ζ, ZF N sp c ζ = ev N α ζ) (b : Tag) :
+    ∫ ζ, XX b ζ * ZF N sp c ζ ∂(stdPi (nIns N)) = α b :=
+  Ct_lin hR hW hc
 
 /-! ### Directions -/
 
 /-- The direction of a use with constant part zero that is used again later. -/
-lemma DA_use (b : Tag S d T) (hc : (attnSpec x η dl).cst b (mstar (numbering S d T) (attnSpec x η dl)) = 0)
-    (hu : usedLater (pMat (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T)) ((numbering S d T).idx b))
+lemma DA_use (b : Tag) (hc : sp.cst b (mstar N sp) = 0)
+    (hu : usedLater (pMat N sp) (nIns N) (N.idx b))
     (ζ : Row) :
-    DA x η dl b ζ = (LA x η dl b b)⁻¹
-      * (∑ c, (attnSpec x η dl).inp b (mstar (numbering S d T) (attnSpec x η dl)) c * ZA x η dl c ζ
-        - ∑ v ∈ sameBefore x η dl b, LA x η dl b v * DA x η dl v ζ) := by
-  rw [DA_eq x η dl hl b ζ, hc, zero_add]
+    DA N sp b ζ = (LA N sp b b)⁻¹
+      * (∑ c, sp.inp b (mstar N sp) c * ZF N sp c ζ
+        - ∑ v ∈ sameBefore N sp b, LA N sp b v * DA N sp v ζ) := by
+  rw [DA_eq hR hW b ζ, hc, zero_add]
   congr 1
-  rw [GenX.pg_star_lam _ _ _ _ _ (jointPL_phiF (hR_A x η dl hl)) ((numbering S d T).lt_card b), if_pos hu]
+  rw [GenX.pg_star_lam _ _ _ _ _ (jointPL_phiF hR) (N.lt_card b), if_pos hu]
 
 /-- A use with a zero pivot has no direction. -/
-lemma DA_zero (b : Tag S d T) (h : LA x η dl b b = 0) (ζ : Row) : DA x η dl b ζ = 0 := by
-  rw [DA_eq x η dl hl b ζ, GenX.pg_star_lam _ _ _ _ _ (jointPL_phiF (hR_A x η dl hl)) ((numbering S d T).lt_card b)]
+lemma DA_zero (b : Tag) (h : LA N sp b b = 0) (ζ : Row) : DA N sp b ζ = 0 := by
+  rw [DA_eq hR hW b ζ, GenX.pg_star_lam _ _ _ _ _ (jointPL_phiF hR) (N.lt_card b)]
   split_ifs
-  · have h' : GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0
-        ((numbering S d T).idx b) ((numbering S d T).idx b) = 0 := h
+  · have h' : GenX.pg (thF N sp (nIns N)) 0
+        (N.idx b) (N.idx b) = 0 := h
     rw [h', _root_.inv_zero, zero_mul]
   · rw [zero_mul]
 
 /-! ### G-vars as linear forms -/
 
-omit hl in
-lemma sameBefore_trans {a b c : Tag S d T} (hab : a ∈ sameBefore x η dl b) (hbc : b ∈ sameBefore x η dl c) :
-    a ∈ sameBefore x η dl c := by
-  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and] at hab hbc ⊢
-  exact ⟨hab.1.trans hbc.1, hab.2.trans hbc.2⟩
-
-/-- A placeholder's G-var is its own coordinate. -/
-lemma Z_ph (a : Tag S d T) (h : attnUse a = none) (ζ : Row) : ZA x η dl a ζ = XX a ζ := by
-  have hs : sameBefore x η dl a = ∅ := by
+/-- A placeholder's G-var (constant input 1) is its own coordinate. -/
+lemma Z_ph (a : Tag) (h : sp.use a = none) (hc : sp.cst a (mstar N sp) = 1) (hi : ∀ c, sp.inp a (mstar N sp) c = 0)
+    (ζ : Row) : ZF N sp a ζ = XX a ζ := by
+  have hs : sameBefore N sp a = ∅ := by
     ext b
     simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty, iff_false]
     rintro ⟨hlt, hc⟩
-    rcases (cls_idx_eq_iff x η dl a b).1 hc with rfl | ⟨hne, _⟩
+    rcases (cls_idx_eq_iff N sp a b).1 hc with rfl | ⟨hne, _⟩
     · exact lt_irrefl _ hlt
     · exact hne h
-  have ho : oppBefore x η dl a = ∅ := by
+  have ho : oppBefore N sp a = ∅ := by
     ext b
     simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty, iff_false]
     rintro ⟨-, hc⟩
-    obtain ⟨w, dir, ha, _⟩ := (cls_idx_opp_iff x η dl a b).1 hc
+    obtain ⟨w, dir, ha, _⟩ := (cls_idx_opp_iff N sp a b).1 hc
     rw [h] at ha
     cases ha
-  have hd := LA_diag x η dl hl a
-  rw [hs, GamA_ph x η dl hl a h] at hd
+  have hd := LA_diag hR a
+  rw [hs, GamA_ph hW a hc hi] at hd
   simp only [Finset.sum_empty, sub_zero, Real.sqrt_one] at hd
-  rw [ZA_decomp x η dl hl a ζ, hs, ho, hd]
+  rw [ZA_decomp hR a ζ, hs, ho, hd]
   simp
 
 /-- **A G-var is a linear form** once the directions of its opposite class that it reads are. -/
-lemma Z_ev (a : Tag S d T) (δ : Tag S d T → Tag S d T → ℝ)
-    (hδ : ∀ b ∈ oppBefore x η dl a, cxA x η dl a b ≠ 0 → ∀ ζ, DA x η dl b ζ = ev (δ b) ζ) (ζ : Row) :
-    ZA x η dl a ζ = ev (∑ b ∈ sameBefore x η dl a, LA x η dl a b • bs b + LA x η dl a a • bs a
-      + ∑ b ∈ oppBefore x η dl a, cxA x η dl a b • δ b) ζ := by
-  rw [ZA_decomp x η dl hl a ζ, ev, lin_add, lin_add, lin_sum, lin_sum, lin_smul, lin_bs]
+lemma Z_ev (a : Tag) (δ : Tag → Tag → ℝ)
+    (hδ : ∀ b ∈ oppBefore N sp a, cxA N sp a b ≠ 0 → ∀ ζ, DA N sp b ζ = ev N (δ b) ζ) (ζ : Row) :
+    ZF N sp a ζ = ev N (∑ b ∈ sameBefore N sp a, LA N sp a b • bs b + LA N sp a a • bs a
+      + ∑ b ∈ oppBefore N sp a, cxA N sp a b • δ b) ζ := by
+  rw [ZA_decomp hR a ζ, ev, lin_add, lin_add, lin_sum, lin_sum, lin_smul, lin_bs]
   congr 1
   · congr 1
     refine Finset.sum_congr rfl fun b _ => ?_
     rw [lin_smul, lin_bs]
   · refine Finset.sum_congr rfl fun b hb => ?_
     rw [lin_smul]
-    by_cases h : cxA x η dl a b = 0
+    by_cases h : cxA N sp a b = 0
     · rw [h, zero_mul, zero_mul]
     · rw [hδ b hb h ζ, ev]
 
@@ -157,21 +153,21 @@ lemma Z_ev (a : Tag S d T) (δ : Tag S d T → Tag S d T → ℝ)
 
 section Tri
 
-variable (a : Fin S → Tag S d T) (ha : Function.Injective a)
-  (hsb : ∀ p b, b ∈ sameBefore x η dl (a p) ↔ ∃ q, q < p ∧ b = a q)
+variable (a : Fin S → Tag) (ha : Function.Injective a)
+  (hsb : ∀ p b, b ∈ sameBefore N sp (a p) ↔ ∃ q, q < p ∧ b = a q)
 
-omit hl in
+omit hR hW in
 include ha hsb in
-lemma sum_fam (p : Fin S) (F : Tag S d T → ℝ) :
-    ∑ b ∈ sameBefore x η dl (a p), F b = ∑ q ∈ univ.filter (· < p), F (a q) := by
-  have h : sameBefore x η dl (a p) = (univ.filter (· < p)).map ⟨a, ha⟩ := by
+lemma sum_fam (p : Fin S) (F : Tag → ℝ) :
+    ∑ b ∈ sameBefore N sp (a p), F b = ∑ q ∈ univ.filter (· < p), F (a q) := by
+  have h : sameBefore N sp (a p) = (univ.filter (· < p)).map ⟨a, ha⟩ := by
     ext b
     simp only [hsb, Finset.mem_map, Finset.mem_filter, Finset.mem_univ, true_and, Function.Embedding.coeFn_mk]
     exact ⟨fun ⟨q, hq, e⟩ => ⟨q, hq, e.symm⟩, fun ⟨q, hq, e⟩ => ⟨q, hq, e.symm⟩⟩
   rw [h, Finset.sum_map]
   rfl
 
-omit hl in
+omit hR hW in
 /-- A sum over positions whose terms vanish after q. -/
 lemma sum_split (f : Fin S → ℝ) (q : Fin S) (hf : ∀ r, q < r → f r = 0) :
     ∑ r, f r = ∑ r ∈ univ.filter (· < q), f r + f q := by
@@ -186,37 +182,37 @@ variable (Lt : Fin S → Fin S → ℝ) (hLt : ∀ q r, q < r → Lt q r = 0)
 include ha hsb hLt
 
 /-- The Cholesky row of a later use whose Gram against the family is `v Ltᵀ`. -/
-theorem L_row (hpos : ∀ q, Lt q q ≠ 0) (b : Tag S d T) (v : Fin S → ℝ)
-    (hGb : ∀ q, GamA x η dl b (a q) = ∑ r, v r * Lt q r)
-    (hD : ∀ r s, s ≤ r → a r ∈ sameBefore x η dl b → LA x η dl (a r) (a s) = Lt r s) :
-    ∀ q, a q ∈ sameBefore x η dl b → LA x η dl b (a q) = v q := by
-  suffices h : ∀ n, ∀ q : Fin S, q.val = n → a q ∈ sameBefore x η dl b → LA x η dl b (a q) = v q from
+theorem L_row (hpos : ∀ q, Lt q q ≠ 0) (b : Tag) (v : Fin S → ℝ)
+    (hGb : ∀ q, GamA N sp b (a q) = ∑ r, v r * Lt q r)
+    (hD : ∀ r s, s ≤ r → a r ∈ sameBefore N sp b → LA N sp (a r) (a s) = Lt r s) :
+    ∀ q, a q ∈ sameBefore N sp b → LA N sp b (a q) = v q := by
+  suffices h : ∀ n, ∀ q : Fin S, q.val = n → a q ∈ sameBefore N sp b → LA N sp b (a q) = v q from
     fun q => h q.val q rfl
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
   intro q hqn hq
-  rw [LA_off x η dl hl b (a q) hq, sum_fam x η dl a ha hsb q, hGb q, hD q q le_rfl hq]
-  have hs : ∑ r ∈ univ.filter (· < q), LA x η dl (a q) (a r) * LA x η dl b (a r)
+  rw [LA_off hR b (a q) hq, sum_fam a ha hsb q, hGb q, hD q q le_rfl hq]
+  have hs : ∑ r ∈ univ.filter (· < q), LA N sp (a q) (a r) * LA N sp b (a r)
       = ∑ r ∈ univ.filter (· < q), v r * Lt q r := by
     refine Finset.sum_congr rfl fun r hr => ?_
     have hr' : r < q := (Finset.mem_filter.1 hr).2
-    have hm : a r ∈ sameBefore x η dl (a q) := (hsb q (a r)).2 ⟨r, hr', rfl⟩
-    rw [hD q r hr'.le hq, ih r.val (by rw [← hqn]; exact hr') r rfl (sameBefore_trans x η dl hm hq), mul_comm]
+    have hm : a r ∈ sameBefore N sp (a q) := (hsb q (a r)).2 ⟨r, hr', rfl⟩
+    rw [hD q r hr'.le hq, ih r.val (by rw [← hqn]; exact hr') r rfl (sameBefore_trans hm hq), mul_comm]
   rw [hs, sum_split (fun r => v r * Lt q r) q (fun r h => by rw [hLt q r h, mul_zero]), add_sub_cancel_left,
     mul_div_cancel_right₀ _ (hpos q)]
 
 /-- **The Cholesky factor of the family is `Lt`.** -/
-theorem L_tri (hpos : ∀ q, 0 < Lt q q) (hG : ∀ p q, GamA x η dl (a p) (a q) = ∑ r, Lt p r * Lt q r) :
-    ∀ p q, q ≤ p → LA x η dl (a p) (a q) = Lt p q := by
-  suffices h : ∀ n, ∀ p : Fin S, p.val = n → ∀ q, q ≤ p → LA x η dl (a p) (a q) = Lt p q from
+theorem L_tri (hpos : ∀ q, 0 < Lt q q) (hG : ∀ p q, GamA N sp (a p) (a q) = ∑ r, Lt p r * Lt q r) :
+    ∀ p q, q ≤ p → LA N sp (a p) (a q) = Lt p q := by
+  suffices h : ∀ n, ∀ p : Fin S, p.val = n → ∀ q, q ≤ p → LA N sp (a p) (a q) = Lt p q from
     fun p => h p.val p rfl
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
   intro p hpn
-  have hoff : ∀ q, q < p → LA x η dl (a p) (a q) = Lt p q := fun q hq =>
-    L_row x η dl hl a ha hsb Lt hLt (fun q => (hpos q).ne') (a p) (Lt p) (hG p)
+  have hoff : ∀ q, q < p → LA N sp (a p) (a q) = Lt p q := fun q hq =>
+    L_row hR hW a ha hsb Lt hLt (fun q => (hpos q).ne') (a p) (Lt p) (hG p)
       (fun r s hsr hr => ih r.val (by
         obtain ⟨r', hr', e⟩ := (hsb p (a r)).1 hr
         rw [ha e, ← hpn]
@@ -224,44 +220,44 @@ theorem L_tri (hpos : ∀ q, 0 < Lt q q) (hG : ∀ p q, GamA x η dl (a p) (a q)
   intro q hqp
   rcases hqp.lt_or_eq with h | rfl
   · exact hoff q h
-  rw [LA_diag x η dl hl (a q), sum_fam x η dl a ha hsb q, hG q q]
-  have hs : ∑ r ∈ univ.filter (· < q), LA x η dl (a q) (a r) ^ 2 = ∑ r ∈ univ.filter (· < q), Lt q r * Lt q r :=
+  rw [LA_diag hR (a q), sum_fam a ha hsb q, hG q q]
+  have hs : ∑ r ∈ univ.filter (· < q), LA N sp (a q) (a r) ^ 2 = ∑ r ∈ univ.filter (· < q), Lt q r * Lt q r :=
     Finset.sum_congr rfl fun r hr => by rw [hoff r (Finset.mem_filter.1 hr).2, sq]
   rw [hs, sum_split (fun r => Lt q r * Lt q r) q (fun r h => by rw [hLt q r h, mul_zero]), add_sub_cancel_left,
     Real.sqrt_mul_self (hpos q).le]
 
 /-- The G-vars of a family with no opposite uses. -/
-theorem Z_tri (hpos : ∀ q, 0 < Lt q q) (hG : ∀ p q, GamA x η dl (a p) (a q) = ∑ r, Lt p r * Lt q r)
-    (hob : ∀ p, oppBefore x η dl (a p) = ∅) (p : Fin S) (ζ : Row) :
-    ZA x η dl (a p) ζ = ∑ r, Lt p r * XX (a r) ζ := by
-  rw [ZA_decomp x η dl hl (a p) ζ, hob, Finset.sum_empty, add_zero, sum_fam x η dl a ha hsb p,
-    L_tri x η dl hl a ha hsb Lt hLt hpos hG p p le_rfl,
+theorem Z_tri (hpos : ∀ q, 0 < Lt q q) (hG : ∀ p q, GamA N sp (a p) (a q) = ∑ r, Lt p r * Lt q r)
+    (hob : ∀ p, oppBefore N sp (a p) = ∅) (p : Fin S) (ζ : Row) :
+    ZF N sp (a p) ζ = ∑ r, Lt p r * XX (a r) ζ := by
+  rw [ZA_decomp hR (a p) ζ, hob, Finset.sum_empty, add_zero, sum_fam a ha hsb p,
+    L_tri hR hW a ha hsb Lt hLt hpos hG p p le_rfl,
     sum_split (fun r => Lt p r * XX (a r) ζ) p (fun r h => by rw [hLt p r h, zero_mul])]
   congr 1
   exact Finset.sum_congr rfl fun r hr =>
-    by rw [L_tri x η dl hl a ha hsb Lt hLt hpos hG p r (Finset.mem_filter.1 hr).2.le]
+    by rw [L_tri hR hW a ha hsb Lt hLt hpos hG p r (Finset.mem_filter.1 hr).2.le]
 
 /-- The directions of the family: the input of use p is `Σ_r Lt p r W_r` with W read off earlier uses. -/
-theorem DA_tri (hpos : ∀ q, 0 < Lt q q) (hG : ∀ p q, GamA x η dl (a p) (a q) = ∑ r, Lt p r * Lt q r)
-    (hc : ∀ p, (attnSpec x η dl).cst (a p) (mstar (numbering S d T) (attnSpec x η dl)) = 0)
-    (hu : ∀ p, usedLater (pMat (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-      ((numbering S d T).idx (a p)))
+theorem DA_tri (hpos : ∀ q, 0 < Lt q q) (hG : ∀ p q, GamA N sp (a p) (a q) = ∑ r, Lt p r * Lt q r)
+    (hc : ∀ p, sp.cst (a p) (mstar N sp) = 0)
+    (hu : ∀ p, usedLater (pMat N sp) (nIns N)
+      (N.idx (a p)))
     (W : Fin S → Row → ℝ)
-    (hin : ∀ p ζ, ∑ c, (attnSpec x η dl).inp (a p) (mstar (numbering S d T) (attnSpec x η dl)) c * ZA x η dl c ζ
+    (hin : ∀ p ζ, ∑ c, sp.inp (a p) (mstar N sp) c * ZF N sp c ζ
       = ∑ r, Lt p r * W r ζ) :
-    ∀ p ζ, DA x η dl (a p) ζ = W p ζ := by
-  suffices h : ∀ n, ∀ p : Fin S, p.val = n → ∀ ζ, DA x η dl (a p) ζ = W p ζ from fun p => h p.val p rfl
+    ∀ p ζ, DA N sp (a p) ζ = W p ζ := by
+  suffices h : ∀ n, ∀ p : Fin S, p.val = n → ∀ ζ, DA N sp (a p) ζ = W p ζ from fun p => h p.val p rfl
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
   intro p hpn ζ
-  rw [DA_use x η dl hl (a p) (hc p) (hu p) ζ, hin, sum_fam x η dl a ha hsb p,
-    L_tri x η dl hl a ha hsb Lt hLt hpos hG p p le_rfl,
+  rw [DA_use hR hW (a p) (hc p) (hu p) ζ, hin, sum_fam a ha hsb p,
+    L_tri hR hW a ha hsb Lt hLt hpos hG p p le_rfl,
     sum_split (fun r => Lt p r * W r ζ) p (fun r h => by rw [hLt p r h, zero_mul])]
-  have hs : ∑ r ∈ univ.filter (· < p), LA x η dl (a p) (a r) * DA x η dl (a r) ζ
+  have hs : ∑ r ∈ univ.filter (· < p), LA N sp (a p) (a r) * DA N sp (a r) ζ
       = ∑ r ∈ univ.filter (· < p), Lt p r * W r ζ := Finset.sum_congr rfl fun r hr => by
     have hr' := (Finset.mem_filter.1 hr).2
-    rw [L_tri x η dl hl a ha hsb Lt hLt hpos hG p r hr'.le, ih r.val (by rw [← hpn]; exact hr') r rfl ζ]
+    rw [L_tri hR hW a ha hsb Lt hLt hpos hG p r hr'.le, ih r.val (by rw [← hpn]; exact hr') r rfl ζ]
   rw [hs, add_sub_cancel_left, inv_mul_cancel_left₀ (hpos p).ne']
 
 end Tri
@@ -270,7 +266,7 @@ end Tri
 
 section One
 
-omit hl in
+omit hR hW in
 /-- The first index where c is nonzero (S if there is none). -/
 lemma exists_pivot (c : Fin S → ℝ) :
     ∃ k : ℕ, (∀ r : Fin S, r.val < k → c r = 0) ∧ (∀ r : Fin S, r.val = k → c r ≠ 0) := by
@@ -283,14 +279,14 @@ lemma exists_pivot (c : Fin S → ℝ) :
     · exact absurd (hr.trans h) r.isLt.ne
     · convert hc
 
-variable (a : Fin S → Tag S d T) (ha : Function.Injective a)
-  (hsb : ∀ p b, b ∈ sameBefore x η dl (a p) ↔ ∃ q, q < p ∧ b = a q)
+variable (a : Fin S → Tag) (ha : Function.Injective a)
+  (hsb : ∀ p b, b ∈ sameBefore N sp (a p) ↔ ∃ q, q < p ∧ b = a q)
   (c : Fin S → ℝ) (k : ℕ) (hk0 : ∀ r : Fin S, r.val < k → c r = 0) (hk : ∀ r : Fin S, r.val = k → c r ≠ 0)
 
 /-- The unit coefficient of the family's single revealed coordinate. -/
 def uOne (c : Fin S → ℝ) (k : ℕ) (q : Fin S) : ℝ := if q.val = k then c q / |c q| else 0
 
-omit hl ha hsb hk0 in
+omit hR hW ha hsb hk0 in
 include hk in
 lemma uOne_mul (q : Fin S) (h : q.val = k) : c q * uOne c k q = |c q| := by
   have h0 : |c q| ≠ 0 := abs_ne_zero.2 (hk q h)
@@ -301,21 +297,21 @@ lemma uOne_mul (q : Fin S) (h : q.val = k) : c q * uOne c k q = |c q| := by
 include ha hsb hk0 hk
 
 /-- **The Cholesky factor of a rank-one family**: column k only. -/
-theorem L_one (hG : ∀ p q, GamA x η dl (a p) (a q) = c p * c q) :
-    ∀ p q, q ≤ p → LA x η dl (a p) (a q) = c p * uOne c k q := by
-  suffices h : ∀ n, ∀ p : Fin S, p.val = n → ∀ q, q ≤ p → LA x η dl (a p) (a q) = c p * uOne c k q from
+theorem L_one (hG : ∀ p q, GamA N sp (a p) (a q) = c p * c q) :
+    ∀ p q, q ≤ p → LA N sp (a p) (a q) = c p * uOne c k q := by
+  suffices h : ∀ n, ∀ p : Fin S, p.val = n → ∀ q, q ≤ p → LA N sp (a p) (a q) = c p * uOne c k q from
     fun p => h p.val p rfl
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
   intro p hpn
-  have hoff : ∀ q, q < p → LA x η dl (a p) (a q) = c p * uOne c k q := by
+  have hoff : ∀ q, q < p → LA N sp (a p) (a q) = c p * uOne c k q := by
     intro q hq
     have ihq := ih q.val (by rw [← hpn]; exact hq) q rfl
-    rw [LA_off x η dl hl (a p) (a q) ((hsb p (a q)).2 ⟨q, hq, rfl⟩), sum_fam x η dl a ha hsb q, hG p q,
+    rw [LA_off hR (a p) (a q) ((hsb p (a q)).2 ⟨q, hq, rfl⟩), sum_fam a ha hsb q, hG p q,
       ihq q le_rfl]
     by_cases hqk : q.val = k
-    · have hs : ∑ r ∈ univ.filter (· < q), LA x η dl (a q) (a r) * LA x η dl (a p) (a r) = 0 :=
+    · have hs : ∑ r ∈ univ.filter (· < q), LA N sp (a q) (a r) * LA N sp (a p) (a r) = 0 :=
         Finset.sum_eq_zero fun r hr => by
           have hr' := (Finset.mem_filter.1 hr).2
           rw [ihq r hr'.le, uOne, if_neg (by rw [← hqk]; exact (Fin.lt_def.1 hr').ne), mul_zero, zero_mul]
@@ -327,8 +323,8 @@ theorem L_one (hG : ∀ p q, GamA x η dl (a p) (a q) = c p * c q) :
   intro q hqp
   rcases hqp.lt_or_eq with h | rfl
   · exact hoff q h
-  rw [LA_diag x η dl hl (a q), sum_fam x η dl a ha hsb q, hG q q]
-  have hs : ∑ r ∈ univ.filter (· < q), LA x η dl (a q) (a r) ^ 2
+  rw [LA_diag hR (a q), sum_fam a ha hsb q, hG q q]
+  have hs : ∑ r ∈ univ.filter (· < q), LA N sp (a q) (a r) ^ 2
       = ∑ r ∈ univ.filter (· < q), (c q * uOne c k r) ^ 2 :=
     Finset.sum_congr rfl fun r hr => by rw [hoff r (Finset.mem_filter.1 hr).2]
   rw [hs]
@@ -356,51 +352,51 @@ theorem L_one (hG : ∀ p q, GamA x η dl (a p) (a q) = c p * c q) :
     rw [h1, sub_self, Real.sqrt_zero, uOne, if_neg hgt.ne', mul_zero]
 
 /-- The G-vars of a rank-one family whose opposite-class coefficients vanish: Z_p = c_p Σ_q u_q X_q. -/
-theorem Z_one (hG : ∀ p q, GamA x η dl (a p) (a q) = c p * c q)
-    (hopp : ∀ p, ∀ b ∈ oppBefore x η dl (a p), cxA x η dl (a p) b = 0) (p : Fin S) (ζ : Row) :
-    ZA x η dl (a p) ζ = c p * ∑ q, uOne c k q * XX (a q) ζ := by
-  rw [ZA_decomp x η dl hl (a p) ζ,
-    Finset.sum_eq_zero (s := oppBefore x η dl (a p)) (fun b hb => by rw [hopp p b hb, zero_mul]), add_zero,
-    sum_fam x η dl a ha hsb p, Finset.mul_sum,
+theorem Z_one (hG : ∀ p q, GamA N sp (a p) (a q) = c p * c q)
+    (hopp : ∀ p, ∀ b ∈ oppBefore N sp (a p), cxA N sp (a p) b = 0) (p : Fin S) (ζ : Row) :
+    ZF N sp (a p) ζ = c p * ∑ q, uOne c k q * XX (a q) ζ := by
+  rw [ZA_decomp hR (a p) ζ,
+    Finset.sum_eq_zero (s := oppBefore N sp (a p)) (fun b hb => by rw [hopp p b hb, zero_mul]), add_zero,
+    sum_fam a ha hsb p, Finset.mul_sum,
     sum_split (fun q => c p * (uOne c k q * XX (a q) ζ)) p (fun r h => by
       rw [uOne]
       split_ifs with hr
       · rw [hk0 p (by rw [← hr]; exact Fin.lt_def.1 h), zero_mul]
       · rw [zero_mul, mul_zero])]
-  rw [L_one x η dl hl a ha hsb c k hk0 hk hG p p le_rfl, mul_assoc]
+  rw [L_one hR hW a ha hsb c k hk0 hk hG p p le_rfl, mul_assoc]
   congr 1
   exact Finset.sum_congr rfl fun r hr => by
-    rw [L_one x η dl hl a ha hsb c k hk0 hk hG p r (Finset.mem_filter.1 hr).2.le, mul_assoc]
+    rw [L_one hR hW a ha hsb c k hk0 hk hG p r (Finset.mem_filter.1 hr).2.le, mul_assoc]
 
 /-- The directions of a rank-one family with inputs c_p R: (sign c_k) R at k, zero elsewhere. -/
-theorem DA_one (hG : ∀ p q, GamA x η dl (a p) (a q) = c p * c q)
-    (hc : ∀ p, (attnSpec x η dl).cst (a p) (mstar (numbering S d T) (attnSpec x η dl)) = 0)
-    (hu : ∀ p, usedLater (pMat (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-      ((numbering S d T).idx (a p)))
+theorem DA_one (hG : ∀ p q, GamA N sp (a p) (a q) = c p * c q)
+    (hc : ∀ p, sp.cst (a p) (mstar N sp) = 0)
+    (hu : ∀ p, usedLater (pMat N sp) (nIns N)
+      (N.idx (a p)))
     (R : Row → ℝ)
-    (hin : ∀ p ζ, ∑ c', (attnSpec x η dl).inp (a p) (mstar (numbering S d T) (attnSpec x η dl)) c' * ZA x η dl c' ζ
+    (hin : ∀ p ζ, ∑ c', sp.inp (a p) (mstar N sp) c' * ZF N sp c' ζ
       = c p * R ζ) :
-    ∀ q ζ, DA x η dl (a q) ζ = uOne c k q * R ζ := by
-  suffices h : ∀ n, ∀ q : Fin S, q.val = n → ∀ ζ, DA x η dl (a q) ζ = uOne c k q * R ζ from
+    ∀ q ζ, DA N sp (a q) ζ = uOne c k q * R ζ := by
+  suffices h : ∀ n, ∀ q : Fin S, q.val = n → ∀ ζ, DA N sp (a q) ζ = uOne c k q * R ζ from
     fun q => h q.val q rfl
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
   intro q hqn ζ
-  have hL := L_one x η dl hl a ha hsb c k hk0 hk hG
+  have hL := L_one hR hW a ha hsb c k hk0 hk hG
   by_cases hqk : q.val = k
-  · rw [DA_use x η dl hl (a q) (hc q) (hu q) ζ, hin, sum_fam x η dl a ha hsb q, hL q q le_rfl,
+  · rw [DA_use hR hW (a q) (hc q) (hu q) ζ, hin, sum_fam a ha hsb q, hL q q le_rfl,
       uOne_mul c k hk q hqk]
-    have hs : ∑ r ∈ univ.filter (· < q), LA x η dl (a q) (a r) * DA x η dl (a r) ζ = 0 :=
+    have hs : ∑ r ∈ univ.filter (· < q), LA N sp (a q) (a r) * DA N sp (a r) ζ = 0 :=
       Finset.sum_eq_zero fun r hr => by
         have hr' := (Finset.mem_filter.1 hr).2
         rw [hL q r hr'.le, uOne, if_neg (by rw [← hqk]; exact (Fin.lt_def.1 hr').ne), mul_zero, zero_mul]
     have h0 : |c q| ≠ 0 := abs_ne_zero.2 (hk q hqk)
     rw [hs, sub_zero, uOne, if_pos hqk]
     field_simp
-  · rw [DA_zero x η dl hl (a q) (by rw [hL q q le_rfl, uOne, if_neg hqk, mul_zero]), uOne, if_neg hqk, zero_mul]
+  · rw [DA_zero hR hW (a q) (by rw [hL q q le_rfl, uOne, if_neg hqk, mul_zero]), uOne, if_neg hqk, zero_mul]
 
-omit hl ha hsb in
+omit hR hW ha hsb in
 /-- The revealed coordinate has unit weight wherever c is nonzero. -/
 lemma uOne_sq (j : Fin S) : c j * ∑ q, uOne c k q ^ 2 = c j := by
   by_cases hkS : k < S
@@ -414,17 +410,17 @@ lemma uOne_sq (j : Fin S) : c j * ∑ q, uOne c k q ^ 2 = c j := by
   · rw [hk0 j (by omega), zero_mul]
 
 /-- A later use whose Gram against the family is w c reads w off the revealed coordinate. -/
-theorem L_row_one (hG : ∀ p q, GamA x η dl (a p) (a q) = c p * c q) (b : Tag S d T) (w : ℝ)
-    (hmem : ∀ q, a q ∈ sameBefore x η dl b) (hGb : ∀ q, GamA x η dl b (a q) = w * c q) (j : Fin S) :
-    c j * ∑ q, LA x η dl b (a q) * uOne c k q = c j * w := by
+theorem L_row_one (hG : ∀ p q, GamA N sp (a p) (a q) = c p * c q) (b : Tag) (w : ℝ)
+    (hmem : ∀ q, a q ∈ sameBefore N sp b) (hGb : ∀ q, GamA N sp b (a q) = w * c q) (j : Fin S) :
+    c j * ∑ q, LA N sp b (a q) * uOne c k q = c j * w := by
   by_cases hkS : k < S
-  · have hL := L_one x η dl hl a ha hsb c k hk0 hk hG
+  · have hL := L_one hR hW a ha hsb c k hk0 hk hG
     have hc := hk ⟨k, hkS⟩ rfl
     have h0 : |c ⟨k, hkS⟩| ≠ 0 := abs_ne_zero.2 hc
     rw [Finset.sum_eq_single (⟨k, hkS⟩ : Fin S)]
-    · rw [LA_off x η dl hl b (a ⟨k, hkS⟩) (hmem _), sum_fam x η dl a ha hsb _, hGb,
+    · rw [LA_off hR b (a ⟨k, hkS⟩) (hmem _), sum_fam a ha hsb _, hGb,
         hL _ _ le_rfl, uOne_mul c k hk _ rfl]
-      have hs : ∑ r ∈ univ.filter (· < (⟨k, hkS⟩ : Fin S)), LA x η dl (a ⟨k, hkS⟩) (a r) * LA x η dl b (a r) = 0 :=
+      have hs : ∑ r ∈ univ.filter (· < (⟨k, hkS⟩ : Fin S)), LA N sp (a ⟨k, hkS⟩) (a r) * LA N sp b (a r) = 0 :=
         Finset.sum_eq_zero fun r hr => by
           have hr' := (Finset.mem_filter.1 hr).2
           rw [hL _ r hr'.le, uOne, if_neg (Fin.lt_def.1 hr').ne, mul_zero, zero_mul]
