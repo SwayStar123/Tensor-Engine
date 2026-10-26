@@ -26,7 +26,7 @@ import torch
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
                                   ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
-                                  ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_DIAG, ADAM_BATCH_TANH_GRAM,
+                                  ADAM_BATCH_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT, ADAM_BATCH_TANH_DIAG,
                                   ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_TANH_REPEATED_AVG,
                                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT)
 from tensor_engine.torch_optim import EngineOptimizer
@@ -192,7 +192,8 @@ def _train(U, W, v, group_list):
 def test_claims_have_no_exponent_reading():
     for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
-                  ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_TANH_REPEATED_AVG,
+                  ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
+                  ADAM_BATCH_TANH_REPEATED_AVG,
                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT):
         assert claim.terms == () and claim.lean_scaling is None
 
@@ -399,7 +400,7 @@ def test_diag_pivots_are_nonzero(monkeypatch):
 
 
 def test_gram_pivots_are_nonzero():
-    """`adam_batch_gram_pivots` / `adam_batch_tanh_gram`: for the batch of this file (non-diagonal inputs, nonsingular Gram
+    """`adam_batch_gram_pivots`: for the batch of this file (non-diagonal inputs, nonsingular Gram
     matrix) every use of W (forward and transposed, all slots) has a nonzero limit pivot (Cholesky diagonal of the limit Gram
     matrix of its class, from the Monte Carlo limit row map)."""
     import sys
@@ -410,3 +411,24 @@ def test_gram_pivots_are_nonzero():
     for k in range(OM, len(mat)):
         if (k - OM) % 3 != 1:                              # forward or transposed use of W
             assert L[k, k] > 1e-3, (k, L[k, k])
+
+
+def test_dependent_pivots_are_nonzero(monkeypatch):
+    """`adam_batch_sep_pivots` / `adam_batch_tanh_dependent`: B = 3 > d = 2 inputs (1, 0), (0, 1), (1, 1) (singular Gram
+    matrix, pairwise distinct up to sign): every use of W has a nonzero limit pivot. The input condition is needed: with
+    x_1 = -x_0 the forward input tanh(h1_(0,1)) = -tanh(h1_(0,0)) exactly, and that forward pivot vanishes."""
+    import sys
+    mod = sys.modules[__name__]
+    monkeypatch.setattr(mod, "B", 3)
+    monkeypatch.setattr(mod, "YS", (1.0, -1.0, 1.0))
+    monkeypatch.setattr(mod, "XS", ((1.0, 0.0), (0.0, 1.0), (1.0, 1.0)))
+    gram = np.array([[sum(a * b for a, b in zip(x, y)) for y in mod.XS] for x in mod.XS])
+    assert abs(np.linalg.det(gram)) < 1e-12
+    mat, _, _, _, _ = _prog()
+    _, L, _, _ = _limit_m(_prog(), samples=3000, seed=3)
+    for k in range(OM, len(mat)):
+        if (k - OM) % 3 != 1:                              # forward or transposed use of W
+            assert L[k, k] > 1e-3, (k, L[k, k])
+    monkeypatch.setattr(mod, "XS", ((1.0, 0.5), (-1.0, -0.5), (0.3, 1.0)))
+    _, L, _, _ = _limit_m(_prog(), samples=3000, seed=3)
+    assert abs(L[_f(1), _f(1)]) < 1e-6, L[_f(1), _f(1)]   # the forward use of slot (0, 1)
