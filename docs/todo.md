@@ -141,13 +141,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program: executed identity, outer consistency, step-0 W_O pivots (independent tokens) and
-     the limit under nonzero W_O pivots at steps t ≥ 1 are done (`attention_adam_*`). Open: a witness for the t ≥ 1
-     pivots (S = d = 2, T = 1 suffices). Missing: (1) `y ↦ Ostar c 1 (.fwd 2 0) 1 (κ·y)` is not constant, i.e. the
-     Stein identity E[ψ(a·ξ) ξ₀] = a₀ E[ψ'(a·ξ)] > 0 for the non-C² one-step Adam map ψ(g) = g/(|g|+ε), plus f₀ₚ = 0
-     in the limit (gives `fo 1 0` via `pivot_ne_of_dep`); (2) `pivot_ne_of_indep`: `pivot_ne_of_dep` with j < u
-     when earlier class directions ignore ξ_j, or an explicit L² residual for A₁₁ (gives `fo 1 1`). Then a numeric
-     check of the limit and row-average limits;
+   - Adam in the attention program: executed identity, outer consistency, step-0 W_O pivots and the one-position limit
+     at every T are done (`attention_adam_*`). For S ≥ 2, T ≥ 1 a step-1 W_O pivot is 0 in the limit for every
+     configuration (`attention_adam_step1_pivots_fail`; findings 2026-10-26), so the multi-position limit is open.
+     Missing: a moment master theorem without `RankStableG` (limit pivots 0, finite-width pivots only asymptotically 0;
+     `rankStableG_of_degMomentFree` does not apply since the step-1 W_O inputs read moments). Then row-average limits;
    - attention step 2 with several heads and a trained embedding (`Programs.Heads`; single head, frozen embedding,
      any S: `attention_step2_limit_general`). Missing: (a) `Gm`/`Chol` lemmas for any `Numbering`/`Spec`;
      (b) `Heads` class membership for `fz`/`fo`/`bo`/`bz`; (c) a derived, oracle-checked closed form (⟨H_r, H_t⟩ ≠ δ
