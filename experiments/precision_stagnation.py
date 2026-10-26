@@ -8,8 +8,8 @@ along which both scale as lr. Per group and width, the stalled fraction is check
 against:
 - local: the formula at that width's measured weight RMS and step law (all runs; fp32 null too);
 - transfer: the base width's law pooled over BASE_INITS inits, weight and step each scaled by the engine's exponents
-  (its own sampling error added); KNOWN_GAPS are reported, not asserted; a step / weight ratio more than 10% off its
-  transfer is printed as a NOTE;
+  (its own sampling error added); the KNOWN_GAPS widths are reported, not asserted, and fail if they stop firing;
+  a step / weight ratio more than 10% off its transfer is printed as a NOTE;
 - onset: the first width where half the hidden matrix's entries stall, predicted by `stagnation` (constant law) for two
   base lrs a factor 2 apart, whose onsets must differ (4x in width).
 
@@ -34,9 +34,11 @@ DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
 WIDTHS = (64, 128, 256, 512, 1024, 2048, 4096)
 LEVEL = 0.5
 BASE_INITS = 16
-# runs whose transfer check is reported, not asserted, and why
-KNOWN_GAPS = {"sgd": "SGD's step RMS varies across inits at the base width, so the pooled base law is a scale mixture, "
-                      "wider than one init's law"}
+# (run, format, param) -> the widths whose transfer misses: reported, not asserted, and must keep firing. SGD's
+# hidden-matrix step law |d| / RMS(d) changes shape with width up to ~1024 (its gradient sums 32 outer products), so a
+# base-width law shape does not transfer there; Adam's sign-like first step has a width-invariant shape.
+SGD_SHAPE = (128, 256, 512)
+KNOWN_GAPS = {("sgd", "bf16", "fc2.weight"): SGD_SHAPE, ("sgd", "fp16", "fc2.weight"): SGD_SHAPE}
 TOLERANCE = 5     # standard errors
 # label, engine optimizer, torch optimizer, format, base lr in units of u_F (puts the hidden crossing inside WIDTHS)
 RUNS = (("adam", ADAM, torch.optim.Adam, BF16, 1.3), ("adam lr x2", ADAM, torch.optim.Adam, BF16, 2.6),
@@ -101,7 +103,10 @@ def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
         base = {}
         for name in pooled[0]:
             weights, steps = (torch.cat([run_[name][k].flatten() for run_ in pooled]) for k in (0, 4))
-            base[name] = (_rms(weights), _rms(steps), _law(steps), steps.numel())
+            # the law's shape: each init's |d| / its own RMS, pooled, then put at the pooled RMS
+            shape = _law(torch.cat([run_[name][4].flatten() / _rms(run_[name][4]) for run_ in pooled]))
+            scale = _rms(steps)
+            base[name] = (_rms(weights), scale, lambda x, shape=shape, scale=scale: shape(x / scale), steps.numel())
         for width in WIDTHS:
             steps = _step(traced, rules, torch_optimizer, base_lr, width, seed, seed, DTYPES[fmt])
             for name, (stored, after, fp32, fp32_after, step) in steps.items():
@@ -112,13 +117,15 @@ def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
                 factor = exponents[name].value(ratios)
                 rows.append({
                     "run": label, "format": fmt.name, "seed": seed, "width": width, "param": name,
-                    "entries": stored.numel(), "base_entries": base_entries, "ratio_transfer": s0 / w0 * factor, "ratio_measured": _rms(step) / weight,
+                    "entries": stored.numel(), "base_entries": base_entries,
+                    "ratio_transfer": s0 / w0 * factor, "ratio_measured": _rms(step) / weight,
                     "measured": (after == stored).double().mean().item(),
                     "local": unchanged_fraction(fmt, weight, law),
                     "transfer": unchanged_fraction(fmt, w0 * weight_factor,
                                                    lambda x: law0(x / (factor * weight_factor))),
                     "fp32_measured": (fp32_after == fp32).double().mean().item(),
                     "fp32_local": unchanged_fraction(FP32, _rms(fp32), law)})
+        # base values from first steps: valid along width only, where they scale as the stationary step (lr)
         record = next(r for r in stagnation(derivation, engine_optimizer, fmt, StepLaw.CONSTANT, LEVEL,
                                             {name: (w, s) for name, (w, s, _, _) in base.items()}, {"width": WIDTHS[0]})
                       if r.param == "fc2.weight")
@@ -160,8 +167,9 @@ def _check(rows, onsets):
         if abs(measured - transfer) > TOLERANCE * math.hypot(se, base_se):
             message = (f"transfer {key}: {measured:.4f} vs {transfer:.4f} (step ratio {ratio_measured:.3g} measured "
                        f"vs {ratio_transfer:.3g} transferred)")
-            if key[0] in KNOWN_GAPS:
-                gaps.append(f"KNOWN GAP ({KNOWN_GAPS[key[0]]}): {message}")
+            if key[3] in KNOWN_GAPS.get(key[:3], ()):
+                gaps.append(key)
+                print(f"  KNOWN GAP {message}")
             else:
                 failures.append(message)
     measured_onset = {}
@@ -178,7 +186,8 @@ def _check(rows, onsets):
             failures.append(f"onset {label}: measured {measured_onset[label]}, predicted {expected}")
     if len(set(measured_onset.values())) != len(measured_onset):
         failures.append(f"onsets do not separate: {measured_onset}")
-    print("\n".join(gaps))
+    failures += [f"known gap {(*group, width)} no longer fires" for group, widths in KNOWN_GAPS.items()
+                 for width in widths if (*group, width) not in gaps]
     return failures
 
 

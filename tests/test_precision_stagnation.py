@@ -9,8 +9,8 @@ from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.precision.stagnation import (StepLaw, fixes, guaranteed_fraction, ratio, schedule_tail,
-                                                stagnation, stall_ratio, stays, unchanged_fraction)
+from tensor_engine.precision.stagnation import (STEP_SCALE, StepLaw, fixes, guaranteed_fraction, ratio,
+                                                schedule_tail, stagnation, stall_ratio, stays, unchanged_fraction)
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import TrainingScale, Undetermined, schedule
 
@@ -54,6 +54,10 @@ def test_stays_rejects_unrepresentable():
 @pytest.mark.parametrize("fmt", [BF16, FP16])
 def test_sure_stall_and_sure_move_bounds(fmt):
     u = fmt.unit_roundoff
+    # the boundary: at |d| = u|w| a power of two keeps its even significand upward and moves downward
+    for e in range(-4, 4):
+        edge = Fraction(2) ** e
+        assert stays(fmt, edge, u * edge) and not stays(fmt, edge, -u * edge)
     for w in _grid_points(fmt):
         if abs(w) < fmt.min_normal:
             continue
@@ -229,7 +233,10 @@ def test_crossings_at_supplied_base_only(law):
         < hidden.fix_crossings["Kahan-compensated update"]["width"] < hidden.fix_crossings["fp32 master weights"]["width"]
     assert records["W_in"].crossings == {"width": None}       # no base supplied
     assert records["W_in"].why == ("no base weight and step RMS supplied", "batch and tokens: no training scale given")
-    assert "step RMS along batch and tokens" not in {s.name for s in hidden.assumes}
+    assert STEP_SCALE not in hidden.assumes
+    trained = next(r for r in stagnation(d, ADAM, BF16, law, level, {"W_h1": (weight, step)}, {"width": 64}, WEAK)
+                   if r.param == "W_h1")
+    assert STEP_SCALE in trained.assumes
 
 
 def test_nonpositive_base_is_rejected():
