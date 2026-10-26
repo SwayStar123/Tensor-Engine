@@ -1,7 +1,10 @@
 # Done
 - **P0.1 normalised-stream task 14 (2026-10-25).** Closed form of the α = ½ drift (finite-depth correction, 128-seed
   verdicts), init suffix bound at fixed n for stream ε = 0, the L^-1/2 score read shown to be a forced corner, and the
-  trained weighted-insertion lemma reduced to (M1), (M2); leftovers in todo item 1.
+  trained weighted-insertion lemma reduced to (M1), (M2); leftovers in todo item 1. Desiderata solves now hold each bound
+  variable a desideratum reads from below at one of its terms (`solve._term_splits`; at the previous solve's divisor
+  scales where a term row is `Frozen`), so loose change bounds no longer hide attainable points: nondegeneracy alone
+  is met on the α = ½ transformers, and `attn_plain` under independent activations, β = ½, is now non-lazy.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
