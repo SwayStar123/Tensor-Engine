@@ -1,6 +1,7 @@
 /- `solve.evaluate`'s propagation over a whole graph: `solve._propagate` (one forward sweep: each op's forward scale
    and its change per channel; a stream op's change is its stream's accumulated change S) and the loop around it that
-   iterates S to a fixed point (at most `MAX_STREAM_ITERATIONS` = 20 sweeps). Lean core only (run by `rulecheck`'s
+   iterates S to a fixed point (at most `MAX_STREAM_ITERATIONS` sweeps, passed in). The copies' deviations a
+   hyper_residual reads are solve's, passed per op in the query, not derived here. Lean core only (run by `rulecheck`'s
    `sweep` query, compared with solve by `tests/test_rulecheck_differential.py`).
 
    Tensors are numbered: the graph's inputs first (scale `1`, no change), then the ops' outputs in order. -/

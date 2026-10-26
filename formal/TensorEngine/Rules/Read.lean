@@ -31,7 +31,8 @@ def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
 def positionsOf (op : OpInfo) : Exp :=
   match op.actionPositions, op.support, op.supportOver with
   | some p, _, _ => p
-  | none, some k, some n =>     -- claims.ROUTED_EFFECTIVE_POSITIONS: max of its terms (term 0 is constant); the rule's terms
+  | none, some k, some n =>     -- claims.ROUTED_EFFECTIVE_POSITIONS' terms (term 0 constant), written out: `GenRules.eval_linearPositions`
+    -- proves the generated rule equal to this
     Exp.one.max (((Exp.one.add (op.positions.getD Exp.one)).add k).add (n.smul (-1)))
   | none, _, _ => op.positions.getD Exp.one
 

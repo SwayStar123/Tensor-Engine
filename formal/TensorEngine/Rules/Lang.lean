@@ -4,7 +4,9 @@
    (`python -m tensor_engine.rulelang --write`) emits them into `Rules/Gen.lean` as `RuleSet` values, and `eval` below
    runs them. A value is the list of terms whose max is the scale: `sum` adds every pair of terms (first operand
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`) go through
-   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not).
+   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not). `saturate`
+   reads its operand at xs[0] = `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is
+   Python-only (it marks a regime read as a division, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/

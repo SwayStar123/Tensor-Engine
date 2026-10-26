@@ -420,7 +420,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules** (first fragment done 2026-10-14: 22 of 40 kinds; `done.md`). Open:
+   2. **One source for the rules** (first fragment done 2026-10-23: 22 of 40 kinds; `done.md`). Open:
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
@@ -428,8 +428,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
-      - remove the dead constructs `Le`, `IsMono`, `IsOne` from Python and Lean (needs a Lean build);
-      - the solver's symbolic (`Affine`) pass is not modelled in Lean (`IsMono` is true there): the symbolic affine
+      - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine
         branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction are Python-only,
         tested there, and outside `LangSound`;
       - soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every

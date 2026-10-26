@@ -23,7 +23,8 @@ FAN_OUT = If(Flag("transpose"), Var("param_fan_in"), Var("param_fan_out"))
 # fan-in 1 of an O(1) input, whether or not the one-hot dim grows
 FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _USED_FAN_IN)
 # P_eff the weight gradient sums over: a routed member's parameter sums over the positions selecting it
-# (claims.ROUTED_EFFECTIVE_POSITIONS); `Graph.route` sets the group and the support together
+# (claims.ROUTED_EFFECTIVE_POSITIONS); the group without its support raises (`vocabulary._support_over_size`), so the
+# dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
 POSITIONS = Else(Attr("action_positions"),
                  If(And(present_(Var("support_over_size")), present_(Attr("support"))),

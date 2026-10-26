@@ -1106,3 +1106,14 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
                     exposure_constant=Fraction(1, 2))
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
+
+
+def test_a_routed_use_without_its_support_is_rejected():
+    # `Graph.route` sets the group and the support together; one without the other must not read as a dense use
+    g = Graph()
+    d, e, f = g.dim("d"), g.dim("experts", experts=1), g.dim("f")
+    op = g.linear(g.input("x", d), f, "W").producer
+    op.attrs["support_over"] = e
+    p = rules.ParamScales(Mono.of(width=F_(-1, 2)), Mono.of(width=-1))
+    with pytest.raises(KeyError, match="attrs\\[support\\]"):
+        rules.delta(op, [Mono()], [None], p, _Ctx())

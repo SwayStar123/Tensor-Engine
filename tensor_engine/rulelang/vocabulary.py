@@ -39,8 +39,11 @@ def _active_members(env):
 
 
 def _support_over_size(env):
-    """The size of the group a routed use selects its members from (`Graph.route`'s ``support_over``)."""
+    """The size of the group a routed use selects its members from (`Graph.route`'s ``support_over``, always set with
+    its ``support``: a use carrying one without the other is malformed)."""
     over = env.op.attrs.get("support_over")
+    if over is not None and "support" not in env.op.attrs:
+        raise KeyError(f"{env.op.output.name}: attrs[support] (routed over {over.name})")
     return None if over is None else over.size
 
 
