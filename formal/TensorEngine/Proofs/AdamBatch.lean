@@ -17,6 +17,21 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 
+/-- The ℓ' condition at the stated limit outputs is the one the pivot theorems read (`fLim_eq`). -/
+lemma dl_fLim {d : ℕ} {c : Programs.AdamBatch.Cfg d} {T : ℕ} (hc : Programs.AdamBatch.Reg c)
+    (hdl : ∀ t ≤ T, ∀ b < c.B, c.dl b (∫ ξ, Programs.AdamBatch.vv c
+      (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)
+      (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t
+      * c.act (Programs.AdamBatch.h2 c
+        (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)
+        (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b)
+      ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))) ≠ 0) :
+    ∀ t ≤ T, ∀ b < c.B, c.dl b (Programs.AdamBatch.fLim c T (Programs.AdamBatch.Fstar c T)
+      (Programs.AdamBatch.Gstar c T) t b) ≠ 0 := fun t ht b hb => by
+  rw [Programs.AdamBatch.fLim_eq hc (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 ht hb]
+  exact hdl t ht b hb
+
 theorem adam_batch_tanh_weighted_identity_holds : adam_batch_tanh_weighted_identity := by
   intro d B B' hB hB' σ mult s ys κ xs η β₁ β₂ e0 hmap hsgn hκ hfiber n S t
   exact Programs.AdamBatch.tanh_weighted_run_eq hB hB' σ mult s ys κ xs η β₁ β₂ e0 hmap hsgn hκ hfiber S t
@@ -38,7 +53,7 @@ theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_ze
         (Programs.AdamBatch.bI c.B d 0 0) := fun c T hc h0 =>
     Programs.AdamBatch.bI_zero_pivot_zero hc (Programs.AdamBatch.outerPL_star T hc).1
       (Programs.AdamBatch.outerPL_star T hc).2 h0
-  refine ⟨fun c T hc h0 => not_not.1 (neg c T hc h0), ?_, ?_, ?_⟩
+  refine ⟨fun c T hc h0 => not_not.1 (neg c T hc h0), ?_, ?_, ?_, ?_⟩
   · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn hb2 hb2' he
     refine ⟨Programs.AdamBatch.dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn,
       Programs.AdamBatch.reg_aggTanhCfg hB' σ s ys xs hb2 hb2' he, fun u hu hcan =>
@@ -57,8 +72,13 @@ theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_ze
     exact ⟨Programs.AdamBatch.dedup_tanh_agg two_pos one_pos _ _ _ _ η β₁ β₂ e0 (fun _ _ => one_pos) hsgn, hreg, h0,
       not_not.1 (neg _ T hreg h0)⟩
   · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 T hmap hsgn hle hx hη hb0 hb1 hb2 hb2' he c hfl
-    exact ⟨Programs.AdamBatch.agg_pivots hB' T hb2 hb2' he hη hb0 hb1 hx hfl, fun t ht b hb ε hε =>
-      Programs.AdamBatch.agg_out_limit hB hB' T hmap hsgn hb2 hb2' he hη hb0 hb1 hx hfl hle ht hb ε hε⟩
+    have hfl' := dl_fLim (Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he)
+      hfl
+    exact ⟨Programs.AdamBatch.agg_pivots hB' T hb2 hb2' he hη hb0 hb1 hx hfl', fun t ht b hb ε hε =>
+      Programs.AdamBatch.agg_out_limit hB hB' T hmap hsgn hb2 hb2' he hη hb0 hb1 hx hfl' hle ht hb ε hε⟩
+  · intro d xs β₁ β₂ e0 T hb2 hb2' he
+    obtain ⟨η₀, h0, h⟩ := Programs.AdamBatch.wS_avoid xs hb2 hb2' he T
+    exact ⟨η₀, h0, fun η hη => ⟨by norm_num [Finset.sum_range_succ, Programs.AdamBatch.wS], h η hη⟩⟩
 
 theorem adam_batch_gradient_identity_holds : adam_batch_gradient_identity := by
   intro d n B act dact xs ℓ dl hact hℓ W U v
@@ -88,7 +108,7 @@ theorem adam_batch_limit_identity_holds : adam_batch_limit_identity := by
 theorem adam_batch_pivots_identity_holds : adam_batch_pivots_identity := by
   intro d c T hc hd2 hdl hfwd
   exact Programs.AdamBatch.pivot_bI_of_fwd hc (Programs.AdamBatch.outerPL_star T hc).1
-    (Programs.AdamBatch.outerPL_star T hc).2 hd2 hdl hfwd
+    (Programs.AdamBatch.outerPL_star T hc).2 hd2 (dl_fLim hc hdl) hfwd
 
 theorem adam_batch_tanh_logistic_identity_holds : adam_batch_tanh_logistic_identity := by
   intro d B hB ys xs η β₁ β₂ e0 T hys hb2 hb2' he c
@@ -103,17 +123,17 @@ theorem adam_batch_diag_pivots_identity_holds : adam_batch_diag_pivots_identity 
   intro d c T hc hdiag hη hinj hd hd2 hdl hb0 hb1 t ht b hb
   obtain ⟨σ, lam, hD⟩ := Programs.AdamBatch.DiagInputs.data (c := c) hdiag
   exact Programs.AdamBatch.diag_pivots hD hc (Programs.AdamBatch.outerPL_star T hc).1
-    (Programs.AdamBatch.outerPL_star T hc).2 hη hinj hd hd2 hdl hb0 hb1 t ht b hb
+    (Programs.AdamBatch.outerPL_star T hc).2 hη hinj hd hd2 (dl_fLim hc hdl) hb0 hb1 t ht b hb
 
 theorem adam_batch_gram_pivots_identity_holds : adam_batch_gram_pivots_identity := by
   intro d c T hc hK hact hd hdn hd2 hdl hb0 hb1 t ht b hb
   exact Programs.AdamBatch.gram_pivots hc (Programs.AdamBatch.outerPL_star T hc).1
-    (Programs.AdamBatch.outerPL_star T hc).2 hK hact hd hdn hd2 hdl hb0 hb1 t ht b hb
+    (Programs.AdamBatch.outerPL_star T hc).2 hK hact hd hdn hd2 (dl_fLim hc hdl) hb0 hb1 t ht b hb
 
 theorem adam_batch_sep_pivots_identity_holds : adam_batch_sep_pivots_identity := by
   intro d c T hc hsep hact hd hdn hd2 hdl hb0 hb1 t ht b hb
   exact Programs.AdamBatch.sep_pivots hc (Programs.AdamBatch.outerPL_star T hc).1
-    (Programs.AdamBatch.outerPL_star T hc).2 hsep hact hd hdn hd2 hdl hb0 hb1 t ht b hb
+    (Programs.AdamBatch.outerPL_star T hc).2 hsep hact hd hdn hd2 (dl_fLim hc hdl) hb0 hb1 t ht b hb
 
 theorem adam_batch_tanh_dependent_identity_holds : adam_batch_tanh_dependent_identity := by
   refine ⟨?_, Programs.AdamBatch.dep_witness⟩

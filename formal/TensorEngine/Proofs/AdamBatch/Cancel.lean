@@ -3,13 +3,18 @@
    (B' / B) Σ_(σ b = u) ℓ'_(s_b y_b)(f); at f = 0 this is (B' / B) ℓ'_1(0) Σ_(σ b = u) s_b y_b, which vanishes exactly
    when the signed labels of the class cancel (e.g. (x, 1), (−x, 1) or (x, 1), (x, −1); `aggTanhCfg_dl_zero`). For ANY
    configuration whose loss derivative of class 0 vanishes at 0 (a cancelling class u becomes class 0 by swapping the
-   labels 0 and u, which leaves the expanded batch unchanged: `expCfg_swap`), the limit output of slot (0, 0) is f*_(0,0) = E[ξ_d act(p ξ_(d+1) − η F_(0,0))] = 0 (odd in the readout
-   coordinate ξ_d, `Programs.integral_odd_zero`), so the limit input δh2_(0,0) = ℓ'_0(f*) v_0 act'(h2) of the first
+   labels 0 and u, which leaves the expanded batch unchanged: `expCfg_swap`), the limit output of slot (0, 0) is
+   f*_(0,0) = E[ξ_d act(p ξ_(d+1) − η F_(0,0))] = 0 (odd in the readout coordinate ξ_d, `Programs.integral_odd_zero`),
+   so the limit input δh2_(0,0) = ℓ'_0(f*) v_0 act'(h2) of the first
    transposed use is identically 0 and its pivot is 0 (`bI_zero_pivot_zero`): the pivot hypothesis of `adam_batch_limit`
    fails. Inconsistent classes whose labels do not cancel (e.g. (x, 1), (x, 1), (−x, 1)) have a derivative nonzero at
    0 that crosses 0 at some f; if it avoids 0 at every limit output f*_(t,u), all pivots are nonzero (`agg_pivots`) and
-   the expanded batch has s_b times the aggregated limit (`agg_out_limit`). -/
+   the expanded batch has s_b times the aggregated limit (`agg_out_limit`). Eight copies of (x, 1) and one (−x, 1)
+   (`wS`) give such a class for every T when |η| is small: its derivative vanishes only at log 8 > 2, and every limit
+   output is at most 1 + |η| B_t (`wS_avoid`). -/
+import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.AdamBatch.DedupThm
+import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory Finset
@@ -122,7 +127,8 @@ theorem bI_zero_pivot_zero (hF : OuterPL Fs) (hG : OuterPL Gs) (h0 : c.dl 0 0 = 
 def aggTanhCfg (B : ℕ) {B' : ℕ} (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) :
     Cfg d :=
   ⟨B', hB', Real.tanh, fun y => 1 - Real.tanh y ^ 2,
-    fun u f => (B' : ℝ) / B * ∑ b ∈ (range B).filter (fun b => σ b = u), GenX.ylogistic (s b * ys b) f, xs, η, β₁, β₂, ε⟩
+    fun u f => (B' : ℝ) / B * ∑ b ∈ (range B).filter (fun b => σ b = u), GenX.ylogistic (s b * ys b) f, xs, η,
+    β₁, β₂, ε⟩
 
 omit hc in
 /-- **Every signed expanded tanh / logistic batch trains exactly like `aggTanhCfg`**, consistent labels or not. -/
@@ -175,7 +181,8 @@ lemma swap_map {B B' u : ℕ} {σ : ℕ → ℕ} (hB' : 0 < B') (hu : u < B') (h
 
 omit hc in
 lemma swap_class_sum {B u : ℕ} (σ : ℕ → ℕ) (g : ℕ → ℝ) :
-    ∑ b ∈ (range B).filter (fun b => Equiv.swap 0 u (σ b) = 0), g b = ∑ b ∈ (range B).filter (fun b => σ b = u), g b := by
+    ∑ b ∈ (range B).filter (fun b => Equiv.swap 0 u (σ b) = 0), g b
+      = ∑ b ∈ (range B).filter (fun b => σ b = u), g b := by
   congr 1
   ext b
   simp only [mem_filter, Equiv.swap_apply_eq_iff, Equiv.swap_apply_left]
@@ -236,5 +243,79 @@ theorem agg_out_limit (hle : B' ≤ B) {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
     (adam_out_limit hreg hRS ht (hmap b hb))
 
 end Avoid
+
+/-! ### A non-cancelling inconsistent class whose derivative avoids 0 at every limit output (small η) -/
+
+/-- The signs of eight copies of x and one antipode −x, all labelled 1. -/
+def wS (b : ℕ) : ℝ := if b = 8 then -1 else 1
+
+omit hc in
+/-- The class of `wS` has the aggregated derivative (e^f − 8) / (9 (1 + e^f)), nonzero for f ≤ 2 (e² < 8). -/
+lemma wS_dl_ne (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) {f : ℝ} (hf : f ≤ 2) :
+    (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε).dl 0 f ≠ 0 := by
+  have he : Real.exp f < 8 := by
+    have h1 := Real.exp_one_lt_d9
+    have h2 : Real.exp f ≤ Real.exp 1 * Real.exp 1 := by
+      rw [← Real.exp_add]
+      exact Real.exp_le_exp.2 (by linarith)
+    nlinarith [Real.exp_pos 1]
+  have hpos := Real.exp_pos f
+  have e : (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε).dl 0 f
+      = (Real.exp f - 8) / (9 * (1 + Real.exp f)) := by
+    show ((1 : ℕ) : ℝ) / ((9 : ℕ) : ℝ) * ∑ b ∈ (range 9).filter (fun _ => (0 : ℕ) = 0),
+      GenX.ylogistic (wS b * 1) f = _
+    rw [Finset.filter_true_of_mem (fun _ _ => rfl)]
+    simp only [Finset.sum_range_succ, Finset.sum_range_zero, wS, GenX.ylogistic, GenX.dlogistic]
+    norm_num
+    rw [Real.exp_neg]
+    field_simp
+    ring
+  rw [e]
+  exact div_ne_zero (by linarith) (by positivity)
+
+omit hc in
+/-- **For every T and small |η| the `wS` class derivative is nonzero at every limit output f*_(t,0)** (t ≤ T):
+    |f*_t| ≤ 1 + |η| B_t (`abs_outLim_le`), so f*_t ≤ 2. -/
+theorem wS_avoid (xs : ℕ → Fin d → ℝ) {β₁ β₂ ε : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (T : ℕ) :
+    ∃ η₀ > 0, ∀ η : ℝ, |η| ≤ η₀ → ∀ t ≤ T, ∀ u < 1,
+      (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε).dl u
+        (∫ ξ, vv (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε)
+          (uStar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T
+            (Fstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T)
+            (Gstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T) ξ)
+          (zStar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T
+            (Fstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T)
+            (Gstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T) ξ) t
+          * Real.tanh (h2 (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε)
+            (uStar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T
+              (Fstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T)
+              (Gstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T) ξ)
+            (zStar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T
+              (Fstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T)
+              (Gstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T) ξ) t u)
+          ∂(stdPi (K 1 d T))) ≠ 0 := by
+  have hreg1 := reg_aggTanhCfg (B := 9) one_pos (fun _ => 0) wS (fun _ => 1) xs (η := 1) (β₁ := β₁) hβ₂ hβ₂' hε
+  choose B hB0 hB using fun t => AdamMlp.Uf_bound hreg1.ad t
+  set S := 1 + ∑ s ∈ range (T + 1), B s with hS
+  have hS0 : 0 < S := by have := sum_nonneg fun s (_ : s ∈ range (T + 1)) => hB0 s; linarith
+  refine ⟨1 / S, by positivity, fun η hη t ht u hu => ?_⟩
+  obtain rfl : u = 0 := by omega
+  apply wS_dl_ne
+  have h1 : ∀ x, |Real.tanh x| ≤ 1 := fun x =>
+    abs_le.2 ⟨by nlinarith [GenX.tanh_sq_le_one x], by nlinarith [GenX.tanh_sq_le_one x]⟩
+  have hd : d < K 1 d T := by unfold K; omega
+  have hbd := abs_outLim_le (c := aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) (T := T)
+    (Fs := Fstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T)
+    (Gs := Gstar (aggTanhCfg 9 one_pos (fun _ => 0) wS (fun _ => 1) xs η β₁ β₂ ε) T) (b := 0) h1
+    (fun p => hB t p) hd
+  have hBt : B t ≤ S := by
+    have := single_le_sum (fun s (_ : s ∈ range (T + 1)) => hB0 s) (mem_range.2 (Nat.lt_succ_of_le ht))
+    linarith
+  have hηB : |η| * B t ≤ 1 := by
+    calc |η| * B t ≤ 1 / S * S := mul_le_mul hη hBt (hB0 t) (by positivity)
+      _ = 1 := by field_simp
+  refine (le_abs_self _).trans (hbd.trans ?_)
+  show 1 + |η| * B t ≤ 2
+  linarith
 
 end TensorEngine.Programs.AdamBatch
