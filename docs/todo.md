@@ -68,7 +68,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
-     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 50 concrete init
+     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 45 concrete init
      rows for `deep_normalized_alpha_half` and 65 for `deep_normalized_logit`; a row is identified by model/optimizer,
      parameter report, witness target, and row index; the full corpus remains unverified):
      derive structural conditions for a nonzero attention common component, equal second moments of each
