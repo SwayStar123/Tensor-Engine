@@ -58,7 +58,8 @@ end Cfg
 namespace Cfg
 
 variable {c : Cfg} {B : ℕ} {hB : 0 < B} {σ : ℕ → ℕ} {dl : ℕ → ℝ → ℝ}
-  (hE : c.E = 0) (hle : c.B ≤ B) (h : Agg c.B B σ dl c.dl)
+  (hE : c.E = 0) (hle : c.B ≤ B)
+  (h : Agg c.B B σ (fun _ => 1) dl c.dl)
 include hE hle h
 
 /-- **The executed SGD state of the expanded batch is that of the distinct batch** (same width; the initial arrays
@@ -86,17 +87,26 @@ lemma tState_exp {n : ℕ} (Ws : Idx ((c.expCfg hB σ dl).K + 1) n → ℝ) (t :
       show S.1 i k - c.η * n * ((1 / (B : ℝ)) * ∑ b : Fin B, netGradU c.act c.dact (dl b) S.2.1 S.1 S.2.2
           (c.inp (σ b)) i k) = S.1 i k - c.η * n * ((1 / (c.B : ℝ)) * ∑ u : Fin c.B,
           netGradU c.act c.dact (c.dl u) S.2.1 S.1 S.2.2 (c.inp u) i k)
-      rw [meanGradU_agg c.act c.dact c.hB hle h c.inp S.2.1 S.1 S.2.2 i k]
+      have e := meanGradU_agg c.act c.dact c.hB (lt_of_lt_of_le c.hB hle) h (fun _ _ z => by simp)
+        (fun _ _ _ z => by simp) c.inp S.2.1 S.1 S.2.2 i k
+      simp only [one_mul] at e
+      rw [e]
     · funext i j
       show S.2.1 i j - c.η * n * ((1 / (B : ℝ)) * ∑ b : Fin B, netGradW c.act c.dact (dl b) S.2.1 S.1 S.2.2
           (c.inp (σ b)) i j) = S.2.1 i j - c.η * n * ((1 / (c.B : ℝ)) * ∑ u : Fin c.B,
           netGradW c.act c.dact (c.dl u) S.2.1 S.1 S.2.2 (c.inp u) i j)
-      rw [meanGradW_agg c.act c.dact c.hB hle h c.inp S.2.1 S.1 S.2.2 i j]
+      have e := meanGradW_agg c.act c.dact c.hB (lt_of_lt_of_le c.hB hle) h (fun _ _ z => by simp)
+        (fun _ _ _ z => by simp) c.inp S.2.1 S.1 S.2.2 i j
+      simp only [one_mul] at e
+      rw [e]
     · funext i
       show S.2.2 i - c.η * n * ((1 / (B : ℝ)) * ∑ b : Fin B, netGradV c.act (dl b) S.2.1 S.1 S.2.2
           (c.inp (σ b)) i) = S.2.2 i - c.η * n * ((1 / (c.B : ℝ)) * ∑ u : Fin c.B,
           netGradV c.act (c.dl u) S.2.1 S.1 S.2.2 (c.inp u) i)
-      rw [meanGradV_agg c.act c.hB hle h c.inp S.2.1 S.1 S.2.2 i]
+      have e := meanGradV_agg c.act c.hB (lt_of_lt_of_le c.hB hle) h (fun _ _ z => by simp) c.inp S.2.1 S.1
+        S.2.2 i
+      simp only [one_mul] at e
+      rw [e]
 
 /-- **The expanded batch's executed output has the distinct batch's limit at the class σ b.** -/
 theorem exp_out_limit {L : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hdB : ∀ x, |c.dact x| ≤ L)
@@ -143,14 +153,16 @@ theorem tanh_weighted_out_limit {t : ℕ} (ht : t ≤ T) {b : ℕ} (hb : b < B) 
       - (wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η).momLim
           ((wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η).outIdx (t * B' + σ b))|}) atTop (𝓝 0) := by
   let c := wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η
-  have hagg : Agg c.B B σ (fun b => dlogY (y (σ b))) c.dl := agg_fibers (fun u => dlogY (y u)) hmap hfiber
+  have hfiber1 : ∀ u < B', ((range B).filter fun b => σ b = u ∧ (1 : ℝ) ≠ 0).card = mult u := by simpa using hfiber
+  have hagg : Agg c.B B σ (fun _ => 1) (fun b => dlogY (y (σ b))) c.dl :=
+    agg_fibers (fun _ => 1) _ (fun u => dlogY (y u)) hmap (fun b _ _ f => by simp) hfiber1
   have hl : ∀ u, Lip (c.dl u) := fun u => by
     obtain ⟨L, hL0, hL⟩ := lip_dlogY (y u)
     refine ⟨|(B' : ℝ) * mult u / B| * L, by positivity, fun f f' => ?_⟩
     show |(B' : ℝ) * mult u / B * dlogY (y u) f - (B' : ℝ) * mult u / B * dlogY (y u) f'| ≤ _
     rw [← mul_sub, abs_mul, mul_assoc]
     exact mul_le_mul_of_nonneg_left (hL f f') (abs_nonneg _)
-  have h := Cfg.exp_out_limit (c := c) (hB := hB) (σ := σ) rfl (le_of_fibers hfiber hmult) hagg lip_tanh lip_dtanh
+  have h := Cfg.exp_out_limit (c := c) (hB := hB) (σ := σ) rfl (le_of_fibers hfiber1 hmult) hagg lip_tanh lip_dtanh
     dtanh_bdd hl ht hb
   have hP : c.P = B' := by show B' + 0 = B'; rfl
   rw [hP] at h

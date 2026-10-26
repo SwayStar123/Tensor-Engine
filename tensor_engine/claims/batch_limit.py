@@ -285,7 +285,7 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
     used_by="unequal-multiplicity batches trained by SGD: the limit is the weighted distinct batch's",
     statement=("(1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ dl`: B samples, "
                "sample b has the input x_(σ b) of the distinct batch c and loss derivative ℓ'_b, no evaluation inputs; "
-               "c has none either, c.B ≤ B) whose ℓ'_b aggregate to c's (`Programs.Agg`: ℓ'_c,u = (B_c/B) "
+               "c has none either, c.B ≤ B) whose ℓ'_b aggregate to c's (`Programs.Agg` with signs 1: ℓ'_c,u = (B_c/B) "
                "Σ_(σ b = u) ℓ'_b) has the executed SGD state of c, started from the restricted arrays "
                "(`Cfg.tState_exp`). (2) Under the hypotheses of `batch_mlp_t_steps_executed_free` for c (act, act', "
                "every ℓ'_c,u Lipschitz, act' bounded), the expanded batch's executed output on its sample b after "
@@ -297,7 +297,7 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
     terms=(),
     lean_identity=f"""
 (∀ (c : BatchLimit.Cfg) (B : ℕ) (hB : 0 < B) (σ : ℕ → ℕ) (dl : ℕ → ℝ → ℝ) (hE : c.E = 0) (hle : c.B ≤ B),
-  Programs.Agg c.B B σ dl c.dl →
+  Programs.Agg c.B B σ (fun _ => 1) dl c.dl →
   (∀ {{n : ℕ}} (Ws : Programs.Idx ((c.expCfg hB σ dl).K + 1) n → ℝ) (t : ℕ),
     (c.expCfg hB σ dl).tState Ws t = c.tState (Programs.resWs (c.K_mono hB σ dl hE hle) Ws) t) ∧
   (Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ L, ∀ x, |c.dact x| ≤ L) →

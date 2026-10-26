@@ -201,7 +201,7 @@ def test_claims_have_no_exponent_reading():
 def test_weighted_claim_uses_normalized_unequal_multiplicities():
     identity = ADAM_BATCH_TANH_WEIGHTED.lean_identity
     assert "(B' : ℝ) * mult u / B" in identity
-    assert "filter fun b => σ b = u" in identity
+    assert "filter fun b => σ b = u ∧ s b ≠ 0" in identity
     assert "run (Programs.AdamBatch.weightedTanhCfg" in identity
 
 
@@ -215,22 +215,24 @@ def _weighted_init(n):
 
 
 def _run(init, loss, steps):
-    """`steps` shipped Adam steps on `loss` (a function of the outputs on the distinct inputs XS)."""
+    """`steps` shipped Adam steps on `loss` (a function of the weights U, W, v)."""
     params = [p.clone().requires_grad_(True) for p in init]
     opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(init[2].shape[0]), params)],
                           betas=BETAS)
     for _ in range(steps):
         opt.zero_grad()
-        loss(_net(*params)[1]).backward()
+        loss(*params).backward()
         opt.step()
     return [p.detach() for p in params]
 
 
-def _expanded_loss(f):
+def _expanded_loss(U, W, v):
+    f = _net(U, W, v)[1]
     return sum(torch.log1p(torch.exp(-YS[u] * f[u])) for u in SIGMA) / len(SIGMA)
 
 
-def _weighted_loss(f):
+def _weighted_loss(U, W, v):
+    f = _net(U, W, v)[1]
     return sum(w * torch.log1p(torch.exp(-y * fu)) for w, y, fu in zip(WEIGHTS, YS, f)) / len(YS)
 
 
@@ -246,7 +248,7 @@ def _quantities(U, W, v, x, dl):
 def test_weighted_limit_quantities_are_the_weighted_class_quantities():
     """`adam_batch_tanh_weighted_limit` (3): after k shipped Adam steps the expanded sample b has the h1, tanh(h1), h2, v
     of its class σ b in the weighted distinct run, and its δh2 is the weighted class's δh2 divided by the class weight
-    (`dScale`)."""
+    (`sCoef` with s_b = 1)."""
     init = _weighted_init(32)
     for k in range(1, T + 1):
         U, W, v = _run(init, _expanded_loss, k)
@@ -283,7 +285,7 @@ def test_dedup_quantities_includes_loss_dependent_backward_signal():
     """The exact deduplication claim includes δh2, rather than only the loss-independent forward quantities."""
     identity = ADAM_BATCH_DEDUP_QUANTITIES.lean_identity
     assert "BatchLimit.netDelta2 c'.act c'.dact (c'.dl (σ b))" in identity
-    assert "c'.dl (σ b) = c.dl b" in identity
+    assert "c.dl b (s b * f) = s b * r * c'.dl (σ b) f" in identity
 
 
 def test_executed_program_is_the_shipped_adam_run():
@@ -444,3 +446,49 @@ def test_dependent_pivots_are_nonzero(monkeypatch):
         p1, p2 = _w_pivots(3), _w_pivots(4)
         assert np.all(np.minimum(p1, p2) > 5 * np.abs(p1 - p2)), (p1, p2)
         assert np.all(np.minimum(p1, p2) > 1e4 * floor), (p1, floor)
+
+
+# signed expanded batch: (class, sign) per sample: x_0, its antipode (signed label kept), a zero input, x_1
+SIGNED = ((0, 1.0), (0, -1.0), (0, 0.0), (1, 1.0))
+SIGNED_WEIGHTS = (1.0, 0.5)                      # B' m_u / B with m = (2, 1) nonzero signs, B' = 2, B = 4
+
+
+def _signed_inputs():
+    return [tuple(s * a for a in XS[u]) for u, s in SIGNED]
+
+
+def _signed_labels():
+    return [s * YS[u] if s != 0 else 1.0 for u, s in SIGNED]
+
+
+def _signed_loss(U, W, v):
+    return sum(torch.log1p(torch.exp(-y * _out(U, W, v, x)))
+               for x, y in zip(_signed_inputs(), _signed_labels())) / len(SIGNED)
+
+
+def _signed_class_loss(U, W, v):
+    return sum(w * torch.log1p(torch.exp(-YS[u] * _out(U, W, v, XS[u])))
+               for u, w in enumerate(SIGNED_WEIGHTS)) / len(SIGNED_WEIGHTS)
+
+
+def _out(U, W, v, x):
+    h2 = _quantities(U, W, v, x, lambda f: f)[2]
+    return (v * torch.tanh(h2)).sum() / v.shape[0]
+
+
+def test_signed_batch_trains_like_the_weighted_distinct_batch():
+    """`adam_batch_tanh_weighted` with signs on the shipped optimizer: the batch x_0, −x_0 (signed label consistent), 0,
+    x_1 trains exactly like the distinct batch x_0, x_1 with weights 1, 1/2; after k steps the output on −x_0 is minus
+    the output on x_0, the zero sample's output is 0, and its δh2 is ℓ'_b(0) tanh'(0) v (`qCoef`, `qIdx`)."""
+    init = _weighted_init(32)
+    for k in range(1, T + 1):
+        signed = _run(init, _signed_loss, k)
+        weighted = _run(init, _signed_class_loss, k)
+        assert max(float((p - q).abs().max()) for p, q in zip(weighted, init)) > 1e-3
+        for p, q in zip(signed, weighted):
+            assert torch.allclose(p, q, rtol=0, atol=1e-12)
+        U, W, v = signed
+        assert abs(float(_out(U, W, v, _signed_inputs()[1]) + _out(U, W, v, XS[0]))) < 1e-12
+        zero = _quantities(U, W, v, _signed_inputs()[2], lambda f: -1.0 / (1 + torch.exp(f)))
+        assert float(_out(U, W, v, _signed_inputs()[2])) == 0.0
+        assert torch.allclose(zero[4], -0.5 * v, rtol=0, atol=1e-12)

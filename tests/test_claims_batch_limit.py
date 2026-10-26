@@ -256,7 +256,7 @@ def test_claims_statements():
     assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
     # the weighted claim: the exact identity for every aggregation, the limit at the class σ b, the tanh instance
     ident = BATCH_MLP_TANH_WEIGHTED.lean_identity
-    assert "Programs.Agg c.B B σ dl c.dl" in ident and "c.momLim (c.outIdx (t * c.P + σ b))" in ident
+    assert "Programs.Agg c.B B σ (fun _ => 1) dl c.dl" in ident and "c.momLim (c.outIdx (t * c.P + σ b))" in ident
     assert "(B' : ℝ) * mult u / B" in ident and "NonDegenerate" not in ident
 
 

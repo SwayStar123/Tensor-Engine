@@ -3,8 +3,8 @@
    Backward for a loss derivative ℓ' (the derivatives of ℓ ∘ f, `Grad.lean`): ∂ℓ/∂v_i = ℓ'(f) act(h2_i)/n,
    ∂ℓ/∂W_ij = δh2_i act(h1_j)/(n √n), ∂ℓ/∂U_ij = δx1_i act'(h1_i) x_j / n with δh2 = ℓ'(f) v act'(h2),
    δx1 = `Ops.linearT (1/√n) W δh2`. Shared by the batch SGD (`BatchLimit`) and batch Muon (`MuonBatch`) programs;
-   a batch-mean of per-sample gradients over an expanded batch is the distinct batch's with aggregated loss
-   derivatives (`meanGrad*_agg`). -/
+   a batch-mean of per-sample gradients over an expanded batch (sample b: input s_b x_(σ b), s_b a sign with
+   act(s z) = s act(z)) is the distinct batch's with aggregated loss derivatives (`*_smul`, `meanGrad*_agg`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Fibers
@@ -109,33 +109,99 @@ lemma netGradV_dl (i : Fin n) :
 
 end Linear
 
+section Sign
+
+variable {act dact : ℝ → ℝ} {n d : ℕ} (s : ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
+  (x : Fin d → ℝ)
+
+lemma netH1_smul (i : Fin n) : netH1 U (fun j => s * x j) i = s * netH1 U x i := by
+  rw [netH1_apply, netH1_apply, Finset.mul_sum]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+variable {s} (hs : ∀ z, act (s * z) = s * act z)
+include hs
+
+/-- An input scaled by a sign s (act(s z) = s act(z): s = ±1 for an odd act, s = 0 when act(0) = 0) scales h2. -/
+lemma netH2_smul (i : Fin n) : netH2 act W U (fun j => s * x j) i = s * netH2 act W U x i := by
+  rw [netH2_apply, netH2_apply]
+  simp only [netH1_smul, hs, mul_left_comm (W i _) s, ← Finset.mul_sum]
+  ring
+
+lemma netOut_smul : netOut act W U v (fun j => s * x j) = s * netOut act W U v x := by
+  rw [netOut_apply, netOut_apply]
+  simp only [netH2_smul W U x hs, hs, mul_left_comm (v _) s, ← Finset.mul_sum]
+  ring
+
+lemma netGradV_smul (dlb : ℝ → ℝ) (i : Fin n) :
+    netGradV act dlb W U v (fun j => s * x j) i
+      = s * dlb (s * netOut act W U v x) * netGradV act (fun _ => 1) W U v x i := by
+  unfold netGradV
+  rw [netOut_smul W U v x hs, netH2_smul W U x hs, hs]
+  ring
+
+variable (hds : s ≠ 0 → ∀ z, dact (s * z) = dact z)
+include hds
+
+/-- The per-sample W-gradient of the scaled input is s times the gradient of the input with the loss derivative
+    f ↦ ℓ'(s f) (act' even when s = −1; for s = 0 both vanish). -/
+lemma netGradW_smul (dlb : ℝ → ℝ) (i j : Fin n) :
+    netGradW act dact dlb W U v (fun k => s * x k) i j
+      = s * dlb (s * netOut act W U v x) * netGradW act dact (fun _ => 1) W U v x i j := by
+  unfold netGradW netDelta2
+  rw [netOut_smul W U v x hs, netH1_smul, hs]
+  by_cases h0 : s = 0
+  · simp [h0]
+  · rw [netH2_smul W U x hs, hds h0]
+    ring
+
+lemma netGradU_smul (dlb : ℝ → ℝ) (i : Fin n) (k : Fin d) :
+    netGradU act dact dlb W U v (fun j => s * x j) i k
+      = s * dlb (s * netOut act W U v x) * netGradU act dact (fun _ => 1) W U v x i k := by
+  by_cases h0 : s = 0
+  · unfold netGradU
+    simp [h0]
+  · have e : netGradU act dact dlb W U v (fun j => s * x j) i k
+        = s * netGradU act dact (fun f => dlb (s * f)) W U v x i k := by
+      unfold netGradU netDx1 netDelta2
+      simp only [netOut_smul W U v x hs, netH2_smul W U x hs, netH1_smul, hds h0]
+      ring
+    rw [e, netGradU_dl act dact (fun f => dlb (s * f)) W U v x i k]
+    ring
+
+end Sign
+
 section Agg
 
-variable (act dact : ℝ → ℝ) {n d B B' : ℕ} {σ : ℕ → ℕ} {dl dl' : ℕ → ℝ → ℝ} (hB : 0 < B') (hle : B' ≤ B)
-  (h : Agg B' B σ dl dl') (x : ℕ → Fin d → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
-include hB hle h
+variable (act dact : ℝ → ℝ) {n d B B' : ℕ} {σ : ℕ → ℕ} {s : ℕ → ℝ} {dl dl' : ℕ → ℝ → ℝ} (hB : 0 < B')
+  (hB0 : 0 < B) (h : Agg B' B σ s dl dl') (hs : ∀ b < B, ∀ z, act (s b * z) = s b * act z)
+  (hds : ∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) (x : ℕ → Fin d → ℝ) (W : Fin n → Fin n → ℝ)
+  (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ)
+include hB hB0 h hs
 
-/-- The batch-mean of the per-sample W-gradients over an expanded batch is the distinct batch's, aggregated. -/
+/-- The batch-mean of the per-sample v-gradients over an expanded batch (sample b: input s_b x_(σ b)) is the distinct
+    batch's, aggregated. -/
+lemma meanGradV_agg (i : Fin n) :
+    1 / (B : ℝ) * ∑ b : Fin B, netGradV act (dl b) W U v (fun k => s b * x (σ b) k) i
+      = 1 / (B' : ℝ) * ∑ u : Fin B', netGradV act (dl' u) W U v (x u) i := by
+  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradV_smul W U v (x (σ b)) (hs b b.2) (dl b) i),
+    Finset.sum_congr rfl (fun (u : Fin B') _ => netGradV_dl act (dl' u) W U v (x u) i)]
+  exact mean_agg hB hB0 h (fun u => netOut act W U v (x u)) (fun u => netGradV act (fun _ => 1) W U v (x u) i)
+
+include hds
+
 lemma meanGradW_agg (i j : Fin n) :
-    1 / (B : ℝ) * ∑ b : Fin B, netGradW act dact (dl b) W U v (x (σ b)) i j
+    1 / (B : ℝ) * ∑ b : Fin B, netGradW act dact (dl b) W U v (fun k => s b * x (σ b) k) i j
       = 1 / (B' : ℝ) * ∑ u : Fin B', netGradW act dact (dl' u) W U v (x u) i j := by
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradW_dl act dact (dl b) W U v (x (σ b)) i j),
+  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradW_smul W U v (x (σ b)) (hs b b.2) (hds b b.2) (dl b) i j),
     Finset.sum_congr rfl (fun (u : Fin B') _ => netGradW_dl act dact (dl' u) W U v (x u) i j)]
-  exact mean_agg hB hle h (fun u => netOut act W U v (x u)) (fun u => netGradW act dact (fun _ => 1) W U v (x u) i j)
+  exact mean_agg hB hB0 h (fun u => netOut act W U v (x u)) (fun u => netGradW act dact (fun _ => 1) W U v (x u) i j)
 
 lemma meanGradU_agg (i : Fin n) (k : Fin d) :
-    1 / (B : ℝ) * ∑ b : Fin B, netGradU act dact (dl b) W U v (x (σ b)) i k
+    1 / (B : ℝ) * ∑ b : Fin B, netGradU act dact (dl b) W U v (fun j => s b * x (σ b) j) i k
       = 1 / (B' : ℝ) * ∑ u : Fin B', netGradU act dact (dl' u) W U v (x u) i k := by
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradU_dl act dact (dl b) W U v (x (σ b)) i k),
+  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradU_smul W U v (x (σ b)) (hs b b.2) (hds b b.2) (dl b) i k),
     Finset.sum_congr rfl (fun (u : Fin B') _ => netGradU_dl act dact (dl' u) W U v (x u) i k)]
-  exact mean_agg hB hle h (fun u => netOut act W U v (x u)) (fun u => netGradU act dact (fun _ => 1) W U v (x u) i k)
-
-lemma meanGradV_agg (i : Fin n) :
-    1 / (B : ℝ) * ∑ b : Fin B, netGradV act (dl b) W U v (x (σ b)) i
-      = 1 / (B' : ℝ) * ∑ u : Fin B', netGradV act (dl' u) W U v (x u) i := by
-  rw [Finset.sum_congr rfl (fun (b : Fin B) _ => netGradV_dl act (dl b) W U v (x (σ b)) i),
-    Finset.sum_congr rfl (fun (u : Fin B') _ => netGradV_dl act (dl' u) W U v (x u) i)]
-  exact mean_agg hB hle h (fun u => netOut act W U v (x u)) (fun u => netGradV act (fun _ => 1) W U v (x u) i)
+  exact mean_agg hB hB0 h (fun u => netOut act W U v (x u)) (fun u => netGradU act dact (fun _ => 1) W U v (x u) i k)
 
 end Agg
 

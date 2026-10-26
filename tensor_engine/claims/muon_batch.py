@@ -238,8 +238,8 @@ MUON_BATCH_DEPENDENT = Claim(
                "the configuration with d = 1 and inputs x_b = (b + 1) (`depCfg`, B > d for B ≥ 2) satisfies RidgeSep for "
                "tanh' (`ridgeSep_tanh`: nonzero inputs, pairwise distinct up to sign) and tanh' is tanh's derivative; the "
                "other hypotheses hold for tanh with the logistic loss as in `muon_batch_witness`; its Gram matrix is "
-               "singular at B = 2, so `muon_batch_limit` does not apply. Not covered: a zero input or x_a = −x_b. Not "
-               "formalized: as in `muon_batch_limit`."),
+               "singular at B = 2, so `muon_batch_limit` does not apply. Zero inputs and x_a = −x_b (exactly zero forward "
+               "pivots): signed deduplication, `muon_batch_tanh_weighted`. Not formalized: as in `muon_batch_limit`."),
     terms=(),
     lean_identity=_l("""
 (∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
@@ -326,11 +326,13 @@ MUON_BATCH_REPEATED = Claim(
     name="muon_batch_repeated",
     used_by=("repeated inputs in a batch: `muon_batch_limit` and `muon_batch_dependent` do not cover a batch in which "
              "a sample is repeated (its forward pivots are zero)"),
-    statement=("(1) Exact, every width n, T, μ, ks, λ, η, ε0, activation and per-sample losses: an EXPANDED batch "
-               "(`MuonBatch.expCfg C B σ`: the same T and d, B samples, sample b has the input x_(σ b) of the distinct "
-               "batch C, B_C ≤ B) with per-sample loss derivatives ℓ'_b trains exactly like C with the aggregated "
-               "derivatives ℓ̃'_u = (B_C/B) Σ_(σ b = u) ℓ'_b (`Programs.Agg`): the batch-mean gradients agree (`mean_exp`; each "
-               "per-sample gradient is linear in ℓ'_b(f_b)), so the executed state (SGD on U and v, Muon on W: they see "
+    statement=("(1) Exact, every width n, T, μ, ks, λ, η, ε0 and per-sample losses: an EXPANDED batch "
+               "(`MuonBatch.expCfg C B σ s`: the same T and d, B samples, sample b has the input s_b x_(σ b) of the "
+               "distinct batch C, B_C ≤ B, with signs s_b such that act(s_b z) = s_b act(z) and, if s_b ≠ 0, act'(s_b z) = "
+               "act'(z): copies (s_b = 1, any act), antipodal copies (s_b = −1, act odd, act' even) and zero inputs "
+               "(s_b = 0, act(0) = 0)) with per-sample loss derivatives ℓ'_b trains exactly like C with the aggregated "
+               "derivatives ℓ̃'_u(f) = (B_C/B) Σ_(σ b = u) s_b ℓ'_b(s_b f) (`Programs.Agg`): each per-sample gradient is "
+               "s_b ℓ'_b(s_b f) times the class's gradient for the loss derivative 1 (`BatchLimit.netGrad*_smul`), so the executed state (SGD on U and v, Muon on W: they see "
                "the gradients only) after t steps from the initial arrays is the same (`muState_exp`; the expanded "
                "batch's program has more instructions, its initial arrays are those of the smaller program because the "
                "first d + 1 columns are row sums of the matrices 1..d + 1: `muRw_init`). (2) The m-fold repetition "
@@ -344,15 +346,16 @@ MUON_BATCH_REPEATED = Claim(
                "(`rep_gram_singular`), so this is a case `muon_batch_limit` does not cover; the witness family "
                "(standard basis, any T and B ≥ 1, any m ≥ 2) has the distinct batch's Gram matrix nonsingular and the "
                "repeated one's singular. Unequal multiplicities, and repeats of dependent distinct inputs (B > d): "
-               "`muon_batch_tanh_weighted`. The statement is about the output; the other "
+               "`muon_batch_tanh_weighted` (also antipodal and zero inputs). The statement is about the output; the other "
                "trained quantities of the distinct batch transfer the same way (not formalized)."),
     terms=(),
     lean_identity=_l("""
-(∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (dl dl' : ℕ → ℝ → ℝ) (hB : 0 < C.B) (hle : C.B ≤ B),
-   Programs.Agg C.B B σ dl dl' → ∀ (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
-   (Ws : Programs.Idx ((§expCfg C B σ).lay.tK + 1) n → ℝ) (t : ℕ),
-   §muState (§expCfg C B σ) μ ks act dact dl η lam Ws ε0 t
-     = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ hle) Ws) ε0 t) ∧
+(∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hB : 0 < C.B)
+   (hle : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
+   (∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) → ∀ (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ) {n : ℕ}
+   (Ws : Programs.Idx ((§expCfg C B σ s).lay.tK + 1) n → ℝ) (t : ℕ),
+   §muState (§expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t
+     = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ s hle) Ws) ε0 t) ∧
 (∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
   0 < C.B → §FwdCond C act dact →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
@@ -372,44 +375,52 @@ MUON_BATCH_REPEATED = Claim(
 )
 
 _TANH = "Real.tanh (fun y => 1 - Real.tanh y ^ 2)"
-_EXP = "(§muState (§expCfg C B σ) μ ks " + _TANH + " (fun b => Programs.GenX.ylogistic (ys (σ b))) η lam Ws ε0 t)"
+_EXP = "(§muState (§expCfg C B σ s) μ ks " + _TANH + " (fun b => Programs.GenX.ylogistic (ys b)) η lam Ws ε0 t)"
 
 MUON_BATCH_TANH_WEIGHTED = Claim(
     name="muon_batch_tanh_weighted",
-    used_by=("non-vacuity of `muon_batch_limit` for a SINGULAR input Gram matrix with UNEQUAL multiplicities: the "
-             "weighted limit of batch Muon"),
+    used_by=("non-vacuity of `muon_batch_limit` for ANY batch whose nonzero inputs are, up to sign, distinct ones "
+             "meeting the dependent-input condition: repeated, antipodal and zero inputs, unequal multiplicities"),
     statement=("Configuration: B_C ≥ 1 distinct samples (inputs x_u ∈ ℝ^d nonzero and pairwise distinct up to sign, "
-               "`AdamBatch.SignDistinct`, of any rank: B_C > d allowed; labels y_u ≠ 0), an expanded batch of B samples b with input x_(σ b) and label y_(σ b) (`expCfg C B σ`), every "
-               "class u < B_C with m_u ≥ 1 samples (unequal m_u allowed), tanh with the logistic loss ℓ'_b = y_b dlogistic(y_b ·) (`ylogistic`), η ≠ 0, ε0 ≥ 0, μ ≠ −1, "
-               "any T, ks, λ. With the distinct batch's class-u loss derivative weighted by B_C m_u / B, the executed output "
-               "of the expanded batch on its sample b after t ≤ T executed Muon steps converges in probability to the limit "
-               "moment of the weighted distinct batch at the class σ b (forward pivots: `muon_batch_dependent`'s argument with "
-               "`ridgeSep_tanh`). Non-vacuity (second conjunct): for every T, the inputs (1), (2) of ℝ¹ (`depCfg T 2`, "
-               "B_C = 2 > d = 1, singular distinct Gram matrix) with σ = 0, 0, 1 (multiplicities 2, 1) meet the fiber and "
-               "input hypotheses with unequal multiplicities. Not covered: a zero input or x_a = −x_b. The statement is "
-               "about the output."),
+               "`AdamBatch.SignDistinct`, of any rank: B_C > d allowed) and an expanded batch of B samples b with input "
+               "s_b x_(σ b) (s_b ∈ {1, −1, 0}: a copy, an antipodal copy or a zero input; `expCfg C B σ s`) and label y_b, "
+               "whose signed labels agree on each class (s_b y_b = κ_(σ b) when s_b ≠ 0, κ_u ≠ 0), every class u < B_C "
+               "with m_u ≥ 1 samples of nonzero sign (unequal m_u allowed), tanh with the logistic loss ℓ'_b = y_b "
+               "dlogistic(y_b ·) (`ylogistic`), η ≠ 0, ε0 ≥ 0, μ ≠ −1, any T, ks, λ. The executed output of the expanded "
+               "batch on its sample b after t ≤ T executed Muon steps converges in probability to s_b times the limit "
+               "moment, at the class σ b, of the distinct batch with labels κ_u and loss derivatives weighted by "
+               "B_C m_u / B (tanh odd, tanh' even: s_b ylogistic(y_b)(s_b f) = ylogistic(κ_u)(f), `agg_fibers`; a zero "
+               "sample adds nothing to the gradients and its output is 0 at every width; forward pivots: "
+               "`muon_batch_dependent`'s argument with `ridgeSep_tanh`). Every batch of tanh / logistic samples whose "
+               "labels are consistent under x ↦ −x is of this form. Non-vacuity (second conjunct): for every T, the "
+               "inputs (1), (2) of ℝ¹ (`depCfg T 2`, B_C = 2 > d = 1, singular distinct Gram matrix) with the four "
+               "samples of `signed_fibers_witness` (σ = 0, 0, 0, 1; signs 1, −1, 0, 1; labels 1, −1, 1, 1; "
+               "multiplicities 2, 1). Not covered: inconsistent signed labels in a class. The statement is about the "
+               "output."),
     terms=(),
     lean_identity=_l("""
-(∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (ys : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
-  (∀ b < B, σ b < C.B) → (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u).card = mult u) →
-  (∀ u < C.B, 0 < mult u) → (∀ u < C.B, ys u ≠ 0) → 0 < C.B → Programs.AdamBatch.SignDistinct C.B C.x →
+(∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
+  (∀ b < B, σ b < C.B) → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+  (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
+  (∀ u < C.B, 0 < mult u) → (∀ u < C.B, κ u ≠ 0) → 0 < C.B → Programs.AdamBatch.SignDistinct C.B C.x →
   η ≠ 0 → 0 ≤ ε0 → μ ≠ -1 →
   ∀ t ≤ C.T, ∀ b < B, ∀ (ε : ℝ), 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw ((§expCfg C B σ).lay.tK + 1) n {Ws | ε ≤
+    Filter.Tendsto (fun n => Programs.matsLaw ((§expCfg C B σ s).lay.tK + 1) n {Ws | ε ≤
         |BatchLimit.netOut Real.tanh """ + _EXP + """.2.1 """ + _EXP + """.1
-            """ + _EXP + """.2.2.1 ((§expCfg C B σ).x b)
-          - §muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) """ + _TANH + """
-              (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (ys u) f) η lam
+            """ + _EXP + """.2.2.1 ((§expCfg C B σ s).x b)
+          - s b * §muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) """ + _TANH + """
+              (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (κ u) f) η lam
               (C.lay.outIdx (t * C.B + σ b))|})
       Filter.atTop (nhds 0)) ∧
-(∀ T : ℕ,
-  let σ : ℕ → ℕ := fun b => if b < 2 then 0 else 1
+(∀ T : ℕ, Programs.AdamBatch.SignDistinct (§depCfg T 2).B (§depCfg T 2).x ∧
+  (Matrix.of fun a b : Fin (§depCfg T 2).B => (§depCfg T 2).ker a b).det = 0) ∧
+(let σ : ℕ → ℕ := fun b => if b < 3 then 0 else 1
+  let s : ℕ → ℝ := fun b => if b = 1 then -1 else if b = 2 then 0 else 1
+  let ys : ℕ → ℝ := fun b => if b = 1 then -1 else 1
   let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
-  (∀ b < 3, σ b < (§depCfg T 2).B) ∧
-    (∀ u < (§depCfg T 2).B, ((Finset.range 3).filter fun b => σ b = u).card = mult u) ∧
-    (∀ u < (§depCfg T 2).B, 0 < mult u) ∧ mult 0 ≠ mult 1 ∧
-    Programs.AdamBatch.SignDistinct (§depCfg T 2).B (§depCfg T 2).x ∧
-    (Matrix.of fun a b : Fin (§depCfg T 2).B => (§depCfg T 2).ker a b).det = 0)
+  (∀ b < 4, σ b < 2) ∧ (∀ b < 4, s b = 1 ∨ s b = -1 ∨ s b = 0) ∧ (∀ b < 4, s b ≠ 0 → s b * ys b = 1) ∧
+    (∀ u < 2, ((Finset.range 4).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
+    mult 0 ≠ mult 1 ∧ s 1 = -1 ∧ s 2 = 0)
 """),
 )
 
