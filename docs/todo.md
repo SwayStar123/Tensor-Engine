@@ -151,9 +151,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (b) `Heads` class membership for `fz`/`fo`/`bo`/`bz`; (c) a derived, oracle-checked closed form (⟨H_r, H_t⟩ ≠ δ
      after step 1); (d) the Heads Gram table and chain;
    - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
-     (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Open: dependent
-     distinct inputs and B > d for Adam and Muon (missing: `gram_pivots` without the nonsingular-Gram hypothesis).
-     ReLU remains excluded (`KinksOK` fails);
+     (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
+     inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
+     pairwise distinct up to sign). Open: zero inputs (missing: drop-sample Dedup) and antipodal inputs (missing:
+     signed Dedup; labels inconsistent under the sign zero the aggregated ℓ'). ReLU remains excluded (`KinksOK` fails);
    - AdamBatch/Grad.lean: `sGrad*_hasDerivAt`, `bH2_perturbW`, `bH1_perturbU` duplicate `BatchLimit.netGrad*_hasDerivAt`,
      `netH2_perturbW`, `netH1_perturbU`; express `gradV/W/U` as batch means of `BatchLimit.netGrad*` and reuse them;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;

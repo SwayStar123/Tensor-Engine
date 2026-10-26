@@ -874,10 +874,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   the batch-mean gradient history, limit under nonzero transposed pivots (`adam_batch_limit`); forward pivots ⇒
   transposed pivots (`adam_batch_pivots`); tanh + logistic under the forward-pivot condition (`adam_batch_tanh_logistic`);
   DIAGONAL batches x_b = λ_b e_σ(b) (σ injective, so d ≥ B): every pivot proved, hypothesis-free limit
-  (`adam_batch_diag_pivots`, `adam_batch_tanh_diag`); any batch with a NONSINGULAR input Gram (d ≥ B): every pivot proved
+  (`adam_batch_diag_pivots`); any batch with a NONSINGULAR input Gram (d ≥ B): every pivot proved
   by a first-order argument (Adam's update has a positive derivative in its newest gradient entry), hypothesis-free limit
-  for tanh + logistic, witness on a growing B ray (`adam_batch_gram_pivots`, `adam_batch_tanh_gram`). Open: dependent
-  distinct inputs and B > d with distinct inputs (forward pivots can be 0; repeated inputs: round 6 below); U_t as a selectable quantity
+  (`adam_batch_gram_pivots`). Task 12: any rank, B > d allowed: a zero forward pivot forces a ridge relation
+  act'(⟨u,x_b⟩)x_b = Σ β_i act'(⟨u,x_i⟩)x_i near every point, which tanh' excludes for nonzero inputs pairwise distinct
+  up to sign (`adam_batch_sep_pivots`, `adam_batch_tanh_dependent`, witness x_b = b + 1 ∈ ℝ¹; nonsingular Gram and
+  diagonal inputs are special cases, `signDistinct_of_gram`, `DiagInputs.signDistinct`). Linear dependence alone does
+  not zero a pivot; zero and antipodal inputs do. Open: zero and antipodal inputs; U_t as a selectable quantity
 - [x] Round 6 (T3), repeated inputs (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch with repeated inputs trains exactly like
   the batch of distinct inputs with aggregated loss derivatives (gradients, runs, outputs; every width); the infinite-width limit
   transfers (initial arrays and marginal of the Gaussian family); tanh + logistic with each of B' nonsingular-Gram samples repeated m
@@ -885,8 +888,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   finite-width quantities agree coordinatewise under deduplication (`adam_batch_dedup_quantities`), and their mixed-time
   degree-one empirical averages converge to the distinct-batch expectation (`adam_batch_tanh_repeated_avg`). Unequal
   multiplicities: exact weighted run identity (`adam_batch_tanh_weighted`) and the weighted limit with pivots
-  discharged (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight). Dependent distinct
-  inputs and B > d remain open.
+  discharged (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight), now for distinct
+  inputs that are only sign-distinct.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
 - [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, tanh `adam_mlp_tanh_network_law`; shared transport `netLaw_tendsto`)
 - Open: ε → 0; that the limit moves
@@ -905,11 +908,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   every width (`muon_batch_executed`; `muon_orthogonalise_core` with (w+1)B columns), gradients (`muon_batch_gradient`);
   limit under round 3's act conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1 and a NONSINGULAR input Gram (so d ≥ B): τ*_w > 0, moments,
   averages and outputs converge (`muon_batch_limit`; new generic pivot lemmas `pivot_ne_of_shift`, `exists_coords`);
-  witness for every B, T (`muon_batch_witness`). Not covered: B > d, dependent distinct inputs (repeated inputs and
-  the rank cap: round 6 below). Newton–Schulz band caveat as above
+  witness for every B, T (`muon_batch_witness`). Dependent inputs and B > d (task 12): `muon_batch_dependent` (ridge
+  relation at Z exactly, since U takes SGD steps; witness `depCfg`, singular Gram). Not covered: zero and antipodal
+  inputs. Newton–Schulz band caveat as above
 - [x] Round 6 (T3), repeated inputs (`muon_batch_repeated`): the m-fold repeated batch has the executed state of the distinct batch
-  (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Not covered: B > d
-  with distinct inputs, dependent inputs. Unequal multiplicities: `muon_batch_tanh_weighted` (output; MuonBatch takes per-sample ℓ'_b).
+  (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Takes `FwdCond`
+  (nonsingular Gram or ridge separation). Unequal multiplicities: `muon_batch_tanh_weighted` (output; MuonBatch takes per-sample ℓ'_b).
 - [x] Round 6 (T3), rank-capped Muon (`muon_rank_cap`, `Proofs/MuonBatch/RankCap.lean`): rank g ≤ R implies ‖orthogonalise g‖_F² ≤ (121/100)² R
   for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 7/2500}; exact trace
   identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
