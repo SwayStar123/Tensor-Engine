@@ -1,7 +1,6 @@
 /- The earlier uses of each family of the attention program by tag (the classes read off `attnUse`, the order off the
    numbering's encoding), for the step-2 evaluation. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.Classes
 import TensorEngine.Proofs.AttentionLimit.Forms
 
 open Finset
@@ -16,21 +15,8 @@ variable {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → 
 
 /-- The order of the positions: rank first, encoding second. -/
 lemma idx_lt_iff (a b : Tag S d T) :
-    (numbering S d T).idx a < (numbering S d T).idx b ↔ (a.rk < b.rk ∨ (a.rk = b.rk ∧ a.enc < b.enc)) := by
-  have h : (numbering S d T).idx a < (numbering S d T).idx b ↔ Tag.key a < Tag.key b := by
-    show Tag.idx a < Tag.idx b ↔ _
-    constructor
-    · intro h
-      by_contra hn
-      rcases (not_lt.1 hn).lt_or_eq with hl | he
-      · exact absurd h (Nat.lt_asymm (Tag.idx_lt_of_key hl))
-      · have := Tag.key_inj he
-        subst this
-        exact lt_irrefl _ h
-    · exact Tag.idx_lt_of_key
-  rw [h]
-  unfold Tag.key
-  rw [Prod.Lex.toLex_lt_toLex]
+    (numbering S d T).idx a < (numbering S d T).idx b ↔ (a.rk < b.rk ∨ (a.rk = b.rk ∧ a.enc < b.enc)) :=
+  Programs.AttnNet.Numbering.ofKey_idx_lt_iff _ _ a b
 
 /-- Earlier uses in one forward family are exactly those earlier in the numbering's encoding. -/
 lemma mem_sameBefore_fo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :

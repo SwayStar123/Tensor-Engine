@@ -65,6 +65,7 @@ theorem heads_onehot_embedding_identity_holds : heads_onehot_embedding_identity 
 theorem heads_step2_limit_identity_holds : heads_step2_limit_identity :=
   ⟨fun η y => ⟨Programs.Heads.Hs.hd_sc1 η y, Programs.Heads.Hs.hd_f1 η y, Programs.Heads.Hs.hd_dP1 η y,
     Programs.Heads.Hs.hd_gh10 η y, Programs.Heads.Hs.hd_gh21 η y, Programs.Heads.Hs.hd_sc2 η y,
-    Programs.Heads.Hs.hd_exec_score2 η y, Programs.Heads.Hs.hd_exec_gram21 η y⟩, Programs.Heads.Hs.hd_witness⟩
+    Programs.Heads.Hs.hd_exec_score2 η y, Programs.Heads.Hs.hd_exec_gram21 η y⟩,
+    fun H η => Programs.Heads.Hs.hd_sc2_e0 η H, Programs.Heads.Hs.hd_witness⟩
 
 end TensorEngine

@@ -7,7 +7,7 @@
    * a G-var is its Gaussian part plus, for Ż coefficients along Cholesky rows of earlier opposite uses, the inputs of
      those uses (`Z_gauss`): Yang's W Wᵀ x / n ≈ x without knowing the Cholesky factor;
    * linear forms evaluated on the G-vars (`ins`) and their covariances with a coordinate (`cov`, `cxA_cov`). -/
-import TensorEngine.Proofs.AttentionLimit.Chol
+import TensorEngine.Proofs.AttentionLimit.LinForm
 
 set_option linter.unusedSectionVars false
 set_option linter.deprecated false

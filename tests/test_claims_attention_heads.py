@@ -18,7 +18,8 @@ acting on the concatenation of the heads (blocks W_O^h, multiplier 1/√n), read
   * `test_limit_numeric`: the executed moments approach the limit row map (Monte Carlo) with shrinking errors;
   * `test_init_scores_vanish`: at init every head's limit scores are 0 and its attention uniform (`heads_init_uniform`);
     `test_first_step_shrinks`: the executed dP_0 and the executed scores after ONE step shrink with the width (the proved
-    `heads_first_step_attention`); `test_scores_delayed`: numeric only: the limit scores are nonzero from the second step.
+    `heads_first_step_attention`); `test_scores_delayed`: numerically the limit scores are nonzero from the second step (closed form:
+    `heads_step2_limit`, `test_step2_closed_form_oracle`).
 """
 from __future__ import annotations
 
@@ -39,7 +40,7 @@ from tensor_engine.claims import (HEADS_BACKWARD_IS_GRADIENT, HEADS_FIRST_STEP_A
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
 
-from .tp_helpers import _limit_m, _moment
+from .tp_helpers import _limit_exact, _limit_m, _moment
 
 torch.set_num_threads(1)
 D = torch.float64
@@ -398,11 +399,12 @@ def test_claims_present_and_honest():
     assert "one-hot" in HEADS_ONEHOT_EMBEDDING.statement.lower()
     assert "Programs.Heads.hdMomStar_sc_zero" in __import__("tensor_engine.claims.attention_heads",
                                                             fromlist=["x"]).EXTRA_THEOREMS
-    # step 2: no hypothesis on the target, the executed scores, a witness with two heads, and what is not covered
+    # step 2: no hypothesis on the target, the executed scores, a witness for every H, and what is not covered
     step2 = " ".join(HEADS_STEP2_LIMIT.lean_identity.split())
-    assert step2.startswith("(∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)") and "≠" not in step2
+    assert step2.startswith("(∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)") and "≠" not in step2.split("1 ≤ H →")[0]
     for needle in ("Programs.Heads.nSc", "Programs.Heads.exSt", "Programs.CvP", "Step2H.score2", "Step2H.Gam",
-                   "= 37 / 4", "(37 / 4))"):
+                   "Step2H.e0", "60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4", "1 ≤ H →",
+                   "(H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0", "(H * (30 * H ^ 2 - 15 * H - 16) / 16))"):
         assert needle in step2, needle
     for needle in ("ANY target", "no finite-width rate", "repeated tokens not covered", "no Adam", "H -> inf"):
         assert needle in HEADS_STEP2_LIMIT.statement, needle
@@ -570,7 +572,7 @@ def test_init_scores_vanish():
 def test_scores_delayed():
     """With several heads and a trained embedding the limit scores stay 0 through the first SGD step (dP_0 = <gA_0,
     V_0>_n is a correlation of independent Gaussians: PROVED, `heads_first_step_attention`) and are nonzero from the second
-    step on (numeric only, NOT proved): feature learning in attention is delayed by one step. Stable under the Monte Carlo
+    step on (numeric here; the step-2 closed form is `heads_step2_limit`): feature learning in attention is delayed by one step. Stable under the Monte Carlo
     seed."""
     S, d, H, T = 2, 2, 2, 2
     x, y, tok = _setup(S, d, T, seed=3)
@@ -625,16 +627,14 @@ def step2_mirror(H, eta, y, kw=4):
 
 def test_step2_closed_form_oracle():
     """`heads_step2_limit`: the exact limit row map of the multi-head program (every G-var a linear form in the
-    Gaussian row, experiments/attn_rowmap_oracle.py `limit_exact`) has the step-1 outputs, dP_1, the embedding Gram
+    Gaussian row, tests/tp_helpers.py `_limit_exact`) has the step-1 outputs, dP_1, the embedding Gram
     <H_1, H_2> and the step-2 scores of the closed form `Step2H`, for several H, S, targets with vanishing leading
-    entries and the zero target (no pivot hypothesis), and the witness 37/4. A closed form missing one of the four
+    entries and the zero target (no pivot hypothesis), and the S = 2, y = e_0 factorisation and witness of the claim. A closed form missing one of the four
     contributions of the step-1 backward signal to the embedding Gram is caught."""
-    from experiments.attn_rowmap_oracle import limit_exact
-
     def mismatch(mirror, H, eta, y):
         S = len(y)
         ap = HeadsProgram(H, S, S, 2, np.eye(S), eta, np.asarray(y, dtype=float))
-        _, m = limit_exact(ap.prog())
+        _, m = _limit_exact(ap.prog())
         get = lambda tag: m[ap.idx[tag]]                                        # noqa: E731
         cf = mirror(H, eta, y)
         err = [abs(get(("fm", 1, p)) - cf["f1"][p]) for p in range(S)]
@@ -647,9 +647,24 @@ def test_step2_closed_form_oracle():
              (2, 0.4, (0.0, 0.9, -0.3)), (1, 0.4, (0.0, 0.0, 0.5)), (2, 0.5, (0.0, 0.0, 0.0)))
     for H, eta, y in cases:
         assert mismatch(step2_mirror, H, eta, y) < 1e-12, (H, eta, y)
-    assert abs(step2_mirror(2, 0.5, (1.0, 0.0))["score2"][1, 0] - 37 / 4) < 1e-12        # the Lean witness
+    for H in (1, 2, 3, 5):                                                       # the Lean factorisation / witness
+        for eta in (0.5, 0.37):
+            cf = 2 * H * eta ** 3 * (60 * H ** 2 * eta ** 3 - 15 * H * eta ** 2 - 4)
+            assert abs(step2_mirror(H, eta, (1.0, 0.0))["score2"][1, 0] - cf) < 1e-9
+        assert abs(step2_mirror(H, 0.5, (1.0, 0.0))["score2"][1, 0] - H * (30 * H ** 2 - 15 * H - 16) / 16) < 1e-9
 
     assert mismatch(lambda H, eta, y: step2_mirror(H, eta, y, kw=3), 2, 0.37, (0.8, -0.55, 0.3)) > 1e-3
+
+
+def test_limit_exact_matches_monte_carlo():
+    """`_limit_exact` is the limit row map `_limit_m` evaluates by Monte Carlo: on a two-head one-hot program
+    their limit moments agree within the Monte Carlo error."""
+    S, d, H, T = 2, 2, 2, 1
+    x, y, _ = _setup(S, d, T, seed=5)
+    _, exact = _limit_exact(HeadsProgram(H, S, d, T, x, ETA, y).prog())
+    _, _, _, mc = _limit_m(HeadsProgram(H, S, d, T, x, ETA, y).prog(), samples=400_000, seed=0)
+    err = max(abs(a - b) / (1 + abs(a)) for a, b in zip(exact, mc))           # ~0.009 at 4e5 samples, shrinks as 1/sqrt
+    assert err < 0.02 and max(abs(a) for a in exact) > 2, err
 
 
 @pytest.mark.slow

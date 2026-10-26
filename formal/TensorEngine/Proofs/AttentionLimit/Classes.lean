@@ -1,7 +1,7 @@
 /- Instruction classes of a linear-coefficient program by tag (any `Numbering`, any `Spec`): the numbering is a bijection
    onto the first |Tag| positions, so a sum over earlier positions is a sum over earlier tags (`sameSum_eq`,
    `oppSum_eq`), and the class (matrix and orientation) of an instruction is read off `Spec.use` (`cls_idx_eq_iff`,
-   `cls_idx_opp_iff`). -/
+   `cls_idx_opp_iff`). `Numbering.ofKey` numbers a label type by (rank, injective encoding). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.LinProg
 
@@ -12,6 +12,62 @@ noncomputable section
 namespace TensorEngine.Programs.AttnNet
 
 open GenX
+
+/-! ### The numbering by (rank, encoding) -/
+
+section OfKey
+
+variable {Tag : Type} [Fintype Tag] (rk enc : Tag → ℕ)
+
+/-- The number of labels below a in the lexicographic order of (rank, encoding). -/
+def keyIdx (a : Tag) : ℕ := (univ.filter fun b => toLex (rk b, enc b) < toLex (rk a, enc a)).card
+
+lemma keyIdx_lt {a b : Tag} (h : toLex (rk a, enc a) < toLex (rk b, enc b)) : keyIdx rk enc a < keyIdx rk enc b := by
+  unfold keyIdx
+  refine Finset.card_lt_card (Finset.ssubset_iff_of_subset ?_ |>.2 ⟨a, ?_, ?_⟩)
+  · intro c hc
+    simp only [mem_filter, mem_univ, true_and] at hc ⊢
+    exact lt_trans hc h
+  · simp [h]
+  · simp
+
+variable {enc} (henc : Function.Injective enc)
+include henc
+
+lemma keyIdx_lt_iff (a b : Tag) :
+    keyIdx rk enc a < keyIdx rk enc b ↔ toLex (rk a, enc a) < toLex (rk b, enc b) := by
+  refine ⟨fun h => ?_, keyIdx_lt rk enc⟩
+  by_contra hn
+  rcases (not_lt.1 hn).lt_or_eq with hl | he
+  · exact absurd h (Nat.lt_asymm (keyIdx_lt rk enc hl))
+  · obtain rfl : b = a := henc (show enc b = enc a by simpa using congrArg (fun z => (ofLex z).2) he)
+    exact lt_irrefl _ h
+
+/-- The numbering of a finite label type by rank first, an injective encoding second. -/
+def Numbering.ofKey : Numbering Tag where
+  idx := keyIdx rk enc
+  rk := rk
+  inj := fun a b h => by
+    rcases lt_trichotomy (keyIdx rk enc a) (keyIdx rk enc b) with hl | he | hg
+    · exact absurd h hl.ne
+    · by_contra hne
+      rcases lt_trichotomy (toLex (rk a, enc a)) (toLex (rk b, enc b)) with hl | hk | hg
+      · exact absurd h (keyIdx_lt rk enc hl).ne
+      · exact hne (henc (show enc a = enc b by simpa using congrArg (fun z => (ofLex z).2) hk))
+      · exact absurd h (keyIdx_lt rk enc hg).ne'
+    · exact absurd h hg.ne'
+  lt_card := fun a => by
+    unfold keyIdx
+    rw [← Finset.card_univ]
+    exact Finset.card_lt_card (Finset.ssubset_iff_of_subset (Finset.subset_univ _) |>.2 ⟨a, mem_univ a, by simp⟩)
+  mono := fun _ _ h => keyIdx_lt rk enc (Prod.Lex.toLex_lt_toLex.2 (Or.inl h))
+
+/-- The order of the positions: rank first, encoding second. -/
+lemma Numbering.ofKey_idx_lt_iff (a b : Tag) :
+    (Numbering.ofKey rk henc).idx a < (Numbering.ofKey rk henc).idx b ↔ rk a < rk b ∨ (rk a = rk b ∧ enc a < enc b) :=
+  (keyIdx_lt_iff rk henc a b).trans Prod.Lex.toLex_lt_toLex
+
+end OfKey
 
 section Generic
 
@@ -40,19 +96,6 @@ lemma sum_pos_tag {Tag : Type} [Fintype Tag] (N : Numbering Tag) (k : ℕ) (hk :
     exact ⟨a, Finset.mem_filter.2 ⟨Finset.mem_univ _, by omega⟩, Fin.ext (by simpa using ha)⟩
   · intro a _
     rfl
-
-/-- The matrix of any instruction is a shared one or its own fresh matrix. -/
-lemma pMat_val_cases {Tag : Type} [Fintype Tag] {W : ℕ} (N : Numbering Tag) (sp : Spec Tag W) (j : ℕ)
-    (hj : j < Fintype.card Tag) : ((pMat N sp j : Fin _) : ℕ) < W ∨ ((pMat N sp j : Fin _) : ℕ) = W + j := by
-  unfold pMat
-  rcases hl : N.lab j with _ | c
-  · right
-    simp [freshMat, hj.le]
-  · rcases hu : sp.use c with _ | ⟨w, b⟩
-    · right
-      simp [hu, freshMat, hj.le]
-    · left
-      simp [hu]
 
 /-- `Nat.pair` with a fixed first argument is strictly monotone in the second. -/
 lemma pair_fixed_lt (k a b : ℕ) : Nat.pair k a < Nat.pair k b ↔ a < b := by

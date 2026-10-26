@@ -48,7 +48,7 @@ from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_
 from tensor_engine.graph import Graph
 
 from .lean_runner import decode, failure, floats, requires_lean, run_lean_file
-from .tp_helpers import _limit_m, _moment
+from .tp_helpers import _limit_exact, _limit_m, _moment
 
 D = torch.float64
 ETA = 0.4
@@ -707,25 +707,29 @@ def test_adam_first_step_regimes():
     assert eps_large < 0.05 * sign_large                                                  # far below the sign regime
 
 
+def _exact(eta, y):
+    """The exact limit row map (`_limit_exact`) of the one-hot program (S = d = len(y), T = 2): the limit moments by
+    tag and the Gram of two tags' G-vars."""
+    S = len(y)
+    ap = AttnProgram(S, S, 2, np.eye(S), eta, np.asarray(y, dtype=float))
+    z, m = _limit_exact(ap.prog())
+    return (lambda tag: m[ap.idx[tag]]), (lambda a, b: (z[ap.idx[a]] * z[ap.idx[b]]).mean())
+
+
 def test_rowmap_oracle_gram_table_and_step2():
     """The exact limit row map (every G-var a linear form in the Gaussian row) gives the closed form and the Gram table
     that the Lean proof of `attention_step2_limit` establishes (round 7, T14 A)."""
-    from experiments.attn_rowmap_oracle import run
     pm = np.array([[1.0, 0.0], [0.5, 0.5]])
     mm = pm @ pm.T
     for eta, y in ((0.37, (0.8, -0.55)), (0.5, (1.0, 1.0)), (1.0, (0.7, -0.4))):
-        prog, m, z, _, _ = run(eta=eta, y=y)
-        idx = prog.idx
-
-        def gt(a, b):
-            return float(z[idx[a]] @ z[idx[b]])
+        m, gt = _exact(eta, y)
         cf = 1.5 * eta ** 2 * y[0] * ((1 - 1.5 * eta) * y[1] - 1.5 * eta * y[0])
-        assert abs(m[("sc", 2, 1, 0)] - cf) < 1e-12 and abs(m[("sc", 2, 1, 1)] + cf) < 1e-12
-        assert abs(m[("sc", 2, 0, 0)]) < 1e-12 and abs(m[("sc", 2, 0, 1)]) < 1e-12
-        dl0 = [m[("fm", 0, p)] - y[p] for p in range(2)]
-        dl1 = [m[("fm", 1, p)] - y[p] for p in range(2)]
+        assert abs(m(("sc", 2, 1, 0)) - cf) < 1e-12 and abs(m(("sc", 2, 1, 1)) + cf) < 1e-12
+        assert abs(m(("sc", 2, 0, 0))) < 1e-12 and abs(m(("sc", 2, 0, 1))) < 1e-12
+        dl0 = [m(("fm", 0, p)) - y[p] for p in range(2)]
+        dl1 = [m(("fm", 1, p)) - y[p] for p in range(2)]
         for p in range(2):
-            assert abs(m[("fm", 0, p)]) < 1e-12 and abs(gt(("rd",), ("fo", 0, p))) < 1e-12
+            assert abs(m(("fm", 0, p))) < 1e-12 and abs(gt(("rd",), ("fo", 0, p))) < 1e-12
             assert abs(gt(("rd",), ("fo", 1, p)) + eta * sum(mm[p, q] * dl0[q] for q in range(2))) < 1e-12
             for q in range(2):
                 assert abs(gt(("fo", 0, q), ("fo", 1, p)) - mm[q, p]) < 1e-12
@@ -763,18 +767,17 @@ def test_rowmap_oracle_matches_gram_entry_mirror():
     """Every `GramQuery` family of `Chain.gramEntry` (mirrored in Python) equals the Gram of the oracle's limit row map,
     for S = 2 and S = 3, including targets whose leading entries vanish and the zero target (`attention_step2_limit_general`
     has no pivot hypothesis: the rank-one family of step-0 transposed uses pivots at the first nonzero c_p, if any)."""
-    from experiments.attn_rowmap_oracle import run
     families = ("emb", "rd", "qq", "kk", "vv", "qk", "rf0", "b0v", "rf1", "f0f1", "b1v", "b1b0")
 
     def mismatches(mirror, eta, y):
         S = len(y)
-        prog, _, z, _, _ = run(S=S, d=S, eta=eta, y=y)
+        _, gt = _exact(eta, y)
         bad = []
         for family in families:
             for p in range(S):
                 for q in range(S):
                     (a, b), expected = mirror(eta, y, family, p, q)
-                    if abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - expected) > 1e-12:
+                    if abs(gt(a, b) - expected) > 1e-12:
                         bad.append((family, p, q))
         return bad
 
@@ -797,12 +800,11 @@ def test_rowmap_oracle_matches_gram_entry_mirror():
 def test_rowmap_oracle_step2_witness_at_position_two():
     """The witness of `attention_step2_limit_general` (eta = 1/2, y = e_0): the oracle's limit score_2(2, 1) is 1/12 for
     S = 3, 4 (independent of S), and the closed form agrees."""
-    from experiments.attn_rowmap_oracle import run
     from experiments.attn_step2 import closed_form
     for S in (3, 4):
         y = [1.0] + [0.0] * (S - 1)
-        _, m, _, _, _ = run(S=S, d=S, eta=0.5, y=y)
-        assert abs(m[("sc", 2, 2, 1)] - 1 / 12) < 1e-12, (S, m[("sc", 2, 2, 1)])
+        m, _ = _exact(0.5, y)
+        assert abs(m(("sc", 2, 2, 1)) - 1 / 12) < 1e-12, (S, m(("sc", 2, 2, 1)))
         assert abs(closed_form(0.5, np.array(y))["score2"][2, 1] - 1 / 12) < 1e-12
 
 

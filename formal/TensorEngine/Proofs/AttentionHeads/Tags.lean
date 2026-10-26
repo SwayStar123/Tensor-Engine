@@ -12,7 +12,7 @@
      `zz k h t r p' p` (⟨gZ^k_rp', gZ^k_tp⟩_n, r < t).
    The rank orders the families (dependencies always go to a strictly smaller rank); the numbering `idx` is the position in
    the lexicographic order of (rank, encoding), so no arithmetic on layouts is needed. -/
-import TensorEngine.Proofs.AttentionLimit.LinProg
+import TensorEngine.Proofs.AttentionLimit.Classes
 
 open Finset
 
@@ -80,55 +80,10 @@ lemma enc_inj : Function.Injective (enc (H := H) (S := S) (d := d) (T := T)) := 
   intro a b h
   cases a <;> cases b <;> simp_all [enc, Nat.pair_eq_pair, Fin.ext_iff]
 
-/-- The sort key: rank first, encoding second. -/
-def key (a : Tag H S d T) : ℕ ×ₗ ℕ := toLex (a.rk, a.enc)
-
-lemma key_inj : Function.Injective (key (H := H) (S := S) (d := d) (T := T)) := by
-  intro a b h
-  have h2 : a.enc = b.enc := by
-    have := congrArg (fun z => (ofLex z).2) h
-    simpa [key] using this
-  exact enc_inj h2
-
-lemma key_lt_of_rk {a b : Tag H S d T} (h : a.rk < b.rk) : key a < key b := by
-  unfold key
-  rw [Prod.Lex.toLex_lt_toLex]
-  exact Or.inl h
-
-/-- The number of labels below a in the key order. -/
-def idx (a : Tag H S d T) : ℕ := (univ.filter fun b : Tag H S d T => key b < key a).card
-
-lemma idx_lt_of_key {a b : Tag H S d T} (h : key a < key b) : idx a < idx b := by
-  unfold idx
-  refine Finset.card_lt_card (Finset.ssubset_iff_of_subset ?_ |>.2 ⟨a, ?_, ?_⟩)
-  · intro c hc
-    simp only [mem_filter, mem_univ, true_and] at hc ⊢
-    exact lt_trans hc h
-  · simp [h]
-  · simp
-
-lemma idx_inj : Function.Injective (idx (H := H) (S := S) (d := d) (T := T)) := by
-  intro a b h
-  by_contra hne
-  rcases lt_trichotomy (key a) (key b) with hl | he | hg
-  · exact absurd h (Nat.ne_of_lt (idx_lt_of_key hl))
-  · exact hne (key_inj he)
-  · exact absurd h.symm (Nat.ne_of_lt (idx_lt_of_key hg))
-
-lemma idx_lt_card (a : Tag H S d T) : idx a < Fintype.card (Tag H S d T) := by
-  unfold idx
-  rw [← Finset.card_univ]
-  refine Finset.card_lt_card (Finset.ssubset_iff_of_subset (Finset.subset_univ _) |>.2 ⟨a, mem_univ a, ?_⟩)
-  simp
-
 end Tag
 
 /-- The numbering of the program's instructions. -/
-def numbering (H S d T : ℕ) : Programs.AttnNet.Numbering (Tag H S d T) where
-  idx := Tag.idx
-  rk := Tag.rk
-  inj := Tag.idx_inj
-  lt_card := Tag.idx_lt_card
-  mono := fun _ _ h => Tag.idx_lt_of_key (Tag.key_lt_of_rk h)
+def numbering (H S d T : ℕ) : Programs.AttnNet.Numbering (Tag H S d T) :=
+  Programs.AttnNet.Numbering.ofKey Tag.rk (Tag.enc_inj (H := H) (S := S) (d := d) (T := T))
 
 end TensorEngine.Programs.Heads

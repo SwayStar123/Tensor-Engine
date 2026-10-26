@@ -5,6 +5,7 @@
    `DA_bo0`; c may vanish anywhere). The step-1 uses are in `Gram3`. -/
 import TensorEngine.Proofs.AttentionLimit.Chain
 import TensorEngine.Proofs.AttentionLimit.Chol
+import TensorEngine.Proofs.AttentionLimit.LinForm
 import TensorEngine.Proofs.AttentionLimit.Pos
 
 set_option linter.deprecated false

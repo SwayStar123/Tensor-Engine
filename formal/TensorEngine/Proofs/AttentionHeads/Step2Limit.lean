@@ -57,16 +57,24 @@ theorem hd_exec_gram21 (r p : Fin S) :
   CvP.congr_lim (hd_gh21 η y r p)
     (heads_exec_gram_limit (x := xI) (η := η) (T := 2) (fun p => lip_sub (y p)) (2 : Fin 3) (1 : Fin 3) (by decide) r p)
 
-/-- **A nonzero witness with two heads** (S = 2, η = 1/2, target (1, 0)): the limit score₂(1, 0) of every head is
-    37/4 and the executed score converges in probability to it. -/
-theorem hd_witness (hd : Fin 2) :
-    hdMomStar 2 2 xI (1 / 2) (dlY fun p : Fin 2 => if p.val = 0 then 1 else 0)
-        ((numbering 2 2 2 2).idx (Tag.sc hd 2 1 0)) = 37 / 4 ∧
-    CvP (fun n => matsLaw (nMat (numbering 2 2 2 2) (4 * 2)) n)
-      (fun _ Ws => nSc hd (exSt xI (1 / 2) (dlY fun p : Fin 2 => if p.val = 0 then 1 else 0) Ws (2 : Fin 3).val)
-        xI 1 0) (37 / 4) :=
-  ⟨(hd_sc2 _ _ hd 1 0).trans Step2H.score2_witness,
-    CvP.congr_lim Step2H.score2_witness (hd_exec_score2 _ _ hd 1 0)⟩
+/-- For two positions and the target e₀ the step-2 score of every head is 2Hη³(60H²η³ − 15Hη² − 4) (it vanishes at
+    one positive learning rate). -/
+theorem hd_sc2_e0 (H : ℕ) (hd : Fin H) :
+    hdMomStar H 2 xI η (dlY Step2H.e0) ((numbering H 2 2 2).idx (Tag.sc hd 2 1 0))
+      = 2 * H * η ^ 3 * (60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4) :=
+  (hd_sc2 η Step2H.e0 hd 1 0).trans (Step2H.score2_e0 H η)
+
+/-- **A nonzero witness for every number of heads** (S = 2, η = 1/2, target e₀): the limit score₂(1, 0) of every head
+    is H (30 H² − 15 H − 16)/16 ≠ 0 and the executed score converges in probability to it. -/
+theorem hd_witness (H : ℕ) (hH : 1 ≤ H) (hd : Fin H) :
+    hdMomStar H 2 xI (1 / 2) (dlY Step2H.e0) ((numbering H 2 2 2).idx (Tag.sc hd 2 1 0))
+        = H * (30 * H ^ 2 - 15 * H - 16) / 16 ∧
+    (H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0 ∧
+    CvP (fun n => matsLaw (nMat (numbering H 2 2 2) (4 * H)) n)
+      (fun _ Ws => nSc hd (exSt xI (1 / 2) (dlY Step2H.e0) Ws (2 : Fin 3).val) xI 1 0)
+      (H * (30 * H ^ 2 - 15 * H - 16) / 16) := by
+  obtain ⟨hv, hne⟩ := Step2H.score2_witness H hH
+  exact ⟨(hd_sc2 _ _ hd 1 0).trans hv, hv ▸ hne, CvP.congr_lim hv (hd_exec_score2 _ _ hd 1 0)⟩
 
 end TensorEngine.Programs.Heads.Hs
 
