@@ -767,8 +767,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (below) for programs that are
   not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in
-  network form is done for every MLP program (`*_network_law`); batch Muon and batch ReLU SGD transfer the output
-  only; almost-sure convergence; non-Gaussian weights. TailUI for non-rank-stable Adam remains
+  network form is done for every MLP program (`*_network_law`); batch ReLU SGD transfers the output only
+  (batch Muon trained averages: `muon_batch_trained_averages`); almost-sure convergence; non-Gaussian weights. TailUI for non-rank-stable Adam remains
   parked; see L4 — stability below.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
