@@ -51,7 +51,7 @@ U = float(BF16.unit_roundoff)
 LAW = StepLaw.GAUSSIAN
 
 
-def task(batch: int, seed: int):
+def task(batch: int, seed: int, label_noise: float):
     teacher = torch.Generator().manual_seed(TEACHER_SEED)
     a = torch.randn(D_IN, 64, generator=teacher) / math.sqrt(D_IN)
     b = torch.randn(64, D_OUT, generator=teacher) / 8
@@ -59,7 +59,9 @@ def task(batch: int, seed: int):
 
     def draw():
         x = torch.randn(batch, 1, D_IN, generator=gen)
-        return {"x": x}, (torch.tanh(x @ a) @ b).argmax(-1)
+        labels = (torch.tanh(x @ a) @ b).argmax(-1)
+        flip = torch.rand(labels.shape, generator=gen) < label_noise
+        return {"x": x}, torch.where(flip, torch.randint(0, D_OUT, labels.shape, generator=gen), labels)
     return draw
 
 
@@ -81,7 +83,7 @@ def rms(v: torch.Tensor) -> float:
     return v.double().square().mean().sqrt().item()
 
 
-def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, roundings):
+def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, roundings, label_noise):
     torch.manual_seed(seed)
     ratios = {"width": width / BASE_WIDTH, "batch": batch / max_batch, "tokens": 1.0}
     model = GraphModel(graph, d, rules, Shape({"in": D_IN, "hidden": BASE_WIDTH, "out": D_OUT}, ratios, {}))
@@ -89,7 +91,7 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
     opt = EngineOptimizer(groups)
     gen = torch.Generator().manual_seed(seed)
     store(model, gen)
-    draw = task(batch, seed)
+    draw = task(batch, seed, label_noise)
     total = steps_at_max * max_batch // batch
     for _ in range(total // 2):
         step(model, opt, draw())
@@ -104,7 +106,7 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
             model.load_state_dict(saved[0])
             opt.load_state_dict(copy.deepcopy(saved[1]))
             step(model, opt, batch_)
-            out.append({name: p.detach().clone() for name, p in model.params.items()})
+            out.append({name: (p.detach().clone(), p.grad.clone()) for name, p in model.params.items()})
         return out
 
     fresh = stepped([draw() for _ in range(draws)])
@@ -115,13 +117,16 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
         key = group["name"]
         beta1 = group["betas"][0]
         w = before[key]
-        xs = torch.stack([s[key] for s in fresh])
+        xs = torch.stack([s[key][0] for s in fresh])
+        grads = torch.stack([s[key][1] for s in fresh]).double()
+        noise = grads.var(0)     # per entry, over the minibatches
+        mean_square = (grads.mean(0).square() - noise / draws).mean().item()     # unbiased |A|^2 per entry
         deltas = xs - w
         exact = rounding_variance(xs, BF16)
         mc = torch.stack([stochastic_round(xs, BF16, gen) for _ in range(roundings)]).var(0)
         lifetime = ((1 - beta1 ** t) / (1 - beta1)) ** 2
         diffusion = deltas.var(0).mean().item() * lifetime
-        null = (torch.stack([s[key] for s in replayed]) - w).var(0).max().item() * lifetime
+        null = (torch.stack([s[key][0] for s in replayed]) - w).var(0).max().item() * lifetime
         weight, update = rms(xs), rms(deltas)
         # unbiased sample variance of K draws of a two-point law: mu4 / K - var^2 (K - 3) / (K (K - 1)),
         # mu4 = var (ulp^2 - 3 var)
@@ -135,6 +140,7 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
             "sr_bound": min(2 * U * weight * update, (U * weight) ** 2),
             "weight": weight, "update": update, "diffusion": math.sqrt(diffusion), "null": null,
             "ratio": exact.mean().item() / diffusion,
+            "mean_to_noise": math.sqrt(max(mean_square, 0.0) / noise.mean().item()),
             "regime": "small" if update < U * weight / 2 else "large"}
     return out
 
@@ -143,9 +149,9 @@ def slope(xs, ys) -> float:
     return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
 
 
-def main(quick: bool) -> int:
-    widths = (64, 128) if quick else (64, 128, 256, 512)
-    batches = (32, 128) if quick else (16, 64, 256)
+def main(quick: bool, sweep: str, label_noise: float) -> int:
+    widths = (64, 128) if quick else (64, 128, 256, 512) if sweep == "full" else (128,)
+    batches = (32, 128) if quick else (16, 64, 256) if sweep == "full" else (4, 16, 64)
     seeds = 2 if quick else 3
     steps_at_max, draws, roundings = (16, 4, 16) if quick else (64, 8, 64)
     graph = mlp(act="tanh")
@@ -158,7 +164,8 @@ def main(quick: bool) -> int:
     for seed in range(seeds):
         for width in widths:
             for batch in batches:
-                cell = run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, roundings)
+                cell = run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, roundings,
+                           label_noise)
                 if width == widths[0] and batch == max_batch:
                     records[seed] = rounding_noise(d, ADAM, scale, BF16, {
                         n: (cell[n]["weight"], cell[n]["update"], cell[n]["diffusion"]) for n in names})
@@ -167,7 +174,7 @@ def main(quick: bool) -> int:
         ratios = {"width": r["width"] / widths[0], "batch": r["batch"] / max_batch, "tokens": 1.0}
         r["predicted"] = records[r["seed"]][r["param"]].ratio(ratios, law=LAW)
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "rows.json").write_text(json.dumps(rows, indent=1))
+    (OUT / f"rows_{sweep}_noise{label_noise:g}.json").write_text(json.dumps(rows, indent=1))
     failures = []
 
     def check(ok: bool, what: str):
@@ -177,7 +184,7 @@ def main(quick: bool) -> int:
     print("constant-lr ratio exponents (small-update, large-update):",
           {n: tuple(map(str, records[0][n].exponents)) for n in names})
     print(f"{'param':6s} {'width':>5s} {'batch':>5s} {'regime':>6s} {'max|MC z|':>9s} {'exact/expected':>14s} "
-          f"{'exact/bound':>11s} {'ratio':>9s} {'meas/pred':>9s} {'null':>5s}")
+          f"{'exact/bound':>11s} {'ratio':>9s} {'meas/pred':>9s} {'null':>5s} {'|A|/sigma_B':>11s}")
     for key in sorted({(r["param"], r["width"], r["batch"]) for r in rows}):
         sel = [r for r in rows if (r["param"], r["width"], r["batch"]) == key]
         mean = lambda f: float(np.mean([f(r) for r in sel]))
@@ -189,10 +196,13 @@ def main(quick: bool) -> int:
               f"{mean(lambda r: r['sr_exact'] / r['sr_expected']):14.3f} "
               f"{mean(lambda r: r['sr_exact'] / r['sr_bound']):11.3f} "
               f"{mean(lambda r: r['ratio']):9.3g} {mean(lambda r: r['ratio'] / r['predicted']):9.3f} "
-              f"{max(r['null'] for r in sel):5.0g}")
+              f"{max(r['null'] for r in sel):5.0g} {mean(lambda r: r['mean_to_noise']):11.3f}")
     exponent = {"weight": lambda rec: rec.weight.exponent, "update": lambda rec: rec.update.exponent,
                 "diffusion": lambda rec: rec.diffusion.exponent}
     for axis, values, fixed in (("width", widths, ("batch", max_batch)), ("batch", batches, ("width", widths[-1]))):
+        if len(values) < 2:
+            print(f"\n{axis}: not swept")
+            continue
         print(f"\nlog-log slopes along {axis} ({fixed[0]}={fixed[1]}): measured mean +- SE over seeds | predicted")
         for n in names:
             parts = []
@@ -224,4 +234,7 @@ def main(quick: bool) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--quick", action="store_true")
-    sys.exit(main(parser.parse_args().quick))
+    parser.add_argument("--sweep", choices=("full", "batch"), default="full")
+    parser.add_argument("--label-noise", type=float, default=0.0, help="probability of a uniformly random label")
+    args = parser.parse_args()
+    sys.exit(main(args.quick, args.sweep, args.label_noise))
