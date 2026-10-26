@@ -11,7 +11,7 @@
      on gy_tp), `dp h t p q` (⟨gA^h_tp, V^h_tq⟩_n), `bz k h t p` (W_k^h transposed on the scaled backward signal gZ^k_tp),
      `zz k h t r p' p` (⟨gZ^k_rp', gZ^k_tp⟩_n, r < t).
    The rank orders the families (dependencies always go to a strictly smaller rank); the numbering `idx` is the position in
-   the order of (rank, a fixed enumeration of the finite type), so no arithmetic on layouts is needed. -/
+   the lexicographic order of (rank, encoding), so no arithmetic on layouts is needed. -/
 import TensorEngine.Proofs.AttentionLimit.LinProg
 
 open Finset
@@ -60,15 +60,35 @@ def rk : Tag H S d T → ℕ
   | bz _ _ t _ => 16 * (t.val + 1) + 10
   | zz _ _ t _ _ _ => 16 * (t.val + 1) + 11
 
-/-- The sort key: rank first, a fixed enumeration of the finite type second. -/
-def key (a : Tag H S d T) : ℕ ×ₗ ℕ := toLex (a.rk, (Fintype.equivFin (Tag H S d T) a).val)
+/-- An injective encoding of the labels (within a family, increasing in the position). -/
+def enc : Tag H S d T → ℕ
+  | emb c => Nat.pair 0 c
+  | rd => Nat.pair 1 0
+  | fz k h t p => Nat.pair 2 (Nat.pair k (Nat.pair h (Nat.pair t p)))
+  | gh t r p' p => Nat.pair 3 (Nat.pair t (Nat.pair r (Nat.pair p' p)))
+  | sc h t p q => Nat.pair 4 (Nat.pair h (Nat.pair t (Nat.pair p q)))
+  | aa h t r p' p => Nat.pair 5 (Nat.pair h (Nat.pair t (Nat.pair r (Nat.pair p' p))))
+  | fo h t p => Nat.pair 6 (Nat.pair h (Nat.pair t p))
+  | fm t p => Nat.pair 7 (Nat.pair t p)
+  | yy t r p' p => Nat.pair 8 (Nat.pair t (Nat.pair r (Nat.pair p' p)))
+  | bo h t p => Nat.pair 9 (Nat.pair h (Nat.pair t p))
+  | dp h t p q => Nat.pair 10 (Nat.pair h (Nat.pair t (Nat.pair p q)))
+  | bz k h t p => Nat.pair 11 (Nat.pair k (Nat.pair h (Nat.pair t p)))
+  | zz k h t r p' p => Nat.pair 12 (Nat.pair k (Nat.pair h (Nat.pair t (Nat.pair r (Nat.pair p' p)))))
+
+lemma enc_inj : Function.Injective (enc (H := H) (S := S) (d := d) (T := T)) := by
+  intro a b h
+  cases a <;> cases b <;> simp_all [enc, Nat.pair_eq_pair, Fin.ext_iff]
+
+/-- The sort key: rank first, encoding second. -/
+def key (a : Tag H S d T) : ℕ ×ₗ ℕ := toLex (a.rk, a.enc)
 
 lemma key_inj : Function.Injective (key (H := H) (S := S) (d := d) (T := T)) := by
   intro a b h
-  have h2 : (Fintype.equivFin (Tag H S d T) a).val = (Fintype.equivFin (Tag H S d T) b).val := by
+  have h2 : a.enc = b.enc := by
     have := congrArg (fun z => (ofLex z).2) h
     simpa [key] using this
-  exact (Fintype.equivFin (Tag H S d T)).injective (Fin.ext h2)
+  exact enc_inj h2
 
 lemma key_lt_of_rk {a b : Tag H S d T} (h : a.rk < b.rk) : key a < key b := by
   unfold key
