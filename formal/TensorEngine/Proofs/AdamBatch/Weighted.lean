@@ -57,7 +57,7 @@ lemma sep_pivots_weightedTanhCfg : ∀ t ≤ T, ∀ b < B,
   have hreg := reg_weightedTanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (w := w) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
   exact sep_pivots hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη
     hd hd2
-    (fun b hb f => mul_ne_zero (hw b hb) (ylogistic_ne_zero (hys b hb) f)) hβ₁ hβ₁'
+    (fun _ _ b hb => mul_ne_zero (hw b hb) (ylogistic_ne_zero (hys b hb) _)) hβ₁ hβ₁'
 
 lemma rankStable_weightedTanhCfg : RankStableG (aMat B d T) (aTr d) (fun _ => 1)
     (idealPhi (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)

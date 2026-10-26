@@ -38,7 +38,7 @@ theorem diag_pivots : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) �
           subst ht0
           have hmul : (t0 + 1) * c.B = t0 * c.B + c.B := Nat.succ_mul t0 c.B
           exact (ih (t0 * c.B + b) (by omega) t0 b rfl (by omega) hbB).2)
-    exact ⟨hf, pivot_bI_step hc hF hG hdact2 hdl htT hbB hf
+    exact ⟨hf, pivot_bI_step hc hF hG hdact2 (fun _ _ b hb => hdl b hb _) htT hbB hf
       (fun t' ht' b' hb' hlt => (ih _ (hp ▸ hlt) t' b' rfl ht' hb').2)⟩
   exact fun t htT b hbB => key _ t b rfl htT hbB
 

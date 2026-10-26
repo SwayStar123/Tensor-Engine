@@ -61,7 +61,7 @@ include hys hβ₂ hβ₂' hε hfwd
 lemma pivots_tanhCfg : ∀ t ≤ T, ∀ b < B, pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
     (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) :=
   pivot_bI_of_fwd (reg_tanhCfg hβ₂ hβ₂' hε) (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).1
-    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 dact_tanhCfg (dl_tanhCfg hys) hfwd
+    (outerPL_star T (reg_tanhCfg hβ₂ hβ₂' hε)).2 dact_tanhCfg (fun _ _ b hb => dl_tanhCfg hys b hb _) hfwd
 
 lemma rankStable_tanhCfg : RankStableG (aMat B d T) (aTr d) (fun _ => 1)
     (idealPhi (tanhCfg B hB ys xs η β₁ β₂ ε) (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
