@@ -187,14 +187,12 @@ ATTENTION_ADAM_T_STEPS_LIMIT = Claim(
                "weights, and for t < T the executed attendBackP, converge in probability to `Prog.momLim` and to the "
                "causal softmax of the limit scores. Independence forces S ≤ d; with it the step-0 W_O pivots hold "
                "(`attention_adam_init_pivots`), so for T = 0 the limit needs nothing beyond `Prog.Reg` and "
-               "independence. For T = 1 the hypothesis holds at one position (`attention_adam_one_position_limit`). "
-               "Derived and checked numerically, not proved: for S ≥ 2 and T ≥ 1 the hypothesis FAILS for every "
-               "configuration. The step-0 W_V gradient is rank one (every position's backward signal is a multiple "
-               "of W_Oᵀ v_0), and by Gaussian conditioning each limit step-1 W_V event is λ_q g(v̂_0) for one function "
-               "g, so the 2S forward W_O inputs A_0p, A_1p lie in span{V_0q} + span{g(v̂_0)} (dimension S + 1) and a "
-               "step-1 pivot vanishes (tests/test_claims_attention_adam.py); this route then needs a master theorem "
-               "without rank stability. Checked numerically, not proved: when rank X < S some step-0 pivot vanishes "
-               "(the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). Remark, "
+               "independence. For T = 1 the hypothesis holds at one position (`attention_adam_one_position_limit`), "
+               "but for S ≥ 2 and T ≥ 1 it FAILS for every configuration (`attention_adam_step1_pivots_fail`), so "
+               "there this theorem is vacuous: the limit needs `RankStableG` without nonzero pivots (the step-1 W_O "
+               "inputs read the moments, so the moment-free route of `GenX.rankStableG_of_degMomentFree` does not "
+               "apply) or a master theorem without rank stability. Checked numerically, not proved: when rank X < S "
+               "some step-0 pivot vanishes (the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). Remark, "
                "not a result: at a stationary point (ℓ' ≡ 0, so v_1 = v_0) a step-1 transposed pivot vanishes. NOT "
                "proved: T ≥ 2 at one position; S → ∞; several heads; a trained embedding."),
     terms=(),
@@ -257,7 +255,8 @@ ATTENTION_ADAM_ONE_POSITION_LIMIT = Claim(
                "the limit input A_1 = P_1 (V_0 − η G(κ v̂_0)), κ = P_0 ℓ'_0(f_0) ≠ 0, G(a) = E[ψ(a H) H] with "
                "Adam's first step ψ(g) = g/(|g| + ε), so G(0) = 0 < G(a) for a > 0, depends on the Gaussian G-var v̂_0 "
                "of the step-0 transposed use of W_O, which comes after the only earlier use of its class. The "
-               "softmax is trivial at one position; for S ≥ 2 the hypothesis fails (`attention_adam_t_steps_limit`)."),
+               "softmax is trivial at one position; for S ≥ 2 the hypothesis fails "
+               "(`attention_adam_step1_pivots_fail`)."),
     terms=(),
     lean_identity="""
 ∀ {d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg 1 d), Programs.AttentionAdam.Prog.Reg c →
@@ -278,8 +277,36 @@ ATTENTION_ADAM_ONE_POSITION_LIMIT = Claim(
 """,
 )
 
+ATTENTION_ADAM_STEP1_PIVOTS_FAIL = Claim(
+    name="attention_adam_step1_pivots_fail",
+    used_by="statement quality of `attention_adam_t_steps_limit` (its pivot hypothesis is unsatisfiable for S ≥ 2)",
+    statement=("For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and T ≥ 1, the pivot "
+               "hypothesis of `attention_adam_t_steps_limit` fails: the limit pivots of the step-1 forward uses of "
+               "W_O at positions 0 and 1 are not both nonzero. The step-0 W_V gradient is rank one (every position's "
+               "backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event "
+               "at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p "
+               "H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for "
+               "one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to "
+               "span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero "
+               "pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py."),
+    terms=(),
+    lean_identity="""
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c → 2 ≤ S → 1 ≤ T →
+  ¬ ∀ t', 1 ≤ t' →
+    (∀ p : Fin S, Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d)
+        < Programs.AttentionAdam.Prog.K S d T →
+      Programs.AttentionAdam.Prog.pPiv c T
+        (Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d))) ∧
+    (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)
+        < Programs.AttentionAdam.Prog.K S d T →
+      Programs.AttentionAdam.Prog.pPiv c T
+        (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)))
+""",
+)
+
 CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
           ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
           ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT,
-          ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_ONE_POSITION_LIMIT)
+          ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_ONE_POSITION_LIMIT,
+          ATTENTION_ADAM_STEP1_PIVOTS_FAIL)

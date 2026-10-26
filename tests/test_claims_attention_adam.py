@@ -16,7 +16,7 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_A
                                   ATTENTION_ADAM_ONE_POSITION_LIMIT, ATTENTION_ADAM_OUTER_CONSISTENT,
                                   ATTENTION_ADAM_RANK_S_OUTER,
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
-                                  ATTENTION_ADAM_RUN_EXECUTED,
+                                  ATTENTION_ADAM_RUN_EXECUTED, ATTENTION_ADAM_STEP1_PIVOTS_FAIL,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED,
                                   ATTENTION_ADAM_T_STEPS_LIMIT,
                                   ATTENTION_ADAM_WEIGHTS_RANK_S)
@@ -35,7 +35,7 @@ def test_attention_adam_claims_are_registered():
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
                   ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT, ATTENTION_ADAM_INIT_PIVOTS,
-                  ATTENTION_ADAM_ONE_POSITION_LIMIT):
+                  ATTENTION_ADAM_ONE_POSITION_LIMIT, ATTENTION_ADAM_STEP1_PIVOTS_FAIL):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 
@@ -91,9 +91,9 @@ def _wo_pivots_after_step(S, n, seed):
 
 
 def test_step1_wo_pivots_one_position_only():
-    """`attention_adam_one_position_limit`: at S = 1 the step-1 forward W_O pivot stays away from 0. For S = 2 the
-    step-0 W_V gradient is rank one, so the step-1 inputs add one direction to span{V_0q} and the last pivot is ~0
-    (`attention_adam_t_steps_limit`: the pivot hypothesis fails for S >= 2, T >= 1)."""
+    """At S = 1 the step-1 forward W_O pivot stays away from 0 (`attention_adam_one_position_limit`); for S = 2 the
+    step-1 inputs add one direction to span{A_0q} and the last pivot is ~0 (`attention_adam_step1_pivots_fail`),
+    checked here on the shipped run at finite width."""
     for seed in range(3):
         one = _wo_pivots_after_step(1, 1024, seed)
         assert one[1] > 0.02 * one[0]

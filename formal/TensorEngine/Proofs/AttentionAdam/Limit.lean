@@ -9,7 +9,7 @@
    follows from nonzero limit pivots of the W_O uses (`rankStable_of_pivots`); those of step 0 hold when the token
    inputs x_p are linearly independent (`pivot_fo_init`, `pivot_bo0`), so `limits_of_pivots` assumes the W_O pivots of
    the steps t ≥ 1 only. With one position and one step they hold too (`pivot_fo1`), so `limits_one_position` assumes
-   none. -/
+   none; with two or more positions and T ≥ 1 they cannot all hold (`step1_pivots_fail`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
 import TensorEngine.Proofs.AttentionAdam.PivotWitness

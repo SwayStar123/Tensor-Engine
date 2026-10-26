@@ -1,8 +1,8 @@
 /- The limit step-1 inputs of the forward uses of W_O in the attention Adam program, any S.
 
    The step-0 gradient of W_V is rank one: every position's backward signal gA_0p = ℓ'_p(f_0p) v̂_0 is a multiple of
-   the Gaussian G-var v̂_0 = W_Oᵀ v_0/√n of the transposed use of W_O at step 0 (its event is 0: no Adam history). So the
-   step-1 W_V event at q is G_q(κ v̂_0) (`z_zf21`), with κ_q' = Σ_p P_0,pq' ℓ'_p(f_0p) (`kap`) and
+   the Gaussian G-var v̂_0 = W_Oᵀ v_0/√n of the transposed use of W_O at step 0 (its event is 0: no Adam history). So
+   the step-1 W_V event at q is G_q(κ v̂_0) (`z_zf21`), with κ_q' = Σ_p P_0,pq' ℓ'_p(f_0p) (`kap`) and
    G_q(a) = E[ψ(Σ_p a_p H_p) H_q] (`Ostar_fwd`), ψ Adam's first step and H_p = Σ_b x_pb ξ_(emb b) the limit tokens
    (`hTok`); and A_1p = Σ_q P_1,pq (V_0q − η G_q(κ v̂_0)) (`inp_fo1`). -/
 import TensorEngine.Proofs.AttentionAdam.PivotInit

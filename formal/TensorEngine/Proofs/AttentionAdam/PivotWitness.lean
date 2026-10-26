@@ -1,8 +1,8 @@
 /- A witness for the step-1 W_O pivot of the attention Adam program with one position (S = 1).
 
-   With S = 1 the limit step-1 input of W_O is A_1 = P_1 (V_0 − η G(κ v̂_0)) (`inp_fo1_one`), v̂_0 the Gaussian G-var of the
-   transposed use of W_O at step 0, κ = P_00 ℓ'(f_0) ≠ 0 and G(a) = E[ψ(a H) H] with Adam's first step
-   ψ(g) = g/(|g| + ε) (`adS_one`). G(0) = 0 < G(a) for a > 0, so A_1 depends on v̂_0, a coordinate after every earlier
+   With S = 1 the limit step-1 input of W_O is A_1 = P_1 (V_0 − η G(κ v̂_0)) (`inp_fo1_one`), v̂_0 the Gaussian
+   G-var of the transposed use of W_O at step 0, κ = P_00 ℓ'(f_0) ≠ 0 and G(a) = E[ψ(a H) H] with Adam's first
+   step ψ(g) = g/(|g| + ε) (`adS_one`). G(0) = 0 < G(a) for a > 0, so A_1 depends on v̂_0, a coordinate after every earlier
    use of its class (`pivot_fo1`, via `GenX.pivot_ne_of_dep`). -/
 import TensorEngine.Proofs.AttentionAdam.StepOne
 
