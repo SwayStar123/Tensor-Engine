@@ -1034,7 +1034,8 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   Gram table, `attnMomStar` of f₁, dP₁ and score₂ equal `Step2G`'s closed forms; the executed step-2 score converges in
   probability; witness score₂(2,1) = 1/12 for every S ≥ 3. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chol,Gram,
   Gram2,Gram3,Chain,Step2Limit}.lean`, plus `Proofs/Programs/General/X/MCalc.lean`. `attention_step2_limit` (S = 2) is a
-  corollary. Not covered: other tokens, T > 2, Adam, a finite-width rate (several heads with a trained embedding: `heads_step2_limit`).
+  corollary; any token matrix with token Gram G: `attention_step2_tokens` (score₂ = −2η G dS₁ G; repeated-token witness
+  1/3 vs −1/3), of which `attention_step2_limit_general` is G = δ. Not covered: T > 2, Adam, a finite-width rate (several heads with a trained embedding: `heads_step2_limit`).
 - [x] General-S step-2 polynomial calculus (`attention_step2_general_closed_form`, `Step2G.lean`): hand-derived candidate score,
   nonzero factor condition, specialization to S = 2, and the S = 2 polynomial witness embedded at every S ≥ 2 (positions ≥ 2 not exercised). The
   numbering's general `fo`/`bo` same/opposite-before families are symbolic (`Pos.lean`); the identification with
