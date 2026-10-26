@@ -28,8 +28,11 @@ def dP1 {S : ℕ} (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p q : Fin S) : ℝ :
 def dS1 {S : ℕ} (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p q : Fin S) : ℝ :=
   P p q * (dP1 H η y p q - ∑ q', dP1 H η y p q' * P p q')
 
+/-- The step-1 loss derivatives averaged by the attention: (Pᵀ c₁)_p. -/
+def pc1 {S : ℕ} (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p : Fin S) : ℝ := ∑ p', P p' p * c1 H η y p'
+
 /-- The weight of the step-1 embedding change: g plus four times the step-1 backward signal averaged by P. -/
-def w {S : ℕ} (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p : Fin S) : ℝ := g y p + 4 * ∑ p', P p' p * c1 H η y p'
+def w {S : ℕ} (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p : Fin S) : ℝ := g y p + 4 * pc1 H η y p
 
 /-- The Gram ⟨H_2p, H_1r⟩ of the trained embedding outputs of steps 2 and 1. -/
 def Gam {S : ℕ} (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p r : Fin S) : ℝ :=
@@ -42,7 +45,7 @@ def score2 {S : ℕ} (H : ℕ) (η : ℝ) (y : Fin S → ℝ) (p q : Fin S) : �
 
 /-- **A nonzero witness with two heads**: S = 2, η = 1/2, target (1, 0): score₂(1, 0) = 37/4. -/
 theorem score2_witness : score2 2 (1 / 2) (fun p : Fin 2 => if p.val = 0 then 1 else 0) 1 0 = 37 / 4 := by
-  simp only [score2, Gam, w, dS1, dP1, c1, f1, M, g, c0, P, Fin.sum_univ_two]
+  simp only [score2, Gam, w, pc1, dS1, dP1, c1, f1, M, g, c0, P, Fin.sum_univ_two]
   norm_num
 
 end TensorEngine.Programs.Heads.Step2H
