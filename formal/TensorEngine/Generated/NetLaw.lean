@@ -3,7 +3,7 @@
 import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.NetLaw.Muon
 import TensorEngine.Proofs.NetLaw.NormAdam
-import TensorEngine.Proofs.NetLaw.Batch
+import TensorEngine.Proofs.NetLaw.AdamBatch
 import TensorEngine.Proofs.NormAdam.Tanh
 import TensorEngine.Proofs.AdamRelu.Cfg
 
@@ -163,7 +163,8 @@ def norm_mlp_adam_t_steps_network_law_identity : Prop :=
       Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLaw n {θ | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.stateQ c (Programs.NormAdamExec.run c (Programs.AdamMlp.networkState θ) (sel d).2) (sel d).1 i) / n
-        - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0))
+        - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
+        Filter.atTop (nhds 0))
 
 /-- For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, for every T: from iid N(0, 1) initial weights (`netLaw`) and zero moments, the executed output of the RMS-normalised MLP after t ≤ T μP Adam steps and every degree-1 pseudo-Lipschitz average of its trained quantities converge in probability to their limits. No hypothesis beyond these hyperparameter ranges (the pivots are discharged by `norm_mlp_adam_tanh_logistic`).
     Used by: non-vacuity of `norm_mlp_adam_t_steps_network_law`. -/
@@ -178,7 +179,8 @@ def norm_mlp_adam_tanh_network_law_identity : Prop :=
       Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLaw n {θ | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.stateQ c (Programs.NormAdamExec.run c (Programs.AdamMlp.networkState θ) (sel d).2) (sel d).1 i) / n
-        - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0))
+        - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
+        Filter.atTop (nhds 0))
 
 /-- The conclusions of `adam_relu_t_steps_limit_momentum` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps with momentum of the relu MLP (`AdamRelu.rcfg`: act = relu, act' = 1[· > 0], relu'(0) = 0 as torch). Same hypotheses (ℓ' Lipschitz and never 0; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0). Then the output converges in probability to E[v*_t relu(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, relu(h1_t), h2_t, v_t, δh2_t (`AdamMlp.stateQ`) converges to its limit expectation. Proof: the transport of `adam_mlp_t_steps_network_law` (`AdamMlp.out_netLaw`, `avg_netLaw`) needs only measurable act, act', ℓ' (relu' is measurable, not continuous). Non-vacuity (second conjunct): the logistic loss's ℓ' is Lipschitz and never 0.
     Used by: the limit of `adam_relu_t_steps_limit_momentum` for the network's own iid-Gaussian initialization. -/
@@ -212,6 +214,26 @@ def batch_mlp_t_steps_network_law_identity : Prop :=
         - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
       (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ ((c.netRun θ t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
+
+/-- The conclusions of `adam_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`) and zero Adam moments (`AdamBatch.networkStateD`), trained on the batch by t ≤ T executed μP Adam steps (`AdamBatch.run`). Same hypotheses (`AdamBatch.Reg c` and the transposed pivot condition; discharged for tanh with the logistic loss under the forward pivots, e.g. diagonal or nonsingular-Gram batches: `adam_batch_tanh_diag`, `adam_batch_tanh_gram`). Then the output on every training input converges in probability to E[v*_t act(h2*_(t,b))] and every degree-1 pseudo-Lipschitz average of the trained quantities (`AdamBatch.netQState`) converges to its limit expectation. Proof: `AdamBatch.init` is the network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` (`GenX.matsLaw_map_blockNetworkD`); the run is measurable (`AdamBatch.measurable_run`).
+    Used by: the limits of `adam_batch_limit` (batch Adam, B ≥ 1) for the network's own iid-Gaussian initialization. -/
+def adam_batch_network_law_identity : Prop :=
+  ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), Programs.AdamBatch.Reg c →
+    (∀ t : ℕ, t ≤ T → ∀ b < c.B, Programs.cholRec (Programs.cls (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d))
+          (Programs.GenX.gramG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.bI c.B d t b)
+            (Programs.GenX.thetaStarG (Programs.AdamBatch.aMat c.B d T) (Programs.AdamBatch.aTr d) (fun _ => 1) (Programs.AdamBatch.idealPhi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T))
+              (Programs.AdamBatch.idealPsi c (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)) (Programs.AdamBatch.K c.B d T) (Programs.AdamBatch.bI c.B d t b)))
+          (Programs.AdamBatch.bI c.B d t b) (Programs.AdamBatch.bI c.B d t b) ≠ 0) →
+    (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLawD d n {θ | ε ≤ |BatchLimit.netOut c.act (Programs.AdamBatch.run c (Programs.AdamBatch.networkStateD θ) t).W (Programs.AdamBatch.run c (Programs.AdamBatch.networkStateD θ) t).U
+          (Programs.AdamBatch.run c (Programs.AdamBatch.networkStateD θ) t).v (c.xs b)
+        - ∫ ξ, Programs.AdamBatch.vv c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t * c.act (Programs.AdamBatch.h2 c (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) t b) ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|}) Filter.atTop (nhds 0)) ∧
+    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
+      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLawD d n {θ | ε ≤ |(∑ i, f fun e =>
+          Programs.AdamBatch.netQState c (Programs.AdamBatch.run c (Programs.AdamBatch.networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
+        - ∫ ξ, f (fun e => Programs.AdamBatch.trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|})
+        Filter.atTop (nhds 0))
 
 /-- The output conclusion of `muon_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLaw`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T executed steps (`Muon.muRun`: μP SGD on U and v, Muon on W). Same hypotheses (act, act', ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1). Then the output converges in probability to the limit moment f*_t. Non-vacuity (second conjunct): tanh with the logistic loss satisfies every activation and loss hypothesis.
     Used by: the output limit of `muon_mlp_t_steps_limit` for the network's own iid-Gaussian initialization. -/

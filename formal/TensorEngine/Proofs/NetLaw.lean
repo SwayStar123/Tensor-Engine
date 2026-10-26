@@ -1,6 +1,7 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.NetLaw.Sgd
 import TensorEngine.Proofs.AdamRelu.Momentum
+import TensorEngine.Proofs.AdamBatch.Rank
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
 namespace TensorEngine
@@ -110,6 +111,13 @@ theorem batch_mlp_t_steps_network_law_identity_holds : batch_mlp_t_steps_network
   intro c ha hd ⟨B, hB⟩ hl t ht b hb
   exact ⟨BatchLimit.Cfg.out_limit_netLawD ha hd hB hl ht hb,
     fun φ hφ => BatchLimit.Cfg.avg_limit_netLawD ha hd hB hl ht hb hφ⟩
+
+theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity := by
+  intro d c T hc hP
+  have hRS := Programs.AdamBatch.rankStable_of_pivots hc T (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 hP
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc hRS ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc hRS sel hsel hselB hf⟩
 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩

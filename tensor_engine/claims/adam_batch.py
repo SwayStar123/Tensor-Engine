@@ -86,9 +86,8 @@ ADAM_BATCH_EXECUTED = Claim(
                "row functions of the program's rows and events. The proof's invariant: W_t x/√n = W_0 x/√n − η (1/n) Σ_j "
                "(Σ_(s<t) qW_ij(s)) x_j and its transpose, and every Adam moment of U_ij, W_ij, v_i is the EMA of its gradient "
                "history scaled by 1/n, 1/(n√n), 1/n. Each step uses W forward B times and transposed B times. The layout is "
-               "uniform: it includes the transposed uses at step T, which the trained quantities do not read. Not "
-               "formalized: that the program's initial G-vars (U = [A_0𝟙/√n, ..., A_(d−1)𝟙/√n], v = C𝟙/√n, row sums of "
-               "iid N(0, 1) matrices) have iid N(0, 1) entries."),
+               "uniform: it includes the transposed uses at step T, which the trained quantities do not read. The "
+               "iid N(0, 1) network initialization: `adam_batch_network_law`."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ),
@@ -200,8 +199,7 @@ ADAM_BATCH_LIMIT = Claim(
                "to its limit Fs / Gs of the row (`Outer.outer_lln`, its law of large numbers being the master theorem "
                "with converging moments, `lln_mom`). Given the pivot condition, no hypothesis on β₁; ε → 0 (pure sign) is "
                "excluded. Not covered: the first-layer weights U_t themselves are not among the selectable quantities "
-               "(their products with the inputs h1_(t,b) are); the initial-weight law in network form (see "
-               "`adam_batch_executed`)."),
+               "(their products with the inputs h1_(t,b) are). From iid N(0, 1) weights: `adam_batch_network_law`."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c →
@@ -248,8 +246,8 @@ ADAM_BATCH_TANH_LOGISTIC = Claim(
                "forward pivot condition. The forward pivot condition is proved for DIAGONAL batches (`adam_batch_diag_pivots`, "
                "`adam_batch_tanh_diag`) and for every batch with a NONSINGULAR input Gram (`adam_batch_gram_pivots`, "
                "`adam_batch_tanh_gram`); repeated inputs with any positive multiplicities are covered by deduplication "
-               "(`adam_batch_tanh_weighted_limit`); open for linearly dependent distinct inputs. Not formalized: the "
-               "initial-weight law in network form (see `adam_batch_executed`)."),
+               "(`adam_batch_tanh_weighted_limit`); open for linearly dependent distinct inputs. From iid N(0, 1) "
+               "weights: `adam_batch_network_law`."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
@@ -298,8 +296,8 @@ ADAM_BATCH_TANH_DIAG = Claim(
                "executed output on every x_b after t ≤ T μP Adam steps converges in probability to E[v*_t tanh(h2*_(t,b))] "
                "over the limit rows of the ideal program, and every degree-1 pseudo-Lipschitz average of the network's "
                "trained quantities converges (`adam_batch_limit`): no hypothesis beyond the hyperparameter ranges and the "
-               "diagonal form of the inputs. Not formalized: the initial-weight law in network form (see "
-               "`adam_batch_executed`)."),
+               "diagonal form of the inputs. From iid N(0, 1) weights: "
+               "`adam_batch_network_law`."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
@@ -356,8 +354,8 @@ ADAM_BATCH_TANH_GRAM = Claim(
                "program, and every degree-1 pseudo-Lipschitz average of the network's trained quantities converges "
                "(`adam_batch_limit`): no hypothesis beyond the hyperparameter ranges and the linear independence of the "
                "inputs (Gram determinant ≠ 0). Non-vacuity: `gram_witness_det` (the standard basis of ℝ^B for every B ≥ 1); "
-               "the remaining hypotheses are ranges of reals. Not formalized: the initial-weight law in network form (see "
-               "`adam_batch_executed`)."),
+               "the remaining hypotheses are ranges of reals. From iid N(0, 1) weights: "
+               "`adam_batch_network_law`."),
     terms=(),
     lean_identity=_l("""
 ∀ {d : ℕ} (B : ℕ) (hB : 0 < B) (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),

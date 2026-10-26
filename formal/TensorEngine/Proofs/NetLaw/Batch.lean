@@ -118,6 +118,21 @@ theorem matsLaw_map_blockNetworkD (hU : Function.Injective wU) (h0 : ∀ j, wU j
       simp [blockNetworkD, shapeD, selD, gaussianColumn, blk, div_eq_mul_inv] <;> exact Or.inl rfl
   rw [e, ← Measure.map_map (by unfold shapeD; fun_prop) (by fun_prop), ← stdG_idx, hsum, stdG_map_shapeD]
 
+/-- **Transfer to the iid network law**: convergence in probability of a measurable observable of the network read
+    from distinct blocks holds under `netLawD`. -/
+theorem netLawD_tendsto (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv) (h0v : w₀ ≠ wv)
+    (F : ∀ n, (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (blockNetworkD Ws w₀ wv wU) - L|}) atTop
+      (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) := by
+  intro ε hε
+  refine (h ε hε).congr' (Eventually.of_forall fun n => ?_)
+  dsimp only
+  rw [← matsLaw_map_blockNetworkD hU h0 hv h0v,
+    Measure.map_apply (measurable_blockNetworkD w₀ wv wU)
+      (measurableSet_le measurable_const (((hF n).sub_const _).abs))]
+  rfl
+
 end Law
 
 end TensorEngine.Programs.GenX
@@ -165,26 +180,18 @@ lemma tState_zero {n : ℕ} (Ws : Idx (c.K + 1) n → ℝ) :
   · simp [c.tRw_init Ws j.isLt.le, GenX.gaussianColumn, blk]
   · simp [c.tRw_init Ws le_rfl, GenX.gaussianColumn, blk]
 
-/-- **Transfer to the iid network law**: a convergence in probability of an observable of the run from the program's
-    arrays holds for the run from iid N(0, 1) weights. -/
+/-- A convergence in probability of an observable of the run from the program's arrays holds for the run from iid
+    N(0, 1) weights. -/
 theorem netLawD_tendsto {t : ℕ}
     (F : ∀ n, (Fin n → Fin c.d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ)
     (hF : ∀ n, Measurable fun θ => F n (c.netRun θ t)) {L : ℝ}
     (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |F n (c.tState Ws t) - L|}) atTop (𝓝 0)) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |F n (c.netRun θ t) - L|}) atTop (𝓝 0) := by
-  intro ε hε
-  refine (h ε hε).congr' (Eventually.of_forall fun n => ?_)
-  have hE : MeasurableSet {θ : (Fin n → Fin c.d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) |
-      ε ≤ |F n (c.netRun θ t) - L|} := measurableSet_le measurable_const (((hF n).sub_const _).abs)
-  dsimp only
-  rw [← GenX.matsLaw_map_blockNetworkD (M := c.K + 1) (n := n) (w₀ := 0) (wv := ⟨c.d + 1, c.o_lt_K⟩)
-      (wU := fun j => ⟨j + 1, by have := c.o_lt_K; omega⟩) (fun j j' h => Fin.ext (by simpa using h))
-      (fun j h => by simp [Fin.ext_iff] at h) (fun j h => by simp [Fin.ext_iff] at h; omega)
-      (by simp [Fin.ext_iff]), Measure.map_apply (GenX.measurable_blockNetworkD _ _ _) hE]
-  congr 1
-  ext Ws
-  simp only [Set.mem_ofPred_eq, Set.mem_preimage]
-  rw [← c.tState_zero Ws, ← c.tState_eq_netRun]
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |F n (c.netRun θ t) - L|}) atTop (𝓝 0) :=
+  GenX.netLawD_tendsto (M := c.K + 1) (w₀ := 0) (wv := ⟨c.d + 1, c.o_lt_K⟩)
+    (wU := fun j => ⟨j + 1, by have := c.o_lt_K; omega⟩) (fun j j' h => Fin.ext (by simpa using h))
+    (fun j h => by simp [Fin.ext_iff] at h)
+    (fun j h => by simp [Fin.ext_iff] at h; omega) (by simp [Fin.ext_iff]) (fun n θ => F n (c.netRun θ t)) hF
+    (by simpa only [← c.tState_zero, ← c.tState_eq_netRun] using h)
 
 section Limits
 

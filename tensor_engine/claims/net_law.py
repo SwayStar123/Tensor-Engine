@@ -1,12 +1,14 @@
 """Exact network facts needed to transfer program-array limits to iid network weights."""
 from __future__ import annotations
 
+from .adam_batch import _PIV as BATCH_PIVOT, _l
 from .adam_limit import PIVOT
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.NetLaw.NormAdam",
-                "TensorEngine.Proofs.NetLaw.Batch", "TensorEngine.Proofs.NormAdam.Tanh",
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon",
+                "TensorEngine.Proofs.NetLaw.NormAdam",
+                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NormAdam.Tanh",
                 "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -239,7 +241,8 @@ _NORM_NETLAW = f"""
     Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |(∑ i, f fun d =>
         {_N}stateQ c ({_N}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
-      - ∫ ξ, f (fun d => {_N}trainQ c (sel d).1 (sel d).2 {_NSTAR}) ∂(Programs.stdPi ({_N}K T))|}}) Filter.atTop (nhds 0))"""
+      - ∫ ξ, f (fun d => {_N}trainQ c (sel d).1 (sel d).2 {_NSTAR}) ∂(Programs.stdPi ({_N}K T))|}})
+      Filter.atTop (nhds 0))"""
 
 NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
     name="norm_mlp_adam_t_steps_network_law",
@@ -333,6 +336,39 @@ BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_ARUN = "(§run c (§networkStateD θ) t)"
+_ASTAR = "(§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ)"
+
+ADAM_BATCH_NETWORK_LAW = Claim(
+    name="adam_batch_network_law",
+    used_by="the limits of `adam_batch_limit` (batch Adam, B ≥ 1) for the network's own iid-Gaussian initialization",
+    statement=("The conclusions of `adam_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) "
+               "independent with iid N(0, 1) entries (`GenX.netLawD`) and zero Adam moments "
+               "(`AdamBatch.networkStateD`), trained on the batch by t ≤ T executed μP Adam steps (`AdamBatch.run`). "
+               "Same hypotheses (`AdamBatch.Reg c` and the transposed pivot condition; discharged for tanh with the "
+               "logistic loss under the forward pivots, e.g. diagonal or nonsingular-Gram batches: "
+               "`adam_batch_tanh_diag`, `adam_batch_tanh_gram`). Then the output on every training input converges in "
+               "probability to E[v*_t act(h2*_(t,b))] and every degree-1 pseudo-Lipschitz average of the trained "
+               "quantities (`AdamBatch.netQState`) converges to its limit expectation. Proof: `AdamBatch.init` is the "
+               "network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` "
+               "(`GenX.matsLaw_map_blockNetworkD`); the run is measurable (`AdamBatch.measurable_run`)."),
+    terms=(),
+    lean_identity=_l(f"""
+∀ {{d : ℕ}} (c : §Cfg d) (T : ℕ), §Reg c →
+  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + BATCH_PIVOT + _l(f""") →
+  (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD d n {{θ | ε ≤ |BatchLimit.netOut c.act {_ARUN}.W {_ARUN}.U
+        {_ARUN}.v (c.xs b)
+      - ∫ ξ, §vv c {_ASTAR} t * c.act (§h2 c {_ASTAR} t b) ∂(Programs.stdPi (§K c.B d T))|}}) Filter.atTop (nhds 0)) ∧
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD d n {{θ | ε ≤ |(∑ i, f fun e =>
+        §netQState c (§run c (§networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
+      - ∫ ξ, f (fun e => §trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 {_ASTAR}) ∂(Programs.stdPi (§K c.B d T))|}})
+      Filter.atTop (nhds 0))
+"""),
+)
+
 _M = "Programs.GenX.Muon."
 _MRUN = f"({_M}muRun μ ks act dact dl η lam ε0 θ t)"
 
@@ -406,6 +442,7 @@ CLAIMS: tuple[Claim, ...] = (
     NORM_MLP_ADAM_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,
     BATCH_MLP_T_STEPS_NETWORK_LAW,
+    ADAM_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
 )
