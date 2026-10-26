@@ -20,6 +20,8 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
+    sums = "none"  # rotates pairs: two-term sums
+
     def local_along(self, op, dim, index):
         return dim != op.attrs["over"]          # rotates pairs within ``over``
 

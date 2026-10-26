@@ -7,19 +7,32 @@ torch.repeat_interleave), any other output dim is a new axis of copies."""
 from __future__ import annotations
 
 from .. import rules
+from ..assumptions import TRAINED_GAIN_READING, GradientScale
 from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Accumulation, Primitive
 
 
 class Expand(Primitive):
     kind = "expand"
+    sums = "declared"
     equivariant = True
     affine = True
 
     claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
 
     builders = ("expand",)
+
+    def accumulations(self, op, d):
+        """The gradient's sum over the copies, as the backward rule reads it."""
+        g = d.grad.get(op.output.name)
+        if g is None:
+            return ()
+        x = op.inputs[0]
+        copies = op.output.size - x.size        # exponents: the output's size over the input's
+        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
+        trained = (TRAINED_GAIN_READING,) if d.assumptions.gradient_scale == GradientScale.TRAINING else ()
+        return (Accumulation("copies gradient", copies, summed - g, trained),)
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

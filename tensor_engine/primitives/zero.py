@@ -11,6 +11,8 @@ class Zero(Primitive):
     affine = True
     builders = ("zero",)
 
+    sums = "none"  # a constant
+
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
         return graph._op(Zero.kind, (x,), x.dims, name or f"zero({x.name})")

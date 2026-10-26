@@ -39,6 +39,8 @@ class ShortConv(Primitive):
 
     builders = ("shortconv",)
 
+    undeclared_sums = "its convolution sums and weight gradient"
+
     def local_along(self, op, dim, index):
         return True                             # depthwise over a fixed window of positions
 

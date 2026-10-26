@@ -85,6 +85,8 @@ class Route(Primitive):
 
     builders = ("route",)
 
+    undeclared_sums = "its routed sums"
+
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 

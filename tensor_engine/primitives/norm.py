@@ -5,12 +5,13 @@ import math
 from fractions import Fraction
 
 from .. import rules
-from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Coherence, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
+from .base import (SCALE, Accumulation, Primitive, RegimeRead, backward_coherence, mapped_parameter, passes,
+                   weight_gradient)
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
@@ -24,6 +25,7 @@ def _eps(op, ctx):
 
 class Norm(Primitive):
     kind = "norm"
+    sums = "declared"
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
@@ -131,6 +133,24 @@ class Norm(Primitive):
 
     def homogeneous(self, op):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
+
+    def accumulations(self, op, d):
+        """The statistics over the normalised dims: a mean square of nonnegative terms (aligned), for a LayerNorm the
+        mean of zero-mean iid coordinates (`LAYER_NORM_IID`); backward, the radial projection sum_i x_i (gain g)_i (and
+        a LayerNorm's mean of gain g, `backward_coherence`); a gain's weight gradient."""
+        if op.attrs.get("stats", "features") != "features":
+            raise NotImplementedError(f"norm {op.output.name}: batch-position statistics have no declared sum length")
+        size, layer = total_size(op.attrs["over"]), op.attrs.get("norm_kind", "rms") == "layer"
+        sums = (Accumulation("mean", size, rules.init_gain(size)),) if layer else ()
+        sums += (Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)),)
+        x = op.inputs[0]
+        if x.producer is not None and d.grad.get(x.name) is not None:     # a graph input's gradient is not formed
+            how, stated = backward_coherence(d)
+            gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
+            sums += tuple(Accumulation(what, size, rules.aligned_gain(size, how), stated) for what in gradient)
+        if op.param is not None and op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions),)
+        return sums
 
     def carried(self, op):
         return op.inputs

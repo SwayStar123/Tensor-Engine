@@ -56,6 +56,8 @@ class Pool(Primitive):
 
     builders = ("pool",)
 
+    undeclared_sums = "its pooled sum and weight gradient"
+
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
              bias: bool | str = True, out: Dim | tuple[Dim, ...] | None = None, zero_init: bool = True) -> Tensor:

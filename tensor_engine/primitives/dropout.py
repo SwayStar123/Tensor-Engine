@@ -54,6 +54,8 @@ class Dropout(Primitive):
 
     builders = ("dropout",)
 
+    sums = "none"  # elementwise
+
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,
                 per: str = "coordinate", free_axes: tuple[str, ...] | None = None) -> Tensor:

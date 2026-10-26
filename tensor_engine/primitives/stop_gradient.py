@@ -25,6 +25,8 @@ class StopGradient(Primitive):
 
     builders = ("stop_gradient",)
 
+    sums = "none"  # the identity forward, no backward
+
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
         """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""

@@ -275,6 +275,27 @@ LAYER_NORM_IID = Stated(
     "by 1 - 1/n; nonzero means and correlations, including those created by an earlier LayerNorm, violate this law")
 
 
+# stated by `precision.accumulation`
+MEAN_INDEPENDENT_ROUNDING = Stated(
+    "mean-independent rounding",
+    "round-to-nearest accumulation errors satisfy Connolly-Higham-Mary's Model 4.7: each addition's relative error "
+    "delta (|delta| <= u) has zero mean given the earlier ones and the operands. Round to nearest is deterministic, so "
+    "this is a model; it fails for repeated terms and once terms fall below half the spacing at the partial sum "
+    "(stagnation), `docs/papers/higham_mary.md`")
+
+BOUNDED_PARTIAL_SUMS = Stated(
+    "bounded partial sums",
+    "every partial sum of a recursively computed sum has second moment at most the whole sum's (true, in any order, "
+    "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
+    "partial sums are read as the exact ones, to first order in u K")
+
+TRAINED_GAIN_READING = Stated(
+    "trained gain reading",
+    "a sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "
+    "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
+    "is early there")
+
+
 @dataclass(frozen=True)
 class DataLaw:
     """The data's own laws, a structural input of the first-step constants (`step_constants.step_constants`): not derivable

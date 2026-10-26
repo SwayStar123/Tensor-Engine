@@ -20,6 +20,8 @@ class Scale(Primitive):
 
     builders = ("scale",)
 
+    sums = "none"  # a multiplier
+
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
               free_axes: tuple[str, ...] | None = None) -> Tensor:

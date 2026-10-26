@@ -5,15 +5,16 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import TRAINED_GAIN_READING, Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import KEYS, POSITION, Primitive, count_attrs, finite_keys, passes
+from .base import KEYS, POSITION, Accumulation, Primitive, derived_factor, count_attrs, finite_keys, passes
 
 
 class Contract(Primitive):
     kind = "contract"
+    sums = "declared"
     assumes = (Stated("gradient independence",
                       "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
                       "the operands' common part (value_independence beta) is exact for repeated content only"),)
@@ -86,6 +87,20 @@ class Contract(Primitive):
 
     def homogeneous(self, op):
         return (0, 1)  # bilinear
+
+    def accumulations(self, op, d):
+        """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys and a key's
+        over the queries (the graph's positions, `Graph.seq`), as the backward rule reads them."""
+        (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
+        trained = (TRAINED_GAIN_READING,)
+        sums = [Accumulation("contraction", total_size(op.attrs["over"]),
+                             d.trained(out) - factor - d.trained(a.name) - d.trained(b.name), trained)]
+        g = d.grad.get(out)
+        if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
+            da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
+            sums += [Accumulation("query gradient", op.attrs["keys"], da - g - factor - d.trained(b.name), trained),
+                     Accumulation("key gradient", d.graph.seq, db - g - factor - d.trained(a.name), trained)]
+        return tuple(sums)
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

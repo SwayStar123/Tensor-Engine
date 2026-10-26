@@ -19,6 +19,8 @@ class Stream(Primitive):
 
     builders = ("stream",)
 
+    sums = "none"  # starts a stream; its blocks' writes are summed by the stream's update ops
+
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:
         """Start a residual stream that runs through ``depth`` repeated blocks (e.g. ``Mono.of(depth=1)``).

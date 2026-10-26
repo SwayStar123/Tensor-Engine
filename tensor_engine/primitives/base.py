@@ -60,12 +60,14 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ..assumptions import Stated
+from .. import rules
+from ..assumptions import TRAINED_GAIN_READING, GradientScale, Stated
 from ..capture import Law
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, Scale, mono_max
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
+    from ..solve import Derivation
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
@@ -107,6 +109,17 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
     of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
     return ALL if ANY in out else out & frozenset(kinds)
+
+
+@dataclass(frozen=True)
+class Accumulation:
+    """A sum an op computes over ``length`` terms (K), whose result is ``gain`` larger than one term's RMS (exponents:
+    K/2 for independent terms, K for aligned ones; `rules.sum_gains`). `precision.accumulation` reads its rounding
+    error."""
+    what: str
+    length: Mono
+    gain: Scale
+    assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
 
 
 @dataclass(frozen=True)
@@ -450,6 +463,20 @@ class Primitive:
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
 
+    # what `accumulations` covers, stated by every primitive: "none" (it sums nothing) or "declared" (it overrides it);
+    # ``undeclared_sums`` names the sums not declared yet (then it raises)
+    sums: str | None = None
+    undeclared_sums: str = ""
+
+    def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
+        """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``
+        (`precision.accumulation`)."""
+        if self.undeclared_sums:
+            undeclared(self.kind, self.undeclared_sums)
+        if self.sums == "none":
+            return ()
+        raise NotImplementedError(f"accumulation: no sum rule for op kind {self.kind!r}")
+
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
         for an op that sums over no growing dim."""
@@ -526,6 +553,43 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def undeclared(kind: str, sums: str):
+    """A primitive's accumulations that are not declared yet: refuse rather than report none."""
+    raise NotImplementedError(f"{kind}: accumulation of {sums} is not declared")
+
+
+def weight_gradient(op: Op, d: Derivation, effective: Mono) -> Accumulation:
+    """A weight gradient's sum over its use's ``uses``: the hard per-step count of its outer products (batch x positions x
+    broadcast copies; a traced model's measured count, `Graph`'s ``uses``), each position counted there once, times the
+    `sde` batch axis unless ``uses`` already scales with it. P_eff (``effective``, at most the uses) only sets its
+    coherence: independent over batch x P_eff in training, over every term at init (claims.EQUICORRELATED_SUM)."""
+    uses = op.attrs.get("uses", ONE)
+    if not effective.le(uses):
+        raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
+                         "uses (the per-step positions) as well as its positions")
+    if uses.get("batch") not in (0, 1):
+        raise ValueError(f"{op.output.name}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+    batch = ONE if uses.get("batch") == 1 else Mono.of(batch=1)
+    count = batch + uses
+    independent = count if d.assumptions.gradient_scale == GradientScale.INIT else batch + effective
+    stated = () if independent == count else (TRAINED_GAIN_READING,)
+    return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)), stated)
+
+
+def backward_coherence(d: Derivation) -> tuple:
+    """How a backward sum's terms add: coherently at the training gradient scale (training correlates them, an upper
+    bound stated as `TRAINED_GAIN_READING`), independently at init (`GradientScale`)."""
+    from ..assumptions import Coherence
+    if d.assumptions.gradient_scale == GradientScale.TRAINING:
+        return Coherence.ALIGNED, (TRAINED_GAIN_READING,)
+    return Coherence.INDEPENDENT, ()
+
+
+def derived_factor(op: Op, d: Derivation) -> Mono:
+    """The op's multiplier exponent: its fixed one, else the derivation's."""
+    return op.factor if op.factor is not None else d.evaluated_factors[op.output.name]
 
 
 # ----- shared execution helpers -------------------------------------------------------------------------------------

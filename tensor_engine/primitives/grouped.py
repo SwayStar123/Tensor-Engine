@@ -20,6 +20,7 @@ from ..assumptions import GradientScale, Stated
 from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
+from .base import Primitive
 from .linear import Linear, sparse_grown
 
 ALIGNED_MEMBERS = Stated(
@@ -68,6 +69,9 @@ class Grouped(Linear):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    undeclared_sums = "its sums (per member, and a broadcast use's input gradient over the members)"
+    accumulations = Primitive.accumulations       # not the linear map's: its sums are not declared
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):

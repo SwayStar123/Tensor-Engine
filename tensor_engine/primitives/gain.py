@@ -5,7 +5,7 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, parameter_axes
-from .base import POSITION, Primitive, mapped_parameter, passes
+from .base import POSITION, Primitive, mapped_parameter, passes, weight_gradient
 
 
 def aligned(op, w):
@@ -23,6 +23,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    sums = "declared"
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -42,6 +43,10 @@ class Gain(Primitive):
             p = graph._param(param_name or name, dims)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
+
+    def accumulations(self, op, d):
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]

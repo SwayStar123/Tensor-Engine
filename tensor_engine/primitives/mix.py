@@ -75,6 +75,8 @@ class Mix(Primitive):
 
     builders = ("mix",)
 
+    undeclared_sums = "its stream mixing sums"
+
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 

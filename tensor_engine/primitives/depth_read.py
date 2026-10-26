@@ -79,6 +79,8 @@ class DepthRead(Primitive):
 
     builders = ("depth_read",)
 
+    undeclared_sums = "its sums over the depth stack and weight gradient"
+
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = ((TESTED_USE_NONCANCELLATION,)

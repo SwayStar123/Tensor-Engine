@@ -27,6 +27,8 @@ class Act(Primitive):
 
     builders = ("act",)
 
+    sums = "none"  # elementwise
+
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:
         """An elementwise nonlinearity from the activation registry (`activations.ACTIVATIONS`)."""

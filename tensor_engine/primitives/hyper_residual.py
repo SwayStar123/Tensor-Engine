@@ -39,6 +39,8 @@ class HyperResidual(Primitive):
 
     builders = ("hyper_residual",)
 
+    undeclared_sums = "its stream sums"
+
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))
 

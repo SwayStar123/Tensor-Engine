@@ -32,6 +32,8 @@ class DepthPush(Primitive):
 
     builders = ("depth_push",)
 
+    undeclared_sums = "its block sum"
+
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:
         """Append ``entry`` (e.g. the block's sum) to the depth ``stack``, once per block."""

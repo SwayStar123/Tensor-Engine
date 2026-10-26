@@ -106,6 +106,8 @@ class DeltaRule(Primitive):
 
     builders = ("delta_rule",)
 
+    undeclared_sums = "its recurrent state sums"
+
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
             return Law.UNKNOWN

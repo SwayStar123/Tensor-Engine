@@ -142,7 +142,12 @@ def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     # claims.EQUICORRELATED_SUM: K unit terms of average pairwise correlation c = 1/K_eff have
     # E[(sum)^2] = K + K(K-1)c, within a factor 2 of K + K^2/K_eff (1 <= K_eff): max(K - K_eff/2, K/2) in
     # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of a beta is assumed.
-    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how)))
+    return effective_sum_gains(size, _effective_count(size, how))
+
+
+def effective_sum_gains(size: Mono, effective: Mono) -> list[Mono]:
+    """`sum_gains` at an effective count K_eff given as an exponent (1 <= K_eff <= K, e.g. a weight gradient's P_eff)."""
+    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=effective))
 
 
 def _effective_count(size: Mono, how: Coherence | str) -> Mono:
