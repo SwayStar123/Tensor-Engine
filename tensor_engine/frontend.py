@@ -1005,14 +1005,26 @@ def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
 
 class _FloatDtype(torch.overrides.TorchFunctionMode):
     """Compute in one floating dtype through explicit floating casts and dtypes (e.g. a norm computed in float32):
-    the graph models casts as identity, so a float64 check compares the function, not the module's rounding."""
+    the graph models casts as identity, so a float64 check compares the function, not the module's rounding. Inside a
+    leaf function (`_leaf_functions`, executed whole by the graph, e.g. a certified float32 cap) dtypes are kept."""
     CASTS = {torch.Tensor.to, torch.Tensor.float, torch.Tensor.half, torch.Tensor.bfloat16, torch.Tensor.type_as}
 
     def __init__(self, dtype: torch.dtype = torch.float64):
         super().__init__()
         self.dtype = dtype
+        self.leaves = {fn.__code__ for fn in _leaf_functions() if hasattr(fn, "__code__")}
+
+    def in_leaf(self) -> bool:
+        frame = inspect.currentframe()
+        while frame is not None:
+            if frame.f_code in self.leaves:
+                return True
+            frame = frame.f_back
+        return False
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
+        if self.in_leaf():
+            return func(*args, **(kwargs or {}))
         kwargs = dict(kwargs or {})
         if isinstance(kwargs.get("dtype"), torch.dtype) and kwargs["dtype"].is_floating_point:
             kwargs["dtype"] = self.dtype
