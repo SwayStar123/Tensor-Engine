@@ -883,8 +883,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   not zero a pivot; zero and antipodal inputs do. Signed Dedup (`Programs.Agg` with s_b ∈ {1, −1, 0}, odd act, even
   act'): zero inputs and antipodal inputs with consistent signed labels train exactly like a weighted distinct batch
   (Adam outputs and averages, Muon and SGD outputs); a class whose signed labels cancel has a zero first transposed
-  pivot for every T (`adam_batch_cancel_pivot_zero`, odd integrand in the readout coordinate). Open: non-cancelling
-  inconsistent classes; U_t as a selectable quantity
+  pivot for every T (`adam_batch_cancel_pivot_zero`, odd integrand in the readout coordinate). Transposed pivots need ℓ' ≠ 0 only at
+  the limit outputs, so non-cancelling inconsistent classes converge when the aggregated ℓ' avoids 0 there (open for
+  t ≥ 1); U_t as a selectable quantity
 - [x] Round 6 (T3), repeated inputs (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch with repeated inputs trains exactly like
   the batch of distinct inputs with aggregated loss derivatives (gradients, runs, outputs; every width); the infinite-width limit
   transfers (initial arrays and marginal of the Gaussian family); tanh + logistic with each of B' nonsingular-Gram samples repeated m
