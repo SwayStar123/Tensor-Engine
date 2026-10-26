@@ -169,6 +169,14 @@ lemma cls_idx_opp_iff (a b : Tag) :
       refine ⟨rfl, ?_⟩
       cases dir <;> simp
 
+/-- Instructions with different uses are in different classes. -/
+lemma cls_ne_of_use {a b : Tag} (h : sp.use a ≠ sp.use b) :
+    cls (pMat N sp) (pTr N sp) (N.idx a) ≠ cls (pMat N sp) (pTr N sp) (N.idx b) := by
+  intro hc
+  rcases (cls_idx_eq_iff N sp b a).1 hc with rfl | ⟨-, h'⟩
+  · exact h rfl
+  · exact h h'
+
 /-- The tags of the same class as a that come before it. -/
 def sameBefore (a : Tag) : Finset Tag :=
   Finset.univ.filter fun b => N.idx b < N.idx a ∧

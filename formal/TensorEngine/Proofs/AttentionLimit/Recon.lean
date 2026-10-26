@@ -213,6 +213,13 @@ theorem gam_chol (a b : Tag) (hb : b ∈ sameBefore N sp a) :
   have hv' := (Finset.mem_filter.1 hv).2
   rw [LA_eq_LI hR a v (hv'.1.trans hb'.1).le, LA_eq_LI hR b v hv'.1.le]
 
+omit hR in
+lemma gam_comm (a b : Tag) : GamA N sp a b = GamA N sp b a := by
+  unfold GamA GenX.gramG
+  congr 1
+  funext ζ
+  exact mul_comm _ _
+
 /-- The diagonal Cholesky identity. -/
 theorem gam_chol_diag (a : Tag) :
     GamA N sp a a = ∑ v ∈ sameBefore N sp a, LA N sp a v ^ 2 + LA N sp a a ^ 2 := by
@@ -267,6 +274,14 @@ theorem lin_gauss_self (a : Tag) : lin (gauss N sp a) (gauss N sp a) = GamA N sp
   · refine Finset.sum_congr rfl fun v hv => ?_
     rw [gauss_apply, if_pos hv, if_neg (by rintro rfl; exact not_mem_sameBefore_self _ hv), add_zero, sq]
   · rw [gauss_apply, if_neg (not_mem_sameBefore_self a), if_pos rfl, zero_add, sq]
+
+/-- A G-var with no Ż coefficients is its Gaussian part. -/
+theorem Z_gauss0 (hW : WellOrdered N sp) (a : Tag) (hcx : ∀ u ∈ oppBefore N sp a, cxA N sp a u = 0) (ζ : Row) :
+    ZF N sp a ζ = ev N (gauss N sp a) ζ := by
+  rw [ZA_decomp hR a ζ, ev, gauss, lin_add, lin_sum, lin_smul, lin_bs,
+    Finset.sum_eq_zero (s := oppBefore N sp a) fun u hu => by rw [hcx u hu, zero_mul], add_zero]
+  congr 1
+  exact Finset.sum_congr rfl fun v _ => by rw [lin_smul, lin_bs]
 
 /-! ### Linear forms in the G-vars: evaluation and covariances -/
 
@@ -335,6 +350,15 @@ lemma ev_smul (r : ℝ) (α : Tag → ℝ) (ζ : Row) : ev N (r • α) ζ = r *
 omit hR in
 lemma ev_sum {ι : Type*} (s : Finset ι) (α : ι → Tag → ℝ) (ζ : Row) :
     ev N (∑ i ∈ s, α i) ζ = ∑ i ∈ s, ev N (α i) ζ := lin_sum _ _ _
+
+/-- **Gaussian parts of one class have the Gram of their inputs**, in any order. -/
+theorem lin_gauss_cls_eq (a b : Tag) (h : cls (pMat N sp) (pTr N sp) (N.idx a) = cls (pMat N sp) (pTr N sp) (N.idx b)) :
+    lin (gauss N sp a) (gauss N sp b) = GamA N sp a b := by
+  rcases lt_trichotomy (N.idx b) (N.idx a) with hba | hab | hab
+  · exact lin_gauss hR a b (Finset.mem_filter.2 ⟨Finset.mem_univ _, hba, h.symm⟩)
+  · rw [N.inj hab]
+    exact lin_gauss_self hR a
+  · rw [lin_comm, lin_gauss hR b a (Finset.mem_filter.2 ⟨Finset.mem_univ _, hab, h⟩), gam_comm]
 
 omit hR in
 /-- The Gaussian part of a lives on the coordinates of its class. -/
