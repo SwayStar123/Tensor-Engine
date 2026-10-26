@@ -2181,7 +2181,7 @@ def test_rectangular_transposed_parameter_view_preserves_semantic_fans_and_optim
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
     by_input_transpose = {op.inputs[0].dims[-1].size: op.attrs["transpose"] for op in uses}
     assert by_input_transpose == {Mono.of(a=1): view_first is False, Mono.of(b=1): view_first is True}
-    by_input_fan = {op.inputs[0].dims[-1].size: traced.graph.fans(op) for op in uses}
+    by_input_fan = {op.inputs[0].dims[-1].size: read_fans(op) for op in uses}
     assert by_input_fan == {
         Mono.of(a=1): (Mono.of(a=1), Mono.of(b=1)),
         Mono.of(b=1): (Mono.of(b=1), Mono.of(a=1)),
@@ -2237,7 +2237,7 @@ def test_rectangular_keyword_permutation_parameter_view_preserves_fans_and_execu
     traced = trace(Shared, example, None, {"x_a": "BF", "x_b": "BF"},
                    axes={"a": (4, 8), "b": (6, 18)})
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
-    by_input_fan = {op.inputs[0].dims[-1].size: traced.graph.fans(op) for op in uses}
+    by_input_fan = {op.inputs[0].dims[-1].size: read_fans(op) for op in uses}
     assert by_input_fan == {
         Mono.of(a=1): (Mono.of(a=1), Mono.of(b=1)),
         Mono.of(b=1): (Mono.of(b=1), Mono.of(a=1)),
