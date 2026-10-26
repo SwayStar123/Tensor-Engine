@@ -105,8 +105,8 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     particles per base unit with V of fixed size (in x slot), 0.10, 0.20, 0.37 at 16, 64, 256 with a growing slot (SGD;
     W_c's init then one r^1/2 too small; now 0.088, 0.090, 0.086). Now it does not depend on the particle count beyond
     Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian entries (relative spread 1 / sqrt(32) = 0.18
-    per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the
-    ratio) within 1.25x where it was 2x. The law-of-large-numbers coefficient with a fixed slot within 10%."""
+    per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x
+    (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x. The law-of-large-numbers coefficient with a fixed slot within 10%."""
     def mean(virtual, e):
         return sum(_rms(_series(True, optimizer, lr, virtual, seed, grow_slot)[0], e) for seed in range(3)) / 3
     coarse, fine = virtuals
