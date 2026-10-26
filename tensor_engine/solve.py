@@ -893,7 +893,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                  splits=splits, frozen_splits=frozen)
 
 
-def _term_splits(desiderata: tuple[Desideratum, ...], ctx: _LPContext) -> tuple[tuple[Desideratum, ...], ...]:
+def _term_splits(desiderata: tuple[Desideratum, ...], ctx: _LPContext) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms
     (otherwise only rows below it bound it, and a loose one meets the alternative), and so on through those terms and
     the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are (`_pruned`). Every point of the
