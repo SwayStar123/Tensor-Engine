@@ -3,6 +3,7 @@
    of W_O^h (Ż term −2η (M c₀)_p v₀), the moments ⟨H_0, H_1⟩ = δ, the step-1 scores 0 (attention still uniform),
    ⟨A_0, A_1⟩ = M, the step-1 outputs f₁ = -4 H η M c₀ and ⟨gy_0, gy_1⟩ = c₀ c₁. -/
 import TensorEngine.Proofs.AttentionHeads.GramH0
+import TensorEngine.Proofs.AttentionHeads.Step2H
 
 set_option linter.deprecated false
 

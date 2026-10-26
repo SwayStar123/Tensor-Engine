@@ -24,7 +24,8 @@ from .core import Claim, claim_exports
 AREA = "AttentionHeads"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionHeads.Limit",
                                  "TensorEngine.Proofs.AttentionHeads.OneHot",
-                                 "TensorEngine.Proofs.AttentionHeads.Step2Limit")
+                                 "TensorEngine.Proofs.AttentionHeads.Step2H",
+                                 "TensorEngine.Proofs.AttentionLimit.Chain")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Heads.attn_wellOrdered", "Programs.Heads.attn_regular", "Programs.Heads.inv_all",
     "Programs.Heads.net_hasDerivAt_dir", "Programs.Heads.merge_linear", "Programs.Heads.hdMomStar_sc_zero",

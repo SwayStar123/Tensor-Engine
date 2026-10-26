@@ -2,7 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AttentionHeads.lean. -/
 import TensorEngine.Proofs.AttentionHeads.Limit
 import TensorEngine.Proofs.AttentionHeads.OneHot
-import TensorEngine.Proofs.AttentionHeads.Step2Limit
+import TensorEngine.Proofs.AttentionHeads.Step2H
+import TensorEngine.Proofs.AttentionLimit.Chain
 
 namespace TensorEngine
 

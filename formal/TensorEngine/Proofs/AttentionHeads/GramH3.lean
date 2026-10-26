@@ -30,10 +30,6 @@ local notation "SD" => sdF xI η (dlY y) (mm H η y)
 local notation "BIL" => bil (numbering H S S 2) (SP H η y)
 local notation "PC" => Step2H.pc1 H η y
 
-/-- A sum over heads and the three matrices of a term that only W_V contributes. -/
-lemma sum_hk_V (X : ℝ) : ∑ _hd : Fin H, ∑ k : Fin 3, (if k = 2 then X else 0) = H * X := by
-  simp [Fin.sum_univ_three]
-
 /-! ### The Gram entries of the embedding outputs -/
 
 lemma G_emb_bz1 (r : Fin S) (k : Fin 3) (hd : Fin H) (p : Fin S) :

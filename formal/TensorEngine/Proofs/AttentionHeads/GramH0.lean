@@ -3,13 +3,12 @@
    part `gauss` (the Cholesky row of its class, never computed) plus Ż terms that are inputs of earlier opposite uses
    (`Gm.Z_gauss`). Block 0 has no Ż term; the moments of block 0 are 0 (scores, outputs, dP), so the attention is the
    causal uniform window P and dS₀ = 0. -/
-import TensorEngine.Proofs.AttentionLimit.Chain
-import TensorEngine.Proofs.AttentionLimit.Recon
 import TensorEngine.Proofs.AttentionHeads.Order
 import TensorEngine.Proofs.AttentionHeads.Pl
 import TensorEngine.Proofs.AttentionHeads.Pos
 import TensorEngine.Proofs.AttentionHeads.Step2Forms
-import TensorEngine.Proofs.AttentionHeads.Step2H
+import TensorEngine.Proofs.AttentionLimit.Chain
+import TensorEngine.Proofs.AttentionLimit.Recon
 
 set_option linter.deprecated false
 

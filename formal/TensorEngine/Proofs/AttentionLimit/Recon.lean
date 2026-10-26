@@ -6,10 +6,8 @@
      parts `gauss a` of a class have the Gram of their inputs (`lin_gauss`);
    * a G-var is its Gaussian part plus, for Ż coefficients along Cholesky rows of earlier opposite uses, the inputs of
      those uses (`Z_gauss`): Yang's W Wᵀ x / n ≈ x without knowing the Cholesky factor;
-   * linear forms evaluated on the G-vars (`ins`) and their covariances with a coordinate (`cov`, `cxA_cov`);
-   * a use with a zero input has a zero G-var and no direction (`Z_zero`). -/
+   * linear forms evaluated on the G-vars (`ins`) and their covariances with a coordinate (`cov`, `cxA_cov`). -/
 import TensorEngine.Proofs.AttentionLimit.Chol
-import TensorEngine.Proofs.Programs.Degenerate.GS
 
 set_option linter.unusedSectionVars false
 set_option linter.deprecated false
@@ -296,9 +294,6 @@ def cov (N : Numbering Tag) (sp : Spec Tag W) (v : Tag → ℝ) (u : Tag) : ℝ 
 omit hR in
 lemma ins_bs (a : Tag) (ζ : Row) : ins N sp (bs a) ζ = ZF N sp a ζ := by simp [ins, bs, Pi.single_apply]
 omit hR in
-lemma ins_add (v v' : Tag → ℝ) (ζ : Row) : ins N sp (v + v') ζ = ins N sp v ζ + ins N sp v' ζ := by
-  simp [ins, add_mul, Finset.sum_add_distrib]
-omit hR in
 lemma ins_sub (v v' : Tag → ℝ) (ζ : Row) : ins N sp (v - v') ζ = ins N sp v ζ - ins N sp v' ζ := by
   simp [ins, sub_mul, Finset.sum_sub_distrib]
 omit hR in
@@ -398,35 +393,6 @@ theorem Z_gauss (hW : WellOrdered N sp) (a : Tag) {ι : Type*} (J : Finset ι) (
     rw [ins, inp_recon hR hW (b j) (hc j hj) (usedLater_opp hR (hb j hj)) ζ]
     have h := sum_gauss (b j) _ (hsub j hj) (fun u => DA N sp u ζ)
     rw [Finset.sum_congr rfl fun u _ => mul_assoc (w j) (gauss N sp (b j) u) (DA N sp u ζ), ← Finset.mul_sum, h]
-
-/-- **A use with a zero input has a zero G-var and no direction.** -/
-theorem Z_zero (hW : WellOrdered N sp) (a : Tag) (hc : sp.cst a (mstar N sp) = 0)
-    (hi : sp.inp a (mstar N sp) = 0) (ζ : Row) : ZF N sp a ζ = 0 ∧ DA N sp a ζ = 0 := by
-  have hX : ∀ ζ, XI N sp (N.idx a) ζ = 0 := fun ζ => by
-    rw [show XI N sp (N.idx a) ζ = sp.cst a (mstar N sp) + ∑ c, sp.inp a (mstar N sp) c * ZF N sp c ζ from
-      inpM_eq hW a ζ, hc, hi]
-    simp
-  have hG : ∀ v, GamA N sp a v = 0 := fun v => by
-    show ∫ ζ, XI N sp (N.idx a) ζ * XI N sp (N.idx v) ζ ∂(stdPi (nIns N)) = 0
-    simp [hX]
-  have hL : ∀ k, ∀ v ∈ sameBefore N sp a, N.idx v = k → LA N sp a v = 0 := by
-    intro k
-    induction k using Nat.strong_induction_on with
-    | _ k ih =>
-    intro v hv hk
-    rw [LA_off hR a v hv, hG, Finset.sum_eq_zero fun c hc' => by
-      rw [ih (N.idx c) (hk ▸ (Finset.mem_filter.1 hc').2.1) c (sameBefore_trans hc' hv) rfl, mul_zero]]
-    simp
-  have hLaa : LA N sp a a = 0 := by
-    rw [LA_diag hR a, hG, Finset.sum_eq_zero fun v hv => by rw [hL _ v hv rfl]; ring]
-    simp
-  have hcx : ∀ u, cxA N sp a u = 0 := fun u => by
-    rw [cxA_eq hR hW a u hc, hi]
-    simp
-  refine ⟨?_, DA_zero hR hW a hLaa ζ⟩
-  rw [ZA_decomp hR a ζ, Finset.sum_eq_zero fun v hv => by rw [hL _ v hv rfl, zero_mul], hLaa,
-    Finset.sum_eq_zero fun u _ => by rw [hcx u, zero_mul]]
-  ring
 
 end TensorEngine.Programs.AttnNet.Gm
 

@@ -49,9 +49,6 @@ lemma lin_sum {ι : Type*} (F : Tag → ℝ) (s : Finset ι) (α : ι → Tag �
   simp only [lin, Finset.sum_apply, Finset.sum_mul]
   exact Finset.sum_comm
 
-lemma lin_add_left (F G α : Tag → ℝ) : lin (F + G) α = lin F α + lin G α := by
-  simp [lin, mul_add, Finset.sum_add_distrib]
-
 lemma lin_sub_left (F G α : Tag → ℝ) : lin (F - G) α = lin F α - lin G α := by
   simp [lin, mul_sub, Finset.sum_sub_distrib]
 
