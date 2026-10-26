@@ -142,7 +142,7 @@ class Norm(Primitive):
         if op.attrs.get("norm_kind", "rms") == "layer":
             sums = (Accumulation("mean", size, rules.init_gain(size)),) + sums
         if op.param is not None and op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions, d.graph.positions),)
+            sums += (weight_gradient(op, d, d.graph.positions),)
         return sums
 
     def carried(self, op):

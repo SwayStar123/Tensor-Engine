@@ -9,7 +9,7 @@ from __future__ import annotations
 from .. import rules
 from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, undeclared
+from .base import Accumulation, Primitive
 
 
 class Expand(Primitive):
@@ -22,7 +22,14 @@ class Expand(Primitive):
     builders = ("expand",)
 
     def accumulations(self, op, d):
-        undeclared(self.kind, "its backward sum over the copies")
+        """The gradient's sum over the copies, as the backward rule reads it."""
+        g = d.grad.get(op.output.name)
+        if g is None:
+            return ()
+        x = op.inputs[0]
+        copies = op.output.size - x.size
+        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
+        return (Accumulation("copies gradient", copies, summed - g),)
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

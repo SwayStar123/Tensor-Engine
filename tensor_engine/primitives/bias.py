@@ -67,8 +67,8 @@ class Bias(Primitive):
             self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
 
     def accumulations(self, op, d):
-        """The weight gradient over the batch, the graph's positions and the broadcast copies."""
-        return (weight_gradient(op, d, d.graph.positions, d.graph.positions),) if op.param.trainable else ()
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])

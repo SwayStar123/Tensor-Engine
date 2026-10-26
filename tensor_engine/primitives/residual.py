@@ -14,7 +14,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from .base import POSITION, Primitive, mix, passes, undeclared
+from .base import POSITION, Accumulation, Primitive, mix, passes, undeclared
 
 
 def _normalized(op) -> bool:
@@ -34,7 +34,18 @@ class Residual(Primitive):
     builders = ("residual",)
 
     def accumulations(self, op, d):
-        undeclared(self.kind, "the stream's sum over depth and its step's weight gradient")
+        """The stream's sum of one branch write per block over its depth: each part of the branch (init, own change,
+        propagated change) adds over the blocks as the forward rule and `rules.depth_coherence` read it."""
+        if _normalized(op):
+            undeclared(self.kind, "a normalised stream's renormalisation and step weight gradient")
+        depth, branch, tied = op.attrs["depth"], op.inputs[1].name, rules.stream_depth_tied(op, d.assumptions)
+        parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
+                 (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
+                 (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
+        present = [(scale, how) for scale, how in parts if scale is not None]
+        gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
+                - mono_max([scale for scale, _ in present]))
+        return (Accumulation("depth", depth, gain),)
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

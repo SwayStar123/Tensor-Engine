@@ -9,7 +9,7 @@ from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATI
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, ROUTED_EFFECTIVE_POSITIONS, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from .base import (POSITION, Accumulation, Primitive, base_std, derived_factor, passes, undeclared, weight_gradient,
                    weight_std)
@@ -247,8 +247,8 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def accumulations(self, op, d):
-        """W x over fan-in, W^T g over fan-out and the weight gradient (positions: the graph's, without the input's
-        prefix dims, which ``uses`` counts). A one-hot input selects a column: no forward sum."""
+        """W x over fan-in, W^T g over fan-out and the weight gradient. A one-hot input selects a column: no forward
+        sum."""
         if _selects(op):
             if op.param.trainable:
                 undeclared(self.kind, "a lookup's weight gradient (a scatter over the positions holding each token)")
@@ -258,13 +258,12 @@ class Linear(Primitive):
         entry = mono_max([scale for scale in (s.sigma, s.grown) if scale is not None])  # the weight's trained entries
         factor = derived_factor(op, d)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x))]
-        if d.grad.get(x) is not None:
+        if op.inputs[0].producer is not None and d.grad.get(x) is not None:    # a graph input's gradient is not formed
             p = d.params[op.param.name]
             contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
             sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out))
         if op.param.trainable:
-            prefix = total_size(tuple(dim for dim in op.inputs[0].dims if dim not in summed_side(op)))
-            sums.append(weight_gradient(op, d, op.attrs.get("positions", ONE) - prefix, _positions(op)))
+            sums.append(weight_gradient(op, d, _positions(op)))
         return tuple(sums)
 
     # ----- execution -----------------------------------------------------------------------------------------------

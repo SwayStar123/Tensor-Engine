@@ -44,8 +44,8 @@ class Gain(Primitive):
                          uses=graph._parameter_uses(x, dims, name=name))
 
     def accumulations(self, op, d):
-        """The weight gradient over the batch, the graph's positions and the broadcast copies."""
-        return (weight_gradient(op, d, d.graph.positions, d.graph.positions),) if op.param.trainable else ()
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]

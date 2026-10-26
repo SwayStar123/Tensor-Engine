@@ -551,11 +551,18 @@ def undeclared(kind: str, sums: str):
     raise NotImplementedError(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, positions: Mono, effective: Mono) -> Accumulation:
-    """The weight gradient's sum over the batch, ``positions`` per example and the use's broadcast copies (``uses``):
-    coherent over all but the batch x ``effective`` (P_eff) independent ones in training (claims.EQUICORRELATED_SUM)."""
-    count = Mono.of(batch=1) + positions + op.attrs.get("uses", ONE)
-    independent = count if d.assumptions.gradient_scale == GradientScale.INIT else Mono.of(batch=1) + effective
+def weight_gradient(op: Op, d: Derivation, effective: Mono) -> Accumulation:
+    """A weight gradient's sum over its use's ``uses``: the hard per-step count of its outer products (batch x positions x
+    broadcast copies; a traced model's measured count, `Graph`'s ``uses``), each position counted there once, times the
+    `sde` batch axis unless ``uses`` already scales with it. P_eff (``effective``, at most the uses) only sets its
+    coherence: independent over batch x P_eff in training, over every term at init (claims.EQUICORRELATED_SUM)."""
+    uses = op.attrs.get("uses", ONE)
+    if not effective.le(uses):
+        raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
+                         "uses (the per-step positions) as well as its positions")
+    batch = ONE if "batch" in uses.axes else Mono.of(batch=1)
+    count = batch + uses
+    independent = count if d.assumptions.gradient_scale == GradientScale.INIT else batch + effective
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)))
 
 
