@@ -13,7 +13,7 @@ import torch
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_MATRIX_INVARIANT,
-                                  ATTENTION_ADAM_OUTER_CONSISTENT,
+                                  ATTENTION_ADAM_ONE_POSITION_LIMIT, ATTENTION_ADAM_OUTER_CONSISTENT,
                                   ATTENTION_ADAM_RANK_S_OUTER,
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                                   ATTENTION_ADAM_RUN_EXECUTED,
@@ -34,7 +34,8 @@ def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT, ATTENTION_ADAM_INIT_PIVOTS):
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT, ATTENTION_ADAM_INIT_PIVOTS,
+                  ATTENTION_ADAM_ONE_POSITION_LIMIT):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 
@@ -63,6 +64,42 @@ def test_wo_forward_pivots_need_independent_tokens():
         emp, lim = _wo_input_grams(3, 2, 300, seed)
         assert torch.linalg.matrix_rank(lim) == 2 and torch.linalg.matrix_rank(emp) == 2   # d < S: a zero pivot
 
+
+
+def _wo_pivots_after_step(S, n, seed):
+    """Squared Cholesky pivots of the empirical Gram (1/n) of the forward W_O inputs A_00..A_0(S-1), A_10..A_1(S-1)
+    of the shipped `EngineOptimizer` Adam run (mult gauge, orthonormal tokens, d = 3, squared loss, target 1)."""
+    gen = torch.Generator().manual_seed(seed)
+    x = torch.linalg.qr(torch.randn(3, 3, generator=gen, dtype=D))[0][:S]
+    H = x @ torch.randn(n, 3, generator=gen, dtype=D).T
+    params = [torch.randn(n, n, generator=gen, dtype=D).requires_grad_() for _ in range(4)]
+    params.append(torch.randn(n, generator=gen, dtype=D).requires_grad_())
+    lrs = [ETA / math.sqrt(n)] * 4 + [ETA]
+    epss = [EPS0 / (n * math.sqrt(n))] * 4 + [EPS0 / n]
+    opt = EngineOptimizer([{"params": [p], "lr": lr, "eps": e, "direction": "adam"}
+                           for p, lr, e in zip(params, lrs, epss)], betas=BETAS)
+    inputs = []
+    for _ in range(2):
+        Q, K, V = (H @ params[m].T / math.sqrt(n) for m in range(3))
+        A = attend(causal_softmax(torch_ops.contract(Q.unsqueeze(0), K.unsqueeze(0), 1, 1.0 / n)), V.unsqueeze(0))[0]
+        inputs.append(A.detach().clone())
+        opt.zero_grad()
+        (0.5 * (A @ params[3].T / math.sqrt(n) @ params[4] / n - 1) ** 2).sum().backward()
+        opt.step()
+    X = torch.cat(inputs)
+    return torch.diagonal(torch.linalg.cholesky(X @ X.T / n)) ** 2
+
+
+def test_step1_wo_pivots_one_position_only():
+    """`attention_adam_one_position_limit`: at S = 1 the step-1 forward W_O pivot stays away from 0. For S = 2 the
+    step-0 W_V gradient is rank one, so the step-1 inputs add one direction to span{V_0q} and the last pivot is ~0
+    (`attention_adam_t_steps_limit`: the pivot hypothesis fails for S >= 2, T >= 1)."""
+    for seed in range(3):
+        one = _wo_pivots_after_step(1, 1024, seed)
+        assert one[1] > 0.02 * one[0]
+        two = _wo_pivots_after_step(2, 1024, seed)
+        assert two[2] > 0.02 * two[0]                                    # the step-1 input at p = 0 is new
+        assert two[3] < 1e-4 * two[2]                                    # the one at p = 1 is not
 
 def _program(H, W, v0, y, T, betas):
     """`Prog`, transcribed: per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n, A = P V,

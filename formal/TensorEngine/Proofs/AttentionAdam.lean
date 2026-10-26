@@ -43,4 +43,8 @@ theorem attention_adam_init_pivots_identity_holds : attention_adam_init_pivots_i
   intro S d c T hc hx
   exact ⟨Programs.AttentionAdam.Prog.pivot_fo_init T hc hx, fun hT => Programs.AttentionAdam.Prog.pivot_bo0 T hc hT⟩
 
+theorem attention_adam_one_position_limit_identity_holds : attention_adam_one_position_limit_identity := by
+  intro d c hc hx hη hβ hdl t ht
+  exact Programs.AttentionAdam.Prog.limits_one_position hc hx hη hβ hdl t ht
+
 end TensorEngine

@@ -8,10 +8,11 @@
    scores (`attn_limit`). The executed quantities are the program's moments by `t_steps_executed`. `RankStableG`
    follows from nonzero limit pivots of the W_O uses (`rankStable_of_pivots`); those of step 0 hold when the token
    inputs x_p are linearly independent (`pivot_fo_init`, `pivot_bo0`), so `limits_of_pivots` assumes the W_O pivots of
-   the steps t ≥ 1 only. -/
+   the steps t ≥ 1 only. With one position and one step they hold too (`pivot_fo1`), so `limits_one_position` assumes
+   none. -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
-import TensorEngine.Proofs.AttentionAdam.PivotInit
+import TensorEngine.Proofs.AttentionAdam.PivotWitness
 
 open MeasureTheory Finset
 
@@ -120,5 +121,27 @@ theorem limits_of_pivots (hc : Reg c) (hx : LinearIndependent ℝ c.x)
   have hRS := rankStable_of_pivots hc T (outerPL_star T hc) hall
   exact ⟨fun p => out_limit hc hRS ht p, fun p q => score_limit hc hRS ht p q,
     fun p q => attn_limit hc hRS ht p q, fun h p q => backP_limit hc hRS h p q⟩
+
+lemma major_lt_of_idx_lt {s : Slot S d} {m : ℕ} (h : idx s < base S d m) : s.major < m :=
+  Nat.lt_of_mul_lt_mul_right (lt_of_le_of_lt (base_le_idx s) h)
+
+/-- **The attention Adam limit at one position after one step, with no pivot hypothesis** (S = 1, T = 1): under
+    `Reg`, x ≠ 0, η ≠ 0, β₁ ≠ 1 and a nowhere-vanishing ℓ'. -/
+theorem limits_one_position {c : Cfg 1 d} (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.η ≠ 0)
+    (hβ₁ : c.adam.β₁ ≠ 1) (hdl : ∀ f, c.dl 0 f ≠ 0) (t : ℕ) (ht : t ≤ 1) :
+    (∀ p, ToConst (fun _ Ws => nF (exRun c 1 Ws t).weights (Htok c 1 Ws) p) (momLim c 1 (.fm t p))) ∧
+    (∀ p q, ToConst (fun _ Ws => nSc (exRun c 1 Ws t).weights (Htok c 1 Ws) p q) (momLim c 1 (.sc t p q))) ∧
+    (∀ p q, ToConst (fun _ Ws => nP (exRun c 1 Ws t).weights (Htok c 1 Ws) p q)
+      (causalSoftmaxRow p (fun k => momLim c 1 (.sc t p k)) q)) ∧
+    (t < 1 → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c 1 Ws t).weights (Htok c 1 Ws) p q)
+      (momLim c 1 (.dp t p q))) := by
+  refine limits_of_pivots hc hx (fun t' ht' => ⟨fun p hp => ?_, fun hb => ?_⟩) t ht
+  · have := major_lt_of_idx_lt hp
+    simp only [Slot.major] at this
+    rw [Subsingleton.elim p 0, show t' = 1 by omega]
+    exact pivot_fo1 hc hx hη hβ₁ hdl le_rfl
+  · have := major_lt_of_idx_lt hb
+    simp only [Slot.major] at this
+    omega
 
 end TensorEngine.Programs.AttentionAdam.Prog
