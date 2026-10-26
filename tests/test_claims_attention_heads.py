@@ -36,7 +36,7 @@ import torch
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (HEADS_BACKWARD_IS_GRADIENT, HEADS_FIRST_STEP_ATTENTION, HEADS_INIT_UNIFORM,
                                   HEADS_LIMIT, HEADS_MERGE_PROJECTION, HEADS_ONEHOT_EMBEDDING, HEADS_STEP2_LIMIT,
-                                  HEADS_T_STEPS_EXECUTED, HEADS_T_STEPS_LIMIT)
+                                  HEADS_STEP2_TOKENS, HEADS_T_STEPS_EXECUTED, HEADS_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
 
@@ -402,12 +402,23 @@ def test_claims_present_and_honest():
     # step 2: no hypothesis on the target, the executed scores, a witness for every H, and what is not covered
     step2 = " ".join(HEADS_STEP2_LIMIT.lean_identity.split())
     assert step2.startswith("(∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)") and "≠" not in step2.split("1 ≤ H →")[0]
-    for needle in ("Programs.Heads.nSc", "Programs.Heads.exSt", "Programs.CvP", "Step2H.score2", "Step2H.Gam",
-                   "Step2H.e0", "60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4", "1 ≤ H →",
+    for needle in ("Programs.Heads.nSc", "Programs.Heads.exSt", "Programs.CvP", "Step2H.score2 Programs.Heads.Step2H.δ",
+                   "Step2H.Gam Programs.Heads.Step2H.δ", "Step2H.e0", "60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4", "1 ≤ H →",
                    "(H * (30 * H ^ 2 - 15 * H - 16) / 16 : ℝ) ≠ 0", "(H * (30 * H ^ 2 - 15 * H - 16) / 16))"):
         assert needle in step2, needle
-    for needle in ("ANY target", "no finite-width rate", "repeated tokens not covered", "no Adam", "H -> inf"):
+    for needle in ("ANY target", "no finite-width rate", "G = delta case of `heads_step2_tokens`", "no Adam", "H -> inf"):
         assert needle in HEADS_STEP2_LIMIT.statement, needle
+    # any token matrix: no hypothesis on x or y, the token Gram in every entry, a repeated-token witness for every H
+    tok = " ".join(HEADS_STEP2_TOKENS.lean_identity.split())
+    assert tok.startswith("(∀ {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ), (∀ (hd : Fin H)")
+    assert "≠" not in tok.split("1 ≤ H →")[0] and "δ" not in tok
+    for needle in ("Step2H.f1 (Programs.Heads.Gx x)", "Step2H.dP1 (Programs.Heads.Gx x)", "= Programs.Heads.Gx x p' p",
+                   "Step2H.Gam (Programs.Heads.Gx x)", "Step2H.score2 (Programs.Heads.Gx x)", "Programs.Heads.nSc",
+                   "Step2H.xRep", "(32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0", "(Programs.Heads.Tag.sc hd 2 2 0))",
+                   "(32 * H * (H ^ 2 + 3) / 81))"):
+        assert needle in tok, needle
+    for needle in ("ANY inputs", "repeated tokens", "no finite-width rate", "no Adam", "H -> inf"):
+        assert needle in HEADS_STEP2_TOKENS.statement, needle
 
 
 def test_engine_rules():
@@ -608,20 +619,22 @@ def test_first_step_shrinks():
     assert rms[512][2] > 0.2, rms                                                # dP_1 does not vanish
 
 
-def step2_mirror(H, eta, y, kw=4):
-    """Python mirror of `Programs.Heads.Step2H` (Step2H.lean): f_1, dP_1, Gam = <H_2p, H_1r> (indexed [p, r]), score_2.
-    kw is the weight of the step-1 backward signal in the embedding Gram (4 in `Step2H.w`)."""
+def step2_mirror(H, eta, y, G=None, kw=4):
+    """Python mirror of `Programs.Heads.Step2H` (Step2H.lean) at the token Gram G (default: distinct one-hot tokens,
+    G = I): f_1, dP_1, Gam = <H_2p, H_1r> (indexed [p, r]), score_2. kw is the weight of the step-1 backward signal in
+    the embedding Gram (4 in `Step2H.w`)."""
     y = np.asarray(y, dtype=float)
     S = len(y)
+    G = np.eye(S) if G is None else G
     P = np.tril(np.ones((S, S))) / np.arange(1, S + 1)[:, None]
     c0 = -y
     g = P.T @ c0
-    f1 = -4 * H * eta * (P @ P.T @ c0)
+    f1 = -4 * H * eta * (P @ G @ P.T @ c0)
     c1 = f1 - y
-    dP1 = -4 * eta * np.outer(c1, g)
+    dP1 = -4 * eta * np.outer(c1, G @ g)
     dS1 = P * (dP1 - (dP1 * P).sum(1, keepdims=True))
-    gam = np.eye(S) + eta ** 2 * H * np.outer(g + kw * P.T @ c1, g)
-    score2 = -eta * (gam @ dS1 + dS1 @ gam.T + 2 * gam @ dS1 @ gam.T)
+    gam = G + eta ** 2 * H * np.outer(G @ (g + kw * P.T @ c1), G @ g)
+    score2 = -eta * (gam @ dS1 @ G + G @ dS1 @ gam.T + 2 * gam @ dS1 @ gam.T)
     return dict(f1=f1, dP1=dP1, gam=gam, score2=score2)
 
 
@@ -631,13 +644,15 @@ def test_step2_closed_form_oracle():
     <H_1, H_2> and the step-2 scores of the closed form `Step2H`, for several H, S, targets with vanishing leading
     entries and the zero target (no pivot hypothesis), and the S = 2, y = e_0 factorisation and witness of the claim. A closed form missing one of the four
     contributions of the step-1 backward signal to the embedding Gram is caught."""
-    def mismatch(mirror, H, eta, y):
+    def mismatch(mirror, H, eta, y, x=None):
         S = len(y)
-        ap = HeadsProgram(H, S, S, 2, np.eye(S), eta, np.asarray(y, dtype=float))
+        x = np.eye(S) if x is None else x
+        ap = HeadsProgram(H, S, x.shape[1], 2, x, eta, np.asarray(y, dtype=float))
         _, m = _limit_exact(ap.prog())
         get = lambda tag: m[ap.idx[tag]]                                        # noqa: E731
-        cf = mirror(H, eta, y)
+        cf = mirror(H, eta, y, x @ x.T)
         err = [abs(get(("fm", 1, p)) - cf["f1"][p]) for p in range(S)]
+        err += [abs(get(("gh", 1, 0, r, p)) - (x @ x.T)[r, p]) for p in range(S) for r in range(S)]
         err += [abs(get(("gh", 2, 1, r, p)) - cf["gam"][p, r]) for p in range(S) for r in range(S)]
         err += [abs(get((fam, h, t, p, q)) - cf[key][p, q]) for h in range(H) for p in range(S) for q in range(S)
                 for fam, t, key in (("dp", 1, "dP1"), ("sc", 2, "score2"))]
@@ -653,7 +668,37 @@ def test_step2_closed_form_oracle():
             assert abs(step2_mirror(H, eta, (1.0, 0.0))["score2"][1, 0] - cf) < 1e-9
         assert abs(step2_mirror(H, 0.5, (1.0, 0.0))["score2"][1, 0] - H * (30 * H ** 2 - 15 * H - 16) / 16) < 1e-9
 
-    assert mismatch(lambda H, eta, y: step2_mirror(H, eta, y, kw=3), 2, 0.37, (0.8, -0.55, 0.3)) > 1e-3
+    assert mismatch(lambda H, eta, y, G: step2_mirror(H, eta, y, G, kw=3), 2, 0.37, (0.8, -0.55, 0.3)) > 1e-3
+
+
+def test_step2_tokens_oracle():
+    """`heads_step2_tokens`: for repeated one-hot tokens, d > S, d < S and generic real token matrices the exact limit
+    row map has the closed form `Step2H` at the token Gram G = x x^T; the repeated-token witness of the claim
+    (tokens (0, 0, 1), eta = 1/2, y = e_0) is 32 H (H^2 + 3) / 81 with equal scores on the repeated token. The
+    orthonormal-token closed form (G = I) is caught on repeated tokens, so the check can fail."""
+    rng = np.random.default_rng(0)
+    onehot = lambda tok, d: np.eye(d)[list(tok)]                                 # noqa: E731
+    cases = ((2, 0.37, (0.8, -0.55, 0.3), onehot((0, 1, 0), 2)), (1, 0.5, (1.0, 0.0), onehot((0, 0), 1)),
+             (3, 0.3, (0.2, -0.4, 0.9, 0.1), onehot((1, 0, 1, 1), 3)), (2, 0.45, (0.3, 0.5, -0.2), rng.normal(size=(3, 2))),
+             (1, 0.4, (0.0, 0.7), rng.normal(size=(2, 4))), (2, 0.5, (0.0, 0.0, 0.0), onehot((0, 0, 1), 2)))
+    for H, eta, y, x in cases:
+        S = len(y)
+        ap = HeadsProgram(H, S, x.shape[1], 2, x, eta, np.asarray(y, dtype=float))
+        _, m = _limit_exact(ap.prog())
+        cf = step2_mirror(H, eta, y, x @ x.T)
+        err = [abs(m[ap.idx[("fm", 1, p)]] - cf["f1"][p]) for p in range(S)]
+        err += [abs(m[ap.idx[("gh", 2, 1, r, p)]] - cf["gam"][p, r]) for p in range(S) for r in range(S)]
+        err += [abs(m[ap.idx[(fam, h, t, p, q)]] - cf[key][p, q]) for h in range(H) for p in range(S) for q in range(S)
+                for fam, t, key in (("dp", 1, "dP1"), ("sc", 2, "score2"))]
+        assert max(err) < 1e-10, (H, y, x)
+    G = onehot((0, 0, 1), 2) @ onehot((0, 0, 1), 2).T
+    for H in (1, 2, 3, 5):                                                       # the Lean witness
+        s2 = step2_mirror(H, 0.5, (1.0, 0.0, 0.0), G)["score2"]
+        assert abs(s2[2, 2] - 32 * H * (H ** 2 + 3) / 81) < 1e-9 and abs(s2[2, 0] - s2[2, 1]) < 1e-12
+    H, eta, y, x = cases[0]
+    ap = HeadsProgram(H, 3, 2, 2, x, eta, np.asarray(y))
+    _, m = _limit_exact(ap.prog())
+    assert abs(m[ap.idx[("sc", 0, 2, 2, 0)]] - step2_mirror(H, eta, y)["score2"][2, 0]) > 1e-2
 
 
 def test_limit_exact_matches_monte_carlo():

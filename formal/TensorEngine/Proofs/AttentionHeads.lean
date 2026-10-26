@@ -62,10 +62,23 @@ theorem heads_onehot_embedding_identity_holds : heads_onehot_embedding_identity 
     fun i c => Programs.Heads.inv_E_oneHot tok rfl (Programs.Heads.inv_all t) i c,
     fun i c hc => Programs.Heads.E_unseen tok rfl (Programs.Heads.inv_all t) i c hc⟩
 
-theorem heads_step2_limit_identity_holds : heads_step2_limit_identity :=
-  ⟨fun η y => ⟨Programs.Heads.Hs.hd_sc1 η y, Programs.Heads.Hs.hd_f1 η y, Programs.Heads.Hs.hd_dP1 η y,
-    Programs.Heads.Hs.hd_gh10 η y, Programs.Heads.Hs.hd_gh21 η y, Programs.Heads.Hs.hd_sc2 η y,
-    Programs.Heads.Hs.hd_exec_score2 η y, Programs.Heads.Hs.hd_exec_gram21 η y⟩,
-    fun H η => Programs.Heads.Hs.hd_sc2_e0 η H, Programs.Heads.Hs.hd_witness⟩
+theorem heads_step2_limit_identity_holds : heads_step2_limit_identity := by
+  open Programs.Heads.Hs Programs.AttnNet.Ch in
+  refine ⟨fun η y => ⟨hd_sc1 xI η y, fun p => ?_, fun hd p q => ?_, fun p' p => ?_, fun r p => ?_, fun hd p q => ?_,
+    fun hd p q => ?_, fun r p => ?_⟩, fun H η => hd_sc2_e0 η H, hd_witness⟩
+  · rw [hd_f1, Gx_xI]
+  · rw [hd_dP1, Gx_xI]
+  · rw [hd_gh10, Gx_xI]
+    rfl
+  · rw [hd_gh21, Gx_xI]
+  · rw [hd_sc2, Gx_xI]
+  · simpa only [Gx_xI] using hd_exec_score2 xI η y hd p q
+  · simpa only [Gx_xI] using hd_exec_gram21 xI η y r p
+
+theorem heads_step2_tokens_identity_holds : heads_step2_tokens_identity :=
+  ⟨fun x η y => ⟨Programs.Heads.Hs.hd_sc1 x η y, Programs.Heads.Hs.hd_f1 x η y, Programs.Heads.Hs.hd_dP1 x η y,
+    Programs.Heads.Hs.hd_gh10 x η y, Programs.Heads.Hs.hd_gh21 x η y, Programs.Heads.Hs.hd_sc2 x η y,
+    Programs.Heads.Hs.hd_exec_score2 x η y, Programs.Heads.Hs.hd_exec_gram21 x η y⟩,
+    Programs.Heads.Hs.hd_witness_rep⟩
 
 end TensorEngine

@@ -31,7 +31,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Heads.net_hasDerivAt_dir", "Programs.Heads.merge_linear", "Programs.Heads.hdMomStar_sc_zero",
     "Programs.Heads.inv_E_oneHot", "Programs.Heads.E_unseen", "Programs.Heads.heads_limit",
     "Programs.Heads.Fz.momStar_cvp_frozen", "Programs.Heads.hdMomStar_dp_zero", "Programs.Heads.hdMomStar_sc_one_zero",
-    "Programs.Heads.Step2H.score2_witness", "Programs.AttnNet.Gm.gs_horizon", "Programs.AttnNet.Gm.Z_gauss",
+    "Programs.Heads.Step2H.score2_witness", "Programs.Heads.Step2H.score2_rep", "Programs.AttnNet.Gm.gs_horizon", "Programs.AttnNet.Gm.Z_gauss",
     "Programs.AttnNet.Gm.lin_gauss_cls_eq")
 
 
@@ -221,8 +221,9 @@ HEADS_T_STEPS_LIMIT = Claim(
                "limit: its change is a Θ(1) update with the stated Gram limit, under the engine's rule (init 1, lr n). "
                "The delayed-attention finding (round-4 engine finding 9) for H heads with a trained embedding is "
                "split in two: that the limit scores are still 0 after ONE SGD step is PROVED (`heads_first_step_attention`), "
-               "and after two steps the limit scores have a proved closed form for distinct one-hot tokens and the "
-               "squared loss (`heads_step2_limit`; nonzero at a witness, they can vanish at particular eta), with "
+               "and after two steps the limit scores have a proved closed form for any token matrix and the squared "
+               "loss (`heads_step2_tokens`, `heads_step2_limit`; nonzero at witnesses, they can vanish at particular "
+               "eta), with "
                "nonzero step-2 scores otherwise only numerical (tests/test_claims_attention_heads.py::test_scores_delayed). "
                "Not covered: S → ∞, Adam."),
     terms=(),
@@ -297,7 +298,7 @@ HEADS_FIRST_STEP_ATTENTION = Claim(
                "step the limit scores of every head are still 0 (`hdMomStar_sc_one_zero`), the executed scores "
                "⟨Q^h_1p, K^h_1q⟩_n tend to 0 and the executed attention weights are still exactly uniform over the causal "
                "window, 1/(p+1) for q ≤ p and 0 for q > p. NOT covered here: the scores after two or more steps (step 2 is "
-               "`heads_step2_limit`: closed form for distinct one-hot tokens and the squared loss, nonzero at a witness), "
+               "`heads_step2_tokens`: closed form for any token matrix and the squared loss, nonzero at witnesses), "
                "S → ∞, Adam (round 6: `attention_adam_first_step` shows the one-step delay is an SGD / "
                "eps-above-noise statement: sign-like Adam moves W_Q, W_K at step 1). Proof (assumption-free): by "
                "`Programs.GenX.netsorGenM_master_frozen`'s frozen program (`phiFrozen`: every moment in the inputs replaced "
@@ -371,7 +372,7 @@ HEADS_STEP2_LIMIT = Claim(
     statement=("Setting: H heads, S positions (any H, S), d = S distinct one-hot tokens (x = identity, "
                "`Programs.AttnNet.Ch.xI`), T = 2 SGD steps, squared loss dl p f = f - y_p, the network of `heads_limit` "
                "(trained embedding), ANY target y (no pivot hypothesis). Limit moments `hdMomStar`: (1) step-1 scores 0 in "
-               "every head (P = causal uniform window); (2) step-1 outputs f_1 = `Step2H.f1` = -4 H eta P P^T c_0 (c_0 = -y); "
+               "every head (P = causal uniform window); (2) step-1 outputs f_1 = `Step2H.f1 Step2H.δ` = -4 H eta P P^T c_0 (c_0 = -y); "
                "(3) dP_1 = `Step2H.dP1` = -4 eta c_1 g (c_1 = f_1 - y, g = P^T c_0); (4) embedding Grams <H_0p', H_1p> = "
                "delta and <H_1r, H_2p> = `Step2H.Gam` (p, r) = delta + eta^2 H g_r (g_p + 4 (P^T c_1)_p): the cross-Gram "
                "of steps 1 and 2 is no longer the identity; (5) step-2 scores of every head `Step2H.score2` = -eta (Gam dS_1 "
@@ -382,36 +383,36 @@ HEADS_STEP2_LIMIT = Claim(
                "Gaussian row of the limit map: a Gaussian part with the Gram of its inputs (`Gm.lin_gauss_cls_eq`, zero "
                "pivots allowed, `Gm.gs_horizon`) plus Z-dot terms from earlier opposite-class uses (`Gm.Z_gauss`: W W^T x / "
                "n = x + fresh); moments are bilinear forms of two forms (`RE.mstar_eq_bil`), evaluated in program order "
-               "(`GramH0`-`GramH4`). Limits: limit in probability (no finite-width rate); two SGD steps; distinct one-hot "
-               "tokens (repeated tokens not covered); squared loss; SGD (no Adam); H, S fixed (nothing about H -> inf or "
-               "S -> inf)."),
+               "(`GramH0`-`GramH4`); this claim is the G = delta case of `heads_step2_tokens` (same proof). Limits: limit in "
+               "probability (no finite-width rate); two SGD steps; distinct one-hot tokens here (any token matrix: "
+               "`heads_step2_tokens`); squared loss; SGD (no Adam); H, S fixed (nothing about H -> inf or S -> inf)."),
     terms=(),
     lean_identity=_lean("""
 (∀ {H S : ℕ} (η : ℝ) (y : Fin S → ℝ),
   (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((§numbering H S S 2).idx (§Tag.sc hd 1 p q)) = 0) ∧
   (∀ p : Fin S, §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-      ((§numbering H S S 2).idx (§Tag.fm 1 p)) = §Step2H.f1 H η y p) ∧
+      ((§numbering H S S 2).idx (§Tag.fm 1 p)) = §Step2H.f1 §Step2H.δ H η y p) ∧
   (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-      ((§numbering H S S 2).idx (§Tag.dp hd 1 p q)) = §Step2H.dP1 H η y p q) ∧
+      ((§numbering H S S 2).idx (§Tag.dp hd 1 p q)) = §Step2H.dP1 §Step2H.δ H η y p q) ∧
   (∀ p' p : Fin S, §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((§numbering H S S 2).idx (§Tag.gh 1 0 p' p)) = if p' = p then 1 else 0) ∧
   (∀ r p : Fin S, §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-      ((§numbering H S S 2).idx (§Tag.gh 2 1 r p)) = §Step2H.Gam H η y p r) ∧
+      ((§numbering H S S 2).idx (§Tag.gh 2 1 r p)) = §Step2H.Gam §Step2H.δ H η y p r) ∧
   (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
-      ((§numbering H S S 2).idx (§Tag.sc hd 2 p q)) = §Step2H.score2 H η y p q) ∧
+      ((§numbering H S S 2).idx (§Tag.sc hd 2 p q)) = §Step2H.score2 §Step2H.δ H η y p q) ∧
   (∀ (hd : Fin H) (p q : Fin S),
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S S 2) (4 * H)) n)
       (fun _ Ws => §nSc hd (§exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ))
         Programs.AttnNet.Ch.xI p q)
-      (§Step2H.score2 H η y p q)) ∧
+      (§Step2H.score2 §Step2H.δ H η y p q)) ∧
   (∀ r p : Fin S,
     Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S S 2) (4 * H)) n)
       (fun n Ws => (∑ i, §nH (§exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((1 : Fin 3) : ℕ))
           Programs.AttnNet.Ch.xI r i
         * §nH (§exSt Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ))
           Programs.AttnNet.Ch.xI p i) / n)
-      (§Step2H.Gam H η y p r))) ∧
+      (§Step2H.Gam §Step2H.δ H η y p r))) ∧
 (∀ (H : ℕ) (η : ℝ) (hd : Fin H),
   §hdMomStar H 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY §Step2H.e0) ((§numbering H 2 2 2).idx (§Tag.sc hd 2 1 0))
     = 2 * H * η ^ 3 * (60 * H ^ 2 * η ^ 3 - 15 * H * η ^ 2 - 4)) ∧
@@ -426,8 +427,67 @@ HEADS_STEP2_LIMIT = Claim(
 """),
 )
 
+HEADS_STEP2_TOKENS = Claim(
+    name="heads_step2_tokens",
+    used_by=("the second-step scores of the muP limit of multi-head attention with a trained embedding for ANY token matrix "
+             "(repeated one-hot tokens included); `heads_step2_limit` is its G = delta case "
+             "(tests/test_claims_attention_heads.py::test_step2_closed_form_oracle, tests/tp_helpers.py `_limit_exact`)"),
+    statement=("Setting: H heads, S positions, ANY inputs x_p in R^d (any d; one-hot x_p = e_tok(p) with repeated tokens "
+               "included) with token Gram G = x x^T (`Gx x`), T = 2 SGD steps, squared loss dl p f = f - y_p, the network "
+               "of `heads_limit` (trained embedding), ANY target y. Limit moments `hdMomStar`: (1) step-1 scores 0 in "
+               "every head; (2) f_1 = `Step2H.f1 G` = -4 H eta P G P^T c_0 (c_0 = -y, P the causal uniform window); "
+               "(3) dP_1 = `Step2H.dP1 G` = -4 eta c_1 (G g)^T (c_1 = f_1 - y, g = P^T c_0); (4) embedding Grams "
+               "<H_0p', H_1p> = G_p'p and <H_1r, H_2p> = `Step2H.Gam G` (p, r) = G_pr + eta^2 H (G w)_p (G g)_r, "
+               "w = g + 4 P^T c_1; (5) step-2 scores of every head `Step2H.score2 G` = -eta (Gam dS_1 G + G dS_1 Gam^T + "
+               "2 Gam dS_1 Gam^T), dS_1 = P (dP_1 - sum dP_1 P). The EXECUTED step-2 scores and Gram <H_1r, H_2p>_n "
+               "converge in probability to these. Repeated-token witness (S = 3, tokens (0, 0, 1), eta = 1/2, y = e_0): "
+               "for every H >= 1 the last position's limit score on itself is 32 H (H^2 + 3) / 81 != 0, its scores on the "
+               "two positions of the repeated token are equal, and the executed score converges to the limit. Proof: as "
+               "`heads_step2_limit` (Gaussian parts with the Gram of their inputs, `Gm.lin_gauss_cls_eq`, zero pivots "
+               "allowed, so a singular G needs no hypothesis; Z-dot terms `Gm.Z_gauss`), with the token Gram carried "
+               "through every entry (`GramH0`-`GramH4`). Limits: limit in probability (no finite-width rate); two SGD "
+               "steps; squared loss; SGD (no Adam); H, S, d fixed (nothing about H -> inf or S -> inf)."),
+    terms=(),
+    lean_identity=_lean("""
+(∀ {H S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ),
+  (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S d 2).idx (§Tag.sc hd 1 p q)) = 0) ∧
+  (∀ p : Fin S, §hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S d 2).idx (§Tag.fm 1 p)) = §Step2H.f1 (§Gx x) H η y p) ∧
+  (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S d 2).idx (§Tag.dp hd 1 p q)) = §Step2H.dP1 (§Gx x) H η y p q) ∧
+  (∀ p' p : Fin S, §hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S d 2).idx (§Tag.gh 1 0 p' p)) = §Gx x p' p) ∧
+  (∀ r p : Fin S, §hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S d 2).idx (§Tag.gh 2 1 r p)) = §Step2H.Gam (§Gx x) H η y p r) ∧
+  (∀ (hd : Fin H) (p q : Fin S), §hdMomStar H 2 x η (Programs.AttnNet.Ch.dlY y)
+      ((§numbering H S d 2).idx (§Tag.sc hd 2 p q)) = §Step2H.score2 (§Gx x) H η y p q) ∧
+  (∀ (hd : Fin H) (p q : Fin S),
+    Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d 2) (4 * H)) n)
+      (fun _ Ws => §nSc hd (§exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ)) x p q)
+      (§Step2H.score2 (§Gx x) H η y p q)) ∧
+  (∀ r p : Fin S,
+    Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H S d 2) (4 * H)) n)
+      (fun n Ws => (∑ i, §nH (§exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((1 : Fin 3) : ℕ)) x r i
+        * §nH (§exSt x η (Programs.AttnNet.Ch.dlY y) Ws ((2 : Fin 3) : ℕ)) x p i) / n)
+      (§Step2H.Gam (§Gx x) H η y p r))) ∧
+(∀ (H : ℕ), 1 ≤ H → ∀ hd : Fin H,
+  §hdMomStar H 2 §Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY §Step2H.e03)
+      ((§numbering H 3 2 2).idx (§Tag.sc hd 2 2 2)) = 32 * H * (H ^ 2 + 3) / 81 ∧
+  (32 * H * (H ^ 2 + 3) / 81 : ℝ) ≠ 0 ∧
+  §hdMomStar H 2 §Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY §Step2H.e03)
+      ((§numbering H 3 2 2).idx (§Tag.sc hd 2 2 0))
+    = §hdMomStar H 2 §Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY §Step2H.e03)
+      ((§numbering H 3 2 2).idx (§Tag.sc hd 2 2 1)) ∧
+  Programs.CvP (fun n => Programs.matsLaw (Programs.AttnNet.nMat (§numbering H 3 2 2) (4 * H)) n)
+    (fun _ Ws => §nSc hd (§exSt §Step2H.xRep (1 / 2) (Programs.AttnNet.Ch.dlY §Step2H.e03) Ws ((2 : Fin 3) : ℕ))
+      §Step2H.xRep 2 2)
+    (32 * H * (H ^ 2 + 3) / 81))
+"""),
+)
+
 CLAIMS: tuple[Claim, ...] = (HEADS_MERGE_PROJECTION, HEADS_T_STEPS_EXECUTED, HEADS_BACKWARD_IS_GRADIENT, HEADS_LIMIT,
                              HEADS_T_STEPS_LIMIT, HEADS_INIT_UNIFORM, HEADS_FIRST_STEP_ATTENTION, HEADS_ONEHOT_EMBEDDING,
-                             HEADS_STEP2_LIMIT)
+                             HEADS_STEP2_LIMIT, HEADS_STEP2_TOKENS)
 
 __all__ = claim_exports(globals())
