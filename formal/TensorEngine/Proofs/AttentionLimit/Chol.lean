@@ -49,6 +49,21 @@ lemma lin_sum {ι : Type*} (F : Tag → ℝ) (s : Finset ι) (α : ι → Tag �
   simp only [lin, Finset.sum_apply, Finset.sum_mul]
   exact Finset.sum_comm
 
+lemma lin_add_left (F G α : Tag → ℝ) : lin (F + G) α = lin F α + lin G α := by
+  simp [lin, mul_add, Finset.sum_add_distrib]
+
+lemma lin_sub_left (F G α : Tag → ℝ) : lin (F - G) α = lin F α - lin G α := by
+  simp [lin, mul_sub, Finset.sum_sub_distrib]
+
+lemma lin_smul_left (r : ℝ) (F α : Tag → ℝ) : lin (r • F) α = r * lin F α := by
+  simp only [lin, Pi.smul_apply, smul_eq_mul, Finset.mul_sum]
+  exact Finset.sum_congr rfl fun c _ => by ring
+
+lemma lin_sum_left {ι : Type*} (s : Finset ι) (F : ι → Tag → ℝ) (α : Tag → ℝ) :
+    lin (∑ i ∈ s, F i) α = ∑ i ∈ s, lin (F i) α := by
+  simp only [lin, Finset.sum_apply, Finset.mul_sum]
+  exact Finset.sum_comm
+
 lemma lin_comm (α β : Tag → ℝ) : lin β α = lin α β := by
   simp only [lin]
   exact Finset.sum_congr rfl fun c _ => mul_comm _ _
