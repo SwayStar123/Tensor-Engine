@@ -75,6 +75,24 @@ def groups(n):
             {"lr": ETA, "eps": EPS0 / n}]
 
 
+def run_program(prog, n, gen, shared=(0,)):
+    """The executed program at width n: the G-vars of the uses of the ``shared`` matrices by `torch_ops.linear` (factor
+    1/sqrt(n), transposed uses) and those of the other instructions (own matrix, input 1: row sums / sqrt(n) of an
+    iid N(0, 1) matrix, i.e. iid N(0, 1)) sampled directly, moments = row averages; returns (G-vars, moments, the
+    shared matrices)."""
+    mat, tr, sig, inputs, moments = prog
+    Ws, g, m = {a: torch.randn(n, n, generator=gen, dtype=D) for a in shared}, [], []
+    for k in range(len(mat)):
+        val = moments(g, m, k, torch)
+        m.append(0.0 if val is None else float(val.mean()))
+        if mat[k] in Ws:
+            g.append(torch_ops.linear(inputs(g, m, k, n, torch), Ws[mat[k]], 1, 1, factor=1 / math.sqrt(n),
+                                      transpose=tr[k]))
+        else:
+            g.append(torch.randn(n, generator=gen, dtype=D))
+    return g, m, [Ws[a] for a in shared]
+
+
 def f_instr(t):
     """The instruction of the forward use of W at step t."""
     return 2 + 3 * t
