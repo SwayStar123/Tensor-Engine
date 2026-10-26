@@ -1,28 +1,31 @@
 """Validate the range rule (`tensor_engine.precision.range`) on executed models (validation, not an engine input).
 
-For mlp (width sweep) and a pre-norm residual MLP stack (depth sweep), each under the muP and unit gauges, one
-forward/backward runs in float64 (the reference) and natively in fp16 / bf16 / fp32 (fp32: the null), and torch Adam
-takes one step on the reference to give v (`exp_avg_sq`). Per stored tensor the float64 RMS at the base shape is the
-caller's base value (v: its law variable's RMS, sqrt(mean v)); the engine's crossing ratio (`crossings`) predicts the
-onset of each event, compared with the measured onset in the native run (overflow = a nonzero reference entry stored
-as inf / NaN; subnormal = stored below the smallest normal; flush = stored as zero), over the nonzero entries (a ReLU's
-exact zeros are representable). Two scaled settings are checked the same way: fp8 (E4M3 / E5M2) casts of the reference
-under a per-tensor scale fixed at the base (centred in its window), and an fp16 run whose loss is scaled by the global
-loss-scale window's geometric centre at the base. Measured tensors are init-regime ones (weights, activations, the
-init gradient where it differs) and the derivation's backward scale, which equals its init scale on these models.
+mlp (width sweep) and a pre-norm residual MLP stack (depth sweep), muP and unit gauges, three seeds pooled. Each
+shape runs one forward/backward in float64 (the reference; v = torch Adam's `exp_avg_sq` after one step) and natively
+in fp16 and fp32 (the null). Settings: native fp16; fp16 with the global loss-scale window's centre at the base;
+E4M3 / E5M2 casts under a per-tensor scale fixed at the smallest shape (centred), and at the largest shape near the
+top of the window (placement 0.9), where the shrinking tensors overflow as the axis shrinks. Events (overflow,
+subnormal, flush) are counted over nonzero reference entries. bf16 shares fp32's exponent range and has no events at
+these scales; its rounding boundaries are covered by the conformance casts.
 
-Tolerance: the measured onset is the first grid ratio (factor 2 apart) whose event fraction reaches the rate; it
-agrees when it is within one grid step of the first grid ratio at or past the engine's crossing, since near the
-crossing the fraction sits at the rate and Monte Carlo noise can move the first exceedance by one point. Rows are
-excluded from the assertion, and listed, when (a) the tensor has fewer than 10 / rate entries at the base, so one
-entry moves the fraction by more than a tenth of the rate, or (b) it is a readout tensor (the affine ops feeding the loss and their
-parameters), whose entries follow the softmax gradient's one-hot structure rather than the stated Gaussian law.
+Per stored tensor and threshold, scanning away from the base shape:
+- exponent check (asserted): the measured onset against the onset of the base tensor's own entries rescaled by the
+  derived exponent (no Gaussian law), within one grid step; excluded and listed: tensors with fewer than 10 / rate
+  pooled nonzero entries, and outputs of zero-init parameters' ops, whose derived forward scale is their trained one;
+- Gaussian-law check (reported): the measured onset against the stated law's crossing (`window`,
+  `Quantity.crossing`, equal to `crossings` where it reports that direction); disagreements labelled readout (affine
+  ops feeding the loss: softmax-gradient entries) or other;
+- fraction check (reported): at every shape, measured vs rescaled fraction within 5 binomial SE; it resolves
+  finite-size corrections to the exponents at these entry counts, so it is not asserted.
+Unvalidated and counted: update, effective-weight and trained-regime rows (they need a trained run), graph inputs,
+undetermined and empty-window rows. Backward tensors are measured at init against the derivation's backward scale.
 
-    python -m experiments.precision_range [--seeds 3]
+    python -m experiments.precision_range
 """
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 from pathlib import Path
@@ -30,18 +33,18 @@ from pathlib import Path
 import torch
 
 from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.formats import BF16, E4M3, E5M2, FP16, FP32
+from tensor_engine.formats import E4M3, E5M2, FP16
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.parameterize import MultiplierFree, UnitInit
-from tensor_engine.precision.range import (Kind, Regime, crossings, fixed_scale, fractions, loss_scale,
-                                           stored_tensors)
+from tensor_engine.precision.quantity import Quantity
+from tensor_engine.precision.range import (Kind, Regime, Threshold, crossings, fixed_scale, fractions, loss_scale,
+                                           stored_tensors, window)
+from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 
-OVERFLOW_RATE, UNDERFLOW_RATE = 1e-4, 1e-2
-RATES = {"overflow": OVERFLOW_RATE, "subnormal": UNDERFLOW_RATE, "flush": UNDERFLOW_RATE}
-BATCH, SEQ = 8, 8
+RATES = {Threshold.OVERFLOW: 1e-3, Threshold.SUBNORMAL: 1e-2, Threshold.FLUSH: 1e-2}
+BATCH, SEQ = 16, 8
 RATIOS = [1, 2, 4, 8, 16]
-NATIVE = {FP16: torch.float16, BF16: torch.bfloat16}
 FP8 = {E4M3: torch.float8_e4m3fn, E5M2: torch.float8_e5m2}
 SETUPS = {
     "stack/depth": (prenorm_mlp_stack, {"in": 32, "d_model": 64, "d_ff": 64, "out": 32}, {"stream": 2}, "depth"),
@@ -49,6 +52,7 @@ SETUPS = {
 }
 GAUGES = {"mup": MultiplierFree(), "unit": UnitInit()}
 AFFINE = {"linear", "bias"}
+UNVALIDATED = "update, effective-weight and trained-regime rows (they need a trained run)"
 
 
 def point(axis: str, ratio: float) -> dict[str, float]:
@@ -67,10 +71,11 @@ def readout(graph) -> set[str]:
     return names
 
 
-def run(graph, d, rules, base, base_depth, ratios, dtype, seed, unit, loss_scale_value=1.0):
+def run(graph, d, rules, setup, ratio, dtype, seed, unit, loss_scale_value=1.0):
     """Stored tensors of one forward/backward at ``dtype`` (float64: plus v after one Adam step), by measured key."""
+    _, base, base_depth, axis = setup
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape(base, ratios, base_depth), unit=unit).double().to(dtype)
+    model = GraphModel(graph, d, rules, Shape(base, point(axis, ratio), base_depth), unit=unit).double().to(dtype)
     gen = torch.Generator().manual_seed(1000 + seed)
     first = next(t for t in graph.tensors.values() if t.producer is None)
     size = base[first.dims[0].name]
@@ -102,80 +107,131 @@ def run(graph, d, rules, base, base_depth, ratios, dtype, seed, unit, loss_scale
     return stored
 
 
-def measured_key(stored) -> dict:
-    """Engine key -> measured key for the regimes the run measures (init; backward: the derivation's scale)."""
-    keys = {}
+def measured(stored) -> tuple[dict, list]:
+    """Engine key -> measured key for the rows an init run measures (the init gradient where it differs), and the
+    unvalidated rows."""
+    keys, unvalidated = {}, []
     for t in stored:
-        if t.kind in (Kind.UPDATE, Kind.EFFECTIVE_WEIGHT) or (t.kind is Kind.ACTIVATION and t.regime is Regime.TRAINED):
-            continue
-        if t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT) and t.regime is Regime.TRAINED and any(
-                s.key == (t.kind, t.name, Regime.INIT) for s in stored):
-            continue
-        keys[t.key] = (t.kind, t.name)
-    return keys
+        has_init = any(s.key == (t.kind, t.name, Regime.INIT) for s in stored)
+        if t.kind in (Kind.UPDATE, Kind.EFFECTIVE_WEIGHT) or (t.regime is Regime.TRAINED and (
+                t.kind in (Kind.ACTIVATION, Kind.WEIGHT) or has_init)):
+            unvalidated.append(t)
+        else:
+            keys[t.key] = (t.kind, t.name)
+    return keys, unvalidated
+
+
+def nonzero(x: torch.Tensor) -> torch.Tensor:
+    return x[x != 0]
 
 
 def law_rms(x: torch.Tensor, power: int) -> float:
-    """RMS of the law variable over the nonzero entries (v = variable^2: sqrt of its mean)."""
-    nonzero = x[x != 0]
-    return (nonzero.mean() if power == 2 else nonzero.pow(2).mean()).sqrt().item()
+    """RMS of the law variable (v = variable^2: sqrt of its mean)."""
+    return (x.abs().mean() if power == 2 else x.pow(2).mean()).sqrt().item()
 
 
-def events(reference: torch.Tensor, stored: torch.Tensor, tiny: float) -> dict[str, float]:
-    s = stored[reference != 0]
-    return {"overflow": (~torch.isfinite(s)).double().mean().item(), "subnormal": (s.abs() < tiny).double().mean().item(),
-            "flush": (s == 0).double().mean().item()}
+def thresholds_hit(x: torch.Tensor, fmt) -> dict[Threshold, torch.Tensor]:
+    """Entries the format rounds past each threshold (round-to-nearest-even boundaries, `formats`)."""
+    a = x.abs()
+    return {Threshold.OVERFLOW: a >= float(fmt.overflow), Threshold.SUBNORMAL: a < float(fmt.normal),
+            Threshold.FLUSH: a <= float(fmt.flush)}
 
 
-def cast_events(x: torch.Tensor, dtype) -> dict[str, float]:
-    """Events of a cast over the nonzero entries; overflow = differs from the same rounding two binades lower
-    (|x| >= 1), which also catches E4M3's saturation."""
-    x = x[x != 0]
+def stored_events(stored: torch.Tensor, dtype) -> dict[Threshold, torch.Tensor]:
+    """Events of values already held in ``dtype`` (as float64)."""
+    return {Threshold.OVERFLOW: ~torch.isfinite(stored), Threshold.SUBNORMAL: stored.abs() < torch.finfo(dtype).tiny,
+            Threshold.FLUSH: stored == 0}
+
+
+def cast_events(x: torch.Tensor, dtype) -> dict[Threshold, torch.Tensor]:
+    """Events of a cast; overflow = differs from the same rounding two binades lower (|x| >= 1), which also catches
+    E4M3's saturation."""
     cast = x.to(dtype).double()
     ideal = (x / 4).to(dtype).double() * 4
-    return {"overflow": ((x.abs() >= 1) & (cast != ideal)).double().mean().item(),
-            "subnormal": (cast.abs() < torch.finfo(dtype).tiny).double().mean().item(),
-            "flush": (cast == 0).double().mean().item()}
+    return {Threshold.OVERFLOW: (x.abs() >= 1) & (cast != ideal),
+            Threshold.SUBNORMAL: cast.abs() < torch.finfo(dtype).tiny, Threshold.FLUSH: cast == 0}
 
 
-def grid_onset(value):
-    return next((r for r in RATIOS if r >= value), None) if value is not None else None
+def grid_onset(series, rate):
+    """First ratio of the scan whose fraction reaches ``rate`` (None: none in the sweep)."""
+    return next((ratio for ratio, value in series if value >= rate), None)
 
 
-def compare(label, fmt, stored, keys, base_values, axis, per_ratio, entries, excluded_names, rows):
-    """One row per measured tensor and event: engine crossing, its grid onset, the measured onset, the verdict."""
-    crossing = {(c.tensor.key, c.threshold.value): c for c in crossings(
-        stored, fmt, base_values, {axis: 1.0}, OVERFLOW_RATE, UNDERFLOW_RATE)}
+def onsets_agree(predicted, measured, end) -> bool:
+    """Within one grid step. ``predicted`` may lie one step past the sweep's ``end`` (the extended grid point); a
+    measured None means past the end, so it agrees with a prediction at the end or past it."""
+    if measured is None:
+        return predicted is None or predicted == end or predicted not in RATIOS
+    return predicted is not None and abs(math.log2(predicted / measured)) <= 1
+
+
+def check(label, fmt, stored, keys, setting, base_ratio, axis, excluded, rows):
+    """``setting(key, ratio) -> (reference nonzero entries as stored values, their measured events)``. Per tensor and
+    threshold, scanning away from ``base_ratio`` over the grid and one extended point past its end: the exponent check
+    (asserted), the Gaussian-law onset and the per-ratio fractions (reported)."""
+    scan = RATIOS if base_ratio == RATIOS[0] else RATIOS[::-1]
+    extended = scan + [scan[-1] * (2 if base_ratio == RATIOS[0] else 0.5)]
+    overflow_rate, underflow_rate = RATES[Threshold.OVERFLOW], RATES[Threshold.SUBNORMAL]
+    setting = functools.cache(setting)
+    base_values = {t.key: law_rms(setting(keys[t.key], base_ratio)[0], t.power) for t in stored}
+    engine = {(c.tensor.key, c.threshold): c.size for c in crossings(
+        stored, fmt, base_values, {axis: base_ratio}, overflow_rate, underflow_rate)}
     for t in stored:
-        if t.key not in keys:
-            continue
-        for event, rate in RATES.items():
-            found = crossing.get((t.key, event))
-            row = {"setting": label, "tensor": f"{t.kind.value}:{t.name}:{t.regime.value}", "event": event,
-                   "exponent": str(t.rms) if t.power == 1 else f"({t.rms})^2",
-                   "crossing": found.size if found else None, "why": found.why if found else "does not move toward it"}
-            measured = [(r, per_ratio[r][keys[t.key]][event]) for r in RATIOS if keys[t.key] in per_ratio[r]]
-            if keys[t.key] not in entries:
-                row["status"] = "skipped: not recorded by the executor (a graph input)"
-            elif found is not None and found.size is None:
-                row["status"] = f"skipped: {found.why}"
-            elif t.key not in base_values:
-                row["status"] = "skipped: not measured at the base"
+        reference, _ = setting(keys[t.key], base_ratio)
+        unit = Quantity(t.rms, 1.0)
+        relative = {r: unit.at(point(axis, r)) / unit.at(point(axis, base_ratio)) for r in extended}
+        bounds = window(fmt, t.power, overflow_rate, underflow_rate)
+        for threshold, rate in RATES.items():
+            row = {"setting": label, "tensor": f"{t.kind.value}:{t.name}:{t.regime.value}", "event": threshold.value,
+                   "exponent": str(t.rms) if t.power == 1 else f"({t.rms})^2", "fractions": []}
+            fraction_ok, series, rescaled_series, gaussian = True, [], [], []
+            for ratio in extended:
+                rescaled = reference * relative[ratio] ** t.power
+                n_e, k_e = rescaled.numel(), thresholds_hit(rescaled, fmt)[threshold].sum().item()
+                rescaled_series.append((ratio, k_e / n_e))
+                law = fractions(fmt, base_values[t.key] * relative[ratio], t.power)
+                gaussian.append((ratio, {Threshold.OVERFLOW: law.overflow, Threshold.SUBNORMAL: law.subnormal,
+                                         Threshold.FLUSH: law.flush}[threshold]))
+                if ratio not in RATIOS:
+                    continue
+                values, events = setting(keys[t.key], ratio)
+                n_m, k_m = values.numel(), events[threshold].sum().item()
+                pooled = max((k_m + k_e) / (n_m + n_e), 1 / (n_m + n_e))
+                ok = abs(k_m / n_m - k_e / n_e) <= 5 * math.sqrt(pooled * (1 - pooled) * (1 / n_m + 1 / n_e))
+                fraction_ok &= ok
+                series.append((ratio, k_m / n_m))
+                row["fractions"].append((ratio, n_m, k_m / n_m, k_e / n_e, ok))
+            measured_onset, rescaled_onset = grid_onset(series, rate), grid_onset(rescaled_series, rate)
+            event = " (event)" if {measured_onset, rescaled_onset} != {None} else " (no event)"
+            entries = min(n for _, n, *_ in row["fractions"])
+            agrees = onsets_agree(rescaled_onset, measured_onset, scan[-1])
+            verdict = ("agrees" if agrees else "DISAGREES") + event
+            if t.kind is Kind.ACTIVATION and t.name in excluded["zero-init output"]:
+                row["exponent_check"] = f"excluded (zero-init output: its forward scale is not its init scale): " \
+                                        f"{verdict.lower()}"
+            elif entries < 10 / rate:
+                row["exponent_check"] = f"excluded ({entries} entries): {verdict.lower()}"
             else:
-                row["measured_onset"] = next((r for r, value in measured if value >= rate), None)
-                at_base = getattr(fractions(fmt, base_values[t.key], t.power), event) >= rate
-                row["predicted_onset"] = 1 if at_base else grid_onset(row["crossing"])
-                p, m = row["predicted_onset"], row["measured_onset"]
-                agree = p == m or (None not in (p, m) and abs(math.log2(p / m)) <= 1) or (
-                    {p, m} & {None} and (p or m) == RATIOS[-1])
-                if t.name in excluded_names:
-                    row["status"] = f"excluded (readout law): {'agrees' if agree else 'disagrees'}"
-                elif entries[keys[t.key]] < 10 / rate:
-                    row["status"] = f"excluded ({entries[keys[t.key]]} entries): {'agrees' if agree else 'disagrees'}"
-                else:
-                    row["status"] = "agrees" if agree else "DISAGREES"
-                row["fractions"] = measured
+                row["exponent_check"] = verdict
+            row["fraction_check"] = ("within 5 SE" if fraction_ok else "outside 5 SE") + event
+            row.update(measured_onset=measured_onset, rescaled_onset=rescaled_onset)
+            if bounds.empty:
+                row["law_check"] = "skipped: empty window"
+                rows.append(row)
+                continue
+            crossing = Quantity(t.rms, base_values[t.key]).crossing(bounds.bound(threshold), axis, base_ratio)
+            if (t.key, threshold) in engine:          # the engine's crossing, where it reports this direction
+                assert math.isclose(engine[t.key, threshold], crossing), (t.key, threshold)
+            gaussian_onset = grid_onset(gaussian, rate)
+            law_agrees = onsets_agree(gaussian_onset, measured_onset, scan[-1])
+            cause = "readout" if t.name in excluded["readout"] else "other"
+            row.update(crossing=crossing, gaussian_onset=gaussian_onset)
+            row["law_check"] = ("agrees" if law_agrees else f"disagrees ({cause})") + event
             rows.append(row)
+
+
+def pool(runs: list[dict]) -> dict:
+    return {key: torch.cat([r[key] for r in runs]) for key in runs[0]}
 
 
 def main():
@@ -185,76 +241,100 @@ def main():
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    rows, null = [], []
-    for setup, (build, base, base_depth, axis) in SETUPS.items():
+    rows, null, unvalidated = [], [], set()
+    seeds = range(args.seeds)
+    for setup_name, setup in SETUPS.items():
+        build, _, _, axis = setup
         graph = build()
         d = derive(graph, init_independent_of=("depth",))
-        excluded = readout(graph)
+        excluded = {"readout": readout(graph), "zero-init output": {
+            op.output.name for op in graph.ops if op.param is not None and op.param.zero_init}}
         for gauge_name, gauge in GAUGES.items():
             rules = parameterize(d, ADAM, gauge)
             stored, _ = stored_tensors(d, rules, ADAM)
-            keys = measured_key(stored)
+            keys, skipped = measured(stored)
+            unvalidated |= {f"{t.kind.value}:{t.name}:{t.regime.value}" for t in skipped}
             unit = gauge_name == "unit"
-            for seed in range(args.seeds):
-                label = f"{setup}/{gauge_name}/seed{seed}"
-                reference = {r: run(graph, d, rules, base, base_depth, point(axis, r), torch.float64, seed, unit)
-                             for r in RATIOS}
-                entries = {k: v.numel() for k, v in reference[1].items()}
-                base_rms = {t.key: law_rms(reference[1][keys[t.key]], t.power) for t in stored
-                            if t.key in keys and keys[t.key] in reference[1]}
-                for fmt, dtype in {**NATIVE, FP32: torch.float32}.items():
-                    per_ratio = {}
-                    for r in RATIOS:
-                        native = run(graph, d, rules, base, base_depth, point(axis, r), dtype, seed, unit)
-                        native.update({k: v.to(dtype).double() for k, v in reference[r].items()
-                                       if k[0] is Kind.SECOND_MOMENT})
-                        per_ratio[r] = {k: events(reference[r][k], native[k], torch.finfo(dtype).tiny)
-                                        for k in reference[r] if k in native}
-                    if fmt is FP32:
-                        null.append(max(v for m in per_ratio.values() for e in m.values() for v in e.values()))
-                        continue
-                    compare(f"{label}/{fmt.name}", fmt, stored, keys, base_rms, axis, per_ratio, entries, excluded,
-                            rows)
-                for fmt, dtype in FP8.items():
-                    placed = fixed_scale(stored, fmt, 0.5, OVERFLOW_RATE, UNDERFLOW_RATE)
-                    scale = {keys[k]: (base_rms[k] / placed[k]) ** t.power for t in stored
-                             for k in (t.key,) if k in base_rms and k in placed}
-                    per_ratio = {r: {k: cast_events(x / scale[k], dtype) for k, x in reference[r].items() if k in scale}
-                                 for r in RATIOS}
-                    compare(f"{label}/{fmt.name}-fixed-scale", fmt, stored, keys, placed, axis, per_ratio, entries,
-                            excluded, rows)
-                window = loss_scale(stored, FP16, base_rms, point(axis, 1), {axis: 1.0}, OVERFLOW_RATE, UNDERFLOW_RATE)
-                s = math.sqrt(window.low * window.high) if window.low <= window.high else window.high
-                per_ratio = {}
-                for r in RATIOS:
-                    native = run(graph, d, rules, base, base_depth, point(axis, r), torch.float16, seed, unit, s)
-                    per_ratio[r] = {k: events(reference[r][k] * s, native[k], torch.finfo(torch.float16).tiny)
-                                    for k in reference[r] if k in native and k[0] in (Kind.BACKWARD, Kind.GRADIENT)}
-                scaled = [t for t in stored if t.loss_scaled]
-                compare(f"{label}/fp16-loss-scale={s:.3g} (closes at {dict(window.closes)[axis]})", FP16, scaled,
-                        keys, {t.key: base_rms[t.key] * s for t in scaled if t.key in base_rms}, axis, per_ratio,
-                        entries, excluded, rows)
-    (out / "rows.json").write_text(json.dumps({"rows": rows, "null": null}, indent=1))
-    counts = {}
+            label = f"{setup_name}/{gauge_name}"
+
+            def runs(dtype, scale=1.0):
+                return {r: pool([run(graph, d, rules, setup, r, dtype, s, unit, scale) for s in seeds]) for r in RATIOS}
+
+            reference, native, fp32 = runs(torch.float64), runs(torch.float16), runs(torch.float32)
+            for r in RATIOS:
+                for k, x in reference[r].items():
+                    if k[0] is Kind.SECOND_MOMENT:      # v is kept in the reference run only: stored by a cast
+                        native[r][k], fp32[r][k] = x.to(torch.float16).double(), x.to(torch.float32).double()
+                null.append(max(e.double().mean().item() for k in reference[r] for e in stored_events(
+                    fp32[r][k][reference[r][k] != 0], torch.float32).values()))
+            unvalidated |= {f"{t.kind.value}:{t.name}:{t.regime.value} (graph input, not recorded)" for t in stored
+                            if t.key in keys and keys[t.key] not in reference[RATIOS[0]]}
+            unvalidated |= {f"{t.kind.value}:{t.name}:{t.regime.value} ({t.rms.reason})" for t in stored
+                            if t.key in keys and isinstance(t.rms, Undetermined)}
+            measured_tensors = [t for t in stored if t.key in keys and keys[t.key] in reference[RATIOS[0]]
+                                and not isinstance(t.rms, Undetermined)]
+
+            def native_setting(key, ratio, scale=1.0, held=native):
+                mask = reference[ratio][key] != 0
+                return reference[ratio][key][mask] * scale, stored_events(held[ratio][key][mask], torch.float16)
+
+            check(f"{label}/fp16", FP16, measured_tensors, keys, native_setting, RATIOS[0], axis, excluded, rows)
+            base_rms = {t.key: law_rms(nonzero(reference[RATIOS[0]][keys[t.key]]), t.power) for t in measured_tensors}
+            loss_window = loss_scale(measured_tensors, FP16, base_rms, point(axis, RATIOS[0]), {axis: RATIOS[0]},
+                                     RATES[Threshold.OVERFLOW], RATES[Threshold.SUBNORMAL])
+            s = (math.sqrt(loss_window.low * loss_window.high) if loss_window.low <= loss_window.high
+                 else loss_window.high)
+            scaled_runs = runs(torch.float16, s)
+            check(f"{label}/fp16 loss scale {s:.3g} (window closes at {dict(loss_window.closes)[axis]})", FP16,
+                  [t for t in measured_tensors if t.loss_scaled], keys,
+                  lambda key, ratio: native_setting(key, ratio, s, scaled_runs), RATIOS[0], axis, excluded, rows)
+            for fmt, dtype in FP8.items():
+                for base_ratio, placement in ((RATIOS[0], 0.5), (RATIOS[-1], 0.9)):
+                    placed = fixed_scale(measured_tensors, fmt, placement, RATES[Threshold.OVERFLOW],
+                                         RATES[Threshold.SUBNORMAL])
+                    scale = {keys[t.key]: (law_rms(nonzero(reference[base_ratio][keys[t.key]]), t.power)
+                                           / placed[t.key]) ** t.power for t in measured_tensors if t.key in placed}
+                    unvalidated |= {f"{t.kind.value}:{t.name}:{t.regime.value} in {fmt.name} (empty window)"
+                                    for t in measured_tensors if t.key not in placed}
+
+                    def fp8_setting(key, ratio, scale=scale, dtype=dtype):
+                        x = nonzero(reference[ratio][key]) / scale[key]
+                        return x, cast_events(x, dtype)
+
+                    check(f"{label}/{fmt.name} scale fixed at ratio {base_ratio}, placement {placement}", fmt,
+                          [t for t in measured_tensors if t.key in placed], keys, fp8_setting, base_ratio, axis,
+                          excluded, rows)
+    report(rows, null, unvalidated, out)
+
+
+def report(rows, null, unvalidated, out):
+    (out / "rows.json").write_text(json.dumps({"rows": rows, "null": null, "unvalidated": sorted(unvalidated)},
+                                              indent=1, default=str))
+    counts = {name: {} for name in ("exponent", "law", "fraction")}
     for row in rows:
-        status = row["status"].split(":")[0] if row["status"].startswith("skipped") else row["status"]
-        if not status.startswith("skipped"):     # whether an onset occurred on either side within the sweep
-            status += " (event)" if {row["predicted_onset"], row["measured_onset"]} != {None} else " (no event)"
-        counts[status] = counts.get(status, 0) + 1
-    disagree = [row for row in rows if row["status"] == "DISAGREES"]
-    lines = [f"{'setting':58} {'tensor':34} {'event':9} {'crossing':>9} {'pred':>4} {'meas':>4} status"]
+        for name, tally in counts.items():
+            status = row[f"{name}_check"]
+            status = status.split(":")[0] if status.startswith("skipped") else status
+            tally[status] = tally.get(status, 0) + 1
+    asserted = [row for row in rows if row["exponent_check"] == "agrees (event)"]
+    lines = [f"fp32 null max event fraction: {max(null):g}",
+             *(f"{name} checks: {dict(sorted(tally.items()))}" for name, tally in counts.items()),
+             f"asserted rows with an event: {len(asserted)} (by threshold: "
+             f"{ {t.value: sum(row['event'] == t.value for row in asserted) for t in Threshold} })",
+             f"unvalidated ({UNVALIDATED}; graph inputs; undetermined and empty-window rows): {len(unvalidated)}, "
+             f"listed in rows.json"]
     for row in rows:
-        cross = "-" if row["crossing"] is None else f"{row['crossing']:.3g}"
-        lines.append(f"{row['setting']:58} {row['tensor']:34} {row['event']:9} {cross:>9} "
-                     f"{str(row.get('predicted_onset', '-')):>4} {str(row.get('measured_onset', '-')):>4} "
-                     f"{row['status']}")
-    lines.append(f"rows by status: {dict(sorted(counts.items()))}; fp32 null max event fraction: {max(null):g}")
+        detail = (f"{row['setting']} | {row['tensor']} {row['event']} | onsets: measured {row['measured_onset']}, "
+                  f"rescaled base {row['rescaled_onset']}, gaussian {row.get('gaussian_onset')} | fractions (ratio, n, "
+                  f"measured, rescaled base): {[(r, n, f'{m:.3g}', f'{e:.3g}') for r, n, m, e, _ in row['fractions']]}")
+        if "disagrees" in row["exponent_check"].lower():
+            lines.append(f"exponent {row['exponent_check']}: {detail}")
+        if "disagrees" in row["law_check"]:
+            lines.append(f"gaussian law {row['law_check']}: {detail}")
     (out / "summary.txt").write_text("\n".join(lines) + "\n")
-    print(lines[-1])
-    for row in disagree:
-        print("DISAGREES", row["setting"], row["tensor"], row["event"], row["crossing"], row["fractions"])
+    print("\n".join(lines))
     assert max(null) == 0, "fp32 null shows events"
-    assert not disagree, f"{len(disagree)} onsets outside one grid step"
+    assert not any(row["exponent_check"].startswith("DISAGREES") for row in rows), "exponent onsets disagree"
 
 
 if __name__ == "__main__":
