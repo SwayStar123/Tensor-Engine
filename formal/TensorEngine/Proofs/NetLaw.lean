@@ -1,6 +1,6 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.NetLaw.Sgd
-import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
+import TensorEngine.Proofs.AdamRelu.Momentum
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
 namespace TensorEngine
@@ -63,10 +63,7 @@ theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
     netsor_relu_mlp_t_steps_network_law_identity := by
   intro dl η T hl hdl hη t ht
   have hND := relu_t_nonDegenerate (T := T) hl hη hdl
-  have hheav : Measurable heav := by
-    unfold heav
-    exact Measurable.ite measurableSet_Ioi measurable_const measurable_const
-  exact Programs.GenX.sgd_out_limit_netLaw Ops.relu heav dl (by unfold Ops.relu; fun_prop) hheav
+  exact Programs.GenX.sgd_out_limit_netLaw Ops.relu heav dl (by unfold Ops.relu; fun_prop) measurable_heav
     hl.continuous.measurable η T t ((relu_t_steps_out hl hη hND).2.2.2 t ht)
 
 theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_law_identity := by
@@ -96,6 +93,18 @@ theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_netwo
   have hRS := Programs.NormAdamExec.rankStable_tanhCfg T hη hγ hb0 hb1 hb2 hb2' hεA hεN
   exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
     fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
+open Programs.GenX.NonSmooth in
+theorem adam_relu_t_steps_network_law_identity_holds : adam_relu_t_steps_network_law_identity := by
+  refine ⟨fun dl η β₁ β₂ ε T hl hne hη hb0 hb1 hb2 hb2' hε => ?_,
+    Programs.GenX.lip_dlogistic, Programs.GenX.tanh_logistic_T_hyps.2.2.2.1⟩
+  intro c
+  obtain ⟨hout, havg⟩ := Programs.AdamRelu.relu_adam_limit_momentum hl hne hη hb0 hb1 hb2 hb2' hε T
+  have hr : Measurable (Ops.relu : ℝ → ℝ) := by unfold Ops.relu; fun_prop
+  have hd := hl.continuous.measurable
+  exact ⟨fun t ht => Programs.AdamMlp.out_netLaw hr measurable_heav hd (hout t ht),
+    fun sel hsel f L hf => Programs.AdamMlp.avg_netLaw hr measurable_heav hd sel hf.continuous
+      (havg sel hsel f L hf)⟩
 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩

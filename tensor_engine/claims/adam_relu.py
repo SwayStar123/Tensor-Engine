@@ -127,9 +127,9 @@ _CONCL_TEXT = ("Conclusions: (1) for every t ≤ T the executed output f_t = net
                "pseudo-Lipschitz average (1/n) Σ_i f(q(row i)) of the network's trained quantities q ∈ {netH1, "
                "relu(netH1), netH2, v, netDelta2 : t ≤ T} (`AdamMlp.netQ`, the executed rows by "
                "`adam_mlp_t_steps_executed`) converges in probability to E f(q(limit row)) (`trainQ` on the limit "
-               "rows), e.g. the first-layer feature change ms(h1_t − h1_0). Not formalized: that U = [A𝟙/√n, 0], "
-               "v = C𝟙/√n (row sums of iid N(0, 1) matrices) have iid N(0, 1) entries (the network is initialised "
-               "from the program's Gaussian arrays, `AdamMlp.init`). ε → 0 (pure sign) is excluded. ")
+               "rows), e.g. the first-layer feature change ms(h1_t − h1_0). The network is initialised from the program's "
+               "Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: `adam_relu_t_steps_network_law`. ε → 0 "
+               "(pure sign) is excluded. ")
 
 _PROOF = ("Proof: the executed program and the ideal one run on the same matrices; by induction over the "
           "instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "

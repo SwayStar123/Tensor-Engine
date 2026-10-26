@@ -6,7 +6,7 @@ from .core import Claim, claim_exports
 
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.NetLaw.NormAdam",
-                "TensorEngine.Ops.Elementwise", "TensorEngine.Proofs.NormAdam.Tanh", "TensorEngine.Proofs.Programs.NonSmooth.Defs")
+                "TensorEngine.Proofs.NormAdam.Tanh", "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -276,6 +276,28 @@ NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
 """,
 )
 
+ADAM_RELU_T_STEPS_NETWORK_LAW = Claim(
+    name="adam_relu_t_steps_network_law",
+    used_by="the limit of `adam_relu_t_steps_limit_momentum` for the network's own iid-Gaussian initialization",
+    statement=("The conclusions of `adam_relu_t_steps_limit_momentum` under the iid NETWORK law: initial U (n × 2), "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), "
+               "trained on x0 = (1, 0) by t ≤ T executed μP Adam steps with momentum of the relu MLP "
+               "(`AdamRelu.rcfg`: act = relu, act' = 1[· > 0], relu'(0) = 0 as torch). Same hypotheses (ℓ' Lipschitz "
+               "and never 0; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0). Then the output converges in probability to "
+               "E[v*_t relu(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, relu(h1_t), h2_t, v_t, "
+               "δh2_t (`AdamMlp.stateQ`) converges to its limit expectation. Proof: the transport of "
+               "`adam_mlp_t_steps_network_law` (`AdamMlp.out_netLaw`, `avg_netLaw`) needs only measurable act, act', "
+               "ℓ' (relu' is measurable, not continuous). Non-vacuity (second conjunct): the logistic loss's ℓ' is "
+               "Lipschitz and never 0."),
+    terms=(),
+    lean_identity=f"""
+(∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+  0 < β₂ → β₂ < 1 → 0 < ε →
+  let c := Programs.AdamRelu.rcfg dl η β₁ β₂ ε{_ADAM_NETLAW}) ∧
+(Programs.GenX.Lip Programs.GenX.dlogistic ∧ ∀ f, Programs.GenX.dlogistic f ≠ 0)
+""",
+)
+
 _M = "Programs.GenX.Muon."
 _MRUN = f"({_M}muRun μ ks act dact dl η lam ε0 θ t)"
 
@@ -347,6 +369,7 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_MLP_TANH_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_TANH_NETWORK_LAW,
+    ADAM_RELU_T_STEPS_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
 )
