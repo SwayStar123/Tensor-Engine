@@ -84,7 +84,7 @@ def attention_adam_weights_rank_s_identity : Prop :=
       (fun _ : Fin t ↦ Programs.AttentionAdam.unitRight) (lr 4)
 
 /-- Exact, every width n and every weight value. The attention network of `attention_limit` (frozen tokens H_p = Σ_c x_pc u_c, one causal head, W_Q, W_K, W_V, W_O with multiplier 1/√n, outputs f_p = ⟨v, Y_p⟩_n, loss derivatives `dl p`) trained by `AttentionAdam.run` (the shipped Adam) with lr η/√n, eps ε/(n√n) on the matrices and lr η, eps ε/n on v (`Prog.lrv`, `Prog.epsv`: the engine's μP Adam rules in this gauge, tests/test_claims_attention_adam.py) is the GenX program `Prog.Xexec`: every G-var is the executed op on its input, every event is its exact average over the rows (the outer averages of the rank-S Adam updates and the moments), and after t ≤ T steps the outputs and scores are the program's moments, the attention weights their causal softmax, Y_tp and v_t its rows, and (t < T) attendBackP the moment ⟨gA_tp, V_tq⟩_n. The program's arrays (`Prog.W0`, `Prog.Htok`) are the weights; that they have the iid N(0, 1) law is not formalized. The Lean update reads x/0 as 0 (torch's update when 1 − β^t ≠ 0).
-    Used by: `attention_adam_init_limit`, `attention_adam_one_position_limit`: the executed run is a GenX program. -/
+    Used by: `attention_adam_one_position_limit` (via `Prog.limits_of_pivots`): the executed run is a GenX program. -/
 def attention_adam_t_steps_executed_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) {n : ℕ}
     (Ws : Programs.Idx (Programs.AttentionAdam.Prog.K S d T + 4) n → ℝ),
@@ -111,29 +111,14 @@ def attention_adam_t_steps_executed_identity : Prop :=
           * Programs.AttentionAdam.Prog.xR c (Programs.AttentionAdam.Prog.aA c T Ws l) (Programs.AttentionAdam.Prog.aZ c T Ws l) 2 t q) / n)
 
 /-- If every ℓ_p' is Lipschitz, 0 < β₂ < 1 and ε > 0 (`Prog.Reg`), the family `Prog.Ostar` of limit outer functions (one per outer event: the forward uses of W_Q, W_K, W_V, W_O at each step and position, the transposed use of W_O at each step; each a function of the row's history in ℝ^(tS)) is Lipschitz (`Prog.OuterPL`) and consistent (`Prog.Consistent`): each is the expectation of its rank-S Adam outer form under the limit law of the ideal NETSOR⊤+ program it defines.
-    Used by: the ideal program of `attention_adam_init_limit` and `attention_adam_one_position_limit` exists. -/
+    Used by: the ideal program of `Prog.limits_of_pivots` and `attention_adam_one_position_limit` exists. -/
 def attention_adam_outer_consistent_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
     Programs.AttentionAdam.Prog.OuterPL (Programs.AttentionAdam.Prog.Ostar c T) ∧
       Programs.AttentionAdam.Prog.Consistent c T (Programs.AttentionAdam.Prog.Ostar c T)
 
-/-- Probabilistic, n → ∞ with S, d fixed, the program's arrays iid N(0, 1). The network of `attention_adam_t_steps_executed` before any step (T = 0), under `Prog.Reg` and LINEARLY INDEPENDENT token inputs x_p (which forces S ≤ d): the executed outputs, scores and attention weights converge in probability to `Prog.momLim` and the causal softmax of the limit scores. This is the content of the Lean lemma `Prog.limits_of_pivots` (any T, under nonzero W_O pivots of the steps t ≥ 1) that holds unconditionally: the step-0 pivots hold (`attention_adam_init_pivots`); at one position the lemma holds for every T (`attention_adam_one_position_limit`); for S ≥ 2 and T ≥ 1 its hypothesis fails for every configuration (`attention_adam_step1_pivots_fail`), so it says nothing about softmax attention trained by Adam. That limit needs `RankStableG` without nonzero pivots (the step-1 W_O inputs read the moments, so `GenX.rankStableG_of_degMomentFree` does not apply) or a master theorem without rank stability. Checked numerically, not proved: when rank X < S some step-0 pivot vanishes (the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). NOT proved: the Adam-trained limit for S ≥ 2; S → ∞; several heads; a trained embedding.
-    Used by: the width limit of the attention network of `attention_adam_t_steps_executed` at initialization (T = 0). -/
-def attention_adam_init_limit_identity : Prop :=
-  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d), Programs.AttentionAdam.Prog.Reg c →
-    LinearIndependent ℝ c.x →
-      (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
-          (Programs.AttentionAdam.Prog.exRun c 0 Ws 0).weights (Programs.AttentionAdam.Prog.Htok c 0 Ws) p)
-        (Programs.AttentionAdam.Prog.momLim c 0 (.fm 0 p))) ∧
-      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
-          (Programs.AttentionAdam.Prog.exRun c 0 Ws 0).weights (Programs.AttentionAdam.Prog.Htok c 0 Ws) p q)
-        (Programs.AttentionAdam.Prog.momLim c 0 (.sc 0 p q))) ∧
-      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
-          (Programs.AttentionAdam.Prog.exRun c 0 Ws 0).weights (Programs.AttentionAdam.Prog.Htok c 0 Ws) p q)
-        (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 0 (.sc 0 p k)) q))
-
 /-- If every ℓ_p' is Lipschitz, 0 < β₂ < 1, ε > 0 (`Prog.Reg`) and the token inputs x_p are linearly independent, the limit pivots (`Prog.pPiv`) of the step-0 forward uses of W_O (on A_0p) are nonzero, and so is that of the step-0 transposed use (on v_0) when T ≥ 1. The W_V inputs H_p are linear in the embedding coordinates with coefficients x_p, and A_0p = Σ_(q ≤ p) P_pq V_0q is triangular with diagonal P_pp L_pp ≠ 0 in the W_V coordinates (`GenX.pivot_ne_of_linear`); v_0 is the first input of its class, a Gaussian coordinate (`GenX.pivot_first_ne`).
-    Used by: `attention_adam_init_limit` (the step-0 pivots of `Prog.limits_of_pivots`). -/
+    Used by: the step-0 pivots of `Prog.limits_of_pivots` (`attention_adam_one_position_limit`). -/
 def attention_adam_init_pivots_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
     LinearIndependent ℝ c.x →
@@ -165,11 +150,15 @@ def attention_adam_one_position_limit_identity : Prop :=
           (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
         (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
 
-/-- For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and T ≥ 1, the pivot hypothesis of the Lean lemma `Prog.limits_of_pivots` fails: the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero. The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
-    Used by: statement quality: why `attention_adam_init_limit` is stated for T = 0 (S ≥ 2 has no trained limit). -/
+/-- For every configuration with `Prog.Reg` and at least two positions (S ≥ 2), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero; hence for T ≥ 1 the pivot hypothesis of the Lean lemma `Prog.limits_of_pivots` fails and that lemma is vacuous. The lemma holds for T = 0 (the initial network, already `attention_limit`) and at one position (`attention_adam_one_position_limit`). The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
+    Used by: statement quality: for S ≥ 2 no Adam-trained attention limit is proved; the pivot-conditioned lemma `Prog.limits_of_pivots` is vacuous there. -/
 def attention_adam_step1_pivots_fail_identity : Prop :=
-  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c → 2 ≤ S → 1 ≤ T →
-    ¬ ∀ t', 1 ≤ t' →
+  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) (hS : 2 ≤ S), Programs.AttentionAdam.Prog.Reg c →
+    ¬ (Programs.AttentionAdam.Prog.pPiv c T
+        (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨0, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d)) ∧
+      Programs.AttentionAdam.Prog.pPiv c T
+        (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨1, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d))) ∧
+    (1 ≤ T → ¬ ∀ t', 1 ≤ t' →
       (∀ p : Fin S, Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d)
           < Programs.AttentionAdam.Prog.K S d T →
         Programs.AttentionAdam.Prog.pPiv c T
@@ -177,6 +166,6 @@ def attention_adam_step1_pivots_fail_identity : Prop :=
       (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)
           < Programs.AttentionAdam.Prog.K S d T →
         Programs.AttentionAdam.Prog.pPiv c T
-          (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)))
+          (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d))))
 
 end TensorEngine
