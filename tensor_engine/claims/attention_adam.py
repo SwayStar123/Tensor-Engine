@@ -245,8 +245,8 @@ ATTENTION_ADAM_STEP1_PIVOTS_FAIL = Claim(
     name="attention_adam_step1_pivots_fail",
     used_by=("statement quality: for S ≥ 2 no Adam-trained attention limit is proved; the pivot-conditioned lemma "
              "`Prog.limits_of_pivots` is vacuous there"),
-    statement=("For every configuration with `Prog.Reg` and at least two positions (S ≥ 2), the limit pivots of the "
-               "step-1 forward uses of W_O at positions 0 and 1 are not both nonzero; hence for T ≥ 1 the pivot "
+    statement=("For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and T ≥ 1, the limit pivots of "
+               "the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero; hence the pivot "
                "hypothesis of the Lean lemma `Prog.limits_of_pivots` fails and that lemma is vacuous. The lemma "
                "holds for T = 0 (the initial network, already `attention_limit`) and at one position "
                "(`attention_adam_one_position_limit`). The step-0 W_V gradient is rank one (every position's "
@@ -259,10 +259,10 @@ ATTENTION_ADAM_STEP1_PIVOTS_FAIL = Claim(
     terms=(),
     lean_identity="""
 ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) (hS : 2 ≤ S), Programs.AttentionAdam.Prog.Reg c →
-  ¬ (Programs.AttentionAdam.Prog.pPiv c T
+  (1 ≤ T → ¬ (Programs.AttentionAdam.Prog.pPiv c T
       (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨0, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d)) ∧
     Programs.AttentionAdam.Prog.pPiv c T
-      (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨1, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d))) ∧
+      (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨1, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d)))) ∧
   (1 ≤ T → ¬ ∀ t', 1 ≤ t' →
     (∀ p : Fin S, Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d)
         < Programs.AttentionAdam.Prog.K S d T →

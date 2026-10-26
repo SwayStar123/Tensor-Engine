@@ -150,14 +150,14 @@ def attention_adam_one_position_limit_identity : Prop :=
           (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
         (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
 
-/-- For every configuration with `Prog.Reg` and at least two positions (S ≥ 2), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero; hence for T ≥ 1 the pivot hypothesis of the Lean lemma `Prog.limits_of_pivots` fails and that lemma is vacuous. The lemma holds for T = 0 (the initial network, already `attention_limit`) and at one position (`attention_adam_one_position_limit`). The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
+/-- For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and T ≥ 1, the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero; hence the pivot hypothesis of the Lean lemma `Prog.limits_of_pivots` fails and that lemma is vacuous. The lemma holds for T = 0 (the initial network, already `attention_limit`) and at one position (`attention_adam_one_position_limit`). The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
     Used by: statement quality: for S ≥ 2 no Adam-trained attention limit is proved; the pivot-conditioned lemma `Prog.limits_of_pivots` is vacuous there. -/
 def attention_adam_step1_pivots_fail_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) (hS : 2 ≤ S), Programs.AttentionAdam.Prog.Reg c →
-    ¬ (Programs.AttentionAdam.Prog.pPiv c T
+    (1 ≤ T → ¬ (Programs.AttentionAdam.Prog.pPiv c T
         (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨0, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d)) ∧
       Programs.AttentionAdam.Prog.pPiv c T
-        (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨1, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d))) ∧
+        (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨1, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d)))) ∧
     (1 ≤ T → ¬ ∀ t', 1 ≤ t' →
       (∀ p : Fin S, Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d)
           < Programs.AttentionAdam.Prog.K S d T →
