@@ -16,6 +16,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 13 | Adam feature learning + gain lr (theory/Lean); start now |
 | 14 | normalised-stream leftovers (theory); start now |
 | 15 | TP limit calculator follow-ups; start now |
+| 16 | precision theory (formats as rules; stagnation, stochastic rounding, range, accumulation) + lint checks; start now |
+| 17 | pathwise precision: seeded instabilities (exact-arithmetic assumption), compounding bias, width-tamed divergence, JUPITER noise floor; start now |
+| 18 | remove the lr-free research (public release = transfer only); after 9 merges |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -54,6 +57,17 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - Name the model on every subagent call.
 - **You run in the cloud, not on the user's PC.** The local-machine limits in the lead's notes (no full suite, no
   Lake builds) don't apply to you: run the full suite and the Lean builds yourself.
+- **You are a lead: delegate, don't do the work yourself.** CLAUDE.md's "at most 3 local workers per lead" protects
+  the user's PC and does not apply here.
+  - First split the task into independent sub-items. Give each one its own subagent, with a self-contained prompt:
+    the goal, the files, the acceptance tests, and the binding rules from this file.
+  - Run them in parallel, typically 4–8 at once.
+  - As each one returns, give its result to a fresh reviewer subagent, and its must-fix items to a fixer subagent.
+  - Your own time goes to the decomposition, judgement calls, integration and the final verification. Writing the
+    bulk of the code yourself is the slow path.
+  - **Shared-box limit.** Subagents share your container's memory. Parallelise the coding, the theory and the
+    reviews, but run at most one heavy job at a time (the full pytest suite, a full `lake build`). Subagents run only
+    their own targeted test files or Lean modules.
 - **Review before every PR.** Use a separate subagent that has not seen your reasoning, prompted to be ruthless about:
   - correctness, shortcuts and silent fallbacks;
   - generality;
