@@ -8,6 +8,7 @@
    * Transposed at t + 1: v_(t+1) reads the forward G-var Ŷ_t (through the newest readout gradient ℓ'(f_t) y_t),
      which comes after no earlier transposed use but is read by none of them: a zero pivot would make v_(t+1) a
      fixed combination of v_0, ..., v_t (`limit_span_of_pivot_zero`), which flipping Ŷ_t contradicts. -/
+import TensorEngine.Proofs.AttentionAdam.MomLim
 import TensorEngine.Proofs.AttentionAdam.StepOne
 import TensorEngine.Proofs.Programs.Adam.Pivots
 import TensorEngine.Proofs.Programs.General.X.YLogistic
@@ -171,7 +172,7 @@ lemma base_le_bo (t : ℕ) {m : ℕ} (hm : m ≤ 11 + 10 * t) : base 1 d m ≤ i
 /-- **The forward pivot of W_O at step t + 1 is nonzero** (one position), given the earlier forward pivots and the
     transposed pivot at step t. -/
 lemma pivot_fo_succ (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
-    (hx : c.x 0 ≠ 0) (hdl : ∀ f, c.dl 0 f ≠ 0) {t : ℕ} (hK : idx (.fo (t + 1) 0 : Slot 1 d) < K 1 d T)
+    (hx : c.x 0 ≠ 0) {t : ℕ} (hdl : c.dl 0 (momLim c T (.fm t 0)) ≠ 0) (hK : idx (.fo (t + 1) 0 : Slot 1 d) < K 1 d T)
     (hfo : ∀ s ≤ t, pPiv c T (idx (.fo s 0 : Slot 1 d))) (hbo : pPiv c T (idx (.bo t : Slot 1 d))) :
     pPiv c T (idx (.fo (t + 1) 0 : Slot 1 d)) := by
   have hφ := jointPL_idealPhi hc (outerPL_star T hc)
@@ -198,7 +199,10 @@ lemma pivot_fo_succ (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β
   set Z₀ := idealZ c (Ostar c T) R₀ (pMom c T u)
   set W := Z₀ (idx (.za t : Slot 1 d))
   set κ := pR (S := 1) (d := d) Z₀ t 0 0 * c.dl 0 (Z₀ (idx (.fm t 0 : Slot 1 d)))
-  have hκ : κ ≠ 0 := mul_ne_zero (softmax_diag_pos _ _).ne' (hdl _)
+  have hκ : κ ≠ 0 := by
+    refine mul_ne_zero (softmax_diag_pos _ _).ne' ?_
+    rwa [show Z₀ (idx (.fm t 0 : Slot 1 d)) = momLim c T (.fm t 0) from (z_fm c T R₀ 0).trans
+      (pMom_eq hc hK.le _ (idx_lt_idx (by simp only [Slot.major]; omega)))]
   set ξ : ℝ → Fin u → ℝ := fun σ => Function.update z₀ j ((c.adam.η * W + σ - R₀ j) / L)
   have hR : ∀ σ, pRow c T u (ξ σ) j = c.adam.η * W + σ := fun σ => by
     simp only [ξ]
@@ -234,7 +238,7 @@ lemma pivot_fo_succ (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β
 
 /-- **The transposed pivot of W_O at step t + 1 is nonzero** (one position), given the forward pivot at step t. -/
 lemma pivot_bo_succ (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
-    (hdl : ∀ f, c.dl 0 f ≠ 0) {t : ℕ} (hK : idx (.bo (t + 1) : Slot 1 d) < K 1 d T)
+    {t : ℕ} (hdl : c.dl 0 (momLim c T (.fm t 0)) ≠ 0) (hK : idx (.bo (t + 1) : Slot 1 d) < K 1 d T)
     (hfo : pPiv c T (idx (.fo t 0 : Slot 1 d))) : pPiv c T (idx (.bo (t + 1) : Slot 1 d)) := by
   have hφ := jointPL_idealPhi hc (outerPL_star T hc)
   set u := idx (.bo (t + 1) : Slot 1 d)
@@ -319,12 +323,15 @@ lemma pivot_bo_succ (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β
   rw [hsum, ← h2, sub_right_inj] at h1
   have h3 := add_left_cancel (mul_left_cancel₀ hη h1)
   simp only [mul_one, mul_neg] at h3
-  exact (adS_flip_pos c.adam hβ0 hβ1 hc.εpos _ (hdl _)).ne' (by rw [h3, sub_self, mul_zero])
+  have hb : b ≠ 0 := by
+    simp only [b]
+    rwa [pMom_eq hc hK.le _ (idx_lt_idx (by simp only [Slot.major]; omega))]
+  exact (adS_flip_pos c.adam hβ0 hβ1 hc.εpos _ hb).ne' (by rw [h3, sub_self, mul_zero])
 
-/-- **Every W_O pivot is nonzero at one position**, at every step, when x ≠ 0, η ≠ 0, 0 ≤ β₁ < 1 and ℓ' never
-    vanishes. -/
+/-- **Every W_O pivot is nonzero at one position**, at every step, when x ≠ 0, η ≠ 0, 0 ≤ β₁ < 1 and ℓ' is
+    nonzero at the limit outputs f_t, t < T. -/
 theorem pivots_one (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁)
-    (hβ1 : c.adam.β₁ < 1) (hdl : ∀ f, c.dl 0 f ≠ 0) :
+    (hβ1 : c.adam.β₁ < 1) (hdl : ∀ t < T, c.dl 0 (momLim c T (.fm t 0)) ≠ 0) :
     ∀ t, (idx (.fo t 0 : Slot 1 d) < K 1 d T → pPiv c T (idx (.fo t 0 : Slot 1 d))) ∧
       (idx (.bo t : Slot 1 d) < K 1 d T → pPiv c T (idx (.bo t : Slot 1 d))) := by
   intro t
@@ -338,20 +345,24 @@ theorem pivots_one (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.�
   | succ t =>
       have hlt : ∀ {s s' : Slot 1 d}, s.major < s'.major → idx s' < K 1 d T → idx s < K 1 d T :=
         fun h hK => (idx_lt_idx h).trans hK
-      refine ⟨fun hK => pivot_fo_succ hc hη hβ0 hβ1 (hx.ne_zero 0) hdl hK
+      have Kt : idx (.fo (t + 1) 0 : Slot 1 d) < K 1 d T → t < T := fun hK => by
+        by_contra h
+        exact absurd hK (not_lt.2 (base_le_fo (t + 1) (by omega)))
+      refine ⟨fun hK => pivot_fo_succ hc hη hβ0 hβ1 (hx.ne_zero 0) (hdl t (Kt hK)) hK
           (fun s hs => (ih s (by omega)).1 (hlt (by simp only [Slot.major]; omega) hK))
           ((ih t (by omega)).2 (hlt (by simp only [Slot.major]; omega) hK)),
-        fun hK => pivot_bo_succ hc hη hβ0 hβ1 hdl hK ((ih t (by omega)).1 (hlt (by simp only [Slot.major]; omega) hK))⟩
+        fun hK => pivot_bo_succ hc hη hβ0 hβ1 (hdl t (Kt (hlt (by simp only [Slot.major]; omega) hK))) hK
+          ((ih t (by omega)).1 (hlt (by simp only [Slot.major]; omega) hK))⟩
 
 /-- **The hypotheses of `pivots_one` are satisfiable**: one token x = 1 (d = 1), the logistic loss with label 1,
     η = 1, β₁ = 9/10, β₂ = 999/1000, ε = 1/1000. -/
 theorem one_position_witness : ∃ c : Cfg 1 1, Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧
-    c.adam.β₁ < 1 ∧ ∀ f, c.dl 0 f ≠ 0 :=
+    c.adam.β₁ < 1 ∧ ∀ T, ∀ t < T, c.dl 0 (momLim c T (.fm t 0)) ≠ 0 :=
   ⟨{ adam := { act := id, dact := fun _ => 1, dl := id, η := 1, β₁ := 9 / 10, β₂ := 999 / 1000, ε := 1 / 1000 }
      dl := fun _ => GenX.ylogistic 1
      x := fun _ _ => 1 },
     ⟨fun _ => GenX.lip_ylogistic 1, by norm_num, by norm_num, by norm_num⟩,
     linearIndependent_unique_iff.2 fun h => one_ne_zero (congrFun h 0), one_ne_zero, by norm_num, by norm_num,
-    GenX.ylogistic_ne_zero one_ne_zero⟩
+    fun _ _ _ => GenX.ylogistic_ne_zero one_ne_zero _⟩
 
 end TensorEngine.Programs.AttentionAdam.Prog

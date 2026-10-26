@@ -1,102 +1,19 @@
 /- With two or more positions, a step-1 forward pivot of W_O vanishes in the limit, for every configuration.
 
    The step-1 W_V events G_q(κ v̂_0) = E[ψ(v̂_0 c) H_q], c = Σ_p κ_p H_p, are proportional in q: H_q − λ_q c is
-   uncorrelated with c, hence (Gaussian) independent of it and averages out (`integral_mul_perp`, from the reflection
-   symmetry of the image law). So G_q(κ y) = λ_q g(y) for one function g (`Ostar_prop`) and the step-1 inputs
+   uncorrelated with c, hence (Gaussian) independent of it and averages out (`Blocks.integral_mul_perp`, from the
+   reflection symmetry of the image law). So G_q(κ y) = λ_q g(y) for one function g (`Ostar_prop`) and the step-1 inputs
    A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction to span{V_0q} = span{A_0q}: either A_10 or A_11
-   is a fixed combination of the earlier inputs of its class (`pivot_zero_of_comb`), so `step1_pivot_vanishes`. -/
+   is a fixed combination of the earlier inputs of its class (`GenX.pivot_zero_of_comb`), so `step1_pivot_vanishes`. -/
 import TensorEngine.Proofs.AttentionAdam.StepOne
 import TensorEngine.Proofs.Blocks.GaussRows
 
-open MeasureTheory Finset Matrix
+open MeasureTheory Finset
 
 noncomputable section
 
 namespace TensorEngine.Programs
 
-/-! ### Linear functionals of the standard Gaussian -/
-
-/-- **An uncorrelated linear functional averages out**: E[f(k·ξ) (r·ξ)] = 0 when k·r = 0 (k, r read through an
-    injective coordinate map). -/
-theorem integral_mul_perp {d K : ℕ} (e : Fin d → Fin K) (he : Function.Injective e) (k r : Fin d → ℝ)
-    (hkr : ∑ b, k b * r b = 0) (f : ℝ → ℝ) (hf : Measurable f) :
-    ∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdPi K) = 0 := by
-  set P : Matrix (Fin d) (Fin K) ℝ := Matrix.of fun b l => if l = e b then 1 else 0
-  have hP : ∀ ξ : Fin K → ℝ, P *ᵥ ξ = fun b => ξ (e b) := fun ξ => by
-    funext b
-    simp [P, Matrix.mulVec, dotProduct]
-  have hPP : P * P.transpose = 1 := by
-    ext b b'
-    simp only [P, Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply, mul_ite, mul_one, mul_zero,
-      Matrix.one_apply]
-    rw [sum_eq_single (e b) (fun l _ hl => by simp [hl]) (by simp)]
-    simp [he.eq_iff]
-  set M₁ : Matrix (Fin 2) (Fin d) ℝ := Matrix.of fun i b => ![k b, r b] i
-  set M₂ : Matrix (Fin 2) (Fin d) ℝ := Matrix.of fun i b => ![k b, -r b] i
-  have hM : (M₁ * P) * (M₁ * P).transpose = (M₂ * P) * (M₂ * P).transpose := by
-    rw [Matrix.transpose_mul, Matrix.transpose_mul, Matrix.mul_assoc, ← Matrix.mul_assoc P, hPP, Matrix.one_mul,
-      Matrix.mul_assoc, ← Matrix.mul_assoc P, hPP, Matrix.one_mul]
-    ext i j
-    fin_cases i <;> fin_cases j <;>
-      simp [M₁, M₂, Matrix.mul_apply, hkr, mul_comm (r _) (k _), sum_neg_distrib]
-  set G : (Fin 2 → ℝ) → ℝ := fun y => f (y 0) * y 1
-  have hG : Measurable G := (hf.comp (measurable_pi_apply 0)).mul (measurable_pi_apply 1)
-  have h₁ := Blocks.integral_mulVec_stdG (M₁ * P) G hG
-  have h₂ := Blocks.integral_mulVec_stdG (M₂ * P) G hG
-  rw [hM, ← h₂] at h₁
-  have hv : ∀ (M : Matrix (Fin 2) (Fin d) ℝ) ξ, (M * P) *ᵥ ξ = M *ᵥ fun b => ξ (e b) := fun M ξ => by
-    rw [← Matrix.mulVec_mulVec, hP]
-  simp only [G, hv, M₁, M₂, Matrix.mulVec, dotProduct, Matrix.of_apply] at h₁
-  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, neg_mul, sum_neg_distrib, mul_neg,
-    integral_neg] at h₁
-  change ∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K))
-    = -∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K)) at h₁
-  change ∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K)) = 0
-  linarith
-
-namespace GenX
-
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
-
-/-- **A fixed combination of earlier inputs of the class has a zero limit pivot** (at any stage u, any parameters):
-    the converse of `limit_span_of_pivot_zero`, from `pivot_zero_of_span` in L². -/
-theorem pivot_zero_of_comb (hφ : JointPL φ) {u a m : ℕ} (θ : ParG u) (F : Fin m → ℕ) (hF : ∀ i, F i < a)
-    (hc : ∀ i, cls mat tr (F i) = cls mat tr a) (γ : Fin m → ℝ)
-    (h : ∀ ξ, inpM σ φ θ u a (zG mat tr σ φ u θ ξ) = ∑ i, γ i * inpM σ φ θ u (F i) (zG mat tr σ φ u θ ξ)) :
-    cholRec (cls mat tr) (gramG mat tr σ φ u θ) a a = 0 := by
-  have hXpl : ∀ b, Plx fun ξ => inpM σ φ θ u b (zG mat tr σ φ u θ ξ) := fun b => by
-    obtain ⟨L, p, h⟩ := (locPL_inp_zGM mat tr σ φ hφ θ b).pl_at
-    exact LocPL.of_pl h
-  let X : ℕ → plSub u := fun b => ⟨fun ξ => inpM σ φ θ u b (zG mat tr σ φ u θ ξ), hXpl b⟩
-  have hsymm : ∀ f g, l2Form u f g = l2Form u g f := fun f g => by
-    simp only [l2Form_apply]
-    congr 1
-    funext ξ
-    ring
-  have hpos : ∀ f, 0 ≤ l2Form u f f := fun f => by
-    rw [l2Form_apply]
-    exact integral_nonneg fun ξ => mul_self_nonneg _
-  refine pivot_zero_of_span (l2Form u) (cls mat tr) X hsymm hpos (fun s => ∑ i, if F i = s then γ i else 0) ?_
-  apply Subtype.ext
-  funext ξ
-  simp only [X, Submodule.coe_sum, Finset.sum_apply, apply_ite (fun f : plSub u => (f : (Fin u → ℝ) → ℝ) ξ),
-    Submodule.coe_smul, Pi.smul_apply, smul_eq_mul, ZeroMemClass.coe_zero, Pi.zero_apply, h ξ, sum_mul]
-  have hx : ∀ x : Fin a, (if cls mat tr x = cls mat tr a then
-      ∑ i, (if F i = x then γ i else 0) * inpM σ φ θ u x (zG mat tr σ φ u θ ξ) else 0)
-      = ∑ i, if (⟨F i, hF i⟩ : Fin a) = x then γ i * inpM σ φ θ u (F i) (zG mat tr σ φ u θ ξ) else 0 := by
-    intro x
-    split_ifs with hcx
-    · refine sum_congr rfl fun i _ => ?_
-      by_cases hi : F i = x
-      · simp only [hi, ↓reduceIte]
-      · simp only [hi, ↓reduceIte, show ¬ (⟨F i, hF i⟩ : Fin a) = x from fun h' => hi (congrArg Fin.val h'),
-          zero_mul]
-    · refine (sum_eq_zero fun i _ => ?_).symm
-      simp only [show ¬ (⟨F i, hF i⟩ : Fin a) = x from fun h' => hcx (h' ▸ hc i), ↓reduceIte]
-  rw [sum_congr rfl fun x _ => hx x, sum_comm]
-  simp only [sum_ite_eq, mem_univ, ↓reduceIte]
-
-end GenX
 
 namespace AttentionAdam.Prog
 
@@ -168,7 +85,7 @@ lemma Ostar_prop (hc : Reg c) (κ : Fin S → ℝ) (q : Fin S) (y : ℝ) :
   simp only [hsplit, mul_add]
   rw [integral_add (by simpa only [mul_left_comm] using (integrable_mul_plx hF hcT).const_mul (lam c κ q))
     (integrable_mul_plx hF hR)]
-  have h0 := integral_mul_perp e (emb_inj T) (kTok c κ) r hperp _ hf
+  have h0 := Blocks.integral_mul_perp e (emb_inj T) (kTok c κ) r hperp _ hf
   simp only [gStep, ← integral_const_mul]
   rw [show (∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => y * cTok c T κ ξ) * ∑ b, r b * ξ (e b) ∂(stdPi (K S d T))) = 0
     from h0, add_zero]
@@ -185,10 +102,6 @@ lemma inp_fo0_rows {u : ℕ} (q : Fin S) (hs : idx (.fo 0 q : Slot S d) ≤ u) (
         * pRow c T u ξ (idx (.fw 2 r : Slot S d)) := by
   rw [inp_stage c T hs]
   simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR, z_sc, z_zf0, mul_zero, sub_zero, Fin.isValue]
-
-lemma cls_fo_fo (T t t' : ℕ) (p p' : Fin S) :
-    cls (aMat S d T) (aTr S d) (idx (.fo t p : Slot S d)) = cls (aMat S d T) (aTr S d) (idx (.fo t' p' : Slot S d)) :=
-  (cls_eq_iff _ _).2 ⟨by rw [aMat_fo, aMat_fo], by rw [aTr_fo, aTr_fo]⟩
 
 /-- A causal row at position 0 reads position 0 only. -/
 lemma sum_causal_zero {p₀ : Fin S} (h₀ : (p₀ : ℕ) = 0) (s : Fin S → ℝ) (F : Fin S → ℝ) :

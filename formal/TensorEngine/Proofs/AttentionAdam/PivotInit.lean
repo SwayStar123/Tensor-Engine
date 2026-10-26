@@ -87,6 +87,11 @@ lemma cls_fo {T s t : ℕ} {q : Fin S} (hK : idx (.fo t q : Slot S d) < K S d T)
   · rw [aTr_bo, aTr_fo] at htr
     exact absurd htr (by simp)
 
+/-- All forward uses of W_O share a class. -/
+lemma cls_fo_fo (T t t' : ℕ) (p p' : Fin S) :
+    cls (aMat S d T) (aTr S d) (idx (.fo t p : Slot S d)) = cls (aMat S d T) (aTr S d) (idx (.fo t' p' : Slot S d)) :=
+  (cls_eq_iff _ _).2 ⟨by rw [aMat_fo, aMat_fo], by rw [aTr_fo, aTr_fo]⟩
+
 /-- The instructions of the class of the transposed W_O use at step t below it are its uses at the steps r < t. -/
 lemma cls_bo {T s t : ℕ} (hK : idx (.bo t : Slot S d) < K S d T) (hs : s < idx (.bo t : Slot S d))
     (h : cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) (idx (.bo t : Slot S d))) :

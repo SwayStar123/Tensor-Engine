@@ -18,7 +18,7 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_A
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                                   ATTENTION_ADAM_RUN_EXECUTED, ATTENTION_ADAM_STEP1_PIVOTS_FAIL,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED,
-                                  ATTENTION_ADAM_T_STEPS_LIMIT,
+                                  ATTENTION_ADAM_INIT_LIMIT,
                                   ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -34,7 +34,7 @@ def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT, ATTENTION_ADAM_INIT_PIVOTS,
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_LIMIT, ATTENTION_ADAM_INIT_PIVOTS,
                   ATTENTION_ADAM_ONE_POSITION_LIMIT, ATTENTION_ADAM_STEP1_PIVOTS_FAIL):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
@@ -68,8 +68,8 @@ def test_wo_forward_pivots_need_independent_tokens():
 
 def _wo_pivots(S, T, n, seed):
     """Squared Cholesky pivots of the empirical Grams (1/n) of the W_O inputs of the shipped `EngineOptimizer` Adam run
-    (mult gauge, orthonormal tokens, d = 3, squared loss, target 1): forward A_tp (t <= T, p < S, in index order) and
-    transposed v_t (t < T)."""
+    (mult gauge, orthonormal tokens, d = 3, logistic loss with label 1, so ℓ' never vanishes): forward A_tp (t <= T,
+    p < S, in index order) and transposed v_t (t < T)."""
     gen = torch.Generator().manual_seed(seed)
     x = torch.linalg.qr(torch.randn(3, 3, generator=gen, dtype=D))[0][:S]
     H = x @ torch.randn(n, 3, generator=gen, dtype=D).T
@@ -88,23 +88,26 @@ def _wo_pivots(S, T, n, seed):
             break
         bwd.append(params[4].detach().clone().unsqueeze(0))
         opt.zero_grad()
-        (0.5 * (A @ params[3].T / math.sqrt(n) @ params[4] / n - 1) ** 2).sum().backward()
+        torch.nn.functional.softplus(-(A @ params[3].T / math.sqrt(n) @ params[4] / n)).sum().backward()
         opt.step()
     pivots = lambda X: torch.diagonal(torch.linalg.cholesky(X @ X.T / n)) ** 2
     return pivots(torch.cat(fwd)), pivots(torch.cat(bwd))
 
 
 def test_wo_pivots_one_position_only():
-    """At S = 1 every forward and transposed W_O pivot stays away from 0 (`attention_adam_one_position_limit`, here
-    T = 3; the later ones are ~1e-3 of the first at every width, as Adam's update is close to sign-like); for S = 2
-    the step-1 inputs add one direction to span{A_0q} and the last pivot is ~0 (`attention_adam_step1_pivots_fail`),
-    checked here on the shipped run at finite width."""
+    """At S = 1 every forward and transposed W_O pivot (here T = 3) is positive and, relative to the first, does not
+    shrink from n = 512 to n = 2048, as for a nonzero limit (`attention_adam_one_position_limit`). For S = 2 the
+    step-1 input at p = 1 adds no direction: its pivot is ~0 at finite n (a finite-width check of
+    `attention_adam_step1_pivots_fail`, not of the limit), while the one at p = 0 is not."""
     for seed in range(3):
-        fwd, bwd = _wo_pivots(1, 3, 1024, seed)
-        assert (fwd > 1e-4 * fwd[0]).all() and (bwd > 1e-4 * bwd[0]).all()
+        rel = []
+        for n in (512, 2048):
+            fwd, bwd = _wo_pivots(1, 3, n, seed)
+            rel.append(torch.cat([fwd / fwd[0], bwd / bwd[0]]))
+        assert (rel[0] > 0).all() and (rel[1] > 0.5 * rel[0]).all()
         two, _ = _wo_pivots(2, 1, 1024, seed)
-        assert two[2] > 0.02 * two[0]                                    # the step-1 input at p = 0 is new
-        assert two[3] < 1e-5 * two[0]                                    # the one at p = 1 is not
+        assert two[2] > 0.02 * two[0]
+        assert two[3] < 1e-5 * two[0]
 
 
 def _program(H, W, v0, y, T, betas):
