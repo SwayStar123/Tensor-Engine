@@ -100,6 +100,13 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "linear for an update linear in it (lifetime weight one, claim sde_step_diffusion); a fixed or declared "
     "response carries it through its integrated covariance.",
 )
+FILTERED_RMS = Stated(
+    "filtered step RMS",
+    "One step's RMS is lr times the transform output at its states' RMS: the bias-corrected first moment's RMS^2 is "
+    "its mean^2 plus independent per-step noise times the EMA's squared-weight sum over the run, with the clock's "
+    "constant and the factor 1/(1+beta) dropped where the clock is compared with 1/steps; mean and filtered noise are "
+    "compared with the same base ratio A/sigma as the two-moment dominance.",
+)
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
     "Across a regime change, kappa1 * Delta_s >= 1/2 log D + log(|m0|/sigma).",
@@ -295,19 +302,42 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
 
 
 def _filter_moment_scales(memory: MemoryClass, a: Mono, b: Mono) -> tuple[Mono, Mono]:
-    # With fixed memory, the first-moment filter averages O(1) steps (adam_clock_rule.md).
+    # With fixed memory, the first-moment filter averages O(1) steps (adam_clock_rule.md). This is the drift's linear
+    # response under each memory class's law, not the step RMS (`_filter_rms`), so it keeps its own choice.
     return (b, b) if memory is MemoryClass.FIXED else (a, b)
 
 
-def _filter_rms_scales(scale: TrainingScale, first_clock: Mono, batch: Mono,
-                       b: Mono) -> tuple[Mono | None, Mono, str | None]:
-    """RMS scales of the filtered first moment and the root second moment (with the reason the first is unresolved):
-    the first is the larger of the mean and the per-step noise averaged by its EMA clock (claim SDE_FILTERED_NOISE),
-    a for a slow clock, b for a fixed one."""
+def _averaging(clock: Mono, scale: TrainingScale) -> tuple[Mono | None, str | None]:
+    """Exponent of a bias-corrected EMA's squared-weight sum over the run's steps (claim SDE_FILTERED_NOISE):
+    Theta(max(1 - beta, 1 / steps)), with 1 / steps = B/D. A clock (B/D)^p is the larger for p <= 1 (many steps);
+    another is compared at the corners of the stated axis ranges, constants dropped (FILTERED_RMS)."""
+    p = clock.get("batch")
+    if clock == H * p:
+        return (clock if p <= 1 else H), None
+    ranges = dict((axis, (low, high)) for axis, low, high in scale.axis_ranges)
+    gap = clock - H
+    missing = sorted(axis for axis in gap.axes if axis not in ranges)
+    if missing:
+        return None, f"EMA clock {clock} against 1/steps: no range stated for {', '.join(missing)}"
+    axes = sorted(gap.axes)
+    logs = [sum(float(gap.get(axis)) * math.log(value) for axis, value in zip(axes, point))
+            for point in itertools.product(*(ranges[axis] for axis in axes))]
+    if min(logs) > LOG_RATIO_BOUNDARY_TOL:
+        return clock, None
+    if max(logs) < -LOG_RATIO_BOUNDARY_TOL:
+        return H, None
+    return None, f"EMA clock {clock} and 1/steps cross or meet inside the stated axis ranges"
+
+
+def _filter_rms(scale: TrainingScale, first_clock: Mono, batch: Mono) -> tuple[Mono | None, str | None]:
+    """RMS scale of the bias-corrected filtered first moment, or why it is unresolved: the larger of the mean and the
+    per-step noise averaged over the EMA's effective count (`_averaging`)."""
+    averaging, error = _averaging(first_clock, scale)
+    if error:
+        return None, error
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
-    first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
-                                                                                       clock=first_clock)[0])
-    return first, b, error
+    return scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
+                                                                                averaging=averaging)[0])
 
 
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
@@ -477,10 +507,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
-        first, second, error = _filter_rms_scales(scale, beta1, batch, b)
-        update = (Undetermined(f"step RMS: {error}") if error and output[0] else
-                  SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * (first or Mono()),
-                                        second_contribution=output[1] * second)[0])
+        first, error = _filter_rms(scale, beta1, batch) if output[0] else (Mono(), None)
+        if error:
+            update = Undetermined(f"step RMS: {error}")
+        else:
+            assumptions.append(FILTERED_RMS)
+            update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * first,
+                                           second_contribution=output[1] * b)[0]
         step_diffusion = (response if isinstance(response, Undetermined)
                           else SDE_STEP_DIFFUSION.exponent(lr=lr, response=response)[0])
     return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,

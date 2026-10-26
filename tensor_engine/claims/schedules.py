@@ -165,21 +165,23 @@ SDE_HORIZON_RESPONSE = Claim(
 
 SDE_FILTERED_NOISE = Claim(
     name="sde_filtered_noise",
-    used_by="sde._filter_rms_scales (the first moment's EMA-averaged noise: noise + clock / 2)",
-    statement=("The stationary EMA m_k = sum_l (1 - beta) beta^l xi_{k-l} of independent centred per-step noise of "
-               "variance s2 (s^2 / B for a batch of B, sde_gradient_noise) has variance (1 - beta) / (1 + beta) s2 "
-               "(momentum_walk_ema_covariance at lag 0), which lies in [(1 - beta) s2 / 2, (1 - beta) s2]. So with the "
-               "clock 1 - beta = c N^k the filtered RMS scales as the per-step noise RMS times (1 - beta)^(1/2): the "
-               "slow clock B/D gives sigma B^(-1/2) (B/D)^(1/2) = sigma D^(-1/2), a fixed clock keeps sigma B^(-1/2). "
-               "Exponent reading: filtered = noise + clock / 2."),
-    terms=((("noise", F(1)), ("clock", F(1, 2))),),
+    used_by="sde._filter_rms (the bias-corrected first moment's noise: noise + averaging / 2)",
+    statement=("Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and "
+               "their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. "
+               "Theta(max(1/k, 1 - beta)). Stated, not proved: independent per-step noise of variance s2 (s^2 / B, "
+               "sde_gradient_noise) makes the filtered variance s2 times that sum; RMS^2 = mean^2 + variance and the "
+               "dominance pick; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped "
+               "when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, "
+               "averaging = max(clock, -steps)."),
+    terms=((("noise", F(1)), ("averaging", F(1, 2))),),
     lean_identity="""
-∀ (β s2 : ℝ), 0 ≤ β → β < 1 → 0 ≤ s2 →
-  HasSum (fun l : ℕ => ((1 - β) * β ^ l) ^ 2 * s2) ((1 - β) / (1 + β) * s2) ∧
-  (1 - β) / 2 * s2 ≤ (1 - β) / (1 + β) * s2 ∧ (1 - β) / (1 + β) * s2 ≤ (1 - β) * s2
+∀ (β : ℝ) (k : ℕ), 0 ≤ β → β < 1 → 0 < k →
+  ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧
+  max (1 / (k : ℝ)) ((1 - β) / 2) ≤ ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ∧
+  ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ≤ 2 * max (1 / (k : ℝ)) (1 - β)
 """,
     lean_scaling="""
-∀ (N n k : ℝ), 0 < N → Real.sqrt (N ^ k * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_clock} * k)
+∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_averaging} * v)
 """,
 )
 
@@ -187,8 +189,9 @@ SDE_STEP_RMS = Claim(
     name="sde_step_rms",
     used_by="sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS)",
     statement=("One step is the learning rate times the transform output, which its homogeneity evaluates at the "
-               "filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a slow "
-               "clock; b for fixed or hybrid memory, whose first-moment clock is fixed) and the root second moment b. "
+               "filtered states' RMS scales: the bias-corrected first moment's (sde_filtered_noise against the mean: a "
+               "for a clock at most B/D; b for fixed or hybrid memory, whose first-moment clock is fixed) and the root "
+               "second moment b. "
                "Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed "
                "already multiplied (composition only; the content is in sde_filtered_noise)."),
     terms=((("lr", F(1)), ("first_contribution", F(1)), ("second_contribution", F(1))),),
