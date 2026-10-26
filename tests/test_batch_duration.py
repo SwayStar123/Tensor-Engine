@@ -384,7 +384,8 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
-    expected = effective - 0.0025 * (effective_grad + 0.1 * 4096**-0.5 * 16**-0.5 * effective)
+    lr = 0.01 * 16**2 * 4096**-1.5     # B^2 D^-3/2: the slow heavy-ball lr absorbs its gain 1/(1 - beta1) = D/B
+    expected = effective - lr * (effective_grad + 0.1 * 4096**-0.5 * 16**-0.5 * effective)
     torch.testing.assert_close(results[0], expected, rtol=0, atol=1e-7)
     torch.testing.assert_close(results[0], results[1], rtol=0, atol=1e-7)
 
@@ -567,9 +568,9 @@ DRIFT = Mono.of(batch=1, tokens=-1)
 @pytest.mark.parametrize("transform, scale, lr, update", [
     # slow Adam (p = (1, -1)): lr = h - (a - b) = B/2 - D/2; the slow first moment's RMS is a, so update = lr + a - b
     (Elementwise(), WEAK, HALF, DRIFT),
-    # slow SGD (p = (1, 0)): lr = h - a = B - D/2, but heavy ball keeps the uncorrected sum of its filter, a gain
-    # 1/(1 - beta) = D/B: update = lr + a + D - B = 1 (the lr rule reads a normalised first moment)
-    (Identity(), WEAK, Mono.of(batch=1, tokens="-1/2"), Mono()),
+    # slow SGD (p = (1, 0)): heavy ball keeps the uncorrected sum of its filter, gain 1/(1 - beta) = D/B, so its first
+    # moment is a + D - B and lr = h - (a + D - B) = B^2 D^-3/2; update = lr + a + D - B = h
+    (Identity(), WEAK, Mono.of(batch=2, tokens="-3/2"), DRIFT),
     # hybrid Adam: the drift reads a (lr = h - (a - b)) but its fixed first moment's RMS is b: update = lr + b - b,
     # where drift and noise exponents differ the step RMS is not the mean response
     (Elementwise(memory_class="hybrid"), WEAK, HALF, HALF),
@@ -628,29 +629,20 @@ def test_bias_corrected_flag_matches_execution(transform):
 POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
 
 
-def _adam(beta1):
-    return lambda params: torch.optim.Adam(params, lr=1.0, betas=(beta1, 1 - 1e-6), eps=1e-12)
-
-
-def _heavy_ball(beta1):
-    return lambda params: torch.optim.SGD(params, lr=1.0, momentum=beta1)
-
-
 FIXED_CENTRED = {"stationary_response": "centred"}
 DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
 
 
-@pytest.mark.parametrize("data, extra, power, mean, optimizer", [
-    (Elementwise(memory_class="fixed"), FIXED_CENTRED, 0, 0.01, _adam),
-    (Elementwise(memory_class="hybrid"), {}, 0, 100.0, _adam),       # the mean branch (fixed first clock): output 0
-    (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT)), DECLARED, Fraction(1, 2), 0.01,
-     _adam),
-    (Elementwise(), {}, 1, 0.01, _adam),
-    (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT)), DECLARED, 2, 0.01, _adam),
-    (Identity(), {}, 1, 0.01, _heavy_ball),          # heavy ball: the filter's partial sum, B^-1 D^1/2
+@pytest.mark.parametrize("data, extra, power, mean", [
+    (Elementwise(memory_class="fixed"), FIXED_CENTRED, 0, 0.01),
+    (Elementwise(memory_class="hybrid"), {}, 0, 100.0),       # the mean branch (fixed first clock): output 0
+    (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT)), DECLARED, Fraction(1, 2), 0.01),
+    (Elementwise(), {}, 1, 0.01),
+    (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT)), DECLARED, 2, 0.01),
+    (Identity(), {}, 1, 0.01),          # heavy ball: the filter's partial sum, output B^-1 D^1/2
 ], ids=["adam_fixed", "adam_hybrid_mean", "adam_faster", "adam_slow", "adam_slower", "heavy_ball_slow"])
-def test_first_moment_step_rms_executed(data, extra, power, mean, optimizer, one_thread):
-    # the executed torch optimizer, run for the k = D/B steps of each (B, D) on gradients of mean `mean` D^-1/2 plus
+def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
+    # the shipped `execute` of the transform, run for the k = D/B steps of each (B, D) on gradients of mean `mean` D^-1/2 plus
     # noise of variance 1/B, first clock 1 - beta1 = (B/D)^power (0.1 when fixed). Its last step over lr is the
     # transform output, whose exponent is update - lr. Tolerance 10%: the factor (1 + beta^k)/(1 - beta^k) moves the RMS
     # by about 3.5% between k = 32 and 512 at beta = 0.9, 1/(1 + beta) by at most 4%, v's spread sqrt(2/k) biases
@@ -662,13 +654,32 @@ def test_first_moment_step_rms_executed(data, extra, power, mean, optimizer, one
     gen = torch.Generator().manual_seed(7)
     rms = []
     for batch, tokens in POINTS:
-        x = torch.zeros(4000, dtype=torch.float64, requires_grad=True)
-        step = optimizer(0.9 if power == 0 else 1 - (batch / tokens) ** float(power))([x])
-        for _ in range(tokens // batch):
-            before = x.detach().clone()
-            x.grad = mean / tokens ** 0.5 + torch.randn(4000, generator=gen, dtype=torch.float64) / batch ** 0.5
-            step.step()
-        rms.append((x.detach() - before).square().mean().sqrt().item())
+        transform = data.transform if isinstance(data, TransformRuleData) else data
+        betas, state = (0.9 if power == 0 else 1 - (batch / tokens) ** float(power), 1 - 1e-6), {}
+        for t in range(1, tokens // batch + 1):
+            g = mean / tokens ** 0.5 + torch.randn(4000, generator=gen, dtype=torch.float64) / batch ** 0.5
+            out = transform.execute(g, state, t, betas, 1e-12)
+        rms.append(out.square().mean().sqrt().item())
     for (batch, tokens), measured in zip(POINTS[1:], rms[1:]):
         predicted = output.value({"batch": batch / POINTS[0][0], "tokens": tokens / POINTS[0][1]})
         assert measured / rms[0] == pytest.approx(predicted, rel=0.1), (batch, tokens)
+
+
+@pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192), (16, 32768)])
+def test_heavy_ball_displacement_is_iso_horizon(batch, tokens, one_thread):
+    # the shipped heavy ball (`Identity.execute`) at the engine's rendered lr and beta1 (base 0.01 and 1 - beta1 = 0.1
+    # at B, D = 16, 2048) moves the weights by O(1) over the run, as at the base: its lr absorbs the gain 1/(1 - beta1).
+    # Tolerance 10%: beta1^k = (1 - 0.1 B/D)^(D/B) is e^-0.1 up to O(B/D), and 2000 coordinates give about 2% per run
+    exps = schedule(Identity(), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
+                                              mean_noise_ratio=0.5))
+
+    def displacement(b, d):
+        ratios = {"batch": b / 16, "tokens": d / 2048}
+        lr, betas = 0.01 * exps.lr.value(ratios), (1 - 0.1 * exps.one_minus_beta1.value(ratios), 0.99)
+        gen, x, state = torch.Generator().manual_seed(0), torch.zeros(2000, dtype=torch.float64), {}
+        for t in range(1, d // b + 1):
+            g = 0.5 / d ** 0.5 + torch.randn(2000, generator=gen, dtype=torch.float64) / b ** 0.5
+            x -= lr * Identity().execute(g, state, t, betas, 0.0)
+        return x.square().mean().sqrt().item()
+
+    assert displacement(batch, tokens) / displacement(16, 2048) == pytest.approx(1.0, rel=0.1)

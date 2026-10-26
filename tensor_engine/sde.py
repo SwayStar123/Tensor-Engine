@@ -310,29 +310,32 @@ def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
     return (clock if p <= 1 else H), None
 
 
-def _filter_gain(data: TransformRuleData, clock: Mono, averaging: Mono) -> tuple[Mono | None, str | None]:
+def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str | None]:
     """Exponent of the executed first moment over the bias-corrected EMA: its filter's partial sum over the run unless
-    the transform divides it out. A geometric filter h_j = c r^j sums to c (1 - r^k) / (1 - r), Theta(c / averaging),
-    with c = 1 (heavy ball) or 1 - r (an EMA)."""
-    if data.bias_corrected:
+    the transform divides it out. A geometric filter h_j = c r^j with r = beta1 sums to c (1 - r^k) / (1 - r),
+    Theta(c / averaging), with c = 1 (heavy ball) or 1 - r (an EMA); any filter's gain is O(1) on a fixed clock."""
+    if data.bias_corrected or clock == Mono():
         return Mono(), None
+    probes = ((0.9, 0.99), (0.5, 0.99))
     try:
-        filters = [data.momentum_filter(betas) for betas in ((0.9, 0.99), (0.5, 0.99))]
+        filters = [(*data.step_scale_filter(betas), betas[0]) for betas in probes]
     except NotImplementedError:
         return None, f"transform {data} declares no executed momentum filter"
-    if all(math.isclose(a, c) and math.isclose(c, 1.0) for a, c, _ in filters):
-        return -averaging, None
-    if all(math.isclose(a, c) and math.isclose(c, 1 - r) for a, c, r in filters):
-        return clock - averaging, None
-    return None, f"transform {data}: first-moment filter {filters[0]} is neither an EMA nor heavy ball"
+    geometric = all(math.isclose(a, c) and math.isclose(r, beta1) for a, c, r, beta1 in filters)
+    heavy_ball = geometric and all(math.isclose(c, 1.0) for _, c, _, _ in filters)
+    ema = geometric and all(math.isclose(c, 1 - r) for _, c, r, _ in filters)
+    if not (heavy_ball or ema):
+        return None, f"transform {data}: first-moment filter {filters[0][:3]} is neither an EMA nor heavy ball in beta1"
+    averaging, error = _averaging(clock)
+    if error:
+        return None, error
+    return (-averaging if heavy_ball else clock - averaging), None
 
 
-def _filter_rms(data: TransformRuleData, scale: TrainingScale, first_clock: Mono,
-                batch: Mono) -> tuple[Mono | None, str | None]:
+def _filter_rms(scale: TrainingScale, first_clock: Mono, batch: Mono, gain: Mono) -> tuple[Mono | None, str | None]:
     """RMS scale of the executed first moment, or why it is unresolved: the larger of the mean and the per-step noise
     averaged over the EMA's effective count (`_averaging`), times the filter's gain (`_filter_gain`)."""
     averaging, error = _averaging(first_clock)
-    gain, error = (None, error) if error else _filter_gain(data, first_clock, averaging)
     if error:
         return None, error
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
@@ -432,6 +435,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         if degree is not None and damping is not None:
             degree += sum(damping)
     filter_a, filter_b = _filter_moment_scales(memory, a, b)
+    # the executed first moment carries its filter's gain (heavy ball's partial sum), which lr and decay must absorb
+    gain, gain_error = _filter_gain(data, beta1) if output[0] or (damping and damping[0]) else (Mono(), None)
+    if gain_error:
+        moment_error = moment_error or f"executed first moment: {gain_error}"
+        gain = Mono()
+    filter_a = filter_a + gain
     u = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=output[0] * filter_a,
                                         second_contribution=output[1] * filter_b)[0]
     eps = None if damping is None else (Mono() if eps_response is EpsilonResponse.FIXED_DOMINANT
@@ -504,7 +513,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if isinstance(lr, Undetermined):
         update = lr
     else:
-        first, error = _filter_rms(data, scale, beta1, batch) if output[0] else (Mono(), None)
+        first, error = _filter_rms(scale, beta1, batch, gain) if output[0] else (Mono(), None)
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:
