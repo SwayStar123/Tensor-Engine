@@ -55,28 +55,6 @@ lemma LA_chol {s t : ℕ} (hs : s < nIns N) (ht : t ≤ s) :
         (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) s t :=
   GenX.pg_star_chol (pMat N sp) (pTr N sp) (fun _ => 1) (pPsi N sp) (jointPL_phiF hR) hs ht
 
-/-- The Cholesky off-diagonal entry. -/
-theorem LA_off (a b : Tag) (hb : b ∈ sameBefore N sp a) :
-    LA N sp a b = (GamA N sp a b - ∑ c ∈ sameBefore N sp b, LA N sp b c * LA N sp a c) / LA N sp b b := by
-  have hb' := (Finset.mem_filter.1 hb).2
-  have hsum : (∑ t : Fin (N.idx b), if cls (pMat N sp) (pTr N sp) t = cls (pMat N sp) (pTr N sp) (N.idx a) then
-        cholRec (cls (pMat N sp) (pTr N sp))
-          (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx b) t
-        * cholRec (cls (pMat N sp) (pTr N sp))
-          (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx a) t
-        else 0)
-      = ∑ c ∈ sameBefore N sp b, LA N sp b c * LA N sp a c := by
-    rw [← hb'.2, sameSum_eq N sp b (fun t => cholRec (cls (pMat N sp) (pTr N sp))
-      (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx b) t
-      * cholRec (cls (pMat N sp) (pTr N sp))
-        (GenX.gramG (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (nIns N) (thF N sp (nIns N))) (N.idx a) t)]
-    refine Finset.sum_congr rfl fun c hc => ?_
-    have hc' := (Finset.mem_filter.1 hc).2
-    unfold LA
-    rw [LA_chol hR (N.lt_card b) hc'.1.le, LA_chol hR (N.lt_card a) (hc'.1.trans hb'.1).le]
-  unfold LA GamA
-  rw [LA_chol hR (N.lt_card a) hb'.1.le, LA_chol hR (N.lt_card b) le_rfl, cholRec_lt_same _ _ hb'.1 hb'.2, hsum]
-
 /-- The Cholesky diagonal entry. -/
 theorem LA_diag (a : Tag) :
     LA N sp a a = Real.sqrt (GamA N sp a a - ∑ c ∈ sameBefore N sp a, (LA N sp a c) ^ 2) := by
@@ -95,19 +73,6 @@ theorem LA_diag (a : Tag) :
 
 variable (hW : WellOrdered N sp)
 include hW
-
-/-- **The direction recursion at tag level.** -/
-theorem DA_eq (b : Tag) (ζ : Fin (nIns N) → ℝ) :
-    DA N sp b ζ
-      = GenX.pg (thF N sp (nIns N)) 3 (N.idx b) (N.idx b)
-        * (sp.cst b (mstar N sp) + ∑ c, sp.inp b (mstar N sp) c * ZF N sp c ζ
-          - ∑ v ∈ sameBefore N sp b, LA N sp b v * DA N sp v ζ) := by
-  have h := GenX.sg_eq_lam_resU (pMat N sp) (pTr N sp) (fun _ => 1) (phiF N sp) (pPsi N sp) (jointPL_phiF hR)
-    (K := nIns N) (u := nIns N) (s := N.idx b) (N.lt_card b) ζ
-  unfold GenX.resU at h
-  rw [inpM_eq hW b ζ, sameSum_eq N sp b (fun v => GenX.pg (thF N sp (nIns N)) 0 (N.idx b) v
-    * sg (GenX.stG _ _ _ _ _ _ ζ) 1 v)] at h
-  exact h
 
 /-- The covariance of a coordinate with the input of a use (constant part zero). -/
 theorem cxA_eq (a b : Tag) (hc : sp.cst a (mstar N sp) = 0) :

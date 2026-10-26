@@ -1,6 +1,6 @@
 /- Linear forms in the Gaussian coordinates of the limit row map of a linear-coefficient program (any `Numbering`,
    any `Regular`, `WellOrdered` spec): `lin` / `ev`, the Gram and covariance of G-vars that are such forms (`Gt_ev`,
-   `Ct_ev`), a placeholder's G-var (`Z_ph`) and a G-var as a form once the directions it reads are (`Z_ev`). -/
+   `Ct_ev`) and a placeholder's G-var (`Z_ph`). -/
 import TensorEngine.Proofs.AttentionLimit.Gram
 
 
@@ -63,16 +63,6 @@ def ev (N : Numbering Tag) (α : Tag → ℝ) (ζ : Fin (nIns N) → ℝ) : ℝ 
 
 lemma bs_apply (a c : Tag) : bs a c = if c = a then 1 else 0 := Pi.single_apply a 1 c
 
-/-- The coefficient of an injective family's member in a combination of that family. -/
-lemma sum_fam_apply {ι : Type*} [Fintype ι] (g : ι → Tag) (hg : Function.Injective g) (f : ι → ℝ) (j : ι) :
-    (∑ q, f q • bs (g q)) (g j) = f j := by
-  simp only [Finset.sum_apply, Pi.smul_apply, bs_apply, smul_eq_mul, mul_ite, mul_one, mul_zero]
-  rw [Finset.sum_eq_single j (fun b _ hb => if_neg fun e => hb (hg e).symm) (by simp), if_pos rfl]
-
-lemma sum_fam_apply_ne {ι : Type*} [Fintype ι] (g : ι → Tag) (f : ι → ℝ) (c : Tag)
-    (hc : ∀ q, c ≠ g q) : (∑ q, f q • bs (g q)) c = 0 := by
-  simp [Finset.sum_apply, bs_apply, hc]
-
 /-- The coefficient of c in a sum of basis forms. -/
 lemma sum_bs_apply (s : Finset (Tag)) (f : Tag → ℝ) (c : Tag) :
     (∑ b ∈ s, f b • bs b) c = if c ∈ s then f c else 0 := by
@@ -114,22 +104,6 @@ lemma Z_ph (a : Tag) (h : sp.use a = none) (hc : sp.cst a (mstar N sp) = 1) (hi 
   simp only [Finset.sum_empty, sub_zero, Real.sqrt_one] at hd
   rw [ZA_decomp hR a ζ, hs, ho, hd]
   simp
-
-/-- **A G-var is a linear form** once the directions of its opposite class that it reads are. -/
-lemma Z_ev (a : Tag) (δ : Tag → Tag → ℝ)
-    (hδ : ∀ b ∈ oppBefore N sp a, cxA N sp a b ≠ 0 → ∀ ζ, DA N sp b ζ = ev N (δ b) ζ) (ζ : Row) :
-    ZF N sp a ζ = ev N (∑ b ∈ sameBefore N sp a, LA N sp a b • bs b + LA N sp a a • bs a
-      + ∑ b ∈ oppBefore N sp a, cxA N sp a b • δ b) ζ := by
-  rw [ZA_decomp hR a ζ, ev, lin_add, lin_add, lin_sum, lin_sum, lin_smul, lin_bs]
-  congr 1
-  · congr 1
-    refine Finset.sum_congr rfl fun b _ => ?_
-    rw [lin_smul, lin_bs]
-  · refine Finset.sum_congr rfl fun b hb => ?_
-    rw [lin_smul]
-    by_cases h : cxA N sp a b = 0
-    · rw [h, zero_mul, zero_mul]
-    · rw [hδ b hb h ζ, ev]
 
 end TensorEngine.Programs.AttnNet.Gm
 

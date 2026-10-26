@@ -5,7 +5,7 @@
    `Net` / `Grad` (the executed network and its gradient), `Exec1`-`Exec5` (the program is T executed SGD steps),
    `Init` (the sign-flip symmetry), `Limit` (the limits); round 6: `Step2` (the algebra of the limit calculus for the
    second step's scores); round 7 (T14 A): `MCalc` (the limit row map as a calculus on L²(γ), in `Programs/General/X`), `Pos` (instruction positions
-   by tag), `RowEval` (limit moments from the row map), `Gram` / `Chol` (the row map by tag and by family of uses), `Gram2` /
+   by tag), `RowEval` (limit moments from the row map), `Gram` / `LinForm` / `Recon` (the row map by tag; G-vars as linear forms, Gaussian parts and Ż terms), `Gram2` /
    `Gram3` (the limit Gram table of the step-2 setting for any S, no pivot hypothesis), `Chain` (the moments from the table),
    `Step2Forms`, `Step2G` (the closed form for any S), `Step2Limit` (step 2 for any S as a theorem about `attnMomStar`, S = 2 as
    a corollary), `AdamFirst` (Adam's first update on a zero-limit gradient). -/

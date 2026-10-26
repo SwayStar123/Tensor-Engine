@@ -97,16 +97,6 @@ lemma sum_pos_tag {Tag : Type} [Fintype Tag] (N : Numbering Tag) (k : ℕ) (hk :
   · intro a _
     rfl
 
-/-- `Nat.pair` with a fixed first argument is strictly monotone in the second. -/
-lemma pair_fixed_lt (k a b : ℕ) : Nat.pair k a < Nat.pair k b ↔ a < b := by
-  constructor
-  · intro h
-    by_contra hn
-    rcases Nat.eq_or_lt_of_le (Nat.le_of_not_gt hn) with rfl | hba
-    · exact (Nat.lt_irrefl _ h)
-    · exact (Nat.lt_asymm h (Nat.pair_lt_pair_right k hba))
-  · exact Nat.pair_lt_pair_right k
-
 variable {Tag : Type} [Fintype Tag] (N : Numbering Tag) {W : ℕ} (sp : Spec Tag W)
 
 /-- The matrix and orientation of the instruction of a use. -/
