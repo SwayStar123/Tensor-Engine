@@ -77,6 +77,20 @@ def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads
     return g
 
 
+def attention_growing_heads_and_dim() -> Graph:
+    """Attention whose heads and head dim both grow: each head's score is a moment over the growing head dim with LLN
+    limit zero, its CLT fluctuation a growing output (one per head); W_o's fan-in grows like width^2."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    g.loss(g.linear(g.norm(g.linear(o, d, "W_o"), "ln_f"), vocab, "unembed"))
+    return g
+
+
 def executor_features(mask: str = "none") -> Graph:
     """An attention block exercising what the executor declares rather than infers: a stream repeated
     along its own depth axis (depth_outer), a position-index input, a softmax ``mask`` and a randomly

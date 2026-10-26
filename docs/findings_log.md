@@ -55,6 +55,14 @@ B P = 1, 88 at 4, 75 at 16. So `rank="auto"`'s R = uses is right as an exponent,
 data a step lifts ~k* B P directions, so the switch to full rank comes at B P ~ width / k*. Slow memory
 (k* ~ 1/(1 - momentum)) is rejected.
 
+## 2026-10-25 — Growing-output CLT terms need per-source output axes, and their base correlation
+
+A zero-LLN moment Y_i = sum_j f_ij is, per coordinate, a global variable of the draws it sums over: a source enters it
+freshly only along output axes the source varies along. Re-keying each source of the CLT term to those axes makes a
+later sum a CLT along fresh axes and an LLN along shared ones (U_j(1 + B_i), U_j B_i); finite sums at n = 32 and 256
+match the leads 1, 3/2, 1. The derived source stays correlated with its base: sum_ij S_ij x_j Y_i = sum_i Y_i^2 has
+lead 2, while parity reads S x S@i as odd (lead 3/2). Such sums, and maps renaming a derived source's axes, raise.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

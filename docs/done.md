@@ -9,6 +9,13 @@
   path; the TP limit's Muon spectra are checked against the declared structure and rank (MLP, MoE, grouped stack and
   heads), the momentum history's t B P rank and bounded lifted count on the executed step; `rank="auto"` rejects
   slow memory (findings 2026-10-25).
+- **P0.5 growing-output TP fluctuations (2026-10-25).** A zero-LLN forward moment keeps its CLT term per output
+  coordinate, its sources re-keyed to the output's own growing axes; sums reading a derived source with its base, and
+  maps renaming its axes, raise. Grown matrices with several growing dims on a side scale their Gaussian part, transpose,
+  Z-dot and updates by each side's powers of r (copy_sum's W_c init was r^-1/2 too small). Checked against finite sums
+  (1024 draws, z = 4), a growing-heads attention at init and copy_sum with a growing slot at init; its step-1 gradient
+  at W_c matches finite width only under the limit's relu mask (finite is 0.78 of it at r = 16, 64: the init part of z
+  still dominates its r^0 change there).
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the

@@ -21,6 +21,9 @@ class _Layout:
     def along(self, parity, dims):
         return parity
 
+    def collapsed(self, parity, kept):
+        return {}
+
     def grows(self, dim):
         return True
 

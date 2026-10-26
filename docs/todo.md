@@ -183,11 +183,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
        no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
        K >~ log r / (2 log a));
-   - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
-     limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
-     and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
-     `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
-     mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;
+   - r^-1/2 fluctuation corrections after init: zero-LLN forward moments keep their CLT term for growing outputs too
+     (2026-10-25, `Layout.collapsed`). Open: a nonzero LLN moment's own relative correction (dropped); a sum reading a
+     derived source with its base (sum_i Y_i^2 through S x S@i) or a map renaming its axes raises (the correlation is
+     not carried; base sources silently lose renamed axes); backward and update CLT terms still drop all parity
+     (`{}`); zero means parity cannot see are read as the LLN; the Z-dot shifts for unequal growing sides are derived,
+     not yet exercised by a test; attention with both heads and head_dim growing now raises in its backward pass
+     (dq = ds_h k_hd reads W_q and W_q@heads); copy_sum with a growing slot matches finite width at step 1 only under
+     the limit's relu mask (`test_growing_slot_step_one_relu_mask_is_pre_asymptotic`: r^-1/2 init part dominating
+     an r^0 change, with no Taylor correction for a nonsmooth map; measured SGD 0.78, Adam ~0.86, SGD pinned);
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:

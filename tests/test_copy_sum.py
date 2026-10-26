@@ -16,9 +16,10 @@ import torch
 
 from experiments.copy_gradient import mean_fractions
 from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
+from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo import models as M
-from tests.tp_checks import limit_vs_finite
+from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
 
 def test_copy_common_is_derived_from_which_weights_train():
@@ -101,10 +102,10 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     vary along): a part of the copies' gradients odd under flipping V has a nonzero mean over the copies for the V drawn, so
     their sum is a law of large numbers, not a CLT sum (`tape.Layout.along`). Read as CLT, its particle sum scaled by
     sqrt(base / particles) grew like sqrt(particles): the step-1 CLT coefficient was 0.27, 0.36, 0.48 at 128, 512, 2048
-    particles per base unit with V of fixed size (in x slot), 0.10, 0.20, 0.37 at 16, 64, 256 with a growing slot (SGD).
-    Now it does not depend on the particle count beyond Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian
-    entries (relative spread 1 / sqrt(32) = 0.18 per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means)
-    within 1.5x where the artifact was 2.8x (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the
+    particles per base unit with V of fixed size (in x slot), 0.10, 0.20, 0.37 at 16, 64, 256 with a growing slot (SGD;
+    W_c's init then one r^1/2 too small; now 0.088, 0.090, 0.086). Now it does not depend on the particle count beyond
+    Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian entries (relative spread 1 / sqrt(32) = 0.18
+    per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the
     ratio) within 1.25x where it was 2x. The law-of-large-numbers coefficient with a fixed slot within 10%."""
     def mean(virtual, e):
         return sum(_rms(_series(True, optimizer, lr, virtual, seed, grow_slot)[0], e) for seed in range(3)) / 3
@@ -113,6 +114,33 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     assert 1 / bound < mean(fine, clt) / mean(coarse, clt) < bound
     if not grow_slot:
         assert mean(fine, 0) == pytest.approx(mean(coarse, 0), rel=0.1)
+
+
+@pytest.mark.slow
+def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
+    """With a growing slot z = W_c v_rep is r^-1/2 at init (coefficient ~0.96) and its step-1 change r^0 (~0.14), so the
+    limit's relu mask is that of the change alone; the init part still dominates until r ~ 50 and relu has no Taylor
+    correction to carry it. The limit's step-1 gradient at W_c's output matches the finite network's gradient taken with
+    the change's mask (1{z1 - z0 > 0} dL/dz) within 10% at r = 16 and 64; the finite gradient itself (mask 1{z1 > 0}) is
+    0.75-0.85 of it there (W_c^T of it, the shared value's gradient, follows): a known pre-asymptotic gap, not a rule."""
+    graph = M.copy_sum(True, True)
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
+    rules = parameterize(d, SGD)
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    traces = [LimitModel(graph, d, rules, SGD, BASE, base_lr=0.5, virtual=16, seed=s, base_eps=None)
+              .train(tokens, targets, 2) for s in range(2)]
+    for r in (16, 64):
+        assert not any(converged(t.values[1][("W_c", 0)], r) for t in traces)
+        limit = np.sqrt(np.mean([visible_rms(series_at(t.grads[1][("W_c", 0)], r))[0] ** 2 for t in traces]))
+        masked, actual = [], []
+        for s in range(4):
+            f = finite_trace(graph, d, rules, SGD, BASE, {"width": float(r)}, tokens, targets, 2, base_lr=0.5, seed=s,
+                             base_eps=None)
+            change = f["values"][1][("W_c", 0)] - f["values"][0][("W_c", 0)]
+            masked.append(((change > 0) * f["grads"][1][("z", 0)]).double().pow(2).mean().item())
+            actual.append(f["grads"][1][("W_c", 0)].double().pow(2).mean().item())
+        assert np.sqrt(np.mean(masked)) / limit == pytest.approx(1, abs=0.1)
+        assert 0.75 < np.sqrt(np.mean(actual)) / limit < 0.85
 
 
 # ----- (2) finite width ---------------------------------------------------------------------------------------------

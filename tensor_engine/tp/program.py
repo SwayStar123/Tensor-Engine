@@ -21,11 +21,10 @@ Scope and approximations (each one says where a mismatch with finite width could
 * backward passes retain the represented series window; a normaliser uses its exact derivative at the full series
   (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
-  exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
-  kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
-  Other zero-limit moments (growing output) are reported with their fluctuation at init in `Trace.fluctuations`
-  (exact at init: coordinates are i.i.d. there); `fluctuations=False` reports all of them there (the LLN-only limit,
-  in which a LoRA's adapters never move);
+  exactly zero (the logits of a muP head, a LoRA's A x with the rank fixed, per-head scores over growing heads) is
+  kept as its fluctuation, a sampled Gaussian term per output coordinate (`series.bilinear`, `Layout.collapsed`);
+  `fluctuations=False` reports them at init in `Trace.fluctuations` instead (the LLN-only limit, in which a LoRA's
+  adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
   which every step raises
@@ -149,8 +148,8 @@ class GrownMatrix:
     def __init__(self, key: str, layout: Layout, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
                  gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
         self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
-        self.c_out, self.base_out, _ = layout.space(out_dims)
-        self.c_in, self.base_in, _ = layout.space(in_dims)
+        self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
+        self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         # the parities that can zero a moment over the input side and over the output side (`Layout.along`)
@@ -171,14 +170,19 @@ class GrownMatrix:
             self.updates.append(self.own)
 
     def act(self, x: Series, transpose: bool) -> Series:
-        """W x (or W^T x) for x a series of (coords, columns) arrays."""
+        """W x (or W^T x) for x a series of (coords, columns) arrays. The Gaussian's variance ratio and Z-dot factor
+        (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
+        r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot r^((p_in - p_out) / 2)
+        (p: a side's number of growing dims)."""
         out = Series()
         if self.gauss is not None:
+            skew = Fraction(self.grow_out - self.grow_in, 2)
+            shifts = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
             for e, t in x.terms.items():
-                parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
-                out.add_parts(e + self.scale.exp,
-                              [(z * self.scale.coef, par, dependencies)
-                               for z, par, dependencies in parts], t.origin)
+                parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)    # Z-hat, then any Z-dot
+                for index, (z, par, dependencies) in enumerate(parts):
+                    out.add_parts(e + self.scale.exp + shifts[min(index, 1)],
+                                  [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
@@ -328,9 +332,9 @@ class LimitModel:
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
         if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
             scale = None
-            if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
-                _, base_in, _ = self.layout.space(p.in_dims)
-                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power())
+            if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r^growing)
+                _, base_in, growing = self.layout.space(p.in_dims)
+                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power(growing))
             if group and not stacked:
                 return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
                                      self.sample, self.update_resolution)
