@@ -67,6 +67,13 @@ class Layout:
         _reject_shared_draws(kept, names)
         return kept
 
+    def keeps_derived_axes(self, parity: dict, axes, name: str) -> None:
+        """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name)."""
+        names = {d.name for d in axes if isinstance(d, Dim)}
+        lost = [k for k in parity if DERIVED in k and not self.sources[k.removesuffix(OWN)] <= names]
+        if lost:
+            raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
+
     def collapsed(self, parity: dict, kept) -> dict:
         """The parity of the CLT fluctuation of a sum with output axes ``kept`` (registering its derived sources): per
         output coordinate a global variable of the draws it sums over. A source stays one only along the output's growing
@@ -320,13 +327,9 @@ class Tape:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`)."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
-        names = {d.name for d in axes if isinstance(d, Dim)}
         for t in x.value.terms.values():
             for _, parity, _ in t.parts():
-                lost = [k for k in parity if DERIVED in k and not self.layout.sources[k.removesuffix(OWN)] <= names]
-                if lost:
-                    raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources "
-                                              f"{lost} (`Layout.along` matches dims by name)")
+                self.layout.keeps_derived_axes(parity, axes, name)
         out = x.value.map(fn)
         node = Node(out, axes, shape, name)
 

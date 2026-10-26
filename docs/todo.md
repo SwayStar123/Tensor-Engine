@@ -189,7 +189,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      derived source with its base (sum_i Y_i^2 through S x S@i) or a map renaming its axes raises (the correlation is
      not carried; base sources silently lose renamed axes); backward and update CLT terms still drop all parity
      (`{}`); zero means parity cannot see are read as the LLN; the Z-dot shifts for unequal growing sides are derived,
-     not yet exercised by a test;
+     not yet exercised by a test; attention with both heads and head_dim growing now raises in its backward pass
+     (dq = ds_h k_hd reads W_q and W_q@heads); copy_sum with a growing slot matches finite width at step 1 only under
+     the limit's relu mask (`test_growing_slot_step_one_relu_mask_is_pre_asymptotic`: r^-1/2 init part dominating
+     an r^0 change, with no Taylor correction for a nonsmooth map);
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
