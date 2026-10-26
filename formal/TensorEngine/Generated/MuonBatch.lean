@@ -5,6 +5,7 @@ import TensorEngine.Proofs.MuonBatch.PivotsRel
 import TensorEngine.Proofs.MuonBatch.RankCap
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 import TensorEngine.Proofs.MuonBatch.Witness
+import TensorEngine.Proofs.MuonBatch.Trained
 
 namespace TensorEngine
 
@@ -110,6 +111,26 @@ def muon_batch_dependent_identity : Prop :=
   (∀ T B : ℕ, Programs.AdamBatch.RidgeSep (fun y => 1 - Real.tanh y ^ 2) (Programs.GenX.MuonBatch.depCfg T B).x (Programs.GenX.MuonBatch.depCfg T B).B) ∧
   (∀ x, HasDerivAt Real.tanh (1 - Real.tanh x ^ 2) x) ∧
   (∀ T : ℕ, (Matrix.of fun a b : Fin (Programs.GenX.MuonBatch.depCfg T 2).B => (Programs.GenX.MuonBatch.depCfg T 2).ker a b).det = 0)
+
+/-- The executed network of `muon_batch_executed` (`MuonBatch.muState`), under the hypotheses of `muon_batch_dependent` (`MuonBatch.FwdCond`: nonsingular input Gram with act injective, or ridge-separated inputs; act, act', ℓ'_b Lipschitz, act bounded, act' never 0 and not constant, ℓ'_b never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1). For every t ≤ T, training input b < B, Lipschitz φ and k ∈ {h1 on x_b, h2 on x_b, readout weights} (`MuonBatch.trainQ`), the average over the n coordinates of φ(k-th quantity after t steps) converges in probability to E φ(trainB) with `MuonBatch.trainB` the program's row functions h1B / h2B / vB at the limit row (`GenX.zG … thetaStarG`, ξ ~ N(0, I_K)) and the limit moments. Proof: the quantities are `trainB` of the executed rows and moments (`muState_out`); on an event of probability → 1 they are `trainB` of the clipped program (`exec_clip_event`), whose averages converge by the law of large numbers with empirical moments (`InProb.lln_mom`; `trainB` is jointly pseudo-Lipschitz). The three quantities are treated one at a time. From iid N(0, 1) weights: `muon_batch_network_law`.
+    Used by: the empirical distribution of the trained first layer, second layer and readout weights of the executed batch Muon network converges at infinite width (the Muon analogue of `batch_mlp_trained_averages`). -/
+def muon_batch_trained_averages_identity : Prop :=
+  ∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
+    0 < C.B → Programs.GenX.MuonBatch.FwdCond C act dact →
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
+    (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
+    (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
+    ∀ t ≤ C.T, ∀ b < C.B, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
+          |(∑ i, φ (Programs.GenX.MuonBatch.trainQ C μ ks act dact dl η lam ε0 Ws k t b i)) / n
+            - ∫ ξ, φ (Programs.GenX.MuonBatch.trainB C μ ks act dact dl η lam (Programs.GenX.Muon.nzExec ε0) k t b
+            (Programs.eg (Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
+              (Programs.GenX.MuonBatch.muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK
+              (Programs.GenX.thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
+                (Programs.GenX.MuonBatch.muPhi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
+                (Programs.GenX.MuonBatch.muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ))
+            (Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)) ∂(Programs.stdPi C.lay.tK)|})
+        Filter.atTop (nhds 0)
 
 /-- Non-vacuity witness for `muon_batch_limit`: for EVERY number of steps T and EVERY batch size B ≥ 1 there is a configuration (T steps, batch size B, input dimension d = B, inputs the standard basis vectors e_0, ..., e_(B−1) of ℝ^B, so the Gram matrix is the identity) whose Gram matrix is nonsingular, and tanh with the logistic loss (act = tanh, act' = 1 − tanh², ℓ'_b = `dlogistic` for every b) satisfies every activation hypothesis of `muon_batch_limit`: act, act', ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0. The scalar hypotheses are witnessed too: ε0 = 0 (0 ≤ 0), η = 1 (1 ≠ 0), μ = 0 (0 ≠ −1), so the whole antecedent of `muon_batch_limit` is met. The hypotheses mention the batch size B only through the nonsingular Gram matrix, so this family discharges them along B → ∞ and T → ∞; the width n is the limit variable of the theorem itself (n : ℕ).
     Used by: non-vacuity of `muon_batch_limit` (every hypothesis is met on the growing family T, B → ∞). -/

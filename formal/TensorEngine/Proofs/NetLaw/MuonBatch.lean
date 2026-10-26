@@ -4,6 +4,7 @@
    (`muState_eq`), the run is measurable (`measurable_muRunD`), and `netLawD_tendsto_std` transports. -/
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.MuonBatch.FinalLimit
+import TensorEngine.Proofs.MuonBatch.Trained
 import TensorEngine.Proofs.NetLaw.Batch
 import TensorEngine.Proofs.NetLaw.Muon
 
@@ -73,6 +74,12 @@ lemma measurable_muRunD (ha : Continuous act) (hd : Continuous dact) (hl : ∀ b
       BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum]
     fun_prop
 
+/-- The trained quantities of the run from any weights (those of `trainQ`). -/
+def trainQD (θ : (Fin n → Fin C.d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (k : Fin 3) (t b : ℕ) (i : Fin n) : ℝ :=
+  ![BatchLimit.netH1 (muRunD C μ ks act dact dl η lam ε0 θ t).1 (C.x b) i,
+    BatchLimit.netH2 act (muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (muRunD C μ ks act dact dl η lam ε0 θ t).1
+      (C.x b) i, (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 i] k
+
 variable {C μ ks act dact dl η lam ε0}
 
 /-- **iid network law: the executed outputs of T batch Muon steps converge in probability** to the limit moments, on
@@ -97,5 +104,30 @@ theorem muon_batch_out_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (d
   have hact := ha.continuous.measurable
   simp only [BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
   fun_prop
+
+/-- **iid network law: the trained-quantity averages of T batch Muon steps converge in probability**
+    (`trained_avg_limit` from iid N(0, 1) weights and buffer 0). -/
+theorem muon_batch_avg_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hε : 0 ≤ ε0) (hB : 0 < C.B)
+    (hin : FwdCond C act dact) (hη : η ≠ 0) (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2)
+    (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0) (hbd : ∃ B, ∀ x, |act x| ≤ B) (hμ : μ ≠ -1) {t : ℕ} (ht : t ≤ C.T) {b : ℕ}
+    (hb : b < C.B) (k : Fin 3) {φ : ℝ → ℝ} (hφ : Lip φ) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD C.d n {θ | ε ≤
+      |(∑ i, φ (trainQD C μ ks act dact dl η lam ε0 θ k t b i)) / n
+        - ∫ ξ, φ (trainB C μ ks act dact dl η lam (nzExec ε0) k t b (eg (zG C.lay.tMat C.lay.tTr (fun _ => 1)
+            (muPhi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK
+            (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzExec ε0) act dact dl η lam)
+              (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ))
+            (muMomStar C μ ks (nzExec ε0) act dact dl η lam)) ∂(stdPi C.lay.tK)|}) atTop (𝓝 0) := by
+  refine netLawD_tendsto_std (d_lt_tK C) (fun n θ => (∑ i, φ (trainQD C μ ks act dact dl η lam ε0 θ k t b i)) / n)
+    (fun n => ?_) ?_
+  · have hr := measurable_muRunD C μ ks act dact dl η lam ε0 (n := n) ha.continuous hd.continuous
+      (fun b => (hl b).continuous) t
+    have hact := ha.continuous.measurable
+    have hp := hφ.continuous.measurable
+    refine (Finset.measurable_sum _ fun i _ => hp.comp ?_).div_const _
+    fin_cases k <;> simp only [trainQD, BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum] <;>
+      fun_prop
+  · simpa only [trainQ, trainQD, muState_eq] using
+      trained_avg_limit ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb k hφ
 
 end TensorEngine.Programs.GenX.MuonBatch
