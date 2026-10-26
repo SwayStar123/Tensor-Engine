@@ -528,10 +528,12 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
+                                        ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_SATURATED_BRANCH,
+                                        Kronecker)
     common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == common
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
+    assert Orthogonal(branch="linear").assumes == (FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()

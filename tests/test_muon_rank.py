@@ -11,6 +11,9 @@ against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), fl
   rho/2 - 1 (rho <= 1), -1/2 beyond.
 * The lr / eps table of a Muon hidden matrix does not depend on the regime (the rank only splits the same product
   between the entry scale and the gain); the regime shows in the stored update size mu.
+* Fixed-K Newton-Schulz has two branches on a flat rank-r spectrum (values r^-1/2): polar for r << a^(2K), linear
+  (times a^K) for r >> a^(2K). The linear rule (`Orthogonal(branch="linear")`) keeps mu and eps and raises the lr by
+  r^1/2; the shipped quintic, dense `orthogonalise` and the momentum horizon's polar-lifted count are checked here.
 """
 from __future__ import annotations
 
@@ -22,11 +25,14 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
-from tensor_engine.calculus import MUON, Chain, Orthogonal
+from tensor_engine.calculus import MUON, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_SATURATED_BRANCH, Chain, Orthogonal
 from tensor_engine.exponents import ONE
-from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, orthogonalise
+from tensor_engine.errors import DerivationError
+from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise, spectrum_status
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo import models as M
+from .tp_checks import EDGE, GAIN, LOWER, UPPER, linear_cubic
+from .tp_models import dense_tanh_mlp
 
 D = torch.float64
 AUTO = Chain(Orthogonal(rank="auto"), "muon")
@@ -183,3 +189,116 @@ def test_entry_slope_along_rays_matches_the_engines_entry_exponent(rho):
         Mono.of(gradient=1), Mono.of(width=1), Mono.of(width=1))
     assert abs(np.mean(slopes) - float(engine.get("width"))) < 0.1, (np.mean(slopes), engine)
     assert np.std(slopes) < 0.05
+
+
+# ----- the fixed-depth Newton-Schulz branches ------------------------------------------------------------------------
+
+KNEE = GAIN ** 2                                    # a flat rank-r spectrum reaches a^-K at r = a^(2K)
+LINEAR = Chain(Orthogonal(branch="linear"), "muon")
+
+
+def _lifted(values) -> int:
+    return int(((values >= LOWER) & (values <= UPPER)).sum())
+
+
+def test_flat_spectrum_is_polar_below_and_linear_above_the_absolute_crossover():
+    polar = np.unique(np.round(np.logspace(0, math.log10(KNEE / 10), 400)))
+    assert all(spectrum_status([r ** -0.5], [1.0]).polar_like for r in polar)
+    ranks = np.logspace(math.log10(100 * KNEE), 9, 9)
+    s = ranks ** -0.5
+    p = newton_schulz_polynomial(s)
+    assert not any(spectrum_status([x], [1.0]).polar_like for x in s)
+    assert np.polyfit(np.log(ranks), np.log(p), 1)[0] == pytest.approx(-0.5, abs=2e-3)
+    # p / (a^K s) - 1 is the derived cubic term, with an O(a^(2K) / r) relative remainder
+    remainder = np.abs((p / (GAIN * s) - 1) / (linear_cubic() * s * s) - 1)
+    assert remainder[0] < 0.05
+    assert np.polyfit(np.log(ranks), np.log(remainder), 1)[0] == pytest.approx(-1, abs=0.05)
+
+
+def test_dense_orthogonalise_is_the_quintic_on_singular_values_down_to_the_linear_branch():
+    """orthogonalise(U diag(s) V^T) = U diag(p_K(s / |s|)) V^T, with the shipped polynomial, for a flat bulk and a tail
+    below a^-K that it multiplies by a^K."""
+    gen = torch.Generator().manual_seed(5)
+    u = torch.linalg.qr(torch.randn(64, 48, generator=gen, dtype=D))[0]
+    v = torch.linalg.qr(torch.randn(48, 48, generator=gen, dtype=D))[0]
+    tail = torch.logspace(-7, -5, 16, dtype=D)
+    s = torch.cat([torch.full((32,), math.sqrt((1 - tail.square().sum().item()) / 32), dtype=D), tail])
+    out = u.T @ orthogonalise(u @ torch.diag(s) @ v.T, eps=0.0) @ v
+    assert torch.allclose(out, torch.diag(newton_schulz_polynomial(s)), atol=1e-12)
+    assert torch.allclose(torch.diag(out)[32:] / (GAIN * tail), 1 + linear_cubic() * tail ** 2, rtol=0, atol=1e-7)
+    assert spectrum_status(s.numpy()).mapped_fraction == pytest.approx(32 / 48)
+
+
+def test_linear_branch_keeps_mu_and_eps_and_raises_the_lr_by_root_counted_rank():
+    """On a derived diffuse input law (`tp_models.dense_tanh_mlp`); a frame or a mean refuses it (`capture`)."""
+    g = dense_tanh_mlp()
+    geometry = param_geometry(g)
+    polar, linear = derive_for(g, MUON), derive_for(g, LINEAR)
+    polar_rules, linear_rules = parameterize(polar, MUON), parameterize(linear, LINEAR)
+    grown = 0
+    for name, param in g.params.items():
+        if not param.is_matrix or polar_rules[name].lr is None:
+            continue
+        rank = Orthogonal().counted(geometry[name].read_fan_in, geometry[name].fan_out)
+        assert linear.params[name].mu == polar.params[name].mu, name
+        assert linear_rules[name].eps == polar_rules[name].eps, name
+        assert linear_rules[name].lr == polar_rules[name].lr + rank / 2, name
+        assert linear_rules[name].weight_decay == polar_rules[name].weight_decay - rank / 2, name
+        branch = ORTHOGONAL_SATURATED_BRANCH if rank == ONE else ORTHOGONAL_LINEAR_BRANCH   # a fixed rank stays polar
+        assert branch in linear.param_stated[name], name
+        grown += rank != ONE
+    assert grown == 1
+    assert "linear-branch update" in linear.capture["W_h1"].own.reason
+    for frame_or_mean in (M.mlp(depth=2), M.deep_transformer()):
+        with pytest.raises(DerivationError, match="diffuse input law"):
+            derive_for(frame_or_mean, LINEAR)
+
+
+@pytest.mark.parametrize("rho", [F(1, 2), F(1), F(2)])
+def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
+    n = Mono.of(width=1)
+    linear = Orthogonal(rank=Mono.of(width=rho), branch="linear").entry(Mono.of(gradient=1), n, n)
+    polar = Orthogonal(rank=Mono.of(width=rho)).entry(Mono.of(gradient=1), n, n)
+    assert linear == Mono.of(width=-1)
+    assert polar - linear == Mono.of(width=min(rho, 1) / 2)
+    with pytest.raises(ValueError, match="only the polar branch"):
+        Orthogonal(rank="one", branch="linear")
+    fixed = param_geometry(M.deep_transformer())
+    assert Orthogonal(rank="auto", branch="linear").resolved(next(iter(fixed.values()))) == Orthogonal(rank="one")
+    g = torch.randn(4, 16, generator=torch.Generator().manual_seed(0), dtype=D)
+    linear_map = GAIN * g / g.norm()                    # what the linear branch rules, at any shape
+    assert Orthogonal(branch="linear").full_rank_rms(4, 16) == pytest.approx(linear_map.square().mean().sqrt().item())
+
+
+def test_momentum_history_rank_and_its_lifted_count():
+    """After t steps the executed Nesterov-filtered gradient of B P outer products per step has rank t B P (fresh
+    orthonormal directions reach the bound), but its geometric weights h_k (`momentum_filter`) lift only the lags
+    with h_k / (||h|| sqrt(B P)) >= EDGE for sure and none with a^K times that below LOWER: the lifted count stops
+    growing at k* lags, independent of t, and k* falls strictly with B P. So `uses` needs no step count at a fixed
+    momentum."""
+    n, bp, steps = 256, 2, 128
+    transform = Orthogonal()
+    filt = transform.momentum_filter(None)
+
+    def normalised(t, uses):
+        h = torch.tensor([filt[0]] + [filt[1] * filt[2] ** k for k in range(1, t)], dtype=D)
+        return h / (h.norm() * math.sqrt(uses))
+    gen = torch.Generator().manual_seed(3)
+    left = torch.linalg.qr(torch.randn(n, n, generator=gen, dtype=D))[0]
+    right = torch.linalg.qr(torch.randn(n, n, generator=gen, dtype=D))[0]
+    state, lifted = {}, {}
+    for t in range(1, steps + 1):
+        block = slice((t - 1) * bp, t * bp)
+        out = transform.execute(left[:, block] @ right[:, block].T, state, t, None, 0.0)
+        if t in (1, 50, 110, steps):
+            sv = torch.linalg.svdvals(out)
+            assert int((sv > 1e-10).sum()) == t * bp
+            s = normalised(t, bp)
+            lifted[t] = _lifted(sv)
+            assert bp * int((s >= EDGE).sum()) <= lifted[t] <= bp * int((GAIN * s >= LOWER).sum())
+    assert lifted[1] == bp and lifted[50] == 50 * bp
+    assert lifted[110] == lifted[steps] < steps * bp
+    lags = [_lifted(newton_schulz_polynomial(normalised(1000, uses))) for uses in (1, 2, 4, 16, 64)]
+    assert all(a > b for a, b in zip(lags, lags[1:])) and bp * lags[1] == lifted[steps]
+    with pytest.raises(ValueError, match="slow memory"):
+        Orthogonal(rank="auto", memory_class="slow")

@@ -160,6 +160,7 @@ ASSUMPTION_DISPOSITIONS = {
     "depth residual-support share": "conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived",
     "depth cone geometry": "conditional modelling assumption — conditioning, comparable size, transport and momentum preservation are not derived",
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
+    "orthogonal linear Newton-Schulz branch": "conditional modelling assumption — a flat spectrum reaches the quintic's linear branch only at counted ranks far above a^(2K)",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",

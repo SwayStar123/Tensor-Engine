@@ -590,8 +590,8 @@ def test_muons_step_size_is_inside_the_proved_rank_cap_bracket(batch):
 def test_the_rank_cap_constants_are_the_claims():
     from fractions import Fraction
 
-    from tensor_engine.step_constants import _rank_cap_constants
-    assert _rank_cap_constants() == (Fraction(121, 100), Fraction(17, 25), Fraction(7, 2500))
+    from tensor_engine.step_constants import rank_cap_constants
+    assert rank_cap_constants() == (Fraction(121, 100), Fraction(17, 25), Fraction(7, 2500))
 
 
 @pytest.mark.slow

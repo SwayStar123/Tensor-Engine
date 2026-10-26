@@ -6,6 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 - [The tied head's qk-norm init gradient has an r^0 Stein term through the final norm](findings_log.md#2026-10-25--the-tied-heads-qk-norm-init-gradient-has-an-r0-stein-term-through-the-final-norm)
 - [The 1.4x noise cutoff called real seed-random terms noise](findings_log.md#2026-10-25--the-14x-noise-cutoff-called-real-seed-random-terms-noise)
+- [Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags](findings_log.md#2026-10-25--muons-newtonschulz-crossover-is-an-absolute-rank-momentum-lifts-a-bounded-number-of-lags)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
 
@@ -425,6 +426,9 @@ before they are relied on.
     the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
+  - Fixed-K Newton–Schulz is polar below an absolute rank a^(2K) ≈ 2.4e5 and linear above (`branch="linear"`: lr
+    x r^1/2, only on a derived diffuse input law); momentum lifts ~k* B P directions (k* ≈ 100 at 0.95), constant in
+    t and width (2026-10-25).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.

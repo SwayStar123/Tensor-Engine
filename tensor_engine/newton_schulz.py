@@ -26,6 +26,7 @@ import numpy as np
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
+NEWTON_SCHULZ_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS     # p_K'(0) = a^K: the map's slope at zero
 
 
 @dataclass(frozen=True)

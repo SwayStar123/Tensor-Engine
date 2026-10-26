@@ -692,7 +692,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
 
 
-def _rank_cap_constants() -> tuple[Fraction, Fraction, Fraction]:
+def rank_cap_constants() -> tuple[Fraction, Fraction, Fraction]:
     """(121/100, 17/25, 7/2500): the constants of claim `muon_rank_cap` (the sup of the quintic's iterates on [0, 1], the lower
     edge of the band they lift and its smallest lifted eigenvalue's root), read from the claim's own statement."""
     pairs = re.findall(r"\((\d+) / (\d+)(?: : ℝ)?\)", MUON_RANK_CAP.lean_identity)[:3]
@@ -706,7 +706,7 @@ def muon_rank_cap_range(law: GradientLaw) -> tuple[float, float]:
     d_j the eigenvalues of the oriented Gram matrix of G / ||G||_F. The rank and the d_j are read from the draw of
     `gradient_spectrum` (the rank cap R = min(uses, rows, cols) is the draw's own); the bracket is a theorem about the
     executed op, the point estimate of `muon_spectrum_response` is a model of the gradient's spectrum."""
-    upper, lower, edge = _rank_cap_constants()
+    upper, lower, edge = rank_cap_constants()
     s, frob = gradient_spectrum(law)
     if frob <= 0:
         return 0.0, 0.0

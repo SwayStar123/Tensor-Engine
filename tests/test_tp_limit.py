@@ -8,7 +8,12 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import Structure
+from tensor_engine.calculus import Chain, Orthogonal
+from tensor_engine.errors import DerivationError
+from tensor_engine.newton_schulz import newton_schulz_polynomial
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
@@ -22,7 +27,8 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
+from .tp_checks import GAIN, LOWER, UPPER, assert_muon_spectra, linear_cubic, record_muon
+from .tp_models import attention_graph, dense_tanh_mlp, executor_features, mlp_zero_readout, unit
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
@@ -413,12 +419,6 @@ def test_engine_agrees_with_the_limit_on_mlps(opt):
     assert [str(r) for r in _bad(_verdicts(mlp(depth=3, act="tanh"), opt, MLP_BASE))] == []
 
 
-def test_muon_updates_are_finite_rank_in_the_limit():
-    """Engine (flat, rank ~ n): hidden update entries n^-1/2. TP (rank B*P): n^-1, same action on inputs."""
-    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
-    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
-
-
 def test_zero_init_readout_learns_features_from_step_two():
     bad = _bad(_verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5))
     assert {(r.quantity, r.name, r.step) for r in bad} == {
@@ -468,14 +468,65 @@ def test_shared_qk_scores_are_order_one_at_init():
         ("grad", 0, "TP smaller; engine's order from step 1")}
 
 
-def test_muon_rank_one_regime_matches_the_limit():
-    """At fixed batch x positions the orthogonalised update has finite rank: Muon with R fixed agrees everywhere;
-    the default (R >= every fan) differs only in the hidden update entries."""
-    from tensor_engine import Mono
-    from tensor_engine.calculus import Chain, Orthogonal
-    assert _bad(_verdicts(mlp(depth=2), Chain(Orthogonal(rank=Mono()), "muon"), MLP_BASE)) == []
-    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
-    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
+@pytest.mark.parametrize("rank", ["full", Mono(), "one"], ids=["full", "fixed", "one"])
+def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
+    """At a fixed batch (B P = 4 outer products per step) the limit's Muon update is flat over a finite rank: at step t
+    the hidden matrix orthogonalises its whole momentum history, t B P terms (its algebraic rank bound), and every
+    update is flat over its counted directions (`assert_muon_spectra`). Each option's counted rank min(R, fan_in,
+    fan_out) agrees with that finite rank where it is fixed (ALIGNED for "one"); "full" counts min(fan_in, fan_out) = n
+    instead, which is exactly the hidden update's entry row at both steps: engine n^-1/2 against the limit's n^-1."""
+    from tensor_engine.exponents import ONE
+    opt = MUON if rank == "full" else Chain(Orthogonal(rank=rank), "muon")
+    record = record_muon(monkeypatch)
+    graph = mlp(depth=2)
+    bad = _bad(_verdicts(graph, opt, MLP_BASE))
+    assert assert_muon_spectra(record, 2) == set()
+    hidden = [c for c in record.calls if c.kind == "grown"]
+    assert hidden and all(c.terms == c.step * TOKENS.numel() for c in hidden)
+    geometry = param_geometry(graph)
+    expected = set()
+    for name in ("W_in", "W_h1", "W_out"):
+        transform = opt.transform_for(graph.params[name], geometry[name])
+        assert transform.structure == (Structure.ALIGNED if rank == "one" else Structure.FLAT)
+        counted = transform.counted(geometry[name].read_fan_in, geometry[name].fan_out)
+        if counted != ONE:      # the limit's update entry is the rank-one one, 1/sqrt(fan_in fan_out) = n^-1
+            expected |= {("update", name, step, Fraction(-1) + (counted / 2).get("width"), Fraction(-1))
+                         for step in (1, 2)}
+    assert {(r.quantity, r.name, r.step, r.engine, r.tp) for r in bad} == expected
+    assert expected == ({("update", "W_h1", step, Fraction(-1, 2), Fraction(-1)) for step in (1, 2)}
+                        if rank == "full" else set())
+
+
+def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit():
+    """The linear branch is refused where the input law is a frame (one-hot tokens cap the gradient's rank). On a
+    derived diffuse law it derives, but the limit's finite-rank update is polar, so its lr, larger by r^1/2, makes
+    the next layer's input grow like r^1/2 at the first step."""
+    linear = Chain(Orthogonal(branch="linear"), "muon")
+    with pytest.raises(DerivationError, match="'W_h1'.*diffuse input law, not frame"):
+        derive_for(mlp(depth=2), linear)
+    graph = dense_tanh_mlp()
+    d = derive_for(graph, linear, init_independent_of=("depth",))
+    x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
+    rows = compare(graph, d, parameterize(d, linear), linear, MLP_BASE, torch.zeros(4, 1, dtype=torch.long), TARGETS,
+                   2, base_lr=0.02, virtual=64, sample=256, inputs={"x": x})
+    assert [r.verdict for r in _bad(rows)] == ["LIMIT SATURATES: step 1: act h1 (layer 0): input grows like r^1/2"]
+
+
+def test_newton_schulz_core_runs_both_branches_of_a_flat_spectrum():
+    """The limit's core iteration (`newton_schulz_core`, the TP code path) maps a flat rank-r spectrum's values r^-1/2
+    by the shipped quintic: polar at r << a^(2K) (dense flat cores), and, since it acts per singular direction, a^K
+    r^-1/2 (1 + c / r) for a direction of normalised value r^-1/2 up to r = 1e9 (a probe beside a bulk direction)."""
+    for r in (16, 256, 1024):
+        eye = torch.eye(r, dtype=torch.float64)
+        out = newton_schulz_core(eye, eye, eye)
+        assert torch.allclose(out, eye * newton_schulz_polynomial(r ** -0.5), atol=1e-12)
+        assert LOWER <= out[0, 0].item() <= UPPER
+    eye = torch.eye(2, dtype=torch.float64)
+    for r in (1e7, 1e8, 1e9):
+        s = r ** -0.5
+        out = newton_schulz_core(torch.diag(torch.tensor([s, math.sqrt(1 - s * s)], dtype=torch.float64)), eye, eye)
+        assert out[0, 0].item() == pytest.approx(newton_schulz_polynomial(s), rel=1e-12)
+        assert out[0, 0].item() / (GAIN * s) - 1 == pytest.approx(linear_cubic() / r, rel=10 * GAIN ** 2 / r)
 
 
 def test_standard_parameterization_blows_up():

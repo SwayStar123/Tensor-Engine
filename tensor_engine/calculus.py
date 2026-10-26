@@ -45,7 +45,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
-from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
+from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -645,15 +645,25 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
 
-_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
-_NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
 ORTHOGONAL_SATURATED_BRANCH = Stated(
     "orthogonal saturated Newton-Schulz branch",
     "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion "
-    f"computed by newton_schulz.spectrum_status (linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}); for a flat "
-    "rank-r spectrum "
-    f"this requires r << a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk crossover but does not "
-    "certify the minimum singular value.")
+    "computed by newton_schulz.spectrum_status (linear crossover "
+    f"a^-K={1 / NEWTON_SCHULZ_LINEAR_GAIN:.6g}); a flat rank-r spectrum needs r << "
+    f"a^(2K)={NEWTON_SCHULZ_LINEAR_GAIN ** 2:.6g}. "
+    "Polar is asymptotically exact only if the "
+    "steps grow like K >~ log r / (2 log a); at fixed K beside a growing r it is a finite-range premise "
+    "(`tp.updates.REACH` = 1e6 counts a^(2K) as reachable), past which `Orthogonal(branch='linear')` is the derived "
+    "rule, and a rank fixed along every axis is polar only by comparing constants (a fixed side of 256k exceeds "
+    "a^(2K)). An MP model describes the bulk crossover but does not certify the minimum singular value.")
+ORTHOGONAL_LINEAR_BRANCH = Stated(
+    "orthogonal linear Newton-Schulz branch",
+    "Every counted Frobenius-normalised singular value lies below "
+    f"a^-K={1 / NEWTON_SCHULZ_LINEAR_GAIN:.6g} (a flat rank-r spectrum, "
+    f"r >> a^(2K)={NEWTON_SCHULZ_LINEAR_GAIN ** 2:.6g}, and no direction with a Theta(1) share of "
+    "||G||_F^2: the input law is derived diffuse), where fixed-K Newton-Schulz multiplies it by "
+    f"a^K={NEWTON_SCHULZ_LINEAR_GAIN:.6g}: the update is a^K G / ||G||_F, singular values a^K r^-1/2, "
+    "entries independent of r.")
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
@@ -663,21 +673,19 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
-    """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
-    the rank of the gradient it orthogonalises: at most the hard outer-product terms per step (batch x
-    sequence, times the momentum horizon). Entries are sqrt(r / (fan_in fan_out)).
-    ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
-    1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
-    batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
-    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the hard per-step
-    outer-product terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
-    rank one-like (entries sqrt(R) / n for a square matrix, a sum of R outer products), R >> width the flat
-    full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
-    makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
-    "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping
-    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
-    Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
+    """Muon: Nesterov momentum, then fixed-K Newton-Schulz (`newton_schulz.py`) over r = min(R, fan_in, fan_out)
+    directions, R the gradient's rank (at most the hard outer-product terms per step). Damping normalises G by
+    ||G||_F + eps; vectors run Adam.
+    ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
+    Mono: R grows like it; "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`), "one" if fixed
+    (`resolved`). At a fixed momentum the history lifts a bounded multiple of R (k* lags, independent of step and
+    width), so ``uses`` needs no step count; slow memory is rejected.
+    ``branch``: "polar" (default, `ORTHOGONAL_SATURATED_BRANCH`): unit singular values, entries
+    sqrt(r / (fan_in fan_out)), lr sqrt(fan_out / fan_in) in every regime. "linear" (`ORTHOGONAL_LINEAR_BRANCH`,
+    the fixed-K asymptote): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out), lr larger by r^1/2; a fixed counted
+    rank resolves to polar, and it needs a derived diffuse input law (`capture.certificates`)."""
     rank: str | Mono = "full"
+    branch: str = "polar"
     momentum: float = 0.95      # executed Nesterov momentum
     memory_class: MemoryClass = MemoryClass.FIXED
     executable = True
@@ -698,6 +706,13 @@ class Orthogonal(Transform):
                 raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
         elif self.rank not in ("full", "one", "auto"):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
+        if self.rank == "auto" and self.memory_class is MemoryClass.SLOW:
+            raise ValueError("Orthogonal rank 'auto' with slow memory: the momentum history's lifted directions grow "
+                             "like 1 / (1 - momentum), which `uses` does not count")
+        if self.branch not in ("polar", "linear"):
+            raise ValueError(f"Orthogonal branch {self.branch!r}: 'polar' or 'linear'")
+        if self.branch == "linear" and self.rank == "one":
+            raise ValueError("Orthogonal rank 'one' has normalised singular value 1: only the polar branch")
 
     spectral = True
     @property
@@ -706,7 +721,8 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+        branch = ORTHOGONAL_SATURATED_BRANCH if self.branch == "polar" else ORTHOGONAL_LINEAR_BRANCH
+        common = (branch, ORTHOGONAL_INPUT_CAPTURE)
         return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
@@ -714,24 +730,35 @@ class Orthogonal(Transform):
         return (cls(),)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        if self.rank != "auto":
-            return self
-        uses = ONE.max(geometry.uses)         # a rank is at least 1
-        return dataclasses.replace(self, rank="one" if uses == ONE else uses)
+        rank = self.rank
+        if rank == "auto":
+            uses = ONE.max(geometry.uses)         # a rank is at least 1
+            rank = "one" if uses == ONE else uses
+        # a fixed counted rank keeps its normalised values Theta(1): polar
+        polar = self.branch == "polar" or _counted(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
+        return dataclasses.replace(self, rank=rank, branch="polar" if polar else self.branch)
 
     @property
     def cap(self) -> Mono | None:
         """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
-        return None if self.rank in ("full", "auto") else ONE if self.rank == "one" else self.rank
+        return _rank_cap(self.rank)
 
     @property
     def structure(self):
         return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
 
+    def counted(self, fi: Mono, fo: Mono) -> Mono:
+        """r = min(R, fan_in, fan_out) as an exponent."""
+        return _counted(self.cap, fi, fo)
+
     def entry(self, g, fi, fo):
-        # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out)
-        rank = fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
-        return _spectral_entry(ONE, rank, fi, fo)
+        # claims.SPECTRAL_ENTRY_SCALE over r directions; polar: unit singular values; linear: a^K times those of
+        # G / ||G||_F, flat over r (claims.FLAT_SINGULAR_VALUE at unit Frobenius norm)
+        rank = self.counted(fi, fo)
+        if self.branch == "polar":
+            return _spectral_entry(ONE, rank, fi, fo)
+        (sing,) = FLAT_SINGULAR_VALUE.exponent(frob=ONE, rank=rank)
+        return _spectral_entry(sing, rank, fi, fo)
 
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
@@ -791,10 +818,20 @@ class Orthogonal(Transform):
         return dataclasses.replace(self, rank="full")
 
     def full_rank_rms(self, rows, cols):
+        if self.branch == "linear":         # ||a^K G / ||G||_F||_F = a^K; at reachable shapes the executed map is polar
+            return NEWTON_SCHULZ_LINEAR_GAIN / math.sqrt(rows * cols)
         # claims.ORTHOGONAL_FULL_RANK_RMS: ||U V^T||_F^2 = r = min(rows, cols) (unit singular values), so the RMS is
         # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
         return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
+
+
+def _rank_cap(rank: str | Mono) -> Mono | None:
+    return None if rank in ("full", "auto") else ONE if rank == "one" else rank
+
+
+def _counted(cap: Mono | None, fi: Mono, fo: Mono) -> Mono:
+    return fi.min(fo) if cap is None else fi.min(fo).min(cap)
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
