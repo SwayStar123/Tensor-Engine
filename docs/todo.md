@@ -163,7 +163,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `gvarsT ... (AdamMlp.Xexec c)`.
    - NormAdam (`norm_mlp_adam_*`): ε_norm = 0, a trained gain, relu;
    - iid-network-law corollaries: done for every MLP program (SGD, Adam, Muon, ReLU SGD, Adam+ReLU momentum, NormAdam,
-     batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_unused`). Open: batch ReLU SGD transfers the output
+     batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_cols`). Open: batch ReLU SGD transfers the output
      only (missing: an array-side trained-average law for relu, i.e. the piecewise master theorem with empirical
      moments in the test function);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.

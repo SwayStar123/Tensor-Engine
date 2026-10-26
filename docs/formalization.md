@@ -895,7 +895,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   discharged (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight), now for distinct
   inputs that are only sign-distinct.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, tanh `adam_mlp_tanh_network_law`; shared transport `netLawD_tendsto`)
+- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, tanh `adam_mlp_tanh_network_law`; shared transport `netLaw_tendsto_cols` / `netLawD_tendsto`)
 - Open: ε → 0; that the limit moves
   (checked numerically)
 
@@ -955,7 +955,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   ms(dA) → υ*/(μ*+ε) − τ*²(μ*+2ε)/(μ*+ε)³ ≤ υ*/(μ*+ε) (`rms_norm_backward`'s bound, equality iff τ* = 0)
   (`norm_mlp_executed_limits`); ε = 0 at init (`norm_mlp_init_eps0`); L2 norm = RMS norm/√n with eps nε̄, pointwise
   equal networks (`norm_l2_gauge`; the training transfer follows step by step, not a Lean theorem); tanh + logistic
-  witness. At init the radial term vanishes, τ*_0 = 0, so ms(dA_0) → υ*_0/(μ*_0 + ε): `rms_norm_backward`'s bound is
+  witness; iid network law for the output (`norm_mlp_t_steps_network_law`, tanh `norm_mlp_tanh_network_law`). At init the radial term vanishes, τ*_0 = 0, so ms(dA_0) → υ*_0/(μ*_0 + ε): `rms_norm_backward`'s bound is
   attained exactly in the limit (also for ε = 0) (`norm_mlp_init_backward_attained`; numerically ~8% slack after a
   step). Not covered: ε = 0 for t ≥ 1, trained gain, relu
 - [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network trained by shipped μP Adam (frozen γ) is an
