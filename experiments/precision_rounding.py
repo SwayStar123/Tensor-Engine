@@ -35,7 +35,7 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.formats import BF16
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterize import parameterize
-from tensor_engine.precision.rounding import (expected_variance, rounding_noise, rounding_variance,
+from tensor_engine.precision.rounding import (expected_variance, grid, rounding_noise, rounding_variance,
                                               stochastic_round)
 from tensor_engine.precision.stagnation import StepLaw
 from tensor_engine.sde import TrainingScale
@@ -123,8 +123,12 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
         diffusion = deltas.var(0).mean().item() * lifetime
         null = (torch.stack([s[key] for s in replayed]) - w).var(0).max().item() * lifetime
         weight, update = rms(xs), rms(deltas)
-        # MC variance of a two-point law: Var(s^2) = (mu4 - var^2) * 2 / (K - 1) at most var * ulp^2 * 2 / (K - 1)
-        mc_z = (mc - exact).sum().item() / math.sqrt((2 * exact * exact / (roundings - 1)).sum().item() + 1e-300)
+        # unbiased sample variance of K draws of a two-point law: mu4 / K - var^2 (K - 3) / (K (K - 1)),
+        # mu4 = var (ulp^2 - 3 var)
+        spacing = grid(xs, BF16)[2]
+        k = roundings
+        spread = exact * (spacing ** 2 - 3 * exact) / k - exact ** 2 * (k - 3) / (k * (k - 1))
+        mc_z = (mc - exact).sum().item() / math.sqrt(spread.sum().item())
         out[key.rsplit("__", 1)[0]] = {
             "sr_exact": exact.mean().item(), "mc_z": mc_z,
             "sr_expected": expected_variance(BF16, weight, update, LAW),
@@ -182,7 +186,8 @@ def main(quick: bool) -> int:
         check(all(r["null"] == 0 for r in sel), f"{key}: replayed batch has nonzero step diffusion")
         check(all(r["sr_exact"] <= r["sr_bound"] for r in sel), f"{key}: SR variance above the bound")
         print(f"{key[0]:6s} {key[1]:5d} {key[2]:5d} {sel[0]['regime']:>6s} {z:9.2f} "
-              f"{mean(lambda r: r['sr_exact'] / r['sr_expected']):14.3f} {mean(lambda r: r['sr_exact'] / r['sr_bound']):11.3f} "
+              f"{mean(lambda r: r['sr_exact'] / r['sr_expected']):14.3f} "
+              f"{mean(lambda r: r['sr_exact'] / r['sr_bound']):11.3f} "
               f"{mean(lambda r: r['ratio']):9.3g} {mean(lambda r: r['ratio'] / r['predicted']):9.3f} "
               f"{max(r['null'] for r in sel):5.0g}")
     exponent = {"weight": lambda rec: rec.weight.exponent, "update": lambda rec: rec.update.exponent,

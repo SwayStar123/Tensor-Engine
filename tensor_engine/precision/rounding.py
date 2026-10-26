@@ -59,7 +59,8 @@ def sr_variance(fmt: Format, x: Fraction) -> Fraction:
     return (abs(Fraction(x)) - low) * (high - abs(Fraction(x)))
 
 
-def _grid(x, fmt: Format):
+def grid(x, fmt: Format):
+    """(|x|, a, b - a) of a float32 tensor's entries on the ``fmt`` grid, in float64 (exact)."""
     import torch
     magnitude = x.double().abs()
     _, exponent = torch.frexp(magnitude)
@@ -71,14 +72,14 @@ def _grid(x, fmt: Format):
 def stochastic_round(x, fmt: Format, generator):
     """SR of each entry of a float32 tensor to ``fmt``, in float64 (exact); |x| at most ``fmt.max``."""
     import torch
-    magnitude, low, spacing = _grid(x, fmt)
+    magnitude, low, spacing = grid(x, fmt)
     up = torch.rand(x.shape, generator=generator, dtype=torch.float64) < (magnitude - low) / spacing
     return torch.sign(x.double()) * (low + up * spacing)
 
 
 def rounding_variance(x, fmt: Format):
     """`sr_variance` of each entry of a float32 tensor, in float64 (exact)."""
-    magnitude, low, spacing = _grid(x, fmt)
+    magnitude, low, spacing = grid(x, fmt)
     return (magnitude - low) * (low + spacing - magnitude)
 
 
