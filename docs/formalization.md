@@ -1116,8 +1116,8 @@ T2 (attention):
   bounded and Lipschitz for positive epsilon. Task 12: the outer-event GenX program and its execution induction
   (`attention_adam_t_steps_executed`, engine μP Adam rates), consistent outer functions (`attention_adam_outer_consistent`),
   step-0 W_O pivots from independent tokens (`attention_adam_init_pivots`, via the generic `GenX.pivot_ne_of_linear`), and
-  the limit of outputs, scores, attention weights and attendBackP for T = 0 and, at every T, for one position
-  (`attention_adam_one_position_limit`). For S ≥ 2, T ≥ 1 a step-1 W_O pivot is 0 in the limit for every configuration
+  the limit of outputs, scores, attention weights and attendBackP for T = 0 (`attention_adam_init_limit`) and, at every
+  T, for one position (`attention_adam_one_position_limit`). For S ≥ 2, T ≥ 1 a step-1 W_O pivot is 0 in the limit for every configuration
   (`attention_adam_step1_pivots_fail`), so the pivot-conditioned limit is vacuous there; open: a master theorem without
   rank stability.
 

@@ -10,8 +10,8 @@ signal is a multiple of W_Oᵀv₀, so the step-0 W_V gradient is exactly rank o
 and not rank one at finite width, but in the limit its action on each token is λ_q·g for one shared function g. The
 step-1 attention inputs A_1p then add at most one new direction, so some step-1 W_O pivot is exactly 0 in the limit
 for every configuration (`attention_adam_step1_pivots_fail`), while the finite-width pivots are small but nonzero
-(1e-9 to 1e-6 of the first; shipped run, n = 128-2048). The pivot-conditioned limit `attention_adam_t_steps_limit`
-is therefore vacuous for S ≥ 2, T ≥ 1; one position is unconditional (`attention_adam_one_position_limit`). The
+(1e-9 to 1e-6 of the first; shipped run, n = 128-2048). The pivot-conditioned limit (`Prog.limits_of_pivots`, formerly
+the claim `attention_adam_t_steps_limit`) is therefore vacuous for S ≥ 2, T ≥ 1; one position is unconditional (`attention_adam_one_position_limit`). The
 multi-position limit needs a master theorem without rank stability. The engine's Adam exponents for attention are not
 affected: this is a gap in the limit proof, not evidence against the rules.
 
