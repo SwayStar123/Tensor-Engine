@@ -4,8 +4,9 @@
      Gaussian row (`inp_recon`; a zero pivot leaves a residual of zero mean square, which is continuous, hence 0);
    * the limit Gram of two inputs of one class is the Cholesky product (`gam_chol`, `gam_chol_diag`), so the Gaussian
      parts `gauss a` of a class have the Gram of their inputs (`lin_gauss`);
-   * a Ż term whose coefficients are a multiple of one Cholesky row of the opposite class is that multiple of the
-     input of that use (`zdot_recon`): Yang's W Wᵀ x / n ≈ x without knowing the Cholesky factor;
+   * a G-var is its Gaussian part plus, for Ż coefficients along Cholesky rows of earlier opposite uses, the inputs of
+     those uses (`Z_gauss`): Yang's W Wᵀ x / n ≈ x without knowing the Cholesky factor;
+   * linear forms evaluated on the G-vars (`ins`) and their covariances with a coordinate (`cov`, `cxA_cov`);
    * a use with a zero input has a zero G-var and no direction (`Z_zero`). -/
 import TensorEngine.Proofs.AttentionLimit.Chol
 import TensorEngine.Proofs.Programs.Degenerate.GS
@@ -267,19 +268,112 @@ theorem lin_gauss_self (a : Tag) : lin (gauss N sp a) (gauss N sp a) = GamA N sp
     rw [gauss_apply, if_pos hv, if_neg (by rintro rfl; exact not_mem_sameBefore_self _ hv), add_zero, sq]
   · rw [gauss_apply, if_neg (not_mem_sameBefore_self a), if_pos rfl, zero_add, sq]
 
-/-- **A Ż term along one Cholesky row of the opposite class is the input of that use**: if the coefficients of a on
-    the opposite class are w times the Gaussian part of b, the Ż term of a is w times the input of b. -/
-theorem zdot_recon (hW : WellOrdered N sp) (a b : Tag) (hb : b ∈ oppBefore N sp a) (hc : sp.cst b (mstar N sp) = 0)
-    (w : ℝ) (hcx : ∀ u ∈ oppBefore N sp a, cxA N sp a u = w * gauss N sp b u) (ζ : Row) :
-    ∑ u ∈ oppBefore N sp a, cxA N sp a u * DA N sp u ζ = w * ∑ c, sp.inp b (mstar N sp) c * ZF N sp c ζ := by
-  have hb' := (Finset.mem_filter.1 hb).2
-  have hsub : ∀ v, v ∈ sameBefore N sp b ∨ v = b → v ∈ oppBefore N sp a := by
-    rintro v (hv | rfl)
+/-! ### Linear forms in the G-vars: evaluation and covariances -/
+
+omit hR in
+/-- A linear form evaluated on the G-var row. -/
+def ins (N : Numbering Tag) (sp : Spec Tag W) (v : Tag → ℝ) (ζ : Fin (nIns N) → ℝ) : ℝ := ∑ c, v c * ZF N sp c ζ
+
+/-- The covariance of the coordinate of u with a linear form in the G-vars. -/
+def cov (N : Numbering Tag) (sp : Spec Tag W) (v : Tag → ℝ) (u : Tag) : ℝ :=
+  ∑ c, v c * ∫ ζ, Xc (N := N) u ζ * ZF N sp c ζ ∂(stdPi (nIns N))
+
+omit hR in
+lemma ins_bs (a : Tag) (ζ : Row) : ins N sp (bs a) ζ = ZF N sp a ζ := by simp [ins, bs, Pi.single_apply]
+omit hR in
+lemma ins_add (v v' : Tag → ℝ) (ζ : Row) : ins N sp (v + v') ζ = ins N sp v ζ + ins N sp v' ζ := by
+  simp [ins, add_mul, Finset.sum_add_distrib]
+omit hR in
+lemma ins_sub (v v' : Tag → ℝ) (ζ : Row) : ins N sp (v - v') ζ = ins N sp v ζ - ins N sp v' ζ := by
+  simp [ins, sub_mul, Finset.sum_sub_distrib]
+omit hR in
+lemma ins_smul (r : ℝ) (v : Tag → ℝ) (ζ : Row) : ins N sp (r • v) ζ = r * ins N sp v ζ := by
+  simp [ins, Finset.mul_sum, mul_assoc]
+omit hR in
+lemma ins_sum {ι : Type*} (s : Finset ι) (v : ι → Tag → ℝ) (ζ : Row) :
+    ins N sp (∑ i ∈ s, v i) ζ = ∑ i ∈ s, ins N sp (v i) ζ := by
+  simp only [ins, Finset.sum_apply, Finset.sum_mul]
+  exact Finset.sum_comm
+omit hR in
+lemma ins_zero (ζ : Row) : ins N sp 0 ζ = 0 := by simp [ins]
+
+omit hR in
+lemma cov_bs (a u : Tag) : cov N sp (bs a) u = ∫ ζ, Xc (N := N) u ζ * ZF N sp a ζ ∂(stdPi (nIns N)) := by
+  simp [cov, bs, Pi.single_apply]
+omit hR in
+lemma cov_add (v v' : Tag → ℝ) (u : Tag) : cov N sp (v + v') u = cov N sp v u + cov N sp v' u := by
+  simp [cov, add_mul, Finset.sum_add_distrib]
+omit hR in
+lemma cov_sub (v v' : Tag → ℝ) (u : Tag) : cov N sp (v - v') u = cov N sp v u - cov N sp v' u := by
+  simp [cov, sub_mul, Finset.sum_sub_distrib]
+omit hR in
+lemma cov_smul (r : ℝ) (v : Tag → ℝ) (u : Tag) : cov N sp (r • v) u = r * cov N sp v u := by
+  simp [cov, Finset.mul_sum, mul_assoc]
+omit hR in
+lemma cov_sum {ι : Type*} (s : Finset ι) (v : ι → Tag → ℝ) (u : Tag) :
+    cov N sp (∑ i ∈ s, v i) u = ∑ i ∈ s, cov N sp (v i) u := by
+  simp only [cov, Finset.sum_apply, Finset.sum_mul]
+  exact Finset.sum_comm
+omit hR in
+lemma cov_zero (u : Tag) : cov N sp 0 u = 0 := by simp [cov]
+
+/-- The covariance of a coordinate with a G-var that is a linear form is its coefficient. -/
+lemma cov_ev (hW : WellOrdered N sp) {a : Tag} {α : Tag → ℝ} (ha : ∀ ζ, ZF N sp a ζ = ev N α ζ) (u : Tag) :
+    cov N sp (bs a) u = α u := by
+  rw [cov_bs, Ct_ev hR hW ha]
+
+/-- The Ż coefficient is the covariance with the input form. -/
+lemma cxA_cov (hW : WellOrdered N sp) (a u : Tag) (hc : sp.cst a (mstar N sp) = 0) :
+    cxA N sp a u = cov N sp (sp.inp a (mstar N sp)) u := cxA_eq hR hW a u hc
+
+omit hR in
+lemma ev_add (α β : Tag → ℝ) (ζ : Row) : ev N (α + β) ζ = ev N α ζ + ev N β ζ := lin_add _ _ _
+omit hR in
+lemma ev_sub (α β : Tag → ℝ) (ζ : Row) : ev N (α - β) ζ = ev N α ζ - ev N β ζ := lin_sub _ _ _
+omit hR in
+lemma ev_smul (r : ℝ) (α : Tag → ℝ) (ζ : Row) : ev N (r • α) ζ = r * ev N α ζ := lin_smul _ _ _
+omit hR in
+lemma ev_sum {ι : Type*} (s : Finset ι) (α : ι → Tag → ℝ) (ζ : Row) :
+    ev N (∑ i ∈ s, α i) ζ = ∑ i ∈ s, ev N (α i) ζ := lin_sum _ _ _
+
+omit hR in
+/-- The Gaussian part of a lives on the coordinates of its class. -/
+lemma gauss_cls (a c : Tag) (h : cls (pMat N sp) (pTr N sp) (N.idx c) ≠ cls (pMat N sp) (pTr N sp) (N.idx a)) :
+    gauss N sp a c = 0 := by
+  rw [gauss_apply, if_neg (fun hc => h (Finset.mem_filter.1 hc).2.2), if_neg (by rintro rfl; exact h rfl), add_zero]
+
+omit hR in
+/-- Gaussian parts of two classes are orthogonal. -/
+lemma lin_gauss_cls (a b : Tag) (h : cls (pMat N sp) (pTr N sp) (N.idx a) ≠ cls (pMat N sp) (pTr N sp) (N.idx b)) :
+    lin (gauss N sp a) (gauss N sp b) = 0 := by
+  refine Finset.sum_eq_zero fun c _ => ?_
+  by_cases hc : cls (pMat N sp) (pTr N sp) (N.idx c) = cls (pMat N sp) (pTr N sp) (N.idx b)
+  · rw [gauss_cls a c (hc.trans_ne h.symm), mul_zero]
+  · rw [gauss_cls b c hc, zero_mul]
+
+/-- **A G-var is its Gaussian part plus Ż terms that are inputs of the opposite class** (Yang's W Wᵀ x / n ≈ x):
+    if the coefficients of a on its opposite class are Σ_j w_j times the Gaussian parts of earlier opposite uses b_j,
+    the Ż term of a is Σ_j w_j times the inputs of the b_j. -/
+theorem Z_gauss (hW : WellOrdered N sp) (a : Tag) {ι : Type*} (J : Finset ι) (b : ι → Tag) (w : ι → ℝ)
+    (hb : ∀ j ∈ J, b j ∈ oppBefore N sp a) (hc : ∀ j ∈ J, sp.cst (b j) (mstar N sp) = 0)
+    (hcx : ∀ u ∈ oppBefore N sp a, cxA N sp a u = ∑ j ∈ J, w j * gauss N sp (b j) u) (ζ : Row) :
+    ZF N sp a ζ = ev N (gauss N sp a) ζ + ∑ j ∈ J, w j * ins N sp (sp.inp (b j) (mstar N sp)) ζ := by
+  have hsub : ∀ j ∈ J, ∀ v, v ∈ sameBefore N sp (b j) ∨ v = b j → v ∈ oppBefore N sp a := by
+    intro j hj v hv
+    have hb' := (Finset.mem_filter.1 (hb j hj)).2
+    rcases hv with hv | rfl
     · have hv' := (Finset.mem_filter.1 hv).2
       exact Finset.mem_filter.2 ⟨Finset.mem_univ _, hv'.1.trans hb'.1, hv'.2.trans hb'.2⟩
-    · exact hb
-  rw [inp_recon hR hW b hc (usedLater_opp hR hb) ζ, Finset.sum_congr rfl fun u hu => by rw [hcx u hu, mul_assoc],
-    ← Finset.mul_sum, sum_gauss b _ hsub]
+    · exact hb j hj
+  rw [ZA_decomp hR a ζ, ev, gauss, lin_add, lin_sum, lin_smul, lin_bs]
+  congr 1
+  · congr 1
+    exact Finset.sum_congr rfl fun v _ => by rw [lin_smul, lin_bs]
+  · rw [Finset.sum_congr rfl fun u hu => by rw [hcx u hu, Finset.sum_mul], Finset.sum_comm]
+    refine Finset.sum_congr rfl fun j hj => ?_
+    rw [ins, inp_recon hR hW (b j) (hc j hj) (usedLater_opp hR (hb j hj)) ζ]
+    have h := sum_gauss (b j) _ (hsub j hj) (fun u => DA N sp u ζ)
+    rw [Finset.sum_congr rfl fun u _ => mul_assoc (w j) (gauss N sp (b j) u) (DA N sp u ζ), ← Finset.mul_sum, h]
 
 /-- **A use with a zero input has a zero G-var and no direction.** -/
 theorem Z_zero (hW : WellOrdered N sp) (a : Tag) (hc : sp.cst a (mstar N sp) = 0)
