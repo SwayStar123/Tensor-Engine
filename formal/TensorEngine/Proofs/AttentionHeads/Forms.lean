@@ -16,6 +16,7 @@
      gH_tp = Σ_h Σ_k (bz^k_h,tp − η Σ_(r<t,p') ⟨gZ^k_rp', gZ^k_tp⟩ H_rp'). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Tags
+import TensorEngine.Proofs.AttentionLimit.Forms
 
 open Finset
 
@@ -23,7 +24,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
-open Programs.AttnNet (bs)
+open Programs.AttnNet (bs Gx)
 
 variable {H S d T : ℕ}
 
@@ -50,8 +51,6 @@ def stp (t : Fin (T + 1)) (r : Fin t.val) : Fin (T + 1) := ⟨r.val, lt_trans r.
 
 variable (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
 
-/-- The Gram matrix of the inputs, ⟨x_p, x_p'⟩ (for one-hot inputs: 1 iff the two positions hold the same token). -/
-def Gx (p p' : Fin S) : ℝ := ∑ c, x p c * x p' c
 
 /-- The initial embedding output h0_p = Σ_c x_pc u_c. -/
 def h0 (p : Fin S) : LF H S d T := ∑ c : Fin d, x p c • bs (Tag.emb c)

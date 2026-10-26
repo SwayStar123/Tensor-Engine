@@ -14,6 +14,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads.Hs
 
+open Programs.AttnNet (Gx Gx_comm)
+
 open Programs.AttnNet (bs Regular WellOrdered sameBefore oppBefore nIns pMat pTr lip_sub cls_ne_of_use)
 open Programs.AttnNet.Gm Programs.AttnNet.RE Fz
 open Programs.AttnNet.Step2G (P c0 g)
@@ -45,10 +47,10 @@ lemma G_emb_bz1 (c : Fin d) (k : Fin 3) (hd : Fin H) (p : Fin S) :
       gauss_off x η y (by simp [attnUse])]
 
 lemma bil_h0_bz1 (r : Fin S) (k : Fin 3) (hd : Fin H) (p : Fin S) :
-    BIL (h0 x r) (bs (Tag.bz k hd 1 p)) = if k = 2 then -2 * η * PC p * Step2H.gG GG y r else 0 := by
+    BIL (h0 x r) (bs (Tag.bz k hd 1 p)) = if k = 2 then -2 * η * PC p * Programs.AttnNet.Step2G.gG GG y r else 0 := by
   simp only [h0, bil_sum_left, bil_smul_left, bil_single, G_emb_bz1, mul_ite, mul_zero]
   split_ifs
-  · simp only [Step2H.gG, Gx, Finset.mul_sum, Finset.sum_mul]
+  · simp only [Programs.AttnNet.Step2G.gG, Gx, Finset.mul_sum, Finset.sum_mul]
     rw [Finset.sum_comm]
     exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
   · simp
@@ -146,14 +148,14 @@ lemma bil_B0_h0 (r p : Fin S) : BIL (B0 r) (h0 x p) = 0 := by
 lemma sum_hk_two (f : ℝ) : ∑ _hd : Fin H, ∑ k : Fin 3, (if k = 2 then f else 0) = H * f := by
   simp
 
-lemma bil_h0_gH1 (r p : Fin S) : BIL (h0 x r) ((SD 1).gH p) = -3 * η * H * PC p * Step2H.gG GG y r := by
+lemma bil_h0_gH1 (r p : Fin S) : BIL (h0 x r) ((SD 1).gH p) = -3 * η * H * PC p * Programs.AttnNet.Step2G.gG GG y r := by
   have hk : ∀ (hd : Fin H) (k : Fin 3), BIL (h0 x r) (bs (Tag.bz k hd 1 p)
       - η • ∑ p'', (if k = 2 then g y p'' * PC p else 0) • h0 x p'')
-      = if k = 2 then -3 * η * PC p * Step2H.gG GG y r else 0 := fun hd k => by
+      = if k = 2 then -3 * η * PC p * Programs.AttnNet.Step2G.gG GG y r else 0 := fun hd k => by
     rw [bil_sub_right, bil_smul_right, bil_sum_right, bil_h0_bz1]
     split_ifs
-    · have e : ∑ p'', BIL (h0 x r) ((g y p'' * PC p) • h0 x p'') = PC p * Step2H.gG GG y r := by
-        simp only [bil_smul_right, bil_h0_h0, Step2H.gG, Finset.mul_sum]
+    · have e : ∑ p'', BIL (h0 x r) ((g y p'' * PC p) • h0 x p'') = PC p * Programs.AttnNet.Step2G.gG GG y r := by
+        simp only [bil_smul_right, bil_h0_h0, Programs.AttnNet.Step2G.gG, Finset.mul_sum]
         exact Finset.sum_congr rfl fun _ _ => by ring
       rw [e]
       ring
@@ -181,8 +183,8 @@ theorem mm_gh21 (r p : Fin S) : MS (Tag.gh 2 1 r p) = Step2H.Gam GG H η y p r :
   simp only [bil_sub_left, bil_sub_right, bil_smul_left, bil_smul_right, bil_add_right, bil_sum_left, bil_sum_right,
     bil_h0_h0, bil_h0_B0, bil_h0_gH1, bil_B0_h0, bil_B0_B0, bil_B0_gH1, mul_zero, Finset.sum_const_zero, sub_zero,
     zero_sub]
-  have hs : ∀ a : ℝ, ∑ r', GG r r' * (H * (g y r' * a)) = H * a * Step2H.gG GG y r := fun a => by
-    simp only [Step2H.gG, Finset.mul_sum]
+  have hs : ∀ a : ℝ, ∑ r', GG r r' * (H * (g y r' * a)) = H * a * Programs.AttnNet.Step2G.gG GG y r := fun a => by
+    simp only [Programs.AttnNet.Step2G.gG, Finset.mul_sum]
     exact Finset.sum_congr rfl fun _ _ => by ring
   simp only [hs, Step2H.Gam, Step2H.w, Gx_comm x r p, ← Finset.sum_add_distrib]
   rw [sub_eq_add_neg, Finset.mul_sum, Finset.mul_sum, Finset.sum_mul, ← Finset.sum_neg_distrib]

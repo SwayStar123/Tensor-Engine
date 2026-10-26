@@ -10,6 +10,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
+open Programs.AttnNet (Gx)
+
 open Programs.AttnNet (bs sum_fin_zero' sum_fin_one')
 
 variable {H S d T : ℕ} {x : Fin S → Fin d → ℝ} {η : ℝ} {dl : Fin S → ℝ → ℝ} (m : Tag H S d T → ℝ)

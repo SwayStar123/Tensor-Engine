@@ -13,6 +13,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads.Hs
 
+open Programs.AttnNet (Gx Gx_comm)
+
 open Programs.AttnNet (bs Regular WellOrdered sameBefore oppBefore nIns pMat pTr lip_sub cls_ne_of_use)
 open Programs.AttnNet.Gm Programs.AttnNet.RE Fz
 open Programs.AttnNet.Step2G (P c0 g)

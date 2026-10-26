@@ -49,12 +49,18 @@ theorem attention_step2_closed_form_identity_holds : attention_step2_closed_form
     fun q => Programs.AttnNet.Step2.score2_row0 η y q, Programs.AttnNet.Step2.score2_ne_zero η y⟩
 
 theorem attention_step2_limit_general_identity_holds : attention_step2_limit_general_identity :=
-  ⟨fun η y => ⟨Programs.AttnNet.Gm2.gramTable η y, Programs.AttnNet.Step2L.attnMomStar_sc1 η y,
-    Programs.AttnNet.Step2L.attnMomStar_f1 η y,
-    Programs.AttnNet.Step2L.attnMomStar_dP1 η y, Programs.AttnNet.Step2L.attnMomStar_sc2 η y,
-    Programs.AttnNet.Step2L.attn_exec_score2_limit η y,
+  ⟨fun η y => ⟨Programs.AttnNet.Step2L.gramTable_δ η y, Programs.AttnNet.Step2L.attnMomStar_sc1 _ η y,
+    Programs.AttnNet.Step2L.attnMomStar_f1_δ η y,
+    Programs.AttnNet.Step2L.attnMomStar_dP1_δ η y, Programs.AttnNet.Step2L.attnMomStar_sc2_δ η y,
+    Programs.AttnNet.Step2L.attn_exec_score2_limit_δ η y,
     fun p q hη hc hP hg => Programs.AttnNet.Step2L.attnMomStar_sc2_ne_zero η y p q hη hc hP hg⟩,
   fun hS => Programs.AttnNet.Step2L.step2_witness3 hS⟩
+
+theorem attention_step2_tokens_identity_holds : attention_step2_tokens_identity :=
+  ⟨fun x η y => ⟨Programs.AttnNet.Gm2.gramTable x η y, Programs.AttnNet.Step2L.attnMomStar_sc1 x η y,
+    Programs.AttnNet.Step2L.attnMomStar_f1 x η y, Programs.AttnNet.Step2L.attnMomStar_dP1 x η y,
+    Programs.AttnNet.Step2L.attnMomStar_sc2 x η y, Programs.AttnNet.Step2L.attn_exec_score2_limit x η y⟩,
+  Programs.AttnNet.Step2L.step2_witness_rep⟩
 
 theorem attention_step2_limit_identity_holds : attention_step2_limit_identity := by
   intro η y

@@ -43,7 +43,7 @@ from tensor_engine.calculus import Elementwise
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_INIT_UNIFORM,
                                   ATTENTION_LIMIT, ATTENTION_STEP2_CLOSED_FORM, ATTENTION_STEP2_LIMIT,
-                                  ATTENTION_STEP2_LIMIT_GENERAL, ATTENTION_T_STEPS_EXECUTED,
+                                  ATTENTION_STEP2_LIMIT_GENERAL, ATTENTION_STEP2_TOKENS, ATTENTION_T_STEPS_EXECUTED,
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
@@ -679,11 +679,21 @@ def test_step2_limit_claim_states_executable_gram_contract():
     identity = " ".join(ATTENTION_STEP2_LIMIT_GENERAL.lean_identity.split())
     assert identity.startswith("(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ),")    # any S, any target: no pivot hypothesis
     contract = (
-        "∀ e : Programs.AttnNet.Ch.GramQuery S, Programs.AttnNet.Ch.GT η y "
+        "∀ e : Programs.AttnNet.Ch.GramQuery S S, Programs.AttnNet.Ch.GT Programs.AttnNet.Ch.xI η y "
         "(Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2 "
-        "= Programs.AttnNet.Ch.gramEntry η y e"
+        "= Programs.AttnNet.Ch.gramEntry η y Programs.AttnNet.Step2G.δ e"
     )
     assert contract in identity
+    tokens = " ".join(ATTENTION_STEP2_TOKENS.lean_identity.split())
+    assert tokens.startswith("(∀ {S d : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (y : Fin S → ℝ),")   # no hypothesis on x, y
+    assert "≠" not in tokens and "δ" not in tokens
+    for needle in ("Programs.AttnNet.Ch.gramEntry η y (Programs.AttnNet.Gx x) e",
+                   "Programs.AttnNet.Step2G.f1 (Programs.AttnNet.Gx x)", "Programs.AttnNet.Step2G.dP1 (Programs.AttnNet.Gx x)",
+                   "Programs.AttnNet.Step2G.score2 (Programs.AttnNet.Gx x)", "Programs.AttnNet.nSc",
+                   "Programs.AttnNet.Step2G.xRep", "= 1 / 3", "= -1 / 3", "(1 / 3))"):
+        assert needle in tokens, needle
+    for needle in ("ANY frozen inputs", "repeated tokens", "no finite-width rate", "one head", "frozen embeddings"):
+        assert needle in ATTENTION_STEP2_TOKENS.statement, needle
 
 
 def test_adam_first_step_regimes():
@@ -707,11 +717,12 @@ def test_adam_first_step_regimes():
     assert eps_large < 0.05 * sign_large                                                  # far below the sign regime
 
 
-def _exact(eta, y):
-    """The exact limit row map (`_limit_exact`) of the one-hot program (S = d = len(y), T = 2): the limit moments by
-    tag and the Gram of two tags' G-vars."""
+def _exact(eta, y, x=None):
+    """The exact limit row map (`_limit_exact`) of the program with frozen tokens x (default: orthonormal, d = S),
+    T = 2: the limit moments by tag and the Gram of two tags' G-vars."""
     S = len(y)
-    ap = AttnProgram(S, S, 2, np.eye(S), eta, np.asarray(y, dtype=float))
+    x = np.eye(S) if x is None else x
+    ap = AttnProgram(S, x.shape[1], 2, x, eta, np.asarray(y, dtype=float))
     z, m = _limit_exact(ap.prog())
     return (lambda tag: m[ap.idx[tag]]), (lambda a, b: (z[ap.idx[a]] * z[ap.idx[b]]).mean())
 
@@ -739,62 +750,95 @@ def test_rowmap_oracle_gram_table_and_step2():
                 assert abs(gt(("bo", 1, p), ("bo", 0, q)) - dl0[q] * dl1[p]) < 1e-12
 
 
-def gram_entry_mirror(eta, y, family, *args):  # keep in sync with `Chain.gramEntry`
-    """Python mirror of `Programs.AttnNet.Ch.gramEntry` (Chain.lean), returning the (tag, tag) pair of `queryTags` and the entry."""
+def step2_g_mirror(eta, y, G, kf=3):
+    """Python mirror of `Programs.AttnNet.Step2G` at the token Gram G: P, M_G = P G P^T, c_0, g, f_1, c_1, dP_1, score_2.
+    kf is the step-1 output coefficient (3 in `Step2G.f1`)."""
+    y = np.asarray(y, dtype=float)
     S = len(y)
-    pe = np.array([[1.0 / (p + 1) if q <= p else 0.0 for q in range(S)] for p in range(S)])   # pEntry
-    me = pe @ pe.T
-    f1 = [-3 * eta * sum(-y[q] * me[q, p] for q in range(S)) for p in range(S)]
-    delta = lambda a, b: 1.0 if a == b else 0.0     # noqa: E731
-    p, q = args if args else (None, None)
+    P = np.tril(np.ones((S, S))) / np.arange(1, S + 1)[:, None]
+    MG = P @ G @ P.T
+    c0 = -y
+    g = P.T @ c0
+    f1 = -kf * eta * (MG.T @ c0)
+    c1 = f1 - y
+    dP1 = -3 * eta * np.outer(c1, G @ g)
+    dS1 = P * (dP1 - (dP1 * P).sum(1, keepdims=True))
+    return dict(P=P, MG=MG, c0=c0, g=g, f1=f1, c1=c1, dP1=dP1, score2=-2 * eta * G @ dS1 @ G)
+
+
+def gram_entry_mirror(eta, y, x, family, p, q, kf=3):  # keep in sync with `Chain.gramEntry`
+    """Python mirror of `Programs.AttnNet.Ch.gramEntry` (Chain.lean) at the token Gram G = x x^T, returning the
+    (tag, tag) pair of `queryTags` and the entry (`emb` is indexed by the embedding columns)."""
+    G = x @ x.T
+    cf = step2_g_mirror(eta, y, G, kf)
+    S = len(y)
     return {
-        "emb": ((("emb", p), ("emb", q)), delta(p, q)),
-        "rd": ((("rd",), ("rd",)), 1.0),
-        "qq": ((("fq", p), ("fq", q)), delta(p, q)),
-        "kk": ((("fk", p), ("fk", q)), delta(p, q)),
-        "vv": ((("fv", p), ("fv", q)), delta(p, q)),
-        "qk": ((("fq", p), ("fk", q)), 0.0),
-        "rf0": ((("rd",), ("fo", 0, p)), 0.0),
-        "b0v": ((("bo", 0, p), ("fv", q)), 0.0),
-        "rf1": ((("rd",), ("fo", 1, p)), -eta * sum(me[p, r] * -y[r] for r in range(S))),
-        "f0f1": ((("fo", 0, p), ("fo", 1, q)), me[p, q]),
-        "b1v": ((("bo", 1, p), ("fv", q)), -eta * (f1[p] - y[p]) * sum(-y[r] * pe[r, q] for r in range(S))),
-        "b1b0": ((("bo", 1, p), ("bo", 0, q)), -y[q] * (f1[p] - y[p])),
-    }[family]
+        "emb": lambda: ((("emb", p), ("emb", q)), float(p == q)),
+        "rd": lambda: ((("rd",), ("rd",)), 1.0),
+        "qq": lambda: ((("fq", p), ("fq", q)), G[p, q]),
+        "kk": lambda: ((("fk", p), ("fk", q)), G[p, q]),
+        "vv": lambda: ((("fv", p), ("fv", q)), G[p, q]),
+        "qk": lambda: ((("fq", p), ("fk", q)), 0.0),
+        "rf0": lambda: ((("rd",), ("fo", 0, p)), 0.0),
+        "b0v": lambda: ((("bo", 0, p), ("fv", q)), 0.0),
+        "rf1": lambda: ((("rd",), ("fo", 1, p)), -eta * sum(cf["MG"][r, p] * cf["c0"][r] for r in range(S))),
+        "f0f1": lambda: ((("fo", 0, p), ("fo", 1, q)), cf["MG"][p, q]),
+        "b1v": lambda: ((("bo", 1, p), ("fv", q)), -eta * cf["c1"][p] * (G @ cf["g"])[q]),
+        "b1b0": lambda: ((("bo", 1, p), ("bo", 0, q)), cf["c0"][q] * cf["c1"][p]),
+    }[family]()
 
 
 def test_rowmap_oracle_matches_gram_entry_mirror():
     """Every `GramQuery` family of `Chain.gramEntry` (mirrored in Python) equals the Gram of the oracle's limit row map,
-    for S = 2 and S = 3, including targets whose leading entries vanish and the zero target (`attention_step2_limit_general`
-    has no pivot hypothesis: the rank-one family of step-0 transposed uses pivots at the first nonzero c_p, if any)."""
+    for orthonormal, repeated one-hot and generic real tokens, including targets whose leading entries vanish and the
+    zero target (`attention_step2_tokens` has no hypothesis on x or y: zero pivots are allowed)."""
     families = ("emb", "rd", "qq", "kk", "vv", "qk", "rf0", "b0v", "rf1", "f0f1", "b1v", "b1b0")
+    rng = np.random.default_rng(0)
 
-    def mismatches(mirror, eta, y):
-        S = len(y)
-        _, gt = _exact(eta, y)
+    def mismatches(kf, eta, y, x):
+        _, gt = _exact(eta, y, x)
         bad = []
         for family in families:
-            for p in range(S):
-                for q in range(S):
-                    (a, b), expected = mirror(eta, y, family, p, q)
+            n = x.shape[1] if family == "emb" else len(y)
+            for p in range(n):
+                for q in range(n):
+                    (a, b), expected = gram_entry_mirror(eta, y, x, family, p, q, kf)
                     if abs(gt(a, b) - expected) > 1e-12:
                         bad.append((family, p, q))
         return bad
 
-    for eta, y in ((0.37, (0.8, -0.55)), (1.0, (0.7, -0.4)), (0.5, (0.0, 0.9)), (0.5, (1.0, 1.0, 1.0)),
-                   (0.37, (0.0, 0.0, -0.6)), (1.0, (0.3, -0.8, 0.5)), (0.5, (0.0, 0.0, 0.0))):
-        assert mismatches(gram_entry_mirror, eta, y) == [], (eta, y)
-
+    for eta, y, x in ((0.37, (0.8, -0.55), None), (1.0, (0.7, -0.4), None), (0.5, (0.0, 0.9), None),
+                      (0.5, (1.0, 1.0, 1.0), None), (0.37, (0.0, 0.0, -0.6), None), (1.0, (0.3, -0.8, 0.5), None),
+                      (0.5, (0.0, 0.0, 0.0), None), (0.37, (0.8, -0.55, 0.3), np.eye(2)[[0, 1, 0]]),
+                      (0.5, (1.0, 0.0, 0.0), np.eye(2)[[0, 0, 1]]), (0.4, (0.3, 0.5, -0.2), rng.normal(size=(3, 2))),
+                      (0.6, (0.1, -0.7), rng.normal(size=(2, 4)))):
+        x = np.eye(len(y)) if x is None else x
+        assert mismatches(3, eta, y, x) == [], (eta, y, x)
     # the check can fail: a mirror with the wrong step-1 coefficient (-2 eta M c instead of -3 eta M c) is caught
-    def wrong_mirror(eta, y, family, p, q):
-        tags, value = gram_entry_mirror(eta, y, family, p, q)
-        if family == "b1b0":
-            S = len(y)
-            pe = np.array([[1.0 / (i + 1) if j <= i else 0.0 for j in range(S)] for i in range(S)])
-            f1 = -2 * eta * sum(-y[r] * (pe @ pe.T)[r, p] for r in range(S))
-            value = -y[q] * (f1 - y[p])
-        return tags, value
-    assert mismatches(wrong_mirror, 1.0, (0.3, -0.8, 0.5))
+    assert mismatches(2, 1.0, (0.3, -0.8, 0.5), np.eye(3))
+
+
+def test_step2_tokens_oracle():
+    """`attention_step2_tokens`: for repeated one-hot, d > S, d < S and generic real token matrices the exact limit row
+    map has f_1, dP_1 and score_2 of `Step2G` at the token Gram G = x x^T; the repeated-token witness (tokens (0, 0, 1),
+    eta = 1/2, y = e_0) is 1/3 on the last position and -1/3 on both positions of the repeated token. The
+    orthonormal-token closed form (G = I) is caught on repeated tokens."""
+    rng = np.random.default_rng(1)
+    cases = ((0.37, (0.8, -0.55, 0.3), np.eye(2)[[0, 1, 0]]), (0.5, (1.0, 0.0, 0.0), np.eye(2)[[0, 0, 1]]),
+             (0.4, (0.3, 0.5, -0.2), rng.normal(size=(3, 2))), (0.6, (0.1, -0.7), rng.normal(size=(2, 4))),
+             (0.5, (0.0, 0.0, 0.0), np.eye(1)[[0, 0, 0]]))
+    for eta, y, x in cases:
+        m, _ = _exact(eta, y, x)
+        cf = step2_g_mirror(eta, y, x @ x.T)
+        S = len(y)
+        err = [abs(m(("fm", 1, p)) - cf["f1"][p]) for p in range(S)]
+        err += [abs(m((fam, t, p, q)) - cf[key][p, q]) for p in range(S) for q in range(S)
+                for fam, t, key in (("dp", 1, "dP1"), ("sc", 2, "score2"))]
+        assert max(err) < 1e-10, (y, x)
+    m, _ = _exact(0.5, (1.0, 0.0, 0.0), np.eye(2)[[0, 0, 1]])
+    assert abs(m(("sc", 2, 2, 2)) - 1 / 3) < 1e-12 and abs(m(("sc", 2, 2, 0)) + 1 / 3) < 1e-12
+    assert abs(m(("sc", 2, 2, 1)) + 1 / 3) < 1e-12
+    assert abs(m(("sc", 2, 2, 2)) - step2_g_mirror(0.5, (1.0, 0.0, 0.0), np.eye(3))["score2"][2, 2]) > 1e-2
 
 
 def test_rowmap_oracle_step2_witness_at_position_two():
