@@ -7,8 +7,9 @@ every batch), from one saved state, J fresh minibatches each take one step; per 
 
   - SR variance: Monte Carlo over K roundings of each stepped value x = w + Δ against the exact law (z test);
   - its level against `expected_variance` (Gaussian weights, Gaussian steps, at the measured RMS values) and the bound;
-  - step diffusion: the per-entry variance of Δ over the J minibatches times ((1 - beta1^t) / (1 - beta1))^2, the
-    executed filter's bias correction and lifetime weight (claim sde_step_diffusion);
+  - step diffusion: the per-entry variance of Δ over the J minibatches times (lifetime / h_0)^2, from the executed
+    filter (`Transform.momentum_filter`: h_0 = a, lifetime a + c r/(1 - r), claim sde_step_diffusion) and its bias
+    correction 1 - beta1^t when the transform divides it out;
   - the measured ratio Var_SR / diffusion^2 against `RoundingNoise.ratio(law=GAUSSIAN)`, with base values measured at
     the smallest width and largest batch of the same seed (the API's caller-supplied base values), and the log-log
     slopes of the ratio and of its three inputs against the engine's exponents.
@@ -32,6 +33,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine.calculus import ADAM
+from tensor_engine.claims import SDE_STEP_DIFFUSION
 from tensor_engine.formats import BF16
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterize import parameterize
@@ -116,6 +118,9 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
     for group in groups:
         key = group["name"]
         beta1 = group["betas"][0]
+        transform = group["transform"]
+        a, c, r = transform.momentum_filter(group["betas"])
+        correction = 1 - beta1 ** t if transform.bias_corrected else 1.0
         w = before[key]
         xs = torch.stack([s[key][0] for s in fresh])
         grads = torch.stack([s[key][1] for s in fresh]).double()
@@ -124,7 +129,7 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
         deltas = xs - w
         exact = rounding_variance(xs, BF16)
         mc = torch.stack([stochastic_round(xs, BF16, gen) for _ in range(roundings)]).var(0)
-        lifetime = ((1 - beta1 ** t) / (1 - beta1)) ** 2
+        lifetime = (SDE_STEP_DIFFUSION.evaluate(a=a, c=c, r=r) * correction / a) ** 2
         diffusion = deltas.var(0).mean().item() * lifetime
         null = (torch.stack([s[key][0] for s in replayed]) - w).var(0).max().item() * lifetime
         weight, update = rms(xs), rms(deltas)
@@ -141,7 +146,9 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
             "weight": weight, "update": update, "diffusion": math.sqrt(diffusion), "null": null,
             "ratio": exact.mean().item() / diffusion,
             "mean_to_noise": math.sqrt(max(mean_square, 0.0) / noise.mean().item()),
-            "regime": "small" if update < U * weight / 2 else "large"}
+            "regime": "small" if update < U * weight / 2 else "large",
+            "kurtosis": (xs.double() ** 4).mean().item() / weight ** 4,
+            "step_abs": deltas.double().abs().mean().item() / update}
     return out
 
 
@@ -150,8 +157,9 @@ def slope(xs, ys) -> float:
 
 
 def main(quick: bool, sweep: str, label_noise: float) -> int:
-    widths = (64, 128) if quick else (64, 128, 256, 512) if sweep == "full" else (128,)
-    batches = (32, 128) if quick else (16, 64, 256) if sweep == "full" else (4, 16, 64)
+    sizes = {"full": ((64, 128, 256, 512), (16, 64, 256)), "batch": ((128,), (4, 16, 64)),
+             "width": ((64, 128, 256, 512), (64,))}
+    widths, batches = ((64, 128), (32, 128)) if quick else sizes[sweep]
     seeds = 2 if quick else 3
     steps_at_max, draws, roundings = (16, 4, 16) if quick else (64, 8, 64)
     graph = mlp(act="tanh")
@@ -197,6 +205,20 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
               f"{mean(lambda r: r['sr_exact'] / r['sr_bound']):11.3f} "
               f"{mean(lambda r: r['ratio']):9.3g} {mean(lambda r: r['ratio'] / r['predicted']):9.3f} "
               f"{max(r['null'] for r in sel):5.0g} {mean(lambda r: r['mean_to_noise']):11.3f}")
+    print("\nlevels: mean over cells of log(measured / predicted), mean +- SE over seeds; Gaussian laws: "
+          "weight kurtosis 3, step mean|Δ|/RMS 0.80")
+    for n in names:
+        for label, field in (("exact/expected", lambda r: r["sr_exact"] / r["sr_expected"]),
+                             ("meas/pred", lambda r: r["ratio"] / r["predicted"])):
+            per_seed = [np.mean([math.log(field(r)) for r in rows if r["param"] == n and r["seed"] == seed])
+                        for seed in range(seeds)]
+            mean, se = float(np.mean(per_seed)), float(np.std(per_seed, ddof=1) / math.sqrt(seeds))
+            kurtosis = np.mean([r["kurtosis"] for r in rows if r["param"] == n])
+            step_abs = np.mean([r["step_abs"] for r in rows if r["param"] == n])
+            print(f"  {n:6s} {label:14s} {mean:+.3f} +- {se:.3f}  (weight kurtosis {kurtosis:.2f}, "
+                  f"step mean|Δ|/RMS {step_abs:.2f})")
+            check(abs(mean) <= 3 * se, f"{n} {label} level: log {mean:+.3f} +- {se:.3f}; stated Gaussian laws vs "
+                                       f"measured weight kurtosis {kurtosis:.2f}, step mean|Δ|/RMS {step_abs:.2f}")
     exponent = {"weight": lambda rec: rec.weight.exponent, "update": lambda rec: rec.update.exponent,
                 "diffusion": lambda rec: rec.diffusion.exponent}
     for axis, values, fixed in (("width", widths, ("batch", max_batch)), ("batch", batches, ("width", widths[-1]))):
@@ -240,7 +262,7 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--quick", action="store_true")
-    parser.add_argument("--sweep", choices=("full", "batch"), default="full")
+    parser.add_argument("--sweep", choices=("full", "batch", "width"), default="full")
     parser.add_argument("--label-noise", type=float, default=0.0, help="probability of a uniformly random label")
     args = parser.parse_args()
     sys.exit(main(args.quick, args.sweep, args.label_noise))
