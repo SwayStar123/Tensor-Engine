@@ -1594,6 +1594,9 @@ def test_hash_selection_states_token_correlation_and_no_training_state():
     plain, _ = _selected_route_graph()
     assert HASH_TOKEN_CORRELATION not in Route().stated(next(op for op in plain.ops if op.kind == "route"))
     assert HASH_TOKEN_CORRELATION not in support_stated(_op_of(plain, "expert"))
+    derived = derive_for(g, ADAM)                    # end to end: the derivation states it, for the routed use too
+    assert HASH_TOKEN_CORRELATION in derived.stated
+    assert any(HASH_TOKEN_CORRELATION in rows for rows in derived.param_stated.values())
 
 
 def test_route_rejects_an_unknown_state_update_policy():
