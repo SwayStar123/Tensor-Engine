@@ -891,7 +891,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   discharged (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight), now for distinct
   inputs that are only sign-distinct.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, tanh `adam_mlp_tanh_network_law`; shared transport `netLaw_tendsto`)
+- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, tanh `adam_mlp_tanh_network_law`; shared transport `netLawD_tendsto`)
 - Open: ε → 0; that the limit moves
   (checked numerically)
 
