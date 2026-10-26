@@ -1191,7 +1191,6 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
             call = gm.graph.call_module(path, (node.args[0],))
         node.replace_all_uses_with(call)
         gm.graph.erase_node(node)
-    gm.graph.eliminate_dead_code()
     gm.recompile()
 
 
