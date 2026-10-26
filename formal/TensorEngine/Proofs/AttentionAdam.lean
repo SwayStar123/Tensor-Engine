@@ -47,7 +47,7 @@ theorem attention_adam_one_position_limit_identity_holds : attention_adam_one_po
 
 theorem attention_adam_step1_pivots_fail_identity_holds : attention_adam_step1_pivots_fail_identity := by
   intro S d c T hS hc
-  exact ⟨Programs.AttentionAdam.Prog.step1_pivot_vanishes hc hS,
+  exact ⟨fun _ => Programs.AttentionAdam.Prog.step1_pivot_vanishes hc hS,
     fun hT => Programs.AttentionAdam.Prog.step1_pivots_fail hc hS hT⟩
 
 end TensorEngine
