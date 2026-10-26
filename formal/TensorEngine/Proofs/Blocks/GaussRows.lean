@@ -95,6 +95,44 @@ theorem integral_mulVec_stdG (A : Matrix β α ℝ) (G : (β → ℝ) → ℝ) (
   rw [hA', ← Measure.map_map (by fun_prop) (hmA.comp (by fun_prop)), ← Measure.map_map hmA (by fun_prop),
     stdG_map_toLp, rows_gauss, integral_map (by fun_prop) hG.aestronglyMeasurable]
 
+/-- **An uncorrelated linear functional averages out**: E[f(k·ξ) (r·ξ)] = 0 when k·r = 0 (k, r read through an
+    injective coordinate map). -/
+theorem integral_mul_perp {d K : ℕ} (e : Fin d → Fin K) (he : Function.Injective e) (k r : Fin d → ℝ)
+    (hkr : ∑ b, k b * r b = 0) (f : ℝ → ℝ) (hf : Measurable f) :
+    ∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdPi K) = 0 := by
+  set P : Matrix (Fin d) (Fin K) ℝ := Matrix.of fun b l => if l = e b then 1 else 0
+  have hP : ∀ ξ : Fin K → ℝ, P *ᵥ ξ = fun b => ξ (e b) := fun ξ => by
+    funext b
+    simp [P, Matrix.mulVec, dotProduct]
+  have hPP : P * P.transpose = 1 := by
+    ext b b'
+    simp only [P, Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply, mul_ite, mul_one, mul_zero,
+      Matrix.one_apply]
+    rw [sum_eq_single (e b) (fun l _ hl => by simp [hl]) (by simp)]
+    simp [he.eq_iff]
+  set M₁ : Matrix (Fin 2) (Fin d) ℝ := Matrix.of fun i b => ![k b, r b] i
+  set M₂ : Matrix (Fin 2) (Fin d) ℝ := Matrix.of fun i b => ![k b, -r b] i
+  have hM : (M₁ * P) * (M₁ * P).transpose = (M₂ * P) * (M₂ * P).transpose := by
+    rw [Matrix.transpose_mul, Matrix.transpose_mul, Matrix.mul_assoc, ← Matrix.mul_assoc P, hPP, Matrix.one_mul,
+      Matrix.mul_assoc, ← Matrix.mul_assoc P, hPP, Matrix.one_mul]
+    ext i j
+    fin_cases i <;> fin_cases j <;>
+      simp [M₁, M₂, Matrix.mul_apply, hkr, mul_comm (r _) (k _), sum_neg_distrib]
+  set G : (Fin 2 → ℝ) → ℝ := fun y => f (y 0) * y 1
+  have hG : Measurable G := (hf.comp (measurable_pi_apply 0)).mul (measurable_pi_apply 1)
+  have h₁ := Blocks.integral_mulVec_stdG (M₁ * P) G hG
+  have h₂ := Blocks.integral_mulVec_stdG (M₂ * P) G hG
+  rw [hM, ← h₂] at h₁
+  have hv : ∀ (M : Matrix (Fin 2) (Fin d) ℝ) ξ, (M * P) *ᵥ ξ = M *ᵥ fun b => ξ (e b) := fun M ξ => by
+    rw [← Matrix.mulVec_mulVec, hP]
+  simp only [G, hv, M₁, M₂, Matrix.mulVec, dotProduct, Matrix.of_apply] at h₁
+  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, neg_mul, sum_neg_distrib, mul_neg,
+    integral_neg] at h₁
+  change ∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K))
+    = -∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K)) at h₁
+  change ∫ ξ, f (∑ b, k b * ξ (e b)) * ∑ b, r b * ξ (e b) ∂(stdG (Fin K)) = 0
+  linarith
+
 /-- **Lévy continuity for Gaussians**: the N(0, G) expectation of a bounded continuous function is continuous in the
     covariance G along positive semidefinite matrices (singular ones included). -/
 theorem gaussInt_tendsto (H : (β → ℝ) → ℝ) (hH : Continuous H) {B : ℝ} (hB : ∀ y, |H y| ≤ B)
