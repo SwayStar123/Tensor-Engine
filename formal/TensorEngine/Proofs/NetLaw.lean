@@ -98,12 +98,12 @@ theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_netwo
 
 theorem norm_mlp_t_steps_network_law_identity_holds : norm_mlp_t_steps_network_law_identity := by
   intro act dact dl η γ ε T ha hd ⟨B, hB⟩ hl hε t ht
-  exact Programs.NormNet.normNet_out_limit_netLaw ha hd hB hl hε η γ T ht
+  exact Programs.NormNet.normNet_limits_netLaw ha hd hB hl hε η γ T ht
 
 theorem norm_mlp_tanh_network_law_identity_holds : norm_mlp_tanh_network_law_identity := by
   obtain ⟨-, -, hl1, hl2, hl3, -, -, -⟩ := Programs.GenX.tanh_logistic_hyps
   intro η γ ε T hε t ht
-  refine Programs.NormNet.normNet_out_limit_netLaw hl1 hl2 (B := 1) (fun x => ?_) hl3 hε η γ T ht
+  refine (Programs.NormNet.normNet_limits_netLaw hl1 hl2 (B := 1) (fun x => ?_) hl3 hε η γ T ht).1
   have := Programs.GenX.tanh_sq_le_one x
   rw [abs_le]
   constructor <;> nlinarith [sq_nonneg (Real.tanh x)]

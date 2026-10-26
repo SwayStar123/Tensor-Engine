@@ -185,15 +185,29 @@ def norm_mlp_adam_tanh_network_law_identity : Prop :=
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
         Filter.atTop (nhds 0))
 
-/-- The output limit of `norm_mlp_executed_limits` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), trained on x0 = (1, 0) by t ≤ T executed μP SGD steps of the RMS-normalised MLP (`NormNet.runN`, the step of `NormNet.stateN` from any weights). Same hypotheses: act, act', ℓ' Lipschitz, act' bounded, norm eps ε > 0; any η, γ. Then the output converges in probability to the limit moment f*_t (`NormNet.momStarN` at `oI T t`). Proof: `stateN` is `runN` from the program's first two G-vars, the Gaussian columns of blocks 1 and 2 (`NormNet.RwN_eq_gaussianColumn`); U's second column is unused at x0 (`NormNet.runN_replace_second`); the run is measurable; `netLaw_tendsto_cols` transports. Non-vacuity: `norm_mlp_tanh_network_law`.
-    Used by: the output limit of `norm_mlp_executed_limits` for the normalised network's own iid-Gaussian initialization. -/
+/-- The convergences of `norm_mlp_executed_limits` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), trained on x0 = (1, 0) by t ≤ T executed μP SGD steps of the RMS-normalised MLP (`NormNet.runN`, the step of `NormNet.stateN` from any weights). Same hypotheses: act, act', ℓ' Lipschitz, act' bounded, norm eps ε > 0; any η, γ. Then the output f_t → f*_t, the norm input's mean square ms(a_t) → μ*, the norm output's ms(x1_t) → γ² μ*/(μ* + ε), the gradient arriving at the norm ms(γ δx1_t) → υ*, ⟨γ δx1_t, a_t⟩_n → τ*, and the gradient leaving it ms(dA_t) → D* (`NormNet.dAStar`), in probability. Proof: `stateN` is `runN` from the program's first two G-vars, the Gaussian columns of blocks 1 and 2 (`NormNet.RwN_eq_gaussianColumn`); each observable is a measurable function of the state that ignores U's second column at x0 (`NormNet.runN_replace_second`); `netLaw_tendsto_cols` transports (`NormNet.cvP_netLaw_of_stateN`). Non-vacuity: `norm_mlp_tanh_network_law`.
+    Used by: the limits of `norm_mlp_executed_limits` (the engine's norm rules in the limit) for the normalised network's own iid-Gaussian initialization. -/
 def norm_mlp_t_steps_network_law_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (η γ ε : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
-    (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
-    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ζ ≤ |Programs.NormNet.netOutN act ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1
-        (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0]
-      - Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.oI T t)|}) Filter.atTop
-      (nhds 0)
+    (∃ B, ∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < ε → ∀ t ≤ T,
+    let μs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.muI T t)
+    let τs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.tauI T t)
+    let υs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.upI T t)
+    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Programs.NormNet.netOutN act ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1
+        (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0])
+      (Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.oI T t)) ∧
+    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
+        (Programs.NormNet.netAN act (Programs.NormNet.runN act dact dl ε η γ θ t).1 ![1, 0])) μs ∧
+    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
+        (Programs.NormNet.netX1 act ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
+    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n (fun j => γ *
+        Programs.NormNet.netDx1N act dact dl ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0] j)) υs ∧
+    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => (∑ j, γ *
+        Programs.NormNet.netDx1N act dact dl ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0] j
+        * Programs.NormNet.netAN act (Programs.NormNet.runN act dact dl ε η γ θ t).1 ![1, 0] j) / n) τs ∧
+    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
+        (Programs.NormNet.netDAN act dact dl ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0]))
+      (Programs.NormNet.dAStar ε υs τs μs)
 
 /-- For tanh with the logistic loss, every η, γ, norm eps ε > 0 and T: from iid N(0, 1) initial weights (`netLawD 2`), the executed output of the RMS-normalised MLP after t ≤ T μP SGD steps converges in probability to its limit moment. No hypothesis beyond ε > 0 (`norm_mlp_tanh_logistic` discharges the rest).
     Used by: non-vacuity of `norm_mlp_t_steps_network_law`. -/

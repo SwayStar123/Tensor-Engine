@@ -1,12 +1,13 @@
-/- The iid network law for T executed μP SGD steps of the RMS-normalised MLP (`NormNet`): the output limit of
-   `norm_mlp_executed_limits` holds when U (n × 2), W (n × n), v (n) have iid N(0, 1) entries (`netLawD 2`), not only
-   when they are read from the program's arrays (`stateN`).
+/- The iid network law for T executed μP SGD steps of the RMS-normalised MLP (`NormNet`): the limits of
+   `norm_mlp_executed_limits` (output, norm forward and backward statistics) hold when U (n × 2), W (n × n), v (n)
+   have iid N(0, 1) entries (`netLawD 2`), not only when they are read from the program's arrays (`stateN`).
 
    * U's second column is unused (x0 = (1, 0)): every normalised-network quantity reads U only through `netH1 U x0`
      (`netAN_replace_second`, ...), so filling the column changes only that column of the run (`runN_replace_second`);
    * the program's first two G-vars are the Gaussian columns of blocks 1 and 2 (`RwN_eq_gaussianColumn`), and
      `stateN` is the run from them (`stateN_eq_runN`);
-   * the run is measurable in the weights (`measurable_runN`), and `netLaw_tendsto_cols` transports. -/
+   * the run is measurable in the weights (`measurable_runN`), and `netLaw_tendsto_cols` transports every
+     measurable observable of the state that ignores U's second column (`cvP_netLaw_of_stateN`). -/
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.NormLimit.InitScale
 import TensorEngine.Proofs.NormLimit.Limits
@@ -44,10 +45,15 @@ lemma netDelta2N_replace_second :
   unfold netDelta2N
   rw [netOutN_replace_second, netH2N_replace_second]
 
+lemma netDx1N_replace_second :
+    netDx1N act dact dl ε γ W (replaceSecond U z) v ![1, 0] = netDx1N act dact dl ε γ W U v ![1, 0] := by
+  unfold netDx1N
+  rw [netDelta2N_replace_second]
+
 lemma netDAN_replace_second :
     netDAN act dact dl ε γ W (replaceSecond U z) v ![1, 0] = netDAN act dact dl ε γ W U v ![1, 0] := by
-  unfold netDAN netDx1N
-  rw [netDelta2N_replace_second, netAN_replace_second]
+  unfold netDAN
+  rw [netDx1N_replace_second, netAN_replace_second]
 
 end Replace
 
@@ -115,33 +121,72 @@ lemma RwN_eq_gaussianColumn (act dact dl s : ℝ → ℝ) (η γ : ℝ) (T : ℕ
   rw [GN_col act dact dl s η γ T Ws hkK i]
   simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, phiN_lt_two act dact dl s η γ T hk, gaussianColumn]
 
-/-- **iid network law: the executed output after t ≤ T μP SGD steps of the normalised MLP converges in probability**
-    to its limit moment f*_t when U, W, v have iid N(0, 1) entries (`netLawD 2`), under the hypotheses of
-    `normNet_executed_limits`. -/
-theorem normNet_out_limit_netLaw {act dact dl : ℝ → ℝ} {B : ℝ} (ha : Lip act) (hd : Lip dact)
-    (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) {ε : ℝ} (hε : 0 < ε) (η γ : ℝ) (T : ℕ) {t : ℕ} (htT : t ≤ T) :
-    ∀ ζ : ℝ, 0 < ζ → Tendsto (fun n => netLawD 2 n {θ | ζ ≤ |netOutN act ε γ (runN act dact dl ε η γ θ t).2.1
-      (runN act dact dl ε η γ θ t).1 (runN act dact dl ε η γ θ t).2.2 ![1, 0]
-        - momStarN act dact dl (sN ε) η γ T (oI T t)|}) atTop (𝓝 0) := by
+/-- A limit of a measurable observable of the executed state that ignores U's second column holds for the run from
+    iid N(0, 1) weights. -/
+lemma cvP_netLaw_of_stateN {act dact dl : ℝ → ℝ} (ha : Measurable act) (hd : Measurable dact) (hl : Measurable dl)
+    (s : ℝ → ℝ) (ε η γ : ℝ) (T t : ℕ) (G : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ)
+    (hG : ∀ n, Measurable (G n)) (hinv : ∀ n S z, G n (replaceSecond S.1 z, S.2) = G n S) {L : ℝ}
+    (h : CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => G n (stateN act dact dl s ε η γ T Ws t)) L) :
+    CvP (fun n => netLawD 2 n) (fun n θ => G n (runN act dact dl ε η γ θ t)) L := by
   have hK : 3 < kN T + 1 := by
     have : 7 ≤ bzN T * (T + 1) := le_trans (by unfold bzN; omega) (Nat.le_mul_of_pos_right _ (Nat.succ_pos T))
     unfold kN; omega
-  refine netLaw_tendsto_cols hK
-    (fun n θ => netOutN act ε γ (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1
-      (runN act dact dl ε η γ θ t).2.2 ![1, 0]) (fun n => ?_) (fun n θ z => ?_)
-    (fun n Ws i k => RwN act dact dl (sN ε) η γ T Ws i k)
-    (fun n Ws => RwN_eq_gaussianColumn act dact dl (sN ε) η γ T Ws (k := 0) (by omega))
-    (fun n Ws => RwN_eq_gaussianColumn act dact dl (sN ε) η γ T Ws (k := 1) (by omega)) ?_
-  · have hr := measurable_runN act dact dl ε η γ (n := n) ha.continuous.measurable hd.continuous.measurable
-      hl.continuous.measurable t
-    have ha' := ha.continuous.measurable
-    have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
-    simp only [netOutN, netH2N, netX1, netAN, netH1, Ops.rmsnormGain, Ops.rmsnorm, Ops.meanSquare, Ops.linear,
-      Ops.dot, Ops.sumFin_eq_sum, Ops.sqrt_real, Ops.ofNat_real]
-    fun_prop
-  · simp only [runN_replace_second, netOutN_replace_second]
-  · refine fun ζ hζ => ((normNet_executed_limits ha hd hB hl hε η γ T htT).2.1 ζ hζ).congr fun n => ?_
-    simp only [stateN_eq_runN]
-    rfl
+  refine netLaw_tendsto_cols hK (fun n θ => G n (runN act dact dl ε η γ θ t))
+    (fun n => (hG n).comp (measurable_runN act dact dl ε η γ ha hd hl t))
+    (fun n θ z => by simp only [runN_replace_second, hinv])
+    (fun n Ws i k => RwN act dact dl s η γ T Ws i k)
+    (fun n Ws => RwN_eq_gaussianColumn act dact dl s η γ T Ws (k := 0) (by omega))
+    (fun n Ws => RwN_eq_gaussianColumn act dact dl s η γ T Ws (k := 1) (by omega)) ?_
+  refine fun ζ hζ => (h ζ hζ).congr fun n => ?_
+  simp only [stateN_eq_runN]
+  rfl
+
+/-- **iid network law for the executed normalised MLP** (t ≤ T μP SGD steps from U, W, v with iid N(0, 1) entries,
+    under the hypotheses of `normNet_executed_limits`): the output, the norm input's and output's mean squares, the
+    mean square of the gradient arriving at the norm, its inner product with the norm input, and the mean square of
+    the gradient leaving the norm converge in probability to the limits of `normNet_executed_limits`. -/
+theorem normNet_limits_netLaw {act dact dl : ℝ → ℝ} {B : ℝ} (ha : Lip act) (hd : Lip dact)
+    (hB : ∀ x, |dact x| ≤ B) (hl : Lip dl) {ε : ℝ} (hε : 0 < ε) (η γ : ℝ) (T : ℕ) {t : ℕ} (htT : t ≤ T) :
+    let μs := momStarN act dact dl (sN ε) η γ T (muI T t)
+    let τs := momStarN act dact dl (sN ε) η γ T (tauI T t)
+    let υs := momStarN act dact dl (sN ε) η γ T (upI T t)
+    CvP (fun n => netLawD 2 n) (fun n θ => netOutN act ε γ (runN act dact dl ε η γ θ t).2.1
+        (runN act dact dl ε η γ θ t).1 (runN act dact dl ε η γ θ t).2.2 ![1, 0])
+      (momStarN act dact dl (sN ε) η γ T (oI T t)) ∧
+    CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (netAN act (runN act dact dl ε η γ θ t).1 ![1, 0])) μs ∧
+    CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (netX1 act ε γ (runN act dact dl ε η γ θ t).1 ![1, 0]))
+      (γ ^ 2 * (μs / (μs + ε))) ∧
+    CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (fun j => γ *
+        netDx1N act dact dl ε γ (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1
+          (runN act dact dl ε η γ θ t).2.2 ![1, 0] j)) υs ∧
+    CvP (fun n => netLawD 2 n) (fun n θ => (∑ j, γ *
+        netDx1N act dact dl ε γ (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1
+          (runN act dact dl ε η γ θ t).2.2 ![1, 0] j * netAN act (runN act dact dl ε η γ θ t).1 ![1, 0] j) / n) τs ∧
+    CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (netDAN act dact dl ε γ (runN act dact dl ε η γ θ t).2.1
+        (runN act dact dl ε η γ θ t).1 (runN act dact dl ε η γ θ t).2.2 ![1, 0])) (dAStar ε υs τs μs) := by
+  obtain ⟨-, h1, h2, h3, h4, h5, h6, -⟩ := normNet_executed_limits ha hd hB hl hε η γ T htT
+  have ha' := ha.continuous.measurable
+  have hd' := hd.continuous.measurable
+  have hl' := hl.continuous.measurable
+  have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
+  refine ⟨cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t (fun n S => netOutN act ε γ S.2.1 S.1 S.2.2 ![1, 0]) ?_ ?_ h1,
+    cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t (fun n S => Ops.meanSquare n (netAN act S.1 ![1, 0])) ?_ ?_ h2,
+    cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t (fun n S => Ops.meanSquare n (netX1 act ε γ S.1 ![1, 0])) ?_ ?_ h3,
+    cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
+      (fun n S => Ops.meanSquare n (fun j => γ * netDx1N act dact dl ε γ S.2.1 S.1 S.2.2 ![1, 0] j)) ?_ ?_ h4,
+    cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
+      (fun n S => (∑ j, γ * netDx1N act dact dl ε γ S.2.1 S.1 S.2.2 ![1, 0] j * netAN act S.1 ![1, 0] j) / n) ?_ ?_ h5,
+    cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
+      (fun n S => Ops.meanSquare n (netDAN act dact dl ε γ S.2.1 S.1 S.2.2 ![1, 0])) ?_ ?_ h6⟩
+  all_goals first
+    | (intro n S z
+       simp only [netOutN_replace_second, netAN_replace_second, netX1_replace_second, netDx1N_replace_second,
+         netDAN_replace_second]
+       done)
+    | (intro n
+       simp only [netOutN, netH2N, netX1, netAN, netH1, netDAN, netDx1N, netDelta2N, Ops.rmsnormGainVjp,
+         Ops.rmsnormVjp, Ops.rmsnormGain, Ops.rmsnorm, Ops.meanSquare, Ops.linear, Ops.linearT, Ops.dot,
+         Ops.sumFin_eq_sum, Ops.sqrt_real, Ops.ofNat_real]
+       fun_prop)
 
 end TensorEngine.Programs.NormNet

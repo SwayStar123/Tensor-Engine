@@ -162,10 +162,10 @@ def test_norm_adam_t_steps_limit():
     """`norm_mlp_adam_t_steps_limit` / `norm_mlp_adam_tanh_logistic`: the executed outputs f_1, f_2 approach the ideal
     program's Monte Carlo limit, and the limit computed without the norm scale s(μ_t) is rejected.
 
-    Calibration: the limit's Monte Carlo s.e. (4 seeds) and the executed runs' s.e. (8 seeds at n = 2048) are measured
-    here; z = 4 on their combination (bound ~0.02). The Monte Carlo's O(1/samples) bias was not resolved above noise
-    (f*_1 at 1000 vs 4000 samples, 16 seeds each: 0.009 ± 0.005), nor the executed O(1/n) bias at n = 2048; neither is
-    included in the bound. The mutation moves f*_1, f*_2 by ~0.06."""
+    Calibration: the limit's Monte Carlo s.e. (4 seeds) and the executed runs' s.e. (8 seeds at n = 2048; 4 runs at
+    n = 128 for the shrinking gap) are measured here; z = 4 on their combination (bound ~0.02). The Monte Carlo's
+    O(1/samples) bias was not resolved above noise (f*_1 at 1000 vs 4000 samples, 16 seeds each: 0.009 ± 0.005), nor
+    the executed O(1/n) bias at n = 2048; neither is included in the bound. The mutation moves f*_1, f*_2 by ~0.06."""
     mean, lim, mut, bound = check_limit(_prog, lambda: _prog(False), lambda k: idx(*k), [("o", 1), ("o", 2)], [],
                                         samples=4000, seeds_lim=4, seeds_exec=8)
     assert abs(lim[1] - lim[0]) > 0.1                                 # Θ(1) change of the output along training
