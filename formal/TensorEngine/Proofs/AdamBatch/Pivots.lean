@@ -42,6 +42,9 @@ abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
 /-- The stored limit moments at stage u, by index. -/
 abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (pTh c T Fs Gs u) 4 b b
 
+/-- The limit output f*_(t,b), as the transposed use bI t b reads it. -/
+abbrev fLim (t b : ℕ) : ℝ := pMom c T Fs Gs (bI c.B d t b) (oI c.B d t b)
+
 /-- The pivot of instruction u at its own stage is nonzero. -/
 abbrev pPiv (u : ℕ) : Prop :=
   cholRec (cls (aMat c.B d T) (aTr d)) (GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u
@@ -122,6 +125,19 @@ lemma piv_shift_fI (u u' m : ℕ → ℝ) (t b : ℕ) (δ : ℝ) (hu : ∀ i < f
     simp only [if_neg (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
       if_pos (show eO c.B t b % 3 = 1 by unfold eO; omega)]
 
+/-- The output event of slot (t, b) is the stored moment f_(t,b). -/
+lemma idealZ_eO (u m : ℕ → ℝ) {t b : ℕ} (hb : b < c.B) :
+    idealZ c Fs Gs u m (eO c.B t b) = m (oI c.B d t b) := by
+  have hq : eO c.B t b / 3 = t * c.B + b := by unfold eO; omega
+  have ht : (t * c.B + b) / c.B = t := by
+    rw [show t * c.B + b = b + c.B * t by ring, Nat.add_mul_div_left _ _ c.Bpos, Nat.div_eq_of_lt hb, zero_add]
+  have hb' : (t * c.B + b) % c.B = b := by
+    rw [show t * c.B + b = b + c.B * t by ring, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
+  rw [idealZ_eq]
+  unfold evIdeal
+  simp only [if_neg (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
+    if_pos (show eO c.B t b % 3 = 1 by unfold eO; omega), hq, tOf, bOf, ht, hb']
+
 end Shift
 
 /-! ### The pivots of the transposed uses -/
@@ -171,11 +187,12 @@ lemma tr_decomp {u : ℕ} (hu : u < K c.B d T) (htr : aTr d u = true) :
   · unfold bI; omega
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
-  (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ b < c.B, ∀ f, c.dl b f ≠ 0)
+  (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0)
 include hc hF hG hdact2 hdl
 
 /-- **One slot of the transposed pivots**: if the pivot of the forward use of slot (t, b) and those of the earlier
-    transposed uses are nonzero, so is that of its transposed use. Hypotheses: Reg c; act' not constant; ℓ_b' never 0. -/
+    transposed uses are nonzero, so is that of its transposed use. Hypotheses: Reg c; act' not constant; ℓ_b' nonzero
+    at the limit outputs f*_(t,b). -/
 theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T Fs Gs (fI c.B d t b))
     (hprevT : ∀ t' ≤ T, ∀ b' < c.B, t' * c.B + b' < t * c.B + b → pPiv c T Fs Gs (bI c.B d t' b')) :
     pPiv c T Fs Gs (bI c.B d t b) := by
@@ -253,13 +270,16 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : pPiv c T
     ring
   rw [hval]
   intro h
-  exact hya (mul_left_cancel₀ (mul_ne_zero (hdl b hbB _) hv0) h)
+  have hl : c.dl b (idealZ c Fs Gs r0 mo (eO c.B t b)) ≠ 0 := by
+    rw [idealZ_eO _ _ hbB]
+    exact hdl t htT b hbB
+  exact hya (mul_left_cancel₀ (mul_ne_zero hl hv0) h)
 
 variable (hfwd : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b))
 include hfwd
 
 /-- **The pivots of the transposed uses of W are nonzero if those of the forward uses are**, for every slot
-    (t ≤ T, b < B). Hypotheses: Reg c; act' not constant; ℓ_b' never 0 (b < B). -/
+    (t ≤ T, b < B). Hypotheses: Reg c; act' not constant; ℓ_b' nonzero at the limit outputs f*_(t,b). -/
 theorem pivot_bI_of_fwd : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (bI c.B d t b) := by
   have key : ∀ p t b, t * c.B + b = p → t ≤ T → b < c.B → pPiv c T Fs Gs (bI c.B d t b) := by
     intro p

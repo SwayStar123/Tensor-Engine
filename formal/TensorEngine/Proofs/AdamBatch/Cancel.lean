@@ -2,12 +2,13 @@
    still deduplicates exactly (`dedup_tanh_agg`), to `aggTanhCfg`, whose class u has the loss derivative
    (B' / B) Σ_(σ b = u) ℓ'_(s_b y_b)(f); at f = 0 this is (B' / B) ℓ'_1(0) Σ_(σ b = u) s_b y_b, which vanishes exactly
    when the signed labels of the class cancel (e.g. (x, 1), (−x, 1) or (x, 1), (x, −1); `aggTanhCfg_dl_zero`). For ANY
-   configuration whose loss derivative of class 0 vanishes at 0 (class 0 without loss of generality: reorder the
-   classes), the limit output of slot (0, 0) is f*_(0,0) = E[ξ_d act(p ξ_(d+1) − η F_(0,0))] = 0 (odd in the readout
+   configuration whose loss derivative of class 0 vanishes at 0 (a cancelling class u becomes class 0 by swapping the
+   labels 0 and u, which leaves the expanded batch unchanged: `expCfg_swap`), the limit output of slot (0, 0) is f*_(0,0) = E[ξ_d act(p ξ_(d+1) − η F_(0,0))] = 0 (odd in the readout
    coordinate ξ_d, `Programs.integral_odd_zero`), so the limit input δh2_(0,0) = ℓ'_0(f*) v_0 act'(h2) of the first
    transposed use is identically 0 and its pivot is 0 (`bI_zero_pivot_zero`): the pivot hypothesis of `adam_batch_limit`
-   fails. Inconsistent classes whose labels do not cancel (e.g. (x, 1), (x, 1), (−x, 1)) are not covered: their
-   derivative is nonzero at 0 but crosses 0 at some f. -/
+   fails. Inconsistent classes whose labels do not cancel (e.g. (x, 1), (x, 1), (−x, 1)) have a derivative nonzero at
+   0 that crosses 0 at some f; if it avoids 0 at every limit output f*_(t,u), all pivots are nonzero (`agg_pivots`) and
+   the expanded batch has s_b times the aggregated limit (`agg_out_limit`). -/
 import TensorEngine.Proofs.AdamBatch.DedupThm
 import TensorEngine.Proofs.Programs.OddGauss
 
@@ -154,5 +155,86 @@ lemma aggTanhCfg_dl_zero {B B' : ℕ} (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : 
     {u : ℕ} (hcan : ∑ b ∈ (range B).filter (fun b => σ b = u), s b * ys b = 0) :
     (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε).dl u 0 = 0 := by
   simp only [aggTanhCfg, GenX.ylogistic, mul_zero, ← Finset.sum_mul, hcan, zero_mul]
+
+/-! ### Relabelling the classes: any cancelling class can be class 0 -/
+
+omit hc in
+/-- Swapping the class labels 0 and u (σ' = swap ∘ σ, x' = x ∘ swap) leaves the expanded batch unchanged. -/
+lemma expCfg_swap {B : ℕ} (hB : 0 < B) (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) (u : ℕ) :
+    expCfg hB (fun b => Equiv.swap 0 u (σ b)) s ys (fun v => xs (Equiv.swap 0 u v)) η β₁ β₂ ε
+      = expCfg hB σ s ys xs η β₁ β₂ ε := by
+  simp only [expCfg, Equiv.swap_apply_self]
+
+omit hc in
+lemma swap_map {B B' u : ℕ} {σ : ℕ → ℕ} (hB' : 0 < B') (hu : u < B') (hmap : ∀ b < B, σ b < B') :
+    ∀ b < B, Equiv.swap 0 u (σ b) < B' := by
+  intro b hb
+  have := hmap b hb
+  rw [Equiv.swap_apply_def]
+  split_ifs <;> omega
+
+omit hc in
+lemma swap_class_sum {B u : ℕ} (σ : ℕ → ℕ) (g : ℕ → ℝ) :
+    ∑ b ∈ (range B).filter (fun b => Equiv.swap 0 u (σ b) = 0), g b = ∑ b ∈ (range B).filter (fun b => σ b = u), g b := by
+  congr 1
+  ext b
+  simp only [mem_filter, Equiv.swap_apply_eq_iff, Equiv.swap_apply_left]
+
+/-! ### Inconsistent classes whose derivative avoids 0 at the limit outputs -/
+
+section Avoid
+
+open InProb
+
+variable {B B' : ℕ} (hB : 0 < B) (hB' : 0 < B') {σ : ℕ → ℕ} {s ys : ℕ → ℝ} {xs : ℕ → Fin d → ℝ} {η β₁ β₂ ε : ℝ}
+  (T : ℕ) (hmap : ∀ b < B, σ b < B') (hsgn : ∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0)
+  (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (hη : η ≠ 0) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hx : SignDistinct B' xs)
+  (hfl : ∀ t ≤ T, ∀ u < B', (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε).dl u
+    (fLim (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+      (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) t u) ≠ 0)
+
+omit hc in
+include hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx hfl in
+/-- **Every pivot of the aggregated configuration is nonzero when its class derivatives avoid 0 at the limit
+    outputs**, consistent labels or not. -/
+theorem agg_pivots : ∀ t ≤ T, ∀ u < B',
+    pPiv (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+      (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) (fI B' d t u) ∧
+    pPiv (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+      (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) (bI B' d t u) := by
+  obtain ⟨-, hd, hd2, -, -⟩ := tanh_logistic_T_hyps
+  have hreg := reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
+  exact sep_pivots hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη
+    hd hd2 hfl hβ₁ hβ₁'
+
+omit hc in
+include hB hmap hsgn hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx hfl in
+/-- **The expanded batch then has s_b times the aggregated limit**: its executed output on sample b after t ≤ T μP Adam
+    steps converges in probability to s_b E[v*_t tanh(h2*_(t,σ b))] of `aggTanhCfg` (B' ≤ B). -/
+theorem agg_out_limit (hle : B' ≤ B) {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
+    ToConst (M := K B d T + 1)
+      (fun n Ws => BatchLimit.netOut Real.tanh
+        (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).W
+        (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).U
+        (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).v
+        (fun j => s b * xs (σ b) j))
+      (s b * ∫ ξ, vv (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε)
+          (uStar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+            (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) ξ)
+          (zStar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+            (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) ξ) t
+        * Real.tanh (h2 (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε)
+          (uStar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+            (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) ξ)
+          (zStar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+            (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) ξ) t (σ b))
+        ∂(stdPi (K B' d T))) := by
+  have hreg := reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
+  have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
+    (fun t ht u hu => (agg_pivots hB' T hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx hfl t ht u hu).2)
+  exact (dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ ε hmap hsgn).toConst hle T t hb
+    (adam_out_limit hreg hRS ht (hmap b hb))
+
+end Avoid
 
 end TensorEngine.Programs.AdamBatch

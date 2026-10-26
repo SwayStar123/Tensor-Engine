@@ -62,13 +62,13 @@ section Thm
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
   (hK : (Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).det ≠ 0)
   (hact : ∀ x, HasDerivAt c.act (c.dact x) x) (hη : c.η ≠ 0) (hdact : ∀ x, c.dact x ≠ 0)
-  (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ b < c.B, ∀ f, c.dl b f ≠ 0)
+  (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ t ≤ T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0)
   (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1)
 include hc hF hG hK hact hη hdact hdact2 hdl hβ0 hβ1
 
 /-- **The pivots of all uses of W are nonzero for a batch with a nonsingular Gram matrix**: the forward and the
     transposed use of every slot (t ≤ T, b < B). Hypotheses: Reg c; K nonsingular (so d ≥ B); act differentiable with
-    derivative act' never 0 and not constant; η ≠ 0; ℓ_b' never 0; 0 ≤ β₁ < 1. -/
+    derivative act' never 0 and not constant; η ≠ 0; ℓ_b' nonzero at the limit outputs; 0 ≤ β₁ < 1. -/
 theorem gram_pivots : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) :=
   sep_pivots hc hF hG (ridgeSep_of_gram hK hdact) hact hη hdact hdact2 hdl hβ0 hβ1
 
