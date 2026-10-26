@@ -238,6 +238,10 @@ class TransformRuleData:
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
 
+    @property
+    def bias_corrected(self) -> bool:
+        return self.transform.bias_corrected
+
     def __str__(self):
         return str(self.transform)
 
@@ -269,6 +273,7 @@ class Transform:
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
+    bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
@@ -473,6 +478,10 @@ class Elementwise(Transform):
     power: int = 1
     damped: bool = True
     memory_class: MemoryClass | None = None
+
+    @property
+    def bias_corrected(self) -> bool:
+        return self.damped
     structure = Structure.SIGN
     entrywise = True            # Unexecuted Adafactor uses an entrywise scale model, not its factored implementation.
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
@@ -839,6 +848,7 @@ class Kronecker(Transform):
     rank: str = "one"        # "one": a step on O(1) examples (Qiu et al.); "full": many positions
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
+    bias_corrected = True
 
     spectral = True
     second_moment_normalised = True
@@ -986,6 +996,7 @@ class Rotated(Transform):
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     every: int = 10          # executed: steps between eigenbasis refreshes
     memory_class: MemoryClass = MemoryClass.SLOW
+    bias_corrected = True
     second_moment_normalised = True
     output_homogeneity = (1, -1)
     damping_homogeneity = (0, 1)
@@ -1133,6 +1144,10 @@ class Grafted(Transform):
     their exponents to agree because an optimizer group supplies only one damping scalar."""
     norm: Transform
     direction: Transform
+
+    @property
+    def bias_corrected(self) -> bool:
+        return self.norm.bias_corrected      # the step's scale is the norm's
 
     @property
     def memory_class(self):
