@@ -5,8 +5,8 @@ from .adam_limit import PIVOT
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Ops.Elementwise",
-                "TensorEngine.Proofs.Programs.Adam.TanhAdam", "TensorEngine.Proofs.Programs.NonSmooth.Defs")
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.Muon", "TensorEngine.Proofs.NetLaw.NormAdam",
+                "TensorEngine.Ops.Elementwise", "TensorEngine.Proofs.NormAdam.Tanh", "TensorEngine.Proofs.Programs.NonSmooth.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -225,6 +225,57 @@ ADAM_MLP_TANH_NETWORK_LAW = Claim(
 """,
 )
 
+_N = "Programs.NormAdamExec."
+_NFG = f"({_N}Fstar c T) ({_N}Gstar c T)"
+_NSTAR = f"({_N}uStar c T {_NFG} ξ) ({_N}zStar c T {_NFG} ξ)"
+_NRUN = f"({_N}run c ({_A}networkState θ) t)"
+_NORM_NETLAW = f"""
+  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |Programs.NormNet.netOutN c.act c.εNorm c.γ {_NRUN}.W
+        {_NRUN}.U {_NRUN}.v Programs.NormAdam.x0
+      - ∫ ξ, {_N}vv c {_NSTAR} t * c.act ({_N}h2 c {_NSTAR} t) ∂(Programs.stdPi ({_N}K T))|}}) Filter.atTop (nhds 0)) ∧
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLaw n {{θ | ε ≤ |(∑ i, f fun d =>
+        {_N}stateQ c ({_N}run c ({_A}networkState θ) (sel d).2) (sel d).1 i) / n
+      - ∫ ξ, f (fun d => {_N}trainQ c (sel d).1 (sel d).2 {_NSTAR}) ∂(Programs.stdPi ({_N}K T))|}}) Filter.atTop (nhds 0))"""
+
+NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_t_steps_network_law",
+    used_by="the limit of `norm_mlp_adam_t_steps_limit` for the normalised network's own iid-Gaussian initialization",
+    statement=("The conclusions of `norm_mlp_adam_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
+               "W (n × n), v (n) with iid N(0, 1) entries (`netLaw`) and zero Adam moments (`AdamMlp.networkState`), "
+               "trained on x0 = (1, 0) by t ≤ T executed μP Adam steps of the RMS-normalised MLP with frozen gain "
+               "(`NormAdam.run`). Same hypotheses (`NormAdamExec.Reg c`: act, act', ℓ' Lipschitz, act and act' "
+               "bounded, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0; and `NormAdamExec.AllPivots`). Then the output "
+               "converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, "
+               "x1_t, h2_t, v_t, δh2_t (`NormAdamExec.stateQ`) converges to its limit expectation. Proof: U's second "
+               "column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off "
+               "of four distinct program blocks pushes the array law to `netLaw` (`netLaw_tendsto_blk`). "
+               "Non-vacuity: `norm_mlp_adam_tanh_network_law`."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {_N}Reg c →
+  {_N}AllPivots c T {_NFG} →{_NORM_NETLAW}
+""",
+)
+
+NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_tanh_network_law",
+    used_by="non-vacuity of `norm_mlp_adam_t_steps_network_law`",
+    statement=("For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, "
+               "0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, for every T: from iid N(0, 1) initial weights (`netLaw`) and zero "
+               "moments, the executed output of the RMS-normalised MLP after t ≤ T μP Adam steps and every degree-1 "
+               "pseudo-Lipschitz average of its trained quantities converge in probability to their limits. No "
+               "hypothesis beyond these hyperparameter ranges (the pivots are discharged by "
+               "`norm_mlp_adam_tanh_logistic`)."),
+    terms=(),
+    lean_identity=f"""
+∀ (η β₁ β₂ εA εN γ : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
+  let c := {_N}tanhCfg η β₁ β₂ εA εN γ{_NORM_NETLAW}
+""",
+)
+
 _M = "Programs.GenX.Muon."
 _MRUN = f"({_M}muRun μ ks act dact dl η lam ε0 θ t)"
 
@@ -294,6 +345,8 @@ CLAIMS: tuple[Claim, ...] = (
     NETSOR_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_TANH_NETWORK_LAW,
+    NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
+    NORM_MLP_ADAM_TANH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
 )

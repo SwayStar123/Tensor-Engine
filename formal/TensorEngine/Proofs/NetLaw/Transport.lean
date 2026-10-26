@@ -36,4 +36,20 @@ theorem netLaw_tendsto {M : ℕ} (w₀ w₁ w₂ w₃ : Fin M) (h₀₁ : w₀ �
     Measure.map_apply (measurable_programNetworkWeights w₀ w₁ w₂ w₃) hE]
   rfl
 
+/-- Block k < 4 of an array with more than three blocks. -/
+def blkI {M : ℕ} (hM : 3 < M) (k : ℕ) (hk : k < 4 := by omega) : Fin M := ⟨k, by omega⟩
+
+/-- The network read from blocks 0 (W), 1 and 3 (U's columns), 2 (v). -/
+noncomputable def blockNetwork {M n : ℕ} (hM : 3 < M) (Ws : Idx M n → ℝ) :=
+  programNetworkWeights Ws (blkI hM 0) (blkI hM 1) (blkI hM 2) (blkI hM 3)
+
+/-- `netLaw_tendsto` for `blockNetwork`. -/
+theorem netLaw_tendsto_blk {M : ℕ} (hM : 3 < M)
+    (F : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+    (h : InProb.ToConst (M := M)
+      (fun n Ws => F n (blockNetwork hM Ws)) L) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLaw n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) :=
+  netLaw_tendsto _ _ _ _ (by simp [blkI]) (by simp [blkI]) (by simp [blkI]) (by simp [blkI]) (by simp [blkI])
+    (by simp [blkI]) F hF h
+
 end TensorEngine.Programs.GenX

@@ -83,6 +83,20 @@ theorem adam_mlp_tanh_network_law_identity_holds : adam_mlp_tanh_network_law_ide
   exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hRS ht,
     fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
 
+theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps_network_law_identity := by
+  intro c T hc hP
+  have hRS := Programs.NormAdamExec.rankStable_of_pivots hc T (Programs.NormAdamExec.outerPL_star T hc).1
+    (Programs.NormAdamExec.outerPL_star T hc).2 hP
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
+theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_network_law_identity := by
+  intro η β₁ β₂ εA εN γ T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
+  have hc := Programs.NormAdamExec.reg_tanhCfg (η := η) (β₁ := β₁) (γ := γ) hb2 hb2' hεA hεN
+  have hRS := Programs.NormAdamExec.rankStable_tanhCfg T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩
   swap
