@@ -116,7 +116,7 @@ def attention_adam_outer_consistent_identity : Prop :=
     Programs.AttentionAdam.Prog.OuterPL (Programs.AttentionAdam.Prog.Ostar c T) ∧
       Programs.AttentionAdam.Prog.Consistent c T (Programs.AttentionAdam.Prog.Ostar c T)
 
-/-- Probabilistic, n → ∞ with S, d, T fixed, the program's arrays iid N(0, 1). The run of `attention_adam_t_steps_executed`, under `Prog.Reg`, LINEARLY INDEPENDENT token inputs x_p, and nonzero limit pivots (`Prog.pPiv`, ideal program of `Prog.Ostar`) of the W_O uses of the steps t ≥ 1 (forward on A_tp, transposed on v_t). Then for t ≤ T the executed outputs, scores and attention weights, and for t < T the executed attendBackP, converge in probability to `Prog.momLim` and to the causal softmax of the limit scores. Independence forces S ≤ d; with it the step-0 W_O pivots hold (`attention_adam_init_pivots`), so for T = 0 the limit needs nothing beyond `Prog.Reg` and independence. For T = 1 the hypothesis holds at one position (`attention_adam_one_position_limit`), but for S ≥ 2 and T ≥ 1 it FAILS for every configuration (`attention_adam_step1_pivots_fail`), so there this theorem is vacuous: the limit needs `RankStableG` without nonzero pivots (the step-1 W_O inputs read the moments, so the moment-free route of `GenX.rankStableG_of_degMomentFree` does not apply) or a master theorem without rank stability. Checked numerically, not proved: when rank X < S some step-0 pivot vanishes (the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). Remark, not a result: at a stationary point (ℓ' ≡ 0, so v_1 = v_0) a step-1 transposed pivot vanishes. NOT proved: T ≥ 2 at one position; S → ∞; several heads; a trained embedding.
+/-- Probabilistic, n → ∞ with S, d, T fixed, the program's arrays iid N(0, 1). The run of `attention_adam_t_steps_executed`, under `Prog.Reg`, LINEARLY INDEPENDENT token inputs x_p, and nonzero limit pivots (`Prog.pPiv`, ideal program of `Prog.Ostar`) of the W_O uses of the steps t ≥ 1 (forward on A_tp, transposed on v_t). Then for t ≤ T the executed outputs, scores and attention weights, and for t < T the executed attendBackP, converge in probability to `Prog.momLim` and to the causal softmax of the limit scores. Independence forces S ≤ d; with it the step-0 W_O pivots hold (`attention_adam_init_pivots`), so for T = 0 the limit needs nothing beyond `Prog.Reg` and independence. At one position the hypothesis holds for every T (`attention_adam_one_position_limit`), but for S ≥ 2 and T ≥ 1 it FAILS for every configuration (`attention_adam_step1_pivots_fail`), so there this theorem is vacuous: the limit needs `RankStableG` without nonzero pivots (the step-1 W_O inputs read the moments, so the moment-free route of `GenX.rankStableG_of_degMomentFree` does not apply) or a master theorem without rank stability. Checked numerically, not proved: when rank X < S some step-0 pivot vanishes (the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). Remark, not a result: at a stationary point (ℓ' ≡ 0, so v_1 = v_0) a step-1 transposed pivot vanishes. NOT proved: the limit for S ≥ 2, T ≥ 1; S → ∞; several heads; a trained embedding.
     Used by: the width limit of softmax attention along T μP Adam steps (conditional on the W_O pivots). -/
 def attention_adam_t_steps_limit_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
@@ -154,24 +154,24 @@ def attention_adam_init_pivots_identity : Prop :=
     (0 < T → Programs.AttentionAdam.Prog.pPiv c T
         (Programs.AttentionAdam.Prog.idx (.bo 0 : Programs.AttentionAdam.Prog.Slot S d)))
 
-/-- Probabilistic, n → ∞, the program's arrays iid N(0, 1). One position (S = 1, any d), one step (T = 1): under `Prog.Reg`, a nonzero token x_0, η ≠ 0, β₁ ≠ 1 and a loss derivative ℓ'_0 that never vanishes (e.g. the logistic loss), the executed outputs, scores and attention weights (≡ 1 at one position) after t ≤ 1 steps and attendBackP at t = 0 of `attention_adam_t_steps_executed` converge in probability to `Prog.momLim`, with no pivot hypothesis. The step-1 forward W_O pivot is nonzero: the limit input A_1 = P_1 (V_0 − η G(κ v̂_0)), κ = P_0 ℓ'_0(f_0) ≠ 0, G(a) = E[ψ(a H) H] with Adam's first step ψ(g) = g/(|g| + ε), so G(0) = 0 < G(a) for a > 0, depends on the Gaussian G-var v̂_0 of the step-0 transposed use of W_O, which comes after the only earlier use of its class. The softmax is trivial at one position; for S ≥ 2 the hypothesis fails (`attention_adam_step1_pivots_fail`).
-    Used by: witness that the pivot hypothesis of `attention_adam_t_steps_limit` is satisfiable for T = 1. -/
+/-- Probabilistic, n → ∞, the program's arrays iid N(0, 1). One position (S = 1, any d), any number of steps T: under `Prog.Reg`, a nonzero token x_0, η ≠ 0, 0 ≤ β₁ < 1 and a loss derivative ℓ'_0 that never vanishes (e.g. the logistic loss), the executed outputs, scores and attention weights (≡ 1 at one position) after t ≤ T steps and attendBackP for t < T of `attention_adam_t_steps_executed` converge in probability to `Prog.momLim`, with no pivot hypothesis: every W_O pivot is nonzero (`pivots_one`). Forward at t + 1: the newest W_V history entry is affine in the Gaussian G-var v̂_t of the transposed use at t, which comes after every earlier forward use, and flipping its sign moves Adam's update by a term of the sign of the entry (`adS_flip_pos`), so E[Uf_(t+1)(h H) H] changes. Transposed at t + 1: v_(t+1) reads the forward G-var Ŷ_t through its newest readout gradient, which none of v_0, ..., v_t reads, so v_(t+1) is no fixed combination of them. The softmax is trivial at one position; for S ≥ 2 the hypothesis fails (`attention_adam_step1_pivots_fail`).
+    Used by: witness that the pivot hypothesis of `attention_adam_t_steps_limit` is satisfiable (one position). -/
 def attention_adam_one_position_limit_identity : Prop :=
   ∀ {d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg 1 d), Programs.AttentionAdam.Prog.Reg c →
-    LinearIndependent ℝ c.x → c.adam.η ≠ 0 → c.adam.β₁ ≠ 1 → (∀ f, c.dl 0 f ≠ 0) →
-    ∀ t ≤ 1,
+    LinearIndependent ℝ c.x → c.adam.η ≠ 0 → 0 ≤ c.adam.β₁ → c.adam.β₁ < 1 → (∀ f, c.dl 0 f ≠ 0) →
+    ∀ T t, t ≤ T →
       (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
-          (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p)
-        (Programs.AttentionAdam.Prog.momLim c 1 (.fm t p))) ∧
+          (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p)
+        (Programs.AttentionAdam.Prog.momLim c T (.fm t p))) ∧
       (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
-          (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p q)
-        (Programs.AttentionAdam.Prog.momLim c 1 (.sc t p q))) ∧
+          (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+        (Programs.AttentionAdam.Prog.momLim c T (.sc t p q))) ∧
       (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
-          (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p q)
-        (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 1 (.sc t p k)) q)) ∧
-      (t < 1 → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
-          (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p q)
-        (Programs.AttentionAdam.Prog.momLim c 1 (.dp t p q)))
+          (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+        (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c T (.sc t p k)) q)) ∧
+      (t < T → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+          (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+        (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
 
 /-- For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and T ≥ 1, the pivot hypothesis of `attention_adam_t_steps_limit` fails: the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero. The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
     Used by: statement quality of `attention_adam_t_steps_limit` (its pivot hypothesis is unsatisfiable for S ≥ 2). -/

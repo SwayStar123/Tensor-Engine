@@ -66,9 +66,10 @@ def test_wo_forward_pivots_need_independent_tokens():
 
 
 
-def _wo_pivots_after_step(S, n, seed):
-    """Squared Cholesky pivots of the empirical Gram (1/n) of the forward W_O inputs A_00..A_0(S-1), A_10..A_1(S-1)
-    of the shipped `EngineOptimizer` Adam run (mult gauge, orthonormal tokens, d = 3, squared loss, target 1)."""
+def _wo_pivots(S, T, n, seed):
+    """Squared Cholesky pivots of the empirical Grams (1/n) of the W_O inputs of the shipped `EngineOptimizer` Adam run
+    (mult gauge, orthonormal tokens, d = 3, squared loss, target 1): forward A_tp (t <= T, p < S, in index order) and
+    transposed v_t (t < T)."""
     gen = torch.Generator().manual_seed(seed)
     x = torch.linalg.qr(torch.randn(3, 3, generator=gen, dtype=D))[0][:S]
     H = x @ torch.randn(n, 3, generator=gen, dtype=D).T
@@ -78,28 +79,33 @@ def _wo_pivots_after_step(S, n, seed):
     epss = [EPS0 / (n * math.sqrt(n))] * 4 + [EPS0 / n]
     opt = EngineOptimizer([{"params": [p], "lr": lr, "eps": e, "direction": "adam"}
                            for p, lr, e in zip(params, lrs, epss)], betas=BETAS)
-    inputs = []
-    for _ in range(2):
+    fwd, bwd = [], []
+    for t in range(T + 1):
         Q, K, V = (H @ params[m].T / math.sqrt(n) for m in range(3))
         A = attend(causal_softmax(torch_ops.contract(Q.unsqueeze(0), K.unsqueeze(0), 1, 1.0 / n)), V.unsqueeze(0))[0]
-        inputs.append(A.detach().clone())
+        fwd.append(A.detach().clone())
+        if t == T:
+            break
+        bwd.append(params[4].detach().clone().unsqueeze(0))
         opt.zero_grad()
         (0.5 * (A @ params[3].T / math.sqrt(n) @ params[4] / n - 1) ** 2).sum().backward()
         opt.step()
-    X = torch.cat(inputs)
-    return torch.diagonal(torch.linalg.cholesky(X @ X.T / n)) ** 2
+    pivots = lambda X: torch.diagonal(torch.linalg.cholesky(X @ X.T / n)) ** 2
+    return pivots(torch.cat(fwd)), pivots(torch.cat(bwd))
 
 
-def test_step1_wo_pivots_one_position_only():
-    """At S = 1 the step-1 forward W_O pivot stays away from 0 (`attention_adam_one_position_limit`); for S = 2 the
-    step-1 inputs add one direction to span{A_0q} and the last pivot is ~0 (`attention_adam_step1_pivots_fail`),
+def test_wo_pivots_one_position_only():
+    """At S = 1 every forward and transposed W_O pivot stays away from 0 (`attention_adam_one_position_limit`, here
+    T = 3; the later ones are ~1e-3 of the first at every width, as Adam's update is close to sign-like); for S = 2
+    the step-1 inputs add one direction to span{A_0q} and the last pivot is ~0 (`attention_adam_step1_pivots_fail`),
     checked here on the shipped run at finite width."""
     for seed in range(3):
-        one = _wo_pivots_after_step(1, 1024, seed)
-        assert one[1] > 0.02 * one[0]
-        two = _wo_pivots_after_step(2, 1024, seed)
+        fwd, bwd = _wo_pivots(1, 3, 1024, seed)
+        assert (fwd > 1e-4 * fwd[0]).all() and (bwd > 1e-4 * bwd[0]).all()
+        two, _ = _wo_pivots(2, 1, 1024, seed)
         assert two[2] > 0.02 * two[0]                                    # the step-1 input at p = 0 is new
-        assert two[3] < 1e-4 * two[2]                                    # the one at p = 1 is not
+        assert two[3] < 1e-5 * two[0]                                    # the one at p = 1 is not
+
 
 def _program(H, W, v0, y, T, betas):
     """`Prog`, transcribed: per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n, A = P V,

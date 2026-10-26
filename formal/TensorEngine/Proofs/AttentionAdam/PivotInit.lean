@@ -87,6 +87,20 @@ lemma cls_fo {T s t : ℕ} {q : Fin S} (hK : idx (.fo t q : Slot S d) < K S d T)
   · rw [aTr_bo, aTr_fo] at htr
     exact absurd htr (by simp)
 
+/-- The instructions of the class of the transposed W_O use at step t below it are its uses at the steps r < t. -/
+lemma cls_bo {T s t : ℕ} (hK : idx (.bo t : Slot S d) < K S d T) (hs : s < idx (.bo t : Slot S d))
+    (h : cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) (idx (.bo t : Slot S d))) :
+    ∃ r < t, s = idx (.bo r : Slot S d) := by
+  obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 h
+  have hm' := congrArg Fin.val hm
+  rw [aMat_bo] at hm'
+  rcases WO_of_aMat (lt_trans hs hK) hm' with ⟨t', r, rfl⟩ | ⟨r, rfl⟩
+  · rw [aTr_fo, aTr_bo] at htr
+    exact absurd htr (by simp)
+  · refine ⟨r, ?_, rfl⟩
+    by_contra hr
+    exact absurd hs (not_lt.2 (base_mono (by simp only [Slot.major]; omega)))
+
 /-- The instructions of the class of the step-0 W_O use at q below it are the step-0 W_O uses at r < q. -/
 lemma cls_fo0 {T s : ℕ} {q : Fin S} (hs : s < idx (.fo 0 q : Slot S d))
     (h : cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) (idx (.fo 0 q : Slot S d))) :
@@ -422,16 +436,8 @@ theorem pivot_bo0 {c : Cfg S d} (T : ℕ) (hc : Reg c) (hT : 0 < T) : pPiv c T (
   have hu : idx (.bo 0 : Slot S d) < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
   have hrd : idx (.rd : Slot S d) < idx (.bo 0 : Slot S d) := idx_lt_idx (by simp [Slot.major])
   refine GenX.pivot_first_ne _ _ _ _ _ hφ (fun t ht h => ?_) (fun _ => 1) ?_
-  · obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 h
-    have hm' := congrArg Fin.val hm
-    rw [aMat_bo] at hm'
-    rcases WO_of_aMat (ht.trans hu) hm' with ⟨t', r, rfl⟩ | ⟨t', rfl⟩
-    · rw [aTr_fo, aTr_bo] at htr
-      exact absurd htr (by simp)
-    · rcases Nat.eq_zero_or_pos t' with h0 | h0
-      · subst h0
-        exact lt_irrefl _ ht
-      · exact lt_asymm ht (idx_lt_idx (by simp only [Slot.major]; omega))
+  · obtain ⟨r, hr, -⟩ := cls_bo hu ht h
+    omega
   · rw [inp_stage c T le_rfl]
     simp only [phiRow, dec_idx, phiSlot, vR, Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
     rw [row_init (s0 := .rd) rfl hrd]

@@ -187,14 +187,14 @@ ATTENTION_ADAM_T_STEPS_LIMIT = Claim(
                "weights, and for t < T the executed attendBackP, converge in probability to `Prog.momLim` and to the "
                "causal softmax of the limit scores. Independence forces S ≤ d; with it the step-0 W_O pivots hold "
                "(`attention_adam_init_pivots`), so for T = 0 the limit needs nothing beyond `Prog.Reg` and "
-               "independence. For T = 1 the hypothesis holds at one position (`attention_adam_one_position_limit`), "
+               "independence. At one position the hypothesis holds for every T (`attention_adam_one_position_limit`), "
                "but for S ≥ 2 and T ≥ 1 it FAILS for every configuration (`attention_adam_step1_pivots_fail`), so "
                "there this theorem is vacuous: the limit needs `RankStableG` without nonzero pivots (the step-1 W_O "
                "inputs read the moments, so the moment-free route of `GenX.rankStableG_of_degMomentFree` does not "
                "apply) or a master theorem without rank stability. Checked numerically, not proved: when rank X < S "
-               "some step-0 pivot vanishes (the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). Remark, "
-               "not a result: at a stationary point (ℓ' ≡ 0, so v_1 = v_0) a step-1 transposed pivot vanishes. NOT "
-               "proved: T ≥ 2 at one position; S → ∞; several heads; a trained embedding."),
+               "some step-0 pivot vanishes (the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower "
+               "triangular, then singular). Remark, not a result: at a stationary point (ℓ' ≡ 0, so v_1 = v_0) a step-1 transposed pivot vanishes. NOT "
+               "proved: the limit for S ≥ 2, T ≥ 1; S → ∞; several heads; a trained embedding."),
     terms=(),
     lean_identity="""
 ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
@@ -246,34 +246,35 @@ ATTENTION_ADAM_INIT_PIVOTS = Claim(
 
 ATTENTION_ADAM_ONE_POSITION_LIMIT = Claim(
     name="attention_adam_one_position_limit",
-    used_by="witness that the pivot hypothesis of `attention_adam_t_steps_limit` is satisfiable for T = 1",
-    statement=("Probabilistic, n → ∞, the program's arrays iid N(0, 1). One position (S = 1, any d), one step "
-               "(T = 1): under `Prog.Reg`, a nonzero token x_0, η ≠ 0, β₁ ≠ 1 and a loss derivative ℓ'_0 that never "
-               "vanishes (e.g. the logistic loss), the executed outputs, scores and attention weights (≡ 1 at one "
-               "position) after t ≤ 1 steps and attendBackP at t = 0 of `attention_adam_t_steps_executed` converge "
-               "in probability to `Prog.momLim`, with no pivot hypothesis. The step-1 forward W_O pivot is nonzero: "
-               "the limit input A_1 = P_1 (V_0 − η G(κ v̂_0)), κ = P_0 ℓ'_0(f_0) ≠ 0, G(a) = E[ψ(a H) H] with "
-               "Adam's first step ψ(g) = g/(|g| + ε), so G(0) = 0 < G(a) for a > 0, depends on the Gaussian G-var v̂_0 "
-               "of the step-0 transposed use of W_O, which comes after the only earlier use of its class. The "
-               "softmax is trivial at one position; for S ≥ 2 the hypothesis fails "
-               "(`attention_adam_step1_pivots_fail`)."),
+    used_by="witness that the pivot hypothesis of `attention_adam_t_steps_limit` is satisfiable (one position)",
+    statement=("Probabilistic, n → ∞, the program's arrays iid N(0, 1). One position (S = 1, any d), any number of "
+               "steps T: under `Prog.Reg`, a nonzero token x_0, η ≠ 0, 0 ≤ β₁ < 1 and a loss derivative ℓ'_0 that "
+               "never vanishes (e.g. the logistic loss), the executed outputs, scores and attention weights (≡ 1 at "
+               "one position) after t ≤ T steps and attendBackP for t < T of `attention_adam_t_steps_executed` "
+               "converge in probability to `Prog.momLim`, with no pivot hypothesis: every W_O pivot is nonzero "
+               "(`pivots_one`). Forward at t + 1: the newest W_V history entry is affine in the Gaussian G-var v̂_t of "
+               "the transposed use at t, which comes after every earlier forward use, and flipping its sign moves "
+               "Adam's update by a term of the sign of the entry (`adS_flip_pos`), so E[Uf_(t+1)(h H) H] changes. "
+               "Transposed at t + 1: v_(t+1) reads the forward G-var Ŷ_t through its newest readout gradient, which "
+               "none of v_0, ..., v_t reads, so v_(t+1) is no fixed combination of them. The softmax is trivial at "
+               "one position; for S ≥ 2 the hypothesis fails (`attention_adam_step1_pivots_fail`)."),
     terms=(),
     lean_identity="""
 ∀ {d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg 1 d), Programs.AttentionAdam.Prog.Reg c →
-  LinearIndependent ℝ c.x → c.adam.η ≠ 0 → c.adam.β₁ ≠ 1 → (∀ f, c.dl 0 f ≠ 0) →
-  ∀ t ≤ 1,
+  LinearIndependent ℝ c.x → c.adam.η ≠ 0 → 0 ≤ c.adam.β₁ → c.adam.β₁ < 1 → (∀ f, c.dl 0 f ≠ 0) →
+  ∀ T t, t ≤ T →
     (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
-        (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p)
-      (Programs.AttentionAdam.Prog.momLim c 1 (.fm t p))) ∧
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p)
+      (Programs.AttentionAdam.Prog.momLim c T (.fm t p))) ∧
     (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
-        (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p q)
-      (Programs.AttentionAdam.Prog.momLim c 1 (.sc t p q))) ∧
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.sc t p q))) ∧
     (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
-        (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p q)
-      (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 1 (.sc t p k)) q)) ∧
-    (t < 1 → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
-        (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p q)
-      (Programs.AttentionAdam.Prog.momLim c 1 (.dp t p q)))
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c T (.sc t p k)) q)) ∧
+    (t < T → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
 """,
 )
 

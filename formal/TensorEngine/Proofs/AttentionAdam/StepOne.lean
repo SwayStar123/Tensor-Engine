@@ -27,10 +27,11 @@ def hTok (p : Fin S) (ξ : Fin (K S d T) → ℝ) : ℝ := ∑ b, c.x p b * ξ �
 lemma plx_hTok (p : Fin S) : Plx (hTok c T p) :=
   LocPL.finset_sum (F := fun b _ ξ => c.x p b * ξ ⟨_, emb_lt_K T b⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
 
-/-- **The step-1 W_V outer function**: G_q(a) = E[ψ(Σ_p a_p H_p) H_q], ψ Adam's first step. -/
-lemma Ostar_fwd (q : Fin S) (a : Fin (1 * S) → ℝ) :
-    Ostar c T (.fwd 2 q) 1 a = ∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 =>
-      ∑ p, a (finProdFinEquiv (0, p)) * hTok c T p ξ) * hTok c T q ξ ∂(stdPi (K S d T)) := by
+/-- **The W_V outer functions**: G_q,t(a) = E[Uf_t(a ⊙ H) H_q], Uf_t the accumulated Adam update of the history
+    a_(r,p) H_p. -/
+lemma Ostar_fwd_t (q : Fin S) (t : ℕ) (a : Fin (t * S) → ℝ) :
+    Ostar c T (.fwd 2 q) t a
+      = ∫ ξ, Uf c t (fun k => a k * hTok c T (unflat k).2 ξ) * hTok c T q ξ ∂(stdPi (K S d T)) := by
   rw [consistent_star c T]
   unfold Form Outer.outerLim
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
@@ -38,8 +39,15 @@ lemma Ostar_fwd (q : Fin S) (a : Fin (1 * S) → ℝ) :
     unfold hR hTok
     refine sum_congr rfl fun b _ => ?_
     rw [show uStar c T (Ostar c T) ξ = pRow c T (K S d T) ξ from rfl, row_init (s0 := .emb b) rfl (emb_lt_K T b)]
-  simp only [Q, Uf, PhiRow, embA_iA, oRow_iB, oRow_iC, sHist, sCur, rgt_two, hh, Fin.sum_univ_one, rankSMap,
-    blockOf, unflat_pair]
+  simp only [Q, PhiRow, embA_iA, oRow_iB, oRow_iC, sHist, sCur, rgt_two, hh]
+
+/-- **The step-1 W_V outer function**: G_q(a) = E[ψ(Σ_p a_p H_p) H_q], ψ Adam's first step. -/
+lemma Ostar_fwd (q : Fin S) (a : Fin (1 * S) → ℝ) :
+    Ostar c T (.fwd 2 q) 1 a = ∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 =>
+      ∑ p, a (finProdFinEquiv (0, p)) * hTok c T p ξ) * hTok c T q ξ ∂(stdPi (K S d T)) := by
+  rw [Ostar_fwd_t]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  simp only [Uf, Fin.sum_univ_one, rankSMap, blockOf, unflat_pair]
   congr 2
   funext r
   rw [Subsingleton.elim (⟨r, _⟩ : Fin 1) 0]
@@ -54,17 +62,27 @@ lemma z_fm {u t : ℕ} (v : ℕ → ℝ) (p : Fin S) :
   rw [idealZ_eq]
   simp only [evIdeal, dec_idx, evIdealSlot]
 
-lemma z_za0 {u : ℕ} (v : ℕ → ℝ) : idealZ c (Ostar c T) v (pMom c T u) (idx (.za 0 : Slot S d)) = 0 := by
+lemma z_zf {m : ℕ → ℝ} (v : ℕ → ℝ) (μ : Fin 4) (t : ℕ) (p : Fin S) :
+    idealZ c (Ostar c T) v m (idx (.zf μ t p : Slot S d))
+      = Ostar c T (.fwd μ p) t (oHist c (.fwd μ p) t v (idealZ c (Ostar c T) v m)) := by
   rw [idealZ_eq]
   simp only [evIdeal, dec_idx, evIdealSlot]
+
+lemma z_za {m : ℕ → ℝ} (v : ℕ → ℝ) (t : ℕ) :
+    idealZ c (Ostar c T) v m (idx (.za t : Slot S d))
+      = Ostar c T .bwd t (oHist c .bwd t v (idealZ c (Ostar c T) v m)) := by
+  rw [idealZ_eq]
+  simp only [evIdeal, dec_idx, evIdealSlot]
+
+lemma z_za0 {u : ℕ} (v : ℕ → ℝ) : idealZ c (Ostar c T) v (pMom c T u) (idx (.za 0 : Slot S d)) = 0 := by
+  rw [z_za]
   exact Ostar_zero c T _ _
 
 /-- The step-1 W_V event at q is G_q(κ v̂_0). -/
 lemma z_zf21 {u : ℕ} (v : ℕ → ℝ) (q : Fin S) :
     idealZ c (Ostar c T) v (pMom c T u) (idx (.zf 2 1 q : Slot S d))
       = Ostar c T (.fwd 2 q) 1 (fun k => kap c T u (unflat k).2 * v (idx (.bo 0 : Slot S d))) := by
-  rw [idealZ_eq]
-  simp only [evIdeal, dec_idx, evIdealSlot]
+  rw [z_zf]
   congr 1
   funext k
   have h1 : ((unflat k).1 : ℕ) = 0 := by simp
