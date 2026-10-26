@@ -33,7 +33,7 @@ def sde_gradient_noise_scaling : Prop :=
 
 /-- Averaging independent, identically scaled centred noise over n observations divides its root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence premise is the one stated by sde_gradient_noise; this claim records the arithmetic used for both the duration-averaged first moment and batch-averaged root second moment.
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
-    Read by (generated): sde.schedule, sde.TrainingScale.moments. -/
+    Read by (generated): sde._filter_rms_scales, sde.schedule, sde.TrainingScale.moments. -/
 def sde_moment_candidate_identity : Prop :=
   ∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
 
@@ -95,7 +95,19 @@ def sde_horizon_response_identity : Prop :=
 def sde_horizon_response_scaling : Prop :=
   ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r)
 
-/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (a for slow memory, which averages its noise over the horizon; b for fixed memory) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied.
+/-- The stationary EMA m_k = sum_l (1 - beta) beta^l xi_{k-l} of independent centred per-step noise of variance s2 (s^2 / B for a batch of B, sde_gradient_noise) has variance (1 - beta) / (1 + beta) s2 (momentum_walk_ema_covariance at lag 0), which lies in [(1 - beta) s2 / 2, (1 - beta) s2]. So with the clock 1 - beta = c N^k the filtered RMS scales as the per-step noise RMS times (1 - beta)^(1/2): the slow clock B/D gives sigma B^(-1/2) (B/D)^(1/2) = sigma D^(-1/2), a fixed clock keeps sigma B^(-1/2). Exponent reading: filtered = noise + clock / 2.
+    Used by: sde._filter_rms_scales (the first moment's EMA-averaged noise: noise + clock / 2).
+    Read by (generated): sde._filter_rms_scales. -/
+def sde_filtered_noise_identity : Prop :=
+  ∀ (β s2 : ℝ), 0 ≤ β → β < 1 → 0 ≤ s2 →
+    HasSum (fun l : ℕ => ((1 - β) * β ^ l) ^ 2 * s2) ((1 - β) / (1 + β) * s2) ∧
+    (1 - β) / 2 * s2 ≤ (1 - β) / (1 + β) * s2 ∧ (1 - β) / (1 + β) * s2 ≤ (1 - β) * s2
+
+/-- Exponent reading of `sde_filtered_noise_identity` (coefficients generated from the engine). -/
+def sde_filtered_noise_scaling : Prop :=
+  ∀ (N n k : ℝ), 0 < N → Real.sqrt (N ^ k * (N ^ n) ^ 2) = N ^ ((1 : ℝ) * n + ((1 : ℝ) / 2) * k)
+
+/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a slow clock; b for fixed or hybrid memory, whose first-moment clock is fixed) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
     Used by: sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS).
     Read by (generated): sde.schedule. -/
 def sde_step_rms_identity : Prop :=

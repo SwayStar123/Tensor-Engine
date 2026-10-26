@@ -163,13 +163,34 @@ SDE_HORIZON_RESPONSE = Claim(
 """,
 )
 
+SDE_FILTERED_NOISE = Claim(
+    name="sde_filtered_noise",
+    used_by="sde._filter_rms_scales (the first moment's EMA-averaged noise: noise + clock / 2)",
+    statement=("The stationary EMA m_k = sum_l (1 - beta) beta^l xi_{k-l} of independent centred per-step noise of "
+               "variance s2 (s^2 / B for a batch of B, sde_gradient_noise) has variance (1 - beta) / (1 + beta) s2 "
+               "(momentum_walk_ema_covariance at lag 0), which lies in [(1 - beta) s2 / 2, (1 - beta) s2]. So with the "
+               "clock 1 - beta = c N^k the filtered RMS scales as the per-step noise RMS times (1 - beta)^(1/2): the "
+               "slow clock B/D gives sigma B^(-1/2) (B/D)^(1/2) = sigma D^(-1/2), a fixed clock keeps sigma B^(-1/2). "
+               "Exponent reading: filtered = noise + clock / 2."),
+    terms=((("noise", F(1)), ("clock", F(1, 2))),),
+    lean_identity="""
+∀ (β s2 : ℝ), 0 ≤ β → β < 1 → 0 ≤ s2 →
+  HasSum (fun l : ℕ => ((1 - β) * β ^ l) ^ 2 * s2) ((1 - β) / (1 + β) * s2) ∧
+  (1 - β) / 2 * s2 ≤ (1 - β) / (1 + β) * s2 ∧ (1 - β) / (1 + β) * s2 ≤ (1 - β) * s2
+""",
+    lean_scaling="""
+∀ (N n k : ℝ), 0 < N → Real.sqrt (N ^ k * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_clock} * k)
+""",
+)
+
 SDE_STEP_RMS = Claim(
     name="sde_step_rms",
     used_by="sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS)",
     statement=("One step is the learning rate times the transform output, which its homogeneity evaluates at the "
-               "filtered states' RMS scales: the first moment's (a for slow memory, which averages its noise over "
-               "the horizon; b for fixed memory) and the root second moment b. Exponent reading: step = lr + "
-               "first_contribution + second_contribution, the contributions passed already multiplied."),
+               "filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a slow "
+               "clock; b for fixed or hybrid memory, whose first-moment clock is fixed) and the root second moment b. "
+               "Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed "
+               "already multiplied (composition only; the content is in sde_filtered_noise)."),
     terms=((("lr", F(1)), ("first_contribution", F(1)), ("second_contribution", F(1))),),
     lean_identity="""
 ∀ (l x y : ℝ), Real.exp l * (Real.exp x * Real.exp y) = Real.exp (l + x + y)
@@ -622,7 +643,7 @@ SPHERE_WALK_COSINE = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
+    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
     GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )

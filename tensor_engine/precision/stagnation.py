@@ -1,7 +1,8 @@
 """Update stagnation: a weight stored in format F keeps its value when a step is below half its grid spacing.
 
 `stays` is the exact per-entry condition: since ulp(w)/|w| lies in (u, 2u], an entry surely stalls when |d| < u|w|/2
-and surely moves when |d| >= u|w|. `unchanged_fraction` sums `stays` over the format grid for Gaussian weights;
+and surely moves when |d| > u|w|
+(at |d| = u|w| a power of two keeps its even significand). `unchanged_fraction` sums `stays` over the format grid for Gaussian weights;
 `guaranteed_fraction` is the sure-stall part. `ratio` is the gauge-invariant exponent of the stored step RMS over the
 stored weight RMS; `stagnation` reports where a caller-chosen stalled fraction is reached, at caller-supplied base values
 and step law only.
@@ -32,14 +33,17 @@ DOMINANT_PART = Stated("dominant weight part",
 BASE_PHASE = Stated("weight binade phase at base",
                     "The stalled-fraction crossing holds the weight's position within its binade at the base RMS; "
                     "the exact fraction moves with log2 of the weight scale (a staircase for a constant-magnitude law).")
-STEP_SCALE = Stated("step RMS along batch and tokens",
-                    "One step's RMS is lr times the transform output at its filtered states' RMS scales "
+STEP_SCALE = Stated("stationary step RMS along batch and tokens",
+                    "The base step RMS is the stationary one at peak lr (not a first step: Adam's is sign-like, RMS "
+                    "lr). One step's RMS is lr times the transform output at its filtered states' RMS scales "
                     "(`sde.ScheduleExponents.update`): a slow first moment's noise, averaged over the horizon, is at "
                     "most its dominant scale under the stated two-moment dominance; a fixed one keeps the batch RMS.")
 KAHAN_BOUND = Stated("Kahan stall bound",
-                     "The carry into w needs the compensation c at ulp(w)/2, and c stops growing once |d| < ulp(c)/2, "
-                     "so an entry surely stalls when |d| < u ulp(w)/4 (>= u^2 |w|/4); a subnormal c (|w| < 2 min_normal "
-                     "/ u) stalls below min_subnormal/2 instead. Between u ulp(w)/4 and u ulp(w)/2 ties decide.")
+                     "The carry into w needs the compensation c at half the spacing h toward the step, and c stops "
+                     "growing once |d| < ulp(c)/2, so an entry surely stalls when |d| < u h/4; h >= u|w| in both "
+                     "directions (below a power of two h = ulp(w)/2 = u|w|), so |d| < u^2 |w|/4 suffices. If c is "
+                     "subnormal where it must carry (h/4 < min_normal), it stalls below min_subnormal/2 instead. "
+                     "Between u h/4 and u h/2 ties decide.")
 
 
 class StepLaw(Choice):
@@ -152,7 +156,7 @@ def fixes(fmt: Format) -> tuple[Fix, ...]:
         Fix("fp32 master weights", FP32.unit_roundoff / 2,
             "the step is applied to an fp32 copy and the format holds only a cast of it"),
         Fix("Kahan-compensated update", u * u / 4,
-            f"KAHAN_BOUND; needs c normal, |w| >= 2 min_normal / u = {float(2 * fmt.min_normal / u):.3g}"),
+            f"KAHAN_BOUND; c is normal where it carries for |w| >= 4 min_normal / u = {float(4 * fmt.min_normal / u):.3g}"),
         Fix("stochastic rounding", None,
             "E[SR(w + d)] = w + d, so no step stalls in expectation; each adds per-entry variance <= ulp(w)^2 / 4"),
     )
@@ -163,7 +167,7 @@ class Stagnation:
     param: str
     format: Format
     level: float                          # the stalled fraction the crossings are solved for
-    ratio: Quantity                       # stored step / weight RMS at peak lr; base None: not supplied
+    ratio: Quantity | Undetermined        # stationary stored step / weight RMS at peak lr; base None: not supplied
     crossings: dict[str, float | None]    # axis -> size where `level` of the entries stall (BASE_PHASE)
     guaranteed: dict[str, float | None]   # axis -> size where `level` of the entries surely stall (|d| < u|w|/2)
     fix_crossings: dict[str, dict[str, float | None]]    # fix name -> axis -> the same for its sure-stall bound
@@ -174,8 +178,8 @@ class Stagnation:
 def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, level: float,
                base: Mapping[str, tuple[float, float]], base_sizes: Mapping[str, float],
                training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> list[Stagnation]:
-    """One record per trainable parameter. ``base``: name -> (stored weight RMS, stored step RMS at peak lr) at
-    ``base_sizes``; a parameter missing from it gets no crossings."""
+    """One record per trainable parameter. ``base``: name -> (stored weight RMS, stationary stored step RMS at peak lr)
+    at ``base_sizes``; a parameter missing from it gets no crossings."""
     records = []
     for name, (exponent, unknown) in ratio(d, optimizer, training).items():
         weight_step = base.get(name)
@@ -188,7 +192,7 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
             why.append(f"batch and tokens: {unknown.reason}")
         if isinstance(exponent, Undetermined):
             why.append(exponent.reason)
-            records.append(Stagnation(name, fmt, level, Quantity(Mono()), {}, {}, {}, tuple(why), ()))
+            records.append(Stagnation(name, fmt, level, exponent, {}, {}, {}, tuple(why), ()))
             continue
         quantity = Quantity(exponent, None if weight_step is None else weight_step[1] / weight_step[0])
         axes = sorted(exponent.axes | set(base_sizes))

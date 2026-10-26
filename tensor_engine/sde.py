@@ -8,7 +8,7 @@ from fractions import Fraction
 
 from .assumptions import Choice, Stated
 from .calculus import MemoryClass, MemoryClocks, Transform, TransformRuleData, transform_rule_data
-from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+from .claims import (ANYTIME_RULE, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION,
                      SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
@@ -299,6 +299,17 @@ def _filter_moment_scales(memory: MemoryClass, a: Mono, b: Mono) -> tuple[Mono, 
     return (b, b) if memory is MemoryClass.FIXED else (a, b)
 
 
+def _filter_rms_scales(scale: TrainingScale, first_clock: Mono, batch: Mono,
+                       b: Mono) -> tuple[Mono | None, Mono, str | None]:
+    """RMS scales of the filtered first moment and the root second moment (with the reason the first is unresolved):
+    the first is the larger of the mean and the per-step noise averaged by its EMA clock (claim SDE_FILTERED_NOISE),
+    a for a slow clock, b for a fixed one."""
+    step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
+    first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
+                                                                                       clock=first_clock)[0])
+    return first, b, error
+
+
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     if isinstance(transform, TransformRuleData):
         return transform
@@ -465,13 +476,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 coupled_l2 = a - parameter_scale
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
-    elif custom_clocks:
-        update = Undetermined("step RMS: the filtered states' RMS is derived for the default memory clocks only")
-        step_diffusion = Undetermined("step diffusion: derived for the default memory clocks only")
     else:
-        # a slow first moment averages its noise over the horizon to the scale of a (`moments`); a fixed one keeps b
-        update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * (a if memory is MemoryClass.SLOW else b),
-                                       second_contribution=output[1] * b)[0]
+        first, second, error = _filter_rms_scales(scale, beta1, batch, b)
+        update = (Undetermined(f"step RMS: {error}") if error and output[0] else
+                  SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * (first or Mono()),
+                                        second_contribution=output[1] * second)[0])
         step_diffusion = (response if isinstance(response, Undetermined)
                           else SDE_STEP_DIFFUSION.exponent(lr=lr, response=response)[0])
     return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,

@@ -589,8 +589,35 @@ def test_step_rms_undetermined():
     # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
     exps = schedule(Elementwise(memory_class="fixed"), MEAN)
     assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
-    # nondefault clocks: the filtered states' RMS is not derived, although the declared response fixes lr
+    # a nondefault first clock (B/D)^2 averages more: filtered noise -B/2 + (B - D) = B/2 - D, mean D^-1/2 below it at
+    # the base; step = lr + (B/2 - D) - (-B/2) with the declared lr = B/2 - D/2
     data = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT))
+    declared = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
     exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5,
-                                        stationary_mean_response=HALF, integrated_covariance=Mono()))
-    assert exps.lr == HALF and isinstance(exps.update, Undetermined) and "memory clocks" in exps.update.reason
+                                        **declared))
+    assert (exps.lr, exps.update) == (HALF, Mono.of(batch="3/2", tokens="-3/2"))
+    # mean / filtered noise = (1/12) (D/B)^(1/2) crosses 1 inside the ranges: the step RMS alone is undetermined
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                                        mean_noise_ratio=1 / 12, **declared))
+    assert exps.lr == HALF and isinstance(exps.update, Undetermined)
+    assert "filtered first moment: A and noise cross" in exps.update.reason
+
+
+@pytest.mark.parametrize("batch, tokens", [(16, 4096), (64, 4096), (16, 16384)])
+@pytest.mark.parametrize("slow", [True, False])
+def test_filtered_noise_rms_simulated(batch, tokens, slow):
+    # an EMA of per-step noise of variance 1/B, clock 1 - beta = 4 B/D (slow) or 0.1 (fixed): stationary variance
+    # (1 - beta)/(1 + beta)/B (claim SDE_FILTERED_NOISE), so RMS ~ D^-1/2 (slow) or B^-1/2 (fixed)
+    from tensor_engine.claims import SDE_FILTERED_NOISE
+    one_minus_beta = 4 * batch / tokens if slow else 0.1
+    gen = torch.Generator().manual_seed(batch + tokens)
+    chains, burn = 20_000, int(12 / one_minus_beta)
+    m = torch.zeros(chains, dtype=torch.float64)
+    for _ in range(burn):
+        m = (1 - one_minus_beta) * m + one_minus_beta * torch.randn(chains, generator=gen, dtype=torch.float64) / batch ** 0.5
+    variance = one_minus_beta / (2 - one_minus_beta) / batch
+    assert abs(m.var().item() / variance - 1) <= 5 * (2 / chains) ** 0.5
+    exponent = SDE_FILTERED_NOISE.exponent(noise=Mono.of(batch="-1/2"), clock=DRIFT if slow else Mono())[0]
+    assert exponent == (Mono.of(tokens="-1/2") if slow else Mono.of(batch="-1/2"))
+    # its value up to the (1 + beta) factor, which lies in [1, 2)
+    assert 1 <= one_minus_beta / batch / variance < 2
