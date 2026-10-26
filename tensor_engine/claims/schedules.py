@@ -86,7 +86,8 @@ SDE_MOMENT_CANDIDATE = Claim(
 
 SDE_TRANSFORM_RESPONSE = Claim(
     name="sde_transform_response",
-    used_by="sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b)",
+    used_by=("sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first "
+             "moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`)"),
     statement=("A transform's declared homogeneity is evaluated by adding its already-multiplied first- and "
                "second-moment contributions. Exponent reading: response = first_contribution + "
                "second_contribution. Passing the products as inputs keeps this claim linear in exponents."),
@@ -189,9 +190,10 @@ SDE_STEP_RMS = Claim(
     name="sde_step_rms",
     used_by="sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS)",
     statement=("One step is the learning rate times the transform output, which its homogeneity evaluates at the "
-               "filtered states' RMS scales: the bias-corrected first moment's (sde_filtered_noise against the mean: a "
-               "for a clock at most B/D; b for fixed or hybrid memory, whose first-moment clock is fixed) and the root "
-               "second moment b. "
+               "filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a clock "
+               "(B/D)^p with p >= 1; the noise averaged over 1/(1 - beta) for p < 1, b for a fixed clock (fixed or "
+               "hybrid memory); times the filter's partial sum when it is not bias-corrected) and the root second "
+               "moment b. "
                "Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed "
                "already multiplied (composition only; the content is in sde_filtered_noise)."),
     terms=((("lr", F(1)), ("first_contribution", F(1)), ("second_contribution", F(1))),),

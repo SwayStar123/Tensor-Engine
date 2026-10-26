@@ -42,7 +42,7 @@ def sde_moment_candidate_scaling : Prop :=
   ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ((1 : ℝ) * s + ((-1 : ℝ) / 2) * n)
 
 /-- A transform's declared homogeneity is evaluated by adding its already-multiplied first- and second-moment contributions. Exponent reading: response = first_contribution + second_contribution. Passing the products as inputs keeps this claim linear in exponents.
-    Used by: sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b).
+    Used by: sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b, with a the executed first moment's scale: times its filter's gain, heavy ball's partial sum, `sde._filter_gain`).
     Read by (generated): sde.schedule. -/
 def sde_transform_response_identity : Prop :=
   ∀ (x y : ℝ), Real.exp (x + y) = Real.exp x * Real.exp y
@@ -108,7 +108,7 @@ def sde_filtered_noise_identity : Prop :=
 def sde_filtered_noise_scaling : Prop :=
   ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ((1 : ℝ) * n + ((1 : ℝ) / 2) * v)
 
-/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the bias-corrected first moment's (sde_filtered_noise against the mean: a for a clock at most B/D; b for fixed or hybrid memory, whose first-moment clock is fixed) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
+/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a clock (B/D)^p with p >= 1; the noise averaged over 1/(1 - beta) for p < 1, b for a fixed clock (fixed or hybrid memory); times the filter's partial sum when it is not bias-corrected) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
     Used by: sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS).
     Read by (generated): sde.schedule. -/
 def sde_step_rms_identity : Prop :=
