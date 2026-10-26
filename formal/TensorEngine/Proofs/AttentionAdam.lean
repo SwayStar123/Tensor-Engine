@@ -45,8 +45,8 @@ theorem attention_adam_init_pivots_identity_holds : attention_adam_init_pivots_i
   exact ⟨Programs.AttentionAdam.Prog.pivot_fo_init T hc hx, fun hT => Programs.AttentionAdam.Prog.pivot_bo0 T hc hT⟩
 
 theorem attention_adam_one_position_limit_identity_holds : attention_adam_one_position_limit_identity := by
-  intro d c hc hx hη hβ0 hβ1 hdl T t ht
-  exact Programs.AttentionAdam.Prog.limits_one_position hc hx hη hβ0 hβ1 hdl T t ht
+  exact ⟨Programs.AttentionAdam.Prog.one_position_witness, fun c hc hx hη hβ0 hβ1 hdl T t ht =>
+    Programs.AttentionAdam.Prog.limits_one_position hc hx hη hβ0 hβ1 hdl T t ht⟩
 
 theorem attention_adam_step1_pivots_fail_identity_holds : attention_adam_step1_pivots_fail_identity := by
   intro S d c T hc hS hT

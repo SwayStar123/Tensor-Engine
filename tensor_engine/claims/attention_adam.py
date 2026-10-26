@@ -257,9 +257,13 @@ ATTENTION_ADAM_ONE_POSITION_LIMIT = Claim(
                "Adam's update by a term of the sign of the entry (`adS_flip_pos`), so E[Uf_(t+1)(h H) H] changes. "
                "Transposed at t + 1: v_(t+1) reads the forward G-var Ŷ_t through its newest readout gradient, which "
                "none of v_0, ..., v_t reads, so v_(t+1) is no fixed combination of them. The softmax is trivial at "
-               "one position; for S ≥ 2 the hypothesis fails (`attention_adam_step1_pivots_fail`)."),
+               "one position; for S ≥ 2 the hypothesis fails (`attention_adam_step1_pivots_fail`). The hypotheses "
+               "hold for d = 1, x = 1, the logistic loss with label 1, η = 1, β = (0.9, 0.999), ε = 10⁻³ (first "
+               "conjunct)."),
     terms=(),
     lean_identity="""
+(∃ c : Programs.AttentionAdam.Prog.Cfg 1 1, Programs.AttentionAdam.Prog.Reg c ∧ LinearIndependent ℝ c.x ∧
+  c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ ∀ f, c.dl 0 f ≠ 0) ∧
 ∀ {d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg 1 d), Programs.AttentionAdam.Prog.Reg c →
   LinearIndependent ℝ c.x → c.adam.η ≠ 0 → 0 ≤ c.adam.β₁ → c.adam.β₁ < 1 → (∀ f, c.dl 0 f ≠ 0) →
   ∀ T t, t ≤ T →

@@ -10,6 +10,7 @@
      fixed combination of v_0, ..., v_t (`limit_span_of_pivot_zero`), which flipping Ŷ_t contradicts. -/
 import TensorEngine.Proofs.AttentionAdam.StepOne
 import TensorEngine.Proofs.Programs.Adam.Pivots
+import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset
 
@@ -341,5 +342,16 @@ theorem pivots_one (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.�
           (fun s hs => (ih s (by omega)).1 (hlt (by simp only [Slot.major]; omega) hK))
           ((ih t (by omega)).2 (hlt (by simp only [Slot.major]; omega) hK)),
         fun hK => pivot_bo_succ hc hη hβ0 hβ1 hdl hK ((ih t (by omega)).1 (hlt (by simp only [Slot.major]; omega) hK))⟩
+
+/-- **The hypotheses of `pivots_one` are satisfiable**: one token x = 1 (d = 1), the logistic loss with label 1,
+    η = 1, β₁ = 9/10, β₂ = 999/1000, ε = 1/1000. -/
+theorem one_position_witness : ∃ c : Cfg 1 1, Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧
+    c.adam.β₁ < 1 ∧ ∀ f, c.dl 0 f ≠ 0 :=
+  ⟨{ adam := { act := id, dact := fun _ => 1, dl := id, η := 1, β₁ := 9 / 10, β₂ := 999 / 1000, ε := 1 / 1000 }
+     dl := fun _ => GenX.ylogistic 1
+     x := fun _ _ => 1 },
+    ⟨fun _ => GenX.lip_ylogistic 1, by norm_num, by norm_num, by norm_num⟩,
+    linearIndependent_unique_iff.2 fun h => one_ne_zero (congrFun h 0), one_ne_zero, by norm_num, by norm_num,
+    GenX.ylogistic_ne_zero one_ne_zero⟩
 
 end TensorEngine.Programs.AttentionAdam.Prog
