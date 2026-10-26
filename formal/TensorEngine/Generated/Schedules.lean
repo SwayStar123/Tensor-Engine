@@ -108,7 +108,7 @@ def sde_filtered_noise_identity : Prop :=
 def sde_filtered_noise_scaling : Prop :=
   ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ((1 : ℝ) * n + ((1 : ℝ) / 2) * v)
 
-/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the bias-corrected first moment's (sde_filtered_noise against the mean: a for a clock at most B/D; b for fixed or hybrid memory, whose first-moment clock is fixed) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
+/-- One step is the learning rate times the transform output, which its homogeneity evaluates at the filtered states' RMS scales: the first moment's (sde_filtered_noise against the mean: a for a clock (B/D)^p with p >= 1; the noise averaged over 1/(1 - beta) for p < 1, b for a fixed clock (fixed or hybrid memory); times the filter's partial sum when it is not bias-corrected) and the root second moment b. Exponent reading: step = lr + first_contribution + second_contribution, the contributions passed already multiplied (composition only; the content is in sde_filtered_noise).
     Used by: sde.schedule (update = lr + p_a s_1 + p_b b: one step's entry RMS).
     Read by (generated): sde.schedule. -/
 def sde_step_rms_identity : Prop :=

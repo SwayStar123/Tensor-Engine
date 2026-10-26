@@ -98,8 +98,9 @@ FILTERED_RMS = Stated(
     "filtered step RMS",
     "One step's RMS is lr times the transform output at its states' RMS: the bias-corrected first moment's RMS^2 is "
     "its mean^2 plus independent per-step noise times the EMA's squared-weight sum over the run, with the clock's "
-    "constant and the factor 1/(1+beta) dropped where the clock is compared with 1/steps; mean and filtered noise are "
-    "compared with the same base ratio A/sigma as the two-moment dominance.",
+    "constant and the factor 1/(1+beta) dropped: so only a clock that is a power of B/D is compared with 1/steps; "
+    "mean and filtered noise are compared with the same base ratio A/sigma as the two-moment dominance; an "
+    "uncorrected filter multiplies the state by its partial sum (heavy ball: Theta(min(steps, 1/(1 - beta)))).",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -300,37 +301,44 @@ def _filter_moment_scales(memory: MemoryClass, a: Mono, b: Mono) -> tuple[Mono, 
     return (b, b) if memory is MemoryClass.FIXED else (a, b)
 
 
-def _averaging(clock: Mono, scale: TrainingScale) -> tuple[Mono | None, str | None]:
-    """Exponent of a bias-corrected EMA's squared-weight sum over the run's steps (claim SDE_FILTERED_NOISE):
-    Theta(max(1 - beta, 1 / steps)), with 1 / steps = B/D. A clock (B/D)^p is the larger for p <= 1 (many steps);
-    another is compared at the corners of the stated axis ranges, constants dropped (FILTERED_RMS)."""
+def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
+    """Exponent of max(1 - beta, 1 / steps), 1 / steps = B/D (claim SDE_FILTERED_NOISE). A clock (B/D)^p is the larger
+    for p <= 1 (many steps); any other clock is only comparable up to the constants dropped (FILTERED_RMS)."""
     p = clock.get("batch")
-    if clock == H * p:
-        return (clock if p <= 1 else H), None
-    ranges = dict((axis, (low, high)) for axis, low, high in scale.axis_ranges)
-    gap = clock - H
-    missing = sorted(axis for axis in gap.axes if axis not in ranges)
-    if missing:
-        return None, f"EMA clock {clock} against 1/steps: no range stated for {', '.join(missing)}"
-    axes = sorted(gap.axes)
-    logs = [sum(float(gap.get(axis)) * math.log(value) for axis, value in zip(axes, point))
-            for point in itertools.product(*(ranges[axis] for axis in axes))]
-    if min(logs) > LOG_RATIO_BOUNDARY_TOL:
-        return clock, None
-    if max(logs) < -LOG_RATIO_BOUNDARY_TOL:
-        return H, None
-    return None, f"EMA clock {clock} and 1/steps cross or meet inside the stated axis ranges"
+    if clock != H * p:
+        return None, f"EMA clock {clock} is not a power of B/D, so it is not comparable with 1/steps"
+    return (clock if p <= 1 else H), None
 
 
-def _filter_rms(scale: TrainingScale, first_clock: Mono, batch: Mono) -> tuple[Mono | None, str | None]:
-    """RMS scale of the bias-corrected filtered first moment, or why it is unresolved: the larger of the mean and the
-    per-step noise averaged over the EMA's effective count (`_averaging`)."""
-    averaging, error = _averaging(first_clock, scale)
+def _filter_gain(data: TransformRuleData, clock: Mono, averaging: Mono) -> tuple[Mono | None, str | None]:
+    """Exponent of the executed first moment over the bias-corrected EMA: its filter's partial sum over the run unless
+    the transform divides it out. A geometric filter h_j = c r^j sums to c (1 - r^k) / (1 - r), Theta(c / averaging),
+    with c = 1 (heavy ball) or 1 - r (an EMA)."""
+    if data.bias_corrected:
+        return Mono(), None
+    try:
+        filters = [data.momentum_filter(betas) for betas in ((0.9, 0.99), (0.5, 0.99))]
+    except NotImplementedError:
+        return None, f"transform {data} declares no executed momentum filter"
+    if all(math.isclose(a, c) and math.isclose(c, 1.0) for a, c, _ in filters):
+        return -averaging, None
+    if all(math.isclose(a, c) and math.isclose(c, 1 - r) for a, c, r in filters):
+        return clock - averaging, None
+    return None, f"transform {data}: first-moment filter {filters[0]} is neither an EMA nor heavy ball"
+
+
+def _filter_rms(data: TransformRuleData, scale: TrainingScale, first_clock: Mono,
+                batch: Mono) -> tuple[Mono | None, str | None]:
+    """RMS scale of the executed first moment, or why it is unresolved: the larger of the mean and the per-step noise
+    averaged over the EMA's effective count (`_averaging`), times the filter's gain (`_filter_gain`)."""
+    averaging, error = _averaging(first_clock)
+    gain, error = (None, error) if error else _filter_gain(data, first_clock, averaging)
     if error:
         return None, error
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
-    return scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
-                                                                                averaging=averaging)[0])
+    first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
+                                                                                       averaging=averaging)[0])
+    return (None, error) if error else (first + gain, None)
 
 
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
@@ -496,11 +504,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if isinstance(lr, Undetermined):
         update = lr
     else:
-        first, error = _filter_rms(scale, beta1, batch) if output[0] else (Mono(), None)
+        first, error = _filter_rms(data, scale, beta1, batch) if output[0] else (Mono(), None)
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:
-            assumptions.append(FILTERED_RMS)
+            if output[0]:
+                assumptions.append(FILTERED_RMS)
             update = SDE_STEP_RMS.exponent(lr=lr, first_contribution=output[0] * first,
                                            second_contribution=output[1] * b)[0]
     return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
