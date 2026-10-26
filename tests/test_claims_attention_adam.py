@@ -16,12 +16,12 @@ import torch
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_MATRIX_INVARIANT,
-                                  ATTENTION_ADAM_OUTER_CONSISTENT,
+                                  ATTENTION_ADAM_ONE_POSITION_LIMIT, ATTENTION_ADAM_OUTER_CONSISTENT,
                                   ATTENTION_ADAM_RANK_S_OUTER,
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
-                                  ATTENTION_ADAM_RUN_EXECUTED,
+                                  ATTENTION_ADAM_RUN_EXECUTED, ATTENTION_ADAM_STEP1_PIVOTS_FAIL,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED,
-                                  ATTENTION_ADAM_T_STEPS_LIMIT,
+                                  ATTENTION_ADAM_INIT_LIMIT,
                                   ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -39,7 +39,8 @@ def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT, ATTENTION_ADAM_INIT_PIVOTS):
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_LIMIT, ATTENTION_ADAM_INIT_PIVOTS,
+                  ATTENTION_ADAM_ONE_POSITION_LIMIT, ATTENTION_ADAM_STEP1_PIVOTS_FAIL):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 
@@ -67,6 +68,51 @@ def test_wo_forward_pivots_need_independent_tokens():
         assert (emp - lim).abs().max() < 0.15 * lim.abs().max()
         emp, lim = _wo_input_grams(3, 2, 300, seed)
         assert torch.linalg.matrix_rank(lim) == 2 and torch.linalg.matrix_rank(emp) == 2   # d < S: a zero pivot
+
+
+
+def _wo_pivots(S, T, n, seed):
+    """Squared Cholesky pivots of the empirical Grams (1/n) of the W_O inputs of the shipped `EngineOptimizer` Adam run
+    (mult gauge, orthonormal tokens, d = 3, logistic loss with label 1, so ℓ' never vanishes): forward A_tp (t <= T,
+    p < S, in index order) and transposed v_t (t < T)."""
+    gen = torch.Generator().manual_seed(seed)
+    x = torch.linalg.qr(torch.randn(3, 3, generator=gen, dtype=D))[0][:S]
+    H = x @ torch.randn(n, 3, generator=gen, dtype=D).T
+    params = [torch.randn(n, n, generator=gen, dtype=D).requires_grad_() for _ in range(4)]
+    params.append(torch.randn(n, generator=gen, dtype=D).requires_grad_())
+    lrs = [ETA / math.sqrt(n)] * 4 + [ETA]
+    epss = [EPS0 / (n * math.sqrt(n))] * 4 + [EPS0 / n]
+    opt = EngineOptimizer([{"params": [p], "lr": lr, "eps": e, "direction": "adam"}
+                           for p, lr, e in zip(params, lrs, epss)], betas=BETAS)
+    fwd, bwd = [], []
+    for t in range(T + 1):
+        Q, K, V = (H @ params[m].T / math.sqrt(n) for m in range(3))
+        A = attend(causal_softmax(torch_ops.contract(Q.unsqueeze(0), K.unsqueeze(0), 1, 1.0 / n)), V.unsqueeze(0))[0]
+        fwd.append(A.detach().clone())
+        if t == T:
+            break
+        bwd.append(params[4].detach().clone().unsqueeze(0))
+        opt.zero_grad()
+        torch.nn.functional.softplus(-(A @ params[3].T / math.sqrt(n) @ params[4] / n)).sum().backward()
+        opt.step()
+    pivots = lambda X: torch.diagonal(torch.linalg.cholesky(X @ X.T / n)) ** 2
+    return pivots(torch.cat(fwd)), pivots(torch.cat(bwd))
+
+
+def test_wo_pivots_one_position_only():
+    """At S = 1 every forward and transposed W_O pivot (here T = 3) is positive and, relative to the first, does not
+    shrink from n = 512 to n = 2048, as for a nonzero limit (`attention_adam_one_position_limit`). For S = 2 the
+    step-1 input at p = 1 adds no direction: its pivot is ~0 at finite n (a finite-width check of
+    `attention_adam_step1_pivots_fail`, not of the limit), while the one at p = 0 is not."""
+    for seed in range(3):
+        rel = []
+        for n in (512, 2048):
+            fwd, bwd = _wo_pivots(1, 3, n, seed)
+            rel.append(torch.cat([fwd / fwd[0], bwd / bwd[0]]))
+        assert (rel[0] > 0).all() and (rel[1] > 0.5 * rel[0]).all()
+        two, _ = _wo_pivots(2, 1, 1024, seed)
+        assert two[2] > 0.02 * two[0]
+        assert two[3] < 1e-5 * two[0]
 
 
 def _program(H, W, v0, y, T, betas):

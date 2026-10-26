@@ -1,5 +1,7 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
+import TensorEngine.Proofs.AttentionAdam.Limit
+import TensorEngine.Proofs.AttentionAdam.PivotVanish
 
 namespace TensorEngine
 
@@ -35,12 +37,20 @@ theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_co
   intro S d c T hc
   exact ⟨Programs.AttentionAdam.Prog.outerPL_star T hc, Programs.AttentionAdam.Prog.consistent_star c T⟩
 
-theorem attention_adam_t_steps_limit_identity_holds : attention_adam_t_steps_limit_identity := by
-  intro S d c T hc hx hP t ht
-  exact Programs.AttentionAdam.Prog.limits_of_pivots hc hx hP t ht
+theorem attention_adam_init_limit_identity_holds : attention_adam_init_limit_identity := by
+  intro S d c hc hx
+  exact Programs.AttentionAdam.Prog.limits_init hc hx
 
 theorem attention_adam_init_pivots_identity_holds : attention_adam_init_pivots_identity := by
   intro S d c T hc hx
   exact ⟨Programs.AttentionAdam.Prog.pivot_fo_init T hc hx, fun hT => Programs.AttentionAdam.Prog.pivot_bo0 T hc hT⟩
+
+theorem attention_adam_one_position_limit_identity_holds : attention_adam_one_position_limit_identity := by
+  exact ⟨Programs.AttentionAdam.Prog.one_position_witness, fun c hc hx hη hβ0 hβ1 T hdl t ht =>
+    Programs.AttentionAdam.Prog.limits_one_position hc hx hη hβ0 hβ1 T hdl t ht⟩
+
+theorem attention_adam_step1_pivots_fail_identity_holds : attention_adam_step1_pivots_fail_identity := by
+  intro S d c T hc hS hT
+  exact Programs.AttentionAdam.Prog.step1_pivots_fail hc hS hT
 
 end TensorEngine

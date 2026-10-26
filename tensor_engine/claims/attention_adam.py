@@ -5,7 +5,8 @@ from .core import Claim
 
 AREA = "AttentionAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge",
-                "TensorEngine.Proofs.AttentionAdam.Limit")
+                "TensorEngine.Proofs.AttentionAdam.MomLim",
+                "TensorEngine.Proofs.Programs.InProb.Prob")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ATTENTION_ADAM_RANK_S_OUTER = Claim(
@@ -28,7 +29,7 @@ ATTENTION_ADAM_RANK_S_OUTER = Claim(
 
 ATTENTION_ADAM_RANK_S_OUTER_REGULAR = Claim(
     name="attention_adam_rank_s_outer_regular",
-    used_by="`attention_adam_outer_consistent` and `attention_adam_t_steps_limit`: Lipschitz outer functions",
+    used_by="`attention_adam_outer_consistent` and the limit lemmas: Lipschitz outer functions",
     statement=("When `0 < beta2 < 1` and epsilon is positive, the rank-S scalar-history map is bounded and globally "
                "Lipschitz; its Lipschitz constant is at most S times the scalar-history Lipschitz constant."),
     terms=(),
@@ -121,7 +122,7 @@ _Z = "Programs.AttentionAdam.Prog.aZ c T Ws"
 
 ATTENTION_ADAM_T_STEPS_EXECUTED = Claim(
     name="attention_adam_t_steps_executed",
-    used_by="`attention_adam_t_steps_limit`: T executed Adam steps of attention are a GenX program with outer events",
+    used_by="`attention_adam_init_limit`, `attention_adam_one_position_limit`: the executed run is a GenX program",
     statement=("Exact, every width n and every weight value. The attention network of `attention_limit` (frozen tokens "
                "H_p = Σ_c x_pc u_c, one causal head, W_Q, W_K, W_V, W_O with multiplier 1/√n, outputs f_p = ⟨v, "
                "Y_p⟩_n, loss derivatives `dl p`) trained by `AttentionAdam.run` (the shipped Adam) with lr η/√n, eps "
@@ -163,7 +164,7 @@ ATTENTION_ADAM_T_STEPS_EXECUTED = Claim(
 
 ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
     name="attention_adam_outer_consistent",
-    used_by="the ideal program of `attention_adam_t_steps_limit` exists",
+    used_by="the ideal program of `attention_adam_init_limit` and `attention_adam_one_position_limit` exists",
     statement=("If every ℓ_p' is Lipschitz, 0 < β₂ < 1 and ε > 0 (`Prog.Reg`), the family `Prog.Ostar` of limit outer "
                "functions (one per outer event: the forward uses of W_Q, W_K, W_V, W_O at each step and position, the "
                "transposed use of W_O at each step; each a function of the row's history in ℝ^(tS)) is Lipschitz "
@@ -177,53 +178,41 @@ ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
 """,
 )
 
-ATTENTION_ADAM_T_STEPS_LIMIT = Claim(
-    name="attention_adam_t_steps_limit",
-    used_by="the width limit of softmax attention along T μP Adam steps (conditional on the W_O pivots)",
-    statement=("Probabilistic, n → ∞ with S, d, T fixed, the program's arrays iid N(0, 1). The run of "
-               "`attention_adam_t_steps_executed`, under `Prog.Reg`, LINEARLY INDEPENDENT token inputs x_p, and "
-               "nonzero limit pivots (`Prog.pPiv`, ideal program of `Prog.Ostar`) of the W_O uses of the steps t ≥ 1 "
-               "(forward on A_tp, transposed on v_t). Then for t ≤ T the executed outputs, scores and attention "
-               "weights, and for t < T the executed attendBackP, converge in probability to `Prog.momLim` and to the "
-               "causal softmax of the limit scores. Independence forces S ≤ d; with it the step-0 W_O pivots hold "
-               "(`attention_adam_init_pivots`), so for T = 0 the limit needs nothing beyond `Prog.Reg` and "
-               "independence. Checked numerically, not proved: when rank X < S some step-0 pivot vanishes (the limit "
-               "Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). Remark, not a "
-               "result: at a stationary point (ℓ' ≡ 0, so v_1 = v_0) a step-1 transposed pivot vanishes. NOT proved: "
-               "for T ≥ 1, that the pivots of the steps t ≥ 1 are nonzero for some configuration (the witness is "
-               "open); S → ∞; several heads; a trained embedding."),
+ATTENTION_ADAM_INIT_LIMIT = Claim(
+    name="attention_adam_init_limit",
+    used_by="the width limit of the attention network of `attention_adam_t_steps_executed` at initialization (T = 0)",
+    statement=("Probabilistic, n → ∞ with S, d fixed, the program's arrays iid N(0, 1). The network of "
+               "`attention_adam_t_steps_executed` before any step (T = 0), under `Prog.Reg` and LINEARLY INDEPENDENT "
+               "token inputs x_p (which forces S ≤ d): the executed outputs, scores and attention weights converge in "
+               "probability to `Prog.momLim` and the causal softmax of the limit scores. This is the content of the "
+               "Lean lemma `Prog.limits_of_pivots` (any T, under nonzero W_O pivots of the steps t ≥ 1) that holds "
+               "unconditionally: the step-0 pivots hold (`attention_adam_init_pivots`); at one position the lemma "
+               "holds for every T (`attention_adam_one_position_limit`); for S ≥ 2 and T ≥ 1 its hypothesis fails "
+               "for every configuration (`attention_adam_step1_pivots_fail`), so it says nothing about softmax "
+               "attention trained by Adam. That limit needs `RankStableG` without nonzero pivots (the step-1 W_O "
+               "inputs read the moments, so `GenX.rankStableG_of_degMomentFree` does not apply) or a master theorem "
+               "without rank stability. Checked numerically, not proved: when rank X < S some step-0 pivot vanishes "
+               "(the limit Gram of the step-0 W_O inputs is (P X)(P X)ᵀ, P lower triangular, then singular). NOT "
+               "proved: the Adam-trained limit for S ≥ 2; S → ∞; several heads; a trained embedding."),
     terms=(),
     lean_identity="""
-∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d), Programs.AttentionAdam.Prog.Reg c →
   LinearIndependent ℝ c.x →
-  (∀ t', 1 ≤ t' →
-    (∀ p : Fin S, Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d)
-        < Programs.AttentionAdam.Prog.K S d T →
-      Programs.AttentionAdam.Prog.pPiv c T
-        (Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d))) ∧
-    (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)
-        < Programs.AttentionAdam.Prog.K S d T →
-      Programs.AttentionAdam.Prog.pPiv c T
-        (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)))) →
-  ∀ t ≤ T,
     (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
-        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p)
-      (Programs.AttentionAdam.Prog.momLim c T (.fm t p))) ∧
+        (Programs.AttentionAdam.Prog.exRun c 0 Ws 0).weights (Programs.AttentionAdam.Prog.Htok c 0 Ws) p)
+      (Programs.AttentionAdam.Prog.momLim c 0 (.fm 0 p))) ∧
     (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
-        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
-      (Programs.AttentionAdam.Prog.momLim c T (.sc t p q))) ∧
+        (Programs.AttentionAdam.Prog.exRun c 0 Ws 0).weights (Programs.AttentionAdam.Prog.Htok c 0 Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c 0 (.sc 0 p q))) ∧
     (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
-        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
-      (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c T (.sc t p k)) q)) ∧
-    (t < T → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
-        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
-      (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
+        (Programs.AttentionAdam.Prog.exRun c 0 Ws 0).weights (Programs.AttentionAdam.Prog.Htok c 0 Ws) p q)
+      (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 0 (.sc 0 p k)) q))
 """,
 )
 
 ATTENTION_ADAM_INIT_PIVOTS = Claim(
     name="attention_adam_init_pivots",
-    used_by="the step-0 part of the pivot hypothesis of `attention_adam_t_steps_limit`",
+    used_by="`attention_adam_init_limit` (the step-0 pivots of `Prog.limits_of_pivots`)",
     statement=("If every ℓ_p' is Lipschitz, 0 < β₂ < 1, ε > 0 (`Prog.Reg`) and the token inputs x_p are linearly "
                "independent, the limit pivots (`Prog.pPiv`) of the step-0 forward uses of W_O (on A_0p) are nonzero, "
                "and so is that of the step-0 transposed use (on v_0) when T ≥ 1. The W_V inputs H_p are linear in the "
@@ -241,8 +230,79 @@ ATTENTION_ADAM_INIT_PIVOTS = Claim(
 """,
 )
 
+ATTENTION_ADAM_ONE_POSITION_LIMIT = Claim(
+    name="attention_adam_one_position_limit",
+    used_by="satisfiability of the pivot hypothesis of `Prog.limits_of_pivots` for T ≥ 1 (one position only)",
+    statement=("Probabilistic, n → ∞, the program's arrays iid N(0, 1). A satisfiability case, not an "
+               "attention-learning result: with one position (S = 1, any d) the attention weight is 1 and W_Q, W_K "
+               "never move. For any number of steps T, under `Prog.Reg`, x_0 ≠ 0 (equivalent to LinearIndependent "
+               "at S = 1), η ≠ 0, 0 ≤ β₁ < 1 and ℓ'_0 nonzero at the limit outputs f_t (`Prog.momLim`, t < T: e.g. "
+               "the logistic loss, or the squared loss whenever the limit outputs avoid the target), the executed "
+               "outputs, scores and attention weights after t ≤ T steps and attendBackP for t < T of "
+               "`attention_adam_t_steps_executed` converge in probability to `Prog.momLim`, with no pivot "
+               "hypothesis: every W_O pivot is nonzero (`pivots_one`). Forward at t + 1: the newest W_V history "
+               "entry is affine in the Gaussian G-var v̂_t of the transposed use at t, which comes after every earlier "
+               "forward use, and flipping its sign moves Adam's update by a term of the sign of the entry "
+               "(`adS_flip_pos`), so E[Uf_(t+1)(h H) H] changes. Transposed at t + 1: v_(t+1) reads the forward G-var "
+               "Ŷ_t through its newest readout gradient, which none of v_0, ..., v_t reads, so v_(t+1) is no fixed "
+               "combination of them. Remark, not a result: at a stationary point (ℓ'_0(f_t) = 0, so v_(t+1) = v_t) "
+               "a transposed pivot vanishes, which is why ℓ'_0 ≠ 0 at the limit outputs is assumed. For S ≥ 2 the "
+               "hypothesis fails (`attention_adam_step1_pivots_fail`). The hypotheses hold for d = 1, x = 1, the "
+               "logistic loss with label 1, η = 1, β = (0.9, 0.999), ε = 10⁻³ (first conjunct)."),
+    terms=(),
+    lean_identity="""
+(∃ c : Programs.AttentionAdam.Prog.Cfg 1 1, Programs.AttentionAdam.Prog.Reg c ∧ LinearIndependent ℝ c.x ∧
+  c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧
+  ∀ T, ∀ t < T, c.dl 0 (Programs.AttentionAdam.Prog.momLim c T (.fm t 0)) ≠ 0) ∧
+∀ {d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg 1 d), Programs.AttentionAdam.Prog.Reg c →
+  LinearIndependent ℝ c.x → c.adam.η ≠ 0 → 0 ≤ c.adam.β₁ → c.adam.β₁ < 1 →
+  ∀ T, (∀ t < T, c.dl 0 (Programs.AttentionAdam.Prog.momLim c T (.fm t 0)) ≠ 0) →
+  ∀ t ≤ T,
+    (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p)
+      (Programs.AttentionAdam.Prog.momLim c T (.fm t p))) ∧
+    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.sc t p q))) ∧
+    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c T (.sc t p k)) q)) ∧
+    (t < T → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+        (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q)
+      (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
+""",
+)
+
+ATTENTION_ADAM_STEP1_PIVOTS_FAIL = Claim(
+    name="attention_adam_step1_pivots_fail",
+    used_by="statement quality: why `attention_adam_init_limit` is stated for T = 0 (S ≥ 2 has no trained limit)",
+    statement=("For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and T ≥ 1, the pivot "
+               "hypothesis of the Lean lemma `Prog.limits_of_pivots` fails: the limit pivots of the step-1 forward "
+               "uses of W_O at positions 0 and 1 are not both nonzero. The step-0 W_V gradient is rank one (every position's "
+               "backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event "
+               "at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p "
+               "H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for "
+               "one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to "
+               "span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero "
+               "pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py."),
+    terms=(),
+    lean_identity="""
+∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c → 2 ≤ S → 1 ≤ T →
+  ¬ ∀ t', 1 ≤ t' →
+    (∀ p : Fin S, Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d)
+        < Programs.AttentionAdam.Prog.K S d T →
+      Programs.AttentionAdam.Prog.pPiv c T
+        (Programs.AttentionAdam.Prog.idx (.fo t' p : Programs.AttentionAdam.Prog.Slot S d))) ∧
+    (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)
+        < Programs.AttentionAdam.Prog.K S d T →
+      Programs.AttentionAdam.Prog.pPiv c T
+        (Programs.AttentionAdam.Prog.idx (.bo t' : Programs.AttentionAdam.Prog.Slot S d)))
+""",
+)
+
 CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
           ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-          ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_T_STEPS_LIMIT,
-          ATTENTION_ADAM_INIT_PIVOTS)
+          ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_LIMIT,
+          ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_ONE_POSITION_LIMIT,
+          ATTENTION_ADAM_STEP1_PIVOTS_FAIL)

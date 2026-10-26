@@ -185,8 +185,9 @@ ATTENTION_T_STEPS_LIMIT = Claim(
 "first-step loss gradient at the attention probabilities dP_0 = ⟨gA_0, V_0⟩_n is a contraction of "
                "independent Gaussians (limit 0). So the engine's maximal-update envelope for W_Q / W_K is not attained "
                "at step 1, because this alignment coefficient dP_0 vanishes (feature learning in attention is delayed "
-               "by one step); W_V / W_O attain theirs at step 0. Not covered: S → ∞, trained embeddings (frozen here), several heads; Adam is "
-               "`attention_adam_t_steps_limit` (conditional on the W_O pivots of steps t ≥ 1)."),
+               "by one step); W_V / W_O attain theirs at step 0. Not covered: S → ∞, trained embeddings (frozen here), several heads; Adam: "
+               "`attention_adam_init_limit` (T = 0), `attention_adam_one_position_limit` (S = 1); for S ≥ 2 its "
+               "trained limit is open (`attention_adam_step1_pivots_fail`)."),
     terms=(),
     lean_identity="""
 ∀ {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ), (∀ p, Programs.GenX.Lip (dl p)) →

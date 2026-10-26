@@ -970,8 +970,8 @@ network form is restated only for the B = 1 MLP instances (`*_network_law`).
   and dP after T steps (`attention_limit`, `attention_t_steps_limit`); at init the scores → 0 and attention is uniform
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
-  late (step 1 and 2 proved for d = S orthonormal tokens: `attention_step2_limit_general`). Adam: `attention_adam_t_steps_limit`,
-  conditional on t ≥ 1 W_O pivots. Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding,
+  late (step 1 and 2 proved for d = S orthonormal tokens: `attention_step2_limit_general`). Adam: one position at every T
+  (`attention_adam_one_position_limit`); S ≥ 2, T ≥ 1 open (`attention_adam_step1_pivots_fail`). Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding,
   several heads
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
@@ -1116,8 +1116,10 @@ T2 (attention):
   bounded and Lipschitz for positive epsilon. Task 12: the outer-event GenX program and its execution induction
   (`attention_adam_t_steps_executed`, engine μP Adam rates), consistent outer functions (`attention_adam_outer_consistent`),
   step-0 W_O pivots from independent tokens (`attention_adam_init_pivots`, via the generic `GenX.pivot_ne_of_linear`), and
-  the limit of outputs, scores, attention weights and attendBackP under nonzero W_O pivots at t ≥ 1
-  (`attention_adam_t_steps_limit`; unconditional beyond Reg and independence for T = 0). Open: the t ≥ 1 pivot witness.
+  the limit of outputs, scores, attention weights and attendBackP for T = 0 (`attention_adam_init_limit`) and, at every
+  T, for one position (`attention_adam_one_position_limit`). For S ≥ 2, T ≥ 1 a step-1 W_O pivot is 0 in the limit for every configuration
+  (`attention_adam_step1_pivots_fail`), so the pivot-conditioned limit is vacuous there; open: a master theorem without
+  rank stability.
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).
