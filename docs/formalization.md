@@ -1021,7 +1021,8 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   ⟨H₁,H₂⟩ = Γ ≠ δ, score₂ = −η(ΓdS₁ + dS₁Γᵀ + 2ΓdS₁Γᵀ) in every head; the executed scores and Gram converge; for S = 2,
   y = e₀, score₂(1,0) = 2Hη³(60H²η³ − 15Hη² − 4), nonzero at η = ½ for every H ≥ 1 (and zero at one η > 0). Generic
   zero-pivot toolkit for limit Gram tables (`AttentionLimit/{Classes,LinForm,Recon}.lean`: `Z_gauss`,
-  `lin_gauss_cls_eq`), exact row-map oracle `_limit_exact` (tests/tp_helpers.py). Not covered: repeated tokens, T > 2
+  `lin_gauss_cls_eq`), exact row-map oracle `_limit_exact` (tests/tp_helpers.py). Any token matrix x with token Gram G
+  (`heads_step2_tokens`; `heads_step2_limit` is G = δ); repeated-token witness 32H(H²+3)/81. Not covered: T > 2
 - Not covered: S → ∞, H → ∞, Adam with attention, steps ≥ 2 for the scores, a Float differential of the heads network (round 6, T2: Adam's
   first-update calculus and the algebra of the step-2 closed form, `attention_adam_first_step`, `attention_step2_closed_form`, below; neither
   is a statement about the limit `attnMomStar` or Adam inside the attention program)
