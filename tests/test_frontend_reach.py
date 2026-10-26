@@ -314,3 +314,57 @@ def test_softmax_over_flattened_tokens_rejects():
 def test_activation_input_passed_by_keyword():
     traced = _trace(lambda self, y: F.gelu(approximate="tanh", input=y))
     assert next(op for op in traced.graph.ops if op.kind == "act").attrs["fn"] == "gelu_tanh"
+
+
+class _Grouped(nn.Module):
+    def __init__(self, width, affine=True):
+        super().__init__()
+        self.conv = nn.Conv2d(3, width, 3, padding=1)
+        self.norm = nn.GroupNorm(4, width, affine=affine)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, image):
+        return self.out(F.silu(self.norm(self.conv(image))).mean((2, 3)))
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("affine", [True, False])
+def test_group_norm_is_a_norm_over_each_channel_group_and_the_positions(use_export, affine):
+    """nn.GroupNorm under FX, F.group_norm under Dynamo: a fixed group count, growing channels per group."""
+    traced = trace(lambda width: _Grouped(width, affine), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16),
+                   {"image": "BCHW"}, use_export=use_export)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert (norm.attrs["stats"], norm.attrs["groups"], norm.attrs["norm_kind"]) == ("groups", 4, "layer")
+    assert (norm.param is not None) == affine
+
+
+class _Spatial(nn.Module):
+    """diffusers' UNet pieces: tokens back to an image after a transpose, a skip concat, nearest upsampling by 2.0."""
+
+    def __init__(self, width, piece):
+        super().__init__()
+        self.piece = piece
+        self.conv = nn.Conv2d(3, width, 3, padding=1)
+        self.skip = nn.Conv2d(3, width, 1)
+        self.proj = nn.Linear(width, width)
+        self.mix = nn.Conv2d(2 * width if piece == "concat" else width, width, 3, padding=1)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, image):
+        h = self.conv(image)
+        b, c, height, width = h.shape
+        if self.piece == "tokens":
+            tokens = self.proj(h.view(b, c, height * width).transpose(1, 2))
+            h = tokens.transpose(-1, -2).reshape(b, c, height, width) + h
+        elif self.piece == "concat":
+            h = torch.cat([h, self.skip(image)], dim=1)
+        else:
+            h = F.interpolate(h, scale_factor=2.0, mode="nearest")
+        return self.out(self.mix(h).mean((2, 3)))
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("piece", ["tokens", "concat", "upsample"])
+def test_spatial_layout_pieces_execute_exactly(piece, use_export):
+    trace(lambda width: _Spatial(width, piece), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"},
+          use_export=use_export)

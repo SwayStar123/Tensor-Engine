@@ -260,7 +260,7 @@ CASES = (
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
-               "hidden_states: operation group_norm does not handle non-token physical layout"),
+               None),
 )
 
 

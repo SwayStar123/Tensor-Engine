@@ -688,11 +688,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
-       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs
-       and ResNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a growing head_dim,
-       sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per scale; top-k MoE
+       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
+       ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
+       growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per
+       scale (reading HF's rotation as the rope primitive fails the float64 check by its float32 inv_freq); top-k MoE
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
-       recognition; runtime-derived selectors (SD3's cropped position table); GroupNorm (diffusers UNet); T5's
+       recognition; runtime-derived selectors (SD3's cropped position table); T5's
        learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
        (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage

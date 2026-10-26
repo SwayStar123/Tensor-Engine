@@ -12,7 +12,9 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
-STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
+# what a statistic is computed over (`Graph.norm`): the normalised features at one position, one channel over the batch
+# and positions (BatchNorm), or each of ``groups`` channel groups over its positions (GroupNorm)
+STATS = ("features", "batch_positions", "groups")
 
 
 def _eps(op, ctx):
@@ -42,18 +44,24 @@ class Norm(Primitive):
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
-             eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False) -> Tensor:
-        """Normalise over a feature suffix, optionally with a shared gain."""
+             eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False,
+             groups: int | None = None) -> Tensor:
+        """Normalise over a feature suffix, optionally with a shared gain; ``groups`` for "groups" statistics."""
         over = graph._suffix(x, over)
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if stats not in STATS:
             raise ValueError(f"unknown norm statistics {stats!r}; one of {STATS}")
-        if kind == "l2" and stats == "batch_positions":
-            raise NotImplementedError(f"norm {name} with batch_positions statistics: "
-                                      "L2 reduction-size rules are unsupported")
+        if kind == "l2" and stats != "features":
+            raise NotImplementedError(f"norm {name} with {stats} statistics: L2 reduction-size rules are unsupported")
+        if (stats == "groups") != (groups is not None):
+            raise ValueError(f"norm {name}: a group count is given exactly for 'groups' statistics")
+        if stats == "groups" and kind != "layer":
+            raise ValueError(f"norm {name}: group statistics are centred (kind 'layer')")
         p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {} if stats == "features" else {"stats": stats}
+        if groups is not None:
+            attrs["groups"] = groups
         if default_eps:
             attrs["default_eps"] = True
         if constant_gain != 1.0:
@@ -168,7 +176,7 @@ class Norm(Primitive):
         return torch_ops.norm(xs[0], len(op.attrs["over"]), w, eps=_eps(op, ctx),
                               kind=op.attrs.get("norm_kind", "rms"),
                               batch_positions=op.attrs.get("stats") == "batch_positions",
-                              feature_axis=op.attrs.get("channel_axis")) \
+                              feature_axis=op.attrs.get("channel_axis"), groups=op.attrs.get("groups")) \
             * op.attrs.get("constant_gain", 1.0)
 
     def predict(self, op, xs, ctx):

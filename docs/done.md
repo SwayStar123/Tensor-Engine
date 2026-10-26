@@ -1,14 +1,17 @@
 # Done
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
-  through Dynamo; the corpus traces and derives 10 of 16 models (was 1 of 5 at current versions) and rejects the rest
+  through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
   with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
   masks, rotary angles) are fixed tables; hand-written RMS norms and registry activation formulas canonicalise to the
   identical op; activation options select registry entries (`gelu_tanh`; unknown options reject instead of silently
   tracing the default); empty concat operands drop (KV cache); copies among features (`repeat_kv`); batch x position
   flattening for row-wise maps (GPT-2's Conv1D via addmm); Dynamo-inlined Conv2d refolds to its module; one-element
-  buffers are scalar constants; integer-input feature maps (timestep embeddings) enter as stated dense inputs. The check
+  buffers are scalar constants; integer-input feature maps (timestep embeddings) enter as stated dense inputs;
+  GroupNorm is a norm with "groups" statistics. The check
   computes through explicit float casts in float64. Fixed: Dynamo `sym_size` reads were untracked runtime extents,
-  Dynamo value names collided with renamed inputs, a class token's concat extent read the patch count.
+  Dynamo value names collided with renamed inputs, a class token's concat extent read the patch count, a feature concat
+  of conv-layout tensors joined along the wrong axis, and a reshape after a pending transpose read the untransposed
+  tensor.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the

@@ -191,10 +191,15 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
 
 
 def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12,
-         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None) -> torch.Tensor:
+         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None,
+         groups: int | None = None) -> torch.Tensor:
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
-    size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
+    size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``). With ``groups``: centred over each
+    channel group (``feature_axis``) and the positions, as ``F.group_norm``."""
     dims = tuple(range(x.dim() - n_over, x.dim()))
+    if groups is not None:
+        axis = (x.dim() - 1 if feature_axis is None else feature_axis) % x.dim()
+        return F.group_norm(x.movedim(axis, 1), groups, gain, None, eps).movedim(1, axis)
     if batch_positions and kind == "layer" and feature_axis is not None:
         axis = feature_axis % x.dim()
         canonical = x.movedim(axis, 1)

@@ -2096,7 +2096,7 @@ class _Builder:
                                                                 or not modules[n1.target].training)
                 for modules in self.modules)          # an identity dropout
         handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
-        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target is F.unfold \
+        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target in (F.unfold, F.group_norm) \
             or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
             or _is_interpolate_target(n1.target) or target in {
             "expand", "repeat", "repeat_interleave"}
@@ -2137,7 +2137,7 @@ class _Builder:
                 for value in physical)
             if not linear and not isinstance(module, (nn.Conv2d, nn.Unfold,
                                                        nn.Flatten, nn.MultiheadAttention, _BatchNorm,
-                                                       nn.LayerNorm, nn.RMSNorm, *POOL_MODULES)):
+                                                       nn.LayerNorm, nn.RMSNorm, nn.GroupNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
         op = n1.op
         if op == "placeholder":
@@ -2592,6 +2592,12 @@ class _Builder:
                 position_axes.append(Axis("pos", runtime_position=source))
             axes = [x.axes[0], Axis("feat", out), *position_axes]
             return Value(y, axes, physical_axes=[axis.role for axis in axes])
+        if isinstance(mod, nn.GroupNorm):
+            builds = [modules[path] for modules in self.modules]
+            parameters = [Value(None, [], "param", param=f"{path}.{name}") if getattr(mod, name) is not None
+                          else None for name in ("weight", "bias")]
+            return self.group_norm(n, x, tuple(m.num_groups for m in builds), *parameters,
+                                   tuple(m.eps for m in builds))
         if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, _BatchNorm)):
             stats = "features"
             batch_norm = isinstance(mod, _BatchNorm)
@@ -2670,6 +2676,33 @@ class _Builder:
         if isinstance(mod, nn.Flatten):
             return self.flatten(n, x, mod.start_dim, mod.end_dim)
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
+
+    def group_norm(self, n, x: Value, groups: tuple, weight, bias, epses: tuple) -> Value:
+        """GroupNorm: each of a fixed number of channel groups centred and normalised over its channels and the
+        positions (`Graph.norm` "groups" statistics), then a per-channel gain and bias."""
+        if len(set(groups)) != 1 or len(set(epses)) != 1:
+            raise FrontendError(f"{n.name}: group_norm groups or eps differ between builds: {groups}, {epses}")
+        roles = [axis.role for axis in x.axes]
+        if roles.count("feat") != 1 or roles[:2] != ["batch", "feat"]:
+            raise FrontendError(f"{n.name}: group_norm requires batch, one channel axis, then positions")
+        for value in (weight, bias):
+            if value is not None and value.kind != "param":
+                raise FrontendError(f"{n.name}: a fixed group_norm gain or bias is not supported")
+        over = (x.axes[1].dim,)
+        name = weight.param if weight is not None else n.name
+        if weight is not None:
+            self.record_param(name, self.params[0][name])
+        y = self.g.norm(x.tensor, name, gain=weight is not None, over=over, gain_dims=over if weight else None,
+                        stats="groups", groups=groups[0], kind="layer", eps=float(epses[0]))
+        channel = (x.physical_axes or x.storage_axes).index("feat")
+        y.producer.attrs["channel_axis"] = channel
+        if weight is not None:
+            y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
+            self.parameter_use(y, weight)
+        if bias is not None:
+            y = self.parameter_bias(y, bias, dims=over)
+            y.producer.attrs["channel_axis"] = channel
+        return replace(x, tensor=y)
 
     def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
                   output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes):
@@ -3063,6 +3096,11 @@ class _Builder:
                                 "O(1)-preserving map of an O(1) input); not supported")
         if t is torch.lerp:
             return self.lerp(n1, args)
+        if t is F.group_norm:
+            weight, bias = (self.val(n1.kwargs.get(key, n1.args[k] if len(n1.args) > k else None))
+                            for k, key in ((2, "weight"), (3, "bias")))
+            return self.group_norm(n1, args[0], self.literal(n1, 1, "num_groups"), weight, bias,
+                                   self.literal(n1, 4, "eps", 1e-5))
         if t in (F.rms_norm, F.layer_norm):
             x = args[0]
             counts = [len(node.args[1] if len(node.args) > 1 else node.kwargs["normalized_shape"])
@@ -3319,8 +3357,10 @@ class _Builder:
         if roles[:2] != ["batch", "feat"] or any(role != "pos" for role in roles[2:]):
             raise FrontendError(f"{n.name}: F.interpolate requires (batch, feature, spatial...) layout")
         factors = tuple(scale) if isinstance(scale, (tuple, list)) else (scale,) * (len(x.axes) - 2)
-        if len(factors) != len(x.axes) - 2 or any(type(factor) is not int or factor <= 0 for factor in factors):
+        if len(factors) != len(x.axes) - 2 or any(
+                type(factor) not in (int, float) or factor <= 0 or not float(factor).is_integer() for factor in factors):
             raise FrontendError(f"{n.name}: F.interpolate scale_factor must be a fixed positive integer per spatial axis")
+        factors = tuple(int(factor) for factor in factors)       # 2.0 scales exactly as 2
         if x.physical_axes is None:
             x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         axes = list(x.axes)
@@ -4031,6 +4071,9 @@ class _Builder:
         physical_change = (x.tensor is not None and same_features and (len(axes) != len(x.storage_axes)
                            or x.physical_axes is not None
                            and tuple(self.shapes(n)[0]) != tuple(self.shapes(n.args[0])[0])))
+        if (spatial or physical_change) and x.physical_axes is None \
+                and tuple(axis.role for axis in x.axes) != x.storage_axes:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")   # a pending permutation
         if spatial or physical_change:
             self.fixed_count(n, [k for k, axis in enumerate(axes) if axis.role == "pos"], n.name)
             output = self.g.reshape(x.tensor, new, n.name)
@@ -4396,9 +4439,15 @@ class _Builder:
         parts = [v for _, v in pairs]
         if any(v.kind != "float" for v in parts):
             raise FrontendError(f"{n.name}: concatenating a parameter or table along features is not supported")
+        physical = any(v.physical_axes is not None for v in parts)
+        if physical:      # the executor joins features in token order
+            positions = sum(axis.role == "pos" for axis in x.axes)
+            parts = [self.canonical_operand(n, v, f"_part{k}_canonical", positions=positions)
+                     for k, v in enumerate(parts)]
         axes = list(x.axes)
         axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
-        return Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
+        joined = Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
+        return self.materialize_layout(n, joined, n, force=True) if physical else joined
 
     def repeat(self, n, x: Value) -> Value:
         """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
