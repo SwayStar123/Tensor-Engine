@@ -18,6 +18,7 @@ noncomputable section
 namespace TensorEngine.Programs.NormAdamExec
 
 open GenX Limits InProb
+open AdamMlp (networkState)
 
 variable (c : Cfg) {n : ℕ}
 
@@ -83,14 +84,14 @@ lemma step_replace_second (S : Net n) (z : Fin n → ℝ) (t : ℕ) (hm : ∀ i,
 
 /-- Filling U's unused second column changes only that column of the run (its U-moments stay 0 there). -/
 lemma run_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ) (t : ℕ) :
-    run c (AdamMlp.networkState (replaceSecond θ.1 z, θ.2)) t =
-        { run c (AdamMlp.networkState θ) t with U := replaceSecond (run c (AdamMlp.networkState θ) t).U z } ∧
-      (∀ i, (run c (AdamMlp.networkState θ) t).mU i 1 = 0) ∧ (∀ i, (run c (AdamMlp.networkState θ) t).wU i 1 = 0) := by
+    run c (networkState (replaceSecond θ.1 z, θ.2)) t =
+        { run c (networkState θ) t with U := replaceSecond (run c (networkState θ) t).U z } ∧
+      (∀ i, (run c (networkState θ) t).mU i 1 = 0) ∧ (∀ i, (run c (networkState θ) t).wU i 1 = 0) := by
   induction t with
   | zero => exact ⟨rfl, fun i => rfl, fun i => rfl⟩
   | succ t ih =>
     obtain ⟨h, hm, hw⟩ := ih
-    have hs := step_replace_second c (run c (AdamMlp.networkState θ) t) z t hm hw
+    have hs := step_replace_second c (run c (networkState θ) t) z t hm hw
     refine ⟨?_, fun i => ?_, fun i => ?_⟩
     · simp only [run, NormAdam.run] at h hs ⊢
       rw [h, hs]
@@ -99,17 +100,19 @@ lemma run_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n →
 
 /-- The fields of the run are measurable functions of the initial weights. -/
 lemma measurable_run (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measurable c.dl) (t : ℕ) :
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).U) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).W) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).v) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).mU) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).wU) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).mW) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).wW) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).mv) ∧
-    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (AdamMlp.networkState θ) t).wv) := by
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).U) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).W) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).v) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).mU) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).wU) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).mW) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).wW) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).mv) ∧
+    Measurable (fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) => (run c (networkState θ) t).wv) := by
   induction t with
-  | zero => simp only [run, NormAdam.run, AdamMlp.networkState]; refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> fun_prop
+  | zero =>
+    simp only [run, NormAdam.run, networkState]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> fun_prop
   | succ t ih =>
     obtain ⟨hU, hW, hv, hmU, hwU, hmW, hwW, hmv, hwv⟩ := ih
     simp only [run, NormAdam.run, NormAdam.step, NormAdam.gradU, NormAdam.gradW, NormAdam.gradV,
@@ -128,7 +131,7 @@ def stateQ (S : Net n) (k : Fin 5) (i : Fin n) : ℝ :=
 lemma measurable_stateQ (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measurable c.dl) (t : ℕ)
     (k : Fin 5) (i : Fin n) :
     Measurable fun θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) =>
-      stateQ c (run c (AdamMlp.networkState θ) t) k i := by
+      stateQ c (run c (networkState θ) t) k i := by
   obtain ⟨hU, hW, hv, -⟩ := measurable_run c ha hd hl (n := n) t
   have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
   fin_cases k <;>
@@ -138,14 +141,15 @@ lemma measurable_stateQ (ha : Measurable c.act) (hd : Measurable c.dact) (hl : M
 
 lemma stateQ_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ)
     (t : ℕ) (k : Fin 5) (i : Fin n) :
-    stateQ c (run c (AdamMlp.networkState (replaceSecond θ.1 z, θ.2)) t) k i = stateQ c (run c (AdamMlp.networkState θ) t) k i := by
+    stateQ c (run c (networkState (replaceSecond θ.1 z, θ.2)) t) k i =
+      stateQ c (run c (networkState θ) t) k i := by
   rw [(run_replace_second c θ z t).1]
   fin_cases k <;> simp [stateQ, netH1_replace_second, netX1_replace_second, netH2N_replace_second,
     netDelta2N_replace_second]
 
 lemma out_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ) (t : ℕ) :
-    let a := run c (AdamMlp.networkState θ) t
-    let b := run c (AdamMlp.networkState (replaceSecond θ.1 z, θ.2)) t
+    let a := run c (networkState θ) t
+    let b := run c (networkState (replaceSecond θ.1 z, θ.2)) t
     NormNet.netOutN c.act c.εNorm c.γ b.W b.U b.v x0 = NormNet.netOutN c.act c.εNorm c.γ a.W a.U a.v x0 := by
   dsimp only
   rw [(run_replace_second c θ z t).1]
@@ -173,8 +177,8 @@ lemma aA_eq_gaussianColumn (Ws : Idx (K T + 1) n → ℝ) {k : ℕ} (hk : k < 2)
 /-- An observable of `init` is the same observable of the network read from blocks 0, 1, 2, 3. -/
 lemma init_observable (Ws : Idx (K T + 1) n → ℝ) (t : ℕ) (F : Net n → ℝ)
     (hF : ∀ (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ),
-      F (run c (AdamMlp.networkState (replaceSecond θ.1 z, θ.2)) t) = F (run c (AdamMlp.networkState θ) t)) :
-    F (run c (AdamMlp.networkState (blockNetwork (three_lt T) Ws)) t) =
+      F (run c (networkState (replaceSecond θ.1 z, θ.2)) t) = F (run c (networkState θ) t)) :
+    F (run c (networkState (blockNetwork (three_lt T) Ws)) t) =
       F (run c (init c T Ws) t) := by
   have h0 := aA_eq_gaussianColumn c T Ws (k := 0) (by omega)
   have h1 := aA_eq_gaussianColumn c T Ws (k := 1) (by omega)
@@ -201,14 +205,14 @@ include hc hRS
 /-- **iid network law: the executed output after t ≤ T μP Adam steps converges in probability** to
     E[v*_t act(h2*_t)]. -/
 theorem norm_adam_out_limit_netLaw {t : ℕ} (ht : t ≤ T) : ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => netLaw n {θ | ε ≤ |NormNet.netOutN c.act c.εNorm c.γ (run c (AdamMlp.networkState θ) t).W
-        (run c (AdamMlp.networkState θ) t).U (run c (AdamMlp.networkState θ) t).v x0
+    Tendsto (fun n => netLaw n {θ | ε ≤ |NormNet.netOutN c.act c.εNorm c.γ (run c (networkState θ) t).W
+        (run c (networkState θ) t).U (run c (networkState θ) t).v x0
       - ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))|}) atTop (𝓝 0) := by
   refine netLaw_tendsto_blk (three_lt T)
-    (fun n θ => NormNet.netOutN c.act c.εNorm c.γ (run c (AdamMlp.networkState θ) t).W (run c (AdamMlp.networkState θ) t).U
-      (run c (AdamMlp.networkState θ) t).v x0) (fun n => ?_) ?_
+    (fun n θ => NormNet.netOutN c.act c.εNorm c.γ (run c (networkState θ) t).W (run c (networkState θ) t).U
+      (run c (networkState θ) t).v x0) (fun n => ?_) ?_
   · obtain ⟨hU, hW, hv, -⟩ := measurable_run c (n := n) (Lip.continuous hc.act).measurable
       (Lip.continuous hc.dact).measurable (Lip.continuous hc.dl).measurable t
     have ha := (Lip.continuous hc.act).measurable
@@ -217,9 +221,9 @@ theorem norm_adam_out_limit_netLaw {t : ℕ} (ht : t ≤ T) : ∀ ε : ℝ, 0 < 
       Ops.meanSquare, Ops.linear, Ops.dot, Ops.sumFin_eq_sum, Ops.sqrt_real, Ops.ofNat_real]
     fun_prop
   · have e : (fun n (Ws : Idx (K T + 1) n → ℝ) => NormNet.netOutN c.act c.εNorm c.γ
-        (run c (AdamMlp.networkState (blockNetwork (three_lt T) Ws)) t).W
-        (run c (AdamMlp.networkState (blockNetwork (three_lt T) Ws)) t).U
-        (run c (AdamMlp.networkState (blockNetwork (three_lt T) Ws)) t).v x0) =
+        (run c (networkState (blockNetwork (three_lt T) Ws)) t).W
+        (run c (networkState (blockNetwork (three_lt T) Ws)) t).U
+        (run c (networkState (blockNetwork (three_lt T) Ws)) t).v x0) =
         fun (n : ℕ) Ws => NormNet.netOutN c.act c.εNorm c.γ (run c (init c T Ws) t).W (run c (init c T Ws) t).U
           (run c (init c T Ws) t).v x0 := by
       funext n Ws
@@ -232,18 +236,18 @@ theorem norm_adam_out_limit_netLaw {t : ℕ} (ht : t ≤ T) : ∀ ε : ℝ, 0 < 
     probability** (h1_t, x1_t, h2_t, v_t, δh2_t after t ≤ T executed μP Adam steps from iid N(0, 1) weights). -/
 theorem norm_adam_avg_limit_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) : ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => netLaw n {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (AdamMlp.networkState θ) (sel d).2) (sel d).1 i) / n
+    Tendsto (fun n => netLaw n {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
           (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))|}) atTop (𝓝 0) := by
   have hq := fun (n : ℕ) d i => measurable_stateQ c (Lip.continuous hc.act).measurable
     (Lip.continuous hc.dact).measurable (Lip.continuous hc.dl).measurable (n := n) (sel d).2 (sel d).1 i
   refine netLaw_tendsto_blk (three_lt T)
-    (fun n θ => (∑ i, f fun d => stateQ c (run c (AdamMlp.networkState θ) (sel d).2) (sel d).1 i) / n)
+    (fun n θ => (∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n)
     (fun n => ?_) ?_
   · refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
     exact hf.continuous.measurable.comp (measurable_pi_iff.2 fun d => hq n d i)
   · have e : (fun n (Ws : Idx (K T + 1) n → ℝ) => (∑ i, f fun d => stateQ c
-        (run c (AdamMlp.networkState (blockNetwork (three_lt T) Ws)) (sel d).2)
+        (run c (networkState (blockNetwork (three_lt T) Ws)) (sel d).2)
           (sel d).1 i) / n) = fun (n : ℕ) Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n := by
       funext n Ws
       congr 2

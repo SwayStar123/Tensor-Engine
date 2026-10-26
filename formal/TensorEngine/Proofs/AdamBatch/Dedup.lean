@@ -82,7 +82,7 @@ include h
 lemma Dedup.gradV_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) :
     gradV c'.act c'.B c'.xs c'.dl W U v = gradV c.act c.B c.xs c.dl W U v := by
   funext i
-  unfold gradV
+  unfold gradV BatchLimit.netGradV
   rw [h.act]
   have e : ∀ b ∈ range c.B, c.dl b (BatchLimit.netOut c.act W U v (c.xs b)) * (1 / (n : ℝ)) * c.act (BatchLimit.netH2 c.act W U (c.xs b) i)
       = c.dl b (BatchLimit.netOut c.act W U v (c'.xs (σ b))) * ((1 / (n : ℝ)) * c.act (BatchLimit.netH2 c.act W U (c'.xs (σ b)) i)) := by
@@ -96,7 +96,7 @@ lemma Dedup.gradV_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ)
 lemma Dedup.gradW_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) :
     gradW c'.act c'.dact c'.B c'.xs c'.dl W U v = gradW c.act c.dact c.B c.xs c.dl W U v := by
   funext i j
-  unfold gradW
+  unfold gradW BatchLimit.netGradW
   rw [h.act, h.dact]
   have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDelta2 c.act c.dact (c.dl b) W U v (c.xs b) i * c.act (BatchLimit.netH1 U (c.xs b) j)
         * (1 / Real.sqrt n)
@@ -113,7 +113,7 @@ lemma Dedup.gradW_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ)
 lemma Dedup.gradU_eq (W : Fin n → Fin n → ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) :
     gradU c'.act c'.dact c'.B c'.xs c'.dl W U v = gradU c.act c.dact c.B c.xs c.dl W U v := by
   funext i j
-  unfold gradU
+  unfold gradU BatchLimit.netGradU
   rw [h.act, h.dact]
   have e : ∀ b ∈ range c.B, 1 / (n : ℝ) * BatchLimit.netDx1 c.act c.dact (c.dl b) W U v (c.xs b) i * c.dact (BatchLimit.netH1 U (c.xs b) i)
         * c.xs b j

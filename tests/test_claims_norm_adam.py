@@ -1,14 +1,15 @@
 """Area NormAdam (tensor_engine/claims/norm_adam.py): T executed muP Adam steps of the RMS-normalised MLP.
 
-Network x -> <v, tanh(W x1/sqrt(n))>_n, x1 = gamma * RMSNorm(tanh(U x)) (`torch_ops.norm`, eps inside the root), logistic
-loss, trained on x0 = (1, 0) by the shipped `EngineOptimizer` Adam with the muP groups of `adam_programs.groups`, float64.
-Numerically tested: `norm_mlp_adam_t_steps_executed` and `norm_mlp_adam_t_steps_limit`. The executed program (`Programs.NormAdamExec.Xexec`,
-formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed: G-vars of W_0 by the executed op, the events mu_t,
-yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm scale `NormNet.sN`) is the shipped optimizer's run with
-torch autograd: f_t, h1_t, mu_t, x1_t, h2_t, v_t and the backward rows, which the program carries times n
-(delta h2_t = n dL/dh2, delta x1_t = n dL/dx1, dA_t = n dL/d act(h1)). The G-vars of the placeholder instructions
-are sampled directly (iid N(0, 1)). The limit (`norm_mlp_adam_t_steps_limit`) is checked against a Monte Carlo of the
-ideal program (`_limit_m` on the same program spec, outer averages over the limit samples).
+Network x -> <v, tanh(W x1/sqrt(n))>_n, x1 = gamma * RMSNorm(tanh(U x)) (`torch_ops.norm`, eps inside the root),
+logistic loss, trained on x0 = (1, 0) by the shipped `EngineOptimizer` Adam with the muP groups of
+`adam_programs.groups`, float64. Numerically tested: `norm_mlp_adam_t_steps_executed` and
+`norm_mlp_adam_t_steps_limit`. The executed program (`Programs.NormAdamExec.Xexec`,
+formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed as the spec `_prog`: G-vars of W_0 by the executed
+op, the events mu_t, yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm scale `NormNet.sN`) is the
+shipped optimizer's run with torch autograd: f_t, h1_t, mu_t, x1_t, h2_t, v_t and the backward rows, which the program
+carries times n (delta h2_t = n dL/dh2, delta x1_t = n dL/dx1, dA_t = n dL/d act(h1)). The G-vars of the placeholder
+instructions are sampled directly (iid N(0, 1)). The limit is checked against a Monte Carlo of the ideal program
+(`_limit_m` on the same spec, outer averages over the limit samples).
 """
 from __future__ import annotations
 

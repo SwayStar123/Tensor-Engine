@@ -47,8 +47,8 @@ ADAM_BATCH_GRADIENT = Claim(
                "`gradV`, `gradW`, `gradU` of the per-sample backward maps: ∂L/∂v_i = (1/B) Σ_b ℓ'_b(f_b) act(h2_(b,i))/n, "
                "∂L/∂W_ij = (1/B) Σ_b δh2_(b,i) act(h1_(b,j))/(n √n), ∂L/∂U_ij = (1/B) Σ_b δx1_(b,i) act'(h1_(b,i)) x_(b,j)/n "
                "(δh2_b = ℓ'_b(f_b) v act'(h2_b), δx1_b = `Ops.linearT (1/√n) W δh2_b`). This is the chain rule through "
-               "the executed ops (per-sample: copies of `netsor_mlp_sgd_step_executed`'s derivative theorems with input "
-               "dimension d), then the sum over the batch."),
+               "the executed ops (per-sample: `BatchLimit.netGradV/W/U_hasDerivAt`, of which `gradV/W/U` are the batch "
+               "means), then the sum over the batch."),
     terms=(),
     lean_identity=_l("""
 ∀ {d n B : ℕ} (act dact : ℝ → ℝ) (xs : ℕ → Fin d → ℝ) (ℓ dl : ℕ → ℝ → ℝ),
@@ -127,7 +127,8 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
              "its hypotheses on Fs, Gs"),
     statement=("For every configuration with act, act', ℓ'_b (b < B) Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0 "
                "(`AdamBatch.Reg`; B > 0 is part of `Cfg`), and every T, the limit outer functions (`Fstar`, `Gstar`, "
-               "indexed by the slot (t, b), defined by recursion over the events, `outerRec`) are Lipschitz (`OuterPL`, "
+               "indexed by the slot (t, b), defined by recursion over the events, `EventRec.star`) are Lipschitz "
+               "(`OuterPL`, "
                "sup norm on the flat history) and CONSISTENT (`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) "
                "X1_(t,b)] and Gs_(t,b)(a) = E[Uf_t(P(Δ_(<t), a)) Δ_(t,b)] (`Outer.outerLim` of the Adam outer forms QF, QG, "
                "Uf_t(p) = Σ_(s<t) adS(p_0..p_s), P(a, w)_s = (1/B) Σ_b' a_(s,b') w_(s,b') the batch-mean gradient "
