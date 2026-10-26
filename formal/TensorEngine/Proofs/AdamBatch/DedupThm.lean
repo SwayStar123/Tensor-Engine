@@ -127,7 +127,7 @@ theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
   have hb' : b / m < B' := (Nat.div_lt_iff_lt_mul hm).2 (by rw [mul_comm]; exact hb)
   have hD := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
   have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
-  have h := hD.toConst hle T t hb (by simp) (adam_out_limit hreg hRS ht hb')
+  have h := hD.toConst hle T t hb (adam_out_limit hreg hRS ht hb')
   rwa [one_mul] at h
 
 /-- **Every degree-one pseudo-Lipschitz empirical average of the executed repeated-batch quantities has the

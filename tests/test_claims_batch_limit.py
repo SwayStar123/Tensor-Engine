@@ -256,7 +256,8 @@ def test_claims_statements():
     assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
     # the weighted claim: the exact identity for every aggregation, the limit at the class σ b, the tanh instance
     ident = BATCH_MLP_TANH_WEIGHTED.lean_identity
-    assert "Programs.Agg c.B B σ (fun _ => 1) dl c.dl" in ident and "c.momLim (c.outIdx (t * c.P + σ b))" in ident
+    assert "Programs.Agg c.B B σ s dl c.dl" in ident and "s b * c.momLim (c.outIdx (t * c.P + σ b))" in ident
+    assert "s b * ys b = κ (σ b)" in ident and "fun b j => s b * X (σ b) j" in ident
     assert "(B' : ℝ) * mult u / B" in ident and "NonDegenerate" not in ident
 
 
@@ -303,6 +304,26 @@ def test_unequal_multiplicities_train_like_the_weighted_distinct_batch():
     # mutation: uniform class weights (the plain distinct batch) give a different run
     _, sigma, expanded, uniform = _weighted_vs_expanded(lambda mult, B: [1 / len(mult)] * len(mult))
     assert not _agree(sigma, expanded, uniform)
+
+
+def test_signed_batch_trains_like_the_weighted_distinct_batch():
+    """`batch_mlp_tanh_weighted` (3) with signs on the shipped SGD: the batch x_0 (label 1), −x_0 (label −1), 0, x_1
+    (label −1) trains exactly like the distinct batch x_0, x_1 with labels 1, −1 and class weights m_u / B = 2/4, 1/4;
+    the output on −x_0 is minus the output on x_0 and the zero sample's is 0."""
+    x0, x1 = [1.0, 0.3, -0.2], [-0.4, 0.9, 0.5]
+    n, T = 24, 3
+    gen = torch.Generator().manual_seed(5)
+    init = (torch.randn(n, 3, generator=gen, dtype=D), torch.randn(n, n, generator=gen, dtype=D),
+            torch.randn(n, generator=gen, dtype=D))
+    signed = _sgd_run([x0, [-a for a in x0], [0.0] * 3, x1], [1.0, -1.0, 1.0, -1.0], [1 / 4] * 4, init, n, T)
+    distinct = _sgd_run([x0, x1], [1.0, -1.0], [2 / 4, 1 / 4], init, n, T)
+    for (ps, fs), (pd, fd) in zip(signed, distinct):
+        assert all(torch.allclose(a, b, rtol=0, atol=1e-11) for a, b in zip(ps, pd))
+        assert torch.allclose(fs, torch.stack([fd[0], -fd[0], torch.zeros((), dtype=D), fd[1]]), rtol=0, atol=1e-11)
+    assert max(float((a - b).abs().max()) for a, b in zip(signed[-1][0], init)) > 1e-3
+    # mutation: an inconsistent signed label on −x_0 gives a different run
+    other = _sgd_run([x0, [-a for a in x0], [0.0] * 3, x1], [1.0, 1.0, 1.0, -1.0], [1 / 4] * 4, init, n, T)
+    assert not all(torch.allclose(a, b, rtol=0, atol=1e-11) for a, b in zip(other[-1][0], distinct[-1][0]))
 
 
 def test_lean_batch_step_is_torch_batch_mean_sgd():

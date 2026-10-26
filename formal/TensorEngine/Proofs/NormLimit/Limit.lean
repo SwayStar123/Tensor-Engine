@@ -5,7 +5,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.PL
 import TensorEngine.Proofs.NormLimit.Stab
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

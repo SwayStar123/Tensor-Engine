@@ -144,9 +144,8 @@ variable {C : Cfg} {B : ℕ} {σ : ℕ → ℕ} {s : ℕ → ℝ} {dl dl' : ℕ 
 include hB hle h hs hds
 
 /-- **Convergence in probability of the executed output transfers from the distinct batch to the expanded one**: if the
-    distinct batch's output on x_(σ b) converges to L, the expanded batch's output on its sample b (|s_b| ≤ 1)
-    converges to s_b L (it is s_b times the distinct batch's at every width). -/
-theorem output_exp_limit (hb : b < B) (hs1 : |s b| ≤ 1)
+    distinct batch's output on x_(σ b) converges to L, the expanded batch's output on its sample b converges to s_b L (it is s_b times the distinct batch's at every width). -/
+theorem output_exp_limit (hb : b < B)
     (hL : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n
       {Ws | ε ≤ |BatchLimit.netOut act (muState C μ ks act dact dl' η lam Ws ε0 t).2.1
           (muState C μ ks act dact dl' η lam Ws ε0 t).1 (muState C μ ks act dact dl' η lam Ws ε0 t).2.2.1
@@ -156,17 +155,18 @@ theorem output_exp_limit (hb : b < B) (hs1 : |s b| ≤ 1)
           (muState (expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t).1
           (muState (expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((expCfg C B σ s).x b) - s b * L|})
       atTop (𝓝 0) := by
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le) (fun n => ?_)
+  obtain ⟨ε', hε', hεε⟩ := exists_eps_of_smul hε (s b)
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε' hε') (fun n => zero_le) (fun n => ?_)
   refine le_trans (measure_mono ?_) (Programs.matsLaw_restrict_le (tK_mono C σ s hle) _)
   intro Ws hWs
   simp only [Set.mem_setOf_eq, Set.mem_preimage] at hWs ⊢
-  change ε ≤ |BatchLimit.netOut act (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t).2.1
+  change ε' ≤ |BatchLimit.netOut act (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t).2.1
     (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t).1
     (muState C μ ks act dact dl' η lam (resWs (tK_mono C σ s hle) Ws) ε0 t).2.2.1 (C.x (σ b)) - L|
   rw [muState_exp hB hle h hs hds μ ks η lam ε0 Ws t] at hWs
   change ε ≤ |BatchLimit.netOut act _ _ _ (fun j => s b * C.x (σ b) j) - s b * L| at hWs
   rw [BatchLimit.netOut_smul _ _ _ _ (hs b hb), ← mul_sub, abs_mul] at hWs
-  exact hWs.trans (mul_le_of_le_one_left (abs_nonneg _) hs1)
+  exact hεε _ hWs
 
 end Transfer
 

@@ -109,4 +109,12 @@ lemma agg_fibers {B B' : ℕ} {σ mult : ℕ → ℕ} (s : ℕ → ℝ) (dl g : 
   rw [e, Finset.sum_const, nsmul_eq_mul, hfiber u hu]
   ring
 
+/-- A deviation ε of s_b times a quantity forces a deviation ε' > 0 of the quantity (ε / |s_b|; vacuous for s_b = 0):
+    output limits transfer to signed samples. -/
+lemma exists_eps_of_smul {ε : ℝ} (hε : 0 < ε) (s : ℝ) : ∃ ε' > 0, ∀ x, ε ≤ |s| * x → ε' ≤ x := by
+  by_cases hs : s = 0
+  · exact ⟨ε, hε, fun x hx => absurd hx (by rw [hs, abs_zero, zero_mul]; exact not_le.2 hε)⟩
+  · have hp : 0 < |s| := abs_pos.2 hs
+    exact ⟨ε / |s|, div_pos hε hp, fun x hx => by rw [div_le_iff₀ hp, mul_comm]; exact hx⟩
+
 end TensorEngine.Programs

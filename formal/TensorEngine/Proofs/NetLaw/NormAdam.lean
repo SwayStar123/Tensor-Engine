@@ -9,7 +9,6 @@
    * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_unused` transports. -/
 import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.NormAdam.Limit
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory Filter Topology Finset
 

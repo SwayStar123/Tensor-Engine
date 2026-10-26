@@ -24,7 +24,7 @@ import numpy as np
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
-from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
+from tensor_engine.claims import (ADAM_BATCH_CANCEL_PIVOT_ZERO, ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
                                   ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
                                   ADAM_BATCH_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
                                   ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_TANH_REPEATED_AVG,
@@ -182,7 +182,7 @@ def test_claims_have_no_exponent_reading():
                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS,
                   ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
                   ADAM_BATCH_TANH_REPEATED_AVG,
-                  ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT):
+                  ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT, ADAM_BATCH_CANCEL_PIVOT_ZERO):
         assert claim.terms == () and claim.lean_scaling is None
 
 
@@ -434,6 +434,35 @@ def test_dependent_pivots_are_nonzero(monkeypatch):
         p1, p2 = _w_pivots(3), _w_pivots(4)
         assert np.all(np.minimum(p1, p2) > 5 * np.abs(p1 - p2)), (p1, p2)
         assert np.all(np.minimum(p1, p2) > 1e4 * floor), (p1, floor)
+
+
+def _ylog(y, f):
+    return -y / (1.0 + math.exp(y * f))
+
+
+def _class_b0_pivots(monkeypatch, dl):
+    """The limit pivot of the first transposed use bI(0, 0) for one class x with aggregated loss derivative dl, at two
+    Monte Carlo seeds."""
+    import sys
+    _set_batch(monkeypatch, ((1.0, 0.5),), (1.0,))
+    monkeypatch.setattr(sys.modules[__name__], "T", 1)
+    monkeypatch.setattr(sys.modules[__name__], "_fns", lambda lib: (
+        torch.tanh if lib is torch else np.tanh, lambda v: 1 - (torch.tanh if lib is torch else np.tanh)(v) ** 2,
+        lambda b, f: dl(f)))
+    return np.array([_w_pivots(seed)[1] for seed in (3, 4)])
+
+
+def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
+    """`adam_batch_cancel_pivot_zero`: the class (x, 1), (−x, 1) deduplicates (`aggTanhCfg`) to ℓ̃'(f) =
+    (ℓ'_1(f) + ℓ'_(−1)(f))/2, which vanishes at 0, and the bI(0, 0) pivot is 0 up to Monte Carlo error. Null: the seed
+    difference of two pivots that are not 0, the consistent class (x, 1), (−x, −1) (ℓ̃' = ℓ'_1) and the non-cancelling
+    inconsistent class (x, 1), (x, 1), (−x, 1) (ℓ̃' = (2 ℓ'_1 + ℓ'_(−1))/3), both of which must stay far above it."""
+    cancel = _class_b0_pivots(monkeypatch, lambda f: (_ylog(1.0, f) + _ylog(-1.0, f)) / 2)
+    consistent = _class_b0_pivots(monkeypatch, lambda f: _ylog(1.0, f))
+    unequal = _class_b0_pivots(monkeypatch, lambda f: (2 * _ylog(1.0, f) + _ylog(-1.0, f)) / 3)
+    noise = max(abs(consistent[0] - consistent[1]), abs(unequal[0] - unequal[1]))
+    assert np.all(np.abs(cancel) < noise), (cancel, noise)
+    assert np.all(consistent > 20 * noise) and np.all(unequal > 10 * noise), (consistent, unequal, noise)
 
 
 # signed expanded batch: (class, sign) per sample: x_0, its antipode (signed label kept), a zero input, x_1

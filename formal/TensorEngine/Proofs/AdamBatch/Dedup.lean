@@ -233,17 +233,17 @@ lemma Dedup.observable_event_le (F : ∀ n, Net n d → ℝ) {n : ℕ} (ε L : �
   rw [init_resWs T hle Ws, h.run_eq]
   exact hWs
 
-/-- The output deviation-event bound: sample b's output is s_b times its class's (|s_b| ≤ 1). -/
-lemma Dedup.event_le {n b : ℕ} (hb : b < c.B) (hs1 : |s b| ≤ 1) (ε L : ℝ) :
+/-- The output deviation-event bound: sample b's output is s_b times its class's, so a deviation ε forces ε'. -/
+lemma Dedup.event_le {n b : ℕ} (hb : b < c.B) {ε ε' : ℝ} (hεε : ∀ x, ε ≤ |s b| * x → ε' ≤ x) (L : ℝ) :
     matsLaw (K c.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b) - s b * L|}
-      ≤ matsLaw (K c'.B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W (run c' (init c' T Ws) t).U
+      ≤ matsLaw (K c'.B d T + 1) n {Ws | ε' ≤ |BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W (run c' (init c' T Ws) t).U
         (run c' (init c' T Ws) t).v (c'.xs (σ b)) - L|} := by
   refine le_trans (measure_mono fun Ws hWs => ?_) (h.observable_event_le hle T t
-    (fun n S => BatchLimit.netOut c'.act S.W S.U S.v (c'.xs (σ b))) ε L)
+    (fun n S => BatchLimit.netOut c'.act S.W S.U S.v (c'.xs (σ b))) ε' L)
   simp only [Set.mem_setOf_eq] at hWs ⊢
   rw [h.out_eq _ hb, ← mul_sub, abs_mul] at hWs
-  exact hWs.trans (mul_le_of_le_one_left (abs_nonneg _) hs1)
+  exact hεε _ hWs
 
 /-- **Convergence in probability of every trained-network observable transfers from a deduplicated batch.**
     Taking `F` to be an empirical pseudo-Lipschitz average of `BatchLimit.netH1`, `BatchLimit.netH2`, or `v` gives the corresponding
@@ -270,15 +270,16 @@ theorem Dedup.trajectory_toConst (F : ∀ n, (ℕ → Net n d) → ℝ) {L : ℝ
 
 /-- **Convergence in probability transfers from the deduplicated batch to the expanded one**: if the executed output
     of c' on the input of the class of sample b converges in probability to L, the executed output of c on x_b converges
-    to s_b L (|s_b| ≤ 1). -/
-theorem Dedup.toConst {b : ℕ} (hb : b < c.B) (hs1 : |s b| ≤ 1) {L : ℝ}
+    to s_b L. -/
+theorem Dedup.toConst {b : ℕ} (hb : b < c.B) {L : ℝ}
     (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W
         (run c' (init c' T Ws) t).U (run c' (init c' T Ws) t).v (c'.xs (σ b))) L) :
     ToConst (M := K c.B d T + 1) (fun n Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b)) (s b * L) := by
   intro ε hε
-  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le)
-    (fun n => h.event_le hle T t hb hs1 ε L)
+  obtain ⟨ε', hε', hεε⟩ := exists_eps_of_smul hε (s b)
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε' hε') (fun n => zero_le)
+    (fun n => h.event_le hle T t hb hεε L)
 
 end Transfer
 

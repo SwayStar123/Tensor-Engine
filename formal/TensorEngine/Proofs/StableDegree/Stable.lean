@@ -7,7 +7,9 @@
    `GenX.netsorGenM_master_deg`) and is the one extra hypothesis otherwise. Applied to T μP SGD steps of the MLP
    (`mlpT_degree`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
+import TensorEngine.Proofs.Programs.General.X.MlpT
 import TensorEngine.Proofs.StableDegree.Upgrade
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

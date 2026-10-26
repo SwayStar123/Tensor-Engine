@@ -17,16 +17,6 @@ namespace TensorEngine.Programs.GenX
 
 open Limits (PseudoLipschitz)
 
-lemma Lip.continuous {g : ℝ → ℝ} (hg : Lip g) : Continuous g := by
-  obtain ⟨L, hL0, hL⟩ := hg
-  refine Metric.continuous_iff.2 fun x ε hε => ⟨ε / (L + 1), by positivity, fun y hy => ?_⟩
-  rw [Real.dist_eq] at hy ⊢
-  calc |g y - g x| ≤ L * |y - x| := hL y x
-    _ ≤ L * (ε / (L + 1)) := mul_le_mul_of_nonneg_left hy.le hL0
-    _ < ε := by
-        rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
-        nlinarith
-
 variable {act dact dl : ℝ → ℝ} {B : ℝ}
 
 /-- **One μP SGD step of the MLP: the limit without nondegeneracy hypotheses.** -/

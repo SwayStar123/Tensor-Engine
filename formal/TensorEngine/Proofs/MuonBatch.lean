@@ -72,8 +72,8 @@ theorem muon_batch_repeated_identity_holds : muon_batch_repeated_identity := by
       Programs.GenX.MuonBatch.rep_gram_singular hm _ hB'⟩
 
 theorem muon_batch_tanh_weighted_identity_holds : muon_batch_tanh_weighted_identity := by
-  refine ⟨?_, fun T => ⟨Programs.AdamBatch.dep_witness.1 2, Programs.AdamBatch.dep_witness.2⟩,
-    Programs.GenX.signed_fibers_witness⟩
+  refine ⟨?_, fun T => ⟨Programs.AdamBatch.dep_witness.1 2, Programs.AdamBatch.dep_witness.2,
+    Programs.GenX.signed_fibers_witness⟩⟩
   intro C B σ mult s ys κ μ ks η lam ε0 hmap hsgn hκ hfiber hmult hκ0 hB hx hη hε hμ t ht b hb ε hε'
   exact Programs.GenX.MuonBatch.muon_tanh_weighted_output_limit hmap hsgn hκ hfiber hmult hκ0 hB hx hη hε hμ ht hb ε
     hε'

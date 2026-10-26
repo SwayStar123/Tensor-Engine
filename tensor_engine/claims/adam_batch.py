@@ -16,7 +16,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamBatch"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Weighted", "TensorEngine.Proofs.AdamBatch.Antipodal",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Weighted", "TensorEngine.Proofs.AdamBatch.Cancel",
                                  "TensorEngine.Proofs.AdamBatch.Grad")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det", "Programs.AdamBatch.signDistinct_of_gram",
                                    "Programs.AdamBatch.DiagInputs.signDistinct")
@@ -249,8 +249,8 @@ ADAM_BATCH_TANH_LOGISTIC = Claim(
                "forward pivot condition. The forward pivot condition is proved for every batch of nonzero inputs pairwise "
                "distinct up to sign, of any rank (`adam_batch_sep_pivots`, `adam_batch_tanh_dependent`); repeated inputs "
                "with any positive multiplicities, antipodal inputs with consistent signed labels and zero inputs are covered "
-               "by signed deduplication (`adam_batch_tanh_weighted_limit`); antipodal inputs with inconsistent signed "
-               "labels make a transposed pivot 0 (`adam_batch_antipodal_pivot_zero`). From iid N(0, 1) weights: "
+               "by signed deduplication (`adam_batch_tanh_weighted_limit`); classes whose signed labels cancel make a "
+               "transposed pivot 0 (`adam_batch_cancel_pivot_zero`). From iid N(0, 1) weights: "
                "`adam_batch_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
@@ -383,14 +383,14 @@ ADAM_BATCH_DEDUP = Claim(
                "act(0) = 0), and the loss derivatives aggregate, ℓ̃'_u(f) = (B'/B) Σ_(σ b = u) s_b ℓ'_b(s_b f) "
                "(`Programs.Agg`). Then every Adam run of c is the run of c' (each per-sample gradient is s_b ℓ'_b(s_b f) "
                "times the class's for the loss derivative 1, `BatchLimit.netGrad*_smul`). If B' ≤ B, convergence of "
-               "c''s output on x'_(σ b) to L transfers to c's output on x_b with limit s_b L (|s_b| ≤ 1: the output is "
-               "s_b times the class's at every width), and convergence of any trained-network observable transfers "
+               "c''s output on x'_(σ b) to L transfers to c's output on x_b with limit s_b L (the output is s_b "
+               "times the class's at every width), and convergence of any trained-network observable transfers "
                "unchanged."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), §Dedup c c' σ s →
   (∀ {n : ℕ} (S0 : §Net n d) (t : ℕ), §run c' S0 t = §run c S0 t) ∧
-  (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ), b < c.B → |s b| ≤ 1 →
+  (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ), b < c.B →
     Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + lean_ns(""") L →
     Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
@@ -435,8 +435,8 @@ ADAM_BATCH_TANH_WEIGHTED = Claim(
                "s_b x_(σ b) (s_b ∈ {1, −1, 0}: a copy, an antipodal copy or a zero input of one of B' distinct inputs) and "
                "the label y_b, the signed labels agree on each class (s_b y_b = κ_(σ b) when s_b ≠ 0), and class u has "
                "m_u samples with s_b ≠ 0, Adam on the expanded batch (`expCfg`) equals Adam on the distinct inputs with "
-               "labels κ_u and logistic loss derivatives weighted by B' m_u / B (tanh odd, tanh' even, s ylogistic(y)(s f) "
-               "= ylogistic(s y)(f); a zero sample contributes nothing). No Gram, regularity or Gaussian hypothesis. The "
+               "labels κ_u and logistic loss derivatives weighted by B' m_u / B (`adam_batch_dedup`: tanh odd, tanh' even, "
+               "s ylogistic(y)(s f) = ylogistic(s y)(f)). No Gram, regularity or Gaussian hypothesis. The "
                "weighted pivots and limit: `adam_batch_tanh_weighted_limit`."),
     terms=(),
     lean_identity=lean_ns("""
@@ -469,13 +469,13 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
                "average of the expanded network's executed quantities h1, tanh(h1), h2, v, δh2 (times t ≤ T, samples "
                "b < B) converges in probability to the weighted limit expectation at the class σ b of the quantity "
                "`qIdx (s_b) k` times `sCoef` (s_b for h1, tanh(h1), h2; 1 for v; s_b / w_u for δh2, w_u = B' m_u / B; for a "
-               "zero sample δh2 = ℓ'_b(0) tanh'(0) v). Every tanh / logistic batch whose labels are consistent under "
-               "x ↦ −x and whose nonzero inputs, up to sign, are distinct ones (group them into classes) is of this form, "
-               "of any rank. Non-vacuity (second and third conjuncts): the inputs (1), (2) of ℝ¹ (B' = 2 > d = 1, "
+               "zero sample δh2 = ℓ'_b(0) tanh'(0) v). Coverage: every tanh / logistic batch with at least one nonzero input "
+               "whose signed labels s_b y_b are nonzero and equal on each ±-class (group the nonzero inputs up to sign "
+               "into classes; zero inputs join any class with s_b = 0), of any rank. Non-vacuity (second and third conjuncts): the inputs (1), (2) of ℝ¹ (B' = 2 > d = 1, "
                "singular distinct Gram matrix) and the four samples of `signed_fibers_witness` (σ = 0, 0, 0, 1; signs "
                "1, −1, 0, 1; labels 1, −1, 1, 1; multiplicities 2, 1). Not covered: signed labels inconsistent within a "
-               "class (then the aggregated derivative vanishes at f = 0: `adam_batch_antipodal_pivot_zero`). From iid N(0, 1) "
-               "weights: `adam_batch_network_law`."),
+               "class. If they cancel (Σ_(σ b = u) s_b y_b = 0) a transposed pivot is 0 (`adam_batch_cancel_pivot_zero`); "
+               "otherwise open. From iid N(0, 1) weights: `adam_batch_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
 (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
@@ -510,21 +510,25 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
 """),
 )
 
-ADAM_BATCH_ANTIPODAL_PIVOT_ZERO = Claim(
-    name="adam_batch_antipodal_pivot_zero",
-    used_by=("the boundary of `adam_batch_tanh_weighted_limit`: an antipodal pair with signed labels that disagree makes "
-             "the pivot hypothesis of `adam_batch_limit` fail"),
-    statement=("(1) For every configuration with `Reg c` whose loss derivative of sample 0 vanishes at 0 (ℓ'_0(0) = 0), "
-               "the limit pivot of the first transposed use bI 0 0 of W in the ideal batch Adam program of the consistent "
-               "pair is 0, for every T (`bI_zero_pivot_zero`): the limit output of slot (0, 0) is f*_(0,0) = "
-               "E[ξ_d act(p ξ_(d+1) − η F_(0,0))] = 0, odd in the Gaussian coordinate ξ_d of the readout v_0 "
-               "(`Blocks.integral_odd_zero`), so the limit input δh2_(0,0) = ℓ'_0(f*) v_0 act'(h2) is identically 0. "
-               "(2) Such a configuration arises from an antipodal pair with equal labels: the batch (x, label 1), "
-               "(−x, label 1) with tanh and the logistic loss deduplicates exactly (signs 1, −1, `adam_batch_dedup`) to "
-               "`antiCfg`, one sample x with the loss derivative (ℓ'_1(f) − ℓ'_1(−f))/2 = tanh(f/2)/2, which is regular "
-               "for 0 < β₂ < 1, ε > 0 and vanishes at 0. So `adam_batch_limit` does not apply to such batches (an odd "
-               "network cannot fit f(x) = f(−x) > 0; numerically the limit pivots of later steps vanish too). Whether "
-               "their executed limit exists is not decided here."),
+ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
+    name="adam_batch_cancel_pivot_zero",
+    used_by=("the boundary of `adam_batch_tanh_weighted_limit`: a class whose signed labels cancel makes the pivot "
+             "hypothesis of `adam_batch_limit` fail"),
+    statement=("(1) For every configuration with `Reg c` whose loss derivative of class 0 vanishes at 0 (ℓ'_0(0) = 0; "
+               "class 0 without loss of generality: reorder the classes), the limit pivot of the first transposed use "
+               "bI 0 0 of W in its ideal batch Adam program is 0, for every T (`bI_zero_pivot_zero`): the limit output "
+               "of slot (0, 0) is f*_(0,0) = E[ξ_d act(p ξ_(d+1) − η F_(0,0))] = 0, odd in the Gaussian coordinate ξ_d "
+               "of the readout v_0 (`Programs.integral_odd_zero`), so the limit input δh2_(0,0) = ℓ'_0(f*) v_0 "
+               "act'(h2) is identically 0. (2) Every signed expanded tanh / logistic batch (sample b with input "
+               "s_b x_(σ b), s_b ∈ {1, −1, 0}, label y_b; labels not required consistent) deduplicates exactly "
+               "(`adam_batch_dedup`) to `aggTanhCfg`, whose class u has the loss derivative "
+               "(B' / B) Σ_(σ b = u) ℓ'_(s_b y_b)(f); it is regular for 0 < β₂ < 1, ε > 0, and its class-0 derivative "
+               "vanishes at 0 whenever the class's signed labels cancel, Σ_(σ b = 0) s_b y_b = 0 (ℓ'_y(0) = y ℓ'_1(0)). "
+               "(3) Non-vacuity: (x, 1), (−x, 1) (signs 1, −1) and (x, 1), (x, −1) (signs 1, 1) cancel. So "
+               "`adam_batch_limit` does not apply to batches with a cancelling class (numerically the limit pivots of "
+               "later steps vanish too), and whether their executed limit exists is not decided here. Inconsistent "
+               "classes that do not cancel (e.g. (x, 1), (x, 1), (−x, 1)) are open: their derivative is nonzero at 0, "
+               "but it crosses 0 at some f, so `adam_batch_sep_pivots` (ℓ' never 0) does not apply either."),
     terms=(),
     lean_identity=lean_ns("""
 (∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → c.dl 0 0 = 0 →
@@ -533,10 +537,14 @@ ADAM_BATCH_ANTIPODAL_PIVOT_ZERO = Claim(
         (Programs.GenX.thetaStarG (§aMat c.B d T) (§aTr d) (fun _ => 1) (§idealPhi c (§Fstar c T) (§Gstar c T))
           (§idealPsi c (§Fstar c T) (§Gstar c T)) (§K c.B d T) (§bI c.B d 0 0)))
       (§bI c.B d 0 0) (§bI c.B d 0 0) = 0) ∧
-(∀ {d : ℕ} (x : Fin d → ℝ) (η β₁ β₂ e0 : ℝ), 0 < β₂ → β₂ < 1 → 0 < e0 →
-  §Dedup (§tanhCfg 2 two_pos (fun _ => 1) (fun b j => (if b = 0 then 1 else -1) * x j) η β₁ β₂ e0)
-      (§antiCfg x η β₁ β₂ e0) (fun _ => 0) (fun b => if b = 0 then 1 else -1) ∧
-    §Reg (§antiCfg x η β₁ β₂ e0) ∧ (§antiCfg x η β₁ β₂ e0).dl 0 0 = 0)
+(∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+  (η β₁ β₂ e0 : ℝ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → 0 < β₂ → β₂ < 1 → 0 < e0 →
+  §Dedup (§expCfg hB σ s ys xs η β₁ β₂ e0) (§aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0) σ s ∧
+    §Reg (§aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0) ∧
+    (∑ b ∈ (Finset.range B).filter (fun b => σ b = 0), s b * ys b = 0 →
+      (§aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0).dl 0 0 = 0)) ∧
+(∑ b ∈ Finset.range 2, (if b = 0 then (1 : ℝ) else -1) * 1 = 0 ∧
+  ∑ b ∈ Finset.range 2, (1 : ℝ) * (if b = 0 then 1 else -1) = 0)
 """),
 )
 
@@ -609,7 +617,7 @@ CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATC
                              ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
                              ADAM_BATCH_DEDUP,
                              ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_TANH_WEIGHTED,
-                             ADAM_BATCH_TANH_WEIGHTED_LIMIT, ADAM_BATCH_ANTIPODAL_PIVOT_ZERO, ADAM_BATCH_TANH_REPEATED,
+                             ADAM_BATCH_TANH_WEIGHTED_LIMIT, ADAM_BATCH_CANCEL_PIVOT_ZERO, ADAM_BATCH_TANH_REPEATED,
                              ADAM_BATCH_TANH_REPEATED_AVG)
 
 __all__ = claim_exports(globals())

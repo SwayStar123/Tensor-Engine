@@ -278,41 +278,47 @@ BATCH_MLP_TANH_LOGISTIC = Claim(
 """,
 )
 
-_EXP = "(BatchLimit.tanhCfg d B 0 T hB (fun b => X (σ b)) (fun b => y (σ b)) η)"
-_WCFG = "(BatchLimit.wTanhCfg d B' T hB' X y (fun u => (B' : ℝ) * mult u / B) η)"
+_EXP = "(BatchLimit.tanhCfg d B 0 T hB (fun b j => s b * X (σ b) j) ys η)"
+_WCFG = "(BatchLimit.wTanhCfg d B' T hB' X κ (fun u => (B' : ℝ) * mult u / B) η)"
 
 BATCH_MLP_TANH_WEIGHTED = Claim(
     name="batch_mlp_tanh_weighted",
-    used_by="unequal-multiplicity batches trained by SGD: the limit is the weighted distinct batch's",
-    statement=("(1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ dl`: B samples, "
-               "sample b has the input x_(σ b) of the distinct batch c and loss derivative ℓ'_b, no evaluation inputs; "
-               "c has none either, c.B ≤ B) whose ℓ'_b aggregate to c's (`Programs.Agg` with signs 1: ℓ'_c,u = (B_c/B) "
-               "Σ_(σ b = u) ℓ'_b) has the executed SGD state of c, started from the restricted arrays "
-               "(`Cfg.tState_exp`). (2) Under the hypotheses of `batch_mlp_t_steps_executed_free` for c (act, act', "
-               "every ℓ'_c,u Lipschitz, act' bounded), the expanded batch's executed output on its sample b after "
-               "t ≤ T steps converges in probability to the limit moment of c at the class σ b. (3) tanh with "
-               "per-example logistic losses and multiplicities m_u ≥ 1: c is the distinct batch with the class-u loss "
-               "derivative weighted by B' m_u / B (`wTanhCfg`); no hypothesis beyond the fiber map (any inputs, "
-               "labels, η). Existence of the expanded batch's limit was already `batch_mlp_tanh_logistic`; the new "
-               "content is its identification with the weighted distinct batch's limit."),
+    used_by="repeated, antipodal and zero inputs and unequal multiplicities trained by SGD: the limit is the weighted "
+            "distinct batch's",
+    statement=("(1) Exact, every width, step and weight value: an expanded batch (`Cfg.expCfg c B σ s dl`: B samples, "
+               "sample b has the input s_b x_(σ b) of the distinct batch c and loss derivative ℓ'_b, no evaluation "
+               "inputs; c has none either, c.B ≤ B) with act(s_b z) = s_b act(z) and, if s_b ≠ 0, act'(s_b z) = "
+               "act'(z), whose ℓ'_b aggregate to c's (`Programs.Agg`: ℓ'_c,u(f) = (B_c/B) Σ_(σ b = u) s_b ℓ'_b(s_b f)) "
+               "has the executed SGD state of c, started from the restricted arrays (`Cfg.tState_exp`). (2) Under the "
+               "hypotheses of `batch_mlp_t_steps_executed_free` for c (act, act', every ℓ'_c,u Lipschitz, act' "
+               "bounded), the expanded batch's executed output on its sample b after t ≤ T steps converges in "
+               "probability to s_b times the limit moment of c at the class σ b. (3) tanh with per-example logistic "
+               "losses, signs s_b ∈ {1, −1, 0}, signed labels s_b y_b = κ_(σ b) when s_b ≠ 0, and m_u ≥ 1 samples of "
+               "nonzero sign in class u: c is the distinct batch with labels κ_u and the class-u loss derivative "
+               "weighted by B' m_u / B (`wTanhCfg`); no hypothesis beyond the fiber map (any inputs, labels, η). "
+               "Existence of the expanded batch's limit was already `batch_mlp_tanh_logistic` (SGD needs no pivot "
+               "condition, so inconsistent signed labels are covered there); the new content is its identification "
+               "with the weighted distinct batch's limit."),
     terms=(),
     lean_identity=f"""
-(∀ (c : BatchLimit.Cfg) (B : ℕ) (hB : 0 < B) (σ : ℕ → ℕ) (dl : ℕ → ℝ → ℝ) (hE : c.E = 0) (hle : c.B ≤ B),
-  Programs.Agg c.B B σ (fun _ => 1) dl c.dl →
-  (∀ {{n : ℕ}} (Ws : Programs.Idx ((c.expCfg hB σ dl).K + 1) n → ℝ) (t : ℕ),
-    (c.expCfg hB σ dl).tState Ws t = c.tState (Programs.resWs (c.K_mono hB σ dl hE hle) Ws) t) ∧
+(∀ (c : BatchLimit.Cfg) (B : ℕ) (hB : 0 < B) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl : ℕ → ℝ → ℝ) (hE : c.E = 0)
+  (hle : c.B ≤ B), Programs.Agg c.B B σ s dl c.dl → (∀ b < B, ∀ z, c.act (s b * z) = s b * c.act z) →
+  (∀ b < B, s b ≠ 0 → ∀ z, c.dact (s b * z) = c.dact z) →
+  (∀ {{n : ℕ}} (Ws : Programs.Idx ((c.expCfg hB σ s dl).K + 1) n → ℝ) (t : ℕ),
+    (c.expCfg hB σ s dl).tState Ws t = c.tState (Programs.resWs (c.K_mono hB σ s dl hE hle) Ws) t) ∧
   (Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ L, ∀ x, |c.dact x| ≤ L) →
     (∀ u, Programs.GenX.Lip (c.dl u)) → ∀ t ≤ c.T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hB σ dl).K + 1) n {{Ws | ε ≤ |BatchLimit.netOut c.act
-        ((c.expCfg hB σ dl).tState Ws t).2.1 ((c.expCfg hB σ dl).tState Ws t).1
-        ((c.expCfg hB σ dl).tState Ws t).2.2 ((c.expCfg hB σ dl).inp b)
-      - c.momLim (c.outIdx (t * c.P + σ b))|}}) Filter.atTop (nhds 0))) ∧
-(∀ (d B B' T : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (X : ℕ → ℕ → ℝ) (y : ℕ → ℝ) (η : ℝ),
-  (∀ b < B, σ b < B') → (∀ u < B', ((Finset.range B).filter fun b => σ b = u).card = mult u) →
+    Filter.Tendsto (fun n => Programs.matsLaw ((c.expCfg hB σ s dl).K + 1) n {{Ws | ε ≤ |BatchLimit.netOut c.act
+        ((c.expCfg hB σ s dl).tState Ws t).2.1 ((c.expCfg hB σ s dl).tState Ws t).1
+        ((c.expCfg hB σ s dl).tState Ws t).2.2 ((c.expCfg hB σ s dl).inp b)
+      - s b * c.momLim (c.outIdx (t * c.P + σ b))|}}) Filter.atTop (nhds 0))) ∧
+(∀ (d B B' T : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (X : ℕ → ℕ → ℝ) (η : ℝ),
+  (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+  (∀ u < B', ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
   (∀ u < B', 0 < mult u) → ∀ t ≤ T, ∀ b < B, ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw ({_EXP}.K + 1) n {{Ws | ε ≤ |BatchLimit.netOut Real.tanh
         ({_EXP}.tState Ws t).2.1 ({_EXP}.tState Ws t).1 ({_EXP}.tState Ws t).2.2 ({_EXP}.inp b)
-      - {_WCFG}.momLim ({_WCFG}.outIdx (t * B' + σ b))|}}) Filter.atTop (nhds 0))
+      - s b * {_WCFG}.momLim ({_WCFG}.outIdx (t * B' + σ b))|}}) Filter.atTop (nhds 0))
 """,
 )
 

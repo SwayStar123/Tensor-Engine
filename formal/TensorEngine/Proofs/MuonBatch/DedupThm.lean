@@ -28,12 +28,12 @@ variable {C : Cfg} {μ : ℝ} {ks : ℕ} {act dact : ℝ → ℝ} {dl' : ℕ →
 include ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ
 
 /-- **An expanded batch has the batch Muon limit of its distinct batch with aggregated loss derivatives.** Sample b
-    has the input s_b x_(σ b) (|s_b| ≤ 1, act(s_b z) = s_b act(z), act'(s_b z) = act'(z) if s_b ≠ 0); its executed output
+    has the input s_b x_(σ b) (act(s_b z) = s_b act(z), act'(s_b z) = act'(z) if s_b ≠ 0); its executed output
     after t ≤ T steps converges in probability to s_b times the limit moment of the distinct batch at the class σ b. -/
 theorem muon_exp_output_limit {B : ℕ} {σ : ℕ → ℕ} {s : ℕ → ℝ} {dl : ℕ → ℝ → ℝ} (hle : C.B ≤ B)
     (hagg : Agg C.B B σ s dl dl') (hs : ∀ b < B, ∀ z, act (s b * z) = s b * act z)
     (hds : ∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) {t b : ℕ} (ht : t ≤ C.T) (hb : b < B)
-    (hs1 : |s b| ≤ 1) (ε : ℝ) (hε' : 0 < ε) :
+    (ε : ℝ) (hε' : 0 < ε) :
     Tendsto (fun n => Programs.matsLaw ((expCfg C B σ s).lay.tK + 1) n
       {Ws | ε ≤ |BatchLimit.netOut act (muState (expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t).2.1
           (muState (expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t).1
@@ -41,7 +41,7 @@ theorem muon_exp_output_limit {B : ℕ} {σ : ℕ → ℕ} {s : ℕ → ℝ} {dl
         - s b * muMomStar C μ ks (nzExec ε0) act dact dl' η lam (C.lay.outIdx (t * C.B + σ b))|}) atTop (𝓝 0) := by
   have h := (muon_exec_limit_full (ks := ks) (lam := lam) (ε0 := ε0) ha hd hl hε hB hin hη hdact hdact2 hdl hbd
     hμ).2.2.2 t ht (σ b) (hagg.1 b hb)
-  exact output_exp_limit hB hle hagg hs hds μ ks η lam ε0 t b _ hb hs1 (fun ε hε => h ε hε) ε hε'
+  exact output_exp_limit hB hle hagg hs hds μ ks η lam ε0 t b _ hb (fun ε hε => h ε hε) ε hε'
 
 /-- **Repeating every sample m times leaves the batch Muon limit unchanged.** The executed output of the repeated batch
     (m B samples, input Gram matrix singular for m ≥ 2, sample b with the loss derivative of its class b / m) on the
@@ -55,7 +55,7 @@ theorem muon_rep_output_limit {m : ℕ} (hm : 0 < m) {t b : ℕ} (ht : t ≤ C.T
         - muMomStar C μ ks (nzExec ε0) act dact dl' η lam (C.lay.outIdx (t * C.B + b / m))|}) atTop (𝓝 0) := by
   have h := muon_exp_output_limit (ks := ks) (lam := lam) ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ
     (Nat.le_mul_of_pos_left _ hm)
-    (agg_rep hm dl') (fun _ _ z => by simp) (fun _ _ _ z => by simp) ht hb (by simp) ε hε'
+    (agg_rep hm dl') (fun _ _ z => by simp) (fun _ _ _ z => by simp) ht hb ε hε'
   simpa only [one_mul] using h
 
 end Limit
@@ -101,10 +101,9 @@ theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B
     exact mul_ne_zero (by positivity) (ylogistic_ne_zero (hκ0 u hu) f)
   have hagg := agg_fibers s (fun b => ylogistic (ys b)) (fun u => ylogistic (κ u)) hmap
     (fun b hb h0 f => by rw [ylogistic_smul, hκ b hb h0]) hfiber
-  have hs1 : |s b| ≤ 1 := by rcases hsgn b hb with h | h | h <;> simp [h]
   exact muon_exp_output_limit lip_tanh lip_dtanh hl hε hB (Or.inr ⟨AdamBatch.ridgeSep_tanh C.x hx, hasDerivAt_tanh⟩)
     hη hd hd2 hdl hbd hμ hle hagg (fun b hb z => tanh_sign (hsgn b hb) z)
-    (fun b hb h0 z => dtanh_sign (hsgn b hb) h0 z) ht hb hs1 ε hε'
+    (fun b hb h0 z => dtanh_sign (hsgn b hb) h0 z) ht hb ε hε'
 
 end Tanh
 

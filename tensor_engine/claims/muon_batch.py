@@ -429,14 +429,14 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
                "dlogistic(y_b ·) (`ylogistic`), η ≠ 0, ε0 ≥ 0, μ ≠ −1, any T, ks, λ. The executed output of the expanded "
                "batch on its sample b after t ≤ T executed Muon steps converges in probability to s_b times the limit "
                "moment, at the class σ b, of the distinct batch with labels κ_u and loss derivatives weighted by "
-               "B_C m_u / B (tanh odd, tanh' even: s_b ylogistic(y_b)(s_b f) = ylogistic(κ_u)(f), `agg_fibers`; a zero "
-               "sample adds nothing to the gradients and its output is 0 at every width; forward pivots: "
-               "`muon_batch_dependent`'s argument with `ridgeSep_tanh`). Every batch of tanh / logistic samples whose "
-               "labels are consistent under x ↦ −x is of this form. Non-vacuity (second conjunct): for every T, the "
-               "inputs (1), (2) of ℝ¹ (`depCfg T 2`, B_C = 2 > d = 1, singular distinct Gram matrix) with the four "
-               "samples of `signed_fibers_witness` (σ = 0, 0, 0, 1; signs 1, −1, 0, 1; labels 1, −1, 1, 1; "
-               "multiplicities 2, 1). Not covered: inconsistent signed labels in a class. The statement is about the "
-               "output."),
+               "B_C m_u / B (deduplication: `muon_batch_repeated` (1), with s_b ylogistic(y_b)(s_b f) = ylogistic(κ_u)(f); a "
+               "zero sample's output is 0 at every width; forward pivots: `muon_batch_dependent`'s argument with "
+               "`ridgeSep_tanh`). Coverage: every tanh / logistic batch with at least one nonzero input whose signed "
+               "labels s_b y_b are nonzero and equal on each ±-class, of any rank. Non-vacuity (second conjunct): for "
+               "every T, the inputs (1), (2) of ℝ¹ (`depCfg T 2`, B_C = 2 > d = 1, singular distinct Gram matrix) with "
+               "the four samples of `signed_fibers_witness` (σ = 0, 0, 0, 1; signs 1, −1, 0, 1; labels 1, −1, 1, 1; "
+               "multiplicities 2, 1). Not covered: inconsistent signed labels in a class (for Adam, cancelling ones "
+               "make a pivot 0: `AdamBatch.adam_batch_cancel_pivot_zero`). The statement is about the output."),
     terms=(),
     lean_identity=lean_ns("""
 (∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
@@ -453,14 +453,15 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
               (C.lay.outIdx (t * C.B + σ b))|})
       Filter.atTop (nhds 0)) ∧
 (∀ T : ℕ, Programs.AdamBatch.SignDistinct (§depCfg T 2).B (§depCfg T 2).x ∧
-  (Matrix.of fun a b : Fin (§depCfg T 2).B => (§depCfg T 2).ker a b).det = 0) ∧
-(let σ : ℕ → ℕ := fun b => if b < 3 then 0 else 1
+  (Matrix.of fun a b : Fin (§depCfg T 2).B => (§depCfg T 2).ker a b).det = 0 ∧
+  let σ : ℕ → ℕ := fun b => if b < 3 then 0 else 1
   let s : ℕ → ℝ := fun b => if b = 1 then -1 else if b = 2 then 0 else 1
   let ys : ℕ → ℝ := fun b => if b = 1 then -1 else 1
   let mult : ℕ → ℕ := fun u => if u = 0 then 2 else 1
-  (∀ b < 4, σ b < 2) ∧ (∀ b < 4, s b = 1 ∨ s b = -1 ∨ s b = 0) ∧ (∀ b < 4, s b ≠ 0 → s b * ys b = 1) ∧
-    (∀ u < 2, ((Finset.range 4).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) ∧ (∀ u < 2, 0 < mult u) ∧
-    mult 0 ≠ mult 1 ∧ s 1 = -1 ∧ s 2 = 0)
+  (∀ b < 4, σ b < (§depCfg T 2).B) ∧ (∀ b < 4, s b = 1 ∨ s b = -1 ∨ s b = 0) ∧
+    (∀ b < 4, s b ≠ 0 → s b * ys b = 1) ∧
+    (∀ u < (§depCfg T 2).B, ((Finset.range 4).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) ∧
+    (∀ u < (§depCfg T 2).B, 0 < mult u) ∧ mult 0 ≠ mult 1 ∧ s 1 = -1 ∧ s 2 = 0)
 """),
 )
 

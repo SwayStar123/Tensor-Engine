@@ -102,6 +102,22 @@ lemma weight_ne_zero {mult : ℕ → ℕ} {u : ℕ} (hmult : 0 < mult u) : (B' :
   have : (0 : ℝ) < mult u := by exact_mod_cast hmult
   positivity
 
+/-- The loss derivative of a nonzero-sign sample at s_b f is s_b / w times its class's weighted one at f. -/
+lemma dl_signed {σ mult : ℕ → ℕ} {s ys κ : ℕ → ℝ} (hmap : ∀ b < B, σ b < B')
+    (hsgn : ∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) (hκ : ∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b))
+    (hmult : ∀ u < B', 0 < mult u) {b : ℕ} (hb : b < B) (h0 : s b ≠ 0) (f : ℝ) :
+    GenX.ylogistic (ys b) (s b * f)
+      = s b * ((B' : ℝ) * mult (σ b) / B)⁻¹ * ((B' : ℝ) * mult (σ b) / B * GenX.ylogistic (κ (σ b)) f) := by
+  have hw := weight_ne_zero hB hB' (hmult _ (hmap b hb))
+  have hss : s b * s b = 1 := by rcases hsgn b hb with h | h | h <;> simp_all
+  have e := GenX.ylogistic_smul (s b) (ys b) f
+  rw [hκ b hb h0] at e
+  rw [← e]
+  calc GenX.ylogistic (ys b) (s b * f)
+      = (s b * s b) * (((B' : ℝ) * mult (σ b) / B)⁻¹ * ((B' : ℝ) * mult (σ b) / B))
+        * GenX.ylogistic (ys b) (s b * f) := by rw [hss, inv_mul_cancel₀ hw]; ring
+    _ = _ := by ring
+
 variable {σ mult : ℕ → ℕ} {s ys κ : ℕ → ℝ} {xs : ℕ → Fin d → ℝ} {η β₁ β₂ ε : ℝ}
   (T : ℕ) (hmap : ∀ b < B, σ b < B') (hsgn : ∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0)
   (hκ : ∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b))
@@ -117,20 +133,6 @@ lemma rankStable_wCfg : RankStableG (aMat B' d T) (aTr d) (fun _ => 1)
     (idealPsi (wCfg B hB' mult κ xs η β₁ β₂ ε) (Fstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)
       (Gstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)) (K B' d T) :=
   rankStable_weightedTanhCfg T hκ0 (fun u hu => weight_ne_zero hB hB' (hmult u hu)) hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
-
-/-- The loss derivative of a nonzero-sign sample at s_b f is s_b / w times its class's weighted one at f. -/
-lemma dl_signed {b : ℕ} (hb : b < B) (h0 : s b ≠ 0) (f : ℝ) :
-    GenX.ylogistic (ys b) (s b * f)
-      = s b * ((B' : ℝ) * mult (σ b) / B)⁻¹ * ((B' : ℝ) * mult (σ b) / B * GenX.ylogistic (κ (σ b)) f) := by
-  have hw := weight_ne_zero hB hB' (hmult _ (hmap b hb))
-  have hss : s b * s b = 1 := by rcases hsgn b hb with h | h | h <;> simp_all
-  have e := GenX.ylogistic_smul (s b) (ys b) f
-  rw [hκ b hb h0] at e
-  rw [← e]
-  calc GenX.ylogistic (ys b) (s b * f)
-      = (s b * s b) * (((B' : ℝ) * mult (σ b) / B)⁻¹ * ((B' : ℝ) * mult (σ b) / B))
-        * GenX.ylogistic (ys b) (s b * f) := by rw [hss, inv_mul_cancel₀ hw]; ring
-    _ = _ := by ring
 
 /-- **Signed expanded batches: the executed output converges to s_b times the weighted limit.** On sample b (input
     s_b x_(σ b)) after t ≤ T μP Adam steps it converges in probability to s_b E[v*_t tanh(h2*_(t,σ b))] of the weighted
@@ -157,8 +159,7 @@ theorem weighted_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
     (w := fun u => (B' : ℝ) * mult u / B) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
   have hRS := rankStable_wCfg hB hB' T hmap hsgn hκ hfiber hmult hκ0 hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
   have hD := dedup_tanh_weighted hB hB' σ mult s ys κ xs η β₁ β₂ ε hmap hsgn hκ hfiber
-  have hs1 : |s b| ≤ 1 := by rcases hsgn b hb with h | h | h <;> simp [h]
-  exact hD.toConst (le_of_fibers hfiber hmult) T t hb hs1 (adam_out_limit hreg hRS ht (hmap b hb))
+  exact hD.toConst (le_of_fibers hfiber hmult) T t hb (adam_out_limit hreg hRS ht (hmap b hb))
 
 /-- **Signed expanded batches: every degree-one pseudo-Lipschitz average of the executed quantities converges** to the
     weighted distinct batch's limit expectation: the quantity k of sample b is `sCoef` times the quantity `qIdx (s b) k`
@@ -202,7 +203,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
     congr 1
     funext e
     have hb := hselB e
-    exact (hD.netQState_eq _ hb _ (dl_signed hB hB' hmap hsgn hκ hfiber hmult hκ0 hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx hb)
+    exact (hD.netQState_eq _ hb _ (dl_signed hB hB' hmap hsgn hκ hmult hb)
       (sel e).1 i).symm
   simp only [Set.mem_setOf_eq, havg]
   rfl

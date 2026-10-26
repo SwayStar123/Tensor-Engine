@@ -8,7 +8,6 @@
    * the run is measurable in the weights (`measurable_muRun`; Newton–Schulz is a polynomial map after the
      Frobenius normalisation); then `netLaw_tendsto_unused`. -/
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.Programs.Muon.TauPos
 
 open MeasureTheory Filter Topology Finset

@@ -32,10 +32,11 @@ theorem adam_batch_tanh_weighted_limit_identity_holds : adam_batch_tanh_weighted
     fun sel hsel hselB f L hf => Programs.AdamBatch.weighted_avg_limit hB hB' T hmap hsgn hκ hfiber hmult hκ0 hb2 hb2'
       he hη hb0 hb1 hx sel hsel hselB hf⟩
 
-theorem adam_batch_antipodal_pivot_zero_identity_holds : adam_batch_antipodal_pivot_zero_identity := by
-  refine ⟨fun c T hc h0 => ?_, fun x η β₁ β₂ e0 hb2 hb2' he =>
-    ⟨Programs.AdamBatch.dedup_anti x η β₁ β₂ e0, Programs.AdamBatch.reg_antiCfg x hb2 hb2' he,
-      Programs.AdamBatch.antiCfg_dl_zero x η β₁ β₂ e0⟩⟩
+theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_zero_identity := by
+  refine ⟨fun c T hc h0 => ?_, fun B B' hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn hb2 hb2' he =>
+    ⟨Programs.AdamBatch.dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn,
+      Programs.AdamBatch.reg_aggTanhCfg hB' σ s ys xs hb2 hb2' he,
+      Programs.AdamBatch.aggTanhCfg_dl_zero hB' σ s ys xs η β₁ β₂ e0⟩, by norm_num [Finset.sum_range_succ]⟩
   exact not_not.1 (Programs.AdamBatch.bI_zero_pivot_zero hc (Programs.AdamBatch.outerPL_star T hc).1
     (Programs.AdamBatch.outerPL_star T hc).2 h0)
 
@@ -108,7 +109,7 @@ theorem adam_batch_tanh_dependent_identity_holds : adam_batch_tanh_dependent_ide
 
 theorem adam_batch_dedup_identity_holds : adam_batch_dedup_identity := by
   intro d c c' σ s h
-  exact ⟨fun {n} S0 t => h.run_eq S0 t, fun hle T t b L hb hs1 hL => h.toConst hle T t hb hs1 hL,
+  exact ⟨fun {n} S0 t => h.run_eq S0 t, fun hle T t b L hb hL => h.toConst hle T t hb hL,
     fun hle T t F L hL => h.observable_toConst hle T t F hL⟩
 
 theorem adam_batch_dedup_quantities_identity_holds : adam_batch_dedup_quantities_identity := by
