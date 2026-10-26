@@ -1,0 +1,369 @@
+"""Range: where a stored tensor's entries leave a format's window (overflow, subnormal precision, flush to zero).
+
+Entry-RMS exponents come from the derivation and the gauge: stored weight, gradient and update are the effective ones
+divided by (gradient: times) the multiplier. The RMS-to-extreme relation is the stated entry law (`GAUSSIAN_ENTRIES`);
+thresholds are the format's round-to-nearest-even boundaries (`formats`); tolerated event rates are the caller's.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import Enum
+from fractions import Fraction
+from statistics import NormalDist
+
+from scipy.integrate import quad
+
+from ..assumptions import Stated
+from ..calculus import Optimizer
+from ..exponents import Envelope, Mono, mono_max
+from ..formats import BlockScaled, Format, floor_log2
+from ..parameterize import Rule
+from ..sde import B, D, TrainingScale, Undetermined, parameter_exposures, schedule
+from ..solve import Derivation
+from .quantity import Quantity
+
+GAUSSIAN_ENTRIES = Stated(
+    "gaussian entries", "Each stored tensor's entries are i.i.d. N(0, rms^2): overflow, subnormal and flush fractions "
+    "are this law's tails. It is also applied to the readout's tensors (the loss gradient, softmax minus one-hot, and "
+    "what is affine in it), where it does not hold.")
+INSTANTANEOUS_SQUARE = Stated(
+    "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (exact at the "
+    "first step up to the factor 1 - beta2); its time average over ~1 / (1 - beta2) steps narrows the spread of v, "
+    "which this law does not credit, so v's fractions and windows are those of a square of the gradient law.")
+MEAN_LOSS = Stated(
+    "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
+    "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
+    "(`TrainingScale.moments`).")
+EMPTY = "the format's window is empty at these rates: no scale keeps the tensor in range"
+ZERO_INIT = "zero init: the entries are exact zeros at init"
+_LAW = NormalDist()
+
+
+def beyond(t: float) -> float:
+    """Fraction of entries with |x| > t * rms."""
+    return math.erfc(t / math.sqrt(2))
+
+
+def within(t: float) -> float:
+    """Fraction of entries with |x| < t * rms."""
+    return math.erf(t / math.sqrt(2))
+
+
+def beyond_quantile(rate: float) -> float:
+    """The t with ``beyond(t) == rate``."""
+    return -_LAW.inv_cdf(rate / 2)
+
+
+def within_quantile(rate: float) -> float:
+    """The t with ``within(t) == rate``."""
+    return _LAW.inv_cdf((1 + rate) / 2)
+
+
+class Kind(Enum):
+    ACTIVATION = "activation"
+    BACKWARD = "backward"                  # loss gradient of an activation
+    WEIGHT = "weight"                      # stored weight
+    EFFECTIVE_WEIGHT = "effective weight"  # multiplier * stored weight (materialised by `codegen`'s parametrisation)
+    GRADIENT = "gradient"                  # gradient of the stored weight
+    UPDATE = "update"                      # stored weight's change per step
+    SECOND_MOMENT = "second moment"        # Adam's v ~ g^2 of the stored gradient (`INSTANTANEOUS_SQUARE`)
+
+
+class Regime(Enum):
+    INIT = "init"
+    TRAINED = "trained"     # the derivation's training scale (weights: init or accumulated updates, the larger)
+
+
+@dataclass(frozen=True)
+class Stored:
+    """A stored tensor: the exact exponent of its law variable's RMS; its entries are that variable to ``power``."""
+    name: str
+    kind: Kind
+    regime: Regime
+    rms: Mono | Undetermined
+    param: str | None = None      # the parameter whose op reads or makes it
+    power: int = 1
+
+    @property
+    def key(self) -> tuple[Kind, str, Regime]:
+        return self.kind, self.name, self.regime
+
+    @property
+    def loss_scaled(self) -> bool:
+        """Linear in the loss gradient, so a loss scale multiplies it (v is built from unscaled gradients)."""
+        return self.kind in (Kind.BACKWARD, Kind.GRADIENT)
+
+
+Key = tuple[Kind, str, Regime]
+
+
+def _mono(scale, what: str) -> Mono | Undetermined:
+    if isinstance(scale, Undetermined):
+        return scale
+    if isinstance(scale, Envelope):
+        return Undetermined(f"{what} is piecewise ({scale}); a crossing needs a monomial")
+    return scale
+
+
+def _times(*factors: Mono | Undetermined) -> Mono | Undetermined:
+    """The product of scale exponents, or the first undetermined factor."""
+    for factor in factors:
+        if isinstance(factor, Undetermined):
+            return factor
+    return sum(factors, Mono())
+
+
+def stored_tensors(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimizer,
+                   training: TrainingScale | Mapping[str, TrainingScale] | None = None
+                   ) -> tuple[tuple[Stored, ...], tuple[Stated, ...]]:
+    """Every stored tensor of ``d`` rendered by ``rules`` (`parameterize` with the same optimizer), and the assumptions
+    the exponents rest on. Without ``training`` no exponent carries batch or tokens.
+
+    Activations: at init, plus a trained row where training changes the scale (`Derivation.trained`). Backward
+    tensors: the derivation's (training) scale. Weights: at init (a zero init is an `Undetermined` row) and trained
+    (init or accumulated updates, `ParamScales.grown`). Gradients and v: trained, plus init where the init gradient
+    differs (`ParamResult.grad_init`, e.g. behind a normaliser). Updates: mu, with the schedule's step RMS
+    (`ScheduleExponents.update`) along batch and tokens. Frozen parameters have no gradient, update or v."""
+    stated = [GAUSSIAN_ENTRIES]
+    per_token = Mono()
+    if training is not None:
+        stated.append(MEAN_LOSS)
+        per_token = -B
+    readers = {op.output.name: op.param.name for op in d.graph.ops if op.param is not None}
+    out = []
+    for name, scale in d.forward.items():
+        out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, scale, readers.get(name)))
+        trained = d.trained(name)
+        if trained != scale:
+            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, _mono(trained, "trained scale"),
+                              readers.get(name)))
+        if d.grad.get(name) is not None and d.graph.tensors[name].producer is not None:
+            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, readers.get(name)))
+    exposures = parameter_exposures(d.graph)
+    for name, r in d.params.items():
+        rule = rules[name]
+        alpha = _mono(rule.multiplier, "multiplier")
+        over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
+        parts = [p for p in (d.scales[name].sigma, d.scales[name].grown) if p is not None]
+        effective = {Regime.INIT: Undetermined(ZERO_INIT) if r.sigma is None else r.sigma,
+                     Regime.TRAINED: _mono(mono_max(parts), "trained weight") if parts
+                     else Undetermined("no init or accumulated scale derived")}
+        for regime, scale in effective.items():
+            out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name))
+            out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
+        if rule.lr is None:
+            continue
+        batch, step = Mono(), Mono()
+        if training is not None:
+            if isinstance(training, Mapping) and name not in training:
+                raise ValueError(f"{name}: missing batch/duration assumptions")
+            group = training[name] if isinstance(training, Mapping) else training
+            exposure = exposures[name]
+            _, b, dominance, error = group.moments(batch=B + exposure.scale, tokens=D + exposure.scale,
+                                                   require_first=False)
+            batch = Undetermined(error) if error else b
+            extra = schedule(optimizer.rule_data_for(r.param, r.geometry), group, exposure=exposure)
+            step = extra.update
+            stated += [dominance, *extra.assumes]
+        grads = {Regime.TRAINED: r.grad}
+        if r.grad_init is not None and r.grad_init != r.grad:
+            grads[Regime.INIT] = _mono(r.grad_init, "init gradient")
+        keeps_v = optimizer.second_moment_normalised(r.param, r.geometry)
+        for regime, grad in grads.items():
+            stored_grad = _times(grad, alpha, batch)
+            out.append(Stored(name, Kind.GRADIENT, regime, stored_grad, name))
+            if keeps_v:
+                out.append(Stored(name, Kind.SECOND_MOMENT, regime, stored_grad, name, power=2))
+        if keeps_v:
+            stated.append(INSTANTANEOUS_SQUARE)
+        out.append(Stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha, step), name))
+    return tuple(out), tuple(dict.fromkeys(stated))
+
+
+# ----- windows ---------------------------------------------------------------------------------
+
+class Threshold(Enum):
+    OVERFLOW = "overflow"
+    SUBNORMAL = "subnormal"     # below the smallest normal: rounds to a subnormal or zero (precision loss)
+    FLUSH = "flush"             # rounds to zero
+
+
+@dataclass(frozen=True)
+class Window:
+    """Law-variable RMS bounds: above ``overflow`` more than the overflow rate of entries overflow; below the others
+    more than the underflow rate are subnormal / flushed."""
+    overflow: float
+    subnormal: float
+    flush: float
+
+    def bound(self, threshold: Threshold) -> float:
+        return {Threshold.OVERFLOW: self.overflow, Threshold.SUBNORMAL: self.subnormal,
+                Threshold.FLUSH: self.flush}[threshold]
+
+    @property
+    def empty(self) -> bool:
+        """No RMS (so no scale) keeps both rates: the format's range is narrower than the law's spread."""
+        return self.overflow < self.subnormal
+
+
+def window(fmt: Format, power: int, overflow_rate: float, underflow_rate: float) -> Window:
+    tail, inner = beyond_quantile(overflow_rate), within_quantile(underflow_rate)
+    root = 1 / power
+    return Window(float(fmt.overflow) ** root / tail, float(fmt.normal) ** root / inner,
+                  float(fmt.flush) ** root / inner)
+
+
+@dataclass(frozen=True)
+class Fractions:
+    """Fractions of entries the law predicts beyond each threshold."""
+    overflow: float
+    subnormal: float     # below the smallest normal (subnormal or zero)
+    flush: float
+
+
+def fractions(fmt: Format, rms: float, power: int = 1) -> Fractions:
+    """Predicted event fractions for a tensor whose law variable has RMS ``rms``."""
+    root = 1 / power
+    return Fractions(beyond(float(fmt.overflow) ** root / rms), within(float(fmt.normal) ** root / rms),
+                     within(float(fmt.flush) ** root / rms))
+
+
+# ----- crossings -------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class RangeCrossing:
+    """The size along ``axis`` (other axes at their base) where ``tensor`` meets ``threshold`` of ``format``; None
+    with ``why`` when it cannot be evaluated. A size below the base means the tensor is past the bound at the base."""
+    tensor: Stored
+    format: str
+    axis: str
+    threshold: Threshold
+    size: float | None
+    why: str | None = None
+
+
+def crossings(tensors, fmt: Format, base: Mapping[Key, float], base_sizes: Mapping[str, float],
+              overflow_rate: float, underflow_rate: float) -> tuple[RangeCrossing, ...]:
+    """Per tensor and axis it moves along: the overflow crossing if it grows, the subnormal and flush crossings if it
+    shrinks. ``base``: law-variable RMS at the base sizes, by `Stored.key` (missing: size None)."""
+    out = []
+    for t in tensors:
+        if isinstance(t.rms, Undetermined):
+            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, t.rms.reason)
+                       for axis in base_sizes for threshold in Threshold)
+            continue
+        bounds = window(fmt, t.power, overflow_rate, underflow_rate)
+        if bounds.empty:
+            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, EMPTY)
+                       for axis in base_sizes for threshold in Threshold)
+            continue
+        quantity = Quantity(t.rms, base.get(t.key))
+        for axis in sorted(t.rms.axes & base_sizes.keys()):
+            toward = (Threshold.OVERFLOW,) if t.rms.get(axis) > 0 else (Threshold.SUBNORMAL, Threshold.FLUSH)
+            for threshold in toward:
+                size = quantity.crossing(bounds.bound(threshold), axis, base_sizes[axis])
+                why = ("no base RMS supplied" if size is None else
+                       "past the bound at the base already" if size < base_sizes[axis] else None)
+                out.append(RangeCrossing(t, fmt.name, axis, threshold, size, why))
+    return tuple(out)
+
+
+def fixed_scale(tensors, fmt: Format, placement: float, overflow_rate: float,
+                underflow_rate: float) -> dict[Key, float]:
+    """Each tensor's RMS after a per-tensor scale fixed at the base point puts it at log-position ``placement`` of its
+    window (0: the subnormal bound, 1: the overflow bound): `crossings` of these bases are its drift out of ``fmt``.
+    Needs no base value, as the scale absorbs it. A tensor whose window is empty gets none (`crossings` reports it)."""
+    out = {}
+    for t in tensors:
+        bounds = window(fmt, t.power, overflow_rate, underflow_rate)
+        if not bounds.empty:
+            out[t.key] = bounds.subnormal * (bounds.overflow / bounds.subnormal) ** placement
+    return out
+
+
+# ----- loss scaling ----------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class LossScale:
+    """Loss scales keeping a group's loss-scaled tensors in [subnormal bound, overflow bound] at ``ratios``: the
+    window [low, high] (empty if low > high; None: a base RMS is missing), and per axis the size where low meets high
+    as it grows (None: never along it, or a base missing)."""
+    group: str | None              # a parameter, or None for one scale shared by every group
+    low: float | None
+    high: float | None
+    closes: tuple[tuple[str, float | None], ...]
+
+
+def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[str, float],
+               base_sizes: Mapping[str, float], overflow_rate: float, underflow_rate: float,
+               group: str | None = None) -> LossScale:
+    """The AMP loss scale S multiplies the loss gradient and so every backward tensor and stored gradient (until
+    unscaled before the optimizer step); weights, updates and v (accumulated from unscaled gradients) are untouched.
+    Loss-scaled tensors are linear in the loss gradient (power 1), so S multiplies their law RMS."""
+    members = [t for t in tensors if t.loss_scaled and (group is None or t.param == group)]
+    if not members:
+        raise ValueError(f"no loss-scaled tensor in group {group}")
+    assert all(t.power == 1 for t in members)
+    if any(isinstance(t.rms, Undetermined) or t.key not in base for t in members):
+        return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
+    bounds = {t.key: window(fmt, 1, overflow_rate, underflow_rate) for t in members}
+    quantity = {t.key: Quantity(t.rms, base[t.key]) for t in members}
+    low = max(bounds[t.key].subnormal / quantity[t.key].at(ratios) for t in members)
+    high = min(bounds[t.key].overflow / quantity[t.key].at(ratios) for t in members)
+    closes = []
+    for axis in base_sizes:
+        sizes = []
+        for small in members:
+            for large in members:
+                # S >= sub_small / rms_small and S <= over_large / rms_large meet where rms_large / rms_small reaches
+                # over_large / sub_small
+                ratio = Quantity(large.rms - small.rms, base[large.key] / base[small.key])
+                if ratio.exponent.get(axis) > 0:
+                    sizes.append(ratio.crossing(bounds[large.key].overflow / bounds[small.key].subnormal, axis,
+                                                base_sizes[axis]))
+        closes.append((axis, min(sizes, default=None)))
+    return LossScale(group, low, high, tuple(closes))
+
+
+# ----- block scaling (MX) ----------------------------------------------------------------------
+
+def block_fractions(fmt: BlockScaled, rms: float) -> Fractions:
+    """Predicted fractions of a block-scaled tensor's entries that clamp at the element max (overflow), become
+    subnormal or flush, by quadrature over the block amax under the entry law, for the conversion recipe of
+    `BlockScaled` (round-to-nearest-even, clamping). Refuses an RMS whose bulk needs a shared exponent outside E8M0's
+    range, where that recipe is not specified (`docs/papers/mx.md`)."""
+    k, e = fmt.block, fmt.element
+    lo, hi = floor_log2(Fraction(rms / 64)), floor_log2(Fraction(rms * 16)) + 1
+    if lo - e.emax < fmt.scale_min_exponent or hi - e.emax > fmt.scale_max_exponent:
+        raise ValueError(f"rms {rms:g}: the block amax needs shared exponents outside "
+                         f"[{fmt.scale_min_exponent}, {fmt.scale_max_exponent}]")
+
+    def cdf(t: float) -> float:
+        return within(t / rms)
+
+    def density(m: float) -> float:
+        return math.sqrt(2 / math.pi) / rms * math.exp(-0.5 * (m / rms) ** 2)
+
+    def scale(m: float) -> float:
+        return 2.0 ** (floor_log2(Fraction(m)) - e.emax)
+
+    def integrate(f) -> float:
+        # over the amax bulk [rms / 64, 16 rms] (outside: probability below 1e-50), split at the powers of two
+        edges = [0.0] + [2.0 ** j for j in range(lo, hi + 1)]
+        return sum(quad(f, a, b, limit=200)[0] for a, b in zip(edges, edges[1:]))
+
+    # the amax m has density k F(m)^(k-1) f(m); given it, the other k-1 entries are i.i.d. with cdf F / F(m) on [0, m],
+    # so a fraction (k-1)/k of entries is non-maximal and lands in (a, b) with probability (F(b) - F(a)) / F(m)
+    def others(band):
+        return (k - 1) * integrate(lambda m: cdf(m) ** (k - 2) * density(m) * band(m))
+
+    def clamps(m):
+        return m >= scale(m) * float(e.overflow)
+
+    maximal = integrate(lambda m: cdf(m) ** (k - 1) * density(m) * clamps(m))
+    overflow = maximal + others(lambda m: max(cdf(m) - cdf(scale(m) * float(e.overflow)), 0.0))
+    subnormal = others(lambda m: cdf(min(scale(m) * float(e.normal), m)))
+    flush = others(lambda m: cdf(min(scale(m) * float(e.flush), m)))
+    return Fractions(overflow, subnormal, flush)
