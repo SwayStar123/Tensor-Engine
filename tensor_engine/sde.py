@@ -3,16 +3,21 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .calculus import MemoryClass, MemoryClocks, Transform, TransformRuleData, transform_rule_data
+from .calculus import MemoryClass, MemoryClocks, Optimizer, Transform, TransformRuleData, transform_rule_data
 from .claims import (ANYTIME_RULE, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION,
                      SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
 from .graph import Graph
+
+if TYPE_CHECKING:
+    from .solve import Derivation
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
@@ -51,6 +56,27 @@ def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
             raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
         result[name] = next(iter(distinct), Exposure())
+    return result
+
+
+def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
+                        parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
+    """Each trainable parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
+    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``)."""
+    exposures = parameter_exposures(d.graph)
+    result = {}
+    for name, r in d.params.items():
+        if not r.param.trainable:
+            continue
+        if isinstance(training, Mapping) and name not in training:
+            raise ValueError(f"{name}: missing batch/duration assumptions")
+        group = training[name] if isinstance(training, Mapping) else training
+        data = optimizer.rule_data_for(r.param, r.geometry)
+        try:
+            result[name] = schedule(data, group, exposure=exposures[name],
+                                    parameter_scale=(parameter_scales or {}).get(name))
+        except ValueError as error:
+            raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
     return result
 
 
@@ -98,18 +124,17 @@ STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
     "One step's batch noise moves the parameter, over the rest of the run, by lr times the update's response to it "
     "times its filter's lifetime weight (claim sde_step_diffusion, truncated at the run's end as in _filter_gain). "
-    "For an update linear in its first moment (any memory class) the response is the batch noise times the second "
-    "moment's factor; a bias-corrected EMA counts weight one (its correction adds at most a log factor for steps "
+    "For an update linear in its first moment (slow or hybrid memory) the response is the batch noise times the "
+    "second moment's factor; a bias-corrected EMA counts weight one (its correction adds at most a log factor for steps "
     "inside the first filter memory). A fixed or declared response carries the noise through the square root of "
     "its integrated covariance, whose per-step covariance already sums the filter.",
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",
-    "One step's RMS is lr times the transform output at its states' RMS: the bias-corrected first moment's RMS^2 is "
-    "its mean^2 plus independent per-step noise times the EMA's squared-weight sum over the run, with the clock's "
-    "constant and the factor 1/(1+beta) dropped: so only a clock that is a power of B/D is compared with 1/steps; "
-    "mean and filtered noise are compared with the same base ratio A/sigma as the two-moment dominance; an "
-    "uncorrected filter multiplies the state by its partial sum (heavy ball: Theta(min(steps, 1/(1 - beta)))).",
+    "One step's RMS is lr times the transform output at its states' RMS. The bias-corrected first moment's RMS^2 is "
+    "its mean^2 plus independent per-step noise times the EMA's squared-weight sum over the run, constants dropped "
+    "(so only a clock that is a power of B/D compares with 1/steps), mean and noise compared at the dominance's base "
+    "A/sigma; an uncorrected filter multiplies it by its partial sum (heavy ball: min(steps, 1/(1 - beta))).",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -259,6 +284,11 @@ class ScheduleExponents:
     biased_drift: str | None = field(default=None, repr=False)
     augmented_state: str | None = field(default=None, repr=False)
 
+    @property
+    def axes(self) -> frozenset[str]:
+        """The axes its exponents move along: batch, tokens and the exposure's."""
+        return frozenset({"batch", "tokens"} | self.exposure.scale.axes)
+
 
 def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
     """S3/S2^(3/2) for the exact geometric filter returned by a transform."""
@@ -342,13 +372,13 @@ def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str
     return (-averaging if heavy_ball else clock - averaging), None
 
 
-def _filter_rms(scale: TrainingScale, first_clock: Mono, batch: Mono, gain: Mono) -> tuple[Mono | None, str | None]:
+def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
+                gain: Mono) -> tuple[Mono | None, str | None]:
     """RMS scale of the executed first moment, or why it is unresolved: the larger of the mean and the per-step noise
-    averaged over the EMA's effective count (`_averaging`), times the filter's gain (`_filter_gain`)."""
+    ``step_noise`` averaged over the EMA's effective count (`_averaging`), times the filter's gain (`_filter_gain`)."""
     averaging, error = _averaging(first_clock)
     if error:
         return None, error
-    step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     first, error = scale._dominant("filtered first moment", SDE_FILTERED_NOISE.exponent(noise=step_noise,
                                                                                        averaging=averaging)[0])
     return (None, error) if error else (first + gain, None)
@@ -393,6 +423,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
+    step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
     assumptions = [ISO_HORIZON, dominance,
@@ -468,7 +499,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 f"The stationary mean response m={m} and integrated covariance Gamma={gamma} are stated inputs.",
             ))
             if m is None or gamma is None:
-                moment_error = "fixed-memory stationary response and integrated covariance are underived"
+                moment_error = (moment_error
+                                or "fixed-memory stationary response and integrated covariance are underived")
         elif degree is not None or scale.stationary_response is StationaryResponse.CENTRED:
             if degree is None:
                 degree = sum(output)
@@ -493,7 +525,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         else:
             m = gamma = None
             response_source = "underived"
-            moment_error = f"transform {transform} fixed-beta stationary response and integrated covariance are underived"
+            moment_error = moment_error or (f"transform {transform} fixed-beta stationary response and integrated "
+                                            "covariance are underived")
         matching = None if moment_error else SDE_FIXED_MATCHING.exponent(
             mean_response=m, integrated_covariance=gamma)[0]
         if not moment_error and matching != horizon:
@@ -505,8 +538,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
-        response = (output[1] * b + SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
-                    if output[0] == 1 else
+        response = (output[1] * b + step_noise if output[0] == 1 else
                     Undetermined(f"step diffusion: transform {transform} is not linear in its filtered first moment"))
     if moment_error:
         unknown = Undetermined(moment_error)
@@ -527,7 +559,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
-        first, error = _filter_rms(scale, beta1, batch, gain) if output[0] else (Mono(), None)
+        first, error = _filter_rms(scale, beta1, step_noise, gain) if output[0] else (Mono(), None)
         if error:
             update = Undetermined(f"step RMS: {error}")
         else:
@@ -537,8 +569,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                            second_contribution=output[1] * b)[0]
         # the noise passes through the same filter gain lr absorbs; an integrated covariance already sums it
         lifetime = Mono() if memory is MemoryClass.FIXED or declared_response else gain
-        step_diffusion = response if isinstance(response, Undetermined) else SDE_STEP_DIFFUSION.exponent(
-            lr=lr, response=response, gain=lifetime)[0]
+        if isinstance(response, Undetermined):
+            step_diffusion = response
+        else:
+            assumptions.append(STEP_DIFFUSION_RESPONSE)
+            step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
     return ScheduleExponents(steps=steps, lr=lr, update=update, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,

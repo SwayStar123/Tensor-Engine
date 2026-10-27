@@ -17,7 +17,7 @@ from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import (CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
-                  parameter_exposures, schedule)
+                  parameter_exposures, parameter_schedules)
 from .solve import Derivation, ParamResult
 from .roles import ParamRole, parameter_roles
 
@@ -112,6 +112,15 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     rules = {}
     exposures = parameter_exposures(d.graph)
     roles = parameter_roles(d.graph)
+    coupled = {name: r for name, r in d.params.items()
+               if r.param.trainable and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
+    for name, r in coupled.items():
+        if training is None:
+            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
+        if r.sigma is None:
+            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
+    schedules = {} if training is None else parameter_schedules(
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         shape = " x ".join(dim.name for dim in r.param.shape)
@@ -120,26 +129,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue
-        extra = None
-        group_training = training
-        if isinstance(training, Mapping):
-            if name not in training:
-                raise ValueError(f"{name}: missing batch/duration assumptions")
-            group_training = training[name]
-        coupled_l2 = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
-        if coupled_l2 and not group_training:
-            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
-        if coupled_l2 and r.sigma is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
-        if group_training:
-            transform = optimizer.transform_for(r.param, r.geometry)
-            rule_data = optimizer.rule_data_for(r.param, r.geometry)
-            memory = rule_data.memory_class
-            try:
-                parameter_scale = r.sigma - alpha if coupled_l2 else None
-                extra = schedule(rule_data, group_training, exposure=exposures[name], parameter_scale=parameter_scale)
-            except ValueError as error:
-                raise ValueError(f"{name}: transform {transform}: {error}") from error
+        extra = schedules.get(name)
+        coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
         beta1, beta2 = ONE, ONE
@@ -163,7 +154,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,
-                           memory_class=None if extra is None else memory.value,
+                           memory_class=None if extra is None else
+                           optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            role=roles[name], plain_step=plain and not coupled_l2)
