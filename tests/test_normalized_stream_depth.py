@@ -66,6 +66,46 @@ def test_run_case_moves_and_responds_to_learning_rate(arm):
     assert full["movement_1"] != pytest.approx(half["movement_1"])
 
 
+def test_run_case_movement_is_the_final_state_change():
+    """The first step's movement of h_L, not h_L - h_0."""
+    result = experiment.run_case(8, 4, 0, "alpha_half", base_lr=0.05)
+    assert result["movement_1"] == pytest.approx(experiment.movement_profile(8, 4, 0, 0.05)[-1] * 0.05)
+
+
+def test_paired_movements_and_ratio_of_means():
+    seeds = range(3)
+    rates = (0.05, 0.005, 0.0005)
+    moves = experiment.paired_movements(16, 4, seeds, rates)
+    for row, lr in zip(moves, rates, strict=True):
+        assert row == pytest.approx([experiment.movement_profile(16, 4, seed, lr)[-1] * lr for seed in seeds])
+    assert experiment.ratio_of_means(moves[0], moves[2])[0] == pytest.approx(moves[0].sum() / moves[2].sum())
+    linear = [experiment.ratio_of_means(moves[0], moves[k])[0] * lr / 0.05 for k, lr in ((1, 0.005), (2, 0.0005))]
+    assert linear[0] < linear[1] < 1
+
+
+def test_ratio_of_means_matches_the_textbook_delta_method():
+    numerator, denominator = np.array([1.0, 2.0, 9.0]), np.array([1.0, 2.0, 3.0])
+    ratio, error = experiment.ratio_of_means(numerator, denominator)
+    assert ratio == pytest.approx(2.0)
+    assert (numerator / denominator).mean() == pytest.approx(5 / 3)
+    covariance = np.cov(numerator, denominator)
+    variance = (covariance[0, 0] - 2 * ratio * covariance[0, 1] + ratio ** 2 * covariance[1, 1]) / 3
+    assert error == pytest.approx(variance ** 0.5 / denominator.mean())
+    with pytest.raises(ValueError, match="equal length"):
+        experiment.ratio_of_means(numerator, denominator[:2])
+
+
+def test_inverse_width_fit_recovers_the_limit_and_the_coefficient():
+    widths = [128, 256, 512, 1024]
+    exact = experiment.inverse_width_fit(widths, [0.01 + 2 / n for n in widths], [0.1] * 4)
+    assert (exact["a"], exact["b"]) == pytest.approx((0.01, 2.0))
+    assert exact["chi2"] == pytest.approx(0, abs=1e-9)
+    constant = experiment.inverse_width_fit(widths, [0.5] * 4, [0.1, 0.2, 0.3, 0.4])
+    assert (constant["a"], constant["b"]) == pytest.approx((0.5, 0.0))
+    noisy = experiment.inverse_width_fit([1, 2, 4], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0])
+    assert noisy["chi2"] > 0 and noisy["a_se"] > 0 and noisy["b_se"] > 0
+
+
 @pytest.mark.parametrize("options, message", [
     ({"seeds": 0}, "seeds must be at least 1"),
     ({"depths": [4]}, "depths must be at least two distinct"),

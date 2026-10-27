@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+from collections.abc import Iterable, Sequence
 from fractions import Fraction
 
 import numpy as np
@@ -123,7 +124,7 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     for group in groups:
         group["lr"] *= lr_factor
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
-    (initial, *_), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
+    (*_, initial), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
     _, (*_, after_two), _, _ = _one_step(model, x, optimizer)
     return {
         "movement_1": _ms(after_one - initial) ** 0.5,
@@ -159,6 +160,31 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
     model, x, groups, _ = build_case(n, depth, seed, "alpha_half", base_lr)
     old, new, _, _ = _one_step(model, x, EngineOptimizer(groups, betas=(0.9, 0.99)))
     return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
+
+
+def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequence[float]) -> np.ndarray:
+    """First-step movement of h_L, shape (rates, seeds); every seed builds one model per rate, same init."""
+    return np.array([[movement_profile(n, depth, seed, lr)[-1] * lr for seed in seeds] for lr in base_lrs])
+
+
+def ratio_of_means(numerator: np.ndarray, denominator: np.ndarray) -> tuple[float, float]:
+    """E[numerator] / E[denominator] over paired samples and its delta-method standard error."""
+    if numerator.shape != denominator.shape or numerator.ndim != 1:
+        raise ValueError("paired 1-D samples of equal length required")
+    ratio = numerator.mean() / denominator.mean()
+    residual = numerator - ratio * denominator
+    return float(ratio), float(residual.std(ddof=1) / len(residual) ** 0.5 / denominator.mean())
+
+
+def inverse_width_fit(widths, values, errors) -> dict:
+    """Weighted least squares values = a + b / width: a, b, their standard errors and the chi^2 (dof = points - 2)."""
+    design = np.stack([np.ones(len(widths)), 1 / np.asarray(widths, dtype=float)], axis=1)
+    weights = 1 / np.asarray(errors, dtype=float) ** 2
+    covariance = np.linalg.inv(design.T @ (design * weights[:, None]))
+    a, b = covariance @ design.T @ (weights * np.asarray(values, dtype=float))
+    chi2 = float((weights * (np.asarray(values) - design @ [a, b]) ** 2).sum())
+    return {"a": float(a), "b": float(b), "a_se": float(covariance[0, 0] ** 0.5),
+            "b_se": float(covariance[1, 1] ** 0.5), "chi2": chi2}
 
 
 def _abs_product_moment(q):

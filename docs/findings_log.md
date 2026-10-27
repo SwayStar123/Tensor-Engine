@@ -33,10 +33,13 @@ five-seed analysis had 1-3% power. At base lr 0.05, 128 seeds, the preregistered
 n = 128 (finite boot 1.000, power 0.000) and n = 256 (0.998, 0.000); n = 64 is inconclusive (0.692, a 45% calibrated
 firing rate). Calibrated wrong verdicts are 0-5% at every seed count, conditional on the two registered laws; a 1/L
 truth is called finite in 23% of trials (35 of 150). The first-order closed form is `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1`
-(limit .121, .116 with the measured lr factor 0.963±0.022). The shipped first step is exactly −lr·sign(g) at finite n;
-the closed form (heuristic, width-first) is checked against `movement_profile` at L ≤ 64 (within 2.5 SE). Scope: heuristic width-first (sign and ReLU masks are not
-pseudo-Lipschitz), first order in λ, batch-1 first step. The measurement lies 2-5 SE above the closed form at L ≥ 32
-(within ~3%; L = 1024 unexplained); the O(λ²) term and TP at L = 512 / 1024 remain open.
+(limit .121; .1175 with the measured lr non-linearity r0(L) = m(.05)/(100 m(.0005)), .958 at L = 16 to .975 at
+L ≥ 256, not derived). The shipped first step is exactly −lr·sign(g) at finite n; the closed form (heuristic,
+width-first) is checked against `movement_profile` at L ≤ 64 (within 2.5 SE). Scope: heuristic width-first (sign and
+ReLU masks are not pseudo-Lipschitz), first order in λ, batch-1 first step. At n = 128 the measurement sits +0.5 to
++2.6% (mean +1.6%) above `λ·slope·r0`, all depths positive; at λ = 0.0005 the offset falls as a + b/n with
+a = +0.2±0.24% pooled (L = 16, 64; n = 128..1024), so it is O(1/n) finite width and the closed form is consistent with
+the width limit (2026-10-27). The O(λ²) term and TP at L = 512 / 1024 remain open.
 
 ## 2026-10-25 — Init suffix transport is bounded in depth at fixed width
 
