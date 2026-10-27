@@ -410,10 +410,18 @@ The flat 0.963 was wrong at depth. q = m(λ)/(λ·slope) compares the shipped pa
   samples give .011, 8× larger, so the pairing matters. Ratio of means from independent seed sets (m(.05) seeds
   0..127, m(.005) seeds 128..255): .962±.012, consistent with the paired .972.
 - The small-lr row is the closed form against the shipped path at λ = 0.0005: all seven q − 1 are positive, mean
-  +1.6%, about 5σ pooled (depths are independent models). So the recursion sits about 1.6% below the shipped path at
-  n = 128 even in the linear regime; this does not depend on the lr non-linearity. At n = 256 (L = 16, 256) q − 1 is
-  +0.6±0.9% and 0.0±0.7%, against +1.2 and +1.5% at n = 128: suggests an O(1/n) finite-width bias, 1.2±0.8% apart, not
-  resolved. Open: that, or a bias of the heuristic.
+  +1.6%, about 5σ pooled (depths are independent models), at n = 128. Width dependence of q − 1 at λ = 0.0005
+  (SE from the seed sd; seeds 0..N−1):
+
+| L | n | 128 | 256 | 512 | 1024 | fit a + b/n |
+|---|---|---|---|---|---|---|
+| 16 | q − 1 (%) | +1.70±0.38 (1000) | +1.55±0.36 (500) | +0.28±0.35 (256) | +0.93±0.39 (128) | a = +0.48±0.32%, χ² 4.2/2 |
+| 64 | q − 1 (%) | +2.17±0.43 (512) | +0.72±0.40 (256) | +0.08±0.42 (128) | +0.64±0.42 (64) | a = −0.08±0.36%, χ² 2.5/2 |
+
+  The 1/n form fits better than a constant (χ² 9.8 and 13.2 on 3 dof). Pooled a = +0.2±0.24%, consistent with 0: the
+  closed form is the width limit and the offset is O(1/n) finite width (b/n at n = 128 about +1.3% and +2.1%). The
+  earlier n = 256 to 2048 check (L ≤ 64, within 2.5 SE) agrees. This also makes the drift table's n = 128 excess
+  a finite-width effect, and the n = 256 means are the closer ones. Not derived: the 1/n coefficient b.
 
 r0 is not derived.
 
@@ -441,7 +449,7 @@ r0 is not derived.
 
 - Measured over `λ·slope·r0`: +1.2, +2.6, +1.5, +1.9, +1.5, +0.5, +2.2% (the q(.0005) − 1 row above). The old flat
   0.963 left +2 to +5% in the means. The first version of this section used r at λ = 0.005, which sits 0.2 to 0.4%
-  below the λ → 0 limit, and found about +1%: the residual is the small-lr discrepancy, not the non-linearity.
+  below the λ → 0 limit, and found about +1%: the residual is the small-lr n = 128 finite-width offset (above), not the non-linearity.
 - Independent n = 256 means (128 seeds; L ≤ 512) are .1630, .1497, .1399, .1331, .1283, .1254, within 1% of the n = 128
   means; r0 is width-independent within SE (checked at L = 16, 256).
 - The fitted limits (.1168 to .1195) bracket the predicted .1175. TP agrees at L = 128, 256 (above); the L=512 TP
