@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import functools
+import itertools
 import math
 from dataclasses import dataclass
 
 import torch
 
 from experiments.normalized_stream_depth import D, _block_values, _forward, _ms, _states, build_case
+from tensor_engine import torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
 
@@ -143,6 +147,30 @@ def init_statistics(model, x):
     mean_map = math.prod(float(torch.trace(a)) / tangent_dim for a in moving_frame_maps(jacobians, states))
     branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
     return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms
+
+
+@contextlib.contextmanager
+def stream_eps(eps: float):
+    """Run the shipped normalised residual with stream renormalisation ``eps`` (shipped: its 1e-12 default); a
+    process-global patch of ``torch_ops.normalized_residual``, restored on exit."""
+    shipped = torch_ops.normalized_residual
+    torch_ops.normalized_residual = functools.partial(shipped, eps=eps)
+    try:
+        yield
+    finally:
+        torch_ops.normalized_residual = shipped
+
+
+def stream_eps_statistics(width: int, depth: int, seed: int, eps: float):
+    """Init transport with stream eps: (max_(j>=1) 1 - r_j, its bound eps / (2((1-c) min r - c)^2), interval max,
+    ||T_(L<-0)||), r_j the state RMS."""
+    model, x, _, _ = build_case(width, depth, seed, "alpha_half")
+    c = _residual_factor(model)
+    with stream_eps(eps):
+        maximum, endpoint, *_ = init_statistics(model, x)
+        _, recorded = _forward(model, x, record=True)
+    radii = [_ms(state.detach()) ** 0.5 for state in _states(recorded)]
+    return (max(1 - r for r in radii[1:]), eps / (2 * ((1 - c) * min(radii[:-1]) - c) ** 2), maximum, endpoint)
 
 
 def mean_map_scale(c: float) -> float:
@@ -367,11 +395,20 @@ def main():
     parser.add_argument("--insertion", action="store_true", help="the weighted-insertion statistics instead")
     parser.add_argument("--init-only", action="store_true",
                         help="init statistics of the moving-frame theorem and the two null products")
+    parser.add_argument("--stream-eps", type=float, nargs="+",
+                        help="init radius defect and transport at these stream renormalisation eps")
     args = parser.parse_args()
     if min(args.widths) < 2 or min(args.depths) < 1 or args.seeds < 1:
         parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
     if any(not math.isfinite(lr) or lr <= 0 for lr in args.base_lrs):
         parser.error("base learning rates must be finite and positive")
+    if args.stream_eps:
+        print("width depth seed eps max_radius_defect defect_bound max_tangent_suffix endpoint")
+        for width, depth, seed in itertools.product(args.widths, args.depths, range(args.seeds)):
+            for eps in args.stream_eps:
+                values = stream_eps_statistics(width, depth, seed, eps)
+                print(width, depth, seed, eps, " ".join(f"{v:.17g}" for v in values), flush=True)
+        return
     if args.insertion:
         print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)
         return

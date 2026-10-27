@@ -654,15 +654,14 @@ L = 16 to 64 at widths 32 and 64. From L = 64 to 256, difference of means / pool
 n = 32: +.27 (init), +.85 (lr .05 step 2), +1.83 (lr .5 step 2); n = 64: -1.4, -1.3, -1.3; n = 128: +.7, +.8, -4.1
 (a decrease; tiny sd). No width grows beyond the seed spread, and per-block `growth` falls ~1/L, so the supremum is
 flat in L. At lr .05 trained endpoints stay within init seed variation; lr .5 reduces the norms. Boundedness in L at init is
-proved at fixed n for stream ε = 0 (next section; item 3 is a proof sketch); the shipped ε is open. The numbers are
-observations (three seeds).
+proved at fixed n for stream ε = 0 and, conditionally on the per-block bounds (P), with high probability for small
+stream ε > 0 (next two sections; init-suffix item 3 and (P) are proof sketches). The numbers are observations (three seeds).
 
 ### Init suffix bound (2026-10-25)
 
 Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i.i.d., `c = L^-1/2 < 1/2`, branch-norm
 `ε > 0`, stream and embedding renormalisation with `ε = 0` (states exactly on the radius-√n sphere, so
-`|z|^2/n >= (1-2c)^2`). The shipped `1e-12` there differs at O(ε): it makes the radius vary, so the blocks are only
-Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not proved for it.
+`|z|^2/n >= (1-2c)^2`); stream ε > 0 is the next section.
 `A_j` is block `j`'s tangent map, `T_{m<-l} = A_{m-1}...A_l`.
 
 1. **Moving frame (proof).** The block law is O(n)-equivariant (tested; a non-constant `a` breaks it). With
@@ -680,8 +679,8 @@ Markov-modulated and item 1's i.i.d. claim (and item 2's reversed step) are not 
    `E sup_{l<m} ||T_{m<-l}||^2 <= 16 max(1, λ^2L) λ^-2L (n-1)(E|Ãe|^2)^L <= 16 (n-1) e^{O(K(n, ε))}` for all
    `L >= 5` (the `λ^2L` factor for `λ > 1` is absorbed). The constant is qualitative at `ε = 1e-12`.
 
-**Scope.** At each fixed n, for stream ε = 0, boundedness in L at init is a theorem (modulo item 3's remainder);
-the shipped 1e-12 is open. This does **not**
+**Scope.** At each fixed n, for stream ε = 0, boundedness in L at init is a theorem (modulo item 3's remainder;
+stream ε > 0: next section). This does **not**
 settle the width-first, n-uniform claim of the stated assumption: the constant grows with n, and whether an
 n-uniform bound needs some n(L) is open. Leading terms (sketch, n → ∞): `λ = (1-c)/√(1-2c+2c^2)`, `λ^L → e^-1/2`,
 cancelled in mean square (`|Ãe| → 1` at every `c`): one tangent vector is moved almost isometrically, and the O(1)
@@ -695,7 +694,7 @@ Where finite width enters:
 - **Batch:** the MLP Jacobian is block-diagonal over per-sample spheres, so the norm is a max of B single-sample laws
   (union bound with item 2); the probe's flattened projection is exact only for `B = 1`.
 
-Open: an n-uniform `E||T_{L<-0}||^2`; the shipped stream ε; the trained case.
+Open: an n-uniform `E||T_{L<-0}||^2`; the trained case.
 
 `--init-only` (shipped path, float64; mean ± sd, seeds 0–2). `drift` is `sum_j (||A_j||_F^2/(n-1) - 1)`, an
 estimate of `L(E|Ãe|^2 - 1)`. Nulls on `R^(n-1)`: the large-n block `((1-c+cξ)I + cG)/√(1-2c+2c²)` with the shipped
@@ -720,6 +719,80 @@ The supremum stays at 2.6–3.8 from L = 16 to 256 at every width, while the fix
 form, and the minimum branch RMS falls with L at fixed n as its per-block law predicts. At n >= 64 the shipped supremum is within or
 below the ginibre null's seed spread (n = 128, L = 64: 2.82 ± .14 vs 3.22 ± .22). At n = 32 it is 29–40% above; at
 n = 16 the gap is inside the seed sd. The drift column is not significantly nonzero with three seeds.
+
+### Stream ε > 0 (2026-10-27)
+
+Same setting with stream and embedding renormalisation `ε > 0` (shipped `1e-12`). Write `h_j = r_j d_j`, `|d_j|^2 = n`,
+so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
+
+1. **Factorisation (proof; tested on the shipped block to 1e-12 at ε = .05).** `P_z DN_ε(z) = P_z/√(ms(z)+ε)` and the
+   ReLU branch is homogeneous, so `A_j = (r_(j+1)/r_j) Ψ_j`: `Ψ_j` is the ε = 0 block's tangent map at `d_j` with step
+   `γ_j = ca/((1-ca) r_j + ca)` and the branch read at `r_j d_j` (branch-norm `ε_b/r_j²`). The radius factors
+   telescope, `||T_(m<-l)|| = (r_m/r_l) ||Ψ_(m-1)...Ψ_l||`. In init-suffix item 1's moving frame
+   `Ψ_j = Ψ(r_j, ω_j)` with i.i.d. frame weights `ω_j` and `r_(j+1) = g(r_j, ω_j)`: the modulation is the scalar
+   radius chain alone. It breaks init-suffix item 2's reversed step, since the suffix law depends on `r_l`.
+2. **Radius (proof).** `|z|/√n >= (1-c) r - c`. For `L >= 16`, `ε <= 10^-3` and `r_0 >= 1/2`, `r_j ∈ [1-η, 1]` for
+   `j >= 1` with `η = 64ε`, and `[1-η, 1]` is invariant. On it `m >= 1/5`, and `g(·, ω)` is `ℓ`-Lipschitz with
+   `ℓ = 40ε` (`|∂_r m| <= 2`, `∂_m g <= ε/2m²`). So radius chains driven by the same `ω` from starts in `[1-η, 1]`
+   merge: `|r_j - r'_j| <= ℓ^(j-a) η`.
+3. **Suffix bound (proof given (P)).** Let `Ψ^(a)_(m<-a)` be the frozen suffix: radius reset to 1 at `a`, same `ω`. It
+   is `σ(ω_[a,m))`-measurable, so `E[Ψ^(a)_(m<-a) Ψ_(a<-0) | ω_[a,m)] = Λ_a Ψ^(a)_(m<-a)`, where `E Ψ_(a<-0) = Λ_a I`
+   by Schur; its `j = 0` factor uses `|λ(r_0) - λ(1)| = O(c²)`. Window `a = 0` needs no frozen suffix. For `a >= 1`,
+   telescoping makes `Ψ_(m<-a) - Ψ^(a)_(m<-a)` a sum with weights decaying like `ℓ^(j-a)`. Its norm is at most
+   `Δ_(a,m) η Z_a`, where `Δ_(a,m)` is the sup over start radii in `[1-η, 1]` of the products inside the window.
+   `Δ_(a,m)` is `σ(ω_[a,m))`-measurable and at most `X`. Here `X` is the sup of all window products over starts in
+   `[1-η, 1]` (and `r_0` at `a = 0`). It is finite a.s. because L is finite and Ψ is continuous on a compact r-range.
+   `Z_a = Σ_k ℓ^k D_(a+k) Π_(i<k) N_(a+i)`, `D = sup_r ||∂_r Ψ||` and `N = sup_r ||Ψ||`. Forward,
+   `E[Ψ_(L<-m) | F_m] = Λ_(m,L)(r_m) I`. Cairoli's two-parameter Doob applies over the windows `σ(ω_[a,m))`, whose
+   coordinates are independent. This gives `X <= C_Λ S + X η Z* (1 + B)`, where
+   - `S = sup_(a<m) E[||Ψ_(L<-0)|| | ω_[a,m)]` satisfies `E S² <= 16 E||Ψ_(L<-0)||_F² <= 16 (n-1) Π_j sup_r μ_2(r)`;
+   - `C_Λ = sup 1/(Λ_a Λ_(m,L))` and `B = sup_a E||Ψ_(a<-0)||/Λ_a`.
+
+   (P) is the following per-block bounds, uniform over `γ ∈ [c, 2c]` and branch ε in `[ε_b, 4ε_b]`, at init-suffix
+   item 3's sketch level:
+   - `μ_2 <= 1 + κ c²`, `E D² <= κ c²` and `E N² <= κ`;
+   - `|λ(r) - λ(1)| <= κ c² η`: the first-order term's mean vanishes at every γ by the `W_b` flip, so
+     `∂_γ λ = O(γ)`; an `O(c η)` error would sum to `√L η`.
+
+   They give `Λ_a, Λ_(m,L) >= λ_0^(·)/2` for `η <= η_0(n, ε_b)`, and
+   `P(η Z* (1+B) > 1/2) <= 4 η² (1+B)² Σ_a E Z_a² = O(L c² η²) = O(ε²)`.
+
+   **Theorem.** Assume (P). Take `n >= 3`, `L >= L_0(n, ε_b)` and `ε <= ε_0(n, ε_b)` (free of L), conditionally on
+   an embedding with `r_0 >= 1/2`. Let `G = {η Z* (1+B) <= 1/2}`. Then `P(G^c) <= C_1(n, ε_b) ε²` and
+   `E[sup_(l<m) ||T_(m<-l)||² ; G] <= C_2(n, ε_b)`. So `P(sup > t) <= C_2/t² + C_1 ε²` uniformly in L, with no
+   `ε √L` condition. At ε = 0, `G = Ω` and this is init-suffix item 2's bound.
+
+   `ε_0` inherits init-suffix item 3's qualitative constants: it needs `η κ √n e^κ <= 1/4` and `ℓ √κ <= 1/2`.
+   That 1e-12 lies below it is not proved. Not reached: an expectation bound on `G^c`; ε of order one.
+
+`--stream-eps` (shipped path with the residual's ε replaced; embedding and branch ε stay 1e-12; float64, seeds 0–2,
+paired with the ε = 0 run on the same weights; `Δ` is the change of the interval sup):
+
+| n | L | sup, ε = 0 | max(1 - r_j)/ε at 1e-12 | Δ/(sup ε), 1e-12 | 1e-6 | 1e-2 | 1e-1 |
+|--:|--:|--:|--:|--:|--:|--:|--:|
+| 16 | 16 | 3.69 ± 1.49 | 1.06 ± 0.10 | 0.10 ± 0.27 | 0.10 ± 0.27 | 0.49 ± 0.24 | 0.33 ± 0.25 |
+| 16 | 64 | 3.43 ± 0.50 | 0.75 ± 0.01 | 0.46 ± 0.90 | 0.46 ± 0.90 | 1.60 ± 1.82 | 1.07 ± 0.74 |
+| 16 | 256 | 3.82 ± 2.77 | 0.62 ± 0.01 | 0.71 ± 1.10 | 0.71 ± 1.10 | -0.15 ± 1.65 | 1.38 ± 1.02 |
+| 32 | 16 | 3.70 ± 0.80 | 0.98 ± 0.11 | -0.35 ± 0.62 | -0.34 ± 0.62 | 1.61 ± 1.83 | -0.27 ± 0.33 |
+| 32 | 64 | 3.32 ± 0.58 | 0.72 ± 0.01 | 0.62 ± 0.13 | 0.62 ± 0.13 | 1.09 ± 0.35 | 0.55 ± 0.91 |
+| 32 | 256 | 3.47 ± 0.82 | 0.60 ± 0.00 | 0.52 ± 0.35 | 0.51 ± 0.35 | -1.00 ± 1.60 | 0.06 ± 0.42 |
+| 64 | 16 | 3.22 ± 0.52 | 0.89 ± 0.03 | -0.32 ± 0.16 | -0.32 ± 0.16 | -0.53 ± 0.74 | 0.19 ± 0.57 |
+| 64 | 64 | 3.41 ± 0.97 | 0.70 ± 0.01 | 0.46 ± 0.60 | 0.46 ± 0.60 | 0.00 ± 1.31 | 0.50 ± 0.54 |
+| 64 | 256 | 2.60 ± 0.21 | 0.59 ± 0.00 | 0.34 ± 0.16 | 0.35 ± 0.16 | 0.51 ± 0.37 | 0.61 ± 0.52 |
+
+The radius defect is `ε/2m` (`m ≈ 1 - 2c + 2c²`, within the radius bound). The paired change of the sup is linear in ε
+(1e-12 and 1e-6 agree to two digits) and O(ε) relative, up to 1.6ε in mean with seed sd ≈ ε. No growth from L = 16
+to 256 is significant at any width or ε up to .1; a `√L ε` effect would grow 4× over that range. At n = 16 the means
+rise (ε = .1: .33 → 1.07 → 1.38; 1e-12: .10 → .46 → .71), and with three seeds and sd ≈ 1 the `√L` alternative is not
+excluded there. The shipped 1e-12 moves the
+sup by about 1e-12 relative. Unconditionally, `P(r_0 < 1/2) = P(ms(W_e x) < ε/3) = O(ε^(n/2))`.
+
+**Width-uniform constant (open).** Init-suffix item 3 and the theorem above go through
+`E||Ψ||_F² = (n-1) μ_2^L`, which loses a factor `n`, and their constants depend on n. An operator-norm bound uniform in n needs one of two things:
+- endpoint moments of order `p ~ log n`, where `E tr (T^T T)^p` is not multiplicative over blocks for `p >= 2` (for
+  `p = 1` it is);
+- strong convergence of the product to a free multiplicative walk at `L c² = 1`, uniformly in the number of factors.
+  No such result covers non-Gaussian factors with ReLU activation patterns.
 
 ### Trained weighted-insertion lemma (2026-10-25)
 
