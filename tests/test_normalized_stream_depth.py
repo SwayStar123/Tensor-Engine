@@ -66,6 +66,22 @@ def test_run_case_moves_and_responds_to_learning_rate(arm):
     assert full["movement_1"] != pytest.approx(half["movement_1"])
 
 
+def test_run_case_movement_is_the_final_state_change():
+    """The first step's movement of h_L, not h_L - h_0."""
+    result = experiment.run_case(8, 4, 0, "alpha_half", base_lr=0.05)
+    assert result["movement_1"] == pytest.approx(experiment.movement_profile(8, 4, 0, 0.05)[-1] * 0.05)
+
+
+def test_paired_lr_ratio_is_below_one_only_beyond_the_linear_regime():
+    seeds = range(2)
+    ratios = experiment.paired_lr_ratio(16, 4, seeds, 0.05, 0.005)
+    expected = [experiment.movement_profile(16, 4, seed, 0.05)[-1] / experiment.movement_profile(16, 4, seed, 0.005)[-1]
+                for seed in seeds]
+    assert ratios == pytest.approx(expected)
+    assert (experiment.paired_lr_ratio(16, 4, seeds, 0.005, 0.0005) > ratios).all()
+    assert (ratios < 1).all()
+
+
 @pytest.mark.parametrize("options, message", [
     ({"seeds": 0}, "seeds must be at least 1"),
     ({"depths": [4]}, "depths must be at least two distinct"),

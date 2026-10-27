@@ -341,7 +341,7 @@ miss no exponent or log. The verdict rests on:
 - first order in the base lr λ, for the batch-1, single-token first step;
 - numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024.
 
-The lr non-linearity is measured only at L ≤ 64 and not derived, so a depth-growing O(λ²) term is not excluded.
+The lr non-linearity r(L) = m(0.05)/m(0.005) is measured (table below) and not derived.
 
 `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
 
@@ -393,8 +393,17 @@ shares below are the s-derivatives of `movement_slope_depth_limit` with one corr
 | correlation of `\|Z−H\|` (`abs_correlation`) | −0.031 |
 
 C/m∞ = 1.32 is large, which is why L = 16 sits 33% above the limit. The second-order curvature term enters only
-through the lr non-linearity, which is small and roughly depth-flat. The ratio m(0.05)/m(0.005) is 0.963±0.022 over
-18 paired seeds (n = 256/512, L = 4/16/64; means 0.955, 0.962, 0.972 by depth). It is not derived.
+through the lr non-linearity, which is small and roughly depth-flat. The paired ratio r(L) = m(0.05)/m(0.005) (`paired_lr_ratio`, n = 128, the same seeds
+for both rates, mean±SE of the per-seed ratios; the earlier flat 0.963 was wrong at depth) rises with depth and saturates:
+
+| L | 16 | 64 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|
+| seeds | 256 | 256 | 256 | 256 | 128 |
+| r | .9607±.0014 | .9708±.0010 | .9752±.0009 | .9763±.0009 | .9767±.0011 |
+
+Null at L=64, n = 128: the paired SE is .0014 and the same seeds treated as independent samples give .011 (8× larger);
+the ratio of means from independent seed sets (hi 0..127, lo 128..255) is .962±.012, consistent with the paired .972.
+It is not derived.
 
 **Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
 
@@ -410,19 +419,18 @@ through the lr non-linearity, which is small and roughly depth-flat. The ratio m
 - The per-layer profiles agree too. For example, the first five states at L = 16, n = 512 measure 0.185, 0.356, 0.531,
   0.718, 0.911 against theory 0.188, 0.353, 0.523, 0.701, 0.885.
 
-**Against the drift table (base lr 0.05).** Theory λ·slope, first order (×0.963 for the measured non-linearity):
+**Against the drift table (base lr 0.05).** Theory λ·slope, first order (×r(L), the paired non-linearity above):
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 | ∞ |
 |---|---|---|---|---|---|---|---|---|
 | theory | .168 (.162) | .153 (.147) | .143 (.137) | .136 (.131) | .131 (.126) | .128 (.123) | .126 (.121) | .121 (.116) |
 
-- The 128-seed means against the ×0.963 curve (`movement_slope_recursion`, unrounded), z = (mean − curve)/SE from the
-  per-seed samples (n = 64 / 128 / 256): L=16 +1.3 / +0.7 / +1.1; L=32 +1.8 / +3.1 / +2.9; L=64 +4.7 / +2.6 / +3.2;
-  L=128 +2.7 / +3.3 / +3.7; L=256 +2.7 / +3.7 / +3.6; L=512 +3.4 / +2.2 / +3.4; L=1024 +2.4 / +4.4 / —. The
-  measurement lies above the curve by 0.002 to 0.005 at L ≥ 32, 1.8 to 4.7 statistical standard errors (2.2 to 4.4 at
-  n = 128 / 256), comparable to the 0.003 uncertainty of the 0.963 factor (±0.022), which is itself measured at
-  L ≤ 64 only: agreement is within about 3% in level, not within the statistical errors, and the L=1024 excess
-  (n = 128) is not explained. The fitted limits (.1168 to .1195) sit 0.001 to
+- The 128-seed means against `0.05 · r(L) · slope(L)` (r from the first 128 paired seeds, z = (mean − curve) over the
+  SEs of both; n = 128 / 256): L=16 +0.9 / +1.3; L=64 +1.5 / +1.6; L=256 +1.8 / +0.6; L=512 +0.3 / +0.9; L=1024
+  +2.6 / —. The old flat 0.963 gave +0.7 to +4.4 (all positive). With r(L) the excess shrinks from 2 to 5% to
+  0.2 to 2.1% (mean +0.9%), all but L=1024 within ±2, so the lr non-linearity explains most of it; but all nine z are
+  positive (n = 128: five, sum 7.0, about +3σ jointly) and L=1024 is +2.6σ, so a residual of about +1% is
+  not excluded. L=32 and 128 were not re-measured. The fitted limits (.1168 to .1195) sit 0.001 to
   0.004 above the closed form's .116 (.121 before the lr factor). TP agrees at L = 128, 256 (above); the L=512 TP
   value (0.108±0.011) is below both.
 - The theory ratio for L = 256/16 is 0.780; the measured ratio is .787 to .796 (128 seeds). The earlier 0.70

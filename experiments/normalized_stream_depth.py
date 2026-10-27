@@ -123,7 +123,7 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     for group in groups:
         group["lr"] *= lr_factor
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
-    (initial, *_), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
+    (*_, initial), (*_, after_one), own_change, coherence = _one_step(model, x, optimizer)
     _, (*_, after_two), _, _ = _one_step(model, x, optimizer)
     return {
         "movement_1": _ms(after_one - initial) ** 0.5,
@@ -159,6 +159,12 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
     model, x, groups, _ = build_case(n, depth, seed, "alpha_half", base_lr)
     old, new, _, _ = _one_step(model, x, EngineOptimizer(groups, betas=(0.9, 0.99)))
     return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
+
+
+def paired_lr_ratio(n: int, depth: int, seeds, base_lr: float, small_lr: float) -> np.ndarray:
+    """Per-seed m(base_lr) / m(small_lr) of the final stream's first-step movement, one model per seed for both rates."""
+    return np.array([movement_profile(n, depth, seed, base_lr)[-1] / movement_profile(n, depth, seed, small_lr)[-1]
+                     for seed in seeds])
 
 
 def _abs_product_moment(q):
