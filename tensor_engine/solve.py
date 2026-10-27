@@ -515,7 +515,13 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
     def implies(a: Affine, b: Affine) -> bool:
-        return _nonpositive(b - a)
+        """`_nonpositive` of b - a, read off the coefficients without building it."""
+        rest = dict(a.coeffs)
+        for v, c in b.coeffs:
+            difference = c - rest.pop(v, 0)
+            if difference < 0 or (difference > 0 and not _bound(v)):
+                return False
+        return all(c < 0 and _bound(v) for v, c in rest.items() if c) and (b.const + -a.const).le(ONE)
 
     current = list(desiderata)
     steps = []
@@ -550,10 +556,13 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
             del current[position]
         else:
             position += 1
+    # `implies` needs equal coefficients off the upper-bound variables: compare those first (cheap, exact)
+    signatures = {id(d): frozenset(tuple((v, c) for v, c in a.coeffs if not _bound(v)) for a in d.alternatives)
+                  for d in current}
     position = 0
     while position < len(current):
         d = current[position]
-        witness = next((e for e in current if e is not d and
+        witness = next((e for e in current if e is not d and signatures[id(e)] <= signatures[id(d)] and
                         all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
         if witness is not None:
             pairs = tuple((x, next(y for y in d.alternatives if implies(x, y))) for x in witness.alternatives)
@@ -1070,10 +1079,10 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     of them (`desiderata.enforce`).
 
     Within one `derive` call, a solve whose inputs equal an earlier one's (`derive` solves the fixed point, then adds
-    multi-axis diagnostics) returns that solution: the key is the exact content of every input (rows,
-    variables, order, axis, pins, desiderata: frozen dataclasses of Fractions), so a hit is the same LP, and a copy is
-    returned (callers add entries to the solution). The memo lives for the one `derive` call (`_solve_memo`); outside
-    `derive`, nothing is remembered.
+    multi-axis diagnostics) returns that solution or raises its failure: the key is the exact content of every input
+    (rows, variables, order, axis, pins, desiderata: frozen dataclasses of Fractions), so a hit is the same LP, and a
+    copy is returned (callers add entries to the solution). The memo lives for the one `derive` call (`_solve_memo`);
+    outside `derive`, nothing is remembered.
     """
     def run() -> dict[Var, Fraction]:
         certificates = _solve_certificates.get()
@@ -1127,20 +1136,30 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     memo = _solve_memo.get()
     if memo is None:
         return run()
-    key = (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
-           axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
+    key = _memo_key(rows, variables, order, axis, pinned, desiderata)
     certificates, requests = _solve_certificates.get(), _branch_requests.get()
     if key not in memo:
         before = len(certificates) if certificates is not None else 0
         asked = len(requests) if requests is not None else 0
-        memo[key] = (run(), [] if certificates is None else certificates[before:],
+        try:
+            outcome = run()
+        except (CaseSplitLimitError, Infeasible, Unbounded) as error:
+            outcome = error
+        memo[key] = (outcome, [] if certificates is None else certificates[before:],
                      [] if requests is None else requests[asked:])
     else:                                        # the reused solve's certificates and searches certify this one too
         if certificates is not None:
             certificates.extend(memo[key][1])
         if requests is not None:
             requests.extend(memo[key][2])
+    if isinstance(memo[key][0], Exception):     # a failed solve fails again on the same LP
+        raise memo[key][0]
     return dict(memo[key][0])
+
+
+def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
+    return (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
+            axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
 
 
 def _require_result_coordinates(result, order, pinned, axis):
@@ -1269,9 +1288,18 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
     (`highspy`) is built per call, and between solves only the objective changes (one column) and the solved variable's
     bounds are fixed, so each solve restarts from the previous basis. (Through scipy's `linprog` / `milp` every solve
     re-marshals the whole model, which was most of the time.) ``point``: a list that receives the last solve's
-    values of all variables (the bound variables included), for the checks of `desiderata.enforce`."""
+    values of all variables (the bound variables included), for the checks of `desiderata.enforce`. An infeasible
+    LP is remembered for the `derive` call (`_solve_memo`): the case-split searches meet the same ones again."""
     from scipy import sparse
 
+    def failure(status: str) -> Infeasible:
+        return Infeasible(f"no stable parameterization exists: HiGHS {status}; {constraint_set} are infeasible",
+                          axis=axis)
+
+    memo = _solve_memo.get()
+    infeasible = ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
+    if memo is not None and infeasible in memo:
+        raise failure(memo[infeasible])
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     exact_rows = [({index[v]: Fraction(c) for v, c in expr.coeffs},
@@ -1317,8 +1345,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                             _ray(model, variables), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
             name = model.modelStatusToString(status)
-            raise Infeasible(f"no stable parameterization exists: HiGHS {name}; {constraint_set} are infeasible",
-                             axis=axis)
+            if memo is not None:
+                memo[infeasible] = name
+            raise failure(name)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
         if certifying:
@@ -1908,7 +1937,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return _evaluated(g, solved, a, factors)
 
-    def violated(d: Derivation, weights: dict[str, Fraction]) -> bool:
+    def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
         return _violates(d, reads, exempt, assumptions, weights)
 
     # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
@@ -1961,7 +1990,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                 raise
             mode[axis] = "rejected"
             if isinstance(error, (CaseSplitLimitError, Unbounded)):
-                abandoned[axis] = f"order solution kept: {error} (the desiderata are not shown unattainable)"
+                abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
             else:
                 conflicts[axis] = conflict(error, axis)
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
@@ -1975,7 +2004,10 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         derivation = evaluate_at(values)
         lowered = False
         for axis in axes:
-            if assumptions.desiderata and mode[axis] != "rejected" and violated(derivation, {axis: Fraction(1)}):
+            failing = violated(derivation, {axis: Fraction(1)}) if mode[axis] != "rejected" else ()
+            if failing:
+                if mode[axis] == "enforced":
+                    abandoned[axis] = _still_violates(failing)
                 mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
                 lowered = True
         for v in [v for v in order if v.kind == "S"]:
@@ -2055,6 +2087,14 @@ def _reason(error) -> str:
     return getattr(error, "reason", str(error))
 
 
+NOT_SHOWN = " (the desiderata are not shown unattainable)"
+
+
+def _still_violates(failing: tuple[str, ...]) -> str:
+    """Why an enforced solve fell back: its maximum (over a relaxation, `desiderata.enforce`) fails the exact check."""
+    return f"order solution kept: the enforced solution still violates {', '.join(failing)}{NOT_SHOWN}"
+
+
 _FROZEN_NOTE = ("; it {} on a split at the previous solve's divisor scales (`Frozen`), so stability proves it only at "
                 "the fixed point")
 FROZEN_CONFLICT = _FROZEN_NOTE.format("rests")
@@ -2068,20 +2108,28 @@ def _conflict(error: Infeasible, frozen: str) -> str:
 def _frozen_conflict(rows, variables, order, axis, pinned, requested, frozen) -> str:
     """The conflict note for an infeasible desiderata solve on `Frozen` terms (`_term_splits`): definite when the same
     solve without them has a point, "may rest" when that is not shown infeasible, empty otherwise. Not recorded as a
-    solve (no certificates)."""
+    solve (no certificates); remembered for the `derive` call as a solve is (`_solve_axis`)."""
     if not any(item in frozen for item in requested):
         return ""
+    kept = tuple(item for item in requested if item not in frozen)
+    memo = _solve_memo.get()
+    key = ("frozen", *_memo_key(rows, variables, order, axis, pinned, kept))
+    if memo is not None and key in memo:
+        return memo[key]
     tokens = _solve_certificates.set(None), _branch_requests.set(None)
     try:
-        _enforce(rows, variables, order, axis, pinned, tuple(item for item in requested if item not in frozen))
+        _enforce(rows, variables, order, axis, pinned, kept)
+        note = FROZEN_CONFLICT
     except Infeasible:
-        return ""
+        note = ""
     except (CaseSplitLimitError, Unbounded):
-        return FROZEN_MAYBE_CONFLICT
+        note = FROZEN_MAYBE_CONFLICT
     finally:
         _branch_requests.reset(tokens[1])
         _solve_certificates.reset(tokens[0])
-    return FROZEN_CONFLICT
+    if memo is not None:
+        memo[key] = note
+    return note
 
 
 def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
@@ -2113,10 +2161,11 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             try:
                 enforced = _solve_axis(rows, variables, order, w, pins(w), stability + desiderata())
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
-                if not violated(e, {"t": Fraction(1)}):
+                failing = violated(e, {"t": Fraction(1)})
+                if not failing:
                     solution, d = enforced, e
                 else:
-                    fallback = "enforced solution still violates the requested desiderata"
+                    fallback = _still_violates(failing)
             except CertificateValidationError:
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded) as error:
@@ -2124,9 +2173,9 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
                     if conflicts is not None:
                         conflicts[ray] = describe(error, w)
                 else:
-                    fallback = f"{_reason(error)} (the desiderata are not shown unattainable)"
+                    fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
             if fallback is not None and unmet is not None:
-                unmet[ray] = f"order solution kept: {fallback}"
+                unmet[ray] = fallback
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
         if certificate_list is not None:
             accepted = [certificate for certificate in certificate_list[before:]

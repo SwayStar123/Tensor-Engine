@@ -170,13 +170,18 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
 def infeasibility_witness(rows: Sequence[Row], n: int,
                           fixed: dict[int, Fraction]) -> dict[int, Fraction]:
     """Return an exact Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates."""
+    from scipy import sparse
     from scipy.optimize import linprog
 
     free = [i for i in range(n) if i not in fixed]
     adjusted = [bound - sum(form.get(i, Fraction(0)) * value for i, value in fixed.items())
                 for form, bound in rows]
-    equalities = [[float(form.get(i, 0)) for r, (form, _) in enumerate(rows)] for i in free]
-    equalities.append([float(value) for value in adjusted])
+    position = {i: k for k, i in enumerate(free)}
+    entries = [(position[i], r, float(c)) for r, (form, _) in enumerate(rows) for i, c in form.items()
+               if i in position and c]
+    entries += [(len(free), r, float(value)) for r, value in enumerate(adjusted) if value]
+    equalities = sparse.csc_matrix(([x for _, _, x in entries], ([i for i, _, _ in entries], [r for _, r, _ in entries])),
+                                   shape=(len(free) + 1, len(rows)))
     result = linprog([0.0] * len(rows), A_eq=equalities,
                      b_eq=[0.0] * len(free) + [-1.0], bounds=(0, None), method="highs")
     if not result.success:
