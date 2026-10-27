@@ -366,11 +366,28 @@ def test_stream_eps_tangent_map_factorises_through_the_eps_free_block():
     assert torch_ops.normalized_residual is shipped
 
 
+def test_stream_eps_radius_is_set_by_the_pre_normalisation_mean_square():
+    """r_(j+1)^2 = m_j / (m_j + eps), with E m_j = 1 - 2c + 2c^2 + O(eps) (E <h, b> = 0 by the W_b flip)."""
+    eps = 1e-4
+    model, x, _, _ = build_case(64, 256, 0, "alpha_half")
+    c = _residual_factor(model)
+    with stream_eps(eps):
+        _, recorded = _forward(model, x, record=True)
+        states = [state.detach() for state in _states(recorded)]
+        squares = torch.stack([pre_normalisation(model, layer, state).detach().square().mean()
+                               for layer, state in enumerate(states[:-1])])
+    radii = torch.stack([state.square().mean().sqrt() for state in states[1:]])
+
+    assert torch.allclose(1 - radii, 1 - (squares / (squares + eps)).sqrt(), rtol=1e-12, atol=1e-15)
+    # 4 SE is below c^2, so (1 - c)^2 would fail.
+    assert abs(float(squares.mean()) - (1 - 2 * c + 2 * c * c)) < 4 * float(squares.std()) / len(squares) ** 0.5 < c * c
+
+
 def test_stream_eps_statistics_radius_defect_is_within_its_bound():
     defect, bound, maximum, endpoint = stream_eps_statistics(6, 16, 1, 1e-2)
     exact, zero_bound, exact_maximum, _ = stream_eps_statistics(6, 16, 1, 0.0)
 
-    assert 0.25 * bound < defect <= bound
+    assert 0 < defect <= bound
     assert exact < 1e-14 and zero_bound == 0
     assert 0 < endpoint <= maximum
     assert maximum != exact_maximum

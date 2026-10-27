@@ -151,7 +151,8 @@ def init_statistics(model, x):
 
 @contextlib.contextmanager
 def stream_eps(eps: float):
-    """Run the shipped normalised residual with stream renormalisation ``eps`` (shipped: its 1e-12 default)."""
+    """Run the shipped normalised residual with stream renormalisation ``eps`` (shipped: its 1e-12 default); a
+    process-global patch of ``torch_ops.normalized_residual``, restored on exit."""
     shipped = torch_ops.normalized_residual
     torch_ops.normalized_residual = functools.partial(shipped, eps=eps)
     try:
