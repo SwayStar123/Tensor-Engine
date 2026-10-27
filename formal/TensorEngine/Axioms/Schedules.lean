@@ -26,6 +26,8 @@ namespace TensorEngine
 #print axioms sde_filtered_noise_scaling_holds
 #print axioms sde_step_rms_identity_holds
 #print axioms sde_step_rms_scaling_holds
+#print axioms sde_step_diffusion_identity_holds
+#print axioms sde_step_diffusion_scaling_holds
 #print axioms anytime_rule_identity_holds
 #print axioms anytime_rule_scaling_holds
 #print axioms anytime_injected_noise_identity_holds

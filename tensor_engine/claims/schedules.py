@@ -206,6 +206,34 @@ SDE_STEP_RMS = Claim(
 """,
 )
 
+def _filter_dc_gain(constants, *, a: float, c: float, r: float) -> float:
+    if abs(r) >= 1:
+        raise ValueError(f"sde_step_diffusion: filter ratio {r} is not summable")
+    return a + c * r / (1 - r)
+
+
+SDE_STEP_DIFFUSION = Claim(
+    name="sde_step_diffusion",
+    used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
+             "lifetime) and its filter's lifetime weight from `Transform.momentum_filter`"),
+    statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `Transform.momentum_filter`) carries one input to "
+               "a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball "
+               "(a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime "
+               "displacement of one step's batch noise is lr times the update's response to it times that weight "
+               "(truncated at the run's end, `sde._filter_gain`). Exponent reading: step_diffusion = lr + response "
+               "+ gain."),
+    terms=((("lr", F(1)), ("response", F(1)), ("gain", F(1))),),
+    evaluator=_filter_dc_gain,
+    lean_identity="""
+(∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
+(∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
+(∀ (β : ℝ), 0 ≤ β → β < 1 → 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
+""",
+    lean_scaling="""
+∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
+""",
+)
+
 ANYTIME_RULE = Claim(
     name="anytime_rule",
     used_by=("sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses "
@@ -631,7 +659,7 @@ SPHERE_WALK_COSINE = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
+    SDE_HORIZON_RESPONSE, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
     GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )

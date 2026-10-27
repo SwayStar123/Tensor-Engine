@@ -33,7 +33,7 @@ def sde_gradient_noise_scaling : Prop :=
 
 /-- Averaging independent, identically scaled centred noise over n observations divides its root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence premise is the one stated by sde_gradient_noise; this claim records the arithmetic used for both the duration-averaged first moment and batch-averaged root second moment.
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
-    Read by (generated): sde._filter_rms, sde.TrainingScale.moments. -/
+    Read by (generated): sde._filter_rms, sde.schedule, sde.TrainingScale.moments. -/
 def sde_moment_candidate_identity : Prop :=
   ∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
 
@@ -118,6 +118,18 @@ def sde_step_rms_identity : Prop :=
 def sde_step_rms_scaling : Prop :=
   ∀ (N l x y : ℝ), 0 < N →
     N ^ l * (N ^ x * N ^ y) = N ^ ((1 : ℝ) * l + (1 : ℝ) * x + (1 : ℝ) * y)
+
+/-- Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `Transform.momentum_filter`) carries one input to a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball (a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime displacement of one step's batch noise is lr times the update's response to it times that weight (truncated at the run's end, `sde._filter_gain`). Exponent reading: step_diffusion = lr + response + gain.
+    Used by: sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its lifetime) and its filter's lifetime weight from `Transform.momentum_filter`.
+    Read by (generated): sde.schedule. -/
+def sde_step_diffusion_identity : Prop :=
+  (∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
+  (∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
+  (∀ (β : ℝ), 0 ≤ β → β < 1 → 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
+
+/-- Exponent reading of `sde_step_diffusion_identity` (coefficients generated from the engine). -/
+def sde_step_diffusion_scaling : Prop :=
+  ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ((1 : ℝ) * l + (1 : ℝ) * r + (1 : ℝ) * g)
 
 /-- Anchored rendering: h(t)=h(t0)(t/t0)^p, where p is the rule's tokens exponent; this assumes adiabatic tracking and is not an optimal-prefix claim.
     Used by: sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses the hyperparameters of a planned run of length t, anchored at the value h(t0)).

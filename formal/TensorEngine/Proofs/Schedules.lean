@@ -3,6 +3,7 @@
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Schedules.lean` checks they use no
    `sorry`. -/
 import Mathlib.Analysis.Real.Sqrt
+import Mathlib.Analysis.SpecificLimits.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -124,6 +125,43 @@ theorem sde_step_rms_identity_holds : sde_step_rms_identity := by
 
 theorem sde_step_rms_scaling_holds : sde_step_rms_scaling := by
   intro N l x y hN
+  rw [← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1
+  ring
+
+theorem sde_step_diffusion_identity_holds : sde_step_diffusion_identity := by
+  have gain : ∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r) := by
+    intro a c r hr
+    have h1 : (1 : ℝ) - r ≠ 0 := by
+      have := (abs_lt.mp hr).2
+      linarith
+    have hs : ∑' k : ℕ, c * r ^ (k + 1) = c * r * ∑' k : ℕ, r ^ k := by
+      rw [← tsum_mul_left]
+      congr 1
+      ext k
+      ring
+    rw [hs, tsum_geometric_of_abs_lt_one hr]
+    field_simp
+  refine ⟨gain, ?_, ?_⟩
+  · intro β h0 h1
+    have hr : |β| < 1 := by
+      rw [abs_lt]
+      constructor <;> linarith
+    rw [gain _ _ _ hr]
+    have : (1 : ℝ) - β ≠ 0 := by linarith
+    field_simp
+    ring
+  · intro β h0 h1
+    have hr : |β| < 1 := by
+      rw [abs_lt]
+      constructor <;> linarith
+    rw [gain _ _ _ hr]
+    have : (1 : ℝ) - β ≠ 0 := by linarith
+    field_simp
+    ring
+
+theorem sde_step_diffusion_scaling_holds : sde_step_diffusion_scaling := by
+  intro N l r g hN
   rw [← Real.rpow_add hN, ← Real.rpow_add hN]
   congr 1
   ring
