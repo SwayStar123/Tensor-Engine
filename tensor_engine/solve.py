@@ -1302,8 +1302,10 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         raise failure(memo[infeasible])
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    exact_rows = [({index[v]: Fraction(c) for v, c in expr.coeffs},
-                   -expr.const.at(weights)) for expr, _ in rows]
+    certifying = _solve_certificates.get() is not None
+    bounds = [-expr.const.at(weights) for expr, _ in rows]
+    exact_rows = ([({index[v]: Fraction(c) for v, c in expr.coeffs}, bound) for (expr, _), bound in zip(rows, bounds)]
+                  if certifying else None)        # the certificates' exact rows
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
@@ -1319,7 +1321,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             lower[index[v]] = upper[index[v]] = float(value)
     lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
     lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([-float(expr.const.at(weights)) for expr, _ in rows])
+    lp.row_upper_ = np.array([float(bound) for bound in bounds])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
     model = highspy.Highs()
@@ -1327,7 +1329,6 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
     model.passModel(lp)
 
     solution = dict(pinned)
-    certifying = _solve_certificates.get() is not None
     fixed_indices = {index[v]: value for v, value in pinned.items() if v in index}
     steps = []
     previous = None
