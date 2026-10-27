@@ -10,6 +10,7 @@ from experiments.normalized_stream_depth import _block_values, _forward, _states
 from experiments.normalized_stream_transport import (
     _flat_block,
     _minimal_rotation,
+    _residual_factor,
     _tangent,
     _transport_statistics,
     block_tangent_jacobians,
@@ -27,6 +28,8 @@ from experiments.normalized_stream_transport import (
     run_insertion_case,
     run_case,
     state_rotations,
+    stream_eps,
+    stream_eps_statistics,
     transported_perturbations,
 )
 from tensor_engine import torch_ops
@@ -330,3 +333,44 @@ def test_ginibre_null_has_the_stated_mean_and_covariance():
     assert float(centred[:, off_diagonal].var(0).sub(1 / width).abs().max()) < 5 * 2 ** 0.5 / width / count ** 0.5
     assert float(torch.diagonal(centred, dim1=1, dim2=2).var(0).sub(2 / width).abs().max()) < (
         5 * 2 ** 0.5 * 2 / width / count ** 0.5)
+
+
+def test_stream_eps_tangent_map_factorises_through_the_eps_free_block():
+    """Stream eps > 0: the shipped tangent map at h = r d is (r'/r) times the eps-free block's at d, with step
+    gamma = c a / ((1 - c a) r + c a) and the branch read at r d."""
+    model, x, _, _ = build_case(8, 16, 0, "alpha_half")
+    c = _residual_factor(model)
+    shipped = torch_ops.normalized_residual
+    with stream_eps(0.05):
+        _, recorded = _forward(model, x, record=True)
+        states = _states(recorded)
+        jacobians = block_tangent_jacobians(model, states)
+        for layer, (jacobian, left, right) in enumerate(zip(jacobians, states[:-1], states[1:], strict=True)):
+            h, following = left.reshape(-1).detach(), right.reshape(-1).detach()
+            r, r_next = float(h.square().mean().sqrt()), float(following.square().mean().sqrt())
+            step = model.params[f"step__{layer}"].detach()
+            assert bool((step == step[(0,) * step.dim()]).all())
+            ca = c * float(step[(0,) * step.dim()])
+            gamma = ca / ((1 - ca) * r + ca)
+
+            def block(d, r=r, layer=layer, gamma=gamma, shape=left.shape):
+                branch = _block_values(model, layer, (r * d).reshape(shape))["branch_norm"].reshape(-1)
+                z = d + gamma * (branch - d)
+                return z * torch.rsqrt(z.square().mean())
+
+            direction = h / r
+            assert r_next < 1 - 1e-3
+            assert torch.allclose(block(direction), following / r_next, rtol=1e-12, atol=1e-12)
+            expected = r_next / r * _tangent(block(direction)) @ torch.func.jacfwd(block)(direction) @ _tangent(direction)
+            assert torch.allclose(jacobian, expected, rtol=1e-12, atol=1e-12)
+    assert torch_ops.normalized_residual is shipped
+
+
+def test_stream_eps_statistics_radius_defect_is_within_its_bound():
+    defect, bound, maximum, endpoint = stream_eps_statistics(6, 16, 1, 1e-2)
+    exact, zero_bound, exact_maximum, _ = stream_eps_statistics(6, 16, 1, 0.0)
+
+    assert 0.25 * bound < defect <= bound
+    assert exact < 1e-14 and zero_bound == 0
+    assert 0 < endpoint <= maximum
+    assert maximum != exact_maximum
