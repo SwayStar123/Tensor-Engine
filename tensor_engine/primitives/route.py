@@ -31,8 +31,6 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-import torch
-
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
@@ -246,6 +244,7 @@ class Route(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        import torch
         from ..torch_routing import (aux_free_update, biased_selection, hash_selection, quantile_selection,
                                      quantile_update)
         k = executed_k(op, ctx)
@@ -316,6 +315,7 @@ class Route(Primitive):
 
     def trace(self, builder, node, args):
         from ..frontend import FrontendError, Value
+        import torch
         from ..torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
         configurations = builder.literal(node, 6, "configuration")
         scores, values = args[0], args[1]
