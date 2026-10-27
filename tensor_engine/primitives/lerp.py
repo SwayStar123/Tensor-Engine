@@ -9,12 +9,12 @@ from ..capture import join_scaled, leading_indices
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, weight_gradient
+from .base import Primitive, Sums, weight_gradient
 
 
 class Lerp(Primitive):
     kind = "lerp"
-    sums = "declared"
+    sums = Sums.DECLARED
     elementwise = True
     layout_preserving = True
     affine = True
@@ -24,7 +24,7 @@ class Lerp(Primitive):
 
     builders = ("lerp",)
 
-    def accumulations(self, op, d):
+    def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
         return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 

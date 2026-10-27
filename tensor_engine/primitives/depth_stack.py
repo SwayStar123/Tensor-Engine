@@ -23,7 +23,7 @@ from .. import rules
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from .base import Primitive, forward_homogeneous
+from .base import Primitive, Sums, forward_homogeneous
 
 
 def stack_start(t: Tensor):
@@ -48,7 +48,7 @@ class DepthStack(Primitive):
 
     builders = ("depth_stack",)
 
-    sums = "none"  # starts a depth stack; its reads are summed by depth_read
+    sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read
 
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:

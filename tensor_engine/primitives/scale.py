@@ -5,7 +5,7 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import POSITION, Primitive, passes
+from .base import POSITION, Primitive, Sums, passes
 
 
 class Scale(Primitive):
@@ -20,7 +20,7 @@ class Scale(Primitive):
 
     builders = ("scale",)
 
-    sums = "none"  # a multiplier
+    sums = Sums.NONE  # a multiplier
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,

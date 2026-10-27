@@ -42,7 +42,7 @@ class SinkSoftmax(Primitive):
 
     builders = ("sink_softmax",)
 
-    undeclared_sums = "its denominator and sink weight gradient"
+    sums = "its denominator and sink weight gradient"
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",

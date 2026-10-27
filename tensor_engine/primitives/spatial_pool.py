@@ -68,7 +68,7 @@ class SpatialPool(Reshape):
 
     claims = ()
 
-    undeclared_sums = "its pooled sum"
+    sums = "its pooled sum"
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""

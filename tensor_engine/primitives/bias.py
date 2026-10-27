@@ -8,12 +8,12 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes, weight_gradient
+from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, Sums, passes, weight_gradient
 
 
 class Bias(Primitive):
     kind = "bias"
-    sums = "declared"
+    sums = Sums.DECLARED
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -67,7 +67,7 @@ class Bias(Primitive):
         if op.attrs.get("param_slice") is not None:
             self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
 
-    def accumulations(self, op, d):
+    def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()
 

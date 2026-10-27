@@ -9,12 +9,12 @@ from ..assumptions import TRAINED_GAIN_READING, Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import KEYS, POSITION, Accumulation, Primitive, derived_factor, count_attrs, finite_keys, passes
+from .base import KEYS, POSITION, Accumulation, Primitive, Sums, count_attrs, derived_factor, finite_keys, passes
 
 
 class Contract(Primitive):
     kind = "contract"
-    sums = "declared"
+    sums = Sums.DECLARED
     assumes = (Stated("gradient independence",
                       "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
                       "the operands' common part (value_independence beta) is exact for repeated content only"),)
@@ -88,7 +88,7 @@ class Contract(Primitive):
     def homogeneous(self, op):
         return (0, 1)  # bilinear
 
-    def accumulations(self, op, d):
+    def sum_rule(self, op, d):
         """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys and a key's
         over the queries (the graph's positions, `Graph.seq`), as the backward rule reads them."""
         (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)

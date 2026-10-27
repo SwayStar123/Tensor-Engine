@@ -7,7 +7,7 @@ from ..capture import Law
 from ..claims import MUL_BACKWARD, MUL_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, Sums
 
 
 class Mul(Primitive):
@@ -20,7 +20,7 @@ class Mul(Primitive):
 
     builders = ("mul",)
 
-    sums = "none"  # elementwise
+    sums = Sums.NONE  # elementwise
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

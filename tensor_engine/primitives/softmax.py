@@ -10,15 +10,15 @@ from ..assumptions import SPREAD_ATTENTION, Coherence
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import (KEYS, Accumulation, Primitive, RegimeRead, backward_coherence, count_attrs, finite_keys, passes,
-                   visible_keys)
+from .base import (KEYS, Accumulation, Primitive, RegimeRead, Sums, backward_coherence, count_attrs, finite_keys,
+                   passes, visible_keys)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
 
 class Softmax(Primitive):
     kind = "softmax"
-    sums = "declared"
+    sums = Sums.DECLARED
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
 
@@ -80,7 +80,7 @@ class Softmax(Primitive):
     def visible_keys(self, op):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
 
-    def accumulations(self, op, d):
+    def sum_rule(self, op, d):
         """The normaliser, a sum of positive exponentials over the keys (aligned); backward, sum_k p_k g_k over the keys
         (`backward_coherence`)."""
         keys = op.attrs["keys"]

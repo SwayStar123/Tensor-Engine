@@ -9,7 +9,7 @@ from ..capture import Law
 from ..claims import RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import POSITION, Primitive, passes
+from .base import POSITION, Primitive, Sums, passes
 
 
 class Reshape(Primitive):
@@ -20,7 +20,7 @@ class Reshape(Primitive):
 
     builders = ("reshape", "slice")
 
-    sums = "none"  # regroups entries
+    sums = Sums.NONE  # regroups entries
 
     def output_layout(self, op):
         x = op.inputs[0]

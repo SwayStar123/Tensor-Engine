@@ -15,7 +15,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from .base import POSITION, Accumulation, Primitive, backward_coherence, mix, passes, undeclared
+from .base import POSITION, Accumulation, Primitive, Sums, backward_coherence, mix, passes, undeclared
 
 
 def _normalized(op) -> bool:
@@ -24,7 +24,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
-    sums = "declared"
+    sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
@@ -35,7 +35,7 @@ class Residual(Primitive):
 
     builders = ("residual",)
 
-    def accumulations(self, op, d):
+    def sum_rule(self, op, d):
         """Over the depth: one branch write per block, its init, own and propagated parts adding as the forward rule
         and `rules.depth_coherence` read them; backward, one branch gradient per block."""
         if _normalized(op):

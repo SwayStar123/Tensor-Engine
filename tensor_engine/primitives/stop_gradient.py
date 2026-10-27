@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from .. import rules
 from ..graph import Graph, Tensor
-from .base import Primitive, forward_homogeneous
+from .base import Primitive, Sums, forward_homogeneous
 
 
 class StopGradient(Primitive):
@@ -25,7 +25,7 @@ class StopGradient(Primitive):
 
     builders = ("stop_gradient",)
 
-    sums = "none"  # the identity forward, no backward
+    sums = Sums.NONE  # the identity forward, no backward
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

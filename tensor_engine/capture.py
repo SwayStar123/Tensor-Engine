@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE, ledger
-from .exponents import ONE, Mono, mono_max
+from .exponents import ONE, Mono
 
 if TYPE_CHECKING:
     from .graph import Graph
@@ -218,12 +218,8 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
 
 def _trained_param_scales(d) -> dict[str, Mono]:
     """Scales of parameter values at the trained state: random initialization plus accumulated updates."""
-    out = {}
-    for name, p in d.params.items():
-        present = [s for s in (p.sigma, d.scales[name].grown) if s is not None]
-        if present:
-            out[name] = mono_max(present)
-    return out
+    trained = {name: d.scales[name].trained for name in d.params}
+    return {name: scale for name, scale in trained.items() if scale is not None}
 
 
 def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:

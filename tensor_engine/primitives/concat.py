@@ -7,7 +7,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import SHIFTS, Primitive, passes, visible_keys
+from .base import SHIFTS, Primitive, Sums, passes, visible_keys
 
 
 class Concat(Primitive):
@@ -23,7 +23,7 @@ class Concat(Primitive):
 
     builders = ("concat",)
 
-    sums = "none"  # joins operands
+    sums = Sums.NONE  # joins operands
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",

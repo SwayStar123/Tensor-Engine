@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..exponents import ONE
-from .base import Primitive, passes
+from .base import Primitive, Sums, passes
 
 
 def _inserts_constant(transform) -> bool:
@@ -17,7 +17,7 @@ class SpatialTransform(Primitive):
     affine = True
     builders = ("spatial_transform",)
 
-    sums = "none"  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
+    sums = Sums.NONE  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):

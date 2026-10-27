@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..capture import Law
 from ..claims import ROPE_ROTATION
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Primitive, Sums
 
 
 def rotary(x, inverse: bool = False, position_scale: float = 1):
@@ -20,7 +20,7 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
-    sums = "none"  # rotates pairs: two-term sums
+    sums = Sums.NONE  # rotates pairs: two-term sums
 
     def local_along(self, op, dim, index):
         return dim != op.attrs["over"]          # rotates pairs within ``over``

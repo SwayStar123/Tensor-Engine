@@ -36,7 +36,7 @@ class FeatureReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
 
-    undeclared_sums = "its reduction over features"
+    sums = "its reduction over features"
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]

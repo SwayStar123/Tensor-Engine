@@ -30,7 +30,7 @@ class PositionReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
-    undeclared_sums = "its reduction over positions"
+    sums = "its reduction over positions"
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
