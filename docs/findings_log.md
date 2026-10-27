@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-27 — Init transport survives stream ε > 0; insertions show no width trend to n = 128
+
+With stream renormalisation ε > 0 the tangent map factorises exactly through the ε-free block (radius factors
+telescope; step and branch ε rescaled by the radius), the radius stays in [1 − 64ε, 1], and frozen suffixes with a
+two-parameter Doob bound the interval sup uniformly in L with probability 1 − O(ε²) for ε ≤ ε_0(n), conditional on the
+per-block bounds (P) (sketch). Shipped path: the sup changes by O(ε) relative, linearly, with no significant L trend
+(3 seeds). The weighted-insertion probe at n = 128 (L = 16 to 256, 3 seeds) keeps B_1 flat in L, and trained/sign
+null and the lr .5 block-common excess do not change from n = 32 to 128: consistent with, not evidence for, a
+width-first limit (`research/hdepth_one_step.md`).
+
 ## 2026-10-26 — Loose change bounds hid attainable desiderata
 
 Desideratum alternatives read upper-bound change variables (`Dprop`, `Dshared`) that the relaxed LP could leave above

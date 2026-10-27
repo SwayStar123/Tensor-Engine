@@ -18,12 +18,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25). The exact norm min derives the external α = ½
    rules. Open (`docs/research/hdepth_one_step.md`):
-   - Transport hypothesis: the init suffix bound is proved at fixed n for stream ε = 0 (per-block remainder a sketch).
-     Open: an n-uniform (width-first) constant and whether it needs n(L); the shipped stream ε; branch RMS needs
-     n ≳ log L at finite width.
-   - Trained weighted-insertion lemma: B_1 is flat to L = 256 against the nulls; the proof needs (M1) decoupling,
-     including its δ factor, and (M2) width-first log-free matrix concentration. Also open: the base-lr interval (the
-     series bounds the product only at lr ≤ .05) and n ≥ 128 (unrun).
+   - Transport hypothesis: the init suffix bound is proved at fixed n, in expectation for stream ε = 0 and with
+     probability 1 − O(ε²) for small ε > 0 (both conditional on per-block bounds at sketch level). Open: an n-uniform
+     (width-first) constant and whether it needs n(L) (needs order-log n moments or uniform strong convergence); a
+     numeric ε_0 (constants qualitative); branch RMS needs n ≳ log L at finite width.
+   - Trained weighted-insertion lemma: B_1 is flat to L = 256 against the nulls at n = 32 / 64 / 128, with no n trend;
+     the proof needs (M1) decoupling, including its δ factor, and (M2) width-first log-free matrix concentration. Also
+     open: the base-lr interval (the series bounds the product only at lr ≤ .05) and n > 128.
    - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
      consistent; missing: (16)).
    - α = ½ drift: explained by the closed form (heuristic, first order; 128-seed verdict finite at n = 128 / 256).

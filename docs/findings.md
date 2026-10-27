@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Init transport survives stream ε > 0; insertions show no width trend to n = 128](findings_log.md#2026-10-27--init-transport-survives-stream-ε--0-insertions-show-no-width-trend-to-n--128)
 - [Loose change bounds hid attainable desiderata](findings_log.md#2026-10-26--loose-change-bounds-hid-attainable-desiderata)
 - [The α = ½ score read is a forced corner, not a gauge artifact](findings_log.md#2026-10-25--the-α--½-score-read-is-a-forced-corner-not-a-gauge-artifact)
 - [Alpha-half drift is a finite-depth correction](findings_log.md#2026-10-25--alpha-half-drift-is-a-finite-depth-correction)
@@ -292,9 +293,10 @@ Subdominant initialization exponents remain free, while an alternative that rais
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
 suffix norms do not grow with L on the full L = 256 grid (n = 32 / 64 / 128, init and two Adam steps); at init the
-suffix bound holds at fixed n for stream ε = 0 (per-block remainder a sketch; n-uniform open), and the trained
-weighted-insertion lemma is conditional on (M1), (M2)
+suffix bound holds at fixed n for stream ε = 0, and with probability 1 − O(ε²) for small ε > 0 (per-block remainder a
+sketch; n-uniform open), and the trained weighted-insertion lemma is conditional on (M1), (M2)
 ([log](findings_log.md#2026-10-25--init-suffix-transport-is-bounded-in-depth-at-fixed-width),
+[log](findings_log.md#2026-10-27--init-transport-survives-stream-ε--0-insertions-show-no-width-trend-to-n--128),
 [log](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
