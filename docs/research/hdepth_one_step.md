@@ -297,7 +297,7 @@ bootstraps in which that fit has at most half the other's error):
 | 256 | 512 | .00041 | .00637 | 0.998 | 0.000 | .1168 | -.086 | finite-depth correction |
 
 The width criterion holds: the 256/16 ratios are .790, .796, .787 (span .009 < 0.1), and the movement changes by at most
-.006 (L=64) and .002 (L=256) from n=64 to n=256. So the drift is not a finite-width effect, and on the two series where
+.006 (L=64) and .002 (L=256) from n=64 to n=256. So the depth trend is not a width effect (an O(1/n) offset of 1-2% at n = 128 exists, below), and on the two series where
 the rule has power the registered verdict is a finite-depth correction with limit about 0.117 to 0.118, not a power
 law. n=64 is inconclusive (0.692), as expected at a 45% calibrated firing rate. "Finite-depth correction" is the
 registered comparison of these two laws only: the 1/√L coefficient is fitted here (the closed form below derives it
@@ -328,8 +328,8 @@ L=128, 2.0 GB at 256, 4.6 GB at 512 for virtual 64 and about 9 GB for virtual 12
 the cap was 3 GB). Virtual-width sensitivity at L=256, five seeds each: virtual 64 gives 0.144±0.035, virtual 96
 0.129±0.009, virtual 128 0.125±0.016 (ten seeds): consistent within noise, no monotone bias, but virtual 64 is
 noisier; the Adam sample size has no effect when it exceeds the virtual width (L=64, sample 256 and 512 give identical
-values), so it was not varied further. That the drift is not a finite-width effect rests on the measured n-independence
-above, not on TP. Open: TP at L ≥ 512 needs a larger-memory run.
+values), so it was not varied further. That the depth trend is not a width effect rests on the measured n-independence
+above, not on TP; the O(1/n) offset at n = 128 is measured in "Closed form of the drift". Open: TP at L ≥ 512 needs a larger-memory run.
 
 ### Closed form of the drift (2026-10-25, this repo's own derivation)
 
@@ -341,7 +341,7 @@ miss no exponent or log. The verdict rests on:
 - first order in the base lr λ, for the batch-1, single-token first step;
 - numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024.
 
-The lr non-linearity r(L) = m(0.05)/m(0.005) is measured (table below) and not derived.
+The lr non-linearity r0(L) = m(0.05)/(100 m(0.0005)) is measured (table below) and not derived.
 
 `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
 
@@ -394,8 +394,8 @@ shares below are the s-derivatives of `movement_slope_depth_limit` with one corr
 
 C/m∞ = 1.32 is large, which is why L = 16 sits 33% above the limit. The second-order curvature term enters only
 through the lr non-linearity, which is small. The non-linearity r0(L) = m(0.05)/(100 m(0.0005))
-(`paired_movements`, `ratio_of_means`) is measured at width n = 128 on 128 seeds, the same models at all three rates (ratio of means, delta-method SE from the paired residuals).
-The flat 0.963 was wrong at depth. q = m(λ)/(λ·slope) compares the shipped path with `movement_slope_recursion`:
+(`paired_movements`, `ratio_of_means`) is measured at width n = 128 on 128 seeds, the same models at all three
+rates (ratio of means, delta-method SE from the paired residuals). The flat 0.963 was wrong at depth. q = m(λ)/(λ·slope) compares the shipped path with `movement_slope_recursion`:
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|
@@ -409,19 +409,23 @@ The flat 0.963 was wrong at depth. q = m(λ)/(λ·slope) compares the shipped pa
 - Null at L=64, n = 128 (m(.05) / m(.005), 128 seeds): the paired SE is .0014; the same seeds treated as independent
   samples give .011, 8× larger, so the pairing matters. Ratio of means from independent seed sets (m(.05) seeds
   0..127, m(.005) seeds 128..255): .962±.012, consistent with the paired .972.
-- The small-lr row is the closed form against the shipped path at λ = 0.0005: all seven q − 1 are positive, mean
-  +1.6%, about 5σ pooled (depths are independent models), at n = 128. Width dependence of q − 1 at λ = 0.0005
-  (SE from the seed sd; seeds 0..N−1):
+- The q row is the closed form against the shipped path at λ = 0.0005: all seven q − 1 are positive, mean +1.6%,
+  about 5σ pooled (depths are independent models), at n = 128. Width dependence of q − 1 at λ = 0.0005 (SE from the seed
+  sd, seeds 0..N−1, N in brackets; fit `inverse_width_fit`):
 
 | L | n | 128 | 256 | 512 | 1024 | fit a + b/n |
 |---|---|---|---|---|---|---|
-| 16 | q − 1 (%) | +1.70±0.38 (1000) | +1.55±0.36 (500) | +0.28±0.35 (256) | +0.93±0.39 (128) | a = +0.48±0.32%, χ² 4.2/2 |
-| 64 | q − 1 (%) | +2.17±0.43 (512) | +0.72±0.40 (256) | +0.08±0.42 (128) | +0.64±0.42 (64) | a = −0.08±0.36%, χ² 2.5/2 |
+| 16 | q − 1 (%) | +1.70±0.38 (1000) | +1.55±0.36 (500) | +0.28±0.35 (256) | +0.93±0.39 (128) | a = +0.48±0.32%, χ² 4.2/2 (p .12) |
+| 64 | q − 1 (%) | +2.17±0.43 (512) | +0.72±0.40 (256) | +0.08±0.42 (128) | +0.64±0.42 (64) | a = −0.08±0.36%, χ² 2.5/2 (p .29) |
 
-  The 1/n form fits better than a constant (χ² 9.8 and 13.2 on 3 dof). Pooled a = +0.2±0.24%, consistent with 0: the
-  closed form is the width limit and the offset is O(1/n) finite width (b/n at n = 128 about +1.3% and +2.1%). The
-  earlier n = 256 to 2048 check (L ≤ 64, within 2.5 SE) agrees. This also makes the drift table's n = 128 excess
-  a finite-width effect, and the n = 256 means are the closer ones. Not derived: the 1/n coefficient b.
+  No constant offset detected: pooled a = +0.2±0.24% (below +0.7% at 95%), 1σ ±0.3 to 0.5% per depth, and a moves by up
+  to 0.6% when an end width is dropped. A constant fit is worse (χ² 9.6 and 13.3 on 3 dof, p .02 and .004), with
+  b/n at n = 128 of +1.3% and +2.1%. So the closed form is consistent with being the width limit and the n = 128 offset
+  with O(1/n) finite width; a small constant (below 1%) is not excluded. The earlier n = 256 to 2048 check (L ≤ 64,
+  within 2.5 SE, 3 to 8 seeds per cell) is too coarse to bear on this. Not derived: b.
+  Reproduce: `paired_movements(n, L, range(N), (0.0005,))[0]`, q = mean / (0.0005 · `movement_slope_recursion(L)[-1]`),
+  then `inverse_width_fit`; raw per-seed arrays in the gitignored `results/width/` (n, L) and `results/lr/`
+  (rates 0.05, 0.005, 0.0005, n = 128, 256) of the lrnl worktree.
 
 r0 is not derived.
 
@@ -447,11 +451,12 @@ r0 is not derived.
 | × r0 | .1609 | .1472 | .1382 | .1318 | .1278 | .1245 | .1226 | .1175 |
 | measured n = 128 | .1629 | .1511 | .1403 | .1342 | .1297 | .1251 | .1253 | — |
 
-- Measured over `λ·slope·r0`: +1.2, +2.6, +1.5, +1.9, +1.5, +0.5, +2.2% (the q(.0005) − 1 row above). The old flat
-  0.963 left +2 to +5% in the means. The first version of this section used r at λ = 0.005, which sits 0.2 to 0.4%
-  below the λ → 0 limit, and found about +1%: the residual is the small-lr n = 128 finite-width offset (above), not the non-linearity.
-- Independent n = 256 means (128 seeds; L ≤ 512) are .1630, .1497, .1399, .1331, .1283, .1254, within 1% of the n = 128
-  means; r0 is width-independent within SE (checked at L = 16, 256).
+- Measured over `λ·slope·r0`: +1.2, +2.6, +1.5, +1.9, +1.5, +0.5, +2.2%. On the shared seeds this equals the
+  q(.0005) − 1 row above by identity, so it is not an independent check. The old flat 0.963 left +2 to +5% in the
+  means. The first version of this section used r at λ = 0.005, which sits 0.2 to 0.3% below the λ = 0.0005 value, and
+  found about +1%: the residual is the small-lr n = 128 offset (above), not the non-linearity.
+- The n = 256 means from the drift table (128 seeds; L ≤ 512) are .1630, .1497, .1399, .1331, .1283, .1254, 0.1 to 1.1%
+  below the n = 128 means (L=256: −1.1%), the sign the O(1/n) offset predicts; r0 is width-independent within SE (checked at L = 16, 256).
 - The fitted limits (.1168 to .1195) bracket the predicted .1175. TP agrees at L = 128, 256 (above); the L=512 TP
   value (0.108±0.011) is below both.
 - The theory ratio for L = 256/16 is 0.780; the measured ratio is .787 to .796 (128 seeds). The earlier 0.70

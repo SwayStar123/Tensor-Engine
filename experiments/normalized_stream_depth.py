@@ -169,9 +169,22 @@ def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequenc
 
 def ratio_of_means(numerator: np.ndarray, denominator: np.ndarray) -> tuple[float, float]:
     """E[numerator] / E[denominator] over paired samples and its delta-method standard error."""
+    if numerator.shape != denominator.shape or numerator.ndim != 1:
+        raise ValueError("paired 1-D samples of equal length required")
     ratio = numerator.mean() / denominator.mean()
     residual = numerator - ratio * denominator
     return float(ratio), float(residual.std(ddof=1) / len(residual) ** 0.5 / denominator.mean())
+
+
+def inverse_width_fit(widths, values, errors) -> dict:
+    """Weighted least squares values = a + b / width: a, b, their standard errors and the chi^2 (dof = points - 2)."""
+    design = np.stack([np.ones(len(widths)), 1 / np.asarray(widths, dtype=float)], axis=1)
+    weights = 1 / np.asarray(errors, dtype=float) ** 2
+    covariance = np.linalg.inv(design.T @ (design * weights[:, None]))
+    a, b = covariance @ design.T @ (weights * np.asarray(values, dtype=float))
+    chi2 = float((weights * (np.asarray(values) - design @ [a, b]) ** 2).sum())
+    return {"a": float(a), "b": float(b), "a_se": float(covariance[0, 0] ** 0.5),
+            "b_se": float(covariance[1, 1] ** 0.5), "chi2": chi2}
 
 
 def _abs_product_moment(q):

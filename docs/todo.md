@@ -27,8 +27,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
      consistent; missing: (16)).
    - α = ½ drift: explained by the closed form (heuristic, first order; 128-seed verdict finite at n = 128 / 256).
-     Open: the O(λ²) lr term; the width limit for a sign step is heuristic; the measurement sits 2-5 SE above the
-     closed form at L ≥ 32 (within ~3%, unexplained at L = 1024); TP at L = 512 / 1024 needs > 3 GB (calculator memory
+     Open: the O(λ²) lr term and the 1/n coefficient (r0 and the +1.6% at n = 128, O(1/n) with a = +0.2 ± 0.24%, are
+     measured, not derived); the width limit for a sign step is heuristic; TP at L = 512 / 1024 needs > 3 GB (calculator memory
      superlinear in L; the L = 512 TP deficit is unresolved).
    - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). Open: (i) conflict reporting names only the
      first infeasibility, not the deciding tradeoff, and an axis whose enforced solve fails the exact check gets no
