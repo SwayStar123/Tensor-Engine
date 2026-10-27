@@ -521,7 +521,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
             difference = c - rest.pop(v, 0)
             if difference < 0 or (difference > 0 and not _bound(v)):
                 return False
-        return all(c < 0 and _bound(v) for v, c in rest.items() if c) and (b.const + -a.const).le(ONE)
+        return all(c < 0 and _bound(v) for v, c in rest.items()) and (b.const + -a.const).le(ONE)
 
     current = list(desiderata)
     steps = []
@@ -557,7 +557,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
         else:
             position += 1
     # `implies` needs equal coefficients off the upper-bound variables: compare those first (cheap, exact)
-    signatures = {id(d): frozenset(tuple((v, c) for v, c in a.coeffs if c and not _bound(v)) for a in d.alternatives)
+    signatures = {id(d): frozenset(tuple((v, c) for v, c in a.coeffs if not _bound(v)) for a in d.alternatives)
                   for d in current}
     position = 0
     while position < len(current):
@@ -1139,13 +1139,14 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
         return run()
     key = _memo_key(rows, variables, order, axis, pinned, desiderata)
     certificates, requests = _solve_certificates.get(), _branch_requests.get()
+    failure = None
     if key not in memo:
         before = len(certificates) if certificates is not None else 0
         asked = len(requests) if requests is not None else 0
         try:
             outcome = run()
         except (CaseSplitLimitError, Infeasible, Unbounded) as error:
-            outcome = error
+            outcome = failure = error
         memo[key] = (outcome, [] if certificates is None else certificates[before:],
                      [] if requests is None else requests[asked:])
     else:                                        # the reused solve's certificates and searches certify this one too
@@ -1153,8 +1154,10 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
             certificates.extend(memo[key][1])
         if requests is not None:
             requests.extend(memo[key][2])
-    if isinstance(memo[key][0], Exception):     # a failed solve fails again on the same LP
-        raise memo[key][0].with_traceback(None)
+        if isinstance(memo[key][0], Exception):     # a failed solve fails again on the same LP
+            raise memo[key][0].with_traceback(None)
+    if failure is not None:
+        raise failure
     return dict(memo[key][0])
 
 

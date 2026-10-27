@@ -361,7 +361,8 @@ def test_stream_eps_tangent_map_factorises_through_the_eps_free_block():
             direction = h / r
             assert r_next < 1 - 1e-3
             assert torch.allclose(block(direction), following / r_next, rtol=1e-12, atol=1e-12)
-            expected = r_next / r * _tangent(block(direction)) @ torch.func.jacfwd(block)(direction) @ _tangent(direction)
+            expected = (r_next / r * _tangent(block(direction)) @ torch.func.jacfwd(block)(direction)
+                        @ _tangent(direction))
             assert torch.allclose(jacobian, expected, rtol=1e-12, atol=1e-12)
     assert torch_ops.normalized_residual is shipped
 
@@ -390,4 +391,5 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
     assert 0 < defect <= bound
     assert exact < 1e-14 and zero_bound == 0
     assert 0 < endpoint <= maximum
+    assert abs(maximum - exact_maximum) <= 10 * 1e-2 * exact_maximum
     assert maximum != exact_maximum

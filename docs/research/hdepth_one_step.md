@@ -339,7 +339,7 @@ Verdict: the drift is a finite-depth correction to a positive limit that does no
 miss no exponent or log. The verdict rests on:
 - a heuristic width-first Z-dot calculation (sign and the ReLU mask are not pseudo-Lipschitz);
 - first order in the base lr λ, for the batch-1, single-token first step;
-- numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024.
+- numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024 within +2.6% (the O(1/n) offset below).
 
 The lr non-linearity r0(L) = m(0.05)/(100 m(0.0005)) is measured (table below) and not derived.
 
@@ -395,7 +395,7 @@ shares below are the s-derivatives of `movement_slope_depth_limit` with one corr
 C/m∞ = 1.32 is large, which is why L = 16 sits 33% above the limit. The second-order curvature term enters only
 through the lr non-linearity, which is small. The non-linearity r0(L) = m(0.05)/(100 m(0.0005))
 (`paired_movements`, `ratio_of_means`) is measured at width n = 128 on 128 seeds, the same models at all three
-rates (ratio of means, delta-method SE from the paired residuals). The flat 0.963 was wrong at depth. q = m(λ)/(λ·slope) compares the shipped path with `movement_slope_recursion`:
+rates (ratio of means, delta-method SE from the paired residuals). q = m(λ)/(λ·slope) compares the shipped path with `movement_slope_recursion`:
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|
@@ -427,8 +427,6 @@ rates (ratio of means, delta-method SE from the paired residuals). The flat 0.96
   then `inverse_width_fit`; raw per-seed arrays in the gitignored `results/width/` (n, L) and `results/lr/`
   (rates 0.05, 0.005, 0.0005, n = 128, 256) of the lrnl worktree.
 
-r0 is not derived.
-
 **Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
 
 | L | theory | n=256 | n=512 | n=1024 | n=2048 |
@@ -452,9 +450,8 @@ r0 is not derived.
 | measured n = 128 | .1629 | .1511 | .1403 | .1342 | .1297 | .1251 | .1253 | — |
 
 - Measured over `λ·slope·r0`: +1.2, +2.6, +1.5, +1.9, +1.5, +0.5, +2.2%. On the shared seeds this equals the
-  q(.0005) − 1 row above by identity, so it is not an independent check. The old flat 0.963 left +2 to +5% in the
-  means. The first version of this section used r at λ = 0.005, which sits 0.2 to 0.3% below the λ = 0.0005 value, and
-  found about +1%: the residual is the small-lr n = 128 offset (above), not the non-linearity.
+  q(.0005) − 1 row above up to the pooled r0 at L ≥ 256, so it is not an independent check. r at λ = 0.005 sits 0.2 to
+  0.3% above the λ = 0.0005 value; the residual is the small-lr n = 128 offset (above), not the non-linearity.
 - The n = 256 means from the drift table (128 seeds; L ≤ 512) are .1630, .1497, .1399, .1331, .1283, .1254, 0.1 to 1.1%
   below the n = 128 means (L=256: −1.1%), the sign the O(1/n) offset predicts; r0 is width-independent within SE (checked at L = 16, 256).
 - The fitted limits (.1168 to .1195) bracket the predicted .1175. TP agrees at L = 128, 256 (above); the L=512 TP
@@ -728,7 +725,7 @@ Where finite width enters:
 - **Batch:** the MLP Jacobian is block-diagonal over per-sample spheres, so the norm is a max of B single-sample laws
   (union bound with item 2); the probe's flattened projection is exact only for `B = 1`.
 
-Open: an n-uniform `E||T_{L<-0}||^2`; the trained case.
+Open: the trained case; an n-uniform `E||T_{L<-0}||^2` is the width-uniform constant below.
 
 `--init-only` (shipped path, float64; mean ± sd, seeds 0–2). `drift` is `sum_j (||A_j||_F^2/(n-1) - 1)`, an
 estimate of `L(E|Ãe|^2 - 1)`. Nulls on `R^(n-1)`: the large-n block `((1-c+cξ)I + cG)/√(1-2c+2c²)` with the shipped
@@ -821,7 +818,7 @@ rise (ε = .1: .33 → 1.07 → 1.38; 1e-12: .10 → .46 → .71), and with thre
 excluded there. The shipped 1e-12 moves the
 sup by about 1e-12 relative. Unconditionally, `P(r_0 < 1/2) = P(ms(W_e x) < ε/3) = O(ε^(n/2))`.
 
-**Width-uniform constant (open).** Init-suffix item 3 and the theorem above go through
+**Width-uniform constant (open; the init-suffix "Open" line above points here).** Init-suffix item 3 and the theorem above go through
 `E||Ψ||_F² = (n-1) μ_2^L`, which loses a factor `n`, and their constants depend on n. An operator-norm bound uniform in n needs one of two things:
 - endpoint moments of order `p ~ log n`, where `E tr (T^T T)^p` is not multiplicative over blocks for `p >= 2` (for
   `p = 1` it is);
@@ -920,8 +917,8 @@ n = 64 .10 / .38 / .06, .75 / 1.95 / .36; n = 128 .13 / .08 / .13, .27 / .27 / .
 resulting second-variation term carries a factor of `delta` (needed for a `lambda` rate rather than `O(1)`). (M2) a
 log-free, width-first operator-norm concentration for the dependent series `sum_j c U_j O_j V_j` (matrix Khintchine
 loses `sqrt(log n)`; free-probability concentration needs Gaussian coefficients, which flip sets are not). The base-lr
-interval (`sum B_r` bounds the product only where `B_2 < B_1`, here lr ≤ .05) is unchecked, and n > 128 (a width-first
-limit would need a visible n-dependence, none seen from 32 to 128) is unrun.
+interval (`sum B_r` bounds the product only where `B_2 < B_1`, here lr ≤ .05) is unchecked, and n > 128 is unrun.
+n ≤ 128 shows no trend: consistent with, not evidence for, a width-first limit.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 

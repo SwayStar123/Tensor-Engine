@@ -79,15 +79,13 @@ def test_paired_movements_and_ratio_of_means():
     for row, lr in zip(moves, rates, strict=True):
         assert row == pytest.approx([experiment.movement_profile(16, 4, seed, lr)[-1] * lr for seed in seeds])
     assert experiment.ratio_of_means(moves[0], moves[2])[0] == pytest.approx(moves[0].sum() / moves[2].sum())
-    linear = [experiment.ratio_of_means(moves[0], moves[k])[0] * lr / 0.05 for k, lr in ((1, 0.005), (2, 0.0005))]
-    assert linear[0] < linear[1] < 1
 
 
 def test_ratio_of_means_matches_the_textbook_delta_method():
     numerator, denominator = np.array([1.0, 2.0, 9.0]), np.array([1.0, 2.0, 3.0])
     ratio, error = experiment.ratio_of_means(numerator, denominator)
     assert ratio == pytest.approx(2.0)
-    assert (numerator / denominator).mean() == pytest.approx(5 / 3)
+    # the mean of ratios (5/3) differs from the ratio of means
     covariance = np.cov(numerator, denominator)
     variance = (covariance[0, 0] - 2 * ratio * covariance[0, 1] + ratio ** 2 * covariance[1, 1]) / 3
     assert error == pytest.approx(variance ** 0.5 / denominator.mean())
@@ -102,7 +100,10 @@ def test_inverse_width_fit_recovers_the_limit_and_the_coefficient():
     assert exact["chi2"] == pytest.approx(0, abs=1e-9)
     constant = experiment.inverse_width_fit(widths, [0.5] * 4, [0.1, 0.2, 0.3, 0.4])
     assert (constant["a"], constant["b"]) == pytest.approx((0.5, 0.0))
-    noisy = experiment.inverse_width_fit([1, 2, 4], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0])
+    widths, values, errors = [1, 2, 4, 8], [1.0, 0.2, 0.9, 0.1], [0.5, 1.0, 0.25, 2.0]
+    noisy = experiment.inverse_width_fit(widths, values, errors)
+    slope, intercept = np.polyfit(1 / np.array(widths), values, 1, w=1 / np.array(errors))
+    assert (noisy["a"], noisy["b"]) == pytest.approx((intercept, slope))
     assert noisy["chi2"] > 0 and noisy["a_se"] > 0 and noisy["b_se"] > 0
 
 

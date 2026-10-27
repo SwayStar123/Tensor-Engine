@@ -180,8 +180,9 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     entries = [(position[i], r, float(c)) for r, (form, _) in enumerate(rows) for i, c in form.items()
                if i in position and c]
     entries += [(len(free), r, float(value)) for r, value in enumerate(adjusted) if value]
-    equalities = sparse.csc_matrix(([x for _, _, x in entries], ([i for i, _, _ in entries], [r for _, r, _ in entries])),
-                                   shape=(len(free) + 1, len(rows)))
+    equalities = sparse.csc_matrix(
+        ([x for _, _, x in entries], ([i for i, _, _ in entries], [r for _, r, _ in entries])),
+        shape=(len(free) + 1, len(rows)))
     result = linprog([0.0] * len(rows), A_eq=equalities,
                      b_eq=[0.0] * len(free) + [-1.0], bounds=(0, None), method="highs")
     if not result.success:

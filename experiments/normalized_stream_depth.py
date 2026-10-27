@@ -164,6 +164,7 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
 
 def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequence[float]) -> np.ndarray:
     """First-step movement of h_L, shape (rates, seeds); every seed builds one model per rate, same init."""
+    seeds = list(seeds)
     return np.array([[movement_profile(n, depth, seed, lr)[-1] * lr for seed in seeds] for lr in base_lrs])
 
 
@@ -176,13 +177,14 @@ def ratio_of_means(numerator: np.ndarray, denominator: np.ndarray) -> tuple[floa
     return float(ratio), float(residual.std(ddof=1) / len(residual) ** 0.5 / denominator.mean())
 
 
-def inverse_width_fit(widths, values, errors) -> dict:
+def inverse_width_fit(widths: Sequence[float], values: Sequence[float], errors: Sequence[float]) -> dict[str, float]:
     """Weighted least squares values = a + b / width: a, b, their standard errors and the chi^2 (dof = points - 2)."""
+    values = np.asarray(values, dtype=float)
     design = np.stack([np.ones(len(widths)), 1 / np.asarray(widths, dtype=float)], axis=1)
     weights = 1 / np.asarray(errors, dtype=float) ** 2
     covariance = np.linalg.inv(design.T @ (design * weights[:, None]))
-    a, b = covariance @ design.T @ (weights * np.asarray(values, dtype=float))
-    chi2 = float((weights * (np.asarray(values) - design @ [a, b]) ** 2).sum())
+    a, b = covariance @ design.T @ (weights * values)
+    chi2 = float((weights * (values - design @ [a, b]) ** 2).sum())
     return {"a": float(a), "b": float(b), "a_se": float(covariance[0, 0] ** 0.5),
             "b_se": float(covariance[1, 1] ** 0.5), "chi2": chi2}
 

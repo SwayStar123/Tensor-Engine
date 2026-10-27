@@ -1,6 +1,6 @@
 # Done
 - **P0.1 normalised-stream task 14 (2026-10-25).** Closed form of the α = ½ drift (finite-depth correction, 128-seed
-  verdicts), init suffix bound at fixed n (stream ε = 0 in expectation, small ε > 0 with high probability; per-block remainder a
+  verdicts; an O(1/n) 1-2% offset at n = 128, 2026-10-27), init suffix bound at fixed n (stream ε = 0 in expectation, small ε > 0 with high probability; per-block remainder a
   sketch), the L^-1/2 score read shown to be a forced corner, and the
   trained weighted-insertion lemma reduced to (M1), (M2); leftovers in todo item 1. Desiderata solves now hold each bound
   variable a desideratum reads from below at one of its terms (`solve._term_splits`; at the previous solve's divisor
@@ -28,7 +28,7 @@
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.
 
-- **P0.1 alpha-half drift grid (2026-10-22).** Applied the preregistered held-out, width and seed-bootstrap rule to the completed five-seed grid; every series is inconclusive, while the width-effect threshold is rejected. The drift is not a width effect (<0.006 change from n=64 to 512; depth trend only, an O(1/n) 1-2% offset at n = 128 exists, 2026-10-27). Added a JSON analyser and a general TP movement observable; TP at the measured base lr is consistent with the measurements (through L = 256; ≈ 2.5 SE low at L = 512) (the earlier "discrepancy" was a base-lr mismatch). Fixed `run_case`'s `movement_1`, which had become ‖h_L − h_0‖ after a merge.
+- **P0.1 alpha-half drift grid (2026-10-22).** Applied the preregistered held-out, width and seed-bootstrap rule to the completed five-seed grid; every series is inconclusive, while the width-effect threshold is rejected. The drift is not a width effect (<0.006 change from n=64 to 512; depth trend only). Added a JSON analyser and a general TP movement observable; TP at the measured base lr is consistent with the measurements (through L = 256; ≈ 2.5 SE low at L = 512) (the earlier "discrepancy" was a base-lr mismatch).
 
 - **P0.1 transport statement and probe (2026-10-23).** Sharpened the engine's α = ½ assumption to pathwise tangent
   operator-norm and denominator bounds; the float64 probe now caches exact block Jacobians and reports exact all-suffix

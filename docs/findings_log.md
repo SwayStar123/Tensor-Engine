@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-27 — Init transport survives stream ε > 0; insertions show no width trend to n = 128
+## 2026-10-27 — Init transport survives small stream ε > 0 (given (P)); insertions show no width trend to n = 128
 
 With stream renormalisation ε > 0 the tangent map factorises exactly through the ε-free block (radius factors
 telescope; step and branch ε rescaled by the radius), the radius stays in [1 − 64ε, 1], and frozen suffixes with a
@@ -12,6 +12,10 @@ per-block bounds (P) (sketch). Shipped path: the sup changes by O(ε) relative, 
 (3 seeds). The weighted-insertion probe at n = 128 (L = 16 to 256, 3 seeds) keeps B_1 flat in L, and trained/sign
 null and the lr .5 block-common excess do not change from n = 32 to 128: consistent with, not evidence for, a
 width-first limit (`research/hdepth_one_step.md`).
+The 10-25 drift closed form's offset at n = 128 is +0.5 to +2.6% (mean +1.6%) above `λ·slope·r0`; at λ = 0.0005 it fits
+a + b/n with a = +0.2 ± 0.24% pooled (L = 16, 64; n = 128..1024), consistent with O(1/n) finite width (a constant up to
+0.7% at 95% not excluded), so the closed form is consistent with being the width limit. r0(L) and the O(λ²) term are
+measured, not derived.
 
 ## 2026-10-26 — Loose change bounds hid attainable desiderata
 
@@ -46,17 +50,15 @@ truth is called finite in 23% of trials (35 of 150). The first-order closed form
 (limit .121; .1175 with the measured lr non-linearity r0(L) = m(.05)/(100 m(.0005)), .958 at L = 16 to .975 at
 L ≥ 256, not derived). The shipped first step is exactly −lr·sign(g) at finite n; the closed form (heuristic,
 width-first) is checked against `movement_profile` at L ≤ 64 (within 2.5 SE). Scope: heuristic width-first (sign and
-ReLU masks are not pseudo-Lipschitz), first order in λ, batch-1 first step. At n = 128 the measurement sits +0.5 to
-+2.6% (mean +1.6%) above `λ·slope·r0`, all depths positive; at λ = 0.0005 the offset falls as a + b/n with
-a = +0.2±0.24% pooled (L = 16, 64; n = 128..1024), so it is O(1/n) finite width and the closed form is consistent with
-the width limit (2026-10-27). The O(λ²) term and TP at L = 512 / 1024 remain open.
+ReLU masks are not pseudo-Lipschitz), first order in λ, batch-1 first step. At n = 128 the measurement sits above `λ·slope·r0` at all depths (see 2026-10-27).
+The O(λ²) term and TP at L = 512 / 1024 remain open.
 
 ## 2026-10-25 — Init suffix transport is bounded in depth at fixed width
 
 For the shipped α = ½ MLP stack at init, one sample, stream ε = 0: in a moving frame the block maps are i.i.d.,
 `E sup_{l<m} ||T_{m<-l}||^p <= (p/(p-1))^{2p} E f(0,L)^p` (Doob over intervals), and the per-block moments give
 `E sup ||T||² <= 16 (n-1) e^{O(K(n, ε))}` for L ≥ 5 (per-block remainder a sketch). Scope: this does not settle the
-width-first, n-uniform claim (the constant grows with n; whether it needs n(L) is open), nor the shipped ε = 1e-12.
+width-first, n-uniform claim (the constant grows with n; whether it needs n(L) is open), nor the shipped ε = 1e-12 (see 2026-10-27).
 Branch RMS needs n ≳ log L. Measured (3 seeds): the init supremum is 2.6-3.8 from L = 16 to 256 at n = 16-128, within or
 below the ginibre null's seed spread at n ≥ 64 while the fixed-step null grows (n = 128: 10.18 ± .17 at L = 256). The full
 L = 256 transport grid (n = 32 / 64 / 128, lr .05 / .5, two Adam steps) is flat in L: L = 64 → 256 differences of max
@@ -70,7 +72,7 @@ sqrt L` 2.8 / 3.6 / 4.8, and `sum ||E_j||` grows like L^0.4, so the coherent rou
 insertion total B_1 is nonetheless flat from L = 16 to 256 (n = 64, lr .05: slope -0.24; 3 seeds) and within one null sd
 of the sign and permuted nulls in most cells (n = 64, lr .05, L = 16: 1.70 vs 1.50 ± .13). Conditional on (M1)
 decoupling and (M2) width-first log-free concentration (neither proved); B_2 < B_1 only at lr ≤ .05, so the series
-bounds the product only there. n ≥ 128 is unrun.
+bounds the product only there. n ≥ 128 is unrun (see 2026-10-27).
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
