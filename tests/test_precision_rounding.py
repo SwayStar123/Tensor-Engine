@@ -135,8 +135,8 @@ B, D = Mono.of(batch=1), Mono.of(tokens=1)
 
 
 @pytest.mark.parametrize("transform, scale, diffusion", [
-    # heavy ball: lr = B - D/2, noise_b = -B/2, lifetime 1/(1 - beta1) = D/B over the run: (D - B)/2
-    (Identity(), WEAK, (D - B) / 2),
+    # heavy ball: lr = 2B - 3D/2 (absorbing the gain), noise_b = -B/2, lifetime 1/(1 - beta1) = D/B: (B - D)/2
+    (Identity(), WEAK, (B - D) / 2),
     # bias-corrected EMA, slow or hybrid: lr = (B - D)/2, response -b + noise_b = 0, lifetime 1
     (Elementwise(), WEAK, (B - D) / 2), (Elementwise(memory_class="hybrid"), WEAK, (B - D) / 2),
     # centred fixed response of degree 0: Gamma = 0, so lr = (B - D)/2
@@ -147,11 +147,12 @@ def test_step_diffusion_hand_derived(transform, scale, diffusion):
     assert schedule(transform, scale).step_diffusion == diffusion
 
 
-def test_heavy_ball_sgd_is_not_iso_horizon():
-    """The slow-clock heavy-ball lifetime 1/(1 - beta1) is not in SGD's lr rule, so its accumulated batch diffusion
-    T diffusion^2 grows as (D/B)^2 instead of staying fixed."""
-    s = schedule(Identity(), WEAK)
-    assert s.steps + s.step_diffusion * 2 == (D - B) * 2
+@pytest.mark.parametrize("transform", [Identity(), Elementwise(), Elementwise(memory_class="hybrid")], ids=str)
+def test_accumulated_batch_diffusion_is_iso_horizon(transform):
+    """With lr absorbing the filter's gain (heavy ball 1/(1 - beta1)) and the step's noise carried by the same gain,
+    the accumulated batch diffusion T diffusion^2 is O(1) in batch and duration."""
+    s = schedule(transform, WEAK)
+    assert s.steps + s.step_diffusion * 2 == Mono()
 
 
 def test_slow_sign_step_diffusion_is_undetermined():
@@ -237,19 +238,18 @@ def test_missing_training_entry_is_named():
 
 
 @pytest.mark.parametrize("graph", [mlp(), attention_block(), deep_transformer()], ids=["mlp", "attention", "deep"])
-@pytest.mark.parametrize("optimizer, offset", [(ADAM, Mono()), (SGD, B - D)], ids=["adam", "sgd"])
-def test_ratio_exponents_on_model_zoo(graph, optimizer, offset):
-    """Small-update ratio u|W||Δ|/σ^2 and large-update u^2|W|^2/σ^2 at constant lr. Adam (bias-corrected EMA): one
-    step h and its lifetime diffusion sqrt(h), so W - μ and 2(W - μ) + D - B. Heavy-ball SGD: one step 1 and diffusion
-    sqrt(D/B), so W - μ + B - D and 2(W - μ) + B - D."""
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_ratio_exponents_on_model_zoo(graph, optimizer):
+    """Small-update ratio u|W||Δ|/σ^2 and large-update u^2|W|^2/σ^2 at constant lr. Adam (bias-corrected EMA) and
+    heavy-ball SGD (lr absorbing its gain) both take one step h with lifetime diffusion sqrt(h): W - μ and
+    2(W - μ) + D - B."""
     d = derive(graph)
     records = rounding_noise(d, optimizer, WEAK, BF16)
     assert set(records) == {name for name, r in d.params.items() if r.mu is not None}
     for name, record in records.items():
         r = d.params[name]
         weight = d.scales[name].grown if r.sigma is None else r.sigma.max(d.scales[name].grown)
-        large = (weight - r.mu) * 2 + (D - B if optimizer is ADAM else B - D)
-        assert record.exponents == (weight - r.mu + offset, large)
+        assert record.exponents == (weight - r.mu, (weight - r.mu) * 2 + D - B)
         assert record.crossings("width", 64) is None
 
 
