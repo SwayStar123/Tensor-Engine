@@ -72,14 +72,22 @@ def test_run_case_movement_is_the_final_state_change():
     assert result["movement_1"] == pytest.approx(experiment.movement_profile(8, 4, 0, 0.05)[-1] * 0.05)
 
 
-def test_paired_lr_ratio_is_below_one_only_beyond_the_linear_regime():
-    seeds = range(2)
-    ratios = experiment.paired_lr_ratio(16, 4, seeds, 0.05, 0.005)
-    expected = [experiment.movement_profile(16, 4, seed, 0.05)[-1] / experiment.movement_profile(16, 4, seed, 0.005)[-1]
-                for seed in seeds]
-    assert ratios == pytest.approx(expected)
-    assert (experiment.paired_lr_ratio(16, 4, seeds, 0.005, 0.0005) > ratios).all()
-    assert (ratios < 1).all()
+def test_paired_movements_and_ratio_of_means():
+    seeds = range(3)
+    moves = experiment.paired_movements(16, 4, seeds, (0.05, 0.005, 0.0005))
+    for row, lr in zip(moves, (0.05, 0.005, 0.0005), strict=True):
+        assert row == pytest.approx([experiment.movement_profile(16, 4, seed, lr)[-1] * lr for seed in seeds])
+    linear = [experiment.ratio_of_means(moves[0], moves[k])[0] * lr / 0.05 for k, lr in ((1, 0.005), (2, 0.0005))]
+    assert linear[0] < linear[1] < 1
+    assert experiment.ratio_of_means(moves[0], moves[0]) == (1.0, 0.0)
+
+
+def test_ratio_of_means_standard_error_is_the_delta_method():
+    numerator, denominator = np.array([2.0, 4.0, 6.0]), np.array([1.0, 2.0, 2.0])
+    ratio, error = experiment.ratio_of_means(numerator, denominator)
+    assert ratio == pytest.approx(12 / 5)
+    residual = numerator - ratio * denominator
+    assert error == pytest.approx(residual.std(ddof=1) / 3 ** 0.5 / denominator.mean())
 
 
 @pytest.mark.parametrize("options, message", [

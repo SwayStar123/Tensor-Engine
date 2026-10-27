@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+from collections.abc import Iterable, Sequence
 from fractions import Fraction
 
 import numpy as np
@@ -161,10 +162,16 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
     return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
 
 
-def paired_lr_ratio(n: int, depth: int, seeds, base_lr: float, small_lr: float) -> np.ndarray:
-    """Per-seed m(base_lr) / m(small_lr) of the final stream's first-step movement, one model per seed for both rates."""
-    return np.array([movement_profile(n, depth, seed, base_lr)[-1] / movement_profile(n, depth, seed, small_lr)[-1]
-                     for seed in seeds])
+def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequence[float]) -> np.ndarray:
+    """First-step movement of h_L, shape (rates, seeds); every seed builds one model per rate, same init."""
+    return np.array([[movement_profile(n, depth, seed, lr)[-1] * lr for seed in seeds] for lr in base_lrs])
+
+
+def ratio_of_means(numerator: np.ndarray, denominator: np.ndarray) -> tuple[float, float]:
+    """E[numerator] / E[denominator] over paired samples and its delta-method standard error."""
+    ratio = numerator.mean() / denominator.mean()
+    residual = numerator - ratio * denominator
+    return float(ratio), float(residual.std(ddof=1) / len(residual) ** 0.5 / denominator.mean())
 
 
 def _abs_product_moment(q):

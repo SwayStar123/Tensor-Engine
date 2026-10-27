@@ -393,17 +393,29 @@ shares below are the s-derivatives of `movement_slope_depth_limit` with one corr
 | correlation of `\|Z−H\|` (`abs_correlation`) | −0.031 |
 
 C/m∞ = 1.32 is large, which is why L = 16 sits 33% above the limit. The second-order curvature term enters only
-through the lr non-linearity, which is small and roughly depth-flat. The paired ratio r(L) = m(0.05)/m(0.005) (`paired_lr_ratio`, n = 128, the same seeds
-for both rates, mean±SE of the per-seed ratios; the earlier flat 0.963 was wrong at depth) rises with depth and saturates:
+through the lr non-linearity, which is small. The non-linearity r0(L) = m(0.05)/(100 m(0.0005))
+(`paired_movements`, `ratio_of_means`) is measured at width n = 128 on 128 seeds, the same models at all three rates (ratio of means, delta-method SE from the paired residuals).
+The flat 0.963 was wrong at depth. q = m(λ)/(λ·slope) compares the shipped path with `movement_slope_recursion`:
 
-| L | 16 | 64 | 256 | 512 | 1024 |
-|---|---|---|---|---|---|
-| seeds | 256 | 256 | 256 | 256 | 128 |
-| r | .9607±.0014 | .9708±.0010 | .9752±.0009 | .9763±.0009 | .9767±.0011 |
+| L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|---|---|
+| r0 | .9581±.0021 | .9629±.0019 | .9689±.0015 | .9710±.0015 | .9755±.0014 | .9734±.0014 | .9755±.0012 |
+| m(.05)/(10 m(.005)) | .9605 | .9658 | .9715 | .9735 | .9766 | .9758 | .9764 |
+| q(.0005) − 1 (%) | +1.2±1.1 | +2.6±0.9 | +1.5±0.8 | +1.9±0.8 | +1.5±0.7 | +0.5±0.7 | +2.2±0.8 |
 
-Null at L=64, n = 128: the paired SE is .0014 and the same seeds treated as independent samples give .011 (8× larger);
-the ratio of means from independent seed sets (hi 0..127, lo 128..255) is .962±.012, consistent with the paired .972.
-It is not derived.
+- r0 rises with depth and is flat within SE for L ≥ 256 (.9748 mean of the three).
+- Width (n = 256, 64 seeds): r0 = .9590±.0022 at L = 16 and .9742±.0013 at L = 256, against .9581±.0021 and
+  .9755±.0014 at n = 128, so r0 is width-independent within SE.
+- Null at L=64, n = 128 (m(.05) / m(.005), 128 seeds): the paired SE is .0014; the same seeds treated as independent
+  samples give .011, 8× larger, so the pairing matters. Ratio of means from independent seed sets (m(.05) seeds
+  0..127, m(.005) seeds 128..255): .962±.012, consistent with the paired .972.
+- The small-lr row is the closed form against the shipped path at λ = 0.0005: all seven q − 1 are positive, mean
+  +1.6%, about 5σ pooled (depths are independent models). So the recursion sits about 1.6% below the shipped path at
+  n = 128 even in the linear regime; this does not depend on the lr non-linearity. At n = 256 (L = 16, 256) q − 1 is
+  +0.6±0.9% and 0.0±0.7%, against +1.2 and +1.5% at n = 128: suggests an O(1/n) finite-width bias, 1.2±0.8% apart, not
+  resolved. Open: that, or a bias of the heuristic.
+
+r0 is not derived.
 
 **Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
 
@@ -419,19 +431,20 @@ It is not derived.
 - The per-layer profiles agree too. For example, the first five states at L = 16, n = 512 measure 0.185, 0.356, 0.531,
   0.718, 0.911 against theory 0.188, 0.353, 0.523, 0.701, 0.885.
 
-**Against the drift table (base lr 0.05).** Theory λ·slope, first order (×r(L), the paired non-linearity above):
+**Against the drift table (base lr 0.05).** Theory λ·slope, then × r0(L) (measured, n = 128; L ≥ 256 uses .9748):
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 | ∞ |
 |---|---|---|---|---|---|---|---|---|
-| theory | .168 (.162) | .153 (.147) | .143 (.137) | .136 (.131) | .131 (.126) | .128 (.123) | .126 (.121) | .121 (.116) |
+| λ·slope | .1679 | .1529 | .1426 | .1357 | .1310 | .1279 | .1257 | .1206 |
+| × r0 | .1609 | .1472 | .1382 | .1318 | .1278 | .1245 | .1226 | .1175 |
+| measured n = 128 | .1629 | .1511 | .1403 | .1342 | .1297 | .1251 | .1253 | — |
 
-- The 128-seed means against `0.05 · r(L) · slope(L)` (r from the first 128 paired seeds, z = (mean − curve) over the
-  SEs of both; n = 128 / 256): L=16 +0.9 / +1.3; L=64 +1.5 / +1.6; L=256 +1.8 / +0.6; L=512 +0.3 / +0.9; L=1024
-  +2.6 / —. The old flat 0.963 gave +0.7 to +4.4 (all positive). With r(L) the excess shrinks from 2 to 5% to
-  0.2 to 2.1% (mean +0.9%), all but L=1024 within ±2, so the lr non-linearity explains most of it; but all nine z are
-  positive (n = 128: five, sum 7.0, about +3σ jointly) and L=1024 is +2.6σ, so a residual of about +1% is
-  not excluded. L=32 and 128 were not re-measured. The fitted limits (.1168 to .1195) sit 0.001 to
-  0.004 above the closed form's .116 (.121 before the lr factor). TP agrees at L = 128, 256 (above); the L=512 TP
+- Measured over `λ·slope·r0`: +1.2, +2.6, +1.5, +1.9, +1.5, +0.5, +2.2% (the q(.0005) − 1 row above). The old flat
+  0.963 left +2 to +5% in the means. The first version of this section used r at λ = 0.005, which sits 0.2 to 0.4%
+  below the λ → 0 limit, and found about +1%: the residual is the small-lr discrepancy, not the non-linearity.
+- Independent n = 256 means (128 seeds; L ≤ 512) are .1630, .1497, .1399, .1331, .1283, .1254, within 1% of the n = 128
+  means; r0 is width-independent within SE (checked at L = 16, 256).
+- The fitted limits (.1168 to .1195) bracket the predicted .1175. TP agrees at L = 128, 256 (above); the L=512 TP
   value (0.108±0.011) is below both.
 - The theory ratio for L = 256/16 is 0.780; the measured ratio is .787 to .796 (128 seeds). The earlier 0.70
   (n = 64/128, three seeds, 2026-10-14) was noise.
