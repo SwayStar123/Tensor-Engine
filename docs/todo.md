@@ -802,13 +802,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       what they imply for width, depth and attention;
     - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
       spectral-norm ball);
-    - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
-      against each tensor's scaling exponents give, per group:
-      - update stagnation under low-precision weights (per width / depth / schedule tail);
-      - stochastic rounding as a noise source in `sde`;
-      - range (fp16 loss scale per group, fp8 drift per gauge);
-      - accumulation error (Higham–Mary √K·u, a stated assumption).
-      Crossings are evaluated at the user's base constants. The results become lint checks.
+    - **Precision theory, open (task 16; built in `tensor_engine/precision/`, see done.md).**
+      - Wire the four analyses into `lint()` once task 9 lands (task 8's precision-range check reads `precision.range`).
+      - Stagnation: batch / tokens / depth crossings are checked only on shipped transforms with synthetic gradients,
+        not as stored-weight stalls on a model; the experiment uses first steps (width axis only). SGD's step-law shape
+        changes with width below about 1024, so a base-width law misses by 0.01-0.02 (experiment `KNOWN_GAPS`).
+      - SGD memory class: a fixed beta1 is the linear-scaling regime (lr ~ B); the default slow SGD now gets lr
+        B^2 D^-3/2. Decide which class presets declare.
+      - Stochastic rounding: explain the W_out width slope of the SR/batch ratio (+0.12 vs 0; readout |A|/sigma_B ~ 0.5);
+        the dominance rule keeps pure power laws while A/sigma < 1, so a 0.2-0.5 ratio bends slopes by up to 0.1
+        unflagged (report a finite-ratio correction or flag it); `expected_variance` for a measured step law.
+      - Range: a readout-aware entry law (softmax minus one-hot) where the Gaussian law fails; Adam's v as its EMA, not
+        the instantaneous square; an init-scale reading for outputs of zero-init parameters (`d.forward` gives b_out 1
+        instead of n^-1/2); validate update / trained rows on a trained run; the fraction check sees finite-size
+        exponent corrections (up to ~15%) and is reported, not asserted.
+      - Accumulation: declare the sums of position_reduce, feature_reduce, pool, spatial_pool, mix, route,
+        sink_softmax, delta_rule, shortconv, depth_read, depth_push, hyper_residual, sinkhorn, grouped, the normalised
+        residual and a trainable lookup's scatter (they raise today, so GPT-style models with trainable embeddings
+        raise); measure the trained gains (contract, attend, softmax / norm / residual gradients, expand); the residual
+        depth gain reaches slope ~0.65, not its declared 1, in short training; cross-attention query count.
+      - `python tools/lean_imports.py --write` on a full build (new Mathlib import in `Proofs/Schedules.lean`).
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
         input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,
@@ -820,7 +833,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - *Modula as a reference.* Record Modula's mass / sensitivity update scales in `tests/references.py` and explain
         every mismatch with the engine. Its masses are tuned O(1) constants, so they correspond to our base constants.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
-        soundness (unit-scaling gauge; precision-range lint pending).
+        soundness (unit-scaling gauge; precision analyses in `precision/`, lint wiring pending).
 
 11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
     checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have

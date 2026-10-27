@@ -1,4 +1,13 @@
 # Done
+- **Precision theory (task 16, 2026-10-27).** `formats.py` (fp32, bf16, fp16, E4M3, E5M2 spec constants; MX block
+  scaling) and `precision/`: `stagnation` (exact round-to-nearest stall law, stalled-fraction crossings under a stated
+  step law, sure-stall bounds, fixes: fp32 master, Kahan, stochastic rounding), `rounding` (SR law, SR vs batch
+  diffusion, accumulation under an lr schedule), `range` (stored-tensor exponents per gauge and regime, format windows,
+  fp16 loss-scale windows, fixed-scale fp8 drift, MX), `accumulation` (`Primitive.accumulations`; u sqrt(K), u K and
+  round-to-nearest swamping). New Lean-proved claims `sde_filtered_noise`, `sde_step_rms`, `sde_step_diffusion`; SGD's
+  batch / duration lr fixed (heavy-ball gain). CPU validation in `experiments/precision_*.py` (3 seeds); paper notes
+  Higham-Mary, Connolly-Higham-Mary, MX. Not yet in `lint()`.
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

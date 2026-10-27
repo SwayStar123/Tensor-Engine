@@ -4,6 +4,12 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [SGD's batch and duration lr ignored heavy ball's gain](findings_log.md#2026-10-27--sgds-batch-and-duration-lr-ignored-heavy-balls-gain)
+- [A bias-corrected EMA's step RMS scales with max(1 - beta, B/D)](findings_log.md#2026-10-27--a-bias-corrected-emas-step-rms-scales-with-max1---beta-bd)
+- [Low-precision update stagnation follows the stall law](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)
+- [Stochastic rounding competes with batch noise where round-to-nearest stalls](findings_log.md#2026-10-27--stochastic-rounding-competes-with-batch-noise-where-round-to-nearest-stalls)
+- [Accumulation error relative to the result does not need the condition number](findings_log.md#2026-10-27--accumulation-error-relative-to-the-result-does-not-need-the-condition-number)
+- [Range: unit scaling fixes stored weights but not gradients or updates](findings_log.md#2026-10-27--range-unit-scaling-fixes-stored-weights-but-not-gradients-or-updates)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
 
@@ -178,7 +184,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-22)
+## Current beliefs (summary; updated 2026-10-27)
+
+Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
+effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
 
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
