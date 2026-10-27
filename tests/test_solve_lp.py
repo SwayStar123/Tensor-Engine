@@ -184,7 +184,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w: {}, lambda values, w: object(),
-                     lambda: (object(),), lambda d, w: True, unmet=unmet,
+                     lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
                      conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
@@ -192,7 +192,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         assert "HiGHS Infeasible; stability constraints are infeasible" in conflicts[ray]
     else:
         assert conflicts == {} and set(unmet) == {ray}
-        assert "still violates" in unmet[ray]
+        assert unmet[ray] == ("order solution kept: the enforced solution still violates non_lazy (the desiderata are "
+                              "not shown unattainable)")
     assert "Fraction(" not in conflicts.get(ray, unmet.get(ray))
     assert "{'" not in conflicts.get(ray, unmet.get(ray))
 

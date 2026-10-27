@@ -31,8 +31,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      closed form at L ≥ 32 (within ~3%, unexplained at L = 1024); TP at L = 512 / 1024 needs > 3 GB (calculator memory
      superlinear in L; the L = 512 TP deficit is unresolved).
    - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). Open: (i) conflict reporting names only the
-     first infeasibility, not the deciding tradeoff, and an axis whose enforced solve fails the exact check gets no
-     `coupled_unmet` entry; (ii) design question for the user:
+     root split, not the deciding tradeoff: the certified proof's leaf Farkas supports name it (`completep_transformer`
+     width: all 30 leaves use `scores_alibi`'s non-laziness) but are solver-chosen, not canonical; a canonical core needs
+     one exhaustive search per desideratum (the conflict's own exhaustive split costs `completep_transformer` ~6 s vs
+     1.5 s); no shipped model reaches the enforced-axis exact-check fallback (`coupled_unmet`), tested by a patched check;
+     (ii) design question for the user:
      whether, when the full set fails, enforcement should keep the largest attainable subset (here nondegenerate →
      unit gains; a priority choice, not a correction).
 

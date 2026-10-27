@@ -156,9 +156,10 @@ class DesiderataReport:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
         ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated.
         ``"coupled"`` records the rays where enforcement fell back to the order's solution, with the reason: sampled
-        rays (these can be unmet even when each axis alone satisfies the requirements) and axes whose case split was
-        abandoned at its limit. ``"conflict"`` records the rays where stability proves the stated desiderata infeasible
-        (a forced tradeoff, not a failed derivation), with the infeasibility reason."""
+        rays (these can be unmet even when each axis alone satisfies the requirements) and axes, whether the case
+        split was abandoned at its limit or its maximum fails the exact check. ``"conflict"`` records the rays where
+        stability proves the stated desiderata infeasible (a forced tradeoff, not a failed derivation), with the
+        infeasibility reason."""
         self._structure()
         found = {"nondegenerate": self._nondegenerate_violations(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
@@ -174,15 +175,10 @@ class DesiderataReport:
 MAX_CASES = 10000     # LP solves a desideratum case split may spend (`enforce`) before giving up
 
 
-def _holds(desideratum: Desideratum, variables: list[Var], point: list, axis) -> bool:
-    """Whether some alternative of the desideratum holds at ``point`` (values of ``variables``), along ``axis``."""
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    index = {v: i for i, v in enumerate(variables)}
-    for alt in desideratum.alternatives:
-        const = float(alt.const.at(weights))
-        if const + sum(float(c) * point[index[v]] for v, c in alt.coeffs) <= 1e-9:
-            return True
-    return False
+def _holds(desideratum: Desideratum, index: dict[Var, int], point: list, weights) -> bool:
+    """Whether some alternative of the desideratum holds at ``point`` (values of the variables ``index`` numbers),
+    along ``weights``."""
+    return any(_value(alt, index, point, weights) <= 1e-9 for alt in desideratum.alternatives)
 
 
 def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -211,20 +207,29 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     if budget[0] < 0:
         raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
     point: list = []
+    what = "stability and desiderata constraints"
+    index = {v: i for i, v in enumerate(variables)}
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     try:
-        solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point,
-                                            "stability and desiderata constraints")
-        completion = complete(rows + plain, variables, order, axis, pinned, choices, solution, point)
+        # a node's LPs only steer the search: certified only where a completion returns (`_certify_branches` certifies
+        # the tree of a returned solve)
+        token = solve._solve_certificates.set(None)
+        try:
+            solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
+            completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
+        finally:
+            solve._solve_certificates.reset(token)
         if completion is not None:
             certificates = solve._solve_certificates.get()
             if certificates is not None:
+                solve._lexicographic_max(rows + plain, variables, order, axis, pinned, [], what)
                 certificate = certificates[-1]
                 certificate.point = completion
                 problems = solve.verify_certificate(certificate)
                 if problems:
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
             return solution
-        chosen = next((d for d in choices if not _holds(d, variables, point, axis)), None)
+        chosen = next((d for d in choices if not _holds(d, index, point, weights)), None)
     except solve.Unbounded as unbounded:
         if not choices:
             raise
@@ -260,12 +265,11 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
     return {axis: Fraction(1)} if axis is not None else witness(ONE, scale)
 
 
-def complete(rows, variables, order, axis, pinned, choices, solution, point):
-    """Complete the relaxed maximum in selected pieces without changing its objectives."""
+def complete(rows, index: dict[Var, int], weights, order, pinned, choices, solution, point):
+    """Complete the relaxed maximum in selected pieces without changing its objectives (``index`` numbers the LP's
+    variables; ``weights``: the ray)."""
     from .lp import Polyhedron, rational_point
-    index = {v: i for i, v in enumerate(variables)}
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    active = [min(d.alternatives, key=lambda alt: _value(alt, variables, point, axis)) for d in choices]
+    active = [min(d.alternatives, key=lambda alt: _value(alt, index, point, weights)) for d in choices]
     selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
     exact = [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
     fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
@@ -274,29 +278,25 @@ def complete(rows, variables, order, axis, pinned, choices, solution, point):
     if (all(candidate[i] == value for i, value in fixed.items())
             and all(sum(c * candidate[i] for i, c in form.items()) <= bound for form, bound in exact)):
         return candidate
-    feasibility = Polyhedron(exact, len(variables)).maximize({}, fixed)
+    feasibility = Polyhedron(exact, len(index)).maximize({}, fixed)
     return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
 
 
-def _value(alternative: Affine, variables: list[Var], point: list, axis) -> float:
+def _value(alternative: Affine, index: dict[Var, int], point: list, weights) -> float:
     """The left side of an alternative at a numeric LP point."""
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    index = {variable: i for i, variable in enumerate(variables)}
     return float(alternative.const.at(weights)) + sum(
         float(coefficient) * point[index[variable]] for variable, coefficient in alternative.coeffs)
 
 
-def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> bool:
-    """Whether the evaluated derivation ``d`` violates an enabled desideratum (`Assumptions.desiderata`) along
-    ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
+def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: dict[str, Fraction]) -> tuple[str, ...]:
+    """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` violates along ``weights``
+    (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
     from .solve import _in_stream
 
     def at(m: Mono) -> Fraction:
         return m.at(weights)
 
-    if "nondegenerate" in a.desiderata and any(at(r.attained_scale(d)) < 0 for r in reads if r.enforced):
-        return True
-    if "non_lazy" in a.desiderata:
+    def lazy() -> bool:
         for t in d.graph.tensors.values():
             if t.producer is None or _in_stream(t.producer) or t.name in exempt:
                 continue
@@ -306,4 +306,7 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
             natural = min(at(d.forward[t.name]), Fraction(0))
             if at(total) < natural or (own is not None and at(own) < natural):
                 return True
-    return False
+        return False
+
+    checks = {"non_lazy": lazy, "nondegenerate": lambda: any(at(r.attained_scale(d)) < 0 for r in reads if r.enforced)}
+    return tuple(name for name in a.desiderata if checks[name]())

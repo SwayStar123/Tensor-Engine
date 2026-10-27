@@ -251,6 +251,18 @@ def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeyp
     assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
 
 
+def test_an_enforced_axis_failing_the_exact_check_keeps_the_order_and_says_so(monkeypatch):
+    """An enforced maximum (over a relaxation) that the exact check rejects falls back to the order, reported per
+    axis with the desiderata it still violates."""
+    from tensor_engine.model_zoo.models import dropout_mlp
+    monkeypatch.setattr(solve, "_violates", lambda *args: ("non_lazy",))
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
+    assert d.enforced == () and "conflict" not in d.unmet()
+    assert d.unmet()["coupled"] == {"width=1": "order solution kept: the enforced solution still violates non_lazy "
+                                               "(the desiderata are not shown unattainable)"}
+
+
 def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch):
     from tensor_engine.model_zoo.models import dropout_mlp
     graph = dropout_mlp(p=0.2)
@@ -752,9 +764,10 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
 
     def relaxed(*args, **kwargs):
         result = original(*args, **kwargs)
-        certificate = solve._solve_certificates.get()[-1]
-        certificate.point[1] = F(-1)           # feasible relaxation, outside the union
-        assert verify_certificate(certificate) == []
+        certificates = solve._solve_certificates.get()
+        if certificates is not None:          # a search node's steering LP is uncertified (`desiderata.split`)
+            certificates[-1].point[1] = F(-1)     # feasible relaxation, outside the union
+            assert verify_certificate(certificates[-1]) == []
         if len(args) > 5:
             args[5][:] = [1.0, -1.0]
         return result
