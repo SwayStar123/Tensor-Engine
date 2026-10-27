@@ -33,9 +33,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). Open: (i) conflict reporting names only the
      root split, not the deciding tradeoff: the certified proof's leaf Farkas supports name it (`completep_transformer`
      width: all 30 leaves use `scores_alibi`'s non-laziness) but are solver-chosen, not canonical; a canonical core needs
-     one exhaustive search per desideratum. Proving such a conflict is an exhaustive case split: `completep_transformer`
-     derives in ~6 s against 1.5 s before the term splits (conflict-directed backjumping would cut it, but changes search
-     trees);
+     one exhaustive search per desideratum (the conflict's own exhaustive split costs `completep_transformer` ~6 s vs
+     1.5 s); no shipped model reaches the enforced-axis exact-check fallback (`coupled_unmet`), tested by a patched check;
      (ii) design question for the user:
      whether, when the full set fails, enforcement should keep the largest attainable subset (here nondegenerate →
      unit gains; a priority choice, not a correction).

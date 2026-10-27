@@ -557,7 +557,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
         else:
             position += 1
     # `implies` needs equal coefficients off the upper-bound variables: compare those first (cheap, exact)
-    signatures = {id(d): frozenset(tuple((v, c) for v, c in a.coeffs if not _bound(v)) for a in d.alternatives)
+    signatures = {id(d): frozenset(tuple((v, c) for v, c in a.coeffs if c and not _bound(v)) for a in d.alternatives)
                   for d in current}
     position = 0
     while position < len(current):
@@ -1080,8 +1080,9 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 
     Within one `derive` call, a solve whose inputs equal an earlier one's (`derive` solves the fixed point, then adds
     multi-axis diagnostics) returns that solution or raises its failure: the key is the exact content of every input
-    (rows, variables, order, axis, pins, desiderata: frozen dataclasses of Fractions), so a hit is the same LP, and a
-    copy is returned (callers add entries to the solution). The memo lives for the one `derive` call (`_solve_memo`);
+    (rows, variables, order, axis, pins, desiderata: frozen dataclasses of Fractions) but the rows' reasons, so a hit
+    is the same LP (its certificates carry the first call's reasons), and a copy is returned (callers add entries to
+    the solution). The memo lives for the one `derive` call (`_solve_memo`);
     outside `derive`, nothing is remembered.
     """
     def run() -> dict[Var, Fraction]:
@@ -1153,7 +1154,7 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
         if requests is not None:
             requests.extend(memo[key][2])
     if isinstance(memo[key][0], Exception):     # a failed solve fails again on the same LP
-        raise memo[key][0]
+        raise memo[key][0].with_traceback(None)
     return dict(memo[key][0])
 
 
@@ -1221,7 +1222,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                               choices[0])
             else:
                 certificate = emitted[-1]
-                completion = _complete(solve_rows, variables, order, axis, pinned, choices, solution, certificate.point)
+                completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point)
                 if completion is not None:
                     certificate.point = completion
                 chosen = next((item for item in choices
@@ -1297,7 +1298,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                           axis=axis)
 
     memo = _solve_memo.get()
-    infeasible = ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
+    infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
     if memo is not None and infeasible in memo:
         raise failure(memo[infeasible])
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
@@ -2092,7 +2093,8 @@ NOT_SHOWN = " (the desiderata are not shown unattainable)"
 
 
 def _still_violates(failing: tuple[str, ...]) -> str:
-    """Why an enforced solve fell back: its maximum (over a relaxation, `desiderata.enforce`) fails the exact check."""
+    """Why an enforced solve (an axis or a coupled ray) fell back: its maximum (over a relaxation, `desiderata.enforce`)
+    fails the exact check."""
     return f"order solution kept: the enforced solution still violates {', '.join(failing)}{NOT_SHOWN}"
 
 

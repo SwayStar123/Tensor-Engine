@@ -208,13 +208,15 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
     point: list = []
     what = "stability and desiderata constraints"
+    index = {v: i for i, v in enumerate(variables)}
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     try:
         # a node's LPs only steer the search: certified only where a completion returns (`_certify_branches` certifies
         # the tree of a returned solve)
         token = solve._solve_certificates.set(None)
         try:
             solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
-            completion = complete(rows + plain, variables, order, axis, pinned, choices, solution, point)
+            completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
         finally:
             solve._solve_certificates.reset(token)
         if completion is not None:
@@ -227,8 +229,6 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                 if problems:
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
             return solution
-        index = {v: i for i, v in enumerate(variables)}
-        weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
         chosen = next((d for d in choices if not _holds(d, index, point, weights)), None)
     except solve.Unbounded as unbounded:
         if not choices:
@@ -265,11 +265,10 @@ def _vanishing_ray(scale) -> dict[str, Fraction] | None:
     return {axis: Fraction(1)} if axis is not None else witness(ONE, scale)
 
 
-def complete(rows, variables, order, axis, pinned, choices, solution, point):
-    """Complete the relaxed maximum in selected pieces without changing its objectives."""
+def complete(rows, index: dict[Var, int], weights, order, pinned, choices, solution, point):
+    """Complete the relaxed maximum in selected pieces without changing its objectives (``index`` numbers the LP's
+    variables; ``weights``: the ray)."""
     from .lp import Polyhedron, rational_point
-    index = {v: i for i, v in enumerate(variables)}
-    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     active = [min(d.alternatives, key=lambda alt: _value(alt, index, point, weights)) for d in choices]
     selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
     exact = [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
@@ -279,7 +278,7 @@ def complete(rows, variables, order, axis, pinned, choices, solution, point):
     if (all(candidate[i] == value for i, value in fixed.items())
             and all(sum(c * candidate[i] for i, c in form.items()) <= bound for form, bound in exact)):
         return candidate
-    feasibility = Polyhedron(exact, len(variables)).maximize({}, fixed)
+    feasibility = Polyhedron(exact, len(index)).maximize({}, fixed)
     return rational_point(exact, fixed, feasibility.x) if feasibility.optimal else None
 
 
