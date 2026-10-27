@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, Sums
 
 
 class Zero(Primitive):
@@ -11,7 +11,7 @@ class Zero(Primitive):
     affine = True
     builders = ("zero",)
 
-    sums = "none"  # a constant
+    sums = Sums.NONE  # a constant
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

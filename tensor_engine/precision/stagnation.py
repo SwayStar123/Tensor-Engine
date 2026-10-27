@@ -10,19 +10,16 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from ..assumptions import Choice, Stated
+from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
 from ..calculus import Optimizer
-from ..exponents import Mono, mono_max
 from ..formats import FP32, Format
-from ..sde import TrainingScale, Undetermined, parameter_exposures, schedule
+from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity
+from .quantity import Quantity, monomial, scheduled
 
-GAUSSIAN_WEIGHTS = Stated("Gaussian stored weights",
-                          "Stored weight entries are N(0, s^2) rounded to the format (exact at a Gaussian init).")
 INDEPENDENT_STEP = Stated("step independent of the weight",
                           "Step entries are symmetric, independent of the weight entry (no decay term), follow the "
                           "stated law, and put no atom on a half or quarter grid spacing.")
@@ -32,17 +29,12 @@ DOMINANT_PART = Stated("dominant weight part",
 BASE_PHASE = Stated("weight binade phase at base",
                     "The stalled-fraction crossing holds the weight's position within its binade at the base RMS; "
                     "the exact fraction moves with log2 of the weight scale (a staircase for a constant-magnitude law).")
-STEP_SCALE = Stated("stationary step RMS along batch and tokens",
-                    "The base step RMS is the stationary one at peak lr (not a first step: Adam's is sign-like, RMS "
-                    "lr). One step's RMS is lr times the transform output at its filtered states' RMS scales "
-                    "(`sde.ScheduleExponents.update`): a slow first moment's noise, averaged over the horizon, is at "
-                    "most its dominant scale under the stated two-moment dominance; a fixed one keeps the batch RMS.")
+STEP_SCALE = Stated("stationary step RMS", "The base step RMS is the stationary one at peak lr (not a first step: "
+                    "Adam's is sign-like, RMS lr).")
 KAHAN_BOUND = Stated("Kahan stall bound",
-                     "The carry into w needs the compensation c at half the spacing h toward the step, and c stops "
-                     "growing once |d| < ulp(c)/2, so an entry surely stalls when |d| < u h/4; h >= u|w| in both "
-                     "directions (below a power of two h = ulp(w)/2 = u|w|), so |d| < u^2 |w|/4 suffices. If c is "
-                     "subnormal where it must carry (h/4 < min_normal), it stalls below min_subnormal/2 instead. "
-                     "Between u h/4 and u h/2 ties decide.")
+                     "An entry surely stalls when |d| < u^2|w|/4: a carry needs the compensation c at half the spacing "
+                     "h >= u|w| toward the step, and c stops growing once |d| < ulp(c)/2 = u h/4. A c subnormal where "
+                     "it must carry (h/4 < min_normal) stalls below min_subnormal/2 instead.")
 
 
 class StepLaw(Choice):
@@ -74,7 +66,7 @@ def stays(fmt: Format, w, delta) -> bool:
 
 
 def unchanged_fraction(fmt: Format, weight_rms: float, abs_step_cdf: Callable[[float], float]) -> float:
-    """P(an entry stays) under GAUSSIAN_WEIGHTS and INDEPENDENT_STEP; ``abs_step_cdf(x)`` = P(|step| < x)."""
+    """P(an entry stays) under GAUSSIAN_ENTRIES and INDEPENDENT_STEP; ``abs_step_cdf(x)`` = P(|step| < x)."""
     def mass(lo: float, hi: float) -> float:
         return math.erf(hi / (weight_rms * math.sqrt(2))) - math.erf(lo / (weight_rms * math.sqrt(2)))
 
@@ -114,38 +106,24 @@ def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> f
                           level)
 
 
-def weight_exponent(d: Derivation, name: str) -> Mono | Undetermined:
-    """The stored weight RMS exponent: the larger of its init and grown parts (DOMINANT_PART), as one power law."""
-    scales = d.scales[name]
-    weight = mono_max(part for part in (scales.sigma, scales.grown) if part is not None)
-    return weight if isinstance(weight, Mono) else Undetermined(f"{name}: weight {weight} is not a single power law")
-
-
 def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None = None
-          ) -> dict[str, tuple[Mono | Undetermined, Undetermined | None]]:
-    """Exponent of the stored step / weight RMS ratio per trainable parameter, with the reason its batch/tokens part is
-    undetermined (the exponent then has none). The multiplier cancels, so it holds in every gauge."""
-    exposures = parameter_exposures(d.graph)
+          ) -> dict[str, tuple[Quantity | Undetermined, tuple[Stated, ...]]]:
+    """The stored step / weight RMS ratio per trainable parameter (no base value), with the schedule's assumptions. The
+    multiplier cancels, so it holds in every gauge. Without ``training`` it has no batch or tokens part."""
+    schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     result = {}
     for name, r in d.params.items():
         if r.mu is None:
             continue
-        weight = weight_exponent(d, name)
-        if isinstance(weight, Undetermined) or not isinstance(r.mu, Mono):
-            result[name] = (weight if isinstance(weight, Undetermined)
-                            else Undetermined(f"{name}: step {r.mu} is not a single power law"), None)
-            continue
-        exponent, unknown = r.mu - weight, None
-        if isinstance(training, Mapping) and name not in training:
-            raise ValueError(f"{name}: missing batch/duration assumptions")
-        group = training[name] if isinstance(training, Mapping) else training
-        if group:
-            update = schedule(optimizer.rule_data_for(r.param, r.geometry), group, exposure=exposures[name]).update
-            if isinstance(update, Undetermined):
-                unknown = update
-            else:
-                exponent = exponent + update
-        result[name] = (exponent, unknown)
+        weight = monomial(d.scales[name].trained, f"{name}: weight")
+        step = monomial(r.mu, f"{name}: step")
+        if isinstance(weight, Undetermined) or isinstance(step, Undetermined):
+            result[name] = (weight if isinstance(weight, Undetermined) else step, ())
+        elif name in schedules:
+            s = schedules[name]
+            result[name] = (scheduled(step - weight, s.update, s.axes), s.assumes)
+        else:
+            result[name] = (Quantity(step - weight), ())
     return result
 
 
@@ -187,39 +165,39 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
     """One record per trainable parameter. ``base``: name -> (stored weight RMS, stationary stored step RMS at peak lr)
     at ``base_sizes``; a parameter missing from it gets no crossings."""
     records = []
-    for name, (exponent, unknown) in ratio(d, optimizer, training).items():
+    for name, (quantity, scheduled_assumes) in ratio(d, optimizer, training).items():
         weight_step = base.get(name)
         if weight_step and min(weight_step) <= 0:
             raise ValueError(f"{name}: base weight and step RMS must be positive, got {weight_step}")
         why = [] if weight_step else ["no base weight and step RMS supplied"]
         if training is None:
             why.append("batch and tokens: no training scale given")
-        elif unknown is not None:
-            why.append(f"batch and tokens: {unknown.reason}")
-        if isinstance(exponent, Undetermined):
-            why.append(exponent.reason)
-            records.append(Stagnation(name, fmt, level, exponent, {}, {}, {}, tuple(why), ()))
+        if isinstance(quantity, Undetermined):
+            why.append(quantity.reason)
+            records.append(Stagnation(name, fmt, level, quantity, {}, {}, {}, tuple(why), ()))
             continue
-        quantity = Quantity(exponent, None if weight_step is None else weight_step[1] / weight_step[0])
-        axes = sorted(exponent.axes | set(base_sizes))
+        if quantity.open:
+            why.append(f"{', '.join(sorted(quantity.open.axes))}: {quantity.open.why.reason}")
+        quantity = replace(quantity, base=None if weight_step is None else weight_step[1] / weight_step[0])
+        axes = sorted(quantity.exponent.axes | set(base_sizes))
         why += [f"{axis}: no base size" for axis in axes if axis not in base_sizes]
 
         def crossings(limit: Callable[[], float]) -> dict[str, float | None]:
             if quantity.base is None:
                 return dict.fromkeys(axes)
             level_ratio = limit()
-            return {axis: None if axis not in base_sizes or (unknown and axis in ("batch", "tokens"))
-                    else quantity.crossing(level_ratio, axis, base_sizes[axis]) for axis in axes}
+            return {axis: None if axis not in base_sizes else quantity.crossing(level_ratio, axis, base_sizes[axis])
+                    for axis in axes}
 
         def sure(bound: Fraction) -> Callable[[], float]:
             return lambda: _largest_ratio(lambda r: guaranteed_fraction(float(bound), r, law), level)
 
-        assumes = (GAUSSIAN_WEIGHTS, INDEPENDENT_STEP, DOMINANT_PART, BASE_PHASE, KAHAN_BOUND)
+        assumes = (GAUSSIAN_ENTRIES, INDEPENDENT_STEP, DOMINANT_PART, BASE_PHASE, KAHAN_BOUND)
         records.append(Stagnation(
             name, fmt, level, quantity, crossings(lambda: stall_ratio(fmt, weight_step[0], law, level)),
             crossings(sure(fmt.unit_roundoff / 2)),
             {fix.name: crossings(sure(fix.bound)) for fix in fixes(fmt) if fix.bound is not None}, tuple(why),
-            assumes + ((STEP_SCALE,) if training is not None else ())))
+            assumes + ((STEP_SCALE, *scheduled_assumes) if training is not None else ())))
     return records
 
 

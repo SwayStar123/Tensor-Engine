@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rules
-from .base import passes
+from .base import Sums, passes
 from .reshape import Reshape
 
 
@@ -11,7 +11,7 @@ class Unfold(Reshape):
     builders = ("unfold",)
     claims = ()
 
-    sums = "none"  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
+    sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import Primitive, forward_homogeneous
+from .base import Primitive, Sums, forward_homogeneous
 
 
 class Stream(Primitive):
@@ -19,7 +19,7 @@ class Stream(Primitive):
 
     builders = ("stream",)
 
-    sums = "none"  # starts a stream; its blocks' writes are summed by the stream's update ops
+    sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:

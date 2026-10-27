@@ -289,6 +289,9 @@ BOUNDED_PARTIAL_SUMS = Stated(
     "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
     "partial sums are read as the exact ones, to first order in u K")
 
+GAUSSIAN_ENTRIES = Stated(
+    "gaussian entries",
+    "a stored tensor's entries are i.i.d. N(0, rms^2) rounded to the format (exact for a weight at a Gaussian init)")
 TRAINED_GAIN_READING = Stated(
     "trained gain reading",
     "a sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "

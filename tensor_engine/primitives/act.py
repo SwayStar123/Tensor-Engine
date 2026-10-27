@@ -10,7 +10,7 @@ from ..capture import Law
 from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, RegimeRead
+from .base import Primitive, RegimeRead, Sums
 
 
 class Act(Primitive):
@@ -27,7 +27,7 @@ class Act(Primitive):
 
     builders = ("act",)
 
-    sums = "none"  # elementwise
+    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:

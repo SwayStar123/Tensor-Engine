@@ -15,19 +15,19 @@ from statistics import NormalDist
 
 from scipy.integrate import quad
 
-from ..assumptions import Stated
+from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
-from ..exponents import Envelope, Mono, mono_max
+from ..exponents import Mono
 from ..formats import BlockScaled, Format, floor_log2
-from ..parameterize import Rule
-from ..sde import B, D, TrainingScale, Undetermined, parameter_exposures, schedule
+from ..parameterize import Gauge, MultiplierFree
+from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity
+from .quantity import Open, Quantity, monomial, scheduled
 
-GAUSSIAN_ENTRIES = Stated(
-    "gaussian entries", "Each stored tensor's entries are i.i.d. N(0, rms^2): overflow, subnormal and flush fractions "
-    "are this law's tails. It is also applied to the readout's tensors (the loss gradient, softmax minus one-hot, and "
-    "what is affine in it), where it does not hold.")
+READOUT_ENTRIES = Stated(
+    "readout entries", "The Gaussian entry law (overflow, subnormal and flush fractions are its tails) is also applied "
+    "to the readout's tensors (the loss gradient, softmax minus one-hot, and what is affine in it), where it does not "
+    "hold.")
 INSTANTANEOUS_SQUARE = Stated(
     "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (exact at the "
     "first step up to the factor 1 - beta2); its time average over ~1 / (1 - beta2) steps narrows the spread of v, "
@@ -85,6 +85,7 @@ class Stored:
     rms: Mono | Undetermined
     param: str | None = None      # the parameter whose op reads or makes it
     power: int = 1
+    open: Open | None = None      # axes its exponent is undetermined along (`Quantity.open`)
 
     @property
     def key(self) -> tuple[Kind, str, Regime]:
@@ -99,14 +100,6 @@ class Stored:
 Key = tuple[Kind, str, Regime]
 
 
-def _mono(scale, what: str) -> Mono | Undetermined:
-    if isinstance(scale, Undetermined):
-        return scale
-    if isinstance(scale, Envelope):
-        return Undetermined(f"{what} is piecewise ({scale}); a crossing needs a monomial")
-    return scale
-
-
 def _times(*factors: Mono | Undetermined) -> Mono | Undetermined:
     """The product of scale exponents, or the first undetermined factor."""
     for factor in factors:
@@ -115,18 +108,27 @@ def _times(*factors: Mono | Undetermined) -> Mono | Undetermined:
     return sum(factors, Mono())
 
 
-def stored_tensors(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimizer,
+def _stored(name: str, kind: Kind, regime: Regime, rms: Mono | Undetermined, factor: Mono | Undetermined,
+            axes, power: int = 1) -> Stored:
+    """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`)."""
+    q = scheduled(rms, factor, axes)
+    return (Stored(name, kind, regime, q, name, power) if isinstance(q, Undetermined)
+            else Stored(name, kind, regime, q.exponent, name, power, q.open))
+
+
+def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                    training: TrainingScale | Mapping[str, TrainingScale] | None = None
                    ) -> tuple[tuple[Stored, ...], tuple[Stated, ...]]:
-    """Every stored tensor of ``d`` rendered by ``rules`` (`parameterize` with the same optimizer), and the assumptions
-    the exponents rest on. Without ``training`` no exponent carries batch or tokens.
+    """Every stored tensor of ``d`` under ``gauge`` and ``optimizer``, and the assumptions the exponents rest on.
+    Without ``training`` no exponent carries batch or tokens.
 
     Activations: at init, plus a trained row where training changes the scale (`Derivation.trained`). Backward
     tensors: the derivation's (training) scale. Weights: at init (a zero init is an `Undetermined` row) and trained
-    (init or accumulated updates, `ParamScales.grown`). Gradients and v: trained, plus init where the init gradient
+    (`ParamScales.trained`). Gradients and v: trained, plus init where the init gradient
     differs (`ParamResult.grad_init`, e.g. behind a normaliser). Updates: mu, with the schedule's step RMS
-    (`ScheduleExponents.update`) along batch and tokens. Frozen parameters have no gradient, update or v."""
-    stated = [GAUSSIAN_ENTRIES]
+    (`ScheduleExponents.update`) along batch and tokens; an undetermined schedule leaves those axes open
+    (`Stored.open`). Frozen parameters have no gradient, update or v."""
+    stated = [GAUSSIAN_ENTRIES, READOUT_ENTRIES]
     per_token = Mono()
     if training is not None:
         stated.append(MEAN_LOSS)
@@ -137,48 +139,43 @@ def stored_tensors(d: Derivation, rules: Mapping[str, Rule], optimizer: Optimize
         out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, scale, readers.get(name)))
         trained = d.trained(name)
         if trained != scale:
-            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, _mono(trained, "trained scale"),
+            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, monomial(trained, f"{name}: trained scale"),
                               readers.get(name)))
         if d.grad.get(name) is not None and d.graph.tensors[name].producer is not None:
             out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, readers.get(name)))
-    exposures = parameter_exposures(d.graph)
+    schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     for name, r in d.params.items():
-        rule = rules[name]
-        alpha = _mono(rule.multiplier, "multiplier")
+        alpha = monomial(gauge.multiplier(r), f"{name}: multiplier")
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
-        parts = [p for p in (d.scales[name].sigma, d.scales[name].grown) if p is not None]
+        trained = d.scales[name].trained
         effective = {Regime.INIT: Undetermined(ZERO_INIT) if r.sigma is None else r.sigma,
-                     Regime.TRAINED: _mono(mono_max(parts), "trained weight") if parts
-                     else Undetermined("no init or accumulated scale derived")}
+                     Regime.TRAINED: Undetermined("no init or accumulated scale derived") if trained is None
+                     else monomial(trained, f"{name}: trained weight")}
         for regime, scale in effective.items():
             out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name))
             out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
-        if rule.lr is None:
+        if not r.param.trainable:
             continue
-        batch, step = Mono(), Mono()
-        if training is not None:
-            if isinstance(training, Mapping) and name not in training:
-                raise ValueError(f"{name}: missing batch/duration assumptions")
+        batch, step, axes = Mono(), Mono(), ()
+        if name in schedules:
+            s = schedules[name]
             group = training[name] if isinstance(training, Mapping) else training
-            exposure = exposures[name]
-            _, b, dominance, error = group.moments(batch=B + exposure.scale, tokens=D + exposure.scale,
+            _, b, dominance, error = group.moments(batch=B + s.exposure.scale, tokens=D + s.exposure.scale,
                                                    require_first=False)
-            batch = Undetermined(error) if error else b
-            extra = schedule(optimizer.rule_data_for(r.param, r.geometry), group, exposure=exposure)
-            step = extra.update
-            stated += [dominance, *extra.assumes]
+            batch, step, axes = Undetermined(error) if error else b, s.update, s.axes
+            stated += [dominance, *s.assumes]
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
-            grads[Regime.INIT] = _mono(r.grad_init, "init gradient")
+            grads[Regime.INIT] = monomial(r.grad_init, f"{name}: init gradient")
         keeps_v = optimizer.second_moment_normalised(r.param, r.geometry)
         for regime, grad in grads.items():
-            stored_grad = _times(grad, alpha, batch)
-            out.append(Stored(name, Kind.GRADIENT, regime, stored_grad, name))
+            stored_grad = _times(grad, alpha)
+            out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes))
             if keeps_v:
-                out.append(Stored(name, Kind.SECOND_MOMENT, regime, stored_grad, name, power=2))
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, stored_grad, batch, axes, power=2))
         if keeps_v:
             stated.append(INSTANTANEOUS_SQUARE)
-        out.append(Stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha, step), name))
+        out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes))
     return tuple(out), tuple(dict.fromkeys(stated))
 
 
@@ -259,8 +256,13 @@ def crossings(tensors, fmt: Format, base: Mapping[Key, float], base_sizes: Mappi
             out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, EMPTY)
                        for axis in base_sizes for threshold in Threshold)
             continue
-        quantity = Quantity(t.rms, base.get(t.key))
-        for axis in sorted(t.rms.axes & base_sizes.keys()):
+        quantity = Quantity(t.rms, base.get(t.key), t.open)
+        opened = t.open.axes if t.open else frozenset()
+        for axis in sorted((t.rms.axes | opened) & base_sizes.keys()):
+            if axis in opened:
+                out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, t.open.why.reason)
+                           for threshold in Threshold)
+                continue
             toward = (Threshold.OVERFLOW,) if t.rms.get(axis) > 0 else (Threshold.SUBNORMAL, Threshold.FLUSH)
             for threshold in toward:
                 size = quantity.crossing(bounds.bound(threshold), axis, base_sizes[axis])
@@ -301,19 +303,26 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
                group: str | None = None) -> LossScale:
     """The AMP loss scale S multiplies the loss gradient and so every backward tensor and stored gradient (until
     unscaled before the optimizer step); weights, updates and v (accumulated from unscaled gradients) are untouched.
-    Loss-scaled tensors are linear in the loss gradient (power 1), so S multiplies their law RMS."""
+    Loss-scaled tensors are linear in the loss gradient (power 1), so S multiplies their law RMS. A member open along
+    an axis (`Stored.open`) leaves the window None where ``ratios`` move that axis, and no closing size along it."""
     members = [t for t in tensors if t.loss_scaled and (group is None or t.param == group)]
     if not members:
         raise ValueError(f"no loss-scaled tensor in group {group}")
     assert all(t.power == 1 for t in members)
     if any(isinstance(t.rms, Undetermined) or t.key not in base for t in members):
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
+    opened = frozenset().union(*(t.open.axes for t in members if t.open))
     bounds = {t.key: window(fmt, 1, overflow_rate, underflow_rate) for t in members}
     quantity = {t.key: Quantity(t.rms, base[t.key]) for t in members}
-    low = max(bounds[t.key].subnormal / quantity[t.key].at(ratios) for t in members)
-    high = min(bounds[t.key].overflow / quantity[t.key].at(ratios) for t in members)
+    low = high = None
+    if all(ratios.get(axis, 1) == 1 for axis in opened):
+        low = max(bounds[t.key].subnormal / quantity[t.key].at(ratios) for t in members)
+        high = min(bounds[t.key].overflow / quantity[t.key].at(ratios) for t in members)
     closes = []
     for axis in base_sizes:
+        if axis in opened:
+            closes.append((axis, None))
+            continue
         sizes = []
         for small in members:
             for large in members:

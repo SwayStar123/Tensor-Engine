@@ -11,8 +11,8 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import (POSITION, Accumulation, Primitive, base_std, derived_factor, passes, undeclared, weight_gradient,
-                   weight_std)
+from .base import (POSITION, Accumulation, Primitive, Sums, base_std, derived_factor, passes, undeclared,
+                   weight_gradient, weight_std)
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -42,7 +42,7 @@ ROUTED_SIGN_COHERENCE = Stated(
 
 class Linear(Primitive):
     kind = "linear"
-    sums = "declared"
+    sums = Sums.DECLARED
     equivariant = True
     affine = True
     output_factor = True
@@ -247,7 +247,7 @@ class Linear(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
-    def accumulations(self, op, d):
+    def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out and the weight gradient. A one-hot input selects a column: no forward
         sum."""
         if _selects(op):
@@ -256,7 +256,7 @@ class Linear(Primitive):
             return ()
         fi, fo = read_fans(op)
         x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
-        entry = mono_max([scale for scale in (s.sigma, s.grown) if scale is not None])  # the weight's trained entries
+        entry = s.trained
         factor = derived_factor(op, d)
         trained = (TRAINED_GAIN_READING,)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]

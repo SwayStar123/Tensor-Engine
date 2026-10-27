@@ -35,7 +35,7 @@ from ..assumptions import Stated
 from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Primitive, Sums
 
 MODES = ("window", "blocks", "topk")
 
@@ -57,7 +57,7 @@ class Keymask(Primitive):
 
     builders = ("keymask",)
 
-    sums = "none"  # masks scores
+    sums = Sums.NONE  # masks scores
 
     def local_along(self, op, dim, index):
         return True                             # passes each visible score or masks it

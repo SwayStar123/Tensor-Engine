@@ -25,7 +25,7 @@ from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
 from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, Sums
 
 PER = ("coordinate", "example")
 
@@ -54,7 +54,7 @@ class Dropout(Primitive):
 
     builders = ("dropout",)
 
-    sums = "none"  # elementwise
+    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,

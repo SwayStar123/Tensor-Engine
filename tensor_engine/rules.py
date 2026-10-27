@@ -118,6 +118,11 @@ class ParamScales:
     mu: Any
     grown: Any = None
 
+    @property
+    def trained(self):
+        """Entry scale of the trained weight: the larger of its init and grown parts (None: neither)."""
+        return mono_max(part for part in (self.sigma, self.grown) if part is not None)
+
 
 # ----- gains of a sum over `size` terms (all exponents) -------------------------------------
 

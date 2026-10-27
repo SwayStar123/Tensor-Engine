@@ -1,5 +1,5 @@
 """Accumulation precision (`precision.accumulation`, `Primitive.accumulations`): every declared sum is executed through
-the shipped op, its terms summed with every partial sum rounded to fp16 / bf16 (`tests/precision_emulation.py`).
+the shipped op, its terms summed with every partial sum rounded to fp16 / bf16 (`experiments/precision_emulation.py`).
 
 Tolerances: a log-log slope over 5 sizes (a factor 16) of an rms over 512 rows has standard deviation ~0.02 (three seeds
 of `experiments/precision_accumulation.py`), so slopes are checked to 0.08 (4 sigma). Bounds are checked as upper bounds
@@ -13,16 +13,17 @@ from fractions import Fraction
 import pytest
 import torch
 
+from experiments.precision_emulation import recursive_sum, relative_rms_error
+from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, derive, parameterize
 from tensor_engine.assumptions import TRAINED_GAIN_READING
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.primitives.base import Accumulation, Primitive
+from tensor_engine.primitives.base import Accumulation, Primitive, Sums
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tests.precision_emulation import recursive_sum, relative_rms_error, slope
 
 SLOPE_TOL = 0.08
 ROWS = 512
@@ -311,17 +312,17 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 
 
 def test_every_primitive_states_its_sums():
-    """Every primitive states its sums by its marker: ``undeclared_sums`` (it raises), ``sums = "none"`` (the base
-    rule returns none), or ``sums = "declared"`` (its own rule, with conformance cases)."""
-    undeclared = {kind for kind, p in PRIMITIVES.items() if p.undeclared_sums}
-    sum_free = {kind for kind, p in PRIMITIVES.items() if p.sums == "none" and kind not in undeclared}
-    declaring = {kind for kind, p in PRIMITIVES.items() if p.sums == "declared" and kind not in undeclared}
+    """Every primitive states its sums: the ones not declared yet (a str: it raises), ``Sums.NONE`` (the base rule
+    returns none), or ``Sums.DECLARED`` (its own `sum_rule`, with conformance cases)."""
+    undeclared = {kind for kind, p in PRIMITIVES.items() if isinstance(p.sums, str)}
+    sum_free = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.NONE}
+    declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     assert undeclared | sum_free | declaring == set(PRIMITIVES)
     for kind in undeclared:
         with pytest.raises(NotImplementedError, match="not declared"):
             PRIMITIVES[kind].accumulations(None, None)
     assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
-    assert all(type(PRIMITIVES[kind]).accumulations is not Primitive.accumulations for kind in declaring)
+    assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule for kind in declaring)
     assert declaring == {kind for kind, _ in CASES}
     for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
         setup, name, *_ = CASES[case]

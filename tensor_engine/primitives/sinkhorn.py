@@ -63,7 +63,7 @@ class Sinkhorn(Primitive):
 
     builders = ("sinkhorn",)
 
-    undeclared_sums = "its normalisation sums"
+    sums = "its normalisation sums"
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN

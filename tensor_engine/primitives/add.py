@@ -6,7 +6,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from .base import SHIFTS, Primitive, mix, passes
+from .base import SHIFTS, Primitive, Sums, mix, passes
 
 
 class Add(Primitive):
@@ -21,7 +21,7 @@ class Add(Primitive):
 
     builders = ("add",)
 
-    sums = "none"  # two operands: an O(1) sum, not an accumulation
+    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

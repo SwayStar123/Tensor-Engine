@@ -83,4 +83,3 @@ class BlockScaled:
 
 MXFP8_E4M3 = BlockScaled(E4M3)
 MXFP8_E5M2 = BlockScaled(E5M2)
-

@@ -25,6 +25,8 @@ from pathlib import Path
 import torch
 from torch import nn
 
+from experiments.reporting import rms
+
 from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
@@ -84,16 +86,12 @@ def _law(step):
     return lambda x: bisect_left(values, x) / len(values)
 
 
-def _rms(t):
-    return t.double().square().mean().sqrt().item()
-
-
 def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
     torch.manual_seed(0)    # the traced base init std is read off a randomly initialised base module
     traced = trace(MLP, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
     derivation = derive_for(traced.graph, engine_optimizer)
     rules = parameterize(derivation, engine_optimizer)
-    exponents = {name: exponent for name, (exponent, _) in ratio(derivation, engine_optimizer).items()}
+    exponents = {name: q.exponent for name, (q, _) in ratio(derivation, engine_optimizer).items()}
     rows, onsets = [], []
     base_lr = lr_units * float(fmt.unit_roundoff)
     for seed in seeds:
@@ -104,13 +102,13 @@ def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
         for name in pooled[0]:
             weights, steps = (torch.cat([run_[name][k].flatten() for run_ in pooled]) for k in (0, 4))
             # the law's shape: each init's |d| / its own RMS, pooled, then put at the pooled RMS
-            shape = _law(torch.cat([run_[name][4].flatten() / _rms(run_[name][4]) for run_ in pooled]))
-            scale = _rms(steps)
-            base[name] = (_rms(weights), scale, lambda x, shape=shape, scale=scale: shape(x / scale), steps.numel())
+            shape = _law(torch.cat([run_[name][4].flatten() / rms(run_[name][4]) for run_ in pooled]))
+            scale = rms(steps)
+            base[name] = (rms(weights), scale, lambda x, shape=shape, scale=scale: shape(x / scale), steps.numel())
         for width in WIDTHS:
             steps = _step(traced, rules, torch_optimizer, base_lr, width, seed, seed, DTYPES[fmt])
             for name, (stored, after, fp32, fp32_after, step) in steps.items():
-                law, weight = _law(step), _rms(stored)
+                law, weight = _law(step), rms(stored)
                 w0, s0, law0, base_entries = base[name]
                 ratios = {"width": width / WIDTHS[0]}
                 weight_factor = rules[name].init_std.value(ratios)    # every group here is randomly initialised
@@ -118,13 +116,13 @@ def run(label, engine_optimizer, torch_optimizer, fmt, lr_units, seeds):
                 rows.append({
                     "run": label, "format": fmt.name, "seed": seed, "width": width, "param": name,
                     "entries": stored.numel(), "base_entries": base_entries,
-                    "ratio_transfer": s0 / w0 * factor, "ratio_measured": _rms(step) / weight,
+                    "ratio_transfer": s0 / w0 * factor, "ratio_measured": rms(step) / weight,
                     "measured": (after == stored).double().mean().item(),
                     "local": unchanged_fraction(fmt, weight, law),
                     "transfer": unchanged_fraction(fmt, w0 * weight_factor,
                                                    lambda x: law0(x / (factor * weight_factor))),
                     "fp32_measured": (fp32_after == fp32).double().mean().item(),
-                    "fp32_local": unchanged_fraction(FP32, _rms(fp32), law)})
+                    "fp32_local": unchanged_fraction(FP32, rms(fp32), law)})
         # base values from first steps: valid along width only, where they scale as the stationary step (lr)
         record = next(r for r in stagnation(derivation, engine_optimizer, fmt, StepLaw.CONSTANT, LEVEL,
                                             {name: (w, s) for name, (w, s, _, _) in base.items()}, {"width": WIDTHS[0]})

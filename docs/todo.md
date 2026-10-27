@@ -821,7 +821,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         residual and a trainable lookup's scatter (they raise today, so GPT-style models with trainable embeddings
         raise); measure the trained gains (contract, attend, softmax / norm / residual gradients, expand); the residual
         depth gain reaches slope ~0.65, not its declared 1, in short training; cross-attention query count.
-      - `python tools/lean_imports.py --write` on a full build (new Mathlib import in `Proofs/Schedules.lean`).
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
         input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,

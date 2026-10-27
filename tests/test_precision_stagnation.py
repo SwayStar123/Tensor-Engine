@@ -151,9 +151,9 @@ def test_ratio_is_adam_lr_over_stored_weight_scale(graph, gauge):
     d = derive(graph)
     rules = parameterize(d, ADAM, gauge)
     checked = 0
-    for name, (exponent, unknown) in ratio(d, ADAM).items():
-        scales = d.scales[name]
-        assert unknown is None
+    for name, (quantity, assumes) in ratio(d, ADAM).items():
+        scales, exponent = d.scales[name], quantity.exponent
+        assert quantity.open is None and assumes == ()
         if scales.sigma is not None and scales.grown.le(scales.sigma):
             assert exponent == rules[name].lr - rules[name].init_std, name
             checked += 1
@@ -164,8 +164,8 @@ def test_ratio_is_adam_lr_over_stored_weight_scale(graph, gauge):
 
 def test_hidden_matrix_ratio_falls_as_inverse_sqrt_width():
     exponents = ratio(derive(mlp()), ADAM)
-    assert exponents["W_h1"][0] == Mono.of(width="-1/2")
-    assert exponents["W_in"][0] == Mono() and exponents["W_out"][0] == Mono()
+    assert exponents["W_h1"][0].exponent == Mono.of(width="-1/2")
+    assert exponents["W_in"][0].exponent == Mono() and exponents["W_out"][0].exponent == Mono()
 
 
 def test_incomparable_weight_parts_are_undetermined():
@@ -186,9 +186,10 @@ def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
     d = derive(mlp())
     without, scheduled = ratio(d, optimizer), ratio(d, optimizer, scale)
     steps = schedule(optimizer.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), scale).steps
-    for name, (exponent, unknown) in scheduled.items():
-        assert unknown is None
-        part = exponent - without[name][0]
+    for name, (quantity, assumes) in scheduled.items():
+        assert quantity.open is None and assumes == schedule(
+            optimizer.rule_data_for(d.params[name].param, d.params[name].geometry), scale).assumes
+        part = quantity.exponent - without[name][0].exponent
         assert part * walk + steps == Mono(), name
         assert not part.axes - {"batch", "tokens"}
 
@@ -198,14 +199,15 @@ def test_muon_vector_groups_take_its_fixed_memory_adam():
     d = derive(mlp())
     r = d.params["b_in"]
     assert MUON.rule_data_for(r.param, r.geometry).memory_class == "fixed"
-    exponent, unknown = ratio(d, MUON, WEAK)["b_in"]
-    assert unknown is None and exponent == Mono.of(batch="1/2", tokens="-1/2")
+    quantity, _ = ratio(d, MUON, WEAK)["b_in"]
+    assert quantity.open is None and quantity.exponent == Mono.of(batch="1/2", tokens="-1/2")
 
 
 def test_undetermined_schedule_keeps_width_and_reports_why():
     d = derive(mlp())
-    exponent, unknown = ratio(d, MUON, WEAK)["W_h1"]
-    assert unknown is not None and exponent == ratio(d, MUON)["W_h1"][0]
+    quantity, _ = ratio(d, MUON, WEAK)["W_h1"]
+    unknown = quantity.open.why
+    assert quantity.open.axes == {"batch", "tokens"} and quantity.exponent == ratio(d, MUON)["W_h1"][0].exponent
     record = next(r for r in stagnation(d, MUON, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 1e-3)},
                                         {"width": 64, "batch": 32, "tokens": 1e6}, WEAK) if r.param == "W_h1")
     assert record.crossings["batch"] is None and record.crossings["tokens"] is None
@@ -236,7 +238,8 @@ def test_crossings_at_supplied_base_only(law):
     assert STEP_SCALE not in hidden.assumes
     trained = next(r for r in stagnation(d, ADAM, BF16, law, level, {"W_h1": (weight, step)}, {"width": 64}, WEAK)
                    if r.param == "W_h1")
-    assert STEP_SCALE in trained.assumes
+    scheduled = schedule(ADAM.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), WEAK).assumes
+    assert STEP_SCALE in trained.assumes and set(scheduled) <= set(trained.assumes)
 
 
 def test_nonpositive_base_is_rejected():

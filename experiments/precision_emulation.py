@@ -1,27 +1,21 @@
 """Exact emulation of recursive summation with every partial sum rounded to a low-precision format."""
 from __future__ import annotations
 
-import math
-
-import numpy as np
 import torch
 
+from tensor_engine.formats import BF16, FP16, FP32
+from tensor_engine.precision.rounding import stochastic_round
+
 DTYPES = {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}
+FORMAT_OF = {torch.float32: FP32, torch.bfloat16: BF16, torch.float16: FP16}
 
 
 def rounded(v: torch.Tensor, dtype: torch.dtype, stochastic: bool, generator: torch.Generator) -> torch.Tensor:
-    """float64 ``v`` rounded to ``dtype``: to nearest (torch's cast), or stochastically between its two neighbours with
-    probability 1 minus the relative distance (mode 1, `docs/papers/connolly_higham_mary.md`)."""
-    near = v.to(dtype)
+    """float64 ``v`` rounded to ``dtype``: to nearest (torch's cast), or stochastically (the shipped
+    `precision.rounding.stochastic_round`: mode 1, `docs/papers/connolly_higham_mary.md`)."""
     if not stochastic:
-        return near
-    above = near.double() > v
-    other = torch.nextafter(near, torch.where(above, -math.inf, math.inf).to(dtype))
-    low = torch.where(above, other, near).double()
-    high = torch.where(above, near, other).double()
-    up = (v - low) / torch.where(high > low, high - low, torch.ones_like(v))
-    take = torch.rand(v.shape, generator=generator, dtype=torch.float64) < up
-    return torch.where(take, high, low).to(dtype)
+        return v.to(dtype)
+    return stochastic_round(v, FORMAT_OF[dtype], generator).to(dtype)
 
 
 def recursive_sum(terms: torch.Tensor, dtype: torch.dtype, stochastic: bool = False, seed: int = 0) -> torch.Tensor:
@@ -41,8 +35,3 @@ def relative_rms_error(terms: torch.Tensor, dtype: torch.dtype, stochastic: bool
     exact = terms.sum(1)
     error = recursive_sum(terms, dtype, stochastic, seed) - exact
     return float(error.pow(2).mean().sqrt() / exact.pow(2).mean().sqrt())
-
-
-def slope(sizes, values) -> float:
-    """Least-squares slope of log value against log size."""
-    return float(np.polyfit(np.log(sizes), np.log(values), 1)[0])

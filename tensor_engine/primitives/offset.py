@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import ONE
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, Sums
 
 
 class Offset(Primitive):
@@ -22,7 +22,7 @@ class Offset(Primitive):
 
     builders = ("offset",)
 
-    sums = "none"  # adds a fixed table elementwise
+    sums = Sums.NONE  # adds a fixed table elementwise
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:

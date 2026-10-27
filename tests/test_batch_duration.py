@@ -587,6 +587,11 @@ def test_step_rms_hand_derived(transform, scale, lr, update):
     assert (exps.lr, exps.update) == (lr, update)
 
 
+def test_heavy_ball_decay_carries_its_gain():
+    # slow SGD: decay matches the drift's response, its first moment a + D - B = B^-1 D^(1/2) (heavy ball's gain)
+    assert schedule(Identity(), WEAK).weight_decay == Mono.of(batch=-1, tokens="1/2")
+
+
 def test_step_rms_undetermined():
     # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
     exps = schedule(Elementwise(memory_class="fixed"), MEAN)
