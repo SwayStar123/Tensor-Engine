@@ -7,12 +7,13 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, derive, derive_for, parameterize
+from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.precision.range import (
-    EMPTY, GAUSSIAN_ENTRIES, INSTANTANEOUS_SQUARE, MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, Threshold,
+    EMPTY, INSTANTANEOUS_SQUARE, MEAN_LOSS, READOUT_ENTRIES, ZERO_INIT, Kind, Regime, Stored, Threshold,
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)
 from tensor_engine.sde import TrainingScale, Undetermined
 
@@ -53,7 +54,7 @@ def test_stored_exponents_follow_the_gauge(graph):
     """Checks against independent sources (calculus's eps rule, the other gauge, the zero-init flag); the per-row
     formulas themselves are pinned by hand in `test_mlp_exponents_by_hand`."""
     d = derive(GRAPHS[graph])
-    tensors = {gauge.name: by_key(stored_tensors(d, parameterize(d, ADAM, gauge), ADAM)[0])
+    tensors = {gauge.name: by_key(stored_tensors(d, ADAM, gauge)[0])
                for gauge in (MultiplierFree(), UnitInit())}
     for gauge in (MultiplierFree(), UnitInit()):
         rules = parameterize(d, ADAM, gauge)
@@ -82,8 +83,8 @@ def test_stored_exponents_follow_the_gauge(graph):
 
 def test_mlp_exponents_by_hand():
     d = derive(mlp(2))
-    mup = by_key(stored_tensors(d, parameterize(d, ADAM), ADAM)[0])
-    unit = by_key(stored_tensors(d, parameterize(d, ADAM, UnitInit()), ADAM)[0])
+    mup = by_key(stored_tensors(d, ADAM)[0])
+    unit = by_key(stored_tensors(d, ADAM, UnitInit())[0])
     assert mup[Kind.WEIGHT, "W_h1", INIT].rms == N * "-1/2" and unit[Kind.WEIGHT, "W_h1", INIT].rms == Mono()
     assert mup[Kind.GRADIENT, "W_h1", TRAINED].rms == -N and unit[Kind.GRADIENT, "W_h1", TRAINED].rms == N * "-3/2"
     assert mup[Kind.UPDATE, "W_h1", TRAINED].rms == -N and unit[Kind.UPDATE, "W_h1", TRAINED].rms == N * "-1/2"
@@ -102,11 +103,11 @@ def test_mlp_exponents_by_hand():
 
 def test_second_moment_only_where_the_transform_keeps_one():
     d = derive(mlp(2))
-    tensors, stated = stored_tensors(d, parameterize(d, SGD), SGD)
+    tensors, stated = stored_tensors(d, SGD)
     assert {t.kind for t in tensors if t.param == "W_h1"} == {
         Kind.ACTIVATION, Kind.BACKWARD, Kind.EFFECTIVE_WEIGHT, Kind.WEIGHT, Kind.GRADIENT, Kind.UPDATE}
     assert INSTANTANEOUS_SQUARE not in stated
-    assert INSTANTANEOUS_SQUARE in stored_tensors(d, parameterize(d, ADAM), ADAM)[1]
+    assert INSTANTANEOUS_SQUARE in stored_tensors(d, ADAM)[1]
 
 
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
@@ -118,7 +119,7 @@ def test_init_gradient_behind_a_normaliser_is_its_own_row():
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
     g.loss(g.linear(y, vocab, "unembed"))
     d = derive_for(g, SGD)
-    stored = by_key(stored_tensors(d, parameterize(d, SGD), SGD)[0])
+    stored = by_key(stored_tensors(d, SGD)[0])
     alpha = parameterize(d, SGD)["W_r"].multiplier
     assert stored[Kind.GRADIENT, "W_r", TRAINED].rms == alpha + d.params["W_r"].grad
     assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + d.params["W_r"].grad_init
@@ -139,16 +140,28 @@ def test_batch_and_duration_exponents():
     step = Mono.of(batch=1, tokens=-1)
     for optimizer in (SGD, ADAM):
         d = derive_for(mlp(2), optimizer)
-        tensors, stated = stored_tensors(d, parameterize(d, optimizer, training=training), optimizer, training)
+        tensors, stated = stored_tensors(d, optimizer, training=training)
         stored = by_key(tensors)
-        assert stated[:2] == (GAUSSIAN_ENTRIES, MEAN_LOSS) and stated[2].name == "two-moment dominance"
+        assert stated[:3] == (GAUSSIAN_ENTRIES, READOUT_ENTRIES, MEAN_LOSS)
+        assert stated[3].name == "two-moment dominance"
         assert stored[Kind.BACKWARD, "h1", TRAINED].rms == -N - Mono.of(batch=1)
         assert stored[Kind.ACTIVATION, "h1", INIT].rms == Mono()
         assert stored[Kind.GRADIENT, "W_h1", TRAINED].rms == -N + Mono.of(batch="-1/2")
         assert stored[Kind.UPDATE, "W_h1", TRAINED].rms == -N + step
     undetermined = TrainingScale(Mono.of(tokens="-1/2"))     # A/sigma not stated: the dominant moment is open
-    tensors, _ = stored_tensors(d, parameterize(d, ADAM, training=training), ADAM, undetermined)
-    assert isinstance(by_key(tensors)[Kind.GRADIENT, "W_h1", TRAINED].rms, Undetermined)
+    open_rows = by_key(stored_tensors(d, ADAM, training=undetermined)[0])
+    for kind in (Kind.GRADIENT, Kind.UPDATE):                # width kept, batch and tokens open
+        row = open_rows[kind, "W_h1", TRAINED]
+        assert row.rms == -N and row.open.axes == {"batch", "tokens"} and isinstance(row.open.why, Undetermined)
+    found = {(c.axis, c.threshold): c for c in crossings((open_rows[Kind.UPDATE, "W_h1", TRAINED],), FP16, {
+        open_rows[Kind.UPDATE, "W_h1", TRAINED].key: 1e-3}, {"width": 64, "batch": 32}, 1e-6, 1e-2)}
+    assert found["width", Threshold.FLUSH].size is not None
+    assert {found["batch", t].why for t in Threshold} == {open_rows[Kind.UPDATE, "W_h1", TRAINED].open.why.reason}
+    members = [t for t in open_rows.values() if t.loss_scaled and t.param == "W_h1"]
+    sizes, base = {"width": 64, "batch": 32}, {t.key: 1e-3 for t in members}
+    held, moved = (loss_scale(members, FP16, base, {"width": 2, "batch": batch}, sizes, 1e-6, 1e-2, "W_h1")
+                   for batch in (1, 2))
+    assert held.low is not None and moved.low is moved.high is None and dict(held.closes)["batch"] is None
 
 
 # ----- window and crossing arithmetic ----------------------------------------------------------
@@ -185,7 +198,7 @@ def test_fixed_scale_drift_needs_no_base_value():
     d = derive(mlp(2))
     sizes = {"width": 64}
     for gauge, weight_drifts in ((MultiplierFree(), True), (UnitInit(), False)):
-        tensors = stored_tensors(d, parameterize(d, ADAM, gauge), ADAM)[0]
+        tensors = stored_tensors(d, ADAM, gauge)[0]
         placed = fixed_scale(tensors, E4M3, 0.5, 1e-6, 1e-2)
         out = [c for c in crossings(tensors, E4M3, placed, sizes, 1e-6, 1e-2) if c.tensor.name == "W_h1"]
         assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: empty window
@@ -261,7 +274,7 @@ def test_cast_fractions_follow_the_entry_law_along_a_derived_exponent(name, seed
     """Entries with the derived RMS of mlp's muP gradient (n^-1) at a base RMS put events inside the sweep."""
     fmt, dtype = FORMATS[name], DTYPES[name]
     d = derive(mlp(2))
-    exponent = by_key(stored_tensors(d, parameterize(d, ADAM), ADAM)[0])[Kind.GRADIENT, "W_h1", TRAINED].rms
+    exponent = by_key(stored_tensors(d, ADAM)[0])[Kind.GRADIENT, "W_h1", TRAINED].rms
     n = 400_000
     gen = torch.Generator().manual_seed(seed)
     bounds = window(fmt, 1, 1e-6, 0.05)

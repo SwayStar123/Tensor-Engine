@@ -1,22 +1,9 @@
 """Stochastic rounding (SR) of stored weights as a noise source beside the batch noise (`sde.schedule`).
 
-Exact law. A value x with grid neighbours a <= |x| < b rounds its magnitude to b with probability (|x| - a)/(b - a),
-else to a, so E[SR(x)] = x exactly: a stored step w -> SR(w + Δ) keeps the update Δ in expectation (no stagnation in
-mean; the round-to-nearest loss is `precision.stagnation`'s). Its variance is (|x| - a)(b - |x|) <= (b - a)^2/4. With
-w on the grid, min(|x| - a, b - |x|) <= |Δ|, so the variance is at most (b - a) min(|Δ|, (b - a)/4). For normal x,
-with u = 2^-t (`Format.unit_roundoff`), u|x| < b - a <= 2u|x|, hence
-
-    Var_SR <= min(2u|x||Δ|, u^2 |x|^2),
-
-which also bounds the entry average with RMS values (Cauchy-Schwarz). Task 16's u^2|w|^2/4 is this bound with the
-machine epsilon 2u in place of u. The bound is relative, so in the normal range it is gauge-invariant and is read in
-effective units.
-
-SR errors and the batch noise are martingale increments, so each accumulates as the sum of its per-step variances. An
-SR error stays in the weight; a step's batch noise reaches it through the first-moment filter over the rest of the run.
-Under an lr schedule s(tau) the accumulated ratio is sum Var_SR(s) / sum (σ w)^2, with w the schedule seen through the
-filter and truncated at the run's end (`RoundingNoise.accumulated`). The local ratio grows where w is small: in a
-decaying schedule's tail and in the run's last filter memory.
+SR of x between grid neighbours a <= |x| < b is unbiased with variance (|x| - a)(b - |x|). With w on the grid and
+x = w + Δ normal, u|x| < b - a <= 2u|x| (u = `Format.unit_roundoff`), so Var_SR <= min(2u|x||Δ|, u^2 |x|^2): relative,
+hence gauge-invariant. SR errors and batch noise are martingale increments, so each accumulates as the sum of its
+per-step variances; the batch noise reaches the weight through the first-moment filter (`RoundingNoise.accumulated`).
 """
 from __future__ import annotations
 
@@ -25,14 +12,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..assumptions import Stated
+from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
 from ..exponents import Mono
 from ..formats import Format
-from ..sde import STEP_DIFFUSION_RESPONSE, TrainingScale, Undetermined, parameter_exposures, schedule
+from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity
-from .stagnation import GAUSSIAN_WEIGHTS, INDEPENDENT_STEP, StepLaw, weight_exponent
+from .quantity import Quantity, monomial, scheduled
+from .stagnation import INDEPENDENT_STEP, StepLaw
 
 NORMAL_RANGE = Stated("normal-range storage", "For the bound: stored weights and their stepped values are normal "
                       "numbers of the format (no subnormal spacing, no overflow), so the grid spacing is relative.")
@@ -61,7 +48,7 @@ def sr_variance(fmt: Format, x: Fraction) -> Fraction:
 
 
 def grid(x, fmt: Format):
-    """(|x|, a, b - a) of a float32 tensor's entries on the ``fmt`` grid, in float64 (exact)."""
+    """(|x|, a, b - a) of a float32 or float64 tensor's entries on the ``fmt`` grid, in float64 (exact)."""
     import torch
     magnitude = x.double().abs()
     _, exponent = torch.frexp(magnitude)
@@ -71,7 +58,7 @@ def grid(x, fmt: Format):
 
 
 def stochastic_round(x, fmt: Format, generator):
-    """SR of each entry of a float32 tensor to ``fmt``, in float64 (exact); |x| at most ``fmt.max``."""
+    """SR of each entry of a float32 or float64 tensor to ``fmt``, in float64 (exact); |x| at most ``fmt.max``."""
     import torch
     magnitude, low, spacing = grid(x, fmt)
     up = torch.rand(x.shape, generator=generator, dtype=torch.float64) < (magnitude - low) / spacing
@@ -79,7 +66,7 @@ def stochastic_round(x, fmt: Format, generator):
 
 
 def rounding_variance(x, fmt: Format):
-    """`sr_variance` of each entry of a float32 tensor, in float64 (exact)."""
+    """`sr_variance` of each entry of a float32 or float64 tensor, in float64 (exact)."""
     magnitude, low, spacing = grid(x, fmt)
     return (magnitude - low) * (low + spacing - magnitude)
 
@@ -146,18 +133,24 @@ class RoundingNoise:
                 return part
         return self.weight, self.update, self.diffusion
 
-    @property
-    def exponents(self) -> tuple[Mono, Mono] | Undetermined:
-        """Exponents at constant lr of the ratio bound in the small-update (|Δ| < u|W|/2) and large-update regimes."""
-        known = self._known()
-        if isinstance(known, Undetermined):
-            return known
+    @staticmethod
+    def _pieces(known: tuple[Quantity, Quantity, Quantity]) -> tuple[Mono, Mono]:
         w, du, s = (part.exponent for part in known)
         return w + du - s * 2, w * 2 - s * 2
 
+    @property
+    def exponents(self) -> tuple[Mono, Mono] | Undetermined:
+        """Exponents at constant lr of the ratio bound in the small-update (|Δ| < u|W|/2) and large-update regimes;
+        undetermined when an input is, or is open along some axis."""
+        known = self._known()
+        if isinstance(known, Undetermined):
+            return known
+        opened = next((part.open for part in known if part.open), None)
+        return opened.why if opened else self._pieces(known)
+
     def variance(self, ratios: Mapping[str, float], lr_scale: float = 1.0, law: StepLaw | None = None) -> float:
         """Per-entry SR variance at the sizes and lr scale: the bound, or its expectation under ``law``
-        (`expected_variance`: GAUSSIAN_WEIGHTS, INDEPENDENT_STEP, ROUNDING_POSITION)."""
+        (`expected_variance`: GAUSSIAN_ENTRIES, INDEPENDENT_STEP, ROUNDING_POSITION)."""
         known = self._known()
         if isinstance(known, Undetermined):
             raise ValueError(f"{self.param}: {known}")
@@ -186,13 +179,14 @@ class RoundingNoise:
 
     def crossings(self, axis: str, base_size: float, threshold: float = 1.0) -> tuple[float, ...] | None:
         """Sizes along ``axis`` (other axes at base) where the constant-lr ratio bound equals ``threshold``; None
-        without base values or with an undetermined input."""
+        without base values or with an input undetermined along ``axis``."""
         known = self._known()
-        if isinstance(known, Undetermined) or None in (part.base for part in known):
+        if (isinstance(known, Undetermined) or None in (part.base for part in known)
+                or any(part.open and axis in part.open.axes for part in known)):
             return None
         w, du, s = known
         u = float(self.format.unit_roundoff)
-        small, large = self.exponents
+        small, large = self._pieces(known)
         pieces = (Quantity(small, 2 * u * w.base * du.base / s.base ** 2), Quantity(large, (u * w.base / s.base) ** 2))
         at_base = dict.fromkeys(small.axes | large.axes | {axis}, 1.0)
         sizes = {piece.crossing(threshold, axis, base_size) for piece in pieces} - {None}
@@ -200,33 +194,19 @@ class RoundingNoise:
             self.ratio({**at_base, axis: size / base_size}) / threshold)) <= 1e-9))
 
 
-def _quantity(name: str, exponent, value: float | None) -> Quantity | Undetermined:
-    if isinstance(exponent, Undetermined):
-        return exponent
-    if not isinstance(exponent, Mono):
-        return Undetermined(f"{name}: exponent {exponent} is an envelope, not one power law")
-    return Quantity(exponent, value)
-
-
 def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                    fmt: Format, base: Mapping[str, tuple[float, float, float]] | None = None
                    ) -> dict[str, RoundingNoise]:
     """One record per trained parameter; ``base`` maps a parameter to its (weight, update, diffusion) values at the
     base sizes and peak lr, which the caller measures (none are guessed)."""
-    exposures = parameter_exposures(d.graph)
     result = {}
-    for name, r in d.params.items():
-        if r.mu is None:
-            continue
-        if isinstance(training, Mapping) and name not in training:
-            raise ValueError(f"{name}: missing batch/duration assumptions")
-        group = training[name] if isinstance(training, Mapping) else training
-        s = schedule(optimizer.rule_data_for(r.param, r.geometry), group, exposure=exposures[name])
+    for name, s in parameter_schedules(d, optimizer, training).items():
         values = (base or {}).get(name, (None, None, None))
-        exponents = (weight_exponent(d, name), *(part if isinstance(part, Undetermined) else r.mu + part
-                                                 for part in (s.update, s.step_diffusion)))
-        parts = [_quantity(name, exponent, value) for exponent, value in zip(exponents, values)]
+        weight = monomial(d.scales[name].trained, f"{name}: weight")
+        step = monomial(d.params[name].mu, f"{name}: step")
+        parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
+                 scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
         result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,
-                                     (NORMAL_RANGE, NOISE_ENTRY_SCALE, STEP_DIFFUSION_RESPONSE, GAUSSIAN_WEIGHTS,
-                                      INDEPENDENT_STEP, ROUNDING_POSITION, *s.assumes))
+                                     (NORMAL_RANGE, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES, INDEPENDENT_STEP,
+                                      ROUNDING_POSITION, *s.assumes))
     return result

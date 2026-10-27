@@ -99,3 +99,13 @@ def mean_spread(values, digits=4, symbol="±") -> str:
     values = list(values)
     mean = f"{np.mean(values):.{digits}f}"
     return mean if len(values) == 1 else f"{mean}{symbol}{np.std(values, ddof=1):.{digits}f}"
+
+
+def slope(xs, ys) -> float:
+    """Least-squares slope of log y against log x."""
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
+
+
+def rms(t) -> float:
+    """Root mean square of a tensor's entries, in float64."""
+    return t.double().square().mean().sqrt().item()

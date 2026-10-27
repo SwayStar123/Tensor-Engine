@@ -251,7 +251,7 @@ def main():
             op.output.name for op in graph.ops if op.param is not None and op.param.zero_init}}
         for gauge_name, gauge in GAUGES.items():
             rules = parameterize(d, ADAM, gauge)
-            stored, _ = stored_tensors(d, rules, ADAM)
+            stored, _ = stored_tensors(d, ADAM, gauge)
             keys, skipped = measured(stored)
             unvalidated |= {f"{t.kind.value}:{t.name}:{t.regime.value}" for t in skipped}
             unit = gauge_name == "unit"

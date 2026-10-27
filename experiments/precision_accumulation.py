@@ -1,6 +1,6 @@
 """Accumulation error growth against `precision.accumulation`'s exponents, three seeds.
 
-Recursive sums of K terms with every partial sum rounded to bf16 / fp16 (`tests/precision_emulation.py`), for
+Recursive sums of K terms with every partial sum rounded to bf16 / fp16 (`experiments/precision_emulation.py`), for
 random-sign terms (an independent sum), positive terms (aligned) and repeated positive terms (Higham-Mary's adversarial
 constant vectors). Reported per case: the log-log slope of the rms relative error over K below the predicted stagnation
 size, against the predicted K/2 (mean-independent errors) or K (worst case), and the error over its bound u sqrt(K).
@@ -15,8 +15,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from experiments.precision_emulation import DTYPES, relative_rms_error
+from experiments.reporting import slope
 from tensor_engine.formats import BF16, FP16
-from tests.precision_emulation import DTYPES, relative_rms_error, slope
 
 ROWS = 512
 LENGTHS = [2 ** p for p in range(4, 13)]

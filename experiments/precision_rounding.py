@@ -32,6 +32,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from experiments.reporting import rms, slope
+
 from tensor_engine.calculus import ADAM
 from tensor_engine.claims import SDE_STEP_DIFFUSION
 from tensor_engine.formats import BF16
@@ -79,10 +81,6 @@ def step(model, opt, batch):
     opt.zero_grad()
     loss.backward()
     opt.step()
-
-
-def rms(v: torch.Tensor) -> float:
-    return v.double().square().mean().sqrt().item()
 
 
 def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, roundings, label_noise):
@@ -150,10 +148,6 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
             "kurtosis": (xs.double() ** 4).mean().item() / weight ** 4,
             "step_abs": deltas.double().abs().mean().item() / update}
     return out
-
-
-def slope(xs, ys) -> float:
-    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
 
 
 def main(quick: bool, sweep: str, label_noise: float) -> int:

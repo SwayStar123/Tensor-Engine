@@ -16,7 +16,7 @@ from tensor_engine.model_zoo.models import attention_block, deep_transformer, ml
 from tensor_engine.precision.rounding import (expected_variance, neighbours, rounding_noise, rounding_variance,
                                               sr_variance, stochastic_round)
 from tensor_engine.precision.stagnation import StepLaw
-from tensor_engine.sde import StationaryResponse, TrainingScale, Undetermined, schedule
+from tensor_engine.sde import STEP_DIFFUSION_RESPONSE, StationaryResponse, TrainingScale, Undetermined, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 
 DTYPES = {BF16.name: torch.bfloat16, FP16.name: torch.float16}
@@ -144,7 +144,8 @@ B, D = Mono.of(batch=1), Mono.of(tokens=1)
     (Elementwise(power=1, damped=False, memory_class="fixed"), CENTRED, (B - D) / 2)])
 def test_step_diffusion_hand_derived(transform, scale, diffusion):
     """Weak force (A ~ D^-1/2, sigma fixed): a = -D/2, b = noise_b = -B/2, h = B - D."""
-    assert schedule(transform, scale).step_diffusion == diffusion
+    s = schedule(transform, scale)
+    assert s.step_diffusion == diffusion and STEP_DIFFUSION_RESPONSE in s.assumes
 
 
 @pytest.mark.parametrize("transform", [Identity(), Elementwise(), Elementwise(memory_class="hybrid")], ids=str)
@@ -159,7 +160,7 @@ def test_slow_sign_step_diffusion_is_undetermined():
     """A degree-0 (sign) update of a slow first moment is not linear in it: no susceptibility is derived."""
     s = schedule(Elementwise(power=1, damped=False, memory_class="slow"), WEAK)
     assert isinstance(s.lr, Mono) and isinstance(s.step_diffusion, Undetermined)
-    assert "not linear" in s.step_diffusion.reason
+    assert "not linear" in s.step_diffusion.reason and STEP_DIFFUSION_RESPONSE not in s.assumes
 
 
 def _filters(betas):
@@ -223,13 +224,20 @@ def test_executed_lifetime_weights(inject):
         assert corrected > 1.5
 
 
-def test_undetermined_schedule_propagates():
+def test_undetermined_schedule_keeps_width():
+    """An undetermined schedule (A/sigma not stated) leaves batch and tokens open: the width crossing is the determined
+    schedule's, and no size along batch or tokens is evaluated."""
     d = derive(mlp())
-    records = rounding_noise(d, ADAM, TrainingScale(), BF16, base={"W_h1": (0.05, 1e-4, 3e-4)})
-    record = records["W_h1"]
-    assert isinstance(record.exponents, Undetermined) and record.crossings("width", 64) is None
-    with pytest.raises(ValueError):
-        record.ratio({"width": 1})
+    base = {"W_h1": (0.05, 1e-4, 3e-4)}
+    record = rounding_noise(d, ADAM, TrainingScale(), BF16, base=base)["W_h1"]
+    determined = rounding_noise(d, ADAM, WEAK, BF16, base=base)["W_h1"]
+    assert record.update.open.axes == {"batch", "tokens"} and isinstance(record.exponents, Undetermined)
+    assert record.crossings("width", 64) == determined.crossings("width", 64) != ()
+    assert record.crossings("tokens", 1e6) is None and record.crossings("batch", 32) is None
+    wide = {"width": 2, "batch": 1, "tokens": 1}
+    assert record.ratio(wide) == determined.ratio(wide)
+    with pytest.raises(ValueError, match="batch, tokens"):
+        record.ratio({**wide, "batch": 2})
 
 
 def test_missing_training_entry_is_named():
