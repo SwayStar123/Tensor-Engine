@@ -1,5 +1,6 @@
-/- Limit pivots of the step-0 W_O uses from linearly independent token inputs: the inputs of each family are linear
-   in the Gaussian row with coefficients outside the span of the earlier ones (`pivot_of_family`). -/
+/- Limit pivots of the W_Q, W_K, W_V uses and of the step-0 W_O uses from linearly independent token inputs: the
+   inputs of each family are linear in the Gaussian row with coefficients outside the span of the earlier ones
+   (`pivot_of_family`). -/
 import TensorEngine.Proofs.AttentionAdam.Rank
 import TensorEngine.Proofs.AttentionAdam.Consistent
 import TensorEngine.Proofs.Programs.General.X.MLinPivot
@@ -43,29 +44,27 @@ lemma init_first (T : ℕ) {s0 : Slot S d} (h0 : s0.major = 0) :
   rw [aMat_init T h0] at h'
   rcases aMat_cases (T := T) (lt_trans hs hK) with h1 | h1 <;> omega
 
-/-- The instructions of the class of the W_V use at q below it are the W_V uses at r < q. -/
-lemma cls_fwV {T s : ℕ} {q : Fin S} (hs : s < idx (.fw 2 q : Slot S d))
-    (h : cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) (idx (.fw 2 q : Slot S d))) :
-    ∃ r : Fin S, r < q ∧ s = idx (.fw 2 r : Slot S d) := by
-  have hK : idx (.fw 2 q : Slot S d) < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
+/-- The instructions of the class of the use of W_μ (μ < 3) at q below it are its uses at r < q. -/
+lemma cls_fw {T s : ℕ} {μ : Fin 3} {q : Fin S} (hs : s < idx (.fw μ q : Slot S d))
+    (h : cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) (idx (.fw μ q : Slot S d))) :
+    ∃ r : Fin S, r < q ∧ s = idx (.fw μ r : Slot S d) := by
+  have hK : idx (.fw μ q : Slot S d) < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
   have hm := congrArg Fin.val ((cls_eq_iff _ _).1 h).1
   rw [aMat_fw] at hm
   unfold aMat at hm
+  have hμ := μ.isLt
   rcases hd : dec (S := S) (d := d) s with _ | t
-  · simp only [hd] at hm; simp at hm; omega
+  · simp only [hd] at hm; omega
   · have hst := idx_of_dec hd
     cases t with
-    | fw μ r =>
+    | fw μ' r =>
         simp only [hd] at hm
-        have hμ : μ = 2 := Fin.ext (by simpa using hm)
-        subst hμ
+        obtain rfl : μ' = μ := Fin.ext (by simpa using hm)
         refine ⟨r, ?_, hst.symm⟩
         rw [← hst] at hs
         simp only [idx, base, Slot.major, Slot.minor] at hs
         exact Fin.lt_def.2 (by omega)
-    | fo t r => simp only [hd] at hm; simp at hm
-    | bo t => simp only [hd] at hm; simp at hm
-    | _ => simp only [hd] at hm; simp at hm; omega
+    | _ => simp only [hd] at hm; omega
 
 /-- The instructions of the class of the W_O use at (t, q) below it are the W_O uses at (t', r) before (t, q). -/
 lemma cls_fo {T s t : ℕ} {q : Fin S} (hK : idx (.fo t q : Slot S d) < K S d T) (hs : s < idx (.fo t q : Slot S d))
@@ -142,6 +141,14 @@ lemma eg_castLE {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i 
   simp only [eg, hi, lt_of_lt_of_le hi h, ↓reduceDIte]
   rfl
 
+/-- An ideal input at an earlier index reads the restricted moments and row as the full ones. -/
+lemma idealPhi_restrict (Of : OuterFns S) {s u : ℕ} (h : s ≤ u) (m v : Fin u → ℝ) :
+    idealPhi c Of s (fun b : Fin s => m (Fin.castLE h b)) (fun b => v (Fin.castLE h b))
+      = phiRow c s (eg v) (idealZ c Of (eg v) (eg m)) := by
+  have hv : Agree s (eg fun b : Fin s => v (Fin.castLE h b)) (eg v) := fun b hb => eg_castLE h v hb
+  have hm : Agree s (eg fun b : Fin s => m (Fin.castLE h b)) (eg m) := fun b hb => eg_castLE h m hb
+  exact phiRow_congr c s hv fun e he => idealZ_congr Of e (hv.mono he.le) (hm.mono (by omega))
+
 /-- The limit input of instruction s at a later stage u is its row function on the stage's row. -/
 lemma inp_stage {u s : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
     GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u s
@@ -149,12 +156,7 @@ lemma inp_stage {u s : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
       = phiRow c s (pRow c T u ξ) (idealZ c (Ostar c T) (pRow c T u ξ) (pMom c T u)) := by
   unfold GenX.inpM
   simp only [hs, ↓reduceDIte, one_mul]
-  unfold idealPhi
-  have hu : Agree s (eg fun i : Fin s => GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u
-      (pTh c T u) ξ (Fin.castLE hs i)) (pRow c T u ξ) := fun b hb => eg_castLE hs _ hb
-  have hm : Agree s (eg fun b : Fin s => GenX.pg (pTh c T u) 4 (Fin.castLE hs b) (Fin.castLE hs b)) (pMom c T u) :=
-    fun b hb => eg_castLE hs (fun b : Fin u => GenX.pg (pTh c T u) 4 b b) hb
-  exact phiRow_congr c s hu fun e he => idealZ_congr _ e (hu.mono he.le) (hm.mono (by omega))
+  exact idealPhi_restrict c _ hs (fun b : Fin u => GenX.pg (pTh c T u) 4 b b) _
 
 /-- The step-0 outer functions vanish (an empty Adam history). -/
 lemma Ostar_zero (o : Outer S) (a : Fin (0 * S) → ℝ) : Ostar c T o 0 a = 0 := by
@@ -222,51 +224,51 @@ theorem pivot_of_family (hφ : JointPL (idealPhi c (Ostar c T))) (F : Fin S → 
 
 end Stage
 
-/-! ### The W_V uses -/
+/-! ### The W_Q, W_K, W_V uses -/
 
-section FwV
+section Fw
 
 variable (c : Cfg S d)
 
-/-- The coefficients of the limit input H_r of the W_V use at r on the embedding coordinates. -/
-def aV (u s : ℕ) : Fin u → ℝ := fun j =>
-  if h : ∃ r : Fin S, s = idx (.fw 2 r : Slot S d) then
+/-- The coefficients of the limit input H_r of the use of W_μ at r on the embedding coordinates. -/
+def aFw (μ : Fin 3) (u s : ℕ) : Fin u → ℝ := fun j =>
+  if h : ∃ r : Fin S, s = idx (.fw μ r : Slot S d) then
     ∑ b, c.x h.choose b * (if (j : ℕ) = idx (.emb b : Slot S d) then 1 else 0)
   else 0
 
-lemma aV_fw (u : ℕ) (r : Fin S) (j : Fin u) :
-    aV c u (idx (.fw 2 r : Slot S d)) j = ∑ b, c.x r b * (if (j : ℕ) = idx (.emb b : Slot S d) then 1 else 0) := by
-  have h : ∃ r' : Fin S, idx (.fw 2 r : Slot S d) = idx (.fw 2 r' : Slot S d) := ⟨r, rfl⟩
+lemma aFw_fw (μ : Fin 3) (u : ℕ) (r : Fin S) (j : Fin u) :
+    aFw c μ u (idx (.fw μ r : Slot S d)) j = ∑ b, c.x r b * (if (j : ℕ) = idx (.emb b : Slot S d) then 1 else 0) := by
+  have h : ∃ r' : Fin S, idx (.fw μ r : Slot S d) = idx (.fw μ r' : Slot S d) := ⟨r, rfl⟩
   have hr : h.choose = r := by
     have := idx_inj h.choose_spec
     simp only [Slot.fw.injEq, true_and] at this
     exact this.symm
-  simp only [aV, h, ↓reduceDIte, hr]
+  simp only [aFw, h, ↓reduceDIte, hr]
 
 variable {c} (T : ℕ) (hc : Reg c) (hx : LinearIndependent ℝ c.x)
 include hc hx
 
-/-- **The pivots of the W_V uses are nonzero** when the token inputs x_p are linearly independent. -/
-theorem pivot_fwV : ∀ q : Fin S, pPiv c T (idx (.fw 2 q : Slot S d)) := by
-  refine pivot_of_family (jointPL_idealPhi hc (outerPL_star T hc)) (fun q => idx (.fw 2 q : Slot S d))
-    (fun q => idx_lt_base_of (by simp only [Slot.major]; omega)) (fun q s hs hcl => cls_fwV hs hcl) (aV c)
+/-- **The pivots of the W_Q, W_K, W_V uses are nonzero** when the token inputs x_p are linearly independent. -/
+theorem pivot_fw (μ : Fin 3) : ∀ q : Fin S, pPiv c T (idx (.fw μ q : Slot S d)) := by
+  refine pivot_of_family (jointPL_idealPhi hc (outerPL_star T hc)) (fun q => idx (.fw μ q : Slot S d))
+    (fun q => idx_lt_base_of (by simp only [Slot.major]; omega)) (fun q s hs hcl => cls_fw hs hcl) (aFw c μ)
     (fun q r hrq ξ => ?_) (fun q hmem => ?_)
   -- the inputs are linear in the embedding coordinates
-  · have hemb : ∀ b : Fin d, idx (.emb b : Slot S d) < idx (.fw 2 q : Slot S d) :=
+  · have hemb : ∀ b : Fin d, idx (.emb b : Slot S d) < idx (.fw μ q : Slot S d) :=
       fun b => idx_lt_idx (by simp [Slot.major])
     rw [inp_stage c T hrq]
     simp only [phiRow, dec_idx]
-    simp only [phiSlot, hR, aV_fw, Finset.sum_mul, mul_assoc]
+    simp only [phiSlot, hR, aFw_fw, Finset.sum_mul, mul_assoc]
     rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun b _ => ?_
     rw [← Finset.mul_sum, sum_ite_coord (hemb b), row_init (s0 := .emb b) rfl (hemb b)]
   -- the coefficients restricted to the embedding coordinates are the x_r
-  · have hemb : ∀ b : Fin d, idx (.emb b : Slot S d) < idx (.fw 2 q : Slot S d) :=
+  · have hemb : ∀ b : Fin d, idx (.emb b : Slot S d) < idx (.fw μ q : Slot S d) :=
       fun b => idx_lt_idx (by simp [Slot.major])
-    set π : (Fin (idx (.fw 2 q : Slot S d)) → ℝ) →ₗ[ℝ] (Fin d → ℝ) := LinearMap.funLeft ℝ ℝ fun b => ⟨_, hemb b⟩
-    have hπ : ∀ r : Fin S, π (aV c _ (idx (.fw 2 r : Slot S d))) = c.x r := fun r => by
+    set π : (Fin (idx (.fw μ q : Slot S d)) → ℝ) →ₗ[ℝ] (Fin d → ℝ) := LinearMap.funLeft ℝ ℝ fun b => ⟨_, hemb b⟩
+    have hπ : ∀ r : Fin S, π (aFw c μ _ (idx (.fw μ r : Slot S d))) = c.x r := fun r => by
       funext b
-      simp only [π, LinearMap.funLeft_apply, aV_fw]
+      simp only [π, LinearMap.funLeft_apply, aFw_fw]
       rw [Finset.sum_eq_single b (fun b' _ hb' => by
         have hne : ¬ ((idx (.emb b : Slot S d) : ℕ) = idx (.emb b' : Slot S d)) := fun h => hb' (by
           have := idx_inj h; simp only [Slot.emb.injEq] at this; exact this.symm)
@@ -278,7 +280,7 @@ theorem pivot_fwV : ∀ q : Fin S, pPiv c T (idx (.fw 2 q : Slot S d)) := by
     rintro _ ⟨_, ⟨r, hrq, rfl⟩, rfl⟩
     exact ⟨r, hrq, (hπ r).symm⟩
 
-end FwV
+end Fw
 
 /-! ### The step-0 W_O uses -/
 
@@ -355,14 +357,14 @@ lemma row_fwV {u : ℕ} (hu : u ≤ K S d T) (r : Fin S) (hr : idx (.fw 2 r : Sl
     simp [eg, hr]
 
 omit hc in
-lemma z_sc {u t : ℕ} (v : ℕ → ℝ) (q k : Fin S) :
-    idealZ c (Ostar c T) v (pMom c T u) (idx (.sc t q k : Slot S d)) = pMom c T u (idx (.sc t q k : Slot S d)) := by
+lemma z_sc {m : ℕ → ℝ} {t : ℕ} (v : ℕ → ℝ) (q k : Fin S) :
+    idealZ c (Ostar c T) v m (idx (.sc t q k : Slot S d)) = m (idx (.sc t q k : Slot S d)) := by
   rw [idealZ_eq]
   simp only [evIdeal, dec_idx, evIdealSlot]
 
 omit hc in
-lemma z_zf0 {u : ℕ} (v : ℕ → ℝ) (μ : Fin 4) (r : Fin S) :
-    idealZ c (Ostar c T) v (pMom c T u) (idx (.zf μ 0 r : Slot S d)) = 0 := by
+lemma z_zf0 {m : ℕ → ℝ} (v : ℕ → ℝ) (μ : Fin 4) (r : Fin S) :
+    idealZ c (Ostar c T) v m (idx (.zf μ 0 r : Slot S d)) = 0 := by
   rw [idealZ_eq]
   simp only [evIdeal, dec_idx, evIdealSlot]
   exact Ostar_zero c T _ _
@@ -431,7 +433,7 @@ theorem pivot_fo_init : ∀ p : Fin S, pPiv c T (idx (.fo 0 p : Slot S d)) := by
   simp only [LinearMap.mem_ker, LinearMap.coe_proj, Function.eval] at h0
   rw [aO_sep T le_rfl hp] at h0
   simp only [↓reduceIte] at h0
-  exact mul_ne_zero (softmax_diag_pos p _).ne' (slope_ne hφ hp (pivot_fwV T hc hx p)) h0
+  exact mul_ne_zero (softmax_diag_pos p _).ne' (slope_ne hφ hp (pivot_fw T hc hx 2 p)) h0
 
 end Fo0
 

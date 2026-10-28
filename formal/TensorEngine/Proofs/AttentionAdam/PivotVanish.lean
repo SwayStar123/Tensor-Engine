@@ -85,7 +85,8 @@ lemma Ostar_prop (hc : Reg c) (κ : Fin S → ℝ) (q : Fin S) (y : ℝ) :
   simp only [hsplit, mul_add]
   rw [integral_add (by simpa only [mul_left_comm] using (integrable_mul_plx hF hcT).const_mul (lam c κ q))
     (integrable_mul_plx hF hR)]
-  have h0 := Blocks.integral_mul_perp e (emb_inj T) (kTok c κ) r hperp _ hf
+  have h0 := Blocks.integral_mul_perp e (emb_inj T) (fun _ : Fin 1 => kTok c κ) r (fun _ => hperp) _
+    (hf.comp (measurable_pi_apply 0))
   simp only [gStep, ← integral_const_mul]
   rw [show (∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => y * cTok c T κ ξ) * ∑ b, r b * ξ (e b) ∂(stdPi (K S d T))) = 0
     from h0, add_zero]
@@ -136,7 +137,7 @@ theorem step1_pivot_vanishes (hc : Reg c) (hS : 2 ≤ S) :
   set X : ℕ → (Fin u → ℝ) → ℝ := fun s ξ => GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u s
     (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) ξ)
   set V : Fin S → (Fin u → ℝ) → ℝ := fun r ξ => pRow c T u ξ (idx (.fw 2 r : Slot S d))
-  set κ := kap c T u
+  set κ := kapW c (pMom c T u) 0
   set g : (Fin u → ℝ) → ℝ := fun ξ => gStep c T κ (pRow c T u ξ (idx (.bo 0 : Slot S d)))
   set P₀ := fun q r => causalSoftmaxRow q (fun k => pMom c T u (idx (.sc 0 q k : Slot S d))) r
   set P₁ := fun q r => causalSoftmaxRow q (fun k => pMom c T u (idx (.sc 1 q k : Slot S d))) r
