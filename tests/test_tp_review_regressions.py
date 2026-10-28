@@ -195,8 +195,8 @@ def test_same_order_components_share_one_linear_gaussian_application(monkeypatch
     parts = mixed.terms[Fraction(0)].parts()
     assert parts[0][2] != parts[1][2]
 
-    zhat_parity = {("zhat", False): -1}
-    zdot_parity = {("zdot", False): -1}
+    zhat_parity = {"zhat": -1}
+    zdot_parity = {"zdot": -1}
 
     def linear_oracle(x, parity, transpose=False, dependencies=None):
         dependencies = frozenset(dependencies or ())

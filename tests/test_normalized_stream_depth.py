@@ -235,6 +235,13 @@ def test_width_limit_movement_requires_and_uses_base_lr():
     assert large > 3 * small
 
 
+def test_width_limit_movement_is_pinned_to_the_dict_parity_calculator():
+    """Values of the calculator before parities and dependencies became bit masks (`provenance.Parity`,
+    `tp.series.Families`, 2026-10-28): the representation changes no bit of the run."""
+    assert experiment.width_limit_movement(2, 0.05, virtual=16) == 0.23993347010834418
+    assert experiment.width_limit_movement(8, 0.05, virtual=32) == 0.11035498624029508
+
+
 def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):
     calls = []
     monkeypatch.setattr(experiment, "width_limit_movement",

@@ -282,3 +282,42 @@ def test_an_input_against_itself_is_never_a_null_sum():
     law, fluctuation = moment(x, x, 1.0, Resolution(), "x", squares=True)
     assert law.diagonal().min() > 0 and fluctuation is not None
     assert fluctuation.diagonal().abs().max() == 0 and law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())
+
+
+def _dict_mul(p, q):
+    return {s: p.get(s, 1) * q.get(s, 1) for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) != 1}
+
+
+def _dict_merge(p, q):
+    out = {s: p.get(s, 1) if p.get(s, 1) == q.get(s, 1) else 0 for s in p.keys() | q.keys()}
+    return {s: v for s, v in out.items() if v != 1}
+
+
+def test_bit_mask_parities_and_families_follow_the_dict_and_set_algebra():
+    """`Parity` and `Families` are bit masks; every operation agrees with the plain dict / frozenset definitions on
+    random parities over sources and their own-values keys (absent: even, -1: odd, 0: mixed)."""
+    from tensor_engine.provenance import (OWN, Parity, odd_product, odd_sources, par_even, par_generic, par_mul,
+                                          shared_sources, without_own)
+    from tensor_engine.tp.series import Families
+    names = [f"S{i}" for i in range(7)] + [f"S{i}{OWN}" for i in range(7)]
+    gen = torch.Generator().manual_seed(0)
+
+    def draw():
+        values = torch.randint(0, 3, (len(names),), generator=gen).tolist()
+        return {s: v - 1 for s, v in zip(names, values) if v != 2}
+    for _ in range(200):
+        p, q = draw(), draw()
+        assert Parity.of(p) == p and dict(Parity.of(p)) == p and len(Parity.of(p)) == len(p)
+        assert par_mul(p, q) == _dict_mul(p, q) and par_merge(p, q) == _dict_merge(p, q)
+        assert par_generic(p, q) == {s: 0 for s in p.keys() | q.keys()}
+        assert par_even(p) == {s: v for s, v in p.items() if v == 0}
+        assert without_own(p) == {s: v for s, v in p.items() if not s.endswith(OWN)}
+        odd = sorted(s for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) == -1)
+        assert odd_sources(p, q) == odd and odd_product(p, q) == bool(odd)
+        assert shared_sources(p, q) == sorted(p.keys() & q.keys())
+        assert hash(Parity.of(p)) == hash(Parity.of(dict(reversed(p.items()))))
+        a, b = frozenset((s, True) for s in p), frozenset((s, False) for s in q)
+        assert Families.of(a) | b == a | b and Families().union(a, b) == a | b and frozenset(Families.of(a)) == a
+        assert all((s, True) in Families.of(a) for s in p) and ("absent", True) not in Families.of(a)
+    with pytest.raises(ValueError):
+        Parity.of({"S0": 1})
