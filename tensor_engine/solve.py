@@ -609,14 +609,18 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
             del current[position]
         else:
             position += 1
-    # `implies` needs equal coefficients off the upper-bound variables: compare those first (cheap, exact)
+    # `implies` needs equal coefficients off the upper-bound variables, and x's positive variables among y's: compare
+    # those first (cheap, exact)
     signatures = {id(d): frozenset(tuple((v, c) for v, c in a.coeffs if not _bound(v)) for a in d.alternatives)
                   for d in current}
+    positive = {id(d): frozenset(v for a in d.alternatives for v, c in a.coeffs if c > 0) for d in current}
+    support = {id(d): frozenset(v for a in d.alternatives for v, _ in a.coeffs) for d in current}
     position = 0
     while position < len(current):
         d = current[position]
-        witness = next((e for e in current if e is not d and signatures[id(e)] <= signatures[id(d)] and
-                        all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
+        witness = next((e for e in current if e is not d and positive[id(e)] <= support[id(d)]
+                        and signatures[id(e)] <= signatures[id(d)]
+                        and all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
         if witness is not None:
             pairs = tuple((x, next(y for y in d.alternatives if implies(x, y))) for x in witness.alternatives)
             steps.append(PruningStep("desideratum", position, d, witness, pairs))
