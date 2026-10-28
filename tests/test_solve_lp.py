@@ -1,4 +1,5 @@
 """The LP loop of `solve._solve_axis` (sparse matrix, `scipy.optimize.milp`) and its per-`derive` memo."""
+import itertools
 import pickle
 import random
 import traceback
@@ -452,26 +453,40 @@ def _feasible(exact_rows, n, pins=None):
     return result.status == 0
 
 
-def _deletion_filter(exact_rows, n, pins):
-    """The canonical conflict by its definition: in reverse row order, drop each row the remaining rows do not need."""
-    kept = list(range(len(exact_rows)))
-    for r in reversed(range(len(exact_rows))):
+def _some_case_feasible(elements, n, pins):
+    """Whether one choice of an alternative per element has a point (every choice tried)."""
+    return any(_feasible(list(case), n, pins) for case in itertools.product(*elements))
+
+
+def _deletion_filter(elements, n, pins):
+    """The canonical conflict by its definition: in reverse order, drop each element the remaining ones do not need."""
+    kept = list(range(len(elements)))
+    for r in reversed(range(len(elements))):
         rest = [i for i in kept if i != r]
-        if not _feasible([exact_rows[i] for i in rest], n, pins):
+        if not _some_case_feasible([elements[i] for i in rest], n, pins):
             kept = rest
     return kept
 
 
-def _random_infeasible_systems(count):
-    rng = random.Random(0)
+def _conflict(elements, n, pins):
+    return sorted(solve._minimal_conflict(elements, n, pins)[0])
+
+
+def _random_row(rng, n):
+    return {i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2))
+
+
+def _random_infeasible_systems(count, cases=False):
+    """Random infeasible elements (some with a pin); with ``cases``, some of at most 8 elements have two alternatives."""
+    rng = random.Random(1 if cases else 0)
     while count:
         n = rng.randint(1, 4)
-        rows = [({i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2)))
-                for _ in range(rng.randint(2, 12))]
+        elements = [[_random_row(rng, n) for _ in range(2 if cases and rng.random() < 0.4 else 1)]
+                    for _ in range(rng.randint(2, 8 if cases else 12))]
         pins = {0: F(rng.randint(-2, 2))} if rng.random() < 0.3 else {}
-        if not _feasible(rows, n, pins):
+        if not _some_case_feasible(elements, n, pins):
             count -= 1
-            yield rows, n, pins
+            yield elements, n, pins
 
 
 def test_conflict_rows_are_minimal():
@@ -479,7 +494,7 @@ def test_conflict_rows_are_minimal():
     order (row 1 is dropped since rows 0 and 2 still conflict) and every named row is needed."""
     rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
     exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
-    named = sorted(solve._minimal_conflict(exact, 2, {}))
+    named = _conflict([[row] for row in exact], 2, {})
     assert named == [0, 2]
     assert not _feasible([exact[r] for r in named], 2)
     for dropped in named:
@@ -488,18 +503,22 @@ def test_conflict_rows_are_minimal():
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
-def test_conflict_is_the_reverse_row_order_deletion_filter():
-    """On random infeasible systems (some with a pin) the named rows are exactly the plain reverse deletion filter's."""
-    for rows, n, pins in _random_infeasible_systems(80):
-        assert sorted(solve._minimal_conflict(rows, n, pins)) == _deletion_filter(rows, n, pins), (rows, pins)
+@pytest.mark.parametrize("cases", [False, True])
+def test_conflict_is_the_reverse_order_deletion_filter(cases):
+    """On random infeasible systems (some with a pin; with ``cases``, some elements are case splits) the named elements
+    are exactly the plain reverse deletion filter's."""
+    for elements, n, pins in _random_infeasible_systems(80, cases):
+        assert _conflict(elements, n, pins) == _deletion_filter(elements, n, pins), (elements, pins)
 
 
-def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
-    """Witnesses steered by random objectives (other vertices, as another HiGHS build may return) differ, yet the
-    named rows do not."""
-    systems = list(_random_infeasible_systems(20))
-    expected = [sorted(solve._minimal_conflict(*system)) for system in systems]
-    first_supports = [set() for _ in systems]
+@pytest.mark.parametrize("cases", [False, True])
+def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
+    """Witnesses steered by random objectives, and case splits chosen at random vertices (as another HiGHS build may
+    return), differ, yet the named elements do not."""
+    systems = list(_random_infeasible_systems(20, cases))
+    expected = [_conflict(*system) for system in systems]
+    searches = [set() for _ in systems]
+    real = solve.Polyhedron
     for seed in range(5):
         rng = random.Random(seed)
         seen = []
@@ -509,18 +528,24 @@ def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
             seen.append(None if support is None else tuple(support))
             return support
 
+        class Vertex(real):
+            def maximize(self, objective, fixed=None):        # a random vertex of a box-bounded copy
+                box = [({i: F(sign)}, F(10**4)) for i in range(self.n) for sign in (1, -1)]
+                return real(self.rows + box, self.n).maximize({i: rng.uniform(-1, 1) for i in range(self.n)}, fixed)
+
         monkeypatch.setattr(solve, "farkas_support", steered)
+        monkeypatch.setattr(solve, "Polyhedron", Vertex)
         for k, system in enumerate(systems):
             seen.clear()
-            assert sorted(solve._minimal_conflict(*system)) == expected[k]
-            first_supports[k].add(seen[0])
-    assert sum(len(supports) > 1 for supports in first_supports) >= 5
+            assert _conflict(*system) == expected[k]
+            searches[k].add(tuple(seen))
+    assert sum(len(supports) > 1 for supports in searches) >= 5
 
 
 def test_a_conflict_of_pins_alone_is_minimal():
     """Pinning a = 1 against a <= 0 is infeasible with one row and no free variable, and dropping it is feasible."""
     exact = [({0: F(1)}, F(0)), ({1: F(1)}, F(5))]
-    assert sorted(solve._minimal_conflict(exact, 2, {0: F(1)})) == [0]
+    assert _conflict([[row] for row in exact], 2, {0: F(1)}) == [0]
 
 
 def _broken_witness(monkeypatch):
@@ -641,7 +666,7 @@ def test_each_kept_row_is_proved_needed_by_an_exact_point(monkeypatch):
     monkeypatch.setattr(solve, "rational_point", broken)
     exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
     with pytest.raises(ValueError, match="could not reconstruct exact primal point"):
-        solve._minimal_conflict(exact, 1, {})
+        solve._minimal_conflict([[row] for row in exact], 1, {})
 
 
 @pytest.mark.parametrize("certifying", [False, True])

@@ -26,14 +26,16 @@ EXPECTED_LABELS = (
     | {f"frontend/{model}/{optimizer}" for model in FRONTEND for optimizer in OPTIMIZERS}
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
-CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: HiGHS Infeasible; "
-            "stability and desiderata constraints are infeasible; conflicting rows: {})")
-# CompleteP's literal 1/N score factor caps the scores' change at N^-1 while ALiBi keeps scores_alibi Θ(1): non-lazy
-# scores_alibi / probs is infeasible on width (the relaxation hid it behind a loose Dshared[scores])
-SCORES_SPLIT = ("the stated desiderata conflict with stability ([{}] no alternative of the stability case split "
-                "'Dshared[scores] attains one of its terms' is attainable)")
+CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: every case of the "
+            "stability and desiderata constraints is infeasible; conflicting rows: {})")
+# CompleteP's literal 1/N score factor caps the scores' change at N^-1 times the O(1) q / k changes (b_q, b_k: the
+# biased projections), while ALiBi keeps scores_alibi Theta(1): non-lazy scores_alibi is infeasible on width
+SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step; "
+          "scores_alibi's own change is not below its init scale; Dshared[scores] attains one of its terms; "
+          "Dlocal[scores] attains one of its terms")
 # The canonical conflict rows of each stability conflict (the same under every optimizer)
 CONFLICT_ROWS = {
+    "completep_transformer": {"width=1": SCORES, "depth=1, width=1": SCORES},
     "deep_transformer_alpha_half": {
         "depth=1": (
             'stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of '
@@ -68,11 +70,7 @@ CONFLICT_ROWS = {
     },
 }
 CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
-             for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS} | {
-    f"model_zoo/completep_transformer/{optimizer}": {ray: SCORES_SPLIT.format(axis)
-                                                     for ray, axis in (("width=1", "width"),
-                                                                       ("depth=1, width=1", "depth=1, width=1"))}
-    for optimizer in OPTIMIZERS}
+             for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
 
 
 @pytest.mark.slow

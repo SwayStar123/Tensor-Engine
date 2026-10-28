@@ -90,26 +90,49 @@ CHANNELS = rules.CHANGE_CHANNELS   # equal to the strings "shared", "local", "pr
 NO_CHANGE = {c: None for c in CHANNELS}
 
 
-class Infeasible(DerivationError):
-    """No point satisfies the rows (with the pins). Pruned branches raise it routinely, so ``conflict`` (a callable
-    returning the conflicting rows' description) runs only when the message is read."""
+@dataclass(frozen=True)
+class Conflict:
+    """A canonical conflict (`_minimal_conflict`): its rows' reasons, its desiderata and the pinned variables used."""
+    rows: tuple[str, ...]
+    desiderata: tuple[Desideratum, ...] = ()
+    pins: tuple[str, ...] = ()
 
-    def __init__(self, reason: str, axis=None, conflict=None):
+    def __str__(self) -> str:
+        named = dict.fromkeys([*self.rows, *(item.why for item in self.desiderata)])
+        return "; ".join(named) + (f", under the pinned values of {', '.join(self.pins)}" if self.pins else "")
+
+
+class Infeasible(DerivationError):
+    """No point satisfies the rows (with the pins). Pruned branches raise it routinely, so ``find`` (a callable
+    returning its `Conflict`) runs only when the conflict or the message is read."""
+
+    def __init__(self, reason: str, axis=None, find=None):
         super().__init__(reason if axis is None else f"[{axis}] {reason}")
-        self._reason, self._axis, self._conflict, self._failure = reason, axis, conflict, None
+        self._reason, self._axis, self._find = reason, axis, find
+        self._conflict, self._failure, self._unnamed = None, None, None
+
+    @property
+    def conflict(self) -> Conflict | None:
+        """None when none is named (no search, or it reached its case limit). Raises the CertificateValidationError of
+        a failed conflict witness on every read."""
+        if self._find is not None:
+            find, self._find = self._find, None
+            try:
+                self._conflict = find()
+            except CertificateValidationError as error:
+                self._failure = error
+            except CaseSplitLimitError as error:
+                self._unnamed = str(error)
+        if self._failure is not None:      # a fresh copy: re-raising one instance grows its traceback per read
+            raise type(self._failure)(*self._failure.args) from self._failure.__cause__
+        return self._conflict
 
     @property
     def reason(self) -> str:
-        """Raises the CertificateValidationError of a failed conflict witness on every read."""
-        if self._conflict is not None:
-            conflict, self._conflict = self._conflict, None
-            try:
-                self._reason += f"; conflicting rows: {conflict()}"
-            except CertificateValidationError as error:
-                self._failure = error
-        if self._failure is not None:      # a fresh copy: re-raising one instance grows its traceback per read
-            raise type(self._failure)(*self._failure.args) from self._failure.__cause__
-        return self._reason
+        conflict = self.conflict
+        if conflict is not None:
+            return f"{self._reason}; conflicting rows: {conflict}"
+        return self._reason if self._unnamed is None else f"{self._reason}; no conflict is named: {self._unnamed}"
 
     def _text(self) -> str:
         try:
@@ -122,7 +145,8 @@ class Infeasible(DerivationError):
 
     def __reduce__(self):
         self._text()
-        return type(self), (self._reason, self._axis), {"_failure": self._failure}
+        return type(self), (self._reason, self._axis), {"_conflict": self._conflict, "_failure": self._failure,
+                                                        "_unnamed": self._unnamed}
 
 
 class Unbounded(DerivationError):
@@ -950,8 +974,8 @@ def _term_splits(desiderata: tuple[Desideratum, ...],
     rows and the other stability splits has a completion meeting them with the same rule exponents (each variable
     lowered to its largest term), so only the desiderata solve needs them. That holds at the rows' own scales: a
     `Frozen` term reads the previous solve's divisor scales, exact only at the converged fixed point, so a split on one
-    (the second result) can cut a point whose true divisor is smaller (`_frozen_conflict`). A stream's variables (S, N,
-    V) have no terms of their own and stay loose: its change is the fixed point's."""
+    (the second result, last in the first) can cut a point whose true divisor is smaller (`_frozen_note`). A stream's
+    variables (S, N, V) have no terms of their own and stay loose: its change is the fixed point's."""
     found = []
     frozen = set()
     seen = set()
@@ -970,7 +994,8 @@ def _term_splits(desiderata: tuple[Desideratum, ...],
             alternatives = ctx.pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
     kept = _pruned(found).after
-    return kept, tuple(d for d in kept if d.why in frozen)
+    late = tuple(d for d in kept if d.why in frozen)
+    return tuple(d for d in kept if d.why not in frozen) + late, late
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
@@ -1312,40 +1337,87 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     return search
 
 
-def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int, Fraction]:
-    """An exact Farkas witness over the canonical minimal infeasible subset: the deletion filter over all rows in
-    reverse row order, i.e. the irreducible subset with the smallest characteristic vector read from the last row.
-    It keeps early rows, which on the shipped models name the stated bounds. Rows a witness avoids are dropped without
-    an LP (witnesses are steered toward early rows); the final exact witness proves every removal, and an exact point
-    of the kept rows without r proves each kept row needed."""
-    m = len(exact_rows)
-    reduced = [({i: c for i, c in form.items() if i not in pins}, adjusted((form, bound), pins))
-               for form, bound in exact_rows]          # the pins substituted once
-
-    def support(subset: list[int]) -> set[int] | None:
-        found = farkas_support([reduced[i] for i in subset], n, pins, [float(i + 1) for i in subset])
-        return None if found is None else {subset[k] for k in found}
-
-    kept = list(range(m))
-    witness = support(kept)
+def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list[int], set[int]]:
+    """The canonical minimal conflict of ``elements`` (each a list of exact rows, one of which must hold) and the pins
+    its exact refutation uses: the deletion filter in reverse element order, i.e. the irreducible subset with the
+    smallest characteristic vector read from the last element. Whether a subset has a point is a property of the
+    subset, so the result does not depend on the solver's vertices or the case split's choices; it keeps early
+    elements, which on the shipped models name the stated bounds. A refutation (`_refute`, its Farkas witnesses steered
+    toward early elements) lets the elements it avoids be dropped without a search; the final exact refutation proves
+    every removal, and an exact point of the kept elements without e proves each kept one needed. Raises
+    CaseSplitLimitError past MAX_CASES LPs, and ValueError when the solver contradicts itself."""
+    reduced = [[({i: c for i, c in form.items() if i not in pins}, adjusted((form, bound), pins))
+                for form, bound in alternatives] for alternatives in elements]       # the pins substituted once
+    budget = [MAX_CASES]
+    kept = list(range(len(elements)))
+    witness, _ = _refute(elements, reduced, kept, n, pins, budget)
     if witness is None:
         raise FeasibleRows("the rows are feasible")
-    for r in reversed(range(m)):
+    for r in reversed(range(len(elements))):
         if r not in witness:
             kept.remove(r)
             continue
         rest = [i for i in kept if i != r]
-        found = support(rest) if rest else None
+        found, piece = _refute(elements, reduced, rest, n, pins, budget)
         if found is None:
-            if rest:
-                try:
-                    _exact_point([exact_rows[i] for i in rest], n, pins)
-                except ValueError as error:
-                    raise ValueError(f"no exact point proves row {r} of the conflict needed: {error}") from error
+            try:
+                _exact_point(piece, n, pins)
+            except ValueError as error:
+                raise ValueError(f"no exact point proves element {r} of the conflict needed: {error}") from error
             continue
         kept, witness = rest, found
-    final = infeasibility_witness([exact_rows[i] for i in kept], n, pins)
-    return {kept[k]: y for k, y in final.items()}
+    used: set[int] = set()
+    if _refute(elements, reduced, kept, n, pins, [MAX_CASES], used)[0] is None:
+        raise ValueError("the exact refutation of the conflict finds a point")
+    return kept, used
+
+
+def _refute(elements, reduced, subset: list[int], n: int, pins: dict[int, Fraction], budget: list[int],
+            exact: set[int] | None = None) -> tuple[set[int] | None, list | None]:
+    """A case split over the alternatives of ``subset``: (the elements its leaves' Farkas witnesses use, None) when
+    every leaf is infeasible, else (None, the rows of a feasible piece). With ``exact`` (a set receiving the pins they
+    use) the leaves' witnesses are exact (`infeasibility_witness`)."""
+    def refute(chosen: list[tuple[int, int]], pending: list[int]):
+        budget[0] -= 1
+        if budget[0] < 0:
+            raise CaseSplitLimitError("the conflict search over the case splits is too large")
+        rows = [elements[e][k] for e, k in chosen]
+        if not rows:
+            support = None
+        elif exact is None:
+            support = farkas_support([reduced[e][k] for e, k in chosen], n, pins, [float(e + 1) for e, _ in chosen])
+        else:
+            try:
+                witness = infeasibility_witness(rows, n, pins)
+            except FeasibleRows:
+                support = None
+            else:
+                support = list(witness)
+                exact.update(i for i in pins if sum(y * rows[r][0].get(i, 0) for r, y in witness.items()))
+        if support is not None:
+            return {chosen[r][0] for r in support}, None
+        if not pending:
+            return None, rows
+        result = Polyhedron(rows, n).maximize({}, pins)
+        if not result.optimal:
+            raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
+
+        def level(row) -> float:
+            return sum(float(c) * result.x[i] for i, c in row[0].items()) - float(row[1])
+
+        split = next((e for e in pending if min(map(level, elements[e])) > 1e-9), None)
+        if split is None:
+            return None, rows + [min(elements[e], key=level) for e in pending]
+        rest = [e for e in pending if e != split]
+        used = {split}
+        for k in range(len(elements[split])):
+            found, piece = refute(chosen + [(split, k)], rest)
+            if found is None:
+                return None, piece
+            used |= found
+        return used, None
+
+    return refute([(e, 0) for e in subset if len(elements[e]) == 1], [e for e in subset if len(elements[e]) > 1])
 
 
 def _exact_point(exact_rows, n: int, pins: dict[int, Fraction]) -> list[Fraction]:
@@ -1356,24 +1428,37 @@ def _exact_point(exact_rows, n: int, pins: dict[int, Fraction]) -> list[Fraction
     return rational_point(exact_rows, pins, result.x)
 
 
-def _infeasible(constraint_set: str, rows, exact_rows, variables: list[Var], pins: dict[int, Fraction], axis,
-                status: str) -> Infeasible:
-    """The error of an infeasible LP; its message names a minimal set of conflicting rows (their tensors and ops) and
-    the pinned variables the conflict uses. A witness that cannot be built is a solver or certificate bug."""
-    def conflict() -> str:
-        try:
-            witness = _minimal_conflict(exact_rows, len(variables), pins)
-        except ValueError as error:
-            raise CertificateValidationError(
-                f"[{axis}] HiGHS {status}: {constraint_set} reported infeasible but its conflict is not certified: {error}"
-            ) from error
-        named = list(dict.fromkeys(str(rows[r][1]) for r in sorted(witness)))
-        used = [str(variables[i]) for i in sorted(pins)
-                if sum(y * exact_rows[r][0].get(i, 0) for r, y in witness.items())]
-        return "; ".join(named) + (f", under the pinned values of {', '.join(used)}" if used else "")
+def _exact_rows(rows, index: dict[Var, int], weights) -> list:
+    return [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr in rows]
 
-    return Infeasible(f"no stable parameterization exists: HiGHS {status}; {constraint_set} are infeasible",
-                      axis=axis, conflict=conflict)
+
+def _named_conflict(rows, variables: list[Var], axis, pinned: dict[Var, Fraction], desiderata=(),
+                    failed: str = "") -> Conflict:
+    """The `Conflict` of infeasible rows and desiderata (`_minimal_conflict` over the rows, then the desiderata, in
+    order). A witness that cannot be built is a solver or certificate bug: ``failed`` says what was reported."""
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    index = {v: i for i, v in enumerate(variables)}
+    elements = ([[row] for row in _exact_rows([expr for expr, _ in rows], index, weights)]
+                + [_exact_rows(item.alternatives, index, weights) for item in desiderata])
+    pins = {index[v]: value for v, value in pinned.items() if v in index}
+    try:
+        kept, used = _minimal_conflict(elements, len(variables), pins)
+    except ValueError as error:
+        ray = axis if isinstance(axis, str) else ray_label(axis)
+        raise CertificateValidationError(f"[{ray}] {failed} but its conflict is not certified: {error}") from error
+    return Conflict(tuple(dict.fromkeys(str(rows[r][1]) for r in kept if r < len(rows))),
+                    tuple(desiderata[r - len(rows)] for r in kept if r >= len(rows)),
+                    tuple(str(variables[i]) for i in sorted(used)))
+
+
+def _infeasible(constraint_set: str, rows, variables: list[Var], pinned: dict[Var, Fraction], axis,
+                status: str) -> Infeasible:
+    """The error of an infeasible LP; its conflict names a minimal set of conflicting rows (their tensors and ops) and
+    the pinned variables the conflict uses."""
+    rows, pinned = list(rows), dict(pinned)
+    return Infeasible(f"no stable parameterization exists: HiGHS {status}; {constraint_set} are infeasible", axis=axis,
+                      find=lambda: _named_conflict(rows, variables, axis, pinned, (),
+                                                   f"HiGHS {status}: {constraint_set} reported infeasible"))
 
 
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -1397,7 +1482,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
     if memo is not None and infeasible in memo:
-        raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis, memo[infeasible])
+        raise _infeasible(constraint_set, rows, variables, pinned, axis, memo[infeasible])
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
@@ -1441,7 +1526,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             name = model.modelStatusToString(status)
             if memo is not None:
                 memo[infeasible] = name
-            raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis, name)
+            raise _infeasible(constraint_set, rows, variables, pinned, axis, name)
         solved = model.getSolution()
         try:
             dual = exact_dual(exact_rows, fixed_indices, {i: Fraction(1)},
@@ -1463,8 +1548,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         model.changeColBounds(i, float(value), float(value))
     status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
     if status is not None and status != highspy.HighsModelStatus.kOptimal:
-        raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis,
-                          model.modelStatusToString(status))
+        raise _infeasible(constraint_set, rows, variables, pinned, axis, model.modelStatusToString(status))
     certificates = _solve_certificates.get()
     if certificates is not None:
         try:
@@ -2071,8 +2155,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     def conflict(error: Infeasible, axis) -> str:
         requested = stability + mandatory(axis) + enforced()
-        return _conflict(error, _frozen_conflict(rows, variables, order, axis, pins(axis), requested,
-                                                 desiderata_build().frozen_splits))
+        return _conflict(error, _frozen_note(error, requested, desiderata_build().frozen_splits))
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, str] = {}
@@ -2210,31 +2293,16 @@ def _conflict(error: Infeasible, frozen: str) -> str:
     return f"the stated desiderata conflict with stability ({_reason(error)}){frozen}"
 
 
-def _frozen_conflict(rows, variables, order, axis, pinned, requested, frozen) -> str:
-    """The conflict note for an infeasible desiderata solve on `Frozen` terms (`_term_splits`): definite when the same
-    solve without them has a point, "may rest" when that is not shown infeasible, empty otherwise. Not recorded as a
-    solve (no certificates); remembered for the `derive` call as a solve is (`_solve_axis`)."""
+def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: tuple[Desideratum, ...]) -> str:
+    """The note for an infeasible desiderata solve on `Frozen` term splits (`_term_splits`): they come last, so its
+    canonical conflict (`_minimal_conflict`) names one exactly when the solve without them has a point; "may rest"
+    when no conflict is named, empty otherwise."""
     if not any(item in frozen for item in requested):
         return ""
-    kept = tuple(item for item in requested if item not in frozen)
-    memo = _solve_memo.get()
-    key = ("frozen", *_memo_key(rows, variables, order, axis, pinned, kept))
-    if memo is not None and key in memo:
-        return memo[key]
-    tokens = _solve_certificates.set(None), _branch_requests.set(None)
-    try:
-        _enforce(rows, variables, order, axis, pinned, kept)
-        note = FROZEN_CONFLICT
-    except Infeasible:
-        note = ""
-    except (CaseSplitLimitError, Unbounded):
-        note = FROZEN_MAYBE_CONFLICT
-    finally:
-        _branch_requests.reset(tokens[1])
-        _solve_certificates.reset(tokens[0])
-    if memo is not None:
-        memo[key] = note
-    return note
+    conflict = error.conflict
+    if conflict is None:
+        return FROZEN_MAYBE_CONFLICT
+    return FROZEN_CONFLICT if any(item in frozen for item in conflict.desiderata) else ""
 
 
 def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
