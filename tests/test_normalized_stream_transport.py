@@ -403,9 +403,37 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
 
 def test_flip_coupling_input_coupling_is_exactly_zero_without_training():
     # block 2's input is computed before W_b^2, so at init (zero steps) the two copies agree exactly
-    _, suffix_frob, _, cotangent, coupling, displacement, *_ = flip_coupling(6, 4, 0, 0.05, 2, steps=0)
+    _, suffix_frob, _, cotangent, coupling, displacement, difference, _ = flip_coupling(6, 4, 0, 0.05, 2, steps=0)
     assert coupling == 0.0 and displacement == 0.0
     assert suffix_frob > 0 and cotangent > 0
+    assert math.isnan(difference)
+
+
+def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
+    import experiments.normalized_stream_transport as probe
+
+    shipped = torch_ops.ACTIVATIONS["relu"]
+    seen = []
+
+    def recording(groups, **kwargs):
+        seen.append({group["name"]: (group["lr"], group["eps"]) for group in groups})
+        assert torch_ops.ACTIVATIONS["relu"] is torch.nn.functional.gelu
+        return EngineOptimizer(groups, **kwargs)
+
+    monkeypatch.setattr(probe, "EngineOptimizer", recording)
+    values = flip_coupling(6, 4, 0, 0.05, 2, control=True)
+    _, _, groups, _ = build_case(6, 4, 0, "alpha_half", 0.05)
+
+    assert all(math.isfinite(value) for value in values)
+    assert torch_ops.ACTIVATIONS["relu"] is shipped
+    assert len(seen) == 2
+    for name, (lr, eps) in seen[0].items():
+        group = next(group for group in groups if group["name"] == name)
+        assert lr == pytest.approx(group["lr"] * probe.LINEAR_LR_FACTOR, rel=1e-12)
+        assert eps == pytest.approx(group["eps"] * probe.LINEAR_EPS_FACTOR, rel=1e-12)
+    with pytest.raises(AttributeError, match="W_b__7"):
+        flip_coupling(6, 4, 0, 0.05, 7, control=True)
+    assert torch_ops.ACTIVATIONS["relu"] is shipped
 
 
 def test_flip_coupling_reports_flips_and_trained_coupling_at_an_interior_block():

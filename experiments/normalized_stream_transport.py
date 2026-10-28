@@ -354,8 +354,9 @@ def _patterns(model, states):
     return [_block_values(model, layer, state)["W_a"] > 0 for layer, state in enumerate(states[:-1])]
 
 
-# Linear-response control: Adam eps 1e14 times the shipped one is ~100x the gradient, so the step is m / eps (linear in
-# the gradient); the lr factor brings its RMS to within ~2x of the shipped sign-like step (n = 64, L = 16 and 256).
+# Linear-response control: Adam eps times 1e14 makes the step ~m / eps (linear in the gradient). Check at init (n = 64,
+# L = 16 and 256, block 3, seed 0): eps / mean|g| = 110-370 and eps / max|g| = 7-16, so sqrt(v) changes the step by
+# < 1/8; the lr factor puts the mean |step| at 0.7-2.2 lr (the shipped sign-like step: about lr).
 LINEAR_EPS_FACTOR, LINEAR_LR_FACTOR = 1e14, 250.0
 
 
@@ -379,10 +380,11 @@ def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int,
     Two copies differ only by W_b^block -> -W_b^block (an equally likely init). Returns (init suffix change
     ||R^T U^- R - U^+|| op and Frobenius / sqrt(n), U = T_(L<-block+1) carried by the minimal rotations between the
     copies' states; ReLU units whose init pattern differs between the copies after the block; the init cotangent
-    difference RMS(u^+ - u^-) / RMS(u^+) at the block's input; the trained input coupling RMS(h'^+ - h'^-) at the block;
-    its displacement RMS(h'^+ - h); the earlier blocks' W_a, W_b update difference ||dW^+ - dW^-||_F / ||dW^+||_F; the
-    fraction of those update entries whose sign differs). ``control``: GELU and linear-response Adam, where every
-    dependence is smooth, so O(c)."""
+    difference RMS(R^T u^- - u^+) / RMS(u^+) at the block's output (the cotangent through the suffix, carried by the
+    minimal rotation there); the trained input coupling RMS(h'^+ - h'^-) at the block; its displacement RMS(h'^+ - h);
+    the earlier blocks' W_a, W_b update difference ||dW^+ - dW^-||_F / ||dW^+||_F; the fraction of those update entries
+    whose sign differs). With ``steps=0`` the update ratio is 0 / 0 = NaN. ``control``: GELU and linear-response Adam,
+    smooth, so without the Hölder-½ loss of ReLU patterns and sign-like steps."""
     with smooth_activation() if control else contextlib.nullcontext():
         return _flip_coupling(width, depth, seed, base_lr, block, steps, control)
 
@@ -399,7 +401,7 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
                 group["lr"] *= LINEAR_LR_FACTOR
         initial = copy.deepcopy(model)
         (loss,), recorded = model(None, inputs={"x": x}, record=True, retain_grad=True)
-        cotangent, = torch.autograd.grad(-loss.squeeze(), _states(recorded)[block])
+        cotangent, = torch.autograd.grad(-loss.squeeze(), _states(recorded)[block + 1])
         states = [state.detach() for state in _states(recorded)]
         optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
         for _ in range(steps):
@@ -422,7 +424,8 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
     change = rotations[-1].T @ minus_suffix @ rotations[block + 1] - plus_suffix
     flips = sum(int((left != right).sum()) for left, right in zip(plus_patterns, minus_patterns, strict=True))
     return (float(torch.linalg.matrix_norm(change, ord=2)), float(change.norm()) / width ** 0.5, flips,
-            (_ms(plus_cotangent - minus_cotangent) / _ms(plus_cotangent)) ** 0.5,
+            (_ms(rotations[block + 1].T @ minus_cotangent.reshape(-1) - plus_cotangent.reshape(-1))
+             / _ms(plus_cotangent)) ** 0.5,
             _ms(plus_input - minus_input) ** 0.5, _ms(plus_input - plus_states[block]) ** 0.5,
             float((plus_updates - minus_updates).norm() / plus_updates.norm()),
             float((torch.sign(plus_updates) != torch.sign(minus_updates)).double().mean()))
