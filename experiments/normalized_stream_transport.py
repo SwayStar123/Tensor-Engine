@@ -134,7 +134,8 @@ def init_statistics(model, x):
     minimum branch RMS.
 
     ``frobenius_drift`` sums ||A_j||_F^2 / (n - 1) - 1 (the direction-averaged |A_j v|^2 - 1); ``mean_map`` is the
-    product of tr(Ã_j) / (n - 1) over the moving-frame maps."""
+    product of tr(Ã_j) / (n - 1) over the moving-frame maps; ``operator_variance`` sums ||Ã_j - λ I||^2 / λ^2 with the
+    large-n mean λ(c), one sample of the product bound's accumulated relative variance v."""
     _, recorded = _forward(model, x, record=True)
     states = _states(recorded)
     jacobians = block_tangent_jacobians(model, states)
@@ -144,9 +145,13 @@ def init_statistics(model, x):
         endpoint = jacobian @ endpoint
     tangent_dim = jacobians[0].shape[0] - 1
     drift = sum(float(a.detach().square().sum()) / tangent_dim - 1 for a in jacobians)
-    mean_map = math.prod(float(torch.trace(a)) / tangent_dim for a in moving_frame_maps(jacobians, states))
+    frame_maps = moving_frame_maps(jacobians, states)
+    mean_map = math.prod(float(torch.trace(a)) / tangent_dim for a in frame_maps)
+    scale = mean_map_scale(_residual_factor(model))
+    eye = torch.eye(tangent_dim, dtype=frame_maps[0].dtype)
+    variance = sum(float(torch.linalg.matrix_norm(a - scale * eye, ord=2)) ** 2 for a in frame_maps) / scale ** 2
     branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
-    return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms
+    return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms, variance
 
 
 @contextlib.contextmanager
@@ -345,6 +350,53 @@ def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps:
     return rows
 
 
+def _patterns(model, states):
+    return [_block_values(model, layer, state)["W_a"] > 0 for layer, state in enumerate(states[:-1])]
+
+
+def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 2):
+    """How block ``block``'s trained input, the earlier updates and the init suffix depend on the sign of W_b^block.
+
+    Two copies differ only by W_b^block -> -W_b^block (an equally likely init). Returns (init suffix change
+    ||R^T U^- R - U^+|| op and Frobenius / sqrt(n), U = T_(L<-block+1) carried by the minimal rotations between the
+    copies' states; ReLU units whose init pattern differs between the copies after the block; the trained input
+    coupling RMS(h'^+ - h'^-) at the block; its displacement RMS(h'^+ - h); the earlier blocks' update difference
+    ||dW^+ - dW^-||_F / ||dW^+||_F; the fraction of those update entries whose sign differs)."""
+    plus, x, plus_groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    minus, _, minus_groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    with torch.no_grad():
+        minus.params[f"W_b__{block}"].neg_()
+    copies = []
+    for model, groups in ((plus, plus_groups), (minus, minus_groups)):
+        initial = copy.deepcopy(model)
+        _, recorded = _forward(model, x, record=True)
+        states = [state.detach() for state in _states(recorded)]
+        optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+        for _ in range(steps):
+            objective, _ = _forward(model, x)
+            optimizer.zero_grad()
+            objective.backward()
+            optimizer.step()
+        with torch.no_grad():
+            _, recorded = _forward(model, x, record=True)
+        updates = torch.cat([(model.params[name] - initial.params[name]).detach().reshape(-1)
+                             for layer in range(block) for name in (f"W_a__{layer}", f"W_b__{layer}")])
+        product = torch.eye(width, dtype=D)
+        for matrix in block_tangent_jacobians(initial, states)[block + 1:]:
+            product = matrix.detach() @ product
+        copies.append((states, _patterns(initial, states)[block + 1:], product,
+                       _states(recorded)[block].detach(), updates))
+    (plus_states, plus_patterns, plus_suffix, plus_input, plus_updates), (
+        minus_states, minus_patterns, minus_suffix, minus_input, minus_updates) = copies
+    rotations = state_rotations(plus_states, minus_states)
+    change = rotations[-1].T @ minus_suffix @ rotations[block + 1] - plus_suffix
+    flips = sum(int((left != right).sum()) for left, right in zip(plus_patterns, minus_patterns, strict=True))
+    return (float(torch.linalg.matrix_norm(change, ord=2)), float(change.norm()) / width ** 0.5, flips,
+            _ms(plus_input - minus_input) ** 0.5, _ms(plus_input - plus_states[block]) ** 0.5,
+            float((plus_updates - minus_updates).norm() / plus_updates.norm()),
+            float((torch.sign(plus_updates) != torch.sign(minus_updates)).double().mean()))
+
+
 def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
                 base_lrs=(0.05, 0.5)):
     rows = []
@@ -397,6 +449,8 @@ def main():
                         help="init statistics of the moving-frame theorem and the two null products")
     parser.add_argument("--stream-eps", type=float, nargs="+",
                         help="init radius defect and transport at these stream renormalisation eps")
+    parser.add_argument("--flip-coupling", action="store_true",
+                        help="dependence on the sign of W_b at the middle block (decoupling lemma M1)")
     args = parser.parse_args()
     if min(args.widths) < 2 or min(args.depths) < 1 or args.seeds < 1:
         parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
@@ -409,11 +463,19 @@ def main():
                 values = stream_eps_statistics(width, depth, seed, eps)
                 print(width, depth, seed, eps, " ".join(f"{v:.17g}" for v in values), flush=True)
         return
+    if args.flip_coupling:
+        print("width depth lr seed suffix_change_op suffix_change_frob_rms downstream_flips input_coupling_rms "
+              "displacement_rms update_difference sign_differing_fraction")
+        for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs,
+                                                             range(args.seeds)):
+            values = flip_coupling(width, depth, seed, base_lr, depth // 2)
+            print(width, depth, base_lr, seed, " ".join(f"{v:.6g}" for v in values), flush=True)
+        return
     if args.insertion:
         print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)
         return
     if args.init_only:
-        print("width depth seed max_tangent_suffix endpoint frobenius_drift mean_map min_branch_rms "
+        print("width depth seed max_tangent_suffix endpoint frobenius_drift mean_map min_branch_rms operator_variance "
               "null_ginibre_max null_fixed_step_max")
         for row in init_measurement(args.widths, args.depths, args.seeds):
             print(" ".join(str(value) if isinstance(value, int) else f"{value:.8g}" for value in row), flush=True)

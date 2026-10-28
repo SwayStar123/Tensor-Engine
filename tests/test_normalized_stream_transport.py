@@ -15,6 +15,7 @@ from experiments.normalized_stream_transport import (
     _transport_statistics,
     block_tangent_jacobians,
     coherent_control,
+    flip_coupling,
     init_statistics,
     insertion_norms,
     insertion_nulls,
@@ -282,7 +283,7 @@ def _init_maps(model, x):
 def test_moving_frame_maps_carry_every_suffix_norm_and_define_the_mean_map():
     model, x, _, _ = build_case(8, 4, 1, "alpha_half", 0.05)
     jacobians, frame_maps = _init_maps(model, x)
-    maximum, endpoint, _, mean_map, _ = init_statistics(model, x)
+    maximum, endpoint, _, mean_map, _, variance = init_statistics(model, x)
 
     for start in range(4):
         product, frame_product = torch.eye(8, dtype=x.dtype), torch.eye(7, dtype=x.dtype)
@@ -296,6 +297,9 @@ def test_moving_frame_maps_carry_every_suffix_norm_and_define_the_mean_map():
     assert endpoint == pytest.approx(float(torch.linalg.matrix_norm(full, ord=2)), rel=1e-12)
     assert maximum == pytest.approx(_transport_statistics(jacobians)[0], rel=1e-12)
     assert mean_map == pytest.approx(math.prod(float(torch.trace(a)) / 7 for a in frame_maps), rel=1e-12)
+    scale = mean_map_scale(4 ** -0.5)
+    assert variance == pytest.approx(sum(_norm(a - scale * torch.eye(7, dtype=x.dtype)) ** 2 for a in frame_maps)
+                                     / scale ** 2, rel=1e-12)
 
 
 def test_shipped_moving_frame_map_has_a_scalar_mean():
@@ -395,3 +399,15 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
     assert 0 < endpoint <= maximum
     assert abs(maximum - exact_maximum) <= 10 * 1e-2 * exact_maximum
     assert maximum != exact_maximum
+
+
+def test_flip_coupling_has_no_suffix_change_after_the_last_block_and_couples_trained_inputs():
+    suffix_op, suffix_frob, flips, *_ = flip_coupling(6, 4, 0, 0.05, 3)
+    assert suffix_op < 1e-12 and suffix_frob < 1e-12 and flips == 0
+
+    suffix_op, suffix_frob, flips, coupling, displacement, difference, fraction = flip_coupling(6, 4, 0, 0.05, 2)
+    assert 0 < suffix_frob <= suffix_op
+    assert flips >= 0
+    # block 2's input is computed before W_b^2 at init; only training can make it depend on W_b^2's sign
+    assert coupling > 0 and displacement > 0
+    assert difference > 0 and 0 < fraction < 1
