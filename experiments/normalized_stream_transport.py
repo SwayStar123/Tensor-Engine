@@ -357,6 +357,30 @@ def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
     return rows
 
 
+def suffix_norms(jacobians):
+    """Exact ||T_{L<-l}|| for every l (L matmuls and SVDs, not the L^2 intervals); the l = 0 entry is the endpoint."""
+    product = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
+    norms = []
+    for jacobian in reversed(jacobians):
+        product = product @ jacobian.detach()
+        norms.append(float(torch.linalg.matrix_norm(product, ord=2)))
+    return norms[::-1]
+
+
+def suffix_measurement(widths, depths, seeds):
+    """Init endpoint and max over suffixes l (not over all intervals) for the shipped model and the ginibre null."""
+    for width in widths:
+        for depth in depths:
+            for seed in range(seeds):
+                model, x, _, _ = build_case(width, depth, seed, "alpha_half")
+                with torch.no_grad():
+                    _, recorded = _forward(model, x, record=True)
+                    shipped = suffix_norms(block_tangent_jacobians(model, _states(recorded)))
+                del model
+                null = suffix_norms(null_maps(width, depth, seed, "ginibre"))
+                yield width, depth, seed, shipped[0], max(shipped), null[0], max(null)
+
+
 def init_measurement(widths, depths, seeds):
     for width in widths:
         for depth in depths:
@@ -395,6 +419,8 @@ def main():
     parser.add_argument("--insertion", action="store_true", help="the weighted-insertion statistics instead")
     parser.add_argument("--init-only", action="store_true",
                         help="init statistics of the moving-frame theorem and the two null products")
+    parser.add_argument("--suffixes", action="store_true",
+                        help="init endpoint and max over suffixes ||T_(L<-l)|| (not all intervals) vs the ginibre null")
     parser.add_argument("--stream-eps", type=float, nargs="+",
                         help="init radius defect and transport at these stream renormalisation eps")
     args = parser.parse_args()
@@ -411,6 +437,11 @@ def main():
         return
     if args.insertion:
         print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)
+        return
+    if args.suffixes:
+        print("width depth seed endpoint max_suffix null_endpoint null_max_suffix")
+        for width, depth, seed, *values in suffix_measurement(args.widths, args.depths, args.seeds):
+            print(width, depth, seed, " ".join(f"{v:.8g}" for v in values), flush=True)
         return
     if args.init_only:
         print("width depth seed max_tangent_suffix endpoint frobenius_drift mean_map min_branch_rms "
