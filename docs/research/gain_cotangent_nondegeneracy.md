@@ -36,7 +36,7 @@ $\Theta(1)$ μP training; not proved. The new $h$-component is feature learning 
 around $q_0$ works. A numpy reimplementation (not the shipped path) saw $\|e\|/\|q_0\|$ of order 1 and flat in width,
 with (b) persisting.
 
-## 2. Initialisation, any readout scale: (b) and step-1 (A1) proved
+## 2. Initialisation, any readout scale: (b) and step-1 (A1) proved on paper (reviewed; Lean: Lemma S)
 
 **Theorem 2.** $h$ deterministic, $a=A(\ell)$ any function of the logits, $\gamma=1$. For every $\delta>0$,
 $P(\sum_j|g_j|\ge(\sqrt{2/\pi}\,\kappa-\delta)\|q\|\|h\|)\to1$, uniformly in $s_n$ ($2/\pi$ for Gaussian $h$).

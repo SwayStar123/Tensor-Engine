@@ -15,9 +15,10 @@ $C_t=\mathbb E[(\phi(Z_t)-\phi(Z_0))^2]$; signed $S_t=\mathbb E[A_{t-1}\phi'(Z_{
 - **Two steps.** For every $g_2$: $M_2\ge c_*M_1$ and $C_2\ge c_*M_1$, with an explicit
   $c_*(\beta_1,\beta_2,\epsilon_Z/|g_1|,\epsilon_A/|g_1|,\eta_Z,\eta_A)>0$, proved on two positive-probability events of the
   initial law (small $g_2$: the old momentum moves; large $g_2$: the trained readout gives a new hidden gradient).
-- **Every finite $t$** ($M_t>0$ and $C_t>0$ for $B=1$, any $d$, are Lean-verified as iffs, `adam_moving_event_iff`,
-  `adam_cumulative_moving_event_iff`, with the constant below as `tail_sum_ge`; the large-$Z^0$ event alone does not
-  give $C_t$: its large-$|v_0|$ term can vanish, and the proof uses the $v|v|$ kink of the limit at $v_0=0$). $M_t>0$ and $C_t>0$ for every finite gradient history with $g_1\neq0$, via a positive-probability
+- **Every finite $t$** (Lean, $B=1$, any $d$: positivity iffs `adam_moving_event_iff` for $M_t$ and
+  `adam_cumulative_moving_event_iff` for $C_t$; the constant below is `tail_sum_ge`, which they do not need. The
+  source's route fails for $C_t$: at large $Z^0$ the large-$|v_0|$ term $\sum$tailA can vanish, so the proof takes $v_0$
+  near the $v|v|$ kink of the limit `zLim` instead). $M_t>0$ and $C_t>0$ for every finite gradient history with $g_1\neq0$, via a positive-probability
   event at large $Z^0$: readout learning adds $\eta_A\sum_{r<t}\beta_1^{t-r}\lambda_rp_r^2/d_r\ge\eta_A\beta_1^{t-1}|g_1|$ to
   the hidden momentum ($p_r=\sum_{j\le r}\beta_1^{r-j}g_j$, $\lambda_r=(1-\beta_1)/(1-\beta_1^r)$,
   $d_r^2=\sum_{j\le r}\nu_{rj}g_j^2$ with $\nu_{rj}=(1-\beta_2)\beta_2^{r-j}/(1-\beta_2^r)$). The certified probability can be

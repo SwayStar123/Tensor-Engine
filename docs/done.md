@@ -5,8 +5,8 @@
   `φ(Z_t) ≠ φ(Z_0)` iff `∃ q < t, θ_q ≠ 0` (`adam_cumulative_moving_event_iff`: the large-`Z_0` limit `zLim` is not
   identically 0 in `v_0`, by isolated zeros at its `v|v|` kink, `exists_zLim_ne`). Mean-square integral iffs; the
   executed width-n run's per-step and cumulative movements converge in probability to constants positive exactly
-  under these conditions on `thetaStarA` (SiLU/GELU; ReLU also bounded ℓ' and the small-lr no-atom condition). L2
-  drift bound, L3 with its constant (`tail_sum_ge`); L4 is an open neighbourhood of a far-tail row, not a box.
+  under these conditions on `thetaStarA` (SiLU/GELU; ReLU also bounded ℓ' and the no-atom condition, which needs η/ε small and degrades with t). L2
+  drift bound, L3 with its constant (`tail_sum_ge`; the iffs need only positivity); L4 is an open neighbourhood of a far-tail row, not a box.
   Gain lr: rests on the step's attained magnitude, not cotangent alignment; `attained step magnitude` is stated for
   every parameter whose update is damped (read off `damping_homogeneity`, so DUAL is covered). Proved on paper (independently
   reviewed): init alignment and step-1 attainment for any readout scale and for a batch (`ψ_V` spread, Lemma S in
