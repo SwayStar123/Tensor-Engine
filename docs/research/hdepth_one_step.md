@@ -826,12 +826,20 @@ rise (ε = .1: .33 → 1.07 → 1.38; 1e-12: .10 → .46 → .71), and with thre
 excluded there. The shipped 1e-12 moves the
 sup by about 1e-12 relative. Unconditionally, `P(r_0 < 1/2) = P(ms(W_e x) < ε/3) = O(ε^(n/2))`.
 
-**Width-uniform constant (open; the init-suffix "Open" line above points here).** Init-suffix item 3 and the theorem above go through
-`E||Ψ||_F² = (n-1) μ_2^L`, which loses a factor `n`, and their constants depend on n. An operator-norm bound uniform in n needs one of two things:
-- endpoint moments of order `p ~ log n`, where `E tr (T^T T)^p` is not multiplicative over blocks for `p >= 2` (for
-  `p = 1` it is);
-- strong convergence of the product to a free multiplicative walk at `L c² = 1`, uniformly in the number of factors.
-  No such result covers non-Gaussian factors with ReLU activation patterns.
+**Width-uniform constant (2026-10-28; proof given (P_op), a per-block bound at item 3's sketch level).** Item 2 needs
+only `E f(0,L)^2`, and the product bound of Huang, Niles-Weed, Tropp and Ward (arXiv 2003.05437, Theorem 5.1, q = 2,
+`C_p = p - 1`) gives it without the Frobenius factor `n - 1`: for independent `Y_i` with `||E Y_i|| <= m` and
+`(E||Y_i - E Y_i||^2)^(1/2) <= σ_i m`, `(E||Y_L...Y_1||_(S_p)^2)^(1/2) <= e^((p-1)v/2) d^(1/p) m^L`, `v = Σ σ_i²`,
+`p >= 2`. On the i.i.d. moving-frame maps (`m = |λ|`, `d = n - 1`, `p = max(2, (2 log n / v)^(1/2))`) with item 2:
+`E sup_(l<m) ||T_(m<-l)||^2 <= 16 max(1, λ^2L) exp(2 max((2 v log n)^(1/2), 2v))`.
+(P_op): `E||Ã - λI||^2 <= κ c² λ²` and `λ^L <= e^κ`, κ free of n and L, so `v <= κ` and the constant is
+`exp(O((κ log n)^(1/2)))`: subpolynomial in n, which is all an exponent sees; no strong convergence or log-free
+concentration is needed. It is numerically useless: the sampled `v = Σ_j ||Ã_j - λ(c)I||²/λ²` (`--init-only`, column
+`operator_variance`, seeds 0–2; n = 256 at L = 64 seed 0 only) is 13.3 / 14.4 / 14.3 / 15.0 / 15.7 at L = 16 and 10.6 / 10.2 / 10.8 / 10.6 / 11.3 at L = 64 for n = 16 / 32 / 64 / 128 / 256 (seed sd ≤ 3.7, ≤ 0.9 from n = 64):
+consistent with an n-uniform κ, though the L = 16 row rises slowly, and `κ ~ log n` would make the constant
+polynomial in n. It is centred at the large-n `λ(c)`, not the exact mean; at the exact mean `v` is at most
+`2(v_sampled + L (λ - λ(c))²/λ²)`. The bound beats `16(n - 1)` only once `log n > 8v`. A usable constant needs strong convergence to the free multiplicative walk,
+which no result covers for ReLU factors. Stream ε > 0 is not upgraded: its factors depend on the radius chain.
 
 Measured (`--suffixes`, shipped path, float64, exact `||T_{L<-0}||` and max over the L suffixes `||T_{L<-l}||`, not all
 intervals; 6 seeds, n = 1024: 2 seeds, the third was OOM-killed; n = 1024 at L = 256 does not fit in memory). Endpoint
@@ -870,43 +878,29 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
 `n delta`, stream displacement RMS `delta` = .014 / .13 / .68); `max_j ||E_j|| sqrt L` = 2.8 / 3.6 / 4.8, mean
 .41 / 1.59 / 2.63. `sum_j ||E_j||` grows like `L^0.4`: the coherent route fails at every `lambda`.
 
-**Why no coherent growth is expected (proof sketch conditional on (M1), (M2) below; not a proof).** Split
-`E_j = C_j + c O_j + F_j + T_j`:
+**Proof sketch (not a proof; its decoupling step (a) is refuted below for the suffix, cotangents and updates).** Split `E_j = C_j + c O_j + F_j + T_j`:
 - `C_j`: `c Delta a`, `Delta W_b` and the no-flip part of `Delta W_a`; `O(lambda/L)` by Adam's entrywise step bound
   (Frobenius `<= n C_t lr`), so at most `K^2 sum ||C_j|| = O(t lambda)`.
-- `c O_j`: terms linear in `W_b^j` at flip sets and inputs fixed by the rest: moved-input flips
-  `sum_(i in S_j) +-b_i a_i^T`, `D(N o F)` at the moved input. The branch `N(F_j)` is odd in `W_b^j`, a centred Gaussian
-  independent of block `j`'s inputs at init, so `O_j` is conditionally centred up to (a): states, cotangents and flip
-  sets depend on `W_b^j` at `O(c)` (`h_(j+1)` moves by `O(c)` when `W_b^j` changes sign), which costs `O(c^2 L) = O(1)`
-  times a second-variation (init insertion) bound, with no `lambda` factor shown.
-- `F_j`: flips selected by block `j`'s own update (the suspected alignment). Adam's first `W_a^j` step shifts
-  pre-activation `i` by `-lr sign(b_i . u_j) ||h||_1 = O(c lambda)` (`u_j` the cotangent through the suffix), so
-  `k = O(n c lambda)` units flip, with `b_i` biased toward `u_j`. Column `b_i` of `W_b` and row `a_i` of `W_a` are
-  independent, so `E[b_i a_i^T | selected] = E[b_i | b_i . u_j > 0] E[a_i | z_i in (0, eps)]^T
-  = (sqrt(2/pi) n^-1/2 u_j/|u_j|)(O(eps n^-1/2) h_j/|h_j|)^T`, removed by the tangent projection: the mean is zero to
-  this order. The fluctuation has `tau(F F^*) ~ c^2 k/n = c^3 lambda`, so (under (M2)) the own flips contribute
-  `O((L c^3 lambda)^(1/2)) = O(L^-1/4 lambda^(1/2))`. Units selected jointly by the own shift and the input move have
-  both factors biased (`b_i` toward `u_j`, `a_i` along `delta h_j`); at most `k` of them, each `n^-1/2 . n^-1/2`, give a
-  coherent `O(c . k/n) = O(lambda/L)` per block, `O(lambda)` in total. So alignment adds `O(lambda)`, not growth.
-- `T_j = P_(j+1)(R_(j+1)^T R_j - I)P_j (1 + O(c))`: the transport through a block's identity part, `O(c lambda)` per
-  block (`R_j = exp Omega_j`, `||Omega_j|| = O(lambda)`, `Delta Omega_j = O(c lambda)`), of mixed parity (its even part
-  comes from the own `W_a` update moving `h'` along `W_b sign(W_b^T u_j)`); `K^2 sum ||T_j||` is `O(L^1/2 lambda)`.
-  Summation by parts removes it. Write `A_j = I + D_j`; `D_j` is `O(c)` only between neighbouring tangent spaces
-  (`A_j - I` contains `P_(j+1) P_j - I`, of norm about 1 along `e_(j+1) = h_(j+1)/|h_(j+1)|`, the range of
-  `Omega_(j+1)`). With `R_(j+1)^T R_j - I = Omega_j - Omega_(j+1) + O(||Delta Omega_j|| (||Delta Omega_j|| +
-  ||Omega_j||))` and `A_(>j) X A_(<j) - A_(>j+1) X A_(<j+1) = A_(>j+1)(D_(j+1) X - X D_j) A_(<j)`,
-  `sum_j A_(>j)(Omega_j - Omega_(j+1))A_(<j)` equals two boundary terms (norm `<= 2 K max ||Omega|| = O(lambda)`)
-  minus `sum_(j<L-1) A_(>j+1)(D_(j+1) Omega_(j+1) - Omega_(j+1) D_j)A_(<j)` (boundary terms `A_(>0) Omega_0` and
-  `Omega_L A_(<L-1)`; Lean: `TensorEngine.StreamTransport.rotation_summation_by_parts`). Every `Delta Omega_j`,
-  whatever its parity, has telescoped away. In the remaining terms scalar parts of `D_j` cancel, and the identity
-  parts give the commutator
-  `P_(j+2)[P_(j+1), Omega_(j+1)]P_j = theta P_(j+2)(e_(j+1) d^T + d e_(j+1)^T)P_j` (`Omega_(j+1) = theta(d e^T -
-  e d^T)`), which is `O(c lambda)` because `P_(j+2) e_(j+1)` and `e_(j+1)^T P_j` are the `O(c)` block increments,
-  whose leading part `c N(F)` is odd in `W_b^(j+1)`, `W_b^j`; the `c Y_j` parts are odd likewise. These are the class
-  of `c O_j` (`O(lambda)` under (M1), (M2)). `Omega_(j+1)` depends on `W_b^j` at relative `O(c)`, a non-odd correction
-  of `O(c^2 lambda)` per block, `O(lambda)` in total. The second-order remainder is `O(c lambda^2)` per block; its BCH
-  commutator `[Delta Omega_j, Omega_j]` is odd at leading order because the even part of `Delta Omega_j` is
-  `O(lambda/L)` against `O(c lambda)`, so `[Delta Omega_even, Omega]` sums to `O(lambda^2)`.
+- `c O_j`: terms linear in `W_b^j` at flip sets and inputs fixed by the rest (moved-input flips
+  `sum_(i in S_j) +-b_i a_i^T`, `D(N o F)` at the moved input). They are odd in `W_b^j`, so centred up to (a): the
+  rest depends on `W_b^j`. The sketch assumed that dependence is `O(c)`, costing `O(c^2 L) = O(1)`. For the init
+  suffix and the earlier updates it is not (flip coupling, below; slopes about `c^(1/2)`): ReLU patterns and Adam's
+  sign-like step (shipped ε far below the gradient; at batch 1 the gradient is rank one, so whole rows flip) are
+  Hölder-½ in their inputs. ReLU halves the exponent once more, so the suffix part of the sign average of `c O_j` is
+  `O(c^(3/2))` per block and its triangle-inequality sum grows like `L^(1/4)`. It is itself odd in the downstream
+  signs, so it may still cancel, but only a second-order (chaos) argument can show it.
+- `F_j`: flips selected by block `j`'s own update. Adam's first `W_a^j` step shifts pre-activation `i` by
+  `-lr sign(b_i . u_j) ||h||_1 = O(c lambda)`, so `k = O(n c lambda)` units flip with `b_i` biased toward `u_j`; `b_i` and
+  `a_i` are independent, so the selected mean `(n^-1/2 u_j/|u_j|)(O(eps n^-1/2) h_j/|h_j|)^T` is removed by the tangent
+  projection. The fluctuation (`tau(F F^*) ~ c^3 lambda`) gives `O(L^-1/4 lambda^(1/2))` under (M2); units biased in
+  both factors give `O(lambda)` in total. At fixed n, counting alone bounds `sum E||F_j||` by `O(n lambda)`.
+- `T_j = P_(j+1)(R_(j+1)^T R_j - I)P_j (1 + O(c))`, `O(c lambda)` per block (`R_j = exp Omega_j`), so
+  `K^2 sum ||T_j|| = O(L^1/2 lambda)` crudely. Summation by parts (`A_j = I + D_j`,
+  `A_(>j) X A_(<j) - A_(>j+1) X A_(<j+1) = A_(>j+1)(D_(j+1) X - X D_j) A_(<j)`) telescopes every `Delta Omega_j` into two
+  boundary terms of norm `O(lambda)` (Lean: `TensorEngine.StreamTransport.rotation_summation_by_parts`); the rest is the commutator `P_(j+2)[P_(j+1), Omega_(j+1)]P_j`, `O(c lambda)` and
+  odd in `W_b^(j+1)`, `W_b^j` (the class of `c O_j`), plus the BCH remainder, `O(lambda^2)` in total. Its non-odd
+  correction (`Omega_(j+1)`'s dependence on `W_b^j`) is `O(c^2 lambda)` per block only if the trained input's
+  coupling is `O(c)`, which the flip coupling below does not settle: the same gap as (a).
 - Width-first heuristic, if the centred parts were asymptotically free: `B_1 ~ K^2 t^(1/2)`,
   `t = c^2 sum_j tau(O_j O_j^*)`. For ReLU flips `tau(O_j O_j^*) ~ k_j/n ~ delta` (a flip's factor is
   `sqrt(n)/|F| = 1/RMS(F)`, 1.33–1.47: the mean recorded init branch RMS of `build_case`, n = 64, L = 16, 3 seeds),
@@ -948,11 +942,63 @@ n = 64 .10 / .38 / .06, .75 / 1.95 / .36; n = 128 .13 / .08 / .13, .27 / .27 / .
   (lr .005 → .05) and .66 (.05 → .5), against ½. At lr .5, `B_2 > B_1`, so `K + sum B_r` bounds nothing, although the
   products measured in the default `run_case` mode (table above) stay at 1.8–2.3.
 
-**Open.** (M1) decoupling: states, cotangents and flip sets depend on `W_b^j` at `O(c)` uniformly in depth, and the
-resulting second-variation term carries a factor of `delta` (needed for a `lambda` rate rather than `O(1)`). (M2) a
-log-free, width-first operator-norm concentration for the dependent series `sum_j c U_j O_j V_j` (matrix Khintchine
-loses `sqrt(log n)`; free-probability concentration needs Gaussian coefficients, which flip sets are not). The base-lr
-interval is below.
+**Flip coupling (measured 2026-10-28; `--flip-coupling [--control]`).** Two copies differ only by `W_b^j -> -W_b^j` at
+`j = L/2` (an equally likely init), two Adam steps each at lr .05, seeds 0–2. Statistics: the init suffix change
+`||R^T U^- R - U^+||_F / sqrt(n)`; the init cotangent ratio `RMS(R^T u^- - u^+)/RMS(u^+)` at block j's output (the cotangent through the suffix,
+carried by the minimal rotation; at the input it would contain block j's own Jacobian, `O(c)` by construction); the ratio
+`||ΔW^+ - ΔW^-||_F / ||ΔW^+||_F` of the earlier blocks' `W_a`, `W_b` updates (the step `a` is omitted); the ratio of
+the trained input coupling `RMS(h'^+ - h'^-)` to the displacement `RMS(h'^+ - h)`. The control runs GELU for ReLU and
+Adam with ε times 1e14 (at init ε is 110–370 times the mean and 7–16 times the largest gradient entry, so the step is
+linear in the gradient to within 1/8): smooth, so without the Hölder-½ loss; it reads −½. Seed means at L = 16, 64,
+256, 1024, then the log-slope from L = 64 to 1024 (L = 16 has c = ¼, outside the small-c regime): the difference of
+the seed-mean logs over log 16, with SE from the two seed variances (three seeds each), and the shipped − control
+difference in units of the combined SE:
+
+| n | statistic | shipped | control | slope difference |
+|--:|:--|:--|:--|--:|
+| 32 | suffix change | .58, .46, .32, .15 (−.40 ± .03) | .52, .31, .18, .054 (−.63 ± .03) | 4.8 SE |
+| 32 | cotangent ratio | .87, .50, .26, .16 (−.40 ± .03) | .76, .29, .17, .056 (−.60 ± .05) | 3.2 SE |
+| 32 | update ratio | .92, .75, .46, .35 (−.27 ± .01) | .77, .37, .17, .087 (−.52 ± .07) | 3.6 SE |
+| 32 | input ratio | .75, .52, .23, .15 (−.46 ± .03) | .71, .35, .16, .079 (−.52 ± .09) | 0.7 SE |
+| 64 | suffix change | .54, .37, .22, .17 (−.28 ± .06) | .48, .23, .10, .053 (−.53 ± .05) | 3.3 SE |
+| 64 | cotangent ratio | .65, .34, .24, .19 (−.21 ± .05) | .51, .22, .12, .055 (−.49 ± .04) | 4.6 SE |
+| 64 | update ratio | .92, .62, .50, .40 (−.15 ± .04) | .63, .28, .18, .075 (−.47 ± .06) | 4.7 SE |
+| 64 | input ratio | .74, .37, .31, .24 (−.13 ± .09) | .49, .26, .15, .070 (−.49 ± .07) | 3.1 SE |
+
+The control reads −.46 to −.63: without the Hölder-½ loss the slope statistic reads about −½. The shipped suffix change,
+cotangent and updates fall more slowly at both widths (3.2–4.8 SE): (a) is refuted for them. The trained input
+departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted there. An earlier L ≤ 256 grid (lr
+.005 / .05 / .5, n up to 128, slopes over L = 16 → 256, uncalibrated) gave the same picture with the trained input
+ratio's departure from −½ at 7 SE for n = 128.
+
+**Status (2026-10-28).**
+- *Exponents.* The α = ½ exponents enter through `|h'_m - h_m| <= K sum_l |own_l|` along the interpolation (Duhamel),
+  with K free of depth at each width. A K growing subpolynomially in width changes no exponent, and the width exponent
+  at fixed depth is a vector (Tensor Programs) statement needing no operator norm, so (M2)'s log-free, width-first form
+  is not needed: `sqrt(log n)` (matrix Khintchine, matrix Freedman) or `exp(O(sqrt(log n)))` is enough.
+- *What transport gives.* (b), the trained transport along the interpolation, gives the depth-uniform `O(λ)` upper bound
+  on the response at Θ(1) λ. A Θ(1), linear response at Θ(1) λ needs a second-order bound (at lr .5, `B_2 > B_1` above)
+  or the engine's non-cancellation assumptions: open. Init transport alone justifies only the λ → 0 slope at fixed L:
+  Adam's direction is free of λ and later gradients converge as λ → 0 (ReLU gradients are continuous at a.s. every
+  init), so the slope is `sum_l T_(m<-l+1)(θ_0) ∂Φ_l D`, but the `o(λ)` remainder need not be uniform in L.
+- *Pre-normalisation RMS (lemma; a sufficient condition, not checked by the engine).* Assume a normalised branch
+  (`rms(u) <= 1`), stream ε = 0 (`rms(h) = 1`), a step `a` starting at 1 without decay, and Adam with lr `λ c` on `a`
+  (the shipped α = ½ arm). One Adam step moves a coordinate by at most `C_A(s) lr`,
+  `C_A(s) = (1-β1)/(1-β1^s) ((1-β2^s)/(1-β2))^(1/2) Σ_(k<s) (β1/β2^(1/2))^k` (1, then 1.414 at β = (.9, .99); sum 2.414 at
+  t = 2), so `max |s_i| <= c(1 + λ c Σ_(s<=t) C_A(s))` at every interpolation point, and
+  `rms(y) >= (1 - max|s_i|) - max|s_i| >= 1/2` once `c(1 + λ c Σ C_A) <= 1/4`. It fails for L <= 16 or large λ, and for
+  stream ε > 0 it needs the radius bound at trained points (not redone), so the clause stays in the assumption.
+- *Branch RMS.* Its minimum over L blocks fails at fixed n (`n >~ log L`), but it enters each block's own change once,
+  so the assumption now asks only for its block average.
+
+**Open.** (b) at fixed n, uniformly in L. (M1) as stated is refuted for the init suffix, the cotangent through it and
+the updates, and for the trained input only at n = 64 (flip coupling). The remaining routes need the second-order
+cancellation: martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of Pisier–Xu and
+Junge–Xu) need a filtration, and the insertion series has none (each term depends on its prefix and its suffix). The
+product bound's adapted version (Huang et al., Theorem 7.4) needs each factor measurable with respect to a filtration
+in depth, but backprop makes every trained factor depend on the later blocks (its almost-sure deviation bound also
+clashes with ReLU's polynomial tails at fixed n). A matrix Efron–Stein inequality over the block signs needs `sum_j (Z - Z^(j))^2 = O(1)`, which is (a) again. Also open:
+(P_op) and init item 3 beyond sketch level; the base-lr interval (below); n > 256.
 n ≤ 256 shows no trend in `B_1` at L ≤ 64: consistent with, not evidence for, a width-first limit.
 
 **n = 256** (step 2, `B_1` max over intervals, mean ± sd over 3 seeds; nulls over seeds and draws; L = 256 not run: about

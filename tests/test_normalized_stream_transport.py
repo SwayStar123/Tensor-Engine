@@ -15,6 +15,7 @@ from experiments.normalized_stream_transport import (
     _transport_statistics,
     block_tangent_jacobians,
     coherent_control,
+    flip_coupling,
     init_statistics,
     insertion_norms,
     insertion_nulls,
@@ -312,7 +313,7 @@ def _init_maps(model, x):
 def test_moving_frame_maps_carry_every_suffix_norm_and_define_the_mean_map():
     model, x, _, _ = build_case(8, 4, 1, "alpha_half", 0.05)
     jacobians, frame_maps = _init_maps(model, x)
-    maximum, endpoint, _, mean_map, _ = init_statistics(model, x)
+    maximum, endpoint, _, mean_map, _, variance = init_statistics(model, x)
 
     for start in range(4):
         product, frame_product = torch.eye(8, dtype=x.dtype), torch.eye(7, dtype=x.dtype)
@@ -326,6 +327,9 @@ def test_moving_frame_maps_carry_every_suffix_norm_and_define_the_mean_map():
     assert endpoint == pytest.approx(float(torch.linalg.matrix_norm(full, ord=2)), rel=1e-12)
     assert maximum == pytest.approx(_transport_statistics(jacobians)[0], rel=1e-12)
     assert mean_map == pytest.approx(math.prod(float(torch.trace(a)) / 7 for a in frame_maps), rel=1e-12)
+    scale = mean_map_scale(4 ** -0.5)
+    assert variance == pytest.approx(sum(_norm(a - scale * torch.eye(7, dtype=x.dtype)) ** 2 for a in frame_maps)
+                                     / scale ** 2, rel=1e-12)
 
 
 def test_shipped_moving_frame_map_has_a_scalar_mean():
@@ -425,3 +429,73 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
     assert 0 < endpoint <= maximum
     assert abs(maximum - exact_maximum) <= 10 * 1e-2 * exact_maximum
     assert maximum != exact_maximum
+
+
+def test_flip_coupling_input_coupling_is_exactly_zero_without_training():
+    # block 2's input is computed before W_b^2, so at init (zero steps) the two copies agree exactly
+    _, suffix_frob, _, cotangent, coupling, displacement, difference, _ = flip_coupling(6, 4, 0, 0.05, 2, steps=0)
+    assert coupling == 0.0 and displacement == 0.0
+    assert suffix_frob > 0 and cotangent > 0
+    assert math.isnan(difference)
+
+
+def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
+    import experiments.normalized_stream_transport as probe
+
+    shipped = torch_ops.ACTIVATIONS["relu"]
+    seen = []
+
+    def recording(groups, **kwargs):
+        seen.append({group["name"]: (group["lr"], group["eps"]) for group in groups})
+        assert torch_ops.ACTIVATIONS["relu"] is torch.nn.functional.gelu
+        return EngineOptimizer(groups, **kwargs)
+
+    monkeypatch.setattr(probe, "EngineOptimizer", recording)
+    values = flip_coupling(6, 4, 0, 0.05, 2, control=True)
+    _, _, groups, _ = build_case(6, 4, 0, "alpha_half", 0.05)
+
+    assert all(math.isfinite(value) for value in values)
+    assert torch_ops.ACTIVATIONS["relu"] is shipped
+    assert len(seen) == 2
+    for name, (lr, eps) in seen[0].items():
+        group = next(group for group in groups if group["name"] == name)
+        assert lr == pytest.approx(group["lr"] * probe.LINEAR_LR_FACTOR, rel=1e-12)
+        assert eps == pytest.approx(group["eps"] * probe.LINEAR_EPS_FACTOR, rel=1e-12)
+    with pytest.raises(AttributeError, match="W_b__7"):
+        flip_coupling(6, 4, 0, 0.05, 7, control=True)
+    assert torch_ops.ACTIVATIONS["relu"] is shipped
+
+
+def test_flip_coupling_reports_flips_and_trained_coupling_at_an_interior_block():
+    *_, flips, cotangent, coupling, displacement, difference, fraction = flip_coupling(16, 8, 0, 0.05, 4)
+    assert flips > 0
+    assert cotangent > 0 and coupling > 0 and displacement > 0
+    assert difference > 0 and 0 < fraction < 1
+
+
+def test_flip_coupling_suffix_change_matches_an_autograd_jacobian_of_the_suffix():
+    width, depth, block = 6, 5, 2
+    suffix_op, suffix_frob, *_ = flip_coupling(width, depth, 1, 0.05, block, steps=0)
+    suffixes, trajectories = [], []
+    for sign in (1.0, -1.0):
+        model, x, _, _ = build_case(width, depth, 1, "alpha_half", 0.05)
+        with torch.no_grad():
+            model.params[f"W_b__{block}"].mul_(sign)
+        _, recorded = _forward(model, x, record=True)
+        states = [state.detach().reshape(-1) for state in _states(recorded)]
+
+        def chain(h, model=model, shape=recorded["res"][0].shape):
+            value = h.reshape(shape)
+            for layer in range(block + 1, depth):
+                value = _block_values(model, layer, value)["res"]
+            return value.reshape(-1)
+
+        jacobian = torch.autograd.functional.jacobian(chain, states[block + 1])
+        suffixes.append(_tangent(states[depth]) @ jacobian @ _tangent(states[block + 1]))
+        trajectories.append(states)
+    start = _minimal_rotation(trajectories[0][block + 1], trajectories[1][block + 1])
+    end = _minimal_rotation(trajectories[0][depth], trajectories[1][depth])
+    change = end.T @ suffixes[1] @ start - suffixes[0]
+
+    assert suffix_op == pytest.approx(_norm(change), rel=1e-9)
+    assert suffix_frob == pytest.approx(float(change.norm()) / width ** 0.5, rel=1e-9)
