@@ -4,6 +4,7 @@
    (`adam_momentum_hat_step` and its weights) and the later-step pairing under the cone and persistence conditions
    (`adam_late_pairing`). -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Analysis.Matrix.PosDef
 
 open Finset
 
@@ -134,3 +135,94 @@ theorem adam_momentum_hat_weight_ge (β₁ : ℝ) (h0 : 0 ≤ β₁) (h1 : β₁
   have hp' : 0 ≤ β₁ ^ (k + 1) := pow_nonneg h0 _
   rw [le_div_iff₀ hp]
   nlinarith [sub_pos.2 h1]
+
+/-- Spectral core of Lemma S: with weights `lam ≥ 0`, `c √(∑ lam) ≤ ∑ⱼ √(∑ₖ lam k · f k j²)` whenever
+`c ≤ ∑ⱼ |f k j|` for each `k` with `lam k ≠ 0`. -/
+theorem sum_sqrt_quad_ge_spread {d n : ℕ} (lam : Fin d → ℝ) (f : Fin d → Fin n → ℝ) (c : ℝ)
+    (hlam : ∀ k, 0 ≤ lam k) (hspread : ∀ k, lam k ≠ 0 → c ≤ ∑ j, |f k j|) :
+    c * Real.sqrt (∑ k, lam k) ≤ ∑ j, Real.sqrt (∑ k, lam k * f k j ^ 2) := by
+  set S := ∑ k, lam k with hS
+  have hS0 : 0 ≤ S := sum_nonneg fun k _ => hlam k
+  have hR0 : 0 ≤ ∑ j, Real.sqrt (∑ k, lam k * f k j ^ 2) := sum_nonneg fun _ _ => Real.sqrt_nonneg _
+  rcases hS0.eq_or_lt with h0 | hpos
+  · rw [← h0, Real.sqrt_zero, mul_zero]
+    exact hR0
+  have hsq : 0 < Real.sqrt S := Real.sqrt_pos.2 hpos
+  -- per column: ∑ₖ lam k |f k j| ≤ √S √(∑ₖ lam k f k j²)
+  have hcol : ∀ j, ∑ k, lam k * |f k j| ≤ Real.sqrt S * Real.sqrt (∑ k, lam k * f k j ^ 2) := by
+    intro j
+    rw [← Real.sqrt_mul hS0]
+    apply Real.le_sqrt_of_sq_le
+    have := sum_mul_sq_le_sq_mul_sq univ (fun k => Real.sqrt (lam k)) (fun k => Real.sqrt (lam k) * |f k j|)
+    have e1 : ∑ k, Real.sqrt (lam k) * (Real.sqrt (lam k) * |f k j|) = ∑ k, lam k * |f k j| :=
+      sum_congr rfl fun k _ => by rw [← mul_assoc, Real.mul_self_sqrt (hlam k)]
+    have e2 : ∑ k, Real.sqrt (lam k) ^ 2 = S := sum_congr rfl fun k _ => Real.sq_sqrt (hlam k)
+    have e3 : ∑ k, (Real.sqrt (lam k) * |f k j|) ^ 2 = ∑ k, lam k * f k j ^ 2 :=
+      sum_congr rfl fun k _ => by rw [mul_pow, Real.sq_sqrt (hlam k), sq_abs]
+    rwa [e1, e2, e3] at this
+  have hsum : c * S ≤ ∑ j, ∑ k, lam k * |f k j| := by
+    calc c * S = ∑ k, c * lam k := by rw [hS, mul_sum]
+      _ ≤ ∑ k, ∑ j, lam k * |f k j| := by
+        refine sum_le_sum fun k _ => ?_
+        rw [← mul_sum]
+        rcases (hlam k).eq_or_lt with h | h
+        · simp [← h]
+        · nlinarith [hspread k h.ne']
+      _ = _ := sum_comm
+  have h2 : c * S ≤ Real.sqrt S * ∑ j, Real.sqrt (∑ k, lam k * f k j ^ 2) := by
+    calc c * S ≤ _ := hsum
+      _ ≤ ∑ j, Real.sqrt S * Real.sqrt (∑ k, lam k * f k j ^ 2) := sum_le_sum fun j _ => hcol j
+      _ = _ := (mul_sum ..).symm
+  have : Real.sqrt S * (c * Real.sqrt S) ≤ Real.sqrt S * ∑ j, Real.sqrt (∑ k, lam k * f k j ^ 2) := by
+    calc _ = c * (Real.sqrt S * Real.sqrt S) := by ring
+      _ = c * S := by rw [Real.mul_self_sqrt hS0]
+      _ ≤ _ := h2
+  exact le_of_mul_le_mul_left this hsq
+
+open Matrix in
+/-- Lemma S of `docs/research/gain_cotangent_nondegeneracy.md` §2, the deterministic reduction in the batch
+alignment theorem (Thm 2B) behind `attained step magnitude` (`ATTAINED_STEP_MAGNITUDE`): if every vector `x` in the
+row space of `M` satisfies `ψ √n ‖x‖₂ ≤ ∑ⱼ |xⱼ|`, then `ψ √n ‖M‖_F ≤ ∑ⱼ ‖M eⱼ‖₂` (sum of column norms).
+No probabilistic content. -/
+theorem col_norm_sum_ge_spread {m n : ℕ} (M : Matrix (Fin m) (Fin n) ℝ) (ψ : ℝ)
+    (hspread : ∀ y : Fin m → ℝ, ψ * Real.sqrt n * Real.sqrt (∑ j, (Mᵀ *ᵥ y) j ^ 2) ≤ ∑ j, |(Mᵀ *ᵥ y) j|) :
+    ψ * Real.sqrt n * Real.sqrt (∑ i, ∑ j, M i j ^ 2) ≤ ∑ j, Real.sqrt (∑ i, M i j ^ 2) := by
+  classical
+  set A : Matrix (Fin n) (Fin n) ℝ := Mᴴ * M with hA
+  have hAt : Mᵀ * M = A := by simp [hA]
+  have hH : A.IsHermitian := Matrix.isHermitian_conjTranspose_mul_self M
+  set f : Fin n → Fin n → ℝ := fun k => ⇑(hH.eigenvectorBasis k) with hf
+  set lam := hH.eigenvalues with hlam
+  have hlam0 : ∀ k, 0 ≤ lam k := Matrix.eigenvalues_conjTranspose_mul_self_nonneg M
+  have hnorm : ∀ k, ∑ j, f k j ^ 2 = 1 := fun k => by
+    have := hH.eigenvectorBasis.orthonormal.1 k
+    rw [EuclideanSpace.norm_eq, Real.sqrt_eq_one] at this
+    simpa [hf, sq_abs] using this
+  -- column norms of M are the diagonal of MᵀM = ∑ₖ λₖ fₖ fₖᵀ
+  have hdiag : ∀ j, ∑ i, M i j ^ 2 = ∑ k, lam k * f k j ^ 2 := by
+    intro j
+    have h := congrFun (congrFun hH.spectral_theorem j) j
+    simp only [Unitary.conjStarAlgAut_apply, Matrix.mul_apply, Matrix.diagonal_apply] at h
+    simp only [mul_ite, mul_zero, sum_ite_eq', mem_univ, ite_true, Matrix.star_apply, Function.comp_apply,
+      RCLike.ofReal_real_eq_id, id_eq, star_trivial, Matrix.IsHermitian.eigenvectorUnitary_apply] at h
+    have hjj : A j j = ∑ i, M i j ^ 2 := by simp [hA, Matrix.mul_apply, sq]
+    rw [← hjj, h]
+    exact sum_congr rfl fun k _ => by rw [hf, hlam]; ring
+  have htr : ∑ i, ∑ j, M i j ^ 2 = ∑ k, lam k := by
+    have h1 : A.trace = ∑ i, ∑ j, M i j ^ 2 := by
+      simp only [Matrix.trace, Matrix.diag_apply, hA, Matrix.mul_apply, Matrix.conjTranspose_apply, star_trivial, sq]
+      exact sum_comm
+    have h2 := hH.trace_eq_sum_eigenvalues (𝕜 := ℝ)
+    simp only [RCLike.ofReal_real_eq_id, id_eq] at h2
+    rw [← h1, h2]
+  -- eigenvectors with λ ≠ 0 lie in the row space: f = Mᵀ (λ⁻¹ M f)
+  have hrow : ∀ k, lam k ≠ 0 → ψ * Real.sqrt n ≤ ∑ j, |f k j| := by
+    intro k hk
+    have hmv : A *ᵥ f k = lam k • f k := hH.mulVec_eigenvectorBasis k
+    have hx : Mᵀ *ᵥ ((lam k)⁻¹ • (M *ᵥ f k)) = f k := by
+      rw [Matrix.mulVec_smul, Matrix.mulVec_mulVec, hAt, hmv, smul_smul, inv_mul_cancel₀ hk, one_smul]
+    have := hspread ((lam k)⁻¹ • (M *ᵥ f k))
+    rwa [hx, hnorm k, Real.sqrt_one, mul_one] at this
+  rw [htr]
+  simp_rw [hdiag]
+  exact sum_sqrt_quad_ge_spread lam f _ hlam0 hrow

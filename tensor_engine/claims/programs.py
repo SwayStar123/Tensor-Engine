@@ -1735,6 +1735,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Training.adamT_featureStep_limit_of_rule_le", "Programs.Training.relu_adam_feature_moves",
     "Programs.Training.silu_adam_feature_moves", "Programs.Training.gelu_adam_feature_moves",
     "Programs.Training.adam_first_step_magnitude", "Programs.Training.adam_second_moment_le",
+    "Programs.Training.sum_sqrt_quad_ge_spread", "Programs.Training.col_norm_sum_ge_spread",
     "Programs.Training.adam_late_pairing", "Programs.Training.adam_momentum_hat_step",
     "Programs.Training.adam_momentum_hat_weights_sum", "Programs.Training.adam_momentum_hat_weight_ge",
     "Programs.Training.tail_sum_ge",

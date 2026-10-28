@@ -250,6 +250,8 @@ namespace TensorEngine
 #print axioms Programs.Training.gelu_adam_feature_moves
 #print axioms Programs.Training.adam_first_step_magnitude
 #print axioms Programs.Training.adam_second_moment_le
+#print axioms Programs.Training.sum_sqrt_quad_ge_spread
+#print axioms Programs.Training.col_norm_sum_ge_spread
 #print axioms Programs.Training.adam_late_pairing
 #print axioms Programs.Training.adam_momentum_hat_step
 #print axioms Programs.Training.adam_momentum_hat_weights_sum
