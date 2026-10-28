@@ -11,8 +11,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "NormAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Grad",
-                "TensorEngine.Proofs.NormAdam.Moments",
+LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Moments",
                 "TensorEngine.Proofs.NormAdam.Observables",
                 "TensorEngine.Proofs.NormAdam.Limit",
                 "TensorEngine.Proofs.NormAdam.Rank")

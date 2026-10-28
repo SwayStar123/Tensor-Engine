@@ -1,5 +1,4 @@
 /- Coordinates of the executed normalised network with a trained gain, and its RMS-normalisation backward row. -/
-import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.NormAdam.Construction
 
 open Finset

@@ -1,6 +1,7 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamBatch.Rank
 import TensorEngine.Proofs.AdamRelu.Momentum
+import TensorEngine.Proofs.NetLaw.NormAdam
 import TensorEngine.Proofs.NetLaw.Sgd
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
