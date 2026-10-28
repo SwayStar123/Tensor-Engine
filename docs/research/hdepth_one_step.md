@@ -642,7 +642,8 @@ Thus the coherent route requires `sum_j ||E_j|| <= M`. Lean (any normed ring, `P
 
 An interval bound on an *unweighted* sum of the `E_j` does not bound the product (each `E_j` is weighted by different
 prefixes and suffixes); the incoherent route needs the total norm `B_r` of all ordered `r`-insertion terms, giving
-`K + sum_(r>=1) B_r`. Its status is in the weighted-insertion section below.
+`K + sum_(r>=1) B_r` (Lean: `TensorEngine.StreamTransport.norm_seg_add_le_insertion_parts`). Its status is in the
+weighted-insertion section below.
 
 `experiments.normalized_stream_transport` measures the exact shipped alpha = 1/2 MLP/Adam path in float64 (single
 sample, so the tangent projection on the flattened state is exact). At init and at `t = 0, 1/2, 1` on each of two Adam
@@ -707,9 +708,10 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
    `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
    Lean, `p = 2` (the case item 3 uses; empty intervals included):
-   `TensorEngine.StreamTransport.lintegral_sup_interval_sq_le_of_iIndep` (independent integrable factors in a Banach
-   algebra, mean `λ 1`), via `lintegral_runMax_sq_le` (Doob's L² inequality, derived from Mathlib's weak one) and
-   `lintegral_sup_interval_sq_le`.
+   `TensorEngine.StreamTransport.lintegral_sup_interval_sq_le_of_iIndep` (independent integrable factors, mean `λ 1`,
+   in a second-countable Banach algebra with its Borel σ-algebra, e.g. finite-dimensional operators, or matrices with
+   an operator norm and `borel`), via `lintegral_runMax_sq_le` (Doob's L² inequality, derived from Mathlib's weak
+   one) and `lintegral_sup_interval_sq_le`.
 3. **Per-block moments (proof sketch).** `W_b -> -W_b` flips the first-order term `c(<e, Db e> - ρ)`
    (`ρ = <h, b>/n`); the second `c`-derivative (including that of `R_j`) is dominated by a polynomial `K(n, ε)` in
    `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(E K c^2)` and, with `L c^2 = 1`,
@@ -871,7 +873,8 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
   `sum_j A_(>j)(Omega_j - Omega_(j+1))A_(<j)` equals two boundary terms (norm `<= 2 K max ||Omega|| = O(lambda)`)
   minus `sum_(j<L-1) A_(>j+1)(D_(j+1) Omega_(j+1) - Omega_(j+1) D_j)A_(<j)` (boundary terms `A_(>0) Omega_0` and
   `Omega_L A_(<L-1)`; Lean: `TensorEngine.StreamTransport.rotation_summation_by_parts`). Every `Delta Omega_j`,
-  whatever its parity, has telescoped away. In the remaining terms scalar parts of `D_j` cancel, and the identity parts give the commutator
+  whatever its parity, has telescoped away. In the remaining terms scalar parts of `D_j` cancel, and the identity
+  parts give the commutator
   `P_(j+2)[P_(j+1), Omega_(j+1)]P_j = theta P_(j+2)(e_(j+1) d^T + d e_(j+1)^T)P_j` (`Omega_(j+1) = theta(d e^T -
   e d^T)`), which is `O(c lambda)` because `P_(j+2) e_(j+1)` and `e_(j+1)^T P_j` are the `O(c)` block increments,
   whose leading part `c N(F)` is odd in `W_b^(j+1)`, `W_b^j`; the `c Y_j` parts are odd likewise. These are the class

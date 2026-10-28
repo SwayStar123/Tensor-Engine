@@ -1,14 +1,10 @@
 /- Deterministic steps of the normalised-stream transport argument (`NORMALIZED_STREAM_TRANSPORT`,
    `docs/research/hdepth_one_step.md`): the perturbation expansion of a trained product of tangent maps
    ("Perturbation reduction and executable probe") and the summation by parts of the frame-rotation term
-   ("Trained weighted-insertion lemma"). Stated in any (normed) ring: matrices with the spectral norm and bounded
+   ("Trained weighted-insertion lemma"). Stated in any (normed) ring: matrices with an operator norm and bounded
    operators on a normed space are instances. -/
-import Mathlib.Analysis.Normed.Ring.Basic
 import Mathlib.Analysis.SpecialFunctions.Exp
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Algebra.BigOperators.Group.Finset.Powerset
-import Mathlib.Tactic.NoncommRing
 
 open Finset
 
@@ -22,7 +18,7 @@ def seg [Monoid R] (A : ℕ → R) (l : ℕ) : ℕ → R
   | 0 => 1
   | k + 1 => A (l + k) * seg A l k
 
-section Ring
+section Monoid
 
 variable [Monoid R]
 
@@ -47,7 +43,7 @@ lemma seg_shift (A : ℕ → R) (l a k : ℕ) : seg (fun j => A (l + j)) a k = s
   | zero => rfl
   | succ k ih => rw [seg_succ, seg_succ, ih, add_assoc]
 
-end Ring
+end Monoid
 
 /-- Factor `j` of the insertion term for the set `S`: the perturbation `E j` if `j ∈ S`, else `A j`. -/
 def pick (A E : ℕ → R) (S : Finset ℕ) (j : ℕ) : R := if j ∈ S then E j else A j
@@ -78,7 +74,7 @@ section Normed
 
 variable [NormedRing R]
 
-lemma norm_nonneg_bound {A : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l + k ≤ L → ‖seg A l k‖ ≤ K) : 0 ≤ K :=
+private lemma bound_nonneg {A : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l + k ≤ L → ‖seg A l k‖ ≤ K) : 0 ≤ K :=
   (norm_nonneg _).trans (hK 0 0 (Nat.zero_le L))
 
 /-- One insertion term with `r = |S|` selections is at most `K^(r+1) Π_(j ∈ S) ||E_j||`, when every contiguous product
@@ -86,7 +82,7 @@ of the `A_j` (including the empty one) has norm at most `K`: the term is `r + 1`
 selected `E_j`. The per-term bound of "Perturbation reduction" (`NORMALIZED_STREAM_TRANSPORT`). -/
 theorem norm_seg_pick_le {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l + k ≤ L → ‖seg A l k‖ ≤ K)
     {S : Finset ℕ} (hS : S ⊆ range L) : ‖seg (pick A E S) 0 L‖ ≤ K ^ (S.card + 1) * ∏ j ∈ S, ‖E j‖ := by
-  have hK0 := norm_nonneg_bound hK
+  have hK0 := bound_nonneg hK
   -- with a trailing block of `k` unselected factors after position `m`
   have key : ∀ m k, m + k ≤ L → ‖seg A m k * seg (pick A E S) 0 m‖ ≤
       K ^ ((S ∩ range m).card + 1) * ∏ j ∈ S ∩ range m, ‖E j‖ := by
@@ -115,9 +111,9 @@ theorem norm_seg_pick_le {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l 
         exact ih (k + 1) (by omega)
   simpa [inter_eq_left.2 hS] using key L 0 (by omega)
 
-/-- The `r`-insertion part (all ordered terms with exactly `r` selections) is at most `K^(r+1) e_r(||E||)`, `e_r` the
-elementary symmetric polynomial of the `||E_j||`, `j < L`: the bound on `B_r` of "Perturbation reduction"
-(`NORMALIZED_STREAM_TRANSPORT`). -/
+/-- The coherent bound `K^(r+1) e_r(||E||)` on `B_r`, the norm of the `r`-insertion part (all ordered terms with
+exactly `r` selections); `e_r` is the elementary symmetric polynomial of the `||E_j||`, `j < L`
+("Perturbation reduction", `NORMALIZED_STREAM_TRANSPORT`). -/
 theorem norm_insertion_part_le {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l + k ≤ L → ‖seg A l k‖ ≤ K) (r : ℕ) :
     ‖∑ S ∈ (range L).powersetCard r, seg (pick A E S) 0 L‖ ≤
       K ^ (r + 1) * ∑ S ∈ (range L).powersetCard r, ∏ j ∈ S, ‖E j‖ := by
@@ -125,6 +121,21 @@ theorem norm_insertion_part_le {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l
   refine (norm_sum_le _ _).trans (sum_le_sum fun S hS => ?_)
   obtain ⟨hsub, hcard⟩ := mem_powersetCard.1 hS
   simpa [hcard] using norm_seg_pick_le hK hsub (E := E)
+
+/-- **Insertion-part bound.** `||Π_j (A_j + E_j)|| <= K + Σ_(r >= 1) B_r`, `B_r` the norm of the `r`-insertion part:
+the incoherent route of "Perturbation reduction" (`NORMALIZED_STREAM_TRANSPORT`), which the measured `B_r` feed. -/
+theorem norm_seg_add_le_insertion_parts {A E : ℕ → R} {L : ℕ} {K : ℝ}
+    (hK : ∀ l k, l + k ≤ L → ‖seg A l k‖ ≤ K) :
+    ‖seg (A + E) 0 L‖ ≤ K + ∑ r ∈ range L, ‖∑ S ∈ (range L).powersetCard (r + 1), seg (pick A E S) 0 L‖ := by
+  have hcard : ∑ S ∈ (range L).powerset, seg (pick A E S) 0 L =
+      ∑ r ∈ range (L + 1), ∑ S ∈ (range L).powersetCard r, seg (pick A E S) 0 L := by
+    rw [← sum_fiberwise_of_maps_to (g := card) (t := range (L + 1)) fun S hS => by
+      simpa [Nat.lt_succ_iff] using card_le_card (mem_powerset.1 hS)]
+    exact sum_congr rfl fun r _ => by rw [powersetCard_eq_filter]
+  rw [seg_add_eq_sum_powerset, hcard, sum_range_succ', powersetCard_zero, sum_singleton, add_comm]
+  refine (norm_add_le _ _).trans (add_le_add ?_ (norm_sum_le _ _))
+  rw [show pick A E ∅ = A from funext fun j => by simp [pick]]
+  exact hK 0 L (by omega)
 
 /-- **Perturbation bound.** If every contiguous product of the `A_j`, `j < L`, including the empty one, has norm at most
 `K`, then `||Π_j (A_j + E_j)|| <= K Π_j (1 + K ||E_j||)`. The coherent bound of "Perturbation reduction"
@@ -146,7 +157,7 @@ theorem norm_seg_add_le {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l +
 `Σ_j ||E_j|| = O(1)`. -/
 theorem norm_seg_add_le_exp {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l + k ≤ L → ‖seg A l k‖ ≤ K) :
     ‖seg (A + E) 0 L‖ ≤ K * Real.exp (K * ∑ j ∈ range L, ‖E j‖) := by
-  have hK0 := norm_nonneg_bound hK
+  have hK0 := bound_nonneg hK
   refine (norm_seg_add_le hK).trans (mul_le_mul_of_nonneg_left ?_ hK0)
   rw [mul_sum, Real.exp_sum]
   exact prod_le_prod₀ (fun j _ => by positivity) fun j _ => by

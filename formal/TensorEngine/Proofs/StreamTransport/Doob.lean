@@ -22,10 +22,25 @@ noncomputable def runMax (f : ℕ → Ω → ℝ) (n : ℕ) (ω : Ω) : ℝ :=
 lemma le_runMax (f : ℕ → Ω → ℝ) {k n : ℕ} (hk : k ≤ n) (ω : Ω) : f k ω ≤ runMax f n ω :=
   le_sup' (fun k => f k ω) (mem_range.2 (Nat.lt_succ_of_le hk))
 
-/-- **Doob's L² maximal inequality**: for a nonnegative submartingale with square-integrable terms,
+lemma runMax_le_sum {f : ℕ → Ω → ℝ} {n : ℕ} {ω : Ω} (h0 : ∀ k, 0 ≤ f k ω) :
+    runMax f n ω ≤ ∑ k ∈ range (n + 1), f k ω := by
+  obtain ⟨k, hk, hMk⟩ := exists_mem_eq_sup' nonempty_range_add_one fun k => f k ω
+  rw [runMax, hMk]
+  exact single_le_sum (fun k _ => h0 k) hk
+
+/-- The running maximum of nonnegative `Lᵖ` functions is in `Lᵖ`. -/
+lemma memLp_runMax {f : ℕ → Ω → ℝ} {n : ℕ} {p : ℝ≥0∞} (hm : ∀ k ≤ n, Measurable (f k))
+    (h0 : ∀ k ω, 0 ≤ f k ω) (hL : ∀ k ≤ n, MemLp (f k) p μ) : MemLp (runMax f n) p μ := by
+  refine (memLp_finsetSum _ fun k hk => hL k (Nat.lt_succ_iff.1 (mem_range.1 hk))).of_le
+    (measurable_range_sup'' hm).aestronglyMeasurable (ae_of_all _ fun ω => ?_)
+  rw [Real.norm_of_nonneg ((h0 0 ω).trans (le_runMax f (Nat.zero_le n) ω)),
+    Real.norm_of_nonneg (sum_nonneg fun k _ => h0 k ω)]
+  exact runMax_le_sum fun k => h0 k ω
+
+/-- **Doob's L² maximal inequality**: for a nonnegative submartingale with `f_n` square integrable,
 `E (max_(k <= n) f_k)² <= 4 E f_n²`. -/
 theorem lintegral_runMax_sq_le [IsFiniteMeasure μ] {𝓕 : Filtration ℕ m0} {f : ℕ → Ω → ℝ}
-    (hsub : Submartingale f 𝓕 μ) (hnn : 0 ≤ f) (n : ℕ) (hL2 : ∀ k ≤ n, MemLp (f k) 2 μ) :
+    (hsub : Submartingale f 𝓕 μ) (hnn : 0 ≤ f) (n : ℕ) (hL2 : MemLp (f n) 2 μ) :
     ∫⁻ ω, ENNReal.ofReal (runMax f n ω ^ 2) ∂μ ≤ 4 * ∫⁻ ω, ENNReal.ofReal (f n ω ^ 2) ∂μ := by
   have hmeas : ∀ k, Measurable (f k) := fun k => (hsub.stronglyMeasurable k).measurable.le (𝓕.le k)
   have hM : Measurable (runMax f n) := measurable_range_sup'' fun k _ => hmeas k
@@ -65,16 +80,14 @@ theorem lintegral_runMax_sq_le [IsFiniteMeasure μ] {𝓕 : Filtration ℕ m0} {
       ← ENNReal.ofReal_mul zero_le_two, ← ENNReal.ofReal_mul zero_le_two, ← ENNReal.ofReal_mul (by norm_num),
       ← ENNReal.ofReal_add (by positivity) (by positivity)]
     exact ENNReal.ofReal_le_ofReal (by nlinarith [sq_nonneg (2 * f n ω - runMax f n ω)])
-  have hfin : X ≠ ⊤ := by
-    have hle : ∀ ω, ENNReal.ofReal (runMax f n ω ^ 2) ≤ ∑ k ∈ range (n + 1), ENNReal.ofReal (f k ω ^ 2) := by
-      intro ω
-      obtain ⟨k, hk, hMk⟩ := exists_mem_eq_sup' nonempty_range_add_one fun k => f k ω
-      rw [runMax, hMk]
-      exact single_le_sum (f := fun k => ENNReal.ofReal (f k ω ^ 2)) (fun _ _ => zero_le) hk
-    refine (lt_of_le_of_lt (lintegral_mono hle) ?_).ne
-    rw [lintegral_finsetSum _ fun k _ => ((hmeas k).pow_const 2).ennreal_ofReal]
-    exact ENNReal.sum_lt_top.2 fun k hk =>
-      (hL2 k (Nat.lt_succ_iff.1 (mem_range.1 hk))).integrable_sq.lintegral_lt_top
+  -- `0 <= f_k <= E[f_n | 𝓕 k]` puts every earlier term in L²
+  have hL2k : ∀ k ≤ n, MemLp (f k) 2 μ := fun k hk =>
+    (hL2.condExp (m := 𝓕 k) (by norm_num)).of_le (hsub.stronglyMeasurable k |>.mono (𝓕.le k)).aestronglyMeasurable
+      ((hsub.ae_le_condExp hk).mono fun ω h => by
+        rw [Real.norm_of_nonneg (hnn k ω), Real.norm_of_nonneg ((hnn k ω).trans h)]
+        exact h)
+  have hfin : X ≠ ⊤ :=
+    ((memLp_runMax (fun k _ => hmeas k) hnn hL2k).integrable_sq.lintegral_lt_top).ne
   have hX2 : X ≤ 2 * ∫⁻ ω, ENNReal.ofReal (f n ω ^ 2) ∂μ + X / 2 := by
     refine hX.trans ?_
     rw [← lintegral_const_mul' 2 _ (by simp), ← lintegral_const_mul' 2 _ (by simp), ENNReal.div_eq_inv_mul,
@@ -110,8 +123,8 @@ forward, `g l m <= E[Y | 𝓕 m]` with `Y = max_(l <= L) g l L` measurable for `
 `E sup_(l <= m <= L) g(l,m)² <= 16 E Z²`: depth enters only through the endpoint.
 Init-suffix item 2 of `docs/research/hdepth_one_step.md` (`NORMALIZED_STREAM_TRANSPORT`), at `p = 2` (its
 `(p/(p-1))^(2p) = 16`): `g l m = |λ|^-(m-l) ||Ã_(m-1)...Ã_l||`, `𝓕 m = σ(Ã_(<m))`, `𝓖 k = σ(Ã_(>=L-k))`,
-`Z = g 0 L`. The two domination hypotheses are the doc's Jensen steps (`E Ã_j = λ I`, independence); they are
-assumed here, not derived. -/
+`Z = g 0 L`. The two domination hypotheses are the doc's Jensen steps (`E Ã_j = λ I`, independence), derived in
+`IndepProduct` (`lintegral_sup_interval_sq_le_of_iIndep`). -/
 theorem lintegral_sup_interval_sq_le [IsFiniteMeasure μ] {𝓕 𝓖 : Filtration ℕ m0} {L : ℕ}
     {g : ℕ → ℕ → Ω → ℝ} {Z : Ω → ℝ} (hg0 : ∀ l m ω, 0 ≤ g l m ω)
     (hgL : ∀ l ≤ L, StronglyMeasurable[𝓕 L] (g l L)) (hZm : StronglyMeasurable[𝓖 L] Z) (hZ : MemLp Z 2 μ)
@@ -136,17 +149,17 @@ theorem lintegral_sup_interval_sq_le [IsFiniteMeasure μ] {𝓕 𝓖 : Filtratio
   have hYm' : Measurable[𝓕 L] Y :=
     @Finset.measurable_range_sup'' ℝ _ Ω (𝓕 L) _ _ _ _ fun l hl => (hgL l hl).measurable
   have hYm : StronglyMeasurable[𝓕 L] Y := hYm'.stronglyMeasurable
-  have hNsum : MemLp (fun ω => ∑ k ∈ range (L + 1), N k ω) 2 μ := memLp_finsetSum _ fun k _ => hN2 k
+  have hNmax : MemLp (runMax N L) 2 μ :=
+    memLp_runMax (fun k _ => (hNsub.stronglyMeasurable k).measurable.le (𝓖.le k)) hN0 fun k _ => hN2 k
   have hY2 : MemLp Y 2 μ := by
-    refine hNsum.of_le (hYm.mono (𝓕.le L)).aestronglyMeasurable ?_
+    refine hNmax.of_le (hYm.mono (𝓕.le L)).aestronglyMeasurable ?_
     filter_upwards [hYN] with ω h
-    rw [Real.norm_of_nonneg (hY0 ω), Real.norm_of_nonneg (sum_nonneg fun k _ => hN0 k ω)]
-    obtain ⟨k, hk, hMk⟩ := exists_mem_eq_sup' nonempty_range_add_one fun k => N k ω
-    exact h.trans ((show runMax N L ω = N k ω from hMk).symm ▸ single_le_sum (fun k _ => hN0 k ω) hk)
+    rw [Real.norm_of_nonneg (hY0 ω), Real.norm_of_nonneg ((hN0 0 ω).trans (le_runMax N (Nat.zero_le L) ω))]
+    exact h
   have hEY : ∫⁻ ω, ENNReal.ofReal (Y ω ^ 2) ∂μ ≤ 4 * ∫⁻ ω, ENNReal.ofReal (Z ω ^ 2) ∂μ := by
     calc ∫⁻ ω, ENNReal.ofReal (Y ω ^ 2) ∂μ ≤ ∫⁻ ω, ENNReal.ofReal (runMax N L ω ^ 2) ∂μ :=
           lintegral_mono_ae (hYN.mono fun ω h => ENNReal.ofReal_le_ofReal (pow_le_pow_left₀ (hY0 ω) h 2))
-      _ ≤ 4 * ∫⁻ ω, ENNReal.ofReal (N L ω ^ 2) ∂μ := lintegral_runMax_sq_le hNsub hN0 L fun k _ => hN2 k
+      _ ≤ 4 * ∫⁻ ω, ENNReal.ofReal (N L ω ^ 2) ∂μ := lintegral_runMax_sq_le hNsub hN0 L (hN2 L)
       _ ≤ _ := mul_le_mul_right
           (lintegral_mono fun ω => condExp_posPart_last 𝓖 hZm (hZ.integrable (by norm_num)) ω) 4
   -- forward: every `g l m` is below `max_m M_m`, `M_m = E[Y | 𝓕 m]⁺`
@@ -161,7 +174,7 @@ theorem lintegral_sup_interval_sq_le [IsFiniteMeasure μ] {𝓕 𝓖 : Filtratio
       ≤ ∫⁻ ω, ENNReal.ofReal (runMax M L ω ^ 2) ∂μ := by
         refine lintegral_mono_ae (hgM.mono fun ω h => iSup_le fun l => iSup_le fun m => iSup_le fun hlm => ?_)
         exact ENNReal.ofReal_le_ofReal (pow_le_pow_left₀ (hg0 l m ω) (h l m hlm) 2)
-    _ ≤ 4 * ∫⁻ ω, ENNReal.ofReal (M L ω ^ 2) ∂μ := lintegral_runMax_sq_le hMsub hM0 L fun k _ => hM2 k
+    _ ≤ 4 * ∫⁻ ω, ENNReal.ofReal (M L ω ^ 2) ∂μ := lintegral_runMax_sq_le hMsub hM0 L (hM2 L)
     _ ≤ 4 * ∫⁻ ω, ENNReal.ofReal (Y ω ^ 2) ∂μ := mul_le_mul_right
         (lintegral_mono fun ω => condExp_posPart_last 𝓕 hYm (hY2.integrable (by norm_num)) ω) 4
     _ ≤ 4 * (4 * ∫⁻ ω, ENNReal.ofReal (Z ω ^ 2) ∂μ) := mul_le_mul_right hEY 4

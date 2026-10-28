@@ -229,6 +229,7 @@ RESEARCH_AREA_REASONS = {
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
+    "StreamTransport": "normalised-stream transport research (NORMALIZED_STREAM_TRANSPORT), not a shipped rule",
 }
 
 
