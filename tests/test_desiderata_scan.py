@@ -26,53 +26,53 @@ EXPECTED_LABELS = (
     | {f"frontend/{model}/{optimizer}" for model in FRONTEND for optimizer in OPTIMIZERS}
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
-CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: HiGHS Infeasible; "
-            "stability and desiderata constraints are infeasible; conflicting rows: {})")
-# CompleteP's literal 1/N score factor caps the scores' change at N^-1 while ALiBi keeps scores_alibi Θ(1): non-lazy
-# scores_alibi / probs is infeasible on width (the relaxation hid it behind a loose Dshared[scores])
-SCORES_SPLIT = ("the stated desiderata conflict with stability ([{}] no alternative of the stability case split "
-                "'Dshared[scores] attains one of its terms' is attainable)")
-# The canonical conflict rows of each stability conflict (the same under every optimizer)
+CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: every case of the "
+            "stability and desiderata constraints is infeasible; conflicting rows: {})")
+# CompleteP's literal 1/N score factor caps the scores' change at N^-1 times the O(1) q / k changes (b_q, b_k: the
+# biased projections), while ALiBi keeps scores_alibi Theta(1): non-lazy scores_alibi is infeasible on width
+SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step, "
+          "with desiderata: scores_alibi's own change is not below its init scale; Dshared[scores] attains one of its "
+          "terms; Dlocal[scores] attains one of its terms")
+# The canonical conflict (rows, then desiderata) of each stability conflict (the same under every optimizer)
 CONFLICT_ROWS = {
+    "completep_transformer": {"width=1": SCORES, "depth=1, width=1": SCORES},
     "deep_transformer_alpha_half": {
         "depth=1": (
-            'stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of '
-            'F[probs]; term of Dlocal[attn]; term of Dlocal[merge]; term of Dlocal[W_o]; change of stream stream;'
-            " residual op 'res_attn' has imposed scale on input 1 (parameters 'W_o', 'W_v', 'ln_attn'); ln_attn's"
-            ' own change is not below its init scale'),
+            "stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of "
+            "F[probs]; term of Dlocal[attn]; term of Dlocal[merge]; term of Dlocal[W_o]; change of stream stream, "
+            "with desiderata: residual op 'res_attn' has imposed scale on input 1 (parameters 'W_o', 'W_v', "
+            "'ln_attn'); ln_attn's own change is not below its init scale"),
         "depth=1, width=1": (
-            'stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of '
-            'F[probs]; term of Dlocal[attn]; term of Dlocal[merge]; term of Dlocal[W_o]; change of stream stream;'
-            " ln_attn's own change is not below its init scale, under the pinned values of sigma[W_o], "
-            'sigma[W_v], sigma[ln_attn]'),
+            "stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of "
+            "F[probs]; term of Dlocal[attn]; term of Dlocal[merge]; term of Dlocal[W_o]; change of stream stream, "
+            "with desiderata: ln_attn's own change is not below its init scale, under the pinned values of "
+            "sigma[W_o], sigma[W_v], sigma[ln_attn]"),
     },
     "dropout_stack_alpha_half": {
         "depth=1": (
-            'stream stream changes by O(1) per step; term of Dshared[ln]; term of Dlocal[W_up]; term of '
-            "Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; change of stream stream; residual op 'res' "
-            "has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln'); ln's own change is not below its "
-            'init scale'),
+            "stream stream changes by O(1) per step; term of Dshared[ln]; term of Dlocal[W_up]; term of "
+            "Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; change of stream stream, with desiderata: "
+            "residual op 'res' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln'); ln's own change "
+            "is not below its init scale"),
         "depth=1, width=1": (
-            'stream stream changes by O(1) per step; term of Dshared[ln]; term of Dlocal[W_up]; term of '
-            "Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; change of stream stream; ln's own change is"
-            ' not below its init scale, under the pinned values of sigma[W_down], sigma[W_up], sigma[ln]'),
+            "stream stream changes by O(1) per step; term of Dshared[ln]; term of Dlocal[W_up]; term of "
+            "Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; change of stream stream, with desiderata: "
+            "ln's own change is not below its init scale, under the pinned values of sigma[W_down], sigma[W_up], "
+            "sigma[ln]"),
     },
     "prenorm_tanh_stack": {
         "depth=1": (
-            'stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of Dshared[W]; change of '
-            "stream stream; residual op 'res' has imposed scale on input 1 (parameter 'W'); W's own change is not"
-            ' below its init scale'),
+            "stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of Dshared[W]; change of "
+            "stream stream, with desiderata: residual op 'res' has imposed scale on input 1 (parameter 'W'); W's "
+            "own change is not below its init scale"),
         "depth=1, width=1": (
-            'stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of Dshared[W]; change of '
-            "stream stream; W's own change is not below its init scale, under the pinned values of sigma[W]"),
+            "stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of Dshared[W]; change of "
+            "stream stream, with desiderata: W's own change is not below its init scale, under the pinned values "
+            "of sigma[W]"),
     },
 }
 CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
-             for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS} | {
-    f"model_zoo/completep_transformer/{optimizer}": {ray: SCORES_SPLIT.format(axis)
-                                                     for ray, axis in (("width=1", "width"),
-                                                                       ("depth=1, width=1", "depth=1, width=1"))}
-    for optimizer in OPTIMIZERS}
+             for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
 
 
 @pytest.mark.slow

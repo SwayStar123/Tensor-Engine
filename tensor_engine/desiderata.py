@@ -210,6 +210,14 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     what = "stability and desiderata constraints"
     index = {v: i for i, v in enumerate(variables)}
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+
+    def infeasible() -> solve.Infeasible:
+        return solve.Infeasible(
+            f"no stable parameterization exists: every case of the {what} is infeasible",
+            axis=axis if isinstance(axis, str) else ray_label(axis),
+            find=lambda: solve._named_conflict(rows, variables, axis, pinned, tuple(pending),
+                                               f"the case split over the {what} reported infeasible"))
+
     try:
         # a node's LPs only steer the search: certified only where a completion returns (`_certify_branches` certifies
         # the tree of a returned solve)
@@ -230,6 +238,8 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
             return solution
         chosen = next((d for d in choices if not _holds(d, index, point, weights)), None)
+    except solve.Infeasible:
+        raise infeasible() from None
     except solve.Unbounded as unbounded:
         if not choices:
             raise
@@ -251,9 +261,7 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         if best is None or key > best[0]:
             best = (key, result)
     if best is None:
-        what = "stability case split" if chosen.family == "stability" else "desideratum"
-        ray = axis if isinstance(axis, str) else ray_label(axis)
-        raise solve.Infeasible(f"[{ray}] no alternative of the {what} '{chosen.why}' is attainable")
+        raise infeasible()
     return best[1]
 
 
@@ -269,9 +277,10 @@ def complete(rows, index: dict[Var, int], weights, order, pinned, choices, solut
     """Complete the relaxed maximum in selected pieces without changing its objectives (``index`` numbers the LP's
     variables; ``weights``: the ray)."""
     from .lp import Polyhedron, rational_point
+    from .solve import _exact_rows
     active = [min(d.alternatives, key=lambda alt: _value(alt, index, point, weights)) for d in choices]
     selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
-    exact = [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
+    exact = _exact_rows([expr for expr, _ in selected], index, weights)
     fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
     pins = {index[v]: value for v, value in pinned.items() if v in index}
     candidate = rational_point(exact[:len(rows)], pins, point)
