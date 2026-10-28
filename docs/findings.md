@@ -8,12 +8,12 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Trained transport: the decoupling lemma fails; the transport assumption is one clause](findings_log.md#2026-10-28--trained-transport-the-decoupling-lemma-fails-the-transport-assumption-is-one-clause)
 - [The alpha-half lr non-linearity is a |lr| kink from ReLU mask flips](findings_log.md#2026-10-28--the-alpha-half-lr-non-linearity-is-a-lr-kink-from-relu-mask-flips)
 - [Infeasible desiderata name a canonical minimal conflict](findings_log.md#2026-10-28--infeasible-desiderata-name-a-canonical-minimal-conflict)
-- [Init transport survives small stream ε > 0 (given (P)); insertions show no width trend to n = 128](findings_log.md#2026-10-27--init-transport-survives-small-stream-ε--0-given-p-insertions-show-no-width-trend-to-n--128)
+- [Init transport survives small stream ε > 0 (given (P)); insertions show no width trend to n = 128](findings_log.md#2026-10-27--init-transport-survives-small-stream-ε--0-given-p-insertions-show-no-width-trend-to-n--128) *(partly superseded)*
 - [Loose change bounds hid attainable desiderata](findings_log.md#2026-10-26--loose-change-bounds-hid-attainable-desiderata)
 - [The α = ½ score read is a forced corner, not a gauge artifact](findings_log.md#2026-10-25--the-α--½-score-read-is-a-forced-corner-not-a-gauge-artifact)
 - [Alpha-half drift is a finite-depth correction](findings_log.md#2026-10-25--alpha-half-drift-is-a-finite-depth-correction)
-- [Init suffix transport is bounded in depth at fixed width](findings_log.md#2026-10-25--init-suffix-transport-is-bounded-in-depth-at-fixed-width)
-- [ReLU flips break lr-proportional block perturbations; weighted insertions stay depth-bounded](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded)
+- [Init suffix transport is bounded in depth at fixed width](findings_log.md#2026-10-25--init-suffix-transport-is-bounded-in-depth-at-fixed-width) *(partly superseded)*
+- [ReLU flips break lr-proportional block perturbations; weighted insertions stay depth-bounded](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded) *(partly superseded)*
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
@@ -30,30 +30,19 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Growing position reductions require parameter-gradient count lineage](findings_log.md#2026-10-22--growing-position-reductions-require-parameter-gradient-count-lineage)
 - [Growing position sums and means have distinct CLT and LLN scales](findings_log.md#2026-10-22--growing-position-sums-and-means-have-distinct-clt-and-lln-scales)
 - [2026-10-22 — Auxiliary first-step statistics require tensor-local extents](findings_log.md#2026-10-22--auxiliary-first-step-statistics-require-tensor-local-extents)
-
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
-
 - [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
-
 - [Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero)
-
 - [Repeated singular values require the continuous divergence weight](findings_log.md#2026-10-22--repeated-singular-values-require-the-continuous-divergence-weight)
-
 - [Confinement aggregation requires an independence assumption](findings_log.md#2026-10-22--confinement-aggregation-requires-an-independence-assumption)
-
 - [Broadcast parameter sums use per-use stated means](findings_log.md#2026-10-22--broadcast-parameter-sums-use-per-use-stated-means)
-
 - [Step-4 trained-logit slope depends on the base learning rate](findings_log.md#2026-10-22--step-4-trained-logit-slope-depends-on-the-base-learning-rate)
 - [Growing head dimension collapses the attend score distinction](findings_log.md#2026-10-22--growing-head-dimension-collapses-the-attend-score-distinction)
-
 - [Structural Gaussian independence removes exact Z-dot terms](findings_log.md#2026-10-22--structural-gaussian-independence-removes-exact-z-dot-terms)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
-
 - [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive) *(superseded)*
-
 - [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
-
 - [Non-uniform RMS gains invalidate the proposed unweighted attention spread bound](findings_log.md#2026-10-22--non-uniform-rms-gains-invalidate-the-proposed-unweighted-attention-spread-bound)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
@@ -313,8 +302,9 @@ Subdominant initialization exponents remain free, while an alternative that rais
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
 the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init the
-bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for L ≥ 115–121 at n ≥ 32) and
-width-uniform up to n^o(1) at stream ε = 0; the trained case is open, its decoupling lemma refuted
+bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for L ≥ 115–118 at n ≥ 32,
+121 at n = 16 with window truncation) and width-uniform up to n^o(1) at stream ε = 0; the trained case is open, its
+decoupling lemma refuted
 ([log](findings_log.md#2026-10-28--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1),
 [log](findings_log.md#2026-10-28--trained-transport-the-decoupling-lemma-fails-the-transport-assumption-is-one-clause),
 [log](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded)).

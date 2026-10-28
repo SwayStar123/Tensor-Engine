@@ -212,10 +212,11 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
 
     def infeasible() -> solve.Infeasible:
+        rows_now, pinned_now, pending_now = list(rows), dict(pinned), tuple(pending)
         return solve.Infeasible(
             f"no stable parameterization exists: every case of the {what} is infeasible",
             axis=axis if isinstance(axis, str) else ray_label(axis),
-            find=lambda: solve._named_conflict(rows, variables, axis, pinned, tuple(pending),
+            find=lambda: solve._named_conflict(rows_now, variables, axis, pinned_now, pending_now,
                                                f"the case split over the {what} reported infeasible"))
 
     try:

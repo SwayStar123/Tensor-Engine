@@ -268,7 +268,7 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "most K for all l < m; the block average (not the minimum) of the inverse branch RMS is at most K, where the branch "
     "RMS is what the normaliser ending the branch divides by (the branch output's own RMS if none ends it); and every "
     "pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, with high probability over a "
-    "random initialization and uniformly in the stated bounded range of the base learning rate, and grows at most "
+    "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
     "subpolynomially in width (`docs/research/hdepth_one_step.md`, Trained weighted-insertion lemma)")
 
 LAYER_NORM_IID = Stated(

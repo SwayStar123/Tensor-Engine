@@ -491,8 +491,12 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = 1 + 0.0495 k
 | r0 z | −5.2 | −5.9 | −5.7 | −5.7 | −3.9 | −6.1 | −5.9 |
 
 - The GLS k is consistent with the theory at every measured depth (z = +0.2, +0.3, +0.3, −0.3; λ ≤ 0.01: +0.8, −0.7,
-  −0.3, −1.4). k = 0 is rejected (χ² 203 on 4 dof); a depth-constant k (−0.43) is only weakly disfavoured (χ² 8.0 on
-  3 dof, p = 0.045), so the depth dependence of k is not itself established.
+  −0.3, −1.4). The GLS z are under-dispersed (Σz² ≈ 0.3 on 4 dof, p ≈ .01), but not because the SE is conservative: on
+  regenerated L = 16 and 64 data (same seeds; k reproduced exactly), 400 null fits each from seed-resampled and from
+  Gaussian data with the measured covariance give sd(z) 1.02–1.10 and 95% coverage 92–96% for k, j and the λ ≤ 0.01 k,
+  and the two depths' k correlate at −.19 under a joint seed bootstrap. The small Σz² is consistent with chance. k = 0
+  is rejected (χ² 203 on 4 dof); a depth-constant k (−0.43) is only weakly disfavoured (χ² 8.0 on 3 dof, p = 0.045), so
+  the depth dependence of k is not itself established.
 - r0 at λ = 0.05 is 4 to 6 SE below 1 + 0.0495 k; the O(λ²) term j ≈ −2 to −5 supplies about a third of r0 − 1. j is
   measured, not derived (it needs λ⁴ in m²: the analytic second and third orders and the next kink order). The r0 z row
   and the λ = 0.05 point use the same seeds and models as the r0 table above, and j is fitted on the same ratios, so
@@ -528,7 +532,7 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = 1 + 0.0495 k
 - The n = 256 means from the drift table (128 seeds; L ≤ 512) are .1630, .1497, .1399, .1331, .1283, .1254, 0.1 to 1.1%
   below the n = 128 means (L=256: −1.1%), the sign the O(1/n) offset predicts; r0 is width-independent within SE (checked at L = 16, 256).
 - The fitted limits (.1168 to .1195) bracket the predicted .1175. TP agrees with both at L = 16..1024 (16 to 32 seeds,
-  above); its old L=512 value (0.108, three seeds) was seed noise.
+  above).
 - The theory ratio for L = 256/16 is 0.780; the measured ratio is .787 to .796 (128 seeds). The earlier 0.70
   (n = 64/128, three seeds, 2026-10-14) was noise.
 - The preregistered verdicts are decided above (finite-depth correction at n = 128, 256); the closed form supplies the
@@ -759,10 +763,11 @@ depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `m
 On the full grid (2 CPU threads, about 1.5 h; exact all-pairs SVD, code unchanged) the supremum does not grow from
 L = 16 to 64 at widths 32 and 64. From L = 64 to 256, difference of means / pooled SE (three seeds) of `max`:
 n = 32: +.27 (init), +.85 (lr .05 step 2), +1.83 (lr .5 step 2); n = 64: -1.4, -1.3, -1.3; n = 128: +.7, +.8, -4.1
-(a decrease; tiny sd). No width grows beyond the seed spread, and per-block `growth` falls ~1/L, so the supremum is
-flat in L. At lr .05 trained endpoints stay within init seed variation; lr .5 reduces the norms. Boundedness in L at init is
-proved at fixed n for stream ε = 0 and, with the per-block bounds (P), with high probability for small
-stream ε > 0 (next two sections; constants explicit since 2026-10-28). The numbers are observations (three seeds).
+(a decrease; tiny sd). No width grows beyond the seed spread, and per-block `growth` falls ~1/L, so the supremum is flat
+in L. At lr .05 trained endpoints stay within init seed variation; lr .5 reduces the norms. Boundedness in L at init is
+proved at fixed n for stream ε = 0 and, with the per-block bounds (P), with high probability for small stream ε > 0
+(next two sections; constants explicit since 2026-10-28, except `C_2` and `C_Λ` at stream ε > 0). The numbers are
+observations (three seeds).
 
 ### Init suffix bound (2026-10-25)
 
@@ -785,10 +790,10 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    in a second-countable Banach algebra with its Borel σ-algebra, e.g. finite-dimensional operators, or matrices with
    an operator norm and `borel`), via `lintegral_runMax_sq_le` (Doob's L² inequality, derived from Mathlib's weak
    one) and `lintegral_sup_interval_sq_le`.
-3. **Per-block moments (proof, 2026-10-28; constants in `experiments/normalized_stream_constants.py`).** One block
-   in its frame: `|h|^2 = n`, unit `e ⊥ h`, `c' = c/(1-c)`, branch output `b` (`|b|^2 = nβ^2 <= n`), `g = Db e`,
-   `a = <e,g>`, `ρ = <h,b>/n`, `σ = <b,e>`, `τ = <h,g>`, `ν = <b,g>`, `N' = 1 + 2c'ρ + c'^2β^2 >= (1-c')^2`,
-   `G_p = E|g|^p`, `μ_2 = E|Ãe|^2`.
+3. **Per-block moments (proof up to quadrature error, 2026-10-28; constants in
+   `experiments/normalized_stream_constants.py`).** One block in its frame: `|h|^2 = n`, unit `e ⊥ h`, `c' = c/(1-c)`,
+   branch output `b` (`|b|^2 = nβ^2 <= n`), `g = Db e`, `a = <e,g>`, `ρ = <h,b>/n`, `σ = <b,e>`, `τ = <h,g>`,
+   `ν = <b,g>`, `N' = 1 + 2c'ρ + c'^2β^2 >= (1-c')^2`, `G_p = E|g|^p`, `μ_2 = E|Ãe|^2`.
    1. *Exact forms* (tested to 1e-12 on the shipped block): `|Ãe|^2 = (|e + c'g|^2 - c'^2ζ^2/(nN'))/N'`,
       `ζ = σ + τ + c'ν`. With `d` the unit normal to `h` in span(h, b), `p = <d,e>`, `C = cos θ = (1+c'ρ)/√N'` and
       `S = sin θ = c'√(β^2-ρ^2)/√N'`: `<Re, Ae> = (1 + c'a + (C-1)p(p + c'<d,g>) - S p c'<h,g>/√n)/√N'`. It is
@@ -836,9 +841,9 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `P(sup > t) <= K^trunc/t² + L √(2/π) n 2^-n ε^{1/4}`. The k = 2 part `O(n² 2^-n log 1/ε)` stays, so the
    truncated constant is free of ε only up to that log term.
 
-   Branch ε = 1e-12, proved values (`python -m experiments.normalized_stream_constants`; `L_0` = first L with bound
-   `<= 2K_∞`; `sup_L` over `L >= 16`: every L <= 1e5 is evaluated, and beyond it the Doob form is non-increasing in
-   L because `Lc'^2 = (1-c)^-2` and every per-block bound fall with c):
+   Branch ε = 1e-12, proved values up to quadrature error (`python -m experiments.normalized_stream_constants`; `L_0` =
+   first L with bound `<= 2K_∞`; `sup_L` over `L >= 16`: every L <= 1e5 is evaluated, and beyond it the Doob form is
+   non-increasing in L because `Lc'^2 = (1-c)^-2` and every per-block bound fall with c):
 
    | n | G_2 (window) | G_1 | H_2 | M_2 bound | Λ_2 bound | K_∞ | L_0 | sup_L bound | truncated K_∞ |
    |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
@@ -847,11 +852,11 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    | 64 | 1.051 (2.0e-13) | 1.012 | 37.2 | 0.63 | 0.77 | 8.8e3 | 6785 | 3.4e21 | 8.8e3 |
    | 128 | 1.024 (1.6e-32) | 1.006 | 35.5 | 0.41 | 0.69 | 1.2e4 | 6566 | 3.8e21 | 1.2e4 |
 
-   The proof is complete, but the constants are loose. `M_3, Λ_3 ≈ 25, 12` make the bound astronomical at moderate
-   L. Any proof through the endpoint second moment pays `μ_2^L <= E||T_{L<-0}||^2`, and the window enters `μ_2 - 1`
-   at order `c'^2` (sketch: on the window `g` lies along one column of `W_b`, almost orthogonal to `h`). So at
-   n = 16 the untruncated constant carries `e^{28}` from an event of probability `~1e-9` per block. The truncated
-   statement is the useful one there (it needs `n > 4`).
+   Complete up to quadrature error (checked by refinement, not bounded); the constants are loose. `M_3, Λ_3 ≈ 25, 12`
+   make the bound astronomical at moderate L. Any proof through the endpoint second moment pays `μ_2^L <=
+   E||T_{L<-0}||^2`, and the window enters `μ_2 - 1` at order `c'^2` (sketch: on the window `g` lies along one column of
+   `W_b`, almost orthogonal to `h`). So at n = 16 the untruncated constant carries `e^{28}` from an event of probability
+   `~1e-9` per block. The truncated statement is the useful one there (it needs `n > 4`).
    Measured on the shipped path (`--per-block`; mean ± SE over 3 seeds' pooled rows, antithetic `W_b` pairs):
    `(μ_2 - 1)/c'^2` and `(λ - 1)/c'^2` against the sampled exact `c'^2` coefficients of item 3.1,
    `M_2^ex = |g|^2 - β^2 - 4ρ(a-ρ) - (σ+τ)^2/n` and `Λ_2^ex = (3ρ²-β²)/2 - aρ - σ²/(2n) - στ/n` (the rotation gives
@@ -1044,8 +1049,8 @@ only `E f(0,L)^2`, and the product bound of Huang, Niles-Weed, Tropp and Ward (a
 `exp(O((κ log n)^(1/2)))`: subpolynomial in n, which is all an exponent sees; no strong convergence or log-free
 concentration is needed. It is numerically useless: the sampled `v = Σ_j ||Ã_j - λ(c)I||²/λ²` (`--init-only`, column
 `operator_variance`, seeds 0–2; n = 256 at L = 64 seed 0 only) is 13.3 / 14.4 / 14.3 / 15.0 / 15.7 at L = 16 and 10.6 / 10.2 / 10.8 / 10.6 / 11.3 at L = 64 for n = 16 / 32 / 64 / 128 / 256 (seed sd ≤ 3.7, ≤ 0.9 from n = 64):
-consistent with an n-uniform κ, though the L = 16 row rises slowly, and `κ ~ log n` would make the constant
-polynomial in n. It is centred at the large-n `λ(c)`, not the exact mean; at the exact mean `v` is at most
+consistent with an n-uniform κ (the L = 16 row rises slowly) and far below the proved κ (168–432 at n >= 32). It is
+centred at the large-n `λ(c)`, not the exact mean; at the exact mean `v` is at most
 `2(v_sampled + L (λ - λ(c))²/λ²)`. The bound beats `16(n - 1)` only once `log n > 8v`. A usable constant needs strong convergence to the free multiplicative walk,
 which no result covers for ReLU factors. Stream ε > 0 is not upgraded: its factors depend on the radius chain.
 
@@ -1089,14 +1094,14 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
 **Proof sketch (not a proof; its decoupling step (a) is refuted below for the suffix, cotangents and updates).** Split `E_j = C_j + c O_j + F_j + T_j`:
 - `C_j`: `c Delta a`, `Delta W_b` and the no-flip part of `Delta W_a`; `O(lambda/L)` by Adam's entrywise step bound
   (Frobenius `<= n C_t lr`), so at most `K^2 sum ||C_j|| = O(t lambda)`.
-- `c O_j`: terms linear in `W_b^j` at flip sets and inputs fixed by the rest (moved-input flips
-  `sum_(i in S_j) +-b_i a_i^T`, `D(N o F)` at the moved input). They are odd in `W_b^j`, so centred up to (a): the
-  rest depends on `W_b^j`. The sketch assumed that dependence is `O(c)`, costing `O(c^2 L) = O(1)`. For the init
-  suffix and the earlier updates it is not (flip coupling, below; slopes about `c^(1/2)`): ReLU patterns and Adam's
-  sign-like step (shipped ε far below the gradient; at batch 1 the gradient is rank one, so whole rows flip) are
-  Hölder-½ in their inputs. ReLU halves the exponent once more, so the suffix part of the sign average of `c O_j` is
-  `O(c^(3/2))` per block and its triangle-inequality sum grows like `L^(1/4)`. It is itself odd in the downstream
-  signs, so it may still cancel, but only a second-order (chaos) argument can show it.
+- `c O_j`: terms linear in `W_b^j` at flip sets and inputs fixed by the rest (moved-input flips `sum_(i in S_j) +-b_i
+  a_i^T`, `D(N o F)` at the moved input). They are odd in `W_b^j`, so centred up to (a): the rest depends on `W_b^j`.
+  The sketch assumed that dependence is `O(c)`, costing `O(c^2 L) = O(1)`. For the init suffix and the earlier updates
+  it is not (flip coupling, below: they fall more slowly than `O(c)`): ReLU patterns and Adam's sign-like step (shipped
+  ε far below the gradient; at batch 1 the gradient is rank one, so whole rows flip) are Hölder-½ in their inputs. ReLU
+  halves the exponent once more, so the suffix part of the sign average of `c O_j` is `O(c^(3/2))` per block and its
+  triangle-inequality sum grows like `L^(1/4)`. It is itself odd in the downstream signs, so it may still cancel, but
+  only a second-order (chaos) argument can show it.
 - `F_j`: flips selected by block `j`'s own update. Adam's first `W_a^j` step shifts pre-activation `i` by
   `-lr sign(b_i . u_j) ||h||_1 = O(c lambda)`, so `k = O(n c lambda)` units flip with `b_i` biased toward `u_j`; `b_i` and
   `a_i` are independent, so the selected mean `(n^-1/2 u_j/|u_j|)(O(eps n^-1/2) h_j/|h_j|)^T` is removed by the tangent
@@ -1141,7 +1146,7 @@ n = 64 .10 / .38 / .06, .75 / 1.95 / .36; n = 128 .13 / .08 / .13, .27 / .27 / .
 - Width (n = 32 → 64 → 128, L = 16 / 64 / 256): trained / sign is 1.12 / 1.05 / 1.02, 1.13 / 1.15 / .98,
   1.14 / 1.11 / 1.15 at lr .05 and 1.7 / 1.9 / 1.9, 2.3 / 2.3 / 2.1, 2.0 / 2.0 / 2.3 at lr .5; the block-common excess
   (trained − permuted, lr .5) is 1.3 / .9 / .6, .8 / 1.1 / .4, 1.2 / .4 / .5. Neither the ratio nor the excess moves
-  with n beyond seed noise, That fits the width-first
+  with n beyond seed noise. That fits the width-first
   heuristic (`tau(O O^*) ~ delta` has no n factor at fixed `delta`), but n ≤ 256 shows no decay to confirm a limit.
 - The rotation drift's `B_1` is lr-linear at small lr (.035 / .33 / 1.33 at n = 64, L = 64) and flat in `L`, while
   `sum ||T_j||` grows like `L^0.33`–`L^0.42` (L = 16 → 256), below the crude bound's `L^1/2`; the summation by parts
@@ -1173,11 +1178,9 @@ difference in units of the combined SE:
 | 64 | update ratio | .92, .62, .50, .40 (−.15 ± .04) | .63, .28, .18, .075 (−.47 ± .06) | 4.7 SE |
 | 64 | input ratio | .74, .37, .31, .24 (−.13 ± .09) | .49, .26, .15, .070 (−.49 ± .07) | 3.1 SE |
 
-The control reads −.46 to −.63: without the Hölder-½ loss the slope statistic reads about −½. The shipped suffix change,
-cotangent and updates fall more slowly at both widths (3.2–4.8 SE): (a) is refuted for them. The trained input
-departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted there. An earlier L ≤ 256 grid (lr
-.005 / .05 / .5, n up to 128, slopes over L = 16 → 256, uncalibrated) gave the same picture with the trained input
-ratio's departure from −½ at 7 SE for n = 128.
+The control reads −.47 to −.63: without the Hölder-½ loss the slope statistic reads about −½. The shipped suffix change,
+cotangent and updates fall more slowly at both widths (L-slopes −.15 to −.40, 3.2–4.8 SE): (a) is refuted for them. The
+trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted there.
 
 **Status (2026-10-28).**
 - *Exponents.* The α = ½ exponents enter through `|h'_m - h_m| <= K sum_l |own_l|` along the interpolation (Duhamel),
@@ -1232,9 +1235,10 @@ n = 64 / 128 / 256), `B_1` does not.
 |2|16|.36|.47|.70|.98|1.34|
 |2|64|.30|.41|.61|.86|1.21|
 
-`B_2 < B_1` (ratio ≤ .70) at n = 64, two steps, for lr ≤ .16. At step 2 the crossing is lr ≈ .29 (L = 16) and ≈ .35 (L = 64,
-log-interpolated); at step 1 it is near .5 at L = 16 and L = 64 never crosses (.88). `B_r` for r ≥ 3, more than two steps and
-n ≠ 64 are unmeasured, so convergence of `sum B_r` is not established; at lr ≥ .5 and two steps `B_2 > B_1`.
+`B_2 < B_1` (ratio ≤ .70) at n = 64, two steps, for lr ≤ .16. At step 2 the crossing is lr ≈ .29 (L = 16) and ≈ .35 (L =
+64, log-interpolated); at step 1 it is near .5 at L = 16 and L = 64 never crosses (.88). `B_r` for r ≥ 3, more than two
+steps and the intermediate rates at n ≠ 64 are unmeasured, so convergence of `sum B_r` is not established; at lr ≥ .5
+and two steps `B_2 > B_1`.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 
