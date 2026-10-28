@@ -825,6 +825,23 @@ sup by about 1e-12 relative. Unconditionally, `P(r_0 < 1/2) = P(ms(W_e x) < ε/3
 - strong convergence of the product to a free multiplicative walk at `L c² = 1`, uniformly in the number of factors.
   No such result covers non-Gaussian factors with ReLU activation patterns.
 
+Measured (`--suffixes`, shipped path, float64, exact `||T_{L<-0}||` and max over the L suffixes `||T_{L<-l}||`, not all
+intervals; 6 seeds, n = 1024: 2 seeds, the third was OOM-killed; n = 1024 at L = 256 does not fit in memory). Endpoint
+mean ± sd (ginibre null, same n, L, seeds):
+
+| L \ n | 32 | 64 | 128 | 256 | 512 | 1024 |
+|--:|--:|--:|--:|--:|--:|--:|
+|64|2.94±.83 (2.41±.25)|3.29±.78 (2.67±.37)|2.87±.35 (3.06±.14)|2.96±.23 (2.98±.22)|3.14±.16 (3.05±.15)|2.98±.02 (3.03±.14)|
+|256|3.19±.57 (2.41±.47)|2.55±.46 (2.55±.41)|2.71±.30 (2.73±.13)|2.70±.14 (2.90±.18)|2.92±.13 (2.89±.16)|n/a|
+
+The max over suffixes exceeds the endpoint by at most .25 (n = 32) and by ≤ .03 for n ≥ 256. Regression on log2 n
+(all seeds): shipped endpoint +.002 ± .060 (L = 64), −.037 ± .053 (L = 256) per doubling, no trend; the ginibre null
+rises +.14 ± .03 / +.13 ± .04, so the shipped product is above its null at n = 32–64 (by 1–2 sd) and indistinguishable
+from n = 128 on. The all-interval supremum at n = 256, L = 64 (`--init-only`, 3 seeds): 3.06 ± .14 against ginibre
+3.13 ± .07 (n = 512 all-interval was not run: 20 min per seed at n = 256 on 2 threads, ≈ 8× more at 512). So over
+n = 32–1024 at L = 64 and 32–512 at L = 256 the endpoint is flat within seed spread: consistent with an n-uniform bound,
+not a proof (finite seeds; the null itself drifts slowly).
+
 ### Trained weighted-insertion lemma (2026-10-25)
 
 **Gauge.** `E_j = R_(j+1)^T A'_j R_j - A_j`, `R_j` the rotation of the plane of `(h_j, h'_j)` taking the initial to the
@@ -917,8 +934,35 @@ n = 64 .10 / .38 / .06, .75 / 1.95 / .36; n = 128 .13 / .08 / .13, .27 / .27 / .
 resulting second-variation term carries a factor of `delta` (needed for a `lambda` rate rather than `O(1)`). (M2) a
 log-free, width-first operator-norm concentration for the dependent series `sum_j c U_j O_j V_j` (matrix Khintchine
 loses `sqrt(log n)`; free-probability concentration needs Gaussian coefficients, which flip sets are not). The base-lr
-interval (`sum B_r` bounds the product only where `B_2 < B_1`, here lr ≤ .05) is unchecked, and n > 128 is unrun.
-n ≤ 128 shows no trend: consistent with, not evidence for, a width-first limit.
+interval is below.
+n ≤ 256 shows no trend in `B_1`: consistent with, not evidence for, a width-first limit.
+
+**n = 256** (step 2, `B_1` max over intervals, mean ± sd over 3 seeds; nulls over seeds and draws; L = 256 not run: about
+4 h per seed from the L² interval cost, L = 16 took 1 min):
+
+| lr | L | trained | sign | permuted | coherent | own | rotation | `sum ||E_j||` | `B_2` | flips/block |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+|.05|16|1.86±.37|1.69±.29|1.72±.26|9.4|.82|.39|8.9|.69±.15|13.1|
+|.05|64|1.31±.18|1.18±.10|1.21±.14|17.4|.37|.32|14.9|.38±.07|10.6|
+|.5|16|7.46±1.08|3.56±.66|6.09±.89|11.0|2.4|1.5|12.2|10.1±1.9|61.3|
+|.5|64|6.18±1.16|2.68±.16|5.53±.93|18.1|1.3|1.2|21.1|8.2±2.5|55.6|
+
+Trained / sign is 1.10 / 1.11 (lr .05) and 2.1 / 2.3 (lr .5), as at n = 32–128; `B_1` at lr .5, L = 16 is 7.9 / 7.0 / 7.7 / 7.5
+for n = 32 / 64 / 128 / 256, flat. `sum ||E_j||` and flips per block do grow with n (lr .05, L = 16: 7.0 / 7.8 / 8.9 for
+n = 64 / 128 / 256), the product norm does not.
+
+**Base-lr interval** (n = 64, 3 seeds, `B_2 / B_1` of the trained maxima; log grid .05–.5):
+
+| step | L | .05 | .089 | .158 | .281 | .5 |
+|--:|--:|--:|--:|--:|--:|--:|
+|1|16|.22|.32|.45|.66|1.01|
+|1|64|.20|.29|.39|.59|.89|
+|2|16|.36|.47|.70|.98|1.34|
+|2|64|.30|.41|.61|.86|1.21|
+
+At step 2 `B_2 = B_1` at lr ≈ .29 (L = 16) and ≈ .35 (L = 64, log-interpolated); at step 1 near .5. The crossing falls with the
+step count, so the series argument (`B_2 < B_1`, which is only the second ratio: `B_3` is not measured) applies for lr ≲ .15
+(ratio ≤ .7 at two steps), not just ≤ .05; at lr .5 and two steps it fails.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 
