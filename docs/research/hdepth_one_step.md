@@ -845,7 +845,7 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
 `n delta`, stream displacement RMS `delta` = .014 / .13 / .68); `max_j ||E_j|| sqrt L` = 2.8 / 3.6 / 4.8, mean
 .41 / 1.59 / 2.63. `sum_j ||E_j||` grows like `L^0.4`: the coherent route fails at every `lambda`.
 
-**Proof sketch (not a proof; its decoupling step (a) is refuted below for the suffix and the updates).** Split `E_j = C_j + c O_j + F_j + T_j`:
+**Proof sketch (not a proof; its decoupling step (a) is refuted below for the suffix, cotangents and updates).** Split `E_j = C_j + c O_j + F_j + T_j`:
 - `C_j`: `c Delta a`, `Delta W_b` and the no-flip part of `Delta W_a`; `O(lambda/L)` by Adam's entrywise step bound
   (Frobenius `<= n C_t lr`), so at most `K^2 sum ||C_j|| = O(t lambda)`.
 - `c O_j`: terms linear in `W_b^j` at flip sets and inputs fixed by the rest (moved-input flips
@@ -911,26 +911,30 @@ n = 64 .10 / .38 / .06, .75 / 1.95 / .36; n = 128 .13 / .08 / .13, .27 / .27 / .
 
 **Flip coupling (measured 2026-10-28; `--flip-coupling [--control]`).** Two copies differ only by `W_b^j -> -W_b^j` at
 `j = L/2` (an equally likely init), two Adam steps each at lr .05, seeds 0–2. Statistics: the init suffix change
-`||R^T U^- R - U^+||_F / sqrt(n)`; the init cotangent ratio `RMS(u^+ - u^-)/RMS(u^+)` at block j's input; the ratio
+`||R^T U^- R - U^+||_F / sqrt(n)`; the init cotangent ratio `RMS(R^T u^- - u^+)/RMS(u^+)` at block j's output (the cotangent through the suffix,
+carried by the minimal rotation; at the input it would contain block j's own Jacobian, `O(c)` by construction); the ratio
 `||ΔW^+ - ΔW^-||_F / ||ΔW^+||_F` of the earlier blocks' `W_a`, `W_b` updates (the step `a` is omitted); the ratio of
 the trained input coupling `RMS(h'^+ - h'^-)` to the displacement `RMS(h'^+ - h)`. The control runs GELU for ReLU and
-Adam with ε ~100× the gradient (a step linear in the gradient), where every dependence is smooth and so `O(c)`: it
-calibrates the slope statistic. Seed means at L = 16, 64, 256, 1024, then the log-slope from L = 64 to 1024 ± SE:
+Adam with ε times 1e14 (at init ε is 110–370 times the mean and 7–16 times the largest gradient entry, so the step is
+linear in the gradient to within 1/8): smooth, so without the Hölder-½ loss; it reads −½. Seed means at L = 16, 64,
+256, 1024, then the log-slope from L = 64 to 1024 (L = 16 has c = ¼, outside the small-c regime): the difference of
+the seed-mean logs over log 16, with SE from the two seed variances (three seeds each), and the shipped − control
+difference in units of the combined SE:
 
 | n | statistic | shipped | control | slope difference |
 |--:|:--|:--|:--|--:|
 | 32 | suffix change | .58, .46, .32, .15 (−.40 ± .03) | .52, .31, .18, .054 (−.63 ± .03) | 4.8 SE |
-| 32 | cotangent ratio | 1.0, .58, .27, .18 (−.42 ± .05) | .88, .43, .20, .098 (−.53 ± .07) | 1.3 SE |
+| 32 | cotangent ratio | .87, .50, .26, .16 (−.40 ± .03) | .76, .29, .17, .056 (−.60 ± .05) | 3.2 SE |
 | 32 | update ratio | .92, .75, .46, .35 (−.27 ± .01) | .77, .37, .17, .087 (−.52 ± .07) | 3.6 SE |
 | 32 | input ratio | .75, .52, .23, .15 (−.46 ± .03) | .71, .35, .16, .079 (−.52 ± .09) | 0.7 SE |
 | 64 | suffix change | .54, .37, .22, .17 (−.28 ± .06) | .48, .23, .10, .053 (−.53 ± .05) | 3.3 SE |
-| 64 | cotangent ratio | .83, .40, .29, .20 (−.25 ± .04) | .69, .32, .20, .088 (−.46 ± .05) | 3.5 SE |
+| 64 | cotangent ratio | .65, .34, .24, .19 (−.21 ± .05) | .51, .22, .12, .055 (−.49 ± .04) | 4.6 SE |
 | 64 | update ratio | .92, .62, .50, .40 (−.15 ± .04) | .63, .28, .18, .075 (−.47 ± .06) | 4.7 SE |
 | 64 | input ratio | .74, .37, .31, .24 (−.13 ± .09) | .49, .26, .15, .070 (−.49 ± .07) | 3.1 SE |
 
-The control reads −.46 to −.63, so the statistic sees an `O(c)` dependence as slope −½. The shipped suffix change and
-updates fall more slowly at both widths (3.3–4.8 SE): (a) is refuted for them. The cotangent and the trained input
-depart at n = 64 (3.5 and 3.1 SE) but not at n = 32 (1.3 and 0.7 SE): not refuted there. An earlier L ≤ 256 grid (lr
+The control reads −.46 to −.63: without the Hölder-½ loss the slope statistic reads about −½. The shipped suffix change,
+cotangent and updates fall more slowly at both widths (3.2–4.8 SE): (a) is refuted for them. The trained input
+departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted there. An earlier L ≤ 256 grid (lr
 .005 / .05 / .5, n up to 128, slopes over L = 16 → 256, uncalibrated) gave the same picture with the trained input
 ratio's departure from −½ at 7 SE for n = 128.
 
@@ -954,13 +958,13 @@ ratio's departure from −½ at 7 SE for n = 128.
 - *Branch RMS.* Its minimum over L blocks fails at fixed n (`n >~ log L`), but it enters each block's own change once,
   so the assumption now asks only for its block average.
 
-**Open.** (b) at fixed n, uniformly in L. (M1) as stated is refuted for the init suffix and the updates, and for the
-cotangent and the trained input only at n = 64 (flip coupling). The remaining routes need the second-order
+**Open.** (b) at fixed n, uniformly in L. (M1) as stated is refuted for the init suffix, the cotangent through it and
+the updates, and for the trained input only at n = 64 (flip coupling). The remaining routes need the second-order
 cancellation: martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of Pisier–Xu and
-Junge–Xu) need a filtration, and the insertion series has none (each term depends on its prefix and its suffix). The product bound's adapted version (Huang et al., Theorem 7.4) needs each trained
-factor measurable at its own depth with a scalar conditional mean and an almost-sure deviation bound, but backprop makes
-every trained factor depend on the later blocks, and ReLU's degenerate patterns have only polynomial tails at fixed n. A
-matrix Efron–Stein inequality over the block signs needs `sum_j (Z - Z^(j))^2 = O(1)`, which is (a) again. Also open:
+Junge–Xu) need a filtration, and the insertion series has none (each term depends on its prefix and its suffix). The
+product bound's adapted version (Huang et al., Theorem 7.4) needs each factor measurable with respect to a filtration
+in depth, but backprop makes every trained factor depend on the later blocks (its almost-sure deviation bound also
+clashes with ReLU's polynomial tails at fixed n). A matrix Efron–Stein inequality over the block signs needs `sum_j (Z - Z^(j))^2 = O(1)`, which is (a) again. Also open:
 (P_op) and init item 3 beyond sketch level; the base-lr interval (`sum B_r` bounds the product only where
 `B_2 < B_1`, here lr ≤ .05); n > 128.
 
