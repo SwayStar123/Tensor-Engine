@@ -123,9 +123,10 @@ $W_0^T$-vectors measurable (distance to a span $\ge$ distance to $L^2(\mathcal F
 $T\ge2$: $Z^{n\Delta R_{T-1}}$ is not in the $L^2$ span of the earlier readout updates (sign updates with frozen feature
 signs are collinear, so it needs the features' sign flips).
 
-## 4. Adam conditions (finite-dimensional, proved)
+## 4. Adam conditions (finite-dimensional, Lean)
 
-Lean: `formal/TensorEngine/Proofs/Programs/Training/AdamStep.lean`. For D, E ($t\ge2$): $D_j=\sqrt{\hat v_{t,j}}+\epsilon$,
+Lean: `formal/TensorEngine/Proofs/Programs/Training/AdamStep.lean` (B and E on the shipped step `adamDir` /
+`adamUpd`, the rest on abstract sequences). For D, E ($t\ge2$): $D_j=\sqrt{\hat v_{t,j}}+\epsilon$,
 $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 
 - **A (upper):** $|u_j|\le S_t$ (claim `adam_step_bound`).
@@ -134,8 +135,8 @@ $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 - **C (step-1 pairing):** $\sum g_ju_j\ge\sum|g_j|-n\epsilon$ (claim `adam_first_step_pairing`).
 - **D (later pairing):** $\hat m_t=\omega_tg_t+(1-\omega_t)\hat m_{t-1}$, $\omega_t=\frac{1-\beta_1}{1-\beta_1^t}\ge1-\beta_1$
   (`adam_momentum_hat_step`, `adam_momentum_hat_weights_sum`, `adam_momentum_hat_weight_ge`). Under the cone condition
-  $(1-\omega_t)\sum g_t\hat m_{t-1}/D\ge-(1-\theta)\omega_t\sum g_t^2/D$ and persistence
-  $\sum_{j:|g_{t,j}|\ge\rho(G_j+\epsilon)}|g_{t,j}|\ge\varphi\sum|g_{t,j}|$: $\sum g_tu_t\ge\theta\rho\varphi\omega_t\sum|g_t|$
+  $(1-\omega_t)\sum g_t\hat m_{t-1}/D\ge-(1-s)\omega_t\sum g_t^2/D$ (slack $s$) and persistence
+  $\sum_{j:|g_{t,j}|\ge\kappa(G_j+\epsilon)}|g_{t,j}|\ge\rho\sum|g_{t,j}|$: $\sum g_tu_t\ge s\kappa\rho\,\omega_t\sum|g_t|$
   (`adam_late_pairing`). Some condition is necessary (claim `momentum_late_step_no_pairing`).
 - **E (later magnitude):** $\sqrt{\hat v_t}\le G$ (`adam_second_moment_le`), so $|u_{t,j}|\ge|\hat m_{t,j}|/(G_j+\epsilon)$ and
   (A1) at step $t$ follows from $\sum_jw_j\min(|\hat m_{t,j}|/(G_j+\epsilon),1)\ge c$.
