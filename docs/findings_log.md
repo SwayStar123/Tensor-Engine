@@ -40,6 +40,9 @@ move. Derived (heuristic Z-dot): k = −0.62 (L = 16) to −0.35 (L = 1024), lim
 (n = 128, 128 seeds) agree at every depth (|z| ≤ 0.3), k = 0 rejected; a depth-constant k is only weakly disfavoured
 (p = .045). The O(λ²) term (j ≈ −2 to −5) is fitted, not derived. The O(1/n) offset (b ≈ 1.7–2.0/n at n = 128) is
 carried mostly by finite-n fluctuations of the branch and stream RMS normalisations (`linear_movement`); not derived.
+The TP limit calculator (16–32 calculator seeds, virtual width 128) matches the 128-seed measurements at every
+L = 16–1024 (|z| ≤ 0.6; seeds shared across L) and the closed form within 1.3 SE: the earlier L = 512 deficit was
+3-seed noise. Its parities and dependency sets are now bit masks, so memory no longer limits L (3.75 GB at L = 1024).
 
 ## 2026-10-28 — Infeasible desiderata name a canonical minimal conflict
 
