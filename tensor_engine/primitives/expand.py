@@ -9,10 +9,12 @@ from __future__ import annotations
 from .. import rules
 from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound, const
 from .base import Primitive
+from .dependence import Gather
 
 
-class Expand(Primitive):
+class Expand(Gather, Primitive):
     kind = "expand"
     equivariant = True
     affine = True
@@ -90,6 +92,14 @@ class Expand(Primitive):
         ins, outs = op.inputs[0].dims, op.output.dims
         return tuple(j for j, src in enumerate(copy_map(ins, outs))
                      if src is None or (repeated and outs[j] is not ins[src]))
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
+        x = xs[0]
+        copies = ctx.numel(op.output.dims) / ctx.numel(op.inputs[0].dims)
+        k = {n: copies if n == "l1" else 1.0 for n in (x.norm, *x.also)}
+        return OpBound((x.norm,), (const(k[x.norm]),), k[x.norm] * x.size, x.norm, keys=x.keys,
+                       also={n: k[n] * b for n, b in x.also.items()})
 
     def run(self, op, xs, w, ctx):
         return expand_copies(xs[0], op.inputs[0].dims, op.output.dims, ctx.size)

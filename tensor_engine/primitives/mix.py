@@ -26,6 +26,7 @@ from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM
                       WEIGHTED_SUM_VJP)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..lipschitz import OpBound, least
 from .base import ALL, SCALE, Primitive, passes
 
 ORTHOGONAL_TERMS = Stated(
@@ -40,6 +41,18 @@ GRADIENT_INDEPENDENCE = Stated(
     "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
     "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
     "the two are correlated, which the aligned (training) reading takes as complete alignment")
+
+
+def _laid_out(op, step):
+    """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
+    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
+    n_over, n_targets = len(op.attrs["over"]), len(op.attrs.get("targets", ()))
+    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
+    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
+    lead = w.dim() - n_targets - n_over
+    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
+    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
+    return laid_w, laid_x, tuple(range(lead, lead + n_over))
 
 
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
@@ -219,7 +232,36 @@ class Mix(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        w, x, axes = _laid_out(op, step)
+        return zero_unless((w & x).any(axes), step.out_shape)
+
+    def demand(self, op, step, out):
+        # out = sum over the mixed dims of w x, laid out as `mix_values`: each factor is read where the other is not an
+        # exact zero
+        import torch
+        from .dependence import summed_product
+        laid_w, laid_x, axes = _laid_out(op, step)
+        dw, dx = summed_product(out, laid_w, laid_x, axes)
+        order = op.attrs.get("values_order")
+        dw = dw.reshape(step.shapes[0][:2] + (1,) * (op.attrs.get("keys") is not None) + step.shapes[0][2:])
+        if order is not None:
+            dx = dx.reshape([step.shapes[1][i] for i in order]).permute(torch.tensor(order).argsort().tolist())
+        return [dw.reshape(step.shapes[0]), dx.reshape(step.shapes[1])], None
+
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F
+        # ||X||_F, bilinear, so each factor's change times the other's bound; an entry is at most
+        # |c| max_t sum_i |W_it| max |X|
+        w, x = xs
+        c = abs(ctx.factor(op))
+        r = c / math.sqrt(ctx.numel(op.output.dims))
+        column = least(w.size_in("l1"), ctx.numel(op.attrs["over"]) * w.size_in("max"))
+        return OpBound(("rms", "rms"), (r * math.sqrt(w.numel) * x.l2(), r * w.l2() * math.sqrt(x.numel)),
+                       r * w.l2() * x.l2(), keys=x.keys, also={"max": c * column * x.size_in("max")})
+
     def run(self, op, xs, w, ctx):
         values = xs[1]
         if "values_order" in op.attrs:
@@ -247,7 +289,7 @@ class Mix(Primitive):
         uw, ux = sc.uses_of(w), sc.uses_of(x)
         # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
         # uses is the product of the factors'; a single term is the product itself
-        out = Uses(uw.within * ux.within, uw.across * ux.across)
+        out = Uses(uw.within * ux.within, uw.across_matrix * ux.across_matrix)
         single = n == 1
         # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
         # dx_ir = s w_i g_r

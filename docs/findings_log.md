@@ -16,6 +16,151 @@ uniform weights on the same selection give the same slopes within error; along P
 to the count's slope is shared by uniform weights, so it is not the weights; the input-dependent selection or finite
 size may explain it (open). Supersedes the next entry: its uniform-weight premise only fixes constants.
 
+## 2026-10-24 — Lipschitz certificates under the derived rules
+
+`lipschitz.certify` on CPU graph models:
+
+- A 3-layer MLP under the engine's Adam rules, with every matrix on a `Stiefel` manifold: every certified input- and
+  weight-Lipschitz constant is read off the radii (`projected_norms`) and moves by less than 15% from width 32 to 256
+  (`test_mup_stiefel_certificates_do_not_grow_with_width`, one seed). The derived init makes each layer's RMS -> RMS
+  norm width-independent, Modula's "well-normed" condition, here derived rather than chosen.
+- Pre-norm models: without a premise a norm contributes its global constant 1/sqrt(eps) (1e6 at eps = 1e-12), so
+  certificates are vacuous; with the normalisers' input-RMS floors measured on a batch (`measured_floors`) they are
+  finite (one-seed probes, not a regression test).
+- With heads growing with width at a fixed head size, attention's certified constants grow with width even at fixed
+  weight norms: an input in one head's row space puts all of the queries' energy in that head, so its scores can
+  reach Theta(width) given only operator norms. Typical-input transfer does not see this worst case.
+
+## 2026-10-24 — Liveness on the frontier replicas: K3's first depth-read query is dead
+
+Index-level liveness on every frontier replica (trace base sizes, one block per stack) matches the replica modules' own
+zero gradients exactly (`test_liveness_matches_the_replica_modules_gradients`). For the language-model loss alone the
+dead parameters are DeepSeek V4 / V4.1's lightning indexers (they only select keys; the replicas train them through
+their own `keymask.objective`, with it nothing is dead) and Kimi K3's `blocks.0.layers.0.q_mixer`: the first read of
+the first block mixes one source, a softmax over one entry is the constant 1, so its pseudo-query never trains (later
+layers' do). A claim about the published K3 needs its actual first-read sources checked, not the replica's.
+
+## 2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open
+
+Executed per-entry RMS of the projections' gradients (`test_signal_rms_matches_the_executed_backward_signals`, engine
+over executed, width 8, T = 4, 600 passes) contradicted the correlated-operand factors: with keys and values from one
+correlated input (a second attention layer), the query side through their mean correlations, tr(Pi V Pi K), is 0.31 (3x
+low), and the key side without V 1.6x high. Mechanism: the key gradient Sum_t dS_ts q_t needs only E[dS dS^T], so V
+enters exactly as D = c Pi V Pi (exact at uniform weights or exchangeable V; at score RMS 3 and a non-exchangeable V the
+same-row term is 16% off in its off-diagonal part, a Monte Carlo); the query gradient Sum_s dS_ts k_s multiplies dS by
+keys that share each position's input with dS's values and scores, so it needs E[R o (Pi R Pi)] of the realised position
+correlations R (repeated positions, as lookups and sharp attention make, add coherently), which V and K do not fix.
+Shipped: V on the key side, independent keys and values on the query side (`SCORE_ROWS`). RMS now (W_q / W_k / W_v):
+dense 0.85 / 1.01 / 0.90, lookup 1.09 / 1.03 / 0.97, second layer 1.11 / 0.92 / 1.07 (1800 passes). Normalised
+covariances at 1800 passes (relative Frobenius error of the within-sequence matrix, W_q / W_k / W_v): T = 4 i.i.d. 4.6 /
+2.4 / 7.9%, skewed 4.8 / 4.3 / 6.1%; T = 8 i.i.d. 7.6 / 3.1 / 8.1%, skewed 10.6 / 3.6 / 7.1% (29% with gamma = 0);
+unmasked 6.5 / 3.7 / 4.0%; head 32 5.4 / 4.0 / 5.5%; lookup 7.4 / 8.0 / 11.4%; second layer 19 / 16 / 18%. Open: W_q's
+between-sequence part at the skewed law (0.10 at width 8, 0.024 at 32, 0.003 at 128: the keys and values share each
+position's input, so for fixed weights dq has a mean along the shared loss gradient); W_v on correlated operands (lookup
+between-sequence 0.23, second layer 18%); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8 / 16, unmasked T
+= 8 0.76; the trend is not resolved at 3 SE: T = 4 against 8 is 1.5 SE, against 16 2.6 SE), W_v's falls with T (0.90 /
+0.85 / 0.79, about 7 SE), W_k's is near 1 (1.01 / 0.98 / 0.96). T = 8's W_q (0.799) is already outside the 20% RMS
+budget, so the T = 8 values are pinned. The query side's cross-row term gamma is resolved executed (paired, T = 8
+skewed: 0.29 without against 0.11 with it; T = 16: 0.40 against 0.20); at T = 16 the skewed law degrades (W_q within
+20%, W_v within 14%, W_v between 1.36 against a 1.06 budget).
+
+## 2026-10-23 — Steepest descent in the derived norm leaves no width or depth in the lr
+
+`dual.DUAL` steps every parameter by the unit-norm dual of its derived norm (`param_geometry.ParamNorm`). On the
+reference transformer and MLP every derived lr exponent is 0 in width and depth (residual multiplier L^-1): the step
+already carries the sqrt(fan_out / fan_in) Muon's lr holds, so the lr's exponents are only what the engine adds (batch,
+duration, stated alignment). This matches Modula's GPT (per-atom targets width- and depth-independent, branch 1/(2L));
+Modula's plain MLP gives each layer 1/L (masses split a fixed budget), a Modula choice the engine does not share
+(`tests/references.py`). CPU conformance under DUAL holds on the transformer and the depth_read, shortconv, pool, sink
+and grouped cases, but for grouped W_o along the heads axis at the case's 4-16 heads: its output change slopes
+-0.26 per doubling of heads (Muon -0.15, inside the tolerance) and flattens to the engine's 0 past 16 heads (-0.09,
+-0.10, +0.01, -0.04 up to 256; Muon alike). The crossover does not depend on positions per step (the same at 32 and 512). DUAL's steeper
+crossover enters through the embedding's unit-RMS-column step (Muon with only that step swapped: -0.23). Its cause is
+open.
+
+## 2026-10-23 — A normalised-update default buys maximality, not safety
+
+Should a step normalised in its parameter's operator norm (Modula's `normalize`, `docs/papers/modular_norm.md`) be
+the default, with the plain derived exponents as an expert mode? Not as a global default:
+
+- It is not a gauge. Gauges are abc-symmetric and leave the dynamics unchanged; normalising changes the update, so it is
+  an optimizer transform.
+- What each mode assumes. Plain: the update's stated structure (aligned under `derive`; under `derive_for` the
+  optimizer's, e.g. Adam's sign reading with the declared P_eff) and, for SGD, the stated gradient scale. Normalised:
+  that the layer's input has the RMS the bound is taken at (Modula's well-normed atoms, not enforced in training) and
+  an exact or estimated spectral norm per matrix per step (Modula: two power-iteration steps).
+- Per step and layer the plain default is already the worst case. The aligned reading is the largest action an update
+  of a given entry RMS has (Cauchy-Schwarz), and Muon's step is already normalised (operator norm <= 1.21,
+  `UpdateActions`). A declared weaker coherence oversizes if false: under `derive_for(graph, ADAM)`,
+  `Graph(positions=width)` moves a relu MLP's hidden Adam rate from n^-1 to n^-1/2 (readout init n^-1 to n^-3/4).
+  Measured on rank-one steps (ten 3-seed sets, width 64 to 1024), the hidden activation's per-step change then grows as
+  n^0.32 to n^0.49, 0.42 to 0.43 above the default's on the same seeds (flat within -0.1 to 0.07); where the default's
+  alignment fails instead (positions growing with width), its step shrinks (n^-0.25 to n^-0.14): under-learning, not
+  oversizing (`tests/test_update_reading_bound.py`, which also checks the bound over every structure of
+  `rules.update_gains`).
+- Other defaults can fail in the oversizing direction, and normalising does not help them, since a per-layer
+  operator-norm bound does not control downstream amplification: spread attention (sharp heads, sinks), depth
+  coherence (propagated changes read independently over untied blocks), GIA and vanishing Z-dot, momentum
+  noncancellation, the batch / duration factors.
+- Where normalising helps: SGD, a linear transform whose rate rests on the stated gradient scale, which a normalised
+  step removes; and declared or unknown update structures, where it keeps the per-step upper bound and gives a high-rank
+  update a Theta(1) action on generic inputs. Its lower bound still needs the input to overlap the update's row space.
+- Against P0.10 it is not a coefficient: `EngineOptimizer` could execute it, but a stock optimizer given the exported
+  rules could not.
+
+So a normalised step is justified per transform (SGD, declared structures), not as the global default; it belongs
+with the duality-based optimizer (todo 10).
+
+## 2026-10-23 — Orthogonal init changes constants, not exponents
+
+`InitLaw.ORTHOGONAL` draws each member matrix as Haar semi-orthogonal times std sqrt(max(rows, cols)). The rules read an
+init matrix's second moments, equal under both laws by rotation invariance, and its operator norm's order (exactly std
+sqrt(max), against a Gaussian's std (sqrt(rows) + sqrt(cols))), so no exponent changes; the unit-scaling constants'
+Gaussian pre-activation law is exact under Gaussian init and the marginal of an orthogonal W x as max(fan-in, fan-out)
+grows. O(1) constants that change: the operator norm's (1 instead of up to 2), and one the engine computes, the
+first-step constants' Jacobian anisotropy behind a map (`readout_coherence`'s Wishart recursion), which an orthogonal
+map leaves unchanged for fan-in >= fan-out and otherwise moves by Haar-projection moments
+(`step_constants.haar_inv_width`). On the executed model the realised anisotropy differs between the laws as predicted
+(512 logits behind width 64: 0.84 to 1.17 over seed sets against 1.02), though each law's own value is about twice the
+prediction (activation-derivative spread, not counted by either). Orthogonal entries are dependent, so none of this is
+proved; it is tested (exponents along width and depth, unit-scaling and first-step constants, every stored layout). Per
+member matrix only: a slice of a fused matrix (one QKV) is not orthogonal (its operator norm up to sqrt(3) times its
+ideal), nor is a lookup's largest column fixed.
+
+## 2026-10-23 — The query gradient's position covariance is the score rows' second moments
+
+Setting: the next two (older) entries. With dS_t = P_t (dP_t - <P_t, dP_t>), dP_ts = dO_t . v_s, rows independent and
+exchangeable over their visible keys, Lambda the dO row correlation and Pi_t the centring projector on row t's keys:
+E[dS_t dS_t'^T] = Lambda_tt' D_tt', D_tt = beta_t Pi_t (beta = row energy / (n - 1)), D_tt' = gamma_t gamma_t' Pi_t
+Pi_t' (gamma = (1 - E Sum p^2) / (n - 1)) for independent keys and values (`softmax.ScoreRows`; a Monte Carlo of the
+softmax backward under this law checks the algebra, not executed attention). The recorded diagonal growth is the row
+energy at this point's score RMS (about 3, sharp rows); at uniform weights it would fall ((n - 1) / n^2). W_q's kernels
+are now 7-9% off (were 53-83%), R = 3.25 against 3.26-3.30 (was 2.88); W_k is unchanged. Correlated operands: entry
+above.
+
+## 2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row
+
+Setup of the key-gradient entry below (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes;
+`_executed_signal_kernels("W_q", data)` in `tests/step_constants_cases.py`). The engine gives W_q's signal covariance as
+the identity over query positions. Executed, the first position has no signal (one visible key) and the diagonal grows
+with the visible-key count (0, 1.0, 1.5, 1.5). Relative Frobenius error: uses 53% (i.i.d. target law) and 54% (skewed);
+the query-axis loss kernel W_q carries, 53% and 83% (cross-row part 0.35 within and 0.31 between, executed <= 0.19 and
+<= 0.06). The step's coherence R is 2.88 against 3.27-3.30 (+- 0.02), 12-13% low. Measured only at this point. Open
+(todo P0.10.3).
+
+## 2026-10-23 — The key gradient's source-axis covariance is the softmax rows' sum-zero blocks
+
+Square causal attention, T = 4, batch 4, width 8, a skewed target law (a shared loss gradient), 600 executed passes of
+the shipped model (`validate.measure_signals`, jackknife errors; `tests/step_constants_cases.py`). The key gradient
+Sum_t dS_ts q_t has, for independent query rows, the covariance of the rows' sum-zero blocks over their visible keys
+(then `softmax.softmax_source_uses`, now `ScoreRows.source`), with no between-sequence part: within 4% of the executed
+matrix (Frobenius norm), and the step's coherence R = 3.66 against 3.70 +- 0.06 from the executed covariance. Carrying
+W_q's query-axis kernel instead (the earlier rule) gives R = 2.47 and a matrix off by 100%. The value gradient P^T
+Lambda P matches within 8% at the skewed law and 10% +- 3% at the i.i.d. law (including its between-sequence matrix);
+its step coherence is 6-7% below the executed reference (Gram from the i.i.d. law, kernel from the data law) at both
+laws (3.70 against 3.97 +- 0.06 skewed, 3.56 against 3.78 +- 0.03 i.i.d.), unexplained (todo P0.10.3). W_q's own
+covariance does not match (entry above).
+
 ## 2026-10-22 — Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet
 
 For `P` positions selecting `k` of `N` members independently and uniformly, a member's gradient sums over
@@ -55,6 +200,13 @@ the growing reduced positions, the sum's change gains n and the mean's change is
 gain 1 and n^(-1), respectively. This is conditional on
 the stated orthogonality and alignment assumptions. A maximum over a growing count depends on the input law's tail (bounded, Gaussian or heavy-tailed inputs
 differ), and no tail law is stated, so growing maxima remain rejected rather than being assigned exponent zero.
+
+## 2026-10-22 — Auxiliary first-step statistics require tensor-local extents
+
+With unequal query and source lengths, synthetic constants and normalized or interpolated parameter inputs must retain
+the source tensor's position extent and correlation law. Using the query length either rejects valid source paths or
+computes their parameter coherence over the wrong number of uses; exact-zero backward paths retain the same metadata.
+
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map

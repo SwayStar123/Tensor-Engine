@@ -50,17 +50,21 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
+from .init_law import InitLaw
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
+
+if TYPE_CHECKING:
+    from .primitives.softmax import ScoreRows
 
 
 def sign_mean() -> float:
@@ -80,7 +84,10 @@ def chi_mean(k: float) -> float:
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only),
-    mean absolute value and kurtosis (fourth moment over squared second moment)."""
+    mean absolute value and kurtosis (fourth moment over squared second moment). Array-valued fields take no part in
+    equality or repr (numpy equality is elementwise). A score gradient's row structure (``score_rows``) is
+    dropped by every rule that changes its entries (`mixed_gaussian`, `product_stat`, act, dropout, position maps), and a
+    pairwise gradient's ``key_uses`` by `mixed_gaussian`, which every pairwise rule's output passes through."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
@@ -96,13 +103,22 @@ class Stat:
     # backward signals only: Sum over the random linear maps between this tensor and the logits of 1 / (their fan-in), composed
     # as Wishart matrices (`logit_moment`): how far the Gram matrix of the Jacobian to the logits is from isotropic
     inv_width: float = 0.0
-    rows_sum_zero: bool = False         # a gradient on softmax scores: its rows sum to zero along the keys (shift invariance)
-    gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
+    # a parameter's gradient only: the Jacobian's Gram matrix across uses, the i.i.d.-law sweep's signal covariance (None:
+    # ``uses``); intermediate gradients carry none, so merges and position maps need not combine it
+    gram: Uses | None = field(default=None, compare=False, repr=False)
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
     # Number of positions represented by ``uses``. This is distinct from the loss/query length for tensors on a
     # cross-attention source axis.
     positions: int | None = None
+    # The loss-weighted Jacobian kernel on this tensor's position axis.
+    loss_kernel: Uses | None = field(default=None, compare=False, repr=False)
+    # A score gradient's: the second moments of its rows (`softmax.ScoreRows`), which carry its query-axis ``uses``, ``gram``
+    # and ``loss_kernel`` to the operands' gradients on the query and the source axis
+    score_rows: ScoreRows | None = field(default=None, compare=False, repr=False)
+    # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
+    # ``uses`` (None: no key-axis covariance carried)
+    key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -127,12 +143,32 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
-def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
+def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_rows: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
-    input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`)."""
-    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
-    return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
+    input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`);
+    ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out (`haar_inv_width`), else Gaussian."""
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, score_rows=None, key_uses=None)
+    if fan_in is None:
+        return out
+    w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
+         else haar_inv_width(g.inv_width, fan_in, orthogonal_rows))
+    return replace(out, inv_width=w)
+
+
+def restrict_gradient(sc: "StepContext", g: Stat, f: Callable[[np.ndarray], np.ndarray], positions: int) -> Stat:
+    """``g`` after a linear map ``f`` of its position axis onto ``positions`` positions (a slice or a scatter of the
+    covariances), renormalised to unit mean variance, the loss kernel by the signals' factor. A gradient the map leaves no
+    energy stays zero."""
+    u = sc.uses_of(g)
+    within, across = f(u.within), f(u.across_matrix)
+    scale = float(np.diag(within).mean())
+    if g.rms == 0 or scale <= 1e-12:
+        return replace(g, rms=0.0, uses=None, loss_kernel=None, positions=positions, score_rows=None)
+    part = Uses(within / scale, across / scale)
+    kernel = Uses(f(g.loss_kernel.within) / scale, f(g.loss_kernel.across_matrix) / scale) if g.loss_kernel else None
+    return replace(g, rms=g.rms * math.sqrt(scale), rho=part.mean, rho_across=part.across_mean, uses=part,
+                   loss_kernel=kernel, positions=positions, score_rows=None)
 
 
 def wishart_inv_width(w: float, fan_in: float) -> float:
@@ -140,6 +176,19 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     to V logits at normalised second moment V tr(H^2) / tr(H)^2 = 1 + (V + 1) w, a Gaussian map of fan-in n gives
     1 + (V + 1) w' with w' = w (1 + 1/n) + 1/n."""
     return READOUT_COHERENCE.formula(w, fan_in)
+
+
+def haar_inv_width(w: float, fan_in: float, fan_out: float) -> float:
+    """`wishart_inv_width` for an orthogonal init map (`init_law`) of fan-in n, fan-out p: unchanged for n >= p (W W^T
+    is a multiple of the identity), else, from a Haar rank-n projection's second moments with b = n (p - n) / (p (p - 1)
+    (p + 2)), w' = (p / n - p^3 b / n^2) w + (p - n) p / (n (p - 1) (p + 2)) (dropping a relative 2 / (p (V + 1)) of the
+    added constant). The bare map's ratio of expectations, within `readout_coherence`'s approximations; not proved,
+    checked by simulation and on the executed model (`tests/test_init_law.py`)."""
+    n, p = fan_in, fan_out
+    if n >= p:
+        return w
+    b = n * (p - n) / (p * (p - 1) * (p + 2))
+    return (p / n - p ** 3 * b / n ** 2) * w + (p - n) * p / (n * (p - 1) * (p + 2))
 
 
 def logit_moment(stat: Stat, classes: int) -> float:
@@ -153,12 +202,15 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     """The statistics of g times an independent factor x per entry (the gradient of the other factor of a product), summed
     over ``count`` entries: the correlation of the uses is the Hadamard product of g's and x's, a shared gradient stays shared
     in proportion to x's pair correlation, E|g x| = E|g| E|x|, the kurtosis the product of the kurtoses; a sum of several
-    such terms is Gaussian (a random Jacobian)."""
+    such terms is Gaussian (a random Jacobian). The loss kernel takes the same Hadamard factor."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
-    within, across = ug.within * ux.within, ug.across * ux.across
+
+    def times_x(u: Uses | None) -> Uses | None:
+        return None if u is None else Uses(u.within * ux.within, u.across_matrix * ux.across_matrix)
+    uses = times_x(ug)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
-                  rho=mean_offdiagonal(within), rho_across=across, uses=Uses(within, across),
-                  share=g.share * sc.pair_correlation(x), rows_sum_zero=False)
+                  rho=uses.mean, rho_across=uses.across_mean, uses=uses,
+                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
 
 
@@ -167,11 +219,15 @@ def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
     the correlation, with squared weights)."""
     total = sum(e for _, e in parts)
     us = [(sc.uses_of(p), e / total) for p, e in parts]
+    extents = {u.seq for u, _ in us}
+    if len(extents) != 1:
+        raise ValueError(f"cannot mix use correlations with different position extents {sorted(extents)}")
+    extent = us[0][0].seq
     within = sum(w * u.within for u, w in us)
-    across = sum(w * u.across for u, w in us)
-    t = sc.seq_len
-    spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((t, t))) for u, w in us)
-    return Uses(within, across, spread_w, sum(w * w * u.spread_across for u, w in us))
+    across = sum(w * u.across_matrix for u, w in us)
+    spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((extent, extent)))
+                   for u, w in us)
+    return Uses(within, across, spread_w, sum(w * w * u.spread_across_matrix for u, w in us))
 
 
 def gamma_root_var(k: float, nu: float) -> float:
@@ -339,8 +395,8 @@ class GradientLaw:
 
     def nonzero(self) -> float:
         """The number of entries of G that are not identically zero (columns with no use have none; a gradient whose uses cancel
-        exactly, a bias on the keys of a softmax, is zero)."""
-        if self.x is not None and self.uses > 0 and self.effective_uses <= 1e-9 * self.uses:
+        exactly, a bias on the keys of a softmax, is zero: `use_kernels.coherence` makes that structural zero exact)."""
+        if self.x is not None and self.uses > 0 and self.effective_uses == 0:
             return 0.0
         return self.rows * self.active_cols()
 
@@ -424,8 +480,8 @@ class StepResponse:
     # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
-    template: object = field(default=None, compare=False, repr=False)   # its S_D M Lambda (`use_kernels.Coherence.template`)
-    kernel: object = field(default=None, compare=False, repr=False)     # its S_D M
+    template: object = field(default=None, compare=False, repr=False)   # its S_D M (`use_kernels.Coherence.template`)
+    sm: object = field(default=None, compare=False, repr=False)         # its S_D M
 
 
 @dataclass(frozen=True)
@@ -443,6 +499,7 @@ class StepRule:
     uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
     inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
     positions: int | None = None        # output position extent when it is not the first input's
+    rms: float | None = None            # output RMS where it depends on concrete position extents
 
 
 @dataclass
@@ -453,8 +510,12 @@ class StepContext:
     batch: int
     seq_len: int
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
-    loss: Uses | None = None                            # the loss gradient's correlation across uses (`_loss_stat`)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
+    stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+
+    def state(self, assumption: Stated) -> None:
+        """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
+        self.stated[assumption] = None
 
     def uses(self, op, x: Stat | None = None) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
@@ -479,19 +540,18 @@ class StepContext:
         if k <= 1:
             return 0.0
         within = (u.seq - 1) / (k - 1)
-        return within * u.mean + (1 - within) * u.across
+        return within * u.mean + (1 - within) * u.across_mean
 
-    def coherence(self, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
+    def coherence(self, op, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
         """The coherence of the uses of a weight with input ``x`` (``inputs`` dense coordinates; None: a one-hot lookup or a
         constant) and backward signals ``g`` (`use_kernels.coherence`)."""
         ux, ug = self.uses_of(x), self.uses_of(g)
         if ux.seq != ug.seq:
             raise ValueError(f"parameter input has {ux.seq} positions but its gradient has {ug.seq}")
-        if self.loss is not None and self.loss.seq != ux.seq:
-            raise NotImplementedError(
-                f"first-step coherence on a {ux.seq}-position source axis needs the loss/Jacobian covariance "
-                f"transported from {self.loss.seq} query positions")
-        return coherence(ux, ug, self.batch, g.gram, inputs, self.loss)
+        if g.loss_kernel is None:       # the loss seeds one; every backward rule carries or transports it
+            from .primitives.base import UnsupportedFirstStepError
+            raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to its position axis")
+        return coherence(ux, ug, self.batch, g.gram, inputs, gamma=g.loss_kernel)
 
     def constant_uses(self, positions: int | None = None) -> Uses:
         """The uses of the constant 1 (a bias's input): fully correlated."""
@@ -505,9 +565,13 @@ class StepContext:
         n = self.ctx.numel(tensor.dims)
         u = self.uses_of(delta)
         if tensor.encoding == "position_index":     # the batch's signals at one position come from different sequences
-            used = min(self.seq_len, n)
-            energy = self.batch * (1.0 + (self.batch - 1) * u.across)
-            return (Column(used, energy, sum_root(self.batch, delta, u.across)), Column(n - used, 0.0, 0.0, 0.0))
+            positions = _input_positions(tensor, self)
+            if u.seq != positions:
+                raise ValueError(f"{tensor.name}: position-index input has {positions} positions but its gradient has {u.seq}")
+            used = min(positions, n)
+            across = float(np.diag(u.across_matrix).mean())
+            energy = self.batch * (1.0 + (self.batch - 1) * across)
+            return (Column(used, energy, sum_root(self.batch, delta, across)), Column(n - used, 0.0, 0.0, 0.0))
         corr = self.pair_correlation(delta)         # the signals of two random uses
         if self.token_probs is not None:
             if len(self.token_probs) != n:
@@ -671,9 +735,9 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool,
     tr = float(np.trace(sm))
     if tr <= 0:
         return None, (None, None)
-    # the loss gradient's correlation across uses is not applied here (unlike `use_kernels.coherence`): the divergence weights
-    # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions the
-    # loss correlation would weight), and the gain they would normalise is the spectrum's, not tr(S_D M Lambda)
+    # the signals' data-law covariance Gamma is not applied here (unlike `use_kernels.coherence`): the divergence weights
+    # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions Gamma
+    # would weight), and the gain they would normalise is the spectrum's, not tr(S_D Gamma)
     block = project(sm, coh.batch)
     return max(float(law.uses * np.sum(sm * sm.T) / tr ** 2), 1.0), (block, block)
 
@@ -780,11 +844,11 @@ class ParamStep:
 
     @property
     def template(self):
-        """The uses' weights S M Lambda of its coherent logit change and S M (`use_kernels.Coherence.template`, `kernel`; a
-        spectral step's S_D M Lambda and S_D M)."""
+        """The uses' weights S Gamma of its coherent logit change and S M (`use_kernels.Coherence.template`, `sm`; a
+        spectral step's S_D M for both)."""
         if self.response.template is not None:
-            return self.response.template, self.response.kernel
-        return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.kernel)
+            return self.response.template, self.response.sm
+        return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.sm)
 
     def cross_factor(self, other: "ParamStep", uses: float) -> float:
         """The overlap of two parameters' coherent logit changes over their aligned parts: 1 + s s' (R' - 1) with R' the
@@ -792,10 +856,10 @@ class ParamStep:
         itself, `shared_factor`."""
         if other is self:
             return self.shared_factor
-        (a, _), (b, b_kernel) = self.template, other.template
+        (a, _), (b, b_sm) = self.template, other.template
         if a is None or b is None:
             return 1.0
-        return 1.0 + self.share * other.share * (cross_shared(a, b, b_kernel, uses) - 1.0)
+        return 1.0 + self.share * other.share * (cross_shared(a, b, b_sm, uses) - 1.0)
 
     @property
     def gain(self) -> float:
@@ -842,10 +906,13 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
+    init_law: InitLaw = InitLaw.GAUSSIAN
+    rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        """The structural inputs the constants were computed under (the data's laws)."""
+        """What the constants were computed under: the data's laws, the first-step rules' assumptions, the input laws,
+        the init law."""
         def summary(value, correlation=False):
             if value is None or np.ndim(value) == 0:
                 return str(value)
@@ -861,13 +928,17 @@ class StepConstants:
                       "independent zero-mean Gaussian coordinates")
             across = law.rho if law.rho_across is None else law.rho_across
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
-                            f"within={summary(law.uses.within, correlation=True)}, across={law.uses.across:g}, "
-                            f"spread_within={summary(law.uses.spread_within)}, spread_across={law.uses.spread_across:g}")
+                            f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
+                            f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
             return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        return self.data.statements() + inputs + probes
+        orthogonal = (Stated("orthogonal init maps", "the init matrices are orthogonal (`init_law`): their Jacobians' "
+                             "anisotropy follows `haar_inv_width` (Haar moments, tested, not proved); their outputs "
+                             "are read as Gaussian, their marginal as max(fan-in, fan-out) grows"),) \
+            if self.init_law == InitLaw.ORTHOGONAL else ()
+        return self.data.statements() + self.rules_stated + inputs + probes + orthogonal
 
     @property
     def uses(self) -> float:
@@ -1000,7 +1071,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
+        stat = Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt,
+                    y1[1] if rule.rho_across is None else rule.rho_across, uses,
                     spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), positions=positions)
         stats.append(stat)
         rules_.append(rule)
@@ -1013,8 +1085,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     loss_ms = raw / batch ** 2
     # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
-    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw, logits, sc.uses_of(logits))
-    sc.loss = seed.uses
+    seed = _loss_stat(classes, loss_ms, batch, logits.positions, data.targets, classes * raw, logits, sc.uses_of(logits))
     sc.loss_energy = classes * raw
 
     def sweep(seed_stat: Stat) -> list[Stat]:
@@ -1035,7 +1106,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid = _loss_stat(classes, loss_ms, batch, seq_len, None, classes * raw)
+    iid = _loss_stat(classes, loss_ms, batch, logits.positions, None, classes * raw)
     grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
@@ -1068,10 +1139,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
-                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
+                         probe is not None, theory, overridden_inputs=frozenset(input_stats),
+                         init_law=model.ctx.init_law, rules_stated=tuple(sc.stated))
 
 
-def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,
+def _loss_stat(classes: int, ms: float, batch: int, positions: int = 1, target_probs: Sequence[float] | None = None,
                energy: float | None = None, logits: Stat | None = None, uses: Uses | None = None) -> Stat:
     """The cross-entropy gradient's entries (p - onehot(y)) / batch (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
     `cross_entropy_uniform_gradient`; the kurtosis of that two-point law). Its mean over the targets is not zero: E l = p - pi,
@@ -1100,18 +1172,19 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
 
     def deviation(r):
         return np.expm1(s2 * np.asarray(r)) / math.expm1(s2) if s2 > 1e-12 else np.asarray(r) * 1.0
-    t = seq_len
+    t = positions
     if uses is None:
         within = equicorrelated(t, 0.0)
         across = 0.0
     else:
-        within, across = deviation(uses.within), float(deviation(uses.across))
+        within, across = deviation(uses.within), deviation(uses.across_matrix)
     noise = max(energy - follow - skew, 0.0)                    # E |e_y - pi|^2 = 1 - Sum pi^2: independent across uses
     w_within = (noise * np.eye(t) + follow * within + skew * np.ones((t, t))) / energy
     w_across = (follow * across + skew) / energy
     rho = mean_offdiagonal(w_within)
-    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, w_across,
-                Uses(w_within, w_across), positions=seq_len)
+    kernel = Uses(w_within, w_across)
+    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, float(np.asarray(w_across).mean()),
+                kernel, positions=positions, loss_kernel=kernel)
 
 
 def _total(parts: list[Stat]) -> Stat:
@@ -1140,12 +1213,21 @@ def _total(parts: list[Stat]) -> Stat:
     uses = None
     if all(p.uses is not None for p in active_parts):
         uses = Uses(sum(wi * p.uses.within for wi, p in zip(w, active_parts)),
-                    sum(wi * p.uses.across for wi, p in zip(w, active_parts)))
+                    sum(wi * p.uses.across_matrix for wi, p in zip(w, active_parts)))
+    def merged(field: str, combine):
+        carried = [getattr(p, field) is not None for p in active_parts]
+        if any(carried) and not all(carried):
+            raise ValueError(f"merged gradient paths: some carry a {field} and some do not")
+        return combine([getattr(p, field) for p in active_parts]) if all(carried) else None
+    loss_kernel = merged("loss_kernel", lambda ks: Uses(sum(wi * k.within for wi, k in zip(w, ks)),
+                                                        sum(wi * k.across_matrix for wi, k in zip(w, ks))))
+    key_uses = merged("key_uses", lambda vs: sum(wi * v for wi, v in zip(w, vs)))
     return Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                 sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                     for wi, p in zip(w, active_parts)), uses,
                 sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
-                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions)
+                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
+                loss_kernel=loss_kernel, key_uses=key_uses)
 
 
 def _input_stat(t, sc) -> Stat:
@@ -1157,19 +1239,20 @@ def _input_stat(t, sc) -> Stat:
     enc = ENCODINGS[t.encoding]
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
+    positions = _input_positions(t, sc)
     if not enc.selects:
-        return Stat(rms, rho, positions=_input_positions(t, sc))
+        return Stat(rms, rho, positions=positions)
     if enc.from_ids and sc.token_probs is not None:
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:
-        across = enc.identical_across(n, sc.seq_len)
-    positions = _input_positions(t, sc)
+        across = enc.identical_across(n, positions)
     return Stat(rms, rho, rms, 1.0, across, indicator_uses(positions, rho, across), positions=positions)
 
 
 def _input_positions(t, sc) -> int:
     """Concrete position extent of a graph input, or the loss/query extent when it has no traced position lineage."""
-    extents = [extent for (name, _), extent in sc.ctx.position_extents.items() if name == t.name]
-    if len(extents) > 1 and len(set(extents)) != 1:
-        raise ValueError(f"{t.name}: several position axes have different extents {extents}")
+    extents = sc.ctx.input_extents(t.name)
+    if len(extents) > 1:        # its uses are their product, with a correlation over several axes: not derived
+        raise NotImplementedError(f"first-step coefficients of {t.name}: an input with several position axes "
+                                  f"(extents {extents})")
     return extents[0] if extents else sc.seq_len

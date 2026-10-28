@@ -1,6 +1,8 @@
 """Multi-stream residual update ``X'_k = sum_j M_jk X_j + scale * c_k b``."""
 from __future__ import annotations
 
+import math
+
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
@@ -8,6 +10,7 @@ from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXE
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
+from ..lipschitz import OpBound, least
 from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
@@ -250,7 +253,42 @@ class HyperResidual(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
+        lead = mixing.dim() - 2
+        mixed = (mixing.reshape(*mixing.shape, *[1] * (stream.dim() - lead - 1)) & stream.unsqueeze(lead + 1)).any(lead)
+        written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
+        return zero_unless(mixed | written, step.out_shape)
+
+    def demand(self, op, step, out):
+        # out[..., k, :] = sum_j M[..., j, k] X[..., j, :] + scale c[..., k] b[..., :] (`torch_ops.hyper_update`): each
+        # factor is read where the other is not an exact zero
+        from .dependence import reduce_to, summed_product
+        stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
+        lead = mixing.dim() - 2
+        dm, ds = summed_product(out, mixing.reshape(*mixing.shape, *[1] * (stream.dim() - lead - 1)),
+                                stream.unsqueeze(lead + 1), (lead,))
+        laid_write = write.reshape(*write.shape, *[1] * (branch.dim() - lead))
+        laid_branch = branch.unsqueeze(lead)
+        dw = reduce_to(out & laid_branch, laid_write.shape).reshape(write.shape)
+        db = reduce_to(out & laid_write, laid_branch.shape).squeeze(lead)
+        return [ds.squeeze(lead + 1), dm.reshape(mixing.shape), dw, db], None
+
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product
+        # bilinear; an entry is at most max_k sum_j |M_jk| max |X| + |c| max |w| max |b|
+        stream, mixing, write, branch = xs
+        c = abs(ctx.factor(op))
+        r = 1 / math.sqrt(stream.numel)
+        column = least(mixing.size_in("l1"), write.numel * mixing.size_in("max"))
+        return OpBound(("rms",) * 4,
+                       (mixing.l2(), r * math.sqrt(mixing.numel) * stream.l2(),
+                        c * r * math.sqrt(write.numel) * branch.l2(), c * r * math.sqrt(branch.numel) * write.l2()),
+                       r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
+                       also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
+
     def run(self, op, xs, w, ctx):
         from ..torch_ops import hyper_update
         return hyper_update(*xs, factor=ctx.factor(op))

@@ -4,15 +4,19 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+import numpy as np
+
 from .. import rules
 from ..capture import Law
 from ..claims import RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, total_size
-from .base import POSITION, Primitive, passes
+from ..graph import Dim, Graph, Tensor, count_value, total_size
+from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
+from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
+from .dependence import Gather
 
 
-class Reshape(Primitive):
+class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
 
@@ -134,6 +138,28 @@ class Reshape(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # reads its layouts
+
+    def lipschitz(self, op, xs, weight, ctx):
+        x = xs[0]
+        n_in, n_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
+        touched = _touched(op, n_in, n_out)
+        order = op.attrs.get("order")
+        if x.norm == "keys_l1" and order is not None and any(
+                order[i] != i for i in range(len(order)) if i - len(order) not in feature_axes(op.output)):
+            touched = None                            # the key axis may move: its row sums are not kept
+        if touched is None:
+            # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
+            # largest is kept
+            return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
+        if touched == 1 and n_in == n_out:
+            return scaled(x)                          # a slot's entries regrouped
+        # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
+        k = math.sqrt(touched * n_in / n_out)
+        return OpBound(("rms",), (const(k),), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
+                       also={"max": x.size_in("max")})
+
     def run(self, op, xs, w, ctx):
         if op.attrs.get("physical_identity"):
             return xs[0]
@@ -145,33 +171,12 @@ class Reshape(Primitive):
                 if isinstance(value, Dim):
                     return ctx.size(value)
                 if not isinstance(value, tuple):
-                    return value
-                if value[0] == "input":
-                    return ctx.runtime_size(value[1], value[2])
-                operands = [runtime_extent(operand) for operand in value[1:]]
-                if value[0] == "mul":
-                    return math.prod(operands)
-                if value[0] == "floordiv":
-                    return operands[0] // operands[1]
-                if value[0] == "add":
-                    return sum(operands)
-                if value[0] == "conv":
-                    source, kernel, stride, padding, dilation = operands
-                    return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
-                if value[0] == "pool":
-                    source, kernel, stride, padding, dilation, ceil_mode = operands
-                    numerator = source + 2 * padding - dilation * (kernel - 1) - 1
-                    output = (numerator + (stride - 1 if ceil_mode else 0)) // stride + 1
-                    if ceil_mode and (output - 1) * stride >= source + padding:
-                        output -= 1
-                    return output
-                if value[0] == "slice":
-                    source, start, stop, step = operands
-                    return len(range(*slice(start, stop, step).indices(source)))
-                raise ValueError(f"{op.output.name}: unknown runtime extent expression {value[0]!r}")
+                    raise ValueError(f"{op.output.name}: no runtime extent for {value!r}")
+                return ctx.runtime_size(value[1], value[2])
 
-            shape = [-1 if value == "infer" else ctx.size(value) if isinstance(value, Dim)
-                     else runtime_extent(value) for value in op.attrs["physical_shape"]]
+            shape = [-1 if value == "infer" else value if value == "batch" else ctx.size(value)
+                     if isinstance(value, Dim) else count_value(value, runtime_extent)
+                     for value in op.attrs["physical_shape"]]
             if "batch" in shape:
                 batch = shape.index("batch")
                 shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
@@ -213,10 +218,38 @@ class Reshape(Primitive):
         return xs[0]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
+        return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")
+
     def first_step(self, op, xs, y, sc):
-        if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
-            raise NotImplementedError(
-                f"{op.output.name}: selection first-step coefficients require joint gradient moments")
+        if "position_index" in op.attrs:
+            from ..step_constants import StepRule, restrict_gradient
+            from ..use_kernels import Uses
+            source = xs[0]
+            axis, index = op.attrs["position_index"]
+            if axis != 1:
+                raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
+            if np.asarray(index).dtype == bool:
+                raise self._unsupported(op, "boolean position masks have no first-step law")
+            if source.positions is None:
+                raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
+            selected = np.atleast_1d(np.arange(source.positions)[index])
+            selection = np.zeros((len(selected), source.positions))
+            selection[np.arange(len(selected)), selected] = 1.0
+            uses = sc.uses_of(source)
+            within = uses.within[np.ix_(selected, selected)]
+            scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
+            if scale <= 0:
+                raise ValueError(f"{op.output.name}: selected positions carry no variance")
+            out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
+
+            def backward(g):
+                # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
+                return (restrict_gradient(sc, g, lambda m: selection.T @ m @ selection, source.positions),)
+            return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
+                            positions=len(selected), rms=source.rms * math.sqrt(scale))
+        if op.attrs.get("slice") or "physical_index" in op.attrs:
+            raise self._unsupported(op, "non-bijective selection requires first-step gradient statistics")
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
@@ -225,3 +258,27 @@ class Reshape(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _touched(op, n_in: int, n_out: int) -> int | None:
+    """The most input slots one output slot takes entries from (in `Reshape.run`'s order of variants), or None where
+    entries may cross slots untracked."""
+    x, y, attrs = op.inputs[0], op.output, op.attrs
+    fx, fy = feature_axes(x), feature_axes(y)
+    if attrs.get("physical_identity"):
+        return 1 if fx == fy else None                # the same executed tensor
+    if "order" in attrs:                              # a permutation of the axes
+        rank = len(attrs["order"])
+        return 1 if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
+    if fx != trailing(x) or fy != trailing(y) or {"position_index", "physical_index"} & set(attrs):
+        return None
+    if "physical_shape" in attrs:
+        if attrs.get("source_batch_axis") != 0 or attrs["physical_shape"][0] != "batch":
+            return None
+        # per example the slots are consecutive blocks of n_in (n_out) entries: a block of n_out starting at a
+        # multiple of gcd(n_in, n_out) meets at most ceil((n_in - gcd + n_out) / n_in) blocks of n_in
+        g = math.gcd(n_in, n_out)
+        return -(-(n_in - g + n_out) // n_in)
+    if "select" in attrs and len(y.dims) > len(x.dims):
+        return None                                   # the regroup may fold positions in
+    return 1                                          # a regroup (or a feature selection) within the slot

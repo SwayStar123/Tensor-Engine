@@ -160,6 +160,7 @@ EXPECTED_UNSOURCED = frozenset(
     + [("DEPTH_COHERENCE_CLAIMS", ("COMPLETE_D_P", kind)) for kind in ("own", "prop", "multiplier")]
     + [("ATTENTION_LOGIT_SCALE", "MULTIHEAD_LIMITS")]
     + [("ATTENTION_LOGIT_SCALE_HEADS", paper) for paper in ("TP5", "DIT_MUP")]
+    + [("MODULA_GPT", field) for field in ref.MODULA_GPT] + [("MODULA_MLP", field) for field in ref.MODULA_MLP]
 )
 SOURCED_FIELDS = 163  # the count docs/todo.md states
 

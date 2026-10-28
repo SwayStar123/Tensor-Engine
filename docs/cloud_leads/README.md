@@ -6,8 +6,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | Task | State / depends on |
 |---|---|
 | 1 | done (#27, merged 2026-10-25) |
-| 2, 3, 4, 5, 7 | PRs open (#23–#26, #28–#32); landing together through 9 |
-| 9 | integration train for those PRs; start now |
+| 2, 3, 4, 5, 7 | superseded by 9's PR |
+| 9 | PR open (branch `claude/cool-sagan-1yujhw`) |
 | 6 | start now (1 has merged); needs Lean |
 | 8 | after 9 merges (needs `lint()`) |
 | 10 | frontend reach for real HF models; start now; merge master again after 9 lands |

@@ -10,6 +10,8 @@ namespace TensorEngine
 #print axioms rank_one_frobenius_scaling_holds
 #print axioms spectral_entry_scale_identity_holds
 #print axioms spectral_entry_scale_scaling_holds
+#print axioms dual_step_identity_holds
+#print axioms dual_step_scaling_holds
 #print axioms flat_singular_value_identity_holds
 #print axioms flat_singular_value_scaling_holds
 #print axioms gram_eigenvalue_identity_holds
