@@ -148,8 +148,9 @@ ASSUMPTION_DISPOSITIONS = {
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
-    "normalised-stream transport": ("conditional pathwise hypothesis — the init ReLU MLP operator-norm bound rests on "
-                                    "sketched per-block moments; trained and attention bounds remain unproved"),
+    "normalised-stream transport": ("conditional pathwise hypothesis — the init ReLU MLP operator-norm bound is proved "
+                                    "at fixed width, stream eps 0 (research doc, not Lean); trained and attention bounds "
+                                    "remain unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
