@@ -2,7 +2,7 @@
 
    The step-0 gradient of W_V is rank one: every position's backward signal gA_0p = ℓ'_p(f_0p) v̂_0 is a multiple of
    the Gaussian G-var v̂_0 = W_Oᵀ v_0/√n of the transposed use of W_O at step 0 (its event is 0: no Adam history). So
-   the step-1 W_V event at q is G_q(κ v̂_0) (`z_zf21`), with κ_q' = Σ_p P_0,pq' ℓ'_p(f_0p) (`kap`) and
+   the step-1 W_V event at q is G_q(κ v̂_0) (`z_zf21`), with κ_q' = Σ_p P_0,pq' ℓ'_p(f_0p) (`kapW`) and
    G_q(a) = E[ψ(Σ_p a_p H_p) H_q] (`Ostar_fwd`), ψ Adam's first step and H_p = Σ_b x_pb ξ_(emb b) the limit tokens
    (`hTok`); and A_1p = Σ_q P_1,pq (V_0q − η G_q(κ v̂_0)) (`inp_fo1`). -/
 import TensorEngine.Proofs.AttentionAdam.PivotInit
@@ -52,13 +52,14 @@ lemma Ostar_fwd (q : Fin S) (a : Fin (1 * S) → ℝ) :
   funext r
   rw [Subsingleton.elim (⟨r, _⟩ : Fin 1) 0]
 
-/-- κ_q' = Σ_p P_0,pq' ℓ'_p(f_0p): the step-0 W_V gradient at position q' is κ_q' v̂_0 (times H_q'). -/
-def kap (u : ℕ) (q' : Fin S) : ℝ :=
-  ∑ p, causalSoftmaxRow p (fun k => pMom c T u (idx (.sc 0 p k : Slot S d))) q'
-    * c.dl p (pMom c T u (idx (.fm 0 p : Slot S d)))
+/-- The attention weights P_t,pq read from the moments m. -/
+def attnW (m : ℕ → ℝ) (t : ℕ) (p q : Fin S) : ℝ := causalSoftmaxRow p (fun k => m (idx (.sc t p k : Slot S d))) q
 
-lemma z_fm {u t : ℕ} (v : ℕ → ℝ) (p : Fin S) :
-    idealZ c (Ostar c T) v (pMom c T u) (idx (.fm t p : Slot S d)) = pMom c T u (idx (.fm t p : Slot S d)) := by
+/-- κ_r,q = Σ_p P_r,pq ℓ'_p(f_rp): the step-r W_V gradient at position q is κ_r,q (W_O,rᵀ v_r/√n) (times H_q). -/
+def kapW (m : ℕ → ℝ) (r : ℕ) (q : Fin S) : ℝ := ∑ p, attnW (d := d) m r p q * c.dl p (m (idx (.fm r p : Slot S d)))
+
+lemma z_fm {m : ℕ → ℝ} {t : ℕ} (v : ℕ → ℝ) (p : Fin S) :
+    idealZ c (Ostar c T) v m (idx (.fm t p : Slot S d)) = m (idx (.fm t p : Slot S d)) := by
   rw [idealZ_eq]
   simp only [evIdeal, dec_idx, evIdealSlot]
 
@@ -81,12 +82,12 @@ lemma z_za0 {u : ℕ} (v : ℕ → ℝ) : idealZ c (Ostar c T) v (pMom c T u) (i
 /-- The step-1 W_V event at q is G_q(κ v̂_0). -/
 lemma z_zf21 {u : ℕ} (v : ℕ → ℝ) (q : Fin S) :
     idealZ c (Ostar c T) v (pMom c T u) (idx (.zf 2 1 q : Slot S d))
-      = Ostar c T (.fwd 2 q) 1 (fun k => kap c T u (unflat k).2 * v (idx (.bo 0 : Slot S d))) := by
+      = Ostar c T (.fwd 2 q) 1 (fun k => kapW c (pMom c T u) 0 (unflat k).2 * v (idx (.bo 0 : Slot S d))) := by
   rw [z_zf]
   congr 1
   funext k
   have h1 : ((unflat k).1 : ℕ) = 0 := by simp
-  simp only [oHist, lft_two, gVR, gAR, fR, pR, scR, h1, z_fm, z_sc, z_za0, mul_zero, sub_zero, kap, sum_mul]
+  simp only [oHist, lft_two, gVR, gAR, fR, pR, scR, h1, z_fm, z_sc, z_za0, mul_zero, sub_zero, kapW, attnW, sum_mul]
   exact sum_congr rfl fun p _ => by ring
 
 /-- **The step-1 limit input of W_O at p**: A_1p = Σ_q P_1,pq (V_0q − η G_q(κ v̂_0)). -/
@@ -95,7 +96,7 @@ lemma inp_fo1 {u : ℕ} (p : Fin S) (hs : idx (.fo 1 p : Slot S d) ≤ u) (ξ : 
         (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) ξ)
       = ∑ q, causalSoftmaxRow p (fun k => pMom c T u (idx (.sc 1 p k : Slot S d))) q
         * (pRow c T u ξ (idx (.fw 2 q : Slot S d)) - c.adam.η * Ostar c T (.fwd 2 q) 1
-          (fun k => kap c T u (unflat k).2 * pRow c T u ξ (idx (.bo 0 : Slot S d)))) := by
+          (fun k => kapW c (pMom c T u) 0 (unflat k).2 * pRow c T u ξ (idx (.bo 0 : Slot S d)))) := by
   rw [inp_stage c T hs]
   simp only [phiRow, dec_idx, phiSlot, aR, pR, scR, xR]
   refine sum_congr rfl fun q _ => ?_
