@@ -263,12 +263,15 @@ NORM_EPS_DOMINANCE = Stated(
 
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
-    "for a fixed number of optimizer steps and every interpolation point on those steps, every branch output and "
-    "pre-normalisation sum has RMS bounded below by a depth-independent constant, and the operator norm of every "
-    "stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent space at h_m, is bounded "
-    "by a depth-independent constant for all l < m. For random initialization this is a width-first, high-probability "
-    "claim, uniform in depth and in the stated bounded range of the base learning rate; at finite width the branch-RMS "
-    "minimum over L blocks needs n >~ log L even at init (`docs/research/hdepth_one_step.md`, Init suffix bound)")
+    "the operator norm of every stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent "
+    "space at h_m, is at most K for all l < m, and the block average (not the minimum) of the inverse branch-output "
+    "RMS is at most K: (a) at initialization, which fixes the exponents of the response's slope in the base learning "
+    "rate; (b) at every interpolation point of a fixed number of optimizer steps, which makes the stated bounded "
+    "base-lr range free of depth. K is free of depth at each fixed width, with high probability over a random "
+    "initialization, and may grow subpolynomially in width (no exponent sees such a factor). The pre-normalisation RMS "
+    "bound is not assumed: it follows from factor * step <= 1/4 (`docs/research/hdepth_one_step.md`, Trained "
+    "weighted-insertion lemma: (a) holds for a ReLU MLP branch up to per-block moment bounds; (b) is open)")
+
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
