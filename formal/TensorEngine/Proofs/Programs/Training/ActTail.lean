@@ -1,5 +1,5 @@
 /- Tail regularity of ReLU, SiLU and exact GELU (continuity, `φ(z)/z → 1`, `φ' → 1`, monotone on `(0, ∞)`) with their
-   shipped derivatives, used by `adam_moving_event`. -/
+   shipped derivatives, used by `adam_moving_event_iff`. -/
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import TensorEngine.Proofs.Gelu.Pointwise
 import TensorEngine.Proofs.ActLower.Pointwise

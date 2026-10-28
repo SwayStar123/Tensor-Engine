@@ -1,6 +1,6 @@
-/- The readout and hidden momentum of the scalar Adam row at large pre-activation: the readout takes the ε-free Adam
-   direction `tailA` of the loss derivatives θ, the hidden first moment tends to `mLim` (used by
-   `adam_moving_event`). -/
+/- The readout and hidden momentum of the Adam row (batch 1, one repeated input) at large pre-activation: the readout
+   takes the ε-free Adam direction `tailA` of the loss derivatives θ, the hidden first moment of coordinate `j` tends to
+   `mLim` at `x = c_j` (used by `adam_moving_event_iff`). -/
 import Mathlib.Analysis.Real.Sqrt
 
 open Finset

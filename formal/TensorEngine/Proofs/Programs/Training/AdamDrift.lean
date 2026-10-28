@@ -1,5 +1,6 @@
-/- Bounded Adam drift of the scalar row (`B = d = 1`), used by `adam_moving_event`: the bias-corrected step is at most
-   `adamC` whatever the gradients, so the pre-activation and readout drift by at most `η Σ adamC`. -/
+/- Bounded Adam drift of the row with batch 1 and one repeated input, used by `adam_moving_event_iff`: the
+   bias-corrected step is at most `adamC` whatever the gradients, so the pre-activation and readout drift by at most
+   `η Σ adamC`. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.Programs.Training.Adam
 import TensorEngine.Proofs.Programs.Training.AdamT
@@ -10,12 +11,14 @@ noncomputable section
 
 namespace TensorEngine.Programs.Training
 
+variable {d : ℕ}
+
 /-- The gradient-free bound on the bias-corrected Adam step size at step `s`, read off the `rsA` moment bound `momK`
     (cruder than `UpdateActions.adamCS`, whose use would need the `rsA` state matched to an `adamDir` history). -/
 def adamC (β₁ β₂ : ℝ) (s : ℕ) : ℝ := momK β₁ β₂ s * Real.sqrt (1 - β₂ ^ s) / (1 - β₁ ^ s)
 
 /-- The bias-corrected Adam step is bounded by `adamC` whenever `|m| ≤ momK · N`. -/
-theorem rsA_scalar_step_bound {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
+theorem adam_step_le_adamC {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
     (hε : 0 ≤ ε) {s : ℕ} {m N : ℝ} (hN : 0 ≤ N) (hm : |m| ≤ momK β₁ β₂ s * N) (hs : 1 ≤ s) :
     |(m / (1 - β₁ ^ s)) / (N / Real.sqrt (1 - β₂ ^ s) + ε)| ≤ adamC β₁ β₂ s := by
   have ha : 0 < 1 - β₁ ^ s := sub_pos.2 (pow_lt_one₀ hβ₁ hβ₁' (by omega))
@@ -38,40 +41,39 @@ theorem rsA_scalar_step_bound {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ
           mul_le_mul_of_nonneg_left hND hK
       _ = _ := by field_simp
 
-/-- The pre-activation and readout of the scalar row drift by at most `η Σ adamC` (times `|x|`). -/
-theorem rsA_scalar_drift (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (x : ℝ) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-    (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
-    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
-    let S := fun q => rsA φ φ' η ε β₁ β₂ 1 ξ q θ r
-    |hu (S t).u (ξ 0) - hu (S 0).u (ξ 0)| ≤ η * |x| * ∑ q ∈ range t, adamC β₁ β₂ (q + 1) ∧
+/-- With batch 1 and one repeated input `x`, the pre-activation and readout of the row drift by at most
+    `η Σ adamC` (the pre-activation times `Σ_j |x_j|/√d`). -/
+theorem rsA_one_drift (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (x : Fin d → ℝ) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+    (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) :
+    let S := fun q => rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ r
+    |hu (S t).u x - hu (S 0).u x| ≤
+        η * (∑ j, |x j * (1 / Real.sqrt d)|) * ∑ q ∈ range t, adamC β₁ β₂ (q + 1) ∧
       |(S t).v - (S 0).v| ≤ η * ∑ q ∈ range t, adamC β₁ β₂ (q + 1) := by
   dsimp only
-  have hb := rsA_moment_bound φ φ' (d := 1) (η := η) (ε := ε) hβ₁ hβ₁'.le hβ₂ hβ₂' 1 (fun _ _ => x)
+  have hb := rsA_moment_bound φ φ' (η := η) (ε := ε) hβ₁ hβ₁'.le hβ₂ hβ₂' 1 (fun _ => x)
   have hη' : |-η| = η := by rw [abs_neg, abs_of_nonneg hη]
   constructor
-  · rw [← Finset.sum_range_sub (fun q => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) q θ r).u (fun _ => x)), Finset.mul_sum]
+  · rw [← Finset.sum_range_sub (fun q => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ r).u x), Finset.mul_sum]
     refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun q _ => ?_)
-    rw [(rsA_scalar_step φ φ' η ε β₁ β₂ x q θ r).2.2, abs_mul, abs_mul, hη']
-    have h1 := rsA_scalar_step_bound hβ₁ hβ₁' hβ₂ hβ₂' hε (s := q + 1) ((hb (q + 1) θ r).1 0).1
-      ((hb (q + 1) θ r).1 0).2 (Nat.le_add_left 1 q)
-    calc η * |_| * |x| = η * |x| * |_| := by ring
-      _ ≤ _ := mul_le_mul_of_nonneg_left h1 (mul_nonneg hη (abs_nonneg _))
-  · rw [← Finset.sum_range_sub (fun q => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) q θ r).v), Finset.mul_sum]
+    rw [(rsA_one_step φ φ' η ε β₁ β₂ x q θ r).2, abs_mul, hη', mul_assoc, Finset.sum_mul]
+    refine mul_le_mul_of_nonneg_left ((Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun j _ => ?_)) hη
+    rw [abs_mul, mul_comm]
+    exact mul_le_mul_of_nonneg_left (adam_step_le_adamC hβ₁ hβ₁' hβ₂ hβ₂' hε ((hb (q + 1) θ r).1 j).1
+      ((hb (q + 1) θ r).1 j).2 (Nat.le_add_left 1 q)) (abs_nonneg _)
+  · rw [← Finset.sum_range_sub (fun q => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ r).v), Finset.mul_sum]
     refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun q _ => ?_)
-    rw [(rsA_scalar_readout_step φ φ' η ε β₁ β₂ x q θ r).2.2, abs_mul, hη']
-    exact mul_le_mul_of_nonneg_left (rsA_scalar_step_bound hβ₁ hβ₁' hβ₂ hβ₂' hε (s := q + 1) (hb (q + 1) θ r).2.1
+    rw [(rsA_one_readout_step φ φ' η ε β₁ β₂ x q θ r).2.2, abs_mul, hη']
+    exact mul_le_mul_of_nonneg_left (adam_step_le_adamC hβ₁ hβ₁' hβ₂ hβ₂' hε (s := q + 1) (hb (q + 1) θ r).2.1
       (hb (q + 1) θ r).2.2 (Nat.le_add_left 1 q)) hη
 
 /-- The readout moves by the telescoping sum of its bias-corrected Adam steps. -/
-theorem rsA_scalar_readout_telescope (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ)
-    (r : Fin 2 → ℝ) :
-    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
-    let S := fun q => rsA φ φ' η ε β₁ β₂ 1 ξ q θ r
+theorem rsA_one_readout_telescope (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (t : ℕ) (θ : ℕ → ℝ)
+    (r : Fin (d + 1) → ℝ) :
+    let S := fun q => rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ r
     (S t).v - (S 0).v = ∑ q ∈ range t, -η * (((S (q + 1)).mv / (1 - β₁ ^ (q + 1))) /
       ((S (q + 1)).Nv / Real.sqrt (1 - β₂ ^ (q + 1)) + ε)) := by
   dsimp only
-  rw [← Finset.sum_range_sub (fun q => (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) q θ r).v)]
-  exact Finset.sum_congr rfl fun q _ => (rsA_scalar_readout_step φ φ' η ε β₁ β₂ x q θ r).2.2
-
+  rw [← Finset.sum_range_sub (fun q => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ r).v)]
+  exact Finset.sum_congr rfl fun q _ => (rsA_one_readout_step φ φ' η ε β₁ β₂ x q θ r).2.2
 
 end TensorEngine.Programs.Training

@@ -1,5 +1,5 @@
-/- Continuity of the Adam row recursion `rsA` in its initial row, used by `adam_moving_event` to turn a point where
-   the state moves into an open set of such rows. -/
+/- Continuity of the Adam row recursion `rsA` in its initial row, used by `adam_moving_event_iff` to turn a point
+   where the state moves into an open set of such rows. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.Programs.Training.Defs
 
