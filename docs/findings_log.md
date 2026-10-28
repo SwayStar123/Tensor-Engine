@@ -8,28 +8,29 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Supersedes the scope lines of 2026-10-25 "Init suffix transport is bounded in depth at fixed width" and 2026-10-27.
 Init-suffix item 3, the stream-ε bounds (P) and the operator-norm bound (P_op) are now proofs with explicit constants
 (exact Gaussian reduction of the branch moments; numerical quadrature checked by refinement). The dominant tail is the
-one-active-unit window, E|Db e|² ∝ 2^-n √n ε_b^-1/2 (29.5 at n = 16, ε_b = 1e-12): the untruncated n = 16 constants are
-vacuous, window truncation fixes them. With the start block included, the shipped ε = 1e-12 meets the stream ε > 0
-hypotheses for every L ≥ L* = 115–121 at n ≥ 32 (≈10–85× margin; checked densely to L = 2000, monotone tail after).
-P_op holds with κ ≤ 432 (L ≥ 64), bounded uniformly in n ≥ n₀(ε) (measured about 8). With the product bound of Huang,
-Niles-Weed, Tropp and Ward (Theorem 5.1) the stream ε = 0 init constant is 16 max(1, λ^2L) exp(O(√(κ log n))):
-subpolynomial in n, numerically useless. No n(L) is needed at fixed n; branch RMS needs n ≥ log₂(L/δ). Measured: the
-init endpoint shows no n trend at n = 32–1024 (L = 64), but over n ≥ 128 a drift of about 20% is not excluded. Lean
-(p = 2): Doob over intervals for independent products, the perturbation expansion and the rotation summation by
-parts (`TensorEngine.StreamTransport`).
+one-active-unit window, E|Db e|² ∝ 2^-n √n ε_b^-1/2 (window 28.2 of G_2 = 29.5 at n = 16, ε_b = 1e-12): the untruncated
+n = 16 constants are vacuous, window truncation fixes them. With the start block included, the shipped ε = 1e-12 meets
+the stream ε > 0 hypotheses for every L ≥ L* = 115–118 at n ≥ 32 (121 at n = 16 with window truncation; ≈10–85× margin;
+checked densely to L = 2000, monotone tail after). P_op holds with κ ≤ 432 at n ≥ 32, L ≥ 64 (n = 16: 2.8e4, truncated
+560), bounded uniformly in n ≥ n₀(ε) (measured about 8). With the product bound of Huang, Niles-Weed, Tropp and Ward
+(Theorem 5.1) the stream ε = 0 init constant is 16 max(1, λ^2L) exp(O(√(κ log n))): subpolynomial in n, numerically
+useless. No n(L) is needed at fixed n; branch RMS needs n ≥ log₂(L/δ). Measured: the init endpoint shows no n trend at
+n = 32–1024 (L = 64), but over n ≥ 128 a drift of about 20% is not excluded. Lean (p = 2): Doob over intervals for
+independent products, the perturbation expansion and the rotation summation by parts (`TensorEngine.StreamTransport`).
 
 ## 2026-10-28 — Trained transport: the decoupling lemma fails; the transport assumption is one clause
 
 Supersedes the (M1)/(M2) reduction of 2026-10-25 "ReLU flips break lr-proportional block perturbations". Flipping
 W_b at the middle block (shipped Adam path, n = 32 / 64, L = 16–1024, 3 seeds) moves the init suffix, the cotangent
-through it and the earlier Adam updates by about c^½, not O(c): slopes in L differ from a smooth, ε-dominated GELU
-control that reads −½ by 3.2–4.8 SE at both widths (the trained input only at n = 64). ReLU patterns and Adam's
-sign-like step are Hölder-½ in their inputs, so the insertion proof needs a second-order cancellation argument, which
-is open. The engine needs no log-free width-first concentration ((M2)): factors subpolynomial in width change no
-exponent. `NORMALIZED_STREAM_TRANSPORT` is restated as one clause along the interpolation (init included), with a
-block-average, generically defined branch RMS. Init transport alone justifies only the λ → 0 slope; the Θ(1)-lr rule
-needs the trained clause and a second-order or non-cancellation ingredient. Measured: insertion B_1 is flat at n = 256
-(L ≤ 64); B_2 < B_1 (ratio ≤ .7) at n = 64, two steps, lr ≤ .16, crossing at lr ≈ .29–.35.
+through it and the earlier Adam updates by more than O(c): they fall more slowly, L-slopes −.15 to −.40 against a
+smooth, ε-dominated GELU control's −.47 to −.63 (3.2–4.8 SE at both widths; the trained input departs only at n = 64).
+ReLU patterns and Adam's sign-like step are Hölder-½ in their inputs, so the insertion proof needs a second-order
+cancellation argument, which is open. The engine needs no log-free width-first concentration ((M2)): factors
+subpolynomial in width change no exponent. `NORMALIZED_STREAM_TRANSPORT` is restated as one clause along the
+interpolation (init included), with a block-average, generically defined branch RMS. Init transport alone justifies only
+the λ → 0 slope; the Θ(1)-lr rule needs the trained clause and a second-order or non-cancellation ingredient. Measured:
+insertion B_1 is flat at n = 256 (L ≤ 64); B_2 < B_1 (ratio ≤ .7) at n = 64, two steps, lr ≤ .16, crossing at
+lr ≈ .29–.35.
 
 ## 2026-10-28 — The alpha-half lr non-linearity is a |lr| kink from ReLU mask flips
 
@@ -37,12 +38,14 @@ Refines 2026-10-25 "Alpha-half drift is a finite-depth correction". Flipping the
 shipped model, so the movement's second moment is even in λ and every analytic O(λ²) curvature term enters m only at
 higher order: m = |λ|·slope·(1 + k|λ| + O(λ²)), the kink coming from ReLU mask flips driven by the accumulated stream
 move. Derived (heuristic Z-dot): k = −0.62 (L = 16) to −0.35 (L = 1024), limit −0.324. GLS fits on the shipped path
-(n = 128, 128 seeds) agree at every depth (|z| ≤ 0.3), k = 0 rejected; a depth-constant k is only weakly disfavoured
-(p = .045). The O(λ²) term (j ≈ −2 to −5) is fitted, not derived. The O(1/n) offset (b ≈ 1.7–2.0/n at n = 128) is
-carried mostly by finite-n fluctuations of the branch and stream RMS normalisations (`linear_movement`); not derived.
-The TP limit calculator (16–32 calculator seeds, virtual width 128) matches the 128-seed measurements at every
-L = 16–1024 (|z| ≤ 0.6; seeds shared across L) and the closed form within 1.3 SE: the earlier L = 512 deficit was
-3-seed noise. Its parities and dependency sets are now bit masks, so memory no longer limits L (3.75 GB at L = 1024).
+(n = 128, 128 seeds, 64 at L = 1024) are consistent at every depth (|z| ≤ 0.3; under-dispersed, Σz² ≈ 0.3 on 4 dof,
+p ≈ .01, consistent with chance: a null calibration at L = 16 and 64 gives the GLS SE 92–96% coverage), k = 0 rejected; a
+depth-constant k is only weakly disfavoured (p = .045). The O(λ²) term (j ≈ −2 to −5) is fitted, not derived. The O(1/n)
+offset (b ≈ 1.7–2.0/n at n = 128) is carried mostly by finite-n fluctuations of the branch and stream RMS normalisations
+(`linear_movement`); not derived. The TP limit calculator (16–32 calculator seeds, virtual width 128) matches the
+128-seed measurements at every L = 16–1024 (|z| ≤ 0.6; seeds shared across L) and the closed form within 1.3 SE: the
+earlier L = 512 deficit was 3-seed noise. Its parities and dependency sets are now bit masks, so memory no longer limits
+L (3.75 GB at L = 1024).
 
 ## 2026-10-28 — Infeasible desiderata name a canonical minimal conflict
 

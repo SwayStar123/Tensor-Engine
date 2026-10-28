@@ -1,12 +1,13 @@
 # Done
 - **P0.1 normalised-stream task 14 (2026-10-25, completed 2026-10-28).** The L^-1/2 score read is a forced corner, not
-  a gauge artifact. Init transport is proved at fixed n with explicit constants (`experiments/normalized_stream_constants.py`;
-  stream ε > 0 for the shipped 1e-12 at L ≥ 115–121, n ≥ 32) and width-uniform up to n^o(1) at stream ε = 0; Lean
-  proves Doob over intervals (p = 2), the perturbation expansion and the rotation summation by parts
+  a gauge artifact. Init transport is proved at fixed n (stream ε = 0, explicit constants up to quadrature error;
+  stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 at L ≥ 115–118, n ≥ 32, and at L ≥ 121, n = 16 with
+  window truncation; `experiments/normalized_stream_constants.py`) and width-uniform up to n^o(1) at stream ε = 0;
+  Lean proves Doob over intervals (p = 2), the perturbation expansion and the rotation summation by parts
   (`StreamTransport`). The trained decoupling lemma is refuted by a calibrated flip-coupling probe, and
-  `NORMALIZED_STREAM_TRANSPORT` is one clause. The α = ½ drift has a derived first-order closed form and |λ| kink, and
-  TP agrees with the measurements to L = 1024 (calculator parities and dependency sets as bit masks: near-linear
-  memory, bit-identical). Desiderata solves hold bound variables at their terms (`solve._term_splits`), and an
+  `NORMALIZED_STREAM_TRANSPORT` is one clause. The α = ½ drift has a first-order closed form and |λ| kink (heuristic
+  Z-dot), and TP agrees with the measurements to L = 1024 (calculator parities and dependency sets as bit masks:
+  near-linear memory, bit-identical). Desiderata solves hold bound variables at their terms (`solve._term_splits`), and an
   infeasible solve names its canonical minimal conflict. Leftovers in todo item 1.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
