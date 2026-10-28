@@ -64,9 +64,37 @@ concentrates. The rank-one part costs $\le|\alpha|\sum_jh_j^4/(n\epsilon)=O_p(n^
 $\|u\odot h\|^2/\|h\|^2$ is bounded below.
 
 This supersedes the sign-flip/small-ball argument (findings 2026-10-15): no reference cotangent, $O_p(n^{-1/2})$ errors.
-*Batch* ($g_j=\sum_bq_{b,j}h_{b,j}$): the Gaussian part has independent coordinates $N(0,\sigma_j^2)$,
-$\sigma_j^2=(c_W/n)\|\sum_bh_{b,j}r_b\|^2$, so the bound reduces to the ratio
-$\sum_j\sigma_j/(\sqrt n(\sum_j\sigma_j^2)^{1/2})$, conditionally deterministic given $(WH,R)$; its lower bound is not proved.
+*Batch* ($B,K$ fixed; $g_j=\sum_bq_{b,j}h_{b,j}$, $q_b=W^TR^Ta_b$, $a_b$ any function of the logits and labels, $A$ the
+$K\times B$ matrix of the $a_b$; $v_j=(h_{b,j})_b$; $V=\operatorname{span}\{h_b\}$, $d=\dim V$, $E$ an orthonormal basis,
+$\ell_j=\|E^Te_j\|^2$; $\psi_V=\min_{0\ne x\in V}\|x\|_1/(\sqrt n\|x\|_2)$, so $B=1$: $\psi_V\ge\kappa$). Checked by an
+independent review; the batch scale is $\|\sum_bq_bh_b^T\|_F$ ($=\|q\|\|h\|$ at $B=1$).
+
+**Lemma S.** $\sum_j\|Me_j\|\ge\psi_{\mathrm{row}(M)}\sqrt n\|M\|_F$ (eigendecompose $M^TM$, Cauchy–Schwarz per $j$);
+equality for rank-one $M$. Lean: `col_norm_sum_ge_spread` (`AdamStep.lean`).
+
+**Theorem 2B.** $P(\sum_j|g_j|\ge(\sqrt{2/\pi}\psi_V-\delta)\|\sum_bq_bh_b^T\|_F)\to1$ for every $\delta>0$, uniformly in
+$s_n$ and the inputs. *Proof.* $h_b=Ec_b$, $\tilde a_k=\sum_bc_{bk}a_b$. Condition on $(WE,R)$ as in (1) (the logits
+are $RWEc_b$, so $A$ is $(WE,R)$-measurable): $g=\Xi+\rho$ with $\Xi_j=\langle W'_{:,j},R^TAv_j\rangle$ independent
+$N(0,\sigma_j^2)$, $\sigma_j^2=(c_W/n)\|R^TAv_j\|^2$, and $|\rho_j|\le\|\beta\|_{op}\ell_j$,
+$\beta_k=(RWE)^T\tilde a_k-E^TW'^TR^T\tilde a_k$. $\lambda_{\min}(RR^T)\ge s_n^2/2$ gives $\|\beta\|_F=O_p(\sqrt{Kd}\,Q)$,
+$Q^2=\sum_j\sigma_j^2$, and $\|\sum_bq_bh_b^T\|_F^2=nQ^2(1+O_p(n^{-1/2}))$. Lemma S for $M=R^TAH$
+($\mathrm{row}(M)\subset V$, so $\psi_{\mathrm{row}(M)}\ge\psi_V$) and Chebyshev give the ratio
+$\ge\sqrt{2/\pi}\psi_V-O_p(d^{3/2}\sqrt K/\sqrt n)$. ∎ Two-sided: the ratio is
+$\sqrt{2/\pi}\rho(A,H)+O_p(\sqrt{Kd^3/n})$, $\rho(A,H)=\sum_j\|Av_j\|/(\sqrt n\|AH\|_F)$, with the realised $A$; at
+$s_n=n^{-1/2}$ it may be replaced by $A_0=(1/K-e_{y_b})_b$ only when $\|A_0H\|_F\to\infty$ (error
+$O_p(B/\|A_0H\|_F)$). Disjoint supports give $\psi_V\ge\min_b\kappa_b$, $\kappa_b=\|h_b\|_1/(\sqrt n\|h_b\|)$. Per-input
+$\kappa$ is not enough: $h_2=h_1$ with $m$ coordinates flipped ($m\to\infty$, $m=o(n)$), $K=2$, opposite labels, gives
+the ratio $\sqrt{2/\pi}(\sqrt{m/n}+O_p(m^{-1/2}))\to0$.
+
+**Corollary 3B (step-1 (A1)).** Energy weights $w_j=\|v_j\|^2/\|H\|_F^2$ (the change's energy is
+$\sum_j\Delta\gamma_j^2\|v_j\|^2$); assume $\sum_j\ell_j^2\le M/n$, $\|h_b\|^2=n$, $\|A\|_F=O(1)$,
+$\epsilon=\tilde\epsilon s_n/\sqrt n$. With $f=\sum_jw_j1\{\|Av_j\|\ge\tau\}$:
+$f\,\mathbb E\min(\sqrt{c_W/2}\,\tau|Z|/\tilde\epsilon,1)-o_p(1)\le\sum_jw_j\min(|g_j|/\epsilon,1)
+\le\sum_jw_j\min(\sqrt{4c_W/\pi}\|Av_j\|/\tilde\epsilon,1)+o_p(1)$. So step-1 (A1) holds iff the aggregated cotangent
+$\sum_bh_{b,j}a_b$ is $\Theta(1)$ on coordinates carrying a fixed share of the energy; at $s_n\to0$ that is a label
+condition (the per-class sums of $h_{b,j}$, absent classes 0, are not all equal). It fails in the example above.
+Errors $O_p(n^{-1/2})$ for fixed $B$; growing $B$ is open (with a mean loss, $\|Av_j\|\sim B^{-1/2}$ for independent
+inputs, so a fixed $\tilde\epsilon$ loses (A1) unless $\epsilon$ shrinks like $B^{-1/2}$).
 
 ## 3. Trained weights: one limit nondegeneracy (conditional)
 
@@ -89,7 +117,11 @@ standard local modification near 0.
 
 **Open.** $P(Z^{g_T}\ne0)>0$ from structure. M1: for $\sqrt{v+\epsilon^2}$ and analytic nonlinearities,
 $\mathbb E(Z^{g_T})^2$ is real-analytic in the base lr $\eta$ and positive at $\eta=0$ (Thm 2), so it vanishes only on a
-discrete set. M2: $\sigma_\perp>0$. Neither is proved; both can fail at special points.
+discrete set. M2: $\sigma_\perp>0$. Neither is proved; both can fail at special points. M2 reduces to the newest readout
+update: $\sigma_\perp^2\ge c_W\,\mathbb E\operatorname{Var}(Z^{v_T}\mid\mathcal F)$ for any $\mathcal F$ making the other
+$W_0^T$-vectors measurable (distance to a span $\ge$ distance to $L^2(\mathcal F)$). Missing lemma for fixed inputs,
+$T\ge2$: $Z^{n\Delta R_{T-1}}$ is not in the $L^2$ span of the earlier readout updates (sign updates with frozen feature
+signs are collinear, so it needs the features' sign flips).
 
 ## 4. Adam conditions (finite-dimensional, proved)
 
