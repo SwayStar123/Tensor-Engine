@@ -26,6 +26,7 @@ from fractions import Fraction
 
 import numpy as np
 import torch
+from scipy.special import erf
 
 from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, _ms, _slope_with_se
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
@@ -162,6 +163,73 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
     return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
 
 
+REPLACEMENTS = ("branch", "stream", "overlaps")
+
+
+def linear_movement(model, depth: int, replace: Iterable[str] = ()) -> np.ndarray:
+    """First-order (lr -> 0) RMS change of h_0..h_L per unit base lr for a ``build_case`` alpha-half model, by hand:
+    forward, gradient signs, tangent of the sign step. ``replace`` swaps finite-n quantities for their width limits:
+    "branch" the branch RMS (1/sqrt 2) and its projection, "stream" the stream RMS (rho) and its projection, each in the
+    tangent and the gradient; "overlaps" the step overlaps <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
+    replace = set(replace)
+    if replace - set(REPLACEMENTS):
+        raise ValueError(f"unknown replacements {sorted(replace - set(REPLACEMENTS))}")
+    params = {name.removeprefix("params."): value.detach() for name, value in model.named_parameters()}
+    n = params["W_a__0"].shape[0]
+    s = depth ** -0.5
+    rho = ((1 - s) ** 2 + s ** 2) ** 0.5
+
+    def rms(x):
+        return x.pow(2).mean().sqrt()
+
+    def project(x, unit, name):
+        return x if name in replace else x - unit * (unit @ x) / n
+
+    h = params["W_e__0"][:, 0] / rms(params["W_e__0"][:, 0])
+    layers = []
+    for l in range(depth):
+        a = params[f"W_a__{l}"] @ h
+        b = params[f"W_b__{l}"] @ torch.relu(a)
+        u = b / rms(b)
+        v = h + s * params[f"step__{l}"] * (u - h)
+        layers.append({"h": h, "a": a, "u": u, "branch": 2 ** -0.5 if "branch" in replace else rms(b),
+                       "stream": rho if "stream" in replace else rms(v)})
+        h = v / rms(v)
+    g = -params["W_out__0"][0]                          # gradient of the objective -W_out h_L
+    for l in reversed(range(depth)):
+        layer, after = layers[l], layers[l + 1]["h"] if l + 1 < depth else h
+        g_v = project(g, after, "stream") / layer["stream"]
+        g_b = project(s * params[f"step__{l}"] * g_v, layer["u"], "branch") / layer["branch"]
+        g_a = (layer["a"] > 0) * (params[f"W_b__{l}"].T @ g_b)
+        layer |= {"sign_b": torch.sign(g_b), "sign_a": torch.sign(g_a),
+                  "sign_step": torch.sign((layer["u"] - layer["h"]) * g_v)}
+        g = (1 - s * params[f"step__{l}"]) * g_v + params[f"W_a__{l}"].T @ g_a
+    dh, profile = torch.zeros(n, dtype=D), [0.0]
+    for l, layer in enumerate(layers):
+        overlap = (2 / np.pi) ** 0.5 if "overlaps" in replace else layer["h"].abs().mean()
+        mean_relu = (2 * np.pi) ** -0.5 if "overlaps" in replace else torch.relu(layer["a"]).mean()
+        da = params[f"W_a__{l}"] @ dh - s * overlap * layer["sign_a"]           # dW_a = -(s/n) sign_a sign(h)^T
+        db = params[f"W_b__{l}"] @ ((layer["a"] > 0) * da) - s * mean_relu * layer["sign_b"]
+        du = project(db, layer["u"], "branch") / layer["branch"]
+        step = params[f"step__{l}"]
+        dv = dh + s * step * (du - dh) - s * s * layer["sign_step"] * (layer["u"] - layer["h"])
+        after = layers[l + 1]["h"] if l + 1 < depth else h
+        dh = project(dv, after, "stream") / layer["stream"]
+        profile.append(float(rms(dh)))
+    return np.array(profile)
+
+
+def linear_movements(n: int, depth: int, seeds: Iterable[int], replacements: Sequence[Sequence[str]]) -> np.ndarray:
+    """``linear_movement`` of h_L, shape (replacements, seeds), on one ``build_case`` model per seed."""
+    seeds = list(seeds)
+    moves = np.zeros((len(replacements), len(seeds)))
+    for column, seed in enumerate(seeds):
+        model = build_case(n, depth, seed, "alpha_half")[0]
+        for row, replace in enumerate(replacements):
+            moves[row, column] = linear_movement(model, depth, replace)[-1]
+    return moves
+
+
 def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequence[float]) -> np.ndarray:
     """First-step movement of h_L, shape (rates, seeds); every seed builds one model per rate, same init."""
     seeds = list(seeds)
@@ -175,6 +243,34 @@ def ratio_of_means(numerator: np.ndarray, denominator: np.ndarray) -> tuple[floa
     ratio = numerator.mean() / denominator.mean()
     residual = numerator - ratio * denominator
     return float(ratio), float(residual.std(ddof=1) / len(residual) ** 0.5 / denominator.mean())
+
+
+def kink_fit(moves: np.ndarray, base_lrs: Sequence[float], small_lr: float = 0.01, resamples: int = 1000,
+             seed: int = 0) -> dict[str, float]:
+    """Fit y_i = (r_i - 1) / (lr_i - lr_0) = k + j (lr_i + lr_0), r_i the ratio of mean movements per unit lr against the
+    first rate (``paired_movements`` rows), by GLS on the seed-bootstrap covariance of y; also the j-free GLS constant k
+    over the rates <= `small_lr`."""
+    lrs = np.asarray(base_lrs, dtype=float)
+
+    def slopes(sample):
+        per_lr = sample.mean(axis=1) / lrs
+        return (per_lr[1:] / per_lr[0] - 1) / (lrs[1:] - lrs[0])
+
+    rng = np.random.default_rng(seed)
+    y = slopes(moves)
+    boot = np.array([slopes(moves[:, rng.integers(0, moves.shape[1], moves.shape[1])]) for _ in range(resamples)])
+
+    def gls(design, rows):
+        weight = np.linalg.inv(np.atleast_2d(np.cov(boot[:, rows], rowvar=False)))
+        covariance = np.linalg.inv(design.T @ weight @ design)
+        return covariance @ design.T @ weight @ y[rows], np.sqrt(np.diag(covariance))
+
+    rows = np.arange(len(y))
+    (k, j), (k_se, j_se) = gls(np.c_[np.ones(len(y)), lrs[1:] + lrs[0]], rows)
+    small = rows[lrs[1:] <= small_lr]
+    (k_small,), (k_small_se,) = gls(np.ones((len(small), 1)), small)
+    return {"k": float(k), "k_se": float(k_se), "j": float(j), "j_se": float(j_se),
+            "k_small": float(k_small), "k_small_se": float(k_small_se)}
 
 
 def inverse_width_fit(widths: Sequence[float], values: Sequence[float], errors: Sequence[float]) -> dict[str, float]:
@@ -195,23 +291,39 @@ def _abs_product_moment(q):
 
 
 _SIGN_SOURCE = 3 / np.sqrt(np.pi) * np.sqrt(2 / np.pi)   # E[G (1/sqrt(pi) + |Z - H|) sign G'] / E[G G']
+_DENSITY0 = 1 / np.sqrt(2 * np.pi)                        # standard normal density at 0
+_STEP_OVERLAP = np.sqrt(2 / np.pi)                        # E|H|: <sign h, h> / n in the W_a step
 
 
-def movement_slope_recursion(depth: int) -> np.ndarray:
-    """Width-limit d RMS(h_k change) / d base_lr after the first (sign) Adam step, k = 0..L, for the alpha-half arm.
+def _half_normal_rule(nodes: int = 96):
+    """Nodes and weights for E[f(|Q|)], Q standard normal (Gauss-Legendre on [0, 12])."""
+    x, w = np.polynomial.legendre.leggauss(nodes)
+    x = 6 * (x + 1)
+    return x, 6 * w * 2 * _DENSITY0 * np.exp(-x ** 2 / 2)
 
-    Exact first-order Gaussian (Z-dot) calculus of the derivation in docs/research/hdepth_one_step.md, O(L^2).
-    """
+
+_HALF_NODES, _HALF_WEIGHTS = _half_normal_rule()
+
+
+def _first_step_variances(depth: int, gamma_shift=None, noise_shift=None):
+    """E dH_k^2 / lr^2 (k = 0..L) and the Z-dot coefficients c_k / lr of the first-order width-limit recursion, with
+    `gamma_shift` added to each layer's coefficient on G_{l+1} and `noise_shift` to its fresh noise variance (default 0)."""
+    gamma_shift = np.zeros(depth) if gamma_shift is None else gamma_shift
+    noise_shift = np.zeros(depth) if noise_shift is None else noise_shift
     s = depth ** -0.5
     rho = np.sqrt((1 - s) ** 2 + s ** 2)
     a, b = (1 - s) / rho, s / rho
+    sign_amp = s ** 2 / rho
     k = np.arange(depth)
-    gamma = -k * 4 * np.sqrt(2) * s ** 3 / (np.pi * rho ** 2) - np.sqrt(2) * s / np.pi
-    beta, sign_amp = b * gamma, s ** 2 / rho
-    coherent = fresh = 0.0
+    beta = np.zeros(depth)
+    c = np.zeros(depth + 1)
     variance = np.zeros(depth + 1)
+    coherent = fresh = 0.0
     for i in range(depth):
-        noise = variance[i] + 2 * gamma[i] ** 2 + (2 / np.pi - 4 / np.pi ** 2) * s ** 2
+        gamma = c[i] - np.sqrt(2) * s / np.pi + gamma_shift[i]
+        beta[i] = b * gamma
+        noise = (variance[i] + 2 * c[i] ** 2 - 4 * np.sqrt(2) / np.pi * c[i] * s + 2 / np.pi * s ** 2
+                 + noise_shift[i])
         fresh = a * a * fresh + b * b * noise
         lag = i - k[:i]
         r = a ** lag
@@ -221,10 +333,98 @@ def movement_slope_recursion(depth: int) -> np.ndarray:
         own = beta[i] ** 2 - 2 * beta[i] * sign_amp * _SIGN_SOURCE + sign_amp ** 2 * (5 / np.pi + 2)
         coherent = a * a * coherent + 2 * a * (a ** (lag - 1)) @ cross + own
         variance[i + 1] = fresh + coherent
-    return np.sqrt(variance)
+        c[i + 1] = a * a * c[i] + b * b * (gamma - 3 * np.sqrt(2) * s / np.pi)
+    return variance, c
+
+
+def movement_slope_recursion(depth: int) -> np.ndarray:
+    """Width-limit d RMS(h_k change) / d base_lr after the first (sign) Adam step, k = 0..L, for the alpha-half arm.
+
+    Exact first-order Gaussian (Z-dot) calculus of the derivation in docs/research/hdepth_one_step.md, O(L^2).
+    """
+    return np.sqrt(_first_step_variances(depth)[0])
+
+
+def _standardised(mean, var):
+    """sd, phi(mean / sd) and erf(mean / (sd sqrt 2)) for N(mean, var); var = 0 is a point mass (phi 0, erf sign)."""
+    sd = np.sqrt(var)
+    positive = sd > 0
+    theta = np.divide(mean, sd, out=np.zeros(np.broadcast(mean, sd).shape), where=positive)
+    density = np.where(positive, _DENSITY0 * np.exp(-theta ** 2 / 2), 0.0)
+    return sd, density, np.where(positive, erf(theta / np.sqrt(2)), np.sign(mean))
+
+
+def _normal_abs_moment(mean, var, power: int):
+    """E|mean + N(0, var)|**power for power 1 or 3; var may be 0."""
+    sd, density, odd = _standardised(mean, var)
+    if power == 1:
+        return 2 * sd * density + mean * odd
+    if power == 3:
+        return 2 * sd * density * (2 * var + mean ** 2) + mean * (3 * var + mean ** 2) * odd
+    raise ValueError("power must be 1 or 3")
+
+
+def _relu_square_odd(mean, var):
+    """E relu(mean + N)^2 - E relu(-mean + N)^2 for N ~ N(0, var); var may be 0."""
+    sd, density, odd = _standardised(mean, var)
+    return (mean ** 2 + var) * odd + 2 * mean * sd * density
+
+
+def _kink_terms(variance: np.ndarray, c: np.ndarray, s: float):
+    """Per layer, per unit lr: the |lr| coefficients of the ReLU-kink shifts of the G_{l+1} coefficient and of the
+    fresh noise variance, from the first-order input variances E dH_l^2 / lr^2 and Z-dot coefficients c_l / lr.
+
+    An active unit moves by lr D, D = N + sqrt(2) c Q - s sqrt(2/pi) sign Q (N ~ N(0, variance), Q standard normal);
+    an inactive one by lr N. Units crossing zero lower the Stein coefficient E[relu(U') Q] by the smooth part
+    sqrt(2) c P(U > 0 > U') and change the jump at Q = 0; their squares change E(relu(U') - relu(U))^2.
+    """
+    mean = np.sqrt(2) * c[:, None] * _HALF_NODES - s * _STEP_OVERLAP     # D given Q > 0; D is symmetric
+    var = variance[:, None]
+    abs_move = _normal_abs_moment(mean, var, 1) @ _HALF_WEIGHTS
+    cube_move = _normal_abs_moment(mean, var, 3) @ _HALF_WEIGHTS
+    gamma = (-c * abs_move * _DENSITY0
+             + np.sqrt(2) * _relu_square_odd(s * _STEP_OVERLAP, variance) / (4 * np.pi))
+    noise = 2 * _DENSITY0 * (_normal_abs_moment(0.0, variance, 3) / 6 - cube_move / 3)
+    return gamma, noise
+
+
+def movement_kink_coefficient(depth: int) -> np.ndarray:
+    """k_l (l = 1..L) in m_l(lr) = lr slope_l (1 + k_l |lr| + O(lr^2)) for the first sign step, width limit.
+
+    Heuristic Z-dot calculus, batch 1 (docs/research/hdepth_one_step.md, "Closed form of the drift"). Flipping the
+    readout flips the step, so m^2 is even in lr and its |lr|^3 term comes only from the ReLU kinks (`_kink_terms`).
+    The recursion is quadratic in its coefficients and linear in its noise, so its variance is a quadratic polynomial
+    in the kink scale and the central difference below is the exact derivative. O(L^2).
+    """
+    variance, c = _first_step_variances(depth)
+    gamma, noise = _kink_terms(variance[:-1], c[:-1], depth ** -0.5)
+    up = _first_step_variances(depth, gamma, noise)[0]
+    down = _first_step_variances(depth, -gamma, -noise)[0]
+    return (up - down)[1:] / (4 * variance[1:])
 
 
 DEPTH_CORRECTIONS = ("amplitude", "zdot", "fresh", "overlap", "abs_correlation")
+
+
+def _continuum_coherent(t, source, x, weights, decay=0.5, amplitude=1.0, abs_scale=1.0) -> float:
+    """coh(t): the depth-continuum coherent second moment for the G source `source` (Gauss-Legendre on [0, 1])."""
+    u = t * x[:, None]
+    w = u * x[None, :]
+    r = np.exp(-(u - w) * decay)
+    kernel = (source(u) * source(w) * r - (source(u) + source(w)) * amplitude * _SIGN_SOURCE * r
+              + amplitude ** 2 * (5 / np.pi + 2 * _abs_product_moment(r * abs_scale / 2)) * (2 / np.pi) * np.arcsin(r))
+    integrand = np.exp(-(2 * t - u - w) * decay) * kernel * t * t * x[:, None]
+    return 2 * weights @ integrand @ weights
+
+
+def _legendre_nodes(nodes: int):
+    x, weights = np.polynomial.legendre.leggauss(nodes)
+    return (x + 1) / 2, weights / 2
+
+
+def _first_order_source(u, amplitude=1.0, zdot=0.0):
+    """The continuum G source per s: -(sqrt(2)/pi)(1 + 4u), with the amplitude and Z-dot shares of its s-correction."""
+    return -(np.sqrt(2) / np.pi) * amplitude * (1 + 4 * u * (1 + 2 * zdot))
 
 
 def movement_slope_depth_limit(s: float = 0.0, nodes: int = 64, corrections=DEPTH_CORRECTIONS) -> float:
@@ -235,26 +435,40 @@ def movement_slope_depth_limit(s: float = 0.0, nodes: int = 64, corrections=DEPT
     if unknown:
         raise ValueError(f"unknown corrections {sorted(unknown)}")
     shift = {name: s if name in corrections else 0.0 for name in DEPTH_CORRECTIONS}
-    x, weights = np.polynomial.legendre.leggauss(nodes)
-    x, weights = (x + 1) / 2, weights / 2
-    decay = 0.5 + shift["overlap"]
+    x, weights = _legendre_nodes(nodes)
     amplitude = 1 + shift["amplitude"]
 
-    def source(u):
-        return -(np.sqrt(2) / np.pi) * amplitude * (1 + 4 * u * (1 + 2 * shift["zdot"]))
-
     def coherent(t):
-        u = t * x[:, None]
-        w = u * x[None, :]
-        r = np.exp(-(u - w) * decay)
-        kernel = (source(u) * source(w) * r - (source(u) + source(w)) * amplitude * _SIGN_SOURCE * r
-                  + amplitude ** 2 * (5 / np.pi + 2 * _abs_product_moment(r * (1 - shift["abs_correlation"]) / 2))
-                  * (2 / np.pi) * np.arcsin(r))
-        integrand = np.exp(-(2 * t - u - w) * decay) * kernel * t * t * x[:, None]
-        return 2 * weights @ integrand @ weights
+        return _continuum_coherent(t, lambda u: _first_order_source(u, amplitude, shift["zdot"]), x, weights,
+                                   0.5 + shift["overlap"], amplitude, 1 - shift["abs_correlation"])
 
     coherent_profile = np.array([coherent(t) for t in x])
     return float(np.sqrt(coherent(1.0) + (1 + 2 * shift["fresh"]) * weights @ coherent_profile))
+
+
+def movement_kink_depth_limit(nodes: int = 64) -> float:
+    """Depth limit of ``movement_kink_coefficient(L)[-1]`` from the continuum: with m(t) the first-order profile, the
+    kinks shift the G source by (sqrt(2)/pi^2)(m(t)(1+4t) + int_0^t m(u)(1+4u) du) and add -(2/(3 pi)) m(t)^3 to the
+    fresh-noise rate."""
+    x, weights = _legendre_nodes(nodes)
+    coherent = np.array([_continuum_coherent(t, _first_order_source, x, weights) for t in x])
+    fit = np.polynomial.Legendre.fit
+    fresh = fit(x, coherent, nodes - 1, domain=[0, 1]).integ(lbnd=0)
+    profile = np.sqrt(coherent + fresh(x))
+    slope = fit(x, profile, nodes - 1, domain=[0, 1])
+    drive = fit(x, profile * (1 + 4 * x), nodes - 1, domain=[0, 1]).integ(lbnd=0)
+
+    def shift(u):
+        return (np.sqrt(2) / np.pi ** 2) * (slope(u) * (1 + 4 * u) + drive(u))
+
+    def coherent_change(t):   # the coherent moment is quadratic in the source: exact central difference
+        up = _continuum_coherent(t, lambda u: _first_order_source(u) + shift(u), x, weights)
+        down = _continuum_coherent(t, lambda u: _first_order_source(u) - shift(u), x, weights)
+        return (up - down) / 2
+
+    change = coherent_change(1.0) + weights @ [coherent_change(t) for t in x] - (2 / (3 * np.pi)) * weights @ profile ** 3
+    second_moment = _continuum_coherent(1.0, _first_order_source, x, weights) + weights @ coherent
+    return float(change / (2 * second_moment))
 
 
 def compare_width_limit(result, seeds: int = 3):

@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+from scipy.integrate import quad
+from scipy.special import ndtr
 
 from experiments import normalized_stream_depth as experiment
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
@@ -296,3 +298,133 @@ def test_movement_slope_recursion_matches_the_shipped_path(n, depth, seeds, rel)
     measured = np.mean([experiment.movement_profile(n, depth, seed, 0.005) for seed in range(seeds)], axis=0)
     assert measured[0] == 0
     assert measured[1:] == pytest.approx(predicted[1:], rel=rel)
+
+
+def test_first_step_zdot_coefficients_are_linear_in_depth():
+    """c_k = -4 sqrt(2) s^3 k / (pi rho^2): exact within the first-order recursion because A^2 + B^2 = 1."""
+    depth = 9
+    s = depth ** -0.5
+    rho2 = (1 - s) ** 2 + s ** 2
+    _, c = experiment._first_step_variances(depth)
+    assert c == pytest.approx(-4 * np.sqrt(2) * s ** 3 * np.arange(depth + 1) / (np.pi * rho2), abs=1e-15)
+
+
+def _layer_kink_integrals(variance, c, s, lr):
+    """E[(relu(U') - relu(U)) Q] - lr E[1[U>0] D Q] and E(relu(U') - relu(U))^2 - lr^2 E[1[U>0] D^2], U' = U + lr D on
+    active units (D = N + sqrt(2) c Q - s sqrt(2/pi) sign Q) and U + lr N on inactive ones; U integrated exactly."""
+
+    def density(x):
+        return np.exp(-x * x / 2) / np.sqrt(2 * np.pi)
+
+    def active(w):   # E[relu(U + w) - U - w; U > 0] and E[(relu(U + w) - U)^2 - w^2; U > 0]
+        if w >= 0:
+            return 0.0, 0.0
+        inside = ndtr(-w) - 0.5
+        return density(w) + w * ndtr(w) - density(0) - w / 2, inside + w * density(w) - w * w * inside
+
+    def inactive(w):   # E[relu(U + w); U < 0] and E[relu(U + w)^2; U < 0]
+        if w <= 0:
+            return 0.0, 0.0
+        inside = ndtr(w) - 0.5
+        first = density(w) - density(0) + w * inside
+        return first, inside - w * density(w) + 2 * w * (density(w) - density(0)) + w * w * inside
+
+    def given_q(q, which):
+        shift = np.sqrt(2) * c * q - s * np.sqrt(2 / np.pi) * np.sign(q)
+
+        def terms(noise):
+            return active(lr * (noise + shift))[which] + inactive(lr * noise)[which]
+        if variance == 0:
+            value = terms(0.0)
+        else:
+            sd = np.sqrt(variance)
+            value = quad(lambda x: terms(x) * density(x / sd) / sd, -12 * sd, 12 * sd, points=[-shift],
+                         limit=400, epsabs=1e-15, epsrel=1e-12)[0]
+        return value * (q if which == 0 else 1) * density(q)
+
+    return [sum(quad(given_q, lo, hi, args=(which,), limit=200, epsabs=1e-15)[0] for lo, hi in ((-12, 0), (0, 12)))
+            for which in (0, 1)]
+
+
+@pytest.mark.parametrize("variance, c, s", [(4.0, -0.3, 0.25), (0.0, 0.0, 0.5), (1.5, -0.1, 1.0)])
+def test_kink_terms_are_the_small_lr_limits_of_the_layer_integrals(variance, c, s):
+    """The u-space coefficient shift is sqrt(2) E[K Q] / lr^2 and the noise shift 2 E[K-part of the square] / lr^3
+    as lr -> 0 (their O(lr) remainders are about 1e-5 relative at lr = 1e-3)."""
+    gamma, noise = experiment._kink_terms(np.array([variance]), np.array([c]), s)
+    lr = 1e-3
+    stein, square = _layer_kink_integrals(variance, c, s, lr)
+    assert np.sqrt(2) * stein / lr ** 2 == pytest.approx(gamma[0], rel=2e-4)
+    assert 2 * square / lr ** 3 == pytest.approx(noise[0], rel=2e-4)
+
+
+def _one_layer_movement(lr):
+    """Width-limit first-step movement of h_1 at L = 1 (s = rho = 1, h_1 = u), exact in lr > 0 under the Z-dot rules:
+    the branch b' = xi' + kappa G - lr beta' sign G with xi' Gaussian (variance E z'^2, covariance E z z' with b), the
+    step da = -lr sign(Z - H) sign G, h_1' = Norm(u' + da (u' - H))."""
+    p0 = 1 / np.sqrt(2 * np.pi)
+    e = lr * np.sqrt(2 / np.pi)                    # an active unit's pre-activation moves by -e sign Q
+    tail, first = 1 - ndtr(e), p0 * np.exp(-e * e / 2)
+    second = e * first + tail                      # int_e^inf u^k phi(u) du for k = 0, 1, 2
+    shifted = first - e * tail                     # E[relu(U - e); U > 0]
+    square = (second - 2 * e * first + e * e * tail + 0.5 + 2 * e * p0 + e * e / 2) / 2
+    cross = (second - e * first + 0.5 + e * p0) / 2
+    kappa = p0 * (shifted - p0 - e / 2)            # E[z' Q], the Z-dot coefficient on G
+    beta = (shifted + p0 + e / 2) / 2              # E[1[U>0] z']
+    sign_mean = np.sqrt(2 / np.pi)
+    sigma = np.sqrt(square + kappa ** 2 + lr ** 2 * beta ** 2 - 2 * lr * beta * kappa * sign_mean)
+    s_u = (kappa * sign_mean - lr * beta) / sigma                  # E[sign G u']
+    z_v = np.sqrt(2) * cross / sigma - lr * s_u / np.sqrt(np.pi)   # E[Z v']
+    tilt = 2 * (kappa * sign_mean - lr * beta) * sign_mean * cross / sigma ** 2 + s_u / np.sqrt(np.pi)
+    return np.sqrt(2 - 2 * z_v / np.sqrt(1 - 2 * lr * tilt + 2 * lr ** 2))
+
+
+def test_kink_coefficient_matches_a_direct_one_layer_computation():
+    slope = experiment.movement_slope_recursion(1)[-1]
+    assert _one_layer_movement(1e-4) / 1e-4 == pytest.approx(slope, rel=1e-5)   # the kink term is 3.5e-6 here
+
+    def relative(lr):
+        return (_one_layer_movement(lr) / (lr * slope) - 1) / lr
+    assert 2 * relative(1e-3) - relative(2e-3) == pytest.approx(experiment.movement_kink_coefficient(1)[-1], abs=1e-4)
+
+
+def test_kink_coefficient_is_the_exact_derivative_and_has_its_depth_limit():
+    depth = 8
+    variance, c = experiment._first_step_variances(depth)
+    gamma, noise = experiment._kink_terms(variance[:-1], c[:-1], depth ** -0.5)
+    shifted = [experiment._first_step_variances(depth, h * gamma, h * noise)[0][-1] for h in (-1, 0.3, 1)]
+    # quadratic in the kink scale: the value at 0.3 is fixed by those at -1, 0, 1
+    slope, curvature = (shifted[2] - shifted[0]) / 2, (shifted[2] + shifted[0]) / 2 - variance[-1]
+    assert shifted[1] == pytest.approx(variance[-1] + 0.3 * slope + 0.09 * curvature, rel=1e-12)
+    assert experiment.movement_kink_coefficient(depth)[-1] == pytest.approx(slope / (2 * variance[-1]), rel=1e-12)
+    depths = np.array([1024.0, 2048.0, 4096.0])
+    s = depths ** -0.5
+    values = [experiment.movement_kink_coefficient(int(L))[-1] for L in depths]
+    limit = np.linalg.solve(np.c_[np.ones(3), s, s * s], values)[0]
+    assert limit == pytest.approx(experiment.movement_kink_depth_limit(), abs=2e-4)
+
+
+@pytest.mark.parametrize("n, depth, seed", [(64, 4, 0), (128, 16, 3)])
+def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, seed):
+    """At lr = 1e-7 the shipped step's kink term is below 1e-7 relative."""
+    model = experiment.build_case(n, depth, seed, "alpha_half")[0]
+    shipped = experiment.movement_profile(n, depth, seed, 1e-7)
+    assert experiment.linear_movement(model, depth)[1:] == pytest.approx(shipped[1:], rel=1e-6)
+    replaced = experiment.linear_movement(model, depth, experiment.REPLACEMENTS)
+    assert not np.allclose(replaced[1:], shipped[1:], rtol=1e-3)
+    with pytest.raises(ValueError, match="unknown replacements"):
+        experiment.linear_movement(model, depth, ("width",))
+
+
+def test_kink_fit_recovers_the_kink_and_curvature_coefficients():
+    rates = np.array([0.0005, 0.005, 0.01, 0.02, 0.05])
+    k, j = -0.5, -4.0
+    rng = np.random.default_rng(0)
+    scale = 1 + 0.05 * rng.standard_normal(64)               # per-seed slope, shared by the rates (paired)
+    jitter = 1 + 1e-6 * rng.standard_normal((len(rates), 64))
+    moves = rates[:, None] * (1 + k * rates + j * rates ** 2)[:, None] * scale * jitter
+    fit = experiment.kink_fit(moves, rates, resamples=200)
+    reference = 1 + k * rates[0] + j * rates[0] ** 2        # y = (k + j (lr + lr_0)) / reference
+    assert (fit["k"], fit["j"]) == pytest.approx((k / reference, j / reference), rel=1e-4)
+    small = (k + j * (rates[1:3] + rates[0])) / reference
+    assert small.min() - 1e-6 <= fit["k_small"] <= small.max() + 1e-6
+    assert 0 < fit["k_se"] < 1e-3
