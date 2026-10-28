@@ -140,11 +140,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program: executed identity, outer consistency, step-0 W_O pivots and the one-position limit
-     at every T are done (`attention_adam_*`). For S ≥ 2, T ≥ 1 a step-1 W_O pivot is 0 in the limit for every
-     configuration (`attention_adam_step1_pivots_fail`; findings 2026-10-26), so the multi-position limit is open.
-     Missing: a moment master theorem without `RankStableG` (limit pivots 0, finite-width pivots only asymptotically 0;
-     `rankStableG_of_degMomentFree` does not apply since the step-1 W_O inputs read moments). Then row-average limits;
+   - Adam in the attention program: the limit for every S and T is done under a per-use dichotomy: each step-t ≥ 1
+     W_O forward use has a nonzero limit pivot or satisfies `StructRel` near the limit moments (`attention_adam_limit`,
+     via `GenX.rankStableG_of_localRel`); discharged at T = 1 when x_0·k_0 ≠ 0 (`attention_adam_step1_limit`) and at
+     every T for position-0 loss (`attention_adam_pos0_limit`). Open: discharge it generically at T ≥ 2 (missing: the
+     nonzero pivots of the uses `StructRel` does not cover, i.e. L²-independence modulo the earlier inputs of the
+     min(t, S) new W_V functions of step t, of which only Y_(t−1) is fresh); configurations where `StructRel` fails
+     at the limit but holds nearby (genuinely not rank stable); then row-average limits;
    - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
      (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
      inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs

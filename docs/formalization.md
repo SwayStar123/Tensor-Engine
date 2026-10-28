@@ -981,8 +981,9 @@ network form is restated for every MLP instance, batch programs included (`*_net
   and dP after T steps (`attention_limit`, `attention_t_steps_limit`); at init the scores → 0 and attention is uniform
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
-  late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: one position at every T
-  (`attention_adam_one_position_limit`); S ≥ 2, T ≥ 1 open (`attention_adam_step1_pivots_fail`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
+  late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: every S and T when each step-t ≥ 1 W_O use has a nonzero
+  limit pivot or is locally a structural combination (`attention_adam_limit`); generic at T = 1 (`attention_adam_step1_limit`),
+  witnessed at every T by position-0 loss (`attention_adam_pos0_limit`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
   trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
@@ -1135,10 +1136,12 @@ T2 (attention):
   bounded and Lipschitz for positive epsilon. Task 12: the outer-event GenX program and its execution induction
   (`attention_adam_t_steps_executed`, engine μP Adam rates), consistent outer functions (`attention_adam_outer_consistent`),
   step-0 W_O pivots from independent tokens (`attention_adam_init_pivots`, via the generic `GenX.pivot_ne_of_linear`), and
-  the limit of outputs, scores, attention weights and attendBackP at one position for every T
-  (`attention_adam_one_position_limit`; T = 0 is the init network, `attention_limit`). For S ≥ 2, T ≥ 1 a step-1 W_O pivot is 0 in the limit for every configuration
-  (`attention_adam_step1_pivots_fail`), so the pivot-conditioned limit is vacuous there; open: a master theorem without
-  rank stability.
+  the limit of outputs, scores, attention weights and attendBackP for every S and T (`attention_adam_limit`). For S ≥ 2
+  a step-1 W_O pivot is 0 in the limit (`attention_adam_step1_pivot_vanishes`), so rank stability comes from
+  `GenX.rankStableG_of_localRel`: a zero-pivot use whose input is, near the limit moments, an exact combination of earlier
+  inputs (`StructRel`: w_p − Σ_(p'<p) γ_p' w_p' ⊥ every k_r) has a zero empirical pivot with probability → 1. Hypothesis
+  per step-t ≥ 1 W_O use: a nonzero pivot or `StructRel` near the limit; discharged at T = 1 when x_0·k_0 ≠ 0
+  (`attention_adam_step1_limit`) and at every T for position-0 loss (`attention_adam_pos0_limit`).
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).
