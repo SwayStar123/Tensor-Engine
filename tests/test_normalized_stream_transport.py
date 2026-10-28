@@ -6,7 +6,16 @@ import math
 import pytest
 import torch
 
-from experiments.normalized_stream_constants import branch_derivative_moments
+from experiments.normalized_stream_constants import (
+    SKIPPED,
+    branch_derivative_moments,
+    init_suffix_bound,
+    per_block_bounds,
+    stream_eps_bounds,
+    stream_eps_scan,
+    suffix_scan,
+    truncated_moments,
+)
 from experiments.normalized_stream_depth import _block_values, _forward, _states, build_case
 from experiments.normalized_stream_transport import (
     FRAME_COLUMNS,
@@ -19,10 +28,10 @@ from experiments.normalized_stream_transport import (
     block_tangent_jacobians,
     branch_eps,
     coherent_control,
-    init_statistics,
-    insertion_norms,
     frame_samples,
     frame_scalars,
+    init_statistics,
+    insertion_norms,
     insertion_nulls,
     mean_map_scale,
     measure_model,
@@ -32,8 +41,10 @@ from experiments.normalized_stream_transport import (
     pre_normalisation,
     relu_flips,
     rotation_drift,
-    run_insertion_case,
     run_case,
+    run_insertion_case,
+    second_order_coefficients,
+    sphere_tangents,
     state_rotations,
     stream_eps,
     stream_eps_statistics,
@@ -404,52 +415,94 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
     assert maximum != exact_maximum
 
 
-def _sphere_batch(width, count, seed):
-    generator = torch.Generator().manual_seed(seed)
-    states = torch.randn(count, width, generator=generator, dtype=torch.float64)
-    states = states * width ** 0.5 / states.norm(dim=1, keepdim=True)
-    tangents = torch.randn(count, width, generator=generator, dtype=torch.float64)
-    tangents = tangents - (tangents * states).sum(1, keepdim=True) * states / width
-    return states, tangents / tangents.norm(dim=1, keepdim=True)
+def _closed_forms(values, cp, width):
+    """Item 3.1: |Ãe|^2 = (|e + c'g|^2 - c'^2 zeta^2/(n N'))/N' and
+    <Re, Ae> = N'^-1/2 (1 + c'a + (C-1) p (p + c' g_d) - S p c' t), with N' = 1 + 2c' rho + c'^2 beta2,
+    zeta = sigma + tau + c' nu, C = (1 + c' rho) N'^-1/2, S = c' q N'^-1/2, q^2 = beta2 - rho^2, p = <d, e>,
+    g_d = <d, g>, t = <h, g>/sqrt(n)."""
+    a, rho, beta2, sigma, tau, nu, g2 = (values[key] for key in FRAME_COLUMNS[2:])
+    normal = 1 + 2 * cp * rho + cp ** 2 * beta2
+    zeta = sigma + tau + cp * nu
+    q = (beta2 - rho ** 2).sqrt()
+    p, along, t = sigma / (width ** 0.5 * q), (nu - rho * tau) / (width ** 0.5 * q), tau / width ** 0.5
+    cosine, sine = (1 + cp * rho) / normal.sqrt(), cp * q / normal.sqrt()
+    square = (1 + 2 * cp * a + cp ** 2 * g2 - cp ** 2 * zeta ** 2 / (width * normal)) / normal
+    mean = (1 + cp * a + (cosine - 1) * p * (p + cp * along) - sine * p * cp * t) / normal.sqrt()
+    return square, mean, cosine
+
+
+def _frame_values(width, depth, layer, count=16):
+    model, _, _, _ = build_case(width, depth, 0, "alpha_half")
+    rows = frame_scalars(model, layer, *sphere_tangents(width, count, torch.Generator().manual_seed(layer)))
+    return dict(zip(FRAME_COLUMNS, rows.T, strict=True)), rows
 
 
 def test_frame_scalars_satisfy_the_exact_per_block_identities():
-    """Init-suffix item 3, step 1: with c' = c/(1-c), N' = 1 + 2c' rho + c'^2 beta2 and zeta = sigma + tau + c' nu,
-    |Ãe|^2 = (|e + c'g|^2 - c'^2 zeta^2/(n N'))/N' and <Re, Ae> = N'^-1/2 (1 + c'a + (C-1) p (p + c' g_d) - S p c' t),
-    C = (1 + c' rho) N'^-1/2, S = c' q N'^-1/2, q^2 = beta2 - rho^2, p = <d, e>, g_d = <d, g>, t = <h, g>/sqrt(n)."""
+    """Init-suffix item 3.1 on the shipped block's JVP and minimal rotation."""
     width, depth = 8, 16
-    model, _, _, _ = build_case(width, depth, 0, "alpha_half")
     cp = depth ** -0.5 / (1 - depth ** -0.5)
     for layer in range(3):
-        values = dict(zip(FRAME_COLUMNS, frame_scalars(model, layer, *_sphere_batch(width, 16, layer)).T,
-                          strict=True))
-        a, rho, beta2, sigma, tau, nu, g2 = (values[key] for key in FRAME_COLUMNS[2:])
-        normal = 1 + 2 * cp * rho + cp ** 2 * beta2
-        zeta = sigma + tau + cp * nu
-        q = (beta2 - rho ** 2).sqrt()
-        p, along, t = sigma / (width ** 0.5 * q), (nu - rho * tau) / (width ** 0.5 * q), tau / width ** 0.5
-        cosine, sine = (1 + cp * rho) / normal.sqrt(), cp * q / normal.sqrt()
-        square = (1 + 2 * cp * a + cp ** 2 * g2 - cp ** 2 * zeta ** 2 / (width * normal)) / normal
-        mean = (1 + cp * a + (cosine - 1) * p * (p + cp * along) - sine * p * cp * t) / normal.sqrt()
+        values, _ = _frame_values(width, depth, layer)
+        square, mean, cosine = _closed_forms(values, cp, width)
 
-        assert float(g2.median()) > 1e-2 and float((1 - cosine).median()) > 1e-4
+        assert float(values["g2"].median()) > 1e-2 and float((1 - cosine).median()) > 1e-4
         assert torch.allclose(values["square"], square, rtol=1e-12, atol=1e-13)
         assert torch.allclose(values["mean"], mean, rtol=1e-12, atol=1e-13)
 
 
+def test_second_order_coefficients_are_the_exact_expansion():
+    """(F(c') - 1 - c' F'(0))/c'^2 -> the sampled coefficient as c' -> 0, at rate c', for both closed forms."""
+    width = 8
+    values, rows = _frame_values(width, 16, 1)
+    coefficients = second_order_coefficients(rows, width)
+    gaps = []
+    for cp in (1e-3, 1e-4):
+        square, mean, _ = _closed_forms(values, cp, width)
+        first = values["a"] - values["rho"]
+        gaps.append(torch.stack([(square - 1 - 2 * cp * first) / cp ** 2,
+                                 (mean - 1 - cp * first) / cp ** 2], 1) - coefficients)
+    assert float(gaps[0].abs().max()) > 1e-4
+    assert torch.allclose(gaps[1], gaps[0] / 10, rtol=0.05, atol=1e-6)
+
+
 def test_branch_derivative_moments_match_the_shipped_branch():
     """The quadrature over the (k, R, V) reduction against shipped-block samples at a branch eps where the k = 1
-    window carries over a quarter of E|g|^2."""
+    window carries over a quarter of E|g|^2; the first-moment bound covers the sampled E|g|."""
     width, eps = 4, 1e-2
     with branch_eps(eps):
         rows = frame_samples(width, 16, 30, 0)
     moments = branch_derivative_moments(width, eps)
-    g2 = rows[:, SAMPLE_COLUMNS.index("g2")]
+    g2, g = rows[:, SAMPLE_COLUMNS.index("g2")], rows[:, SAMPLE_COLUMNS.index("g")]
     defect = 1 - rows[:, SAMPLE_COLUMNS.index("beta2")]
 
     assert moments["window"] > moments["square"] / 4
     assert abs(float(g2.mean()) - moments["square"]) < 4 * float(g2.std()) / len(g2) ** 0.5
     assert abs(float(defect.mean()) - moments["defect"]) < 4 * float(defect.std()) / len(defect) ** 0.5
+    assert float(g.mean()) + 4 * float(g.std()) / len(g) ** 0.5 < moments["first"]
+
+
+def test_operator_bound_covers_the_shipped_branch_jacobian():
+    """E||Db P_h||^2 from the shipped branch's full Jacobian at random sphere states stays below ``operator``."""
+    width, depth = 8, 16
+    model, _, _, _ = build_case(width, depth, 0, "alpha_half")
+    generator = torch.Generator().manual_seed(0)
+    values = []
+    for draw in range(20):
+        with torch.no_grad():
+            for name, value in model.params.items():
+                if name.startswith(("W_a", "W_b")):
+                    value.copy_(width ** -0.5 * torch.randn(value.shape, generator=generator, dtype=torch.float64))
+        for layer in range(depth):
+            state, _ = sphere_tangents(width, 1, generator)
+            jacobian = torch.func.jacfwd(
+                lambda h, layer=layer: _block_values(model, layer, h.reshape(1, 1, width))["branch_norm"].reshape(-1))(
+                state.reshape(-1))
+            values.append(float(torch.linalg.matrix_norm(jacobian.detach() @ _tangent(state.reshape(-1)), ord=2)) ** 2)
+    sample = torch.tensor(values)
+    moments = branch_derivative_moments(width, 1e-12)
+    # The bound must be met by the bulk (k >= 2) at n = 8; the 1e-12 window is rare enough not to be sampled.
+    assert float(sample.mean()) + 4 * float(sample.std()) / len(sample) ** 0.5 < (
+        moments["operator"] - moments["operator_window"])
 
 
 def test_one_active_unit_window_grows_like_eps_to_the_minus_half():
@@ -464,9 +517,60 @@ def test_one_active_unit_window_grows_like_eps_to_the_minus_half():
     assert larger["window"] < 1e-3 and larger["square"] < 1.2
 
 
+def test_branch_moment_quadrature_is_stable_under_refinement_and_keeps_the_rare_patterns():
+    coarse = branch_derivative_moments(16, 1e-12)
+    fine = branch_derivative_moments(16, 1e-12, points=(12000, 1600))
+    wide = branch_derivative_moments(128, 1e-12)
+
+    for key in ("square", "first", "operator", "defect", "window"):
+        assert fine[key] == pytest.approx(coarse[key], rel=1e-6)
+    assert math.comb(128, 2) / 2 ** 128 < SKIPPED and wide["window"] > 0 and wide["two"] > 0
+
+
+def test_truncated_moments_remove_the_window():
+    moments = branch_derivative_moments(16, 1e-12)
+    truncated, probability = truncated_moments(moments, 16, 1e-12)
+
+    assert probability == pytest.approx(math.sqrt(2 / math.pi) * 1e-3 * 16 / 2 ** 16)
+    assert truncated["window"] < 1e-6 < moments["window"]
+    assert truncated["square"] == pytest.approx((moments["square"] - moments["window"]) / (1 - probability), rel=1e-6)
+    assert truncated["operator"] < moments["operator"] / 40
+
+
+def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit():
+    width = 32
+    moments = branch_derivative_moments(width, 1e-12)
+    depth = 64
+    cp = 1 / 7
+    bounds = per_block_bounds(width, cp, moments)
+    growth = depth * cp ** 2 * (bounds["M2"] + cp * bounds["M3"])
+    shrink = cp ** 2 * (bounds["Lambda2"] + cp * bounds["Lambda3"])
+    doob = 16 * (width - 1) * math.exp(growth + 2 * depth * shrink / (1 - shrink))
+    scan = suffix_scan(width, moments)
+
+    assert init_suffix_bound(width, depth, moments) == pytest.approx(
+        min(doob, (width - 1) * depth * (depth + 1) / 2 * math.exp(growth)))
+    assert 1 < init_suffix_bound(width, 10 ** 12, moments) / scan["K_inf"] < 1.01
+    assert init_suffix_bound(width, scan["L0"], moments) <= 2 * scan["K_inf"] < init_suffix_bound(
+        width, scan["L0"] - 1, moments)
+
+
+def test_shipped_stream_eps_satisfies_the_theorem_conditions_from_l_star():
+    """The doc's claim at n = 32: every condition of the stream eps > 0 theorem holds at 1e-12 from L_* = 118 on
+    (start radius r_0 in [1/2, 1] included); just below it the crude lower bound on lambda(r_0) is not positive."""
+    moments = branch_derivative_moments(32, 1e-12)
+    scan = stream_eps_scan(32, moments)
+    at, below = (stream_eps_bounds(32, depth, 1e-12, moments) for depth in (118, 117))
+
+    assert scan["L_star"] == 118
+    assert at["budget"] <= 0.25 and at["lambda"] > 0 and at["lambda0"] > 0 and at["merge"] <= 0.5
+    assert below["lambda0"] <= 0 < below["lambda"]
+    assert scan["eps0_star"] > 1e-12
+
+
 def test_proved_per_block_bounds_cover_the_shipped_moments():
     """mu_2 - 1 <= c'^2 (M2 + c' M3) and lambda - 1 >= -c'^2 (Lambda2 + c' Lambda3) on shipped samples (4 SE)."""
-    (square, mean, _, _), (upper, lower) = per_block_measurement(32, 64, 0, rows=128)
+    (square, mean, *_), (upper, lower) = per_block_measurement(32, 64, 0, rows=128)
 
     assert square[0] + 4 * square[1] <= upper
     assert mean[0] - 4 * mean[1] >= lower

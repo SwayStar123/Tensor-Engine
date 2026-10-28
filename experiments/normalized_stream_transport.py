@@ -180,6 +180,7 @@ def branch_eps(eps: float):
     patch, restored on exit."""
     shipped = torch_ops.norm
 
+    # Not functools.partial: the norm primitive passes eps= itself, which would override a partial's keyword.
     def patched(*args, **kwargs):
         return shipped(*args, **{**kwargs, "eps": eps})
 
@@ -191,7 +192,16 @@ def branch_eps(eps: float):
 
 
 FRAME_COLUMNS = ("square", "mean", "a", "rho", "beta2", "sigma", "tau", "nu", "g2")
-SAMPLE_COLUMNS = FRAME_COLUMNS + ("M2", "Lambda2")
+SAMPLE_COLUMNS = FRAME_COLUMNS + ("M2", "Lambda2", "g")
+
+
+def sphere_tangents(width: int, count: int, generator: torch.Generator):
+    """``count`` uniform states on the radius-sqrt(n) sphere and uniform unit tangents there (rows)."""
+    states = torch.randn(count, width, generator=generator, dtype=D)
+    states = states * width ** 0.5 / states.norm(dim=1, keepdim=True)
+    tangents = torch.randn(count, width, generator=generator, dtype=D)
+    tangents = tangents - (tangents * states).sum(1, keepdim=True) * states / width
+    return states, tangents / tangents.norm(dim=1, keepdim=True)
 
 
 def frame_scalars(model, layer: int, states: torch.Tensor, tangents: torch.Tensor) -> torch.Tensor:
@@ -222,11 +232,12 @@ def frame_scalars(model, layer: int, states: torch.Tensor, tangents: torch.Tenso
 
 
 def frame_samples(width: int, depth: int, draws: int, seed: int, batch: int = 32) -> torch.Tensor:
-    """I.i.d. per-block samples of ``frame_scalars`` and ``second_order_coefficients`` (columns ``SAMPLE_COLUMNS``) at
-    the shipped c = depth^-1/2.
+    """I.i.d. per-block samples of ``frame_scalars``, ``second_order_coefficients`` and |g| (columns
+    ``SAMPLE_COLUMNS``) at the shipped c = depth^-1/2.
 
-    Each row averages one weight draw of one block over ``batch`` random (h, e) and over the antithetic pair
-    W_b, -W_b (the flip leaves the init law invariant and cancels the first-order term)."""
+    Weights are redrawn from the engine's init law N(0, 1/n) (``_derive`` checks init_std = width^-1/2). Each row
+    averages one weight draw of one block over ``batch`` random (h, e) and over the antithetic pair W_b, -W_b (the
+    flip leaves the init law invariant and cancels the first-order term)."""
     model, _, _, _ = build_case(width, depth, seed, "alpha_half")
     generator = torch.Generator().manual_seed(seed)
     rows = []
@@ -236,15 +247,12 @@ def frame_samples(width: int, depth: int, draws: int, seed: int, batch: int = 32
                 if name.startswith(("W_a", "W_b")):
                     value.copy_(width ** -0.5 * torch.randn(value.shape, generator=generator, dtype=D))
         for layer in range(depth):
-            states = torch.randn(batch, width, generator=generator, dtype=D)
-            states = states * width ** 0.5 / states.norm(dim=1, keepdim=True)
-            tangents = torch.randn(batch, width, generator=generator, dtype=D)
-            tangents = tangents - (tangents * states).sum(1, keepdim=True) * states / width
-            tangents = tangents / tangents.norm(dim=1, keepdim=True)
+            states, tangents = sphere_tangents(width, batch, generator)
             pair = []
             for _ in range(2):
                 values = frame_scalars(model, layer, states, tangents)
-                pair.append(torch.cat([values, second_order_coefficients(values, width)], 1).mean(0))
+                pair.append(torch.cat([values, second_order_coefficients(values, width), values[:, -1:].sqrt()],
+                                      1).mean(0))
                 with torch.no_grad():
                     model.params[f"W_b__{layer}"].neg_()
             rows.append((pair[0] + pair[1]) / 2)
@@ -252,12 +260,13 @@ def frame_samples(width: int, depth: int, draws: int, seed: int, batch: int = 32
 
 
 def second_order_coefficients(rows: torch.Tensor, width: int) -> torch.Tensor:
-    """Per-row samples of the exact c'^2 coefficients (M2, Lambda2) of E|Ãe|^2 and lambda, the rotation term left out:
-    M2 = |g|^2 - beta2 - 4 rho (a - rho), Lambda2 = (3 rho^2 - beta2)/2 - a rho - sigma (sigma + tau)/n."""
+    """Per-sample exact c'^2 coefficients of |Ãe|^2 and <Re, Ae> (item 3.1 expanded):
+    M2 = |g|^2 - beta2 - 4 rho (a - rho) - (sigma + tau)^2/n and
+    Lambda2 = (3 rho^2 - beta2)/2 - a rho - sigma^2/(2n) - sigma tau/n (the rotation contributes +sigma^2/(2n))."""
     column = dict(zip(FRAME_COLUMNS, rows.T, strict=True))
     a, rho, beta2, sigma, tau = (column[key] for key in ("a", "rho", "beta2", "sigma", "tau"))
-    return torch.stack([column["g2"] - beta2 - 4 * rho * (a - rho),
-                        (3 * rho ** 2 - beta2) / 2 - a * rho - sigma * (sigma + tau) / width], 1)
+    return torch.stack([column["g2"] - beta2 - 4 * rho * (a - rho) - (sigma + tau) ** 2 / width,
+                        (3 * rho ** 2 - beta2) / 2 - a * rho - sigma ** 2 / (2 * width) - sigma * tau / width], 1)
 
 
 def mean_map_scale(c: float) -> float:
@@ -455,17 +464,33 @@ def init_measurement(widths, depths, seeds):
 
 
 def per_block_measurement(width: int, depth: int, seed: int, rows: int = 512, eps: float = 1e-12):
-    """Measured per-block moments at c' = c/(1-c), each as (mean, SE) over i.i.d. rows: (E|Ãe|^2 - 1)/c'^2,
-    (lambda - 1)/c'^2, the exact coefficients M2 and Lambda2; then the proved M2 + c' M3 and -(Lambda2 + c' Lambda3)
-    at branch ``eps`` (the shipped 1e-12)."""
+    """Measured per-block moments at c' = c/(1-c), each (mean, SE) over i.i.d. rows: (mu_2 - 1)/c'^2,
+    (lambda - 1)/c'^2, the exact c'^2 coefficients M2, Lambda2 and the paired remainders (mu_2 - 1)/c'^2 - M2,
+    (lambda - 1)/c'^2 - Lambda2 (O(c'^2) if the expansion is right: the flip makes mu_2 and lambda even in c');
+    then the proved M2 + c' M3 and -(Lambda2 + c' Lambda3) at branch ``eps`` (the shipped 1e-12)."""
     c = depth ** -0.5
     cp = c / (1 - c)
     samples = frame_samples(width, depth, max(1, rows // depth), seed)
     column = dict(zip(SAMPLE_COLUMNS, samples.T, strict=True))
-    measured = [(column["square"] - 1) / cp ** 2, (column["mean"] - 1) / cp ** 2, column["M2"], column["Lambda2"]]
+    square, mean = (column["square"] - 1) / cp ** 2, (column["mean"] - 1) / cp ** 2
+    measured = [square, mean, column["M2"], column["Lambda2"], square - column["M2"], mean - column["Lambda2"]]
     bounds = per_block_bounds(width, cp, branch_derivative_moments(width, eps))
     return ([(float(value.mean()), float(value.std() / len(value) ** 0.5)) for value in measured],
             (bounds["M2"] + cp * bounds["M3"], -bounds["Lambda2"] - cp * bounds["Lambda3"]))
+
+
+def operator_deviations(width: int, depth: int, seed: int) -> torch.Tensor:
+    """||Ã_j - lambda I||^2 / c'^2 for every block of one shipped init stack (P_op), lambda estimated by the mean of
+    tr Ã_j/(n - 1) over its blocks."""
+    c = depth ** -0.5
+    model, x, _, _ = build_case(width, depth, seed, "alpha_half")
+    _, recorded = _forward(model, x, record=True)
+    states = _states(recorded)
+    maps = moving_frame_maps(block_tangent_jacobians(model, states), states)
+    scale = sum(float(torch.trace(matrix)) for matrix in maps) / (len(maps) * (width - 1))
+    eye = torch.eye(width - 1, dtype=D)
+    return torch.stack([torch.linalg.matrix_norm(matrix - scale * eye, ord=2) ** 2 for matrix in maps]) * (
+        (1 - c) / c) ** 2
 
 
 def print_measurement(rows):
@@ -498,6 +523,8 @@ def main():
                         help="init statistics of the moving-frame theorem and the two null products")
     parser.add_argument("--per-block", action="store_true",
                         help="measured per-block moments of the init-suffix theorem against their proved bounds")
+    parser.add_argument("--operator", action="store_true",
+                        help="E||Ã - lambda I||^2/c'^2 per block (P_op) on shipped init stacks")
     parser.add_argument("--stream-eps", type=float, nargs="+",
                         help="init radius defect and transport at these stream renormalisation eps")
     args = parser.parse_args()
@@ -513,11 +540,19 @@ def main():
                 print(width, depth, seed, eps, " ".join(f"{v:.17g}" for v in values), flush=True)
         return
     if args.per_block:
-        print("width depth seed mu2_excess se lambda_excess se M2 se Lambda2 se bound_mu2 bound_lambda")
+        print("width depth seed mu2_excess se lambda_excess se M2 se Lambda2 se mu2_remainder se lambda_remainder se "
+              "bound_mu2 bound_lambda")
         for width, depth, seed in itertools.product(args.widths, args.depths, range(args.seeds)):
             measured, bounds = per_block_measurement(width, depth, seed)
             print(width, depth, seed, " ".join(f"{v:.6g}" for pair in measured for v in pair),
                   " ".join(f"{v:.6g}" for v in bounds), flush=True)
+        return
+    if args.operator:
+        print("width depth seed mean_operator_deviation se")
+        for width, depth, seed in itertools.product(args.widths, args.depths, range(args.seeds)):
+            deviations = operator_deviations(width, depth, seed)
+            print(width, depth, seed, f"{float(deviations.mean()):.6g}",
+                  f"{float(deviations.std() / len(deviations) ** 0.5):.6g}", flush=True)
         return
     if args.insertion:
         print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)
