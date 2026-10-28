@@ -26,6 +26,40 @@ def rowG (t : ℕ) (u z : ℕ → ℝ) : Fin (t + t + 1) → ℝ := fun d =>
 
 variable {c}
 
+/-! ### The trained rows as accumulated Adam updates -/
+
+lemma Uf_succ (t : ℕ) (p : Fin (t + 1) → ℝ) :
+    Uf c.adam (t + 1) p = Uf c.adam t (fun r => p (Fin.castSucc r)) + adS c (fun r : Fin (t + 1) => p r) := by
+  unfold Uf
+  rw [Fin.sum_univ_castSucc]
+  rfl
+
+lemma h1_eq_Uf (u z : ℕ → ℝ) (t : ℕ) :
+    h1 c u z t = u 0 - c.η * Uf c.adam t (fun r => c.dact (h1 c u z r) * dA c u z r) := by
+  induction t with
+  | zero => simp [h1_zero, Uf]
+  | succ t ih =>
+      rw [h1_succ, ih, Uf_succ]
+      simp only [Fin.coe_castSucc]
+      ring
+
+lemma gm_eq_Uf (u z : ℕ → ℝ) (t : ℕ) : gm c u z t = c.γ - c.ηG * Uf c.adam t (fun r => gG c u z r) := by
+  induction t with
+  | zero => simp [gm_zero, Uf]
+  | succ t ih =>
+      rw [gm_succ, ih, Uf_succ]
+      simp only [Fin.coe_castSucc]
+      ring
+
+/-- The gain stays bounded: Adam's updates are. -/
+lemma gm_bound (hc : Reg c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ u z, |gm c u z t| ≤ B := by
+  obtain ⟨B, hB0, hB⟩ := Uf_bound hc.adam t
+  refine ⟨|c.γ| + |c.ηG| * B, by positivity, fun u z => ?_⟩
+  rw [gm_eq_Uf]
+  refine (abs_sub _ _).trans (add_le_add_right ?_ _)
+  rw [abs_mul]
+  exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
+
 lemma rowF_iA (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowF c t u z (iA t s) = dd c u z s := by
   unfold rowF iA; simp [s.isLt]
 lemma rowF_iB (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowF c t u z (iB t s) = x1 c u z s := by

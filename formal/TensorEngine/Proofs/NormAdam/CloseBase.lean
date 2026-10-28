@@ -127,6 +127,10 @@ include hc
 
 lemma genPL_h1 (t : ℕ) : GenPL fun u z => h1 c u z t := fun _ _ _ hU hZ =>
   plx_h1 hc hU (E := 5 * t) (fun e _ => hZ e) t le_rfl
+lemma genPL_gm (t : ℕ) : GenPL fun u z => gm c u z t := fun _ _ _ hU hZ =>
+  plx_gm hc hU (E := 5 * t) (fun e _ => hZ e) t le_rfl
+lemma genPL_gG (t : ℕ) : GenPL fun u z => gG c u z t := fun _ _ _ hU hZ =>
+  plx_gG hc hU (E := 5 * t + 4) (fun e _ => hZ e) (by omega)
 lemma genPL_aa (t : ℕ) : GenPL fun u z => aa c u z t := fun _ _ _ hU hZ =>
   plx_aa hc hU (E := 5 * t) (fun e _ => hZ e) le_rfl
 lemma genPL_x1 (t : ℕ) : GenPL fun u z => x1 c u z t := fun _ _ _ hU hZ =>

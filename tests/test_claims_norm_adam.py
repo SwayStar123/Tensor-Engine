@@ -1,15 +1,16 @@
-"""Area NormAdam (tensor_engine/claims/norm_adam.py): T executed muP Adam steps of the RMS-normalised MLP.
+"""Area NormAdam (tensor_engine/claims/norm_adam.py): T executed muP Adam steps of the RMS-normalised MLP with a
+trained gain.
 
-Network x -> <v, tanh(W x1/sqrt(n))>_n, x1 = gamma * RMSNorm(tanh(U x)) (`torch_ops.norm`, eps inside the root),
-logistic loss, trained on x0 = (1, 0) by the shipped `EngineOptimizer` Adam with the muP groups of
-`adam_programs.groups`, float64. Numerically tested: `norm_mlp_adam_t_steps_executed` and
-`norm_mlp_adam_t_steps_limit`. The executed program (`Programs.NormAdamExec.Xexec`,
-formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed as the spec `_prog`: G-vars of W_0 by the executed
-op, the events mu_t, yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm scale `NormNet.sN`) is the
-shipped optimizer's run with torch autograd: f_t, h1_t, mu_t, x1_t, h2_t, v_t and the backward rows, which the program
-carries times n (delta h2_t = n dL/dh2, delta x1_t = n dL/dx1, dA_t = n dL/d act(h1)). The G-vars of the placeholder
-instructions are sampled directly (iid N(0, 1)). The limit is checked against a Monte Carlo of the ideal program
-(`_limit_m` on the same spec, outer averages over the limit samples).
+Network x -> <v, tanh(W x1/sqrt(n))>_n, x1 = g * RMSNorm(tanh(U x)) (`torch_ops.norm`, eps inside the root, the gain g a
+parameter starting at GAMMA), logistic loss, trained on x0 = (1, 0) by the shipped `EngineOptimizer` Adam with the muP
+groups of `adam_programs.groups` and, for g, lr ETA_G and eps EPS0/n (the engine's gain rule), float64. Numerically
+tested: `norm_mlp_adam_t_steps_executed` and `norm_mlp_adam_t_steps_limit`. The executed program
+(`Programs.NormAdamExec.Xexec`, formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed as the spec `_prog`:
+G-vars of W_0 by the executed op, the events mu_t, yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm
+scale `NormNet.sN`, the gain row `gm`) is the shipped optimizer's run with torch autograd: f_t, h1_t, mu_t, g_t, x1_t,
+h2_t, v_t and the backward rows, which the program carries times n (delta h2_t = n dL/dh2, delta x1_t = n dL/dx1,
+dA_t = n dL/d act(h1)). The G-vars of the placeholder instructions are sampled directly (iid N(0, 1)). The limit is
+checked against a Monte Carlo of the ideal program (`_limit_m` on the same spec, outer averages over the limit samples).
 """
 from __future__ import annotations
 
@@ -19,13 +20,13 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import torch_ops
+from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, ETA, adam_hist, check_limit, groups, outer_avg, outer_avg_T, run_program
+from .adam_programs import BETAS, EPS0, ETA, adam_hist, check_limit, groups, outer_avg, outer_avg_T, run_program
 
 D = torch.float64
-GAMMA, EPS_N, T = 1.3, 0.2, 2
+GAMMA, ETA_G, EPS_N, T = 1.3, 0.5, 0.2, 2
 
 
 def _fns(lib=torch):
@@ -46,22 +47,23 @@ def idx(key, t):
     return IDX[key] + 5 * t
 
 
-def _steps(g, m, lib, cache, normalise=True):
-    """The row trajectory as far as the G-vars g and moments m allow (`NormAdamExec.h1`, `x1`, `h2`, `vv`, `dd`, `dx`,
-    `dA`; the events μ_t, f_t, τ_t are the moments at `muI`, `oI`, `tauI`), the outer events yF_t, yB_t as averages
-    over the given rows (the n rows of the executed program, or the limit samples of the ideal one).
-    ``normalise=False`` replaces the norm scale s(μ_t) by 1 (a mutation the limit check must reject)."""
+def _steps(g, m, lib, cache, normalise=True, eta_g=ETA_G):
+    """The row trajectory as far as the G-vars g and moments m allow (`NormAdamExec.h1`, `gm`, `x1`, `h2`, `vv`, `dd`,
+    `dx`, `dA`, `gG`; the events μ_t, f_t, τ_t are the moments at `muI`, `oI`, `tauI`), the outer events yF_t, yB_t as
+    averages over the given rows (the n rows of the executed program, or the limit samples of the ideal one).
+    ``normalise=False`` replaces the norm scale s(μ_t) by 1 and ``eta_g=0`` freezes the gain (mutations the checks
+    must reject)."""
     act, dact, dl = _fns(lib)
-    K, st, gu, gv, vsum, h1, t = len(g), [], [], [], 0.0, g[0], 0
+    K, st, gu, gv, gg, vsum, h1, gm, t = len(g), [], [], [], [], 0.0, g[0], GAMMA + 0.0 * g[0], 0
     while True:
         a = act(h1)
-        s = {"h1": h1, "a": a}
+        s = {"h1": h1, "a": a, "g": gm}
         st.append(s)
         if idx("mu", t) >= len(m):
             return st
         s["mu"] = m[idx("mu", t)]
         sc = _s(s["mu"]) if normalise else 1.0
-        s["x1"] = GAMMA * a * sc
+        s["x1"] = gm * a * sc
         if idx("f", t) >= K:
             return st
         dds, x1s = [st[r]["dd"] for r in range(t)], [st[r]["x1"] for r in range(t)]
@@ -82,15 +84,17 @@ def _steps(g, m, lib, cache, normalise=True):
         s["dx"] = g[idx("b", t)] - ETA * cache["B", t]
         if idx("tau", t) >= len(m):
             return st
-        s["dA"] = GAMMA * s["dx"] * sc - a * m[idx("tau", t)] * sc ** 3
+        s["dA"] = gm * s["dx"] * sc - a * m[idx("tau", t)] * sc ** 3
         gu.append(dact(h1) * s["dA"])
+        gg.append(s["dx"] * a * sc)
         h1 = h1 - ETA * adam_hist(gu, lib)
+        gm = gm - eta_g * adam_hist(gg, lib)
         t += 1
 
 
-def _prog(normalise=True):
+def _prog(normalise=True, eta_g=ETA_G):
     """`NormAdamExec.aMat`, `aTr`, sigma = 1, the inputs `phiRow` (x1_t at fI t, δh2_t at bI t, 1 otherwise) and
-    moments `psiRow` (act(h1_t)² at muI t, v_t act(h2_t) at oI t, γ δx1_t act(h1_t) at tauI t). One program per run:
+    moments `psiRow` (act(h1_t)² at muI t, v_t act(h2_t) at oI t, g_t δx1_t act(h1_t) at tauI t). One program per run:
     its closures share that run's cache of outer events."""
     K = 5 * T + 5
     cache: dict = {}
@@ -99,32 +103,38 @@ def _prog(normalise=True):
 
     def inputs(g, m, k, n, lib):
         if k >= 2 and (k - 2) % 5 in (1, 3):
-            s = _steps(g, m, lib, cache, normalise)[(k - 2) // 5]
+            s = _steps(g, m, lib, cache, normalise, eta_g)[(k - 2) // 5]
             return s["x1"] if (k - 2) % 5 == 1 else s["dd"]
         return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
 
     def moments(g, m, b, lib):
         if b < 2 or (b - 2) % 5 not in (0, 2, 4):
             return None
-        s, r = _steps(g, m, lib, cache, normalise)[(b - 2) // 5], (b - 2) % 5
+        s, r = _steps(g, m, lib, cache, normalise, eta_g)[(b - 2) // 5], (b - 2) % 5
         if r == 0:
             return s["a"] ** 2
-        return s["v"] * _fns(lib)[0](s["h2"]) if r == 2 else GAMMA * s["dx"] * s["a"]
+        return s["v"] * _fns(lib)[0](s["h2"]) if r == 2 else s["g"] * s["dx"] * s["a"]
     return mat, tr, (1.0,) * K, inputs, moments
 
 
+def _gain_group(n):
+    """The gain's Adam rule: lr ETA_G, eps EPS0/n (the engine's, `test_engine_gain_rule`)."""
+    return {"lr": ETA_G, "eps": EPS0 / n}
+
+
 def _train(U, W, v, n):
-    """T steps of the shipped optimizer on the normalised network; per step the forward rows and n times the
-    autograd gradients at h2, x1 and act(h1)."""
+    """T steps of the shipped optimizer on the normalised network with a trained gain; per step the forward rows,
+    the gain and n times the autograd gradients at h2, x1 and act(h1)."""
     act = torch.tanh
-    params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n), params)], betas=BETAS)
+    params = [p.clone().requires_grad_(True) for p in (U, W, v, torch.full((n,), GAMMA, dtype=D))]
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups(n) + [_gain_group(n)], params)],
+                          betas=BETAS)
     x0 = torch.tensor([1.0, 0.0], dtype=D)
     out = []
     for t in range(T + 1):
         h1 = torch_ops.linear(x0, params[0], 1, 1)
         a = act(h1)
-        x1 = GAMMA * torch_ops.norm(a, 1, None, EPS_N, "rms")
+        x1 = torch_ops.norm(a, 1, params[3], EPS_N, "rms")
         h2 = torch_ops.linear(x1, params[1], 1, 1, factor=1 / math.sqrt(n))
         f = torch_ops.linear(act(h2), params[2].reshape(1, n), 1, 1, factor=1 / n)[0]
         for z in (a, x1, h2):
@@ -132,7 +142,8 @@ def _train(U, W, v, n):
         opt.zero_grad()
         torch.log1p(torch.exp(-f)).backward()
         out.append({"f": float(f.detach()), "h1": h1.detach().clone(), "mu": float((a * a).mean().detach()),
-                    "x1": x1.detach().clone(), "h2": h2.detach().clone(), "v": params[2].detach().clone(),
+                    "g": params[3].detach().clone(), "x1": x1.detach().clone(), "h2": h2.detach().clone(),
+                    "v": params[2].detach().clone(),
                     "dd": n * h2.grad, "dx": n * x1.grad, "dA": n * a.grad})
         if t < T:
             opt.step()
@@ -141,7 +152,7 @@ def _train(U, W, v, n):
 
 def test_executed_program_is_the_shipped_adam_run():
     """`norm_mlp_adam_t_steps_executed`: the program's rows and events are the shipped optimizer's run (t ≤ T), and its
-    backward rows δx1_t, dA_t (t < T) are autograd's."""
+    backward rows δx1_t, dA_t (t < T) are autograd's; the program with a frozen gain is not."""
     n = 64
     g, m, (W0,) = run_program(_prog(), n, torch.Generator().manual_seed(3))
     steps = _steps(g, m, torch, {})
@@ -151,10 +162,30 @@ def test_executed_program_is_the_shipped_adam_run():
     for t, (s, r) in enumerate(zip(steps, run)):
         assert abs(r["f"] - s["f"]) < 1e-11, (t, r["f"], s["f"])
         assert abs(r["mu"] - s["mu"]) < 1e-11, (t, r["mu"], s["mu"])
-        for key in ("h1", "x1", "h2", "v", "dd") + (("dx", "dA") if t < T else ()):
+        for key in ("h1", "g", "x1", "h2", "v", "dd") + (("dx", "dA") if t < T else ()):
             assert torch.allclose(r[key], s[key], rtol=1e-9, atol=1e-11), (t, key)
     assert abs(run[T]["f"] - run[0]["f"]) > 0.05                    # the run moves the output by Theta(1)
     assert (run[T]["h1"] - run[0]["h1"]).abs().mean() > 0.05        # and the first layer (features) by Theta(1)
+    assert (run[T]["g"] - GAMMA).abs().mean() > 0.05                # and the gain by Theta(1)
+    gf, mf, _ = run_program(_prog(eta_g=0.0), n, torch.Generator().manual_seed(3))
+    frozen = _steps(gf, mf, torch, {}, eta_g=0.0)
+    assert abs(frozen[T]["f"] - run[T]["f"]) > 1e-3                 # a frozen-gain program is not the shipped run
+
+
+def test_engine_gain_rule():
+    """The engine's μP Adam rule for the RMSNorm gain of this network (pre-norm placement between W_in and W_h1) is
+    the gain group of `_train`: init Θ(1), lr Θ(1), eps ~ 1/n."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    h = g.act(g.linear(g.norm(h, "ln"), n, "W_h1"), "tanh", name="h1")
+    g.loss(g.linear(h, d_out, "W_out"))
+    rule = parameterize(derive_for(g, ADAM), ADAM)["ln"]
+    for width in (128.0, 512.0):
+        point = {"width": width}
+        assert math.isclose(rule.init_std.value(point), 1.0) and math.isclose(rule.lr.value(point), 1.0)
+        assert math.isclose(rule.eps.value(point), 1 / width)
+        assert math.isclose(EPS0 * rule.eps.value(point), _gain_group(int(width))["eps"])
 
 
 @pytest.mark.slow

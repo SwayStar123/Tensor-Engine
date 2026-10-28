@@ -55,23 +55,38 @@ omit hc in
 lemma plx_dx {t : ℕ} (h : 5 * t + 3 < E) : Plx fun v => dx c (U v) (Zs v) t :=
   (hU _).sub ((plx_const _).mul (hZ _ h))
 
-lemma plx_h1 : ∀ t, 5 * t ≤ E → Plx fun v => h1 c (U v) (Zs v) t := by
+lemma plx_hg : ∀ t, 5 * t ≤ E →
+    (Plx fun v => h1 c (U v) (Zs v) t) ∧ Plx fun v => gm c (U v) (Zs v) t := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   intro ht
   cases t with
-  | zero => simp only [h1_zero]; exact hU 0
+  | zero =>
+      simp only [h1_zero, gm_zero]
+      exact ⟨hU 0, plx_const _⟩
   | succ t =>
-      simp only [h1_succ]
+      simp only [h1_succ, gm_succ]
+      have hr : ∀ r : Fin (t + 1), ((Plx fun v => h1 c (U v) (Zs v) r) ∧ Plx fun v => gm c (U v) (Zs v) r) ∧
+          (Plx fun v => dx c (U v) (Zs v) r) ∧ Plx fun v => sc c (Zs v) r := fun r => by
+        have := r.isLt
+        exact ⟨ih r (by omega) (by omega), plx_dx hU hZ (by omega), plx_sc hc hZ (by omega)⟩
       obtain ⟨L, hL⟩ := AdamMlp.adS_pl hc.adam (t + 1)
-      refine (ih t (Nat.lt_succ_self t) (by omega)).sub ((plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => ?_))
-      have := r.isLt
-      have hh := ih r (by omega) (by omega)
-      have hs := plx_sc hc hZ (t := r) (by omega)
-      unfold dA aa
-      exact (hh.comp hc.dact).mul ((((plx_const _).mul (plx_dx hU hZ (by omega))).mul hs).sub
-        (((hh.comp hc.act).mul (hZ _ (by omega))).mul (plx_cube hs)))
+      have ht' := ih t (Nat.lt_succ_self t) (by omega)
+      refine ⟨ht'.1.sub ((plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => ?_)),
+        ht'.2.sub ((plx_const _).mul (AdamMlp.Plx.comp_vec hL fun r => ?_))⟩
+      · obtain ⟨⟨hh, hg⟩, hd, hs⟩ := hr r
+        have := r.isLt
+        unfold dA aa
+        exact (hh.comp hc.dact).mul (((hg.mul hd).mul hs).sub
+          (((hh.comp hc.act).mul (hZ _ (by omega))).mul (plx_cube hs)))
+      · obtain ⟨⟨hh, -⟩, hd, hs⟩ := hr r
+        unfold gG aa
+        exact (hd.mul (hh.comp hc.act)).mul hs
+
+lemma plx_h1 (t : ℕ) (ht : 5 * t ≤ E) : Plx fun v => h1 c (U v) (Zs v) t := (plx_hg hc hU hZ t ht).1
+
+lemma plx_gm (t : ℕ) (ht : 5 * t ≤ E) : Plx fun v => gm c (U v) (Zs v) t := (plx_hg hc hU hZ t ht).2
 
 lemma plx_aa {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => aa c (U v) (Zs v) t :=
   (plx_h1 hc hU hZ t ht).comp hc.act
@@ -79,11 +94,14 @@ lemma plx_aa {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => aa c (U v) (Zs v) t :=
 lemma plx_dA {t : ℕ} (ht : 5 * t + 4 < E) : Plx fun v => dA c (U v) (Zs v) t := by
   have hs := plx_sc hc hZ (t := t) (by omega)
   unfold dA
-  exact (((plx_const _).mul (plx_dx hU hZ (by omega))).mul hs).sub
+  exact (((plx_gm hc hU hZ t (by omega)).mul (plx_dx hU hZ (by omega))).mul hs).sub
     (((plx_aa hc hU hZ (by omega)).mul (hZ _ ht)).mul (plx_cube hs))
 
+lemma plx_gG {t : ℕ} (ht : 5 * t + 3 < E) : Plx fun v => gG c (U v) (Zs v) t :=
+  ((plx_dx hU hZ ht).mul (plx_aa hc hU hZ (by omega))).mul (plx_sc hc hZ (by omega))
+
 lemma plx_x1 {t : ℕ} (ht : 5 * t < E) : Plx fun v => x1 c (U v) (Zs v) t :=
-  ((plx_const _).mul (plx_aa hc hU hZ ht.le)).mul (plx_sc hc hZ ht)
+  ((plx_gm hc hU hZ t ht.le).mul (plx_aa hc hU hZ ht.le)).mul (plx_sc hc hZ ht)
 
 omit hc in
 lemma plx_h2 {t : ℕ} (ht : 5 * t + 1 < E) : Plx fun v => h2 c (U v) (Zs v) t :=
@@ -129,7 +147,7 @@ lemma plx_psiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => psiRow c k (U v) (Z
   simp only [if_neg h2]
   by_cases h4 : 2 ≤ k ∧ (k - 2) % 5 = 4
   · simp only [if_pos h4]
-    exact ((plx_const _).mul (plx_dx hU hZ (by omega))).mul (plx_aa hc hU hZ (by omega))
+    exact ((plx_gm hc hU hZ _ (by omega)).mul (plx_dx hU hZ (by omega))).mul (plx_aa hc hU hZ (by omega))
   simp only [if_neg h4]
   exact plx_const 0
 
