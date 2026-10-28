@@ -4,7 +4,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
+from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 from tensor_engine.calculus import Elementwise, Identity, transform_named
 from tensor_engine.probes import (
     NoiseScaleEstimate,
@@ -357,9 +357,8 @@ def test_optimizer_response_requires_one_tested_value_per_update_row():
         optimizer_response_fraction([state], Identity())
 
 
-def test_sign_transform_states_its_assumptions_at_first_update():
-    assert Elementwise().assumptions_for(1) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
-    assert Elementwise(damped=False).assumptions_for(1) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+def test_sign_transform_states_gaussian_coherence_assumption_at_first_update():
+    assert Elementwise().assumptions_for(1) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
 
 
 @pytest.mark.parametrize("width", [64, 256, 1024])

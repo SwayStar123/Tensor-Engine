@@ -379,14 +379,13 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
                                         POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
-    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
+    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
-    adam = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
-    assert Elementwise().assumes == (*adam, ADAM_EPS_ABOVE_NOISE)
-    assert Elementwise(power=2).assumes == adam
+    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
+    assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (*adam, ADAM_EPS_ABOVE_NOISE, *orthogonal[:-1])
-    assert Kronecker().assumes == (ATTAINED_STEP_MAGNITUDE,)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         d = derive_for(mlp(), optimizer)
@@ -395,12 +394,30 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated
                      if s not in primitive | capture and not s.name.startswith(BROADCAST_MEAN_PREFIX))
 
-    # derive_for states each assumption once, in first-seen order
-    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert transforms(Sphere(MUON, edge=ADAM)) == (*adam, POST_FILTER_NORMALISATION_MEMORY, *orthogonal[:-1])
-    assert transforms(ADAM) == adam
+    assert transforms(MUON) == (*orthogonal, ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
+                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
+                                                   POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
+    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == adam[::-1]
+    assert transforms(Chain(Kronecker())) == (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+
+
+def test_attained_step_magnitude_follows_the_damping_not_the_transform():
+    """Every parameter whose selected update is damped rests on its damped step size being attained; an undamped
+    update (SGD, sign, Lion, DUAL's sign kind for a gain) does not."""
+    from tensor_engine import DUAL, SGD
+    from tensor_engine.model_zoo import models as M
+    graph = M.deep_transformer(biases=True)
+    geometry = param_geometry(graph)
+    for optimizer in (SGD, ADAM, LION, MUON, ADAFACTOR, SHAMPOO, SOAP, DUAL):
+        stated = derive_for(graph, optimizer).param_stated
+        damped = {name for name, p in graph.params.items() if p.trainable
+                  and optimizer.transform_for(p, geometry[name]).damping_homogeneity is not None}
+        assert {name for name, s in stated.items() if ATTAINED_STEP_MAGNITUDE in s} == damped, optimizer.name
+        assert bool(damped) == (optimizer not in (SGD, LION)), optimizer.name
+        if optimizer is DUAL:
+            assert stated.keys() - damped == {name for name in stated if name.startswith(("ln_", "q_norm", "k_norm"))}
 
 
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():
@@ -529,13 +546,12 @@ def test_executed_transforms_come_from_the_transform_classes():
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
-    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
+    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == common
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
-    assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, ATTAINED_STEP_MAGNITUDE)
-    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, ATTAINED_STEP_MAGNITUDE)
-    assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF, ATTAINED_STEP_MAGNITUDE)
-    assert Rotated(spread=Fraction(1, 2)).assumes == (ATTAINED_STEP_MAGNITUDE,)
+    assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
+    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
+    assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()
 
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()])

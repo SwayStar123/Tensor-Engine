@@ -129,6 +129,8 @@ class Optimizer:
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
+        if self.damping_homogeneity_for(param, geometry) is not None:     # a damped step's size is an upper bound
+            assumptions += (ATTAINED_STEP_MAGNITUDE,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
         return tuple(dict.fromkeys(assumptions))
@@ -514,11 +516,12 @@ class Elementwise(Transform):
 
     @property
     def assumes(self):
-        return self.assumptions_for(1) + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
+        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+        return assumptions + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
 
     def assumptions_for(self, first_update: int | None) -> tuple:
         if first_update == 1:
-            return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + ((ATTAINED_STEP_MAGNITUDE,) if self.damped else ())
+            return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
         return self.assumes
 
     @property
@@ -710,7 +713,7 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
+        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
         return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
@@ -868,7 +871,7 @@ class Kronecker(Transform):
 
     @property
     def assumes(self):
-        return ((FLAT_GRADIENT_SPECTRUM,) if self.rank == "full" else ()) + (ATTAINED_STEP_MAGNITUDE,)
+        return (FLAT_GRADIENT_SPECTRUM,) if self.rank == "full" else ()
 
     @property
     def executable(self):
@@ -1015,11 +1018,11 @@ class Rotated(Transform):
     @property
     def assumes(self):
         if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
-            return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, ATTAINED_STEP_MAGNITUDE
+            return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
         derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
         if self.left and self.right and self._spreads == (0, 0):  # rank one: one nonzero rotated coordinate
-            derived += (DAMPING_ABOVE_ROUNDOFF,)
-        return derived + (ATTAINED_STEP_MAGNITUDE,)              # Adam's damping in the rotated basis
+            return derived + (DAMPING_ABOVE_ROUNDOFF,)
+        return derived
 
     @property
     def executable(self):
