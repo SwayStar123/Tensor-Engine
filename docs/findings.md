@@ -4,6 +4,10 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Init transport is proved at fixed width with explicit constants; width-uniform up to n^o(1)](findings_log.md#2026-10-28--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1)
+- [Trained transport: the decoupling lemma fails; the transport assumption is one clause](findings_log.md#2026-10-28--trained-transport-the-decoupling-lemma-fails-the-transport-assumption-is-one-clause)
+- [The alpha-half lr non-linearity is a |lr| kink from ReLU mask flips](findings_log.md#2026-10-28--the-alpha-half-lr-non-linearity-is-a-lr-kink-from-relu-mask-flips)
+- [Infeasible desiderata name a canonical minimal conflict](findings_log.md#2026-10-28--infeasible-desiderata-name-a-canonical-minimal-conflict)
 - [Init transport survives small stream ε > 0 (given (P)); insertions show no width trend to n = 128](findings_log.md#2026-10-27--init-transport-survives-small-stream-ε--0-given-p-insertions-show-no-width-trend-to-n--128)
 - [Loose change bounds hid attainable desiderata](findings_log.md#2026-10-26--loose-change-bounds-hid-attainable-desiderata)
 - [The α = ½ score read is a forced corner, not a gauge artifact](findings_log.md#2026-10-25--the-α--½-score-read-is-a-forced-corner-not-a-gauge-artifact)
@@ -307,11 +311,12 @@ Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
-suffix norms do not grow with L on the full L = 256 grid (n = 32 / 64 / 128, init and two Adam steps); at init the
-suffix bound holds at fixed n for stream ε = 0, and with probability 1 − O(ε²) for small ε > 0 (conditional on (P), sketch; n-uniform open), and the trained weighted-insertion lemma is conditional on (M1), (M2)
-([log](findings_log.md#2026-10-25--init-suffix-transport-is-bounded-in-depth-at-fixed-width),
-[log](findings_log.md#2026-10-27--init-transport-survives-small-stream-ε--0-given-p-insertions-show-no-width-trend-to-n--128),
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
+the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init the
+bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for L ≥ 115–121 at n ≥ 32) and
+width-uniform up to n^o(1) at stream ε = 0; the trained case is open, its decoupling lemma refuted
+([log](findings_log.md#2026-10-28--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1),
+[log](findings_log.md#2026-10-28--trained-transport-the-decoupling-lemma-fails-the-transport-assumption-is-one-clause),
 [log](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded)).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a

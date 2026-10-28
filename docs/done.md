@@ -1,12 +1,13 @@
 # Done
-- **P0.1 normalised-stream task 14 (2026-10-25).** Closed form of the α = ½ drift (finite-depth correction, 128-seed
-  verdicts; an O(1/n) 1-2% offset at n = 128, 2026-10-27), init suffix bound at fixed n (stream ε = 0 in expectation, small ε > 0 with high probability; per-block remainder a
-  sketch), the L^-1/2 score read shown to be a forced corner, and the
-  trained weighted-insertion lemma reduced to (M1), (M2); leftovers in todo item 1. Desiderata solves now hold each bound
-  variable a desideratum reads from below at one of its terms (`solve._term_splits`; at the previous solve's divisor
-  scales where a term row is `Frozen`), so loose change bounds no longer hide attainable points: nondegeneracy alone
-  is met on the α = ½ transformers, and `attn_plain` under independent activations, β = ½, is now non-lazy; an enforced
-  axis whose maximum still fails the exact check now says so in `coupled_unmet`.
+- **P0.1 normalised-stream task 14 (2026-10-25, completed 2026-10-28).** The L^-1/2 score read is a forced corner, not
+  a gauge artifact. Init transport is proved at fixed n with explicit constants (`experiments/normalized_stream_constants.py`;
+  stream ε > 0 for the shipped 1e-12 at L ≥ 115–121, n ≥ 32) and width-uniform up to n^o(1) at stream ε = 0; Lean
+  proves Doob over intervals (p = 2), the perturbation expansion and the rotation summation by parts
+  (`StreamTransport`). The trained decoupling lemma is refuted by a calibrated flip-coupling probe, and
+  `NORMALIZED_STREAM_TRANSPORT` is one clause. The α = ½ drift has a derived first-order closed form and |λ| kink, and
+  TP agrees with the measurements to L = 1024 (calculator parities and dependency sets as bit masks: near-linear
+  memory, bit-identical). Desiderata solves hold bound variables at their terms (`solve._term_splits`), and an
+  infeasible solve names its canonical minimal conflict. Leftovers in todo item 1.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.

@@ -16,28 +16,27 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25). The exact norm min derives the external α = ½
-   rules. Open (`docs/research/hdepth_one_step.md`):
-   - Transport hypothesis: the init suffix bound is proved at fixed n, in expectation for stream ε = 0 and with
-     probability 1 − O(ε²) for small ε > 0 (both conditional on per-block bounds at sketch level). Open: an n-uniform
-     (width-first) constant and whether it needs n(L) (needs order-log n moments or uniform strong convergence); a
-     numeric ε_0 (constants qualitative); branch RMS needs n ≳ log L at finite width.
-   - Trained weighted-insertion lemma: B_1 is flat to L = 256 against the nulls at n = 32 / 64 / 128, with no n trend;
-     the proof needs (M1) decoupling, including its δ factor, and (M2) width-first log-free matrix concentration. Also
-     open: the base-lr interval (the series bounds the product only at lr ≤ .05) and n > 128.
+1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28). The exact norm min derives the
+   external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
+   - Init transport: proved at fixed n (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 within
+     the hypotheses for L ≥ 115–121 at n ≥ 32), with explicit per-block constants up to quadrature error; width-uniform
+     up to n^{o(1)} at stream ε = 0. Open: the stream ε > 0 width-uniform constant; truncation written out inside the
+     ε > 0 theorem; tighter item-3 remainders (the proved sup over L is astronomically loose); general-p Doob in Lean
+     (p = 2 done) and item 1's moving-frame reduction in Lean.
+   - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
+     refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step), so
+     the proof needs a second-order cancellation argument; no filtration exists for martingale tools. A Θ(1) linear
+     response at Θ(1) lr also needs a second-order bound (B_2 > B_1 at lr .5) or the non-cancellation assumptions.
+     Unmeasured: B_r for r ≥ 3, more than two steps, insertion at n > 256 or L = 256 with n = 256.
    - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
      consistent; missing: (16)).
-   - α = ½ drift: explained by the closed form (heuristic, first order; 128-seed verdict finite at n = 128 / 256).
-     Open: the O(λ²) lr term (r0(L) measured, not derived) and the 1/n coefficient b (the +1.6% at n = 128; a = +0.2 ± 0.24%); the width limit for a sign step is heuristic;
-     TP at L = 512 / 1024 needs > 3 GB (calculator memory superlinear in L; the L = 512 TP deficit is unresolved).
-   - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). Open: (i) conflict reporting names only the
-     root split, not the deciding tradeoff: the certified proof's leaf Farkas supports name it (`completep_transformer`
-     width: all 30 leaves use `scores_alibi`'s non-laziness) but are solver-chosen, not canonical; a canonical core needs
-     one exhaustive search per desideratum (the conflict's own exhaustive split costs `completep_transformer` ~6 s vs
-     1.5 s); no shipped model reaches the enforced-axis exact-check fallback (`coupled_unmet`), tested by a patched check;
-     (ii) design question for the user:
-     whether, when the full set fails, enforcement should keep the largest attainable subset (here nondegenerate →
-     unit gains; a priority choice, not a correction).
+   - α = ½ drift: first order and the |λ| kink derived (heuristic Z-dot). Open: the O(λ²) term (j measured), an
+     independent width-limit check of the kink recursion with N ≠ 0 (L = 2–4), an analytic O(1/n) offset b (forward and
+     backward RMS-fluctuation terms; split measured by `linear_movement`), a non-heuristic width limit for a sign step.
+   - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). Design question for the user: whether,
+     when the full desiderata set fails, enforcement should keep the largest attainable subset (here nondegenerate →
+     unit gains; a priority choice, not a correction). No shipped or zoo-variant model reaches the enforced-axis
+     exact-check fallback (`coupled_unmet`; 660 derivations), so it stays tested by a patched check.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
