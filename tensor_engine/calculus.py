@@ -130,7 +130,7 @@ class Optimizer:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
         # a damped direction reaches its derived size only where the gradient is above its damping, normalised or not
-        if self.damping_homogeneity_for(param, geometry) is not None:
+        if self.transform_for(param, geometry).damped:
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
@@ -279,6 +279,11 @@ class Transform:
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
+
+    @property
+    def damped(self) -> bool:
+        """Whether any part of the step is damped (unlike ``damping_homogeneity``, defined for every composition)."""
+        return self.damping_homogeneity is not None
     # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
 
@@ -1164,6 +1169,10 @@ class Grafted(Transform):
                 f"{self.norm.name}={norm}, {self.direction.name}={direction}"
             )
         return norm if norm is not None else direction
+
+    @property
+    def damped(self):
+        return self.norm.damped or self.direction.damped
 
     @property
     def executable(self):

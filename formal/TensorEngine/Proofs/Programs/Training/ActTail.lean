@@ -11,7 +11,7 @@ noncomputable section
 namespace TensorEngine.Programs.Training
 
 /-- The tail hypotheses on an activation φ with derivative φ' (only the `+∞` tail is constrained beyond continuity of
-    φ, so any activation that is eventually linear qualifies, e.g. hardswish). -/
+    φ, so any continuous activation equal to `z + c` on a tail qualifies, e.g. hardswish with `z₀ = 3`). -/
 structure TailAct (φ φ' : ℝ → ℝ) : Prop where
   cont : Continuous φ
   ratio : Tendsto (fun z => φ z / z) atTop (𝓝 1)

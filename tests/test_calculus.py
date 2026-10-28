@@ -405,8 +405,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
 
 def test_attained_step_magnitude_follows_the_damping_not_the_transform():
     """Every parameter whose selected update is damped rests on its damped step size being attained, also when the step
-    is normalised afterwards (sphere, update RMS); an undamped update (SGD, sign, Lion, DUAL's sign kind) does not."""
+    is normalised afterwards (sphere, update RMS) or grafted; an undamped update (SGD, sign, Lion, DUAL's sign kind) does
+    not."""
     from tensor_engine import DUAL, SGD, Sphere
+    from tensor_engine.calculus import Elementwise, Grafted
     from tensor_engine.model_zoo import models as M
     from tensor_engine.update_norms import UnitRMS
 
@@ -416,7 +418,8 @@ def test_attained_step_magnitude_follows_the_damping_not_the_transform():
     small = mlp()
     every = set(small.params)
     for optimizer in (ADAM, ADAFACTOR, MUON, SHAMPOO, SOAP, Sphere(ADAM), Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
-                      Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
+                      Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual"),
+                      Chain(Grafted(Elementwise(), Orthogonal()))):     # damping scales differ: no shared homogeneity
         assert attained(small, optimizer) == every, optimizer.name
     for optimizer in (SGD, LION, Sphere(LION)):
         assert attained(small, optimizer) == set(), optimizer.name
