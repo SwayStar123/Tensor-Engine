@@ -1,4 +1,7 @@
 """The LP loop of `solve._solve_axis` (sparse matrix, `scipy.optimize.milp`) and its per-`derive` memo."""
+import pickle
+import random
+import traceback
 from fractions import Fraction
 
 import numpy as np
@@ -7,6 +10,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
+from tensor_engine.lp import exact_dual, farkas_support
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -408,3 +412,289 @@ def test_polyhedron_equality_dual_certifies_objective(coefficient):
     assert sum(y * form.get(0, 0) for y, (form, _) in zip(result.dual, rows + equalities)) == pytest.approx(coefficient)
     assert result.value == pytest.approx(coefficient)
     assert sum(y * bound for y, (_, bound) in zip(result.dual, rows + equalities)) == pytest.approx(result.value)
+
+
+def _certifying(call):
+    token = solve._solve_certificates.set([])
+    try:
+        return call()
+    finally:
+        solve._solve_certificates.reset(token)
+
+
+CONFLICT_0_1 = r"stability constraints are infeasible; conflicting rows: row 0; row 1$"
+CONFLICT_0_1_PINNED = r"; conflicting rows: row 0; row 1, under the pinned values of mu\[a\]$"
+
+
+def test_nothing_to_maximise_infeasible():
+    """With no variable ordered, the rows alone are checked and named, with or without certificates."""
+    rows = _rows([({A: 1}, -1), ({A: -1}, -1), ({B: 1}, 5)])        # a <= -1 and a >= 1; b <= 5 is not involved
+    with pytest.raises(solve.Infeasible, match=CONFLICT_0_1):
+        _certifying(lambda: solve._solve_axis(rows, [A, B], [], "width", {}))
+    with pytest.raises(solve.Infeasible, match=CONFLICT_0_1):
+        solve._solve_axis(rows, [A, B], [], "width", {})
+
+
+@pytest.mark.parametrize("order", [[], [A], [B]])
+def test_infeasible_only_under_pins_names_the_pins(order):
+    """a + b <= 0, b >= 0, a >= -1 are feasible; pinning a = 1 is not, so the witness uses the pinned value."""
+    rows = _rows([({A: 1, B: 1}, 0), ({B: -1}, 0), ({A: -1}, 1)])
+    assert solve._solve_axis(rows, [A, B], [B], "width", {})[B] == 1
+    with pytest.raises(solve.Infeasible, match=CONFLICT_0_1_PINNED):
+        _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {A: F(1)}))
+
+
+def _feasible(exact_rows, n, pins=None):
+    forms = [[form.get(i, 0) for i in range(n)] for form, _ in exact_rows]
+    bounds = [(float(pins[i]),) * 2 if i in (pins or {}) else (None, None) for i in range(n)]
+    result = linprog(np.zeros(n), A_ub=np.array(forms, dtype=float).reshape(len(exact_rows), n),
+                     b_ub=[float(b) for _, b in exact_rows], bounds=bounds, method="highs")
+    return result.status == 0
+
+
+def _deletion_filter(exact_rows, n, pins):
+    """The canonical conflict by its definition: in reverse row order, drop each row the remaining rows do not need."""
+    kept = list(range(len(exact_rows)))
+    for r in reversed(range(len(exact_rows))):
+        rest = [i for i in kept if i != r]
+        if not _feasible([exact_rows[i] for i in rest], n, pins):
+            kept = rest
+    return kept
+
+
+def _random_infeasible_systems(count):
+    rng = random.Random(0)
+    while count:
+        n = rng.randint(1, 4)
+        rows = [({i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2)))
+                for _ in range(rng.randint(2, 12))]
+        pins = {0: F(rng.randint(-2, 2))} if rng.random() < 0.3 else {}
+        if not _feasible(rows, n, pins):
+            count -= 1
+            yield rows, n, pins
+
+
+def test_conflict_rows_are_minimal():
+    """Rows 0 and 2, and rows 1 and 2, are each infeasible; the named set is the deletion filter's in reverse row
+    order (row 1 is dropped since rows 0 and 2 still conflict) and every named row is needed."""
+    rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
+    exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
+    named = sorted(solve._minimal_conflict(exact, 2, {}))
+    assert named == [0, 2]
+    assert not _feasible([exact[r] for r in named], 2)
+    for dropped in named:
+        assert _feasible([exact[r] for r in named if r != dropped], 2)
+    with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 0; row 2$"):
+        solve._solve_axis(rows, [A, B], [B], "width", {})
+
+
+def test_conflict_is_the_reverse_row_order_deletion_filter():
+    """On random infeasible systems (some with a pin) the named rows are exactly the plain reverse deletion filter's."""
+    for rows, n, pins in _random_infeasible_systems(80):
+        assert sorted(solve._minimal_conflict(rows, n, pins)) == _deletion_filter(rows, n, pins), (rows, pins)
+
+
+def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
+    """Witnesses steered by random objectives (other vertices, as another HiGHS build may return) differ, yet the
+    named rows do not."""
+    systems = list(_random_infeasible_systems(20))
+    expected = [sorted(solve._minimal_conflict(*system)) for system in systems]
+    first_supports = [set() for _ in systems]
+    for seed in range(5):
+        rng = random.Random(seed)
+        seen = []
+
+        def steered(rows, n, pins, cost):
+            support = farkas_support(rows, n, pins, [rng.random() + 0.01 for _ in cost])
+            seen.append(None if support is None else tuple(support))
+            return support
+
+        monkeypatch.setattr(solve, "farkas_support", steered)
+        for k, system in enumerate(systems):
+            seen.clear()
+            assert sorted(solve._minimal_conflict(*system)) == expected[k]
+            first_supports[k].add(seen[0])
+    assert sum(len(supports) > 1 for supports in first_supports) >= 5
+
+
+def test_a_conflict_of_pins_alone_is_minimal():
+    """Pinning a = 1 against a <= 0 is infeasible with one row and no free variable, and dropping it is feasible."""
+    exact = [({0: F(1)}, F(0)), ({1: F(1)}, F(5))]
+    assert sorted(solve._minimal_conflict(exact, 2, {0: F(1)})) == [0]
+
+
+def _broken_witness(monkeypatch):
+    def broken(*args):
+        raise ValueError("could not construct an infeasibility witness")
+
+    monkeypatch.setattr(solve, "infeasibility_witness", broken)
+    return _rows([({A: 1}, -1), ({A: -1}, -1)])
+
+
+UNCERTIFIED = "conflict is not certified: could not construct"
+
+
+def _assert_every_read_raises(error):
+    for _ in range(2):
+        with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
+            error.reason
+        with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
+            solve._conflict(error, "")
+
+
+def test_conflict_is_computed_only_when_read(monkeypatch):
+    """A pruned branch pays nothing for its witness; a missing witness raises on every read of `reason`, before and
+    after `str` and pickling, which show its failure text."""
+    rows = _broken_witness(monkeypatch)
+    for order in ([A], []):
+        with pytest.raises(solve.Infeasible) as raised:
+            solve._solve_axis(rows, [A], order, "width", {})
+        _assert_every_read_raises(raised.value)
+        assert str(raised.value).endswith(
+            "are infeasible (conflict witness failed: [width] HiGHS Infeasible: stability constraints reported "
+            "infeasible but its conflict is not certified: could not construct an infeasibility witness)")
+        _assert_every_read_raises(raised.value)
+        copy = pickle.loads(pickle.dumps(raised.value))
+        assert str(copy) == str(raised.value)
+        _assert_every_read_raises(copy)
+        _assert_every_read_raises(raised.value)
+
+
+def test_each_read_of_a_failed_witness_raises_a_fresh_error(monkeypatch):
+    rows = _broken_witness(monkeypatch)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    tracebacks = []
+    for _ in range(3):
+        try:
+            raised.value.reason
+        except solve.CertificateValidationError as error:
+            tracebacks.append(traceback.format_exception(error))
+    assert len(tracebacks) == 3
+    assert len(tracebacks[0]) == len(tracebacks[1]) == len(tracebacks[2])
+    assert "could not construct an infeasibility witness" in "".join(tracebacks[2])
+
+
+def test_str_and_pickling_first_do_not_turn_a_failed_witness_into_text(monkeypatch):
+    rows = _broken_witness(monkeypatch)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    assert "(conflict witness failed: " in str(raised.value)
+    _assert_every_read_raises(raised.value)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    _assert_every_read_raises(pickle.loads(pickle.dumps(raised.value)))
+    _assert_every_read_raises(raised.value)
+
+
+def test_infeasible_pickles_with_its_conflict():
+    rows = _rows([({A: 1}, -1), ({A: -1}, -1), ({B: 1}, 5)])
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A, B], [A], "width", {})
+    copy = pickle.loads(pickle.dumps(raised.value))
+    assert type(copy) is solve.Infeasible
+    assert str(copy) == str(raised.value)
+    assert str(copy).startswith("[width] no stable parameterization exists")
+    assert copy.reason == raised.value.reason
+    assert copy.reason.endswith("; conflicting rows: row 0; row 1")
+
+
+def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
+    rows = _broken_witness(monkeypatch)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    text = "".join(traceback.format_exception(raised.value))
+    assert "stability constraints are infeasible (conflict witness failed: " in text
+    assert "conflict is not certified: could not construct" in text
+    assert "str() failed" not in text
+
+
+def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
+    rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
+
+    def broken(*args):
+        raise ValueError("reconstructed primal point is infeasible")
+
+    monkeypatch.setattr(solve, "rational_point", broken)
+    with pytest.raises(solve.CertificateValidationError, match="certificate primal"):
+        _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))
+
+
+def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
+    """A feature sum over the width grows like n^(1/2) and no scale restores it: `derive_for` says so and names
+    the op."""
+    def graph(operation):
+        g = Graph()
+        n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+        g.loss(g.feature_reduce(g.input("x", n), n, one, "total", operation, (-1,), True))
+        return g
+
+    with pytest.raises(solve.Infeasible, match=r"conflicting rows: term of F\[total\]; total is O\(1\) at init$"):
+        derive_for(graph("sum"), ADAM)
+    assert derive_for(graph("mean"), ADAM).unmet() == {}
+
+
+def test_each_kept_row_is_proved_needed_by_an_exact_point(monkeypatch):
+    def broken(*args):
+        raise ValueError("could not reconstruct exact primal point")
+
+    monkeypatch.setattr(solve, "rational_point", broken)
+    exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
+    with pytest.raises(ValueError, match="could not reconstruct exact primal point"):
+        solve._minimal_conflict(exact, 1, {})
+
+
+@pytest.mark.parametrize("certifying", [False, True])
+def test_a_solved_variable_is_fixed_to_its_exact_maximum(certifying):
+    """1001 a <= 1 has maximum 1/1001: fixing a rounded 1/1000 would make the next stage (b <= 5) infeasible."""
+    rows = _rows([({A: 1001}, 1), ({B: 1}, 5)])
+    solve_ = lambda: solve._solve_axis(rows, [A, B], [A, B], "width", {})
+    assert (_certifying(solve_) if certifying else solve_()) == {A: F(1, 1001), B: 5}
+
+
+@pytest.mark.parametrize("certifying", [False, True])
+def test_a_later_stage_reads_the_exact_maximum(certifying):
+    """1001 a <= 1000 and b <= a: the lexicographic maximum is a = b = 1000/1001, not a rounded 999/1000."""
+    rows = _rows([({A: 1001}, 1000), ({B: 1, A: -1}, 0)])
+    solve_ = lambda: solve._solve_axis(rows, [A, B], [A, B], "width", {})
+    assert (_certifying(solve_) if certifying else solve_()) == {A: F(1000, 1001), B: F(1000, 1001)}
+
+
+X = [Var("sigma", f"x{i}") for i in range(4)]
+DEGENERATE_DUALS = [        # lexicographic LPs (in a +-10 box) whose HiGHS stage dual has a dependent support
+    ([({X[0]: -2, X[2]: 3, X[3]: -2}, -1), ({X[0]: 3, X[2]: 2, X[3]: 1001}, 3), ({X[2]: 7, X[3]: -1}, 0),
+      ({X[0]: 1, X[1]: 2, X[2]: F(1, 2), X[3]: 3}, 3), ({X[0]: F(1, 2), X[2]: -1, X[3]: 1001}, -1),
+      ({X[0]: 7, X[1]: 1001, X[2]: 7, X[3]: -999}, 0)], [X[1], X[0], X[3], X[2]]),
+    ([({X[1]: -2, X[2]: -1, X[3]: F(1, 2)}, 0), ({X[0]: 1001, X[1]: 1001}, 1),
+      ({X[0]: -999, X[1]: F(1, 2), X[3]: -999}, 1000), ({X[1]: 2, X[2]: 3}, F(1, 3))], [X[0], X[2], X[3], X[1]]),
+    ([({X[2]: 1, X[3]: 7}, 3), ({X[0]: -2, X[1]: -1, X[2]: -2, X[3]: 1001}, 1),
+      ({X[0]: 7, X[1]: 3, X[2]: 1, X[3]: 7}, 1), ({X[1]: -2, X[2]: 3}, 0), ({X[0]: 7, X[2]: 2, X[3]: 3}, 1000),
+      ({X[0]: -999, X[1]: 1, X[2]: 2}, F(1, 3)), ({X[1]: 1001, X[2]: 1001}, 3)], [X[2], X[3], X[1], X[0]]),
+    ([({X[1]: -999, X[2]: 1001}, 1), ({X[0]: -999, X[1]: 1001, X[2]: -1}, 3)], [X[0], X[2], X[1]]),
+    ([({X[1]: 1001, X[3]: 1}, 0), ({X[0]: -1, X[1]: 1, X[3]: 7}, -1),
+      ({X[0]: -2, X[1]: -2, X[2]: 1001, X[3]: 1001}, 3), ({X[0]: 3, X[1]: -2, X[3]: 3}, 1000), ({}, 0),
+      ({X[0]: -2, X[2]: 7, X[3]: -2}, 3), ({X[0]: 7}, 1000)], [X[3], X[1], X[2], X[0]]),
+]
+
+
+@pytest.mark.parametrize("spec, order", DEGENERATE_DUALS)
+def test_a_degenerate_stage_dual_is_reconstructed_exactly(spec, order):
+    """The exact solve on a dependent dual support can go negative; the dual is then solved on a basic support. The
+    certified solve (primal == dual at every stage) and the plain one agree."""
+    rows = _rows(spec + [({v: sign}, 10) for v in order for sign in (1, -1)])
+    certified = _certifying(lambda: solve._solve_axis(rows, order, order, "width", {}))
+    assert solve._solve_axis(rows, order, order, "width", {}) == certified
+
+
+def test_a_tiny_farkas_multiplier_is_kept():
+    """x <= -1 and -1e9 x <= 0 conflict with multipliers 1 and 1e-9 (below TOL): the witness keeps both rows."""
+    rows = _rows([({A: 1}, -1), ({A: -10**9}, 0), ({B: 1}, 3)])
+    with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 0; row 1$"):
+        solve._solve_axis(rows, [A, B], [B], "width", {})
+
+
+def test_exact_dual_of_a_dependent_support_is_basic():
+    """-x <= 0 and 1001 x <= 1001 bound x with y = (1/2, 3/2002) (not 1000-rationalisable); the exact solve on both rows
+    sets y_1 = 0 and y_0 = -1, so the dual is solved on a basic support: y = (0, 1/1001)."""
+    rows = [({0: F(-1)}, F(0)), ({0: F(1001)}, F(1001))]
+    assert exact_dual(rows, (), {0: F(1)}, [0.5, 1.5 / 1001]) == {1: F(1, 1001)}

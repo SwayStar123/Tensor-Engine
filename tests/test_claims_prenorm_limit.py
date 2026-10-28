@@ -259,7 +259,7 @@ def _autograd_run(P, u0, v0, W0, n):
     for t in range(T + 1):
         x = uu
         for l in range(L):
-            a = g * torch_ops.norm(x, 1, None, eps)
+            a = g * torch_ops.norm(x, (-1,), None, eps)
             x = torch_ops.residual(x, (Wt[l] @ torch.tanh(a)) / math.sqrt(n), c)
         f = (vv @ x) / n
         outs.append(float(f.detach()))
@@ -376,7 +376,7 @@ def test_engine_rules(alpha):
     for t in range(T + 1):
         x = uu
         for l in range(L):
-            a = gamma * torch_ops.norm(x, 1, None, eps)
+            a = gamma * torch_ops.norm(x, (-1,), None, eps)
             x = torch_ops.residual(x, torch_ops.linear(torch.tanh(a), Wt[l], 1, 1), c)
         f = vv @ x
         outs.append(float(f.detach()))

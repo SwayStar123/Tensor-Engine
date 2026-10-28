@@ -386,12 +386,12 @@
   input x: (f3) dense
   op linear (x) -> conv1.weight[n32] param=conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
   op bias (conv1.weight) -> conv1.bias[n32] param=conv1.bias channel_axis=1 param_slice=None uses=1
-  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n32) stats=batch_positions uses=1
+  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(batch~B,('conv', ('input', 'x', 2), 3, 1, 1, 1)~1,('conv', ('input', 'x', 3), 3, 1, 1, 1)~1)@0,2,3 uses=1
   op bias (bn1.weight) -> bn1.bias[n32] param=bn1.bias channel_axis=1 param_slice=None uses=1
   op act (bn1.bias) -> relu[n32] param=None fn=relu
   op linear (relu) -> conv2.weight[n64] param=conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
   op bias (conv2.weight) -> conv2.bias[n64] param=conv2.bias channel_axis=1 param_slice=None uses=1
-  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n64) stats=batch_positions uses=1
+  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(batch~B,('conv', ('conv', ('input', 'x', 2), 3, 1, 1, 1), 3, 1, 1, 1)~1,('conv', ('conv', ('input', 'x', 3), 3, 1, 1, 1), 3, 1, 1, 1)~1)@0,2,3 uses=1
   op bias (bn2.weight) -> bn2.bias[n64] param=bn2.bias channel_axis=1 param_slice=None uses=1
   op act (bn2.bias) -> relu_1[n64] param=None fn=relu
   op spatial_pool (relu_1) -> pool[n64] param=None input_shape=('batch', Dim(name='n64', size=n, base_size=64), 1, 1) input_sizes=(2, 64, 8, 8) reduced_dims=(1, 1) spatial_pool={'kind': 'adaptive_avg', 'output_size': 1}
@@ -763,7 +763,7 @@
   op reshape (getitem_11) -> reshape_2[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_2) -> normalize[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_2) -> normalize[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_7) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_7) -> getitem_16[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -775,7 +775,7 @@
   op scale (cat_1) -> mul_9[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
   op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None along=features axis=f16
-  op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_3) -> normalize_1[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_10) -> getitem_22[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -821,7 +821,7 @@
   op reshape (getitem_39) -> reshape_8[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_8) -> normalize_2[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_8) -> normalize_2[n4,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) parameter_shape=(n4) raw_parameter_view=True uses=1
   op reshape (mul_20) -> getitem_43[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_20) -> getitem_44[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -833,7 +833,7 @@
   op scale (cat_5) -> mul_22[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
   op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None along=features axis=f16
-  op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_9) -> normalize_3[n4,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) parameter_shape=(n4) raw_parameter_view=True uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_23) -> getitem_50[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -880,7 +880,7 @@
   op reshape (getitem_67) -> reshape_14[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_14) -> normalize_4[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_14) -> normalize_4[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_34) -> getitem_71[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_34) -> getitem_72[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -892,7 +892,7 @@
   op scale (cat_9) -> mul_36[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
   op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None along=features axis=f16
-  op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_15) -> normalize_5[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_37) -> getitem_78[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1053,7 +1053,7 @@
   op reshape (getitem_11) -> reshape_2[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_2) -> normalize[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_2) -> normalize[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_7) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_7) -> getitem_16[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1065,7 +1065,7 @@
   op scale (cat_1) -> mul_9[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
   op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None along=features axis=f16
-  op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_3) -> normalize_1[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_10) -> getitem_22[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1112,7 +1112,7 @@
   op reshape (getitem_39) -> reshape_8[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=n, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_8) -> normalize_2[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_8) -> normalize_2[n4,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) parameter_shape=(n4) raw_parameter_view=True uses=1
   op reshape (mul_20) -> getitem_43[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_20) -> getitem_44[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1124,7 +1124,7 @@
   op scale (cat_5) -> mul_22[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
   op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None along=features axis=f16
-  op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_9) -> normalize_3[n4,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) parameter_shape=(n4) raw_parameter_view=True uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_23) -> getitem_50[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1172,7 +1172,7 @@
   op reshape (getitem_67) -> reshape_14[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=n, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_14) -> normalize_4[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_14) -> normalize_4[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_34) -> getitem_71[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_34) -> getitem_72[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1184,7 +1184,7 @@
   op scale (cat_9) -> mul_36[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
   op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None along=features axis=f16
-  op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_15) -> normalize_5[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_37) -> getitem_78[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1346,7 +1346,7 @@
   op reshape (getitem_11) -> reshape_2[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_12) -> reshape_3[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_13) -> reshape_4[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_2) -> normalize[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_2) -> normalize[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize) -> mul_7[n2,f16] param=down.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_7) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_7) -> getitem_16[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1358,7 +1358,7 @@
   op scale (cat_1) -> mul_9[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
   op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None along=features axis=f16
-  op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_3) -> normalize_1[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_10) -> getitem_22[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1404,7 +1404,7 @@
   op reshape (getitem_39) -> reshape_8[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_40) -> reshape_9[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_41) -> reshape_10[n4,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n4', size=width_mid, base_size=4), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_8) -> normalize_2[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_8) -> normalize_2[n4,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_2) -> mul_20[n4,f16] param=mid.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) parameter_shape=(n4) raw_parameter_view=True uses=1
   op reshape (mul_20) -> getitem_43[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_20) -> getitem_44[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1416,7 +1416,7 @@
   op scale (cat_5) -> mul_22[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
   op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None along=features axis=f16
-  op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_9) -> normalize_3[n4,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) parameter_shape=(n4) raw_parameter_view=True uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_23) -> getitem_50[n4,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1463,7 +1463,7 @@
   op reshape (getitem_67) -> reshape_14[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_68) -> reshape_15[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
   op reshape (getitem_69) -> reshape_16[n2,f16] param=None physical_shape=('batch', ('mul', ('floordiv', ('input', 'x', 2), 2), ('floordiv', ('input', 'x', 3), 2)), Dim(name='n2', size=width_outer, base_size=2), Dim(name='f16', size=1, base_size=16)) source_batch_axis=0
-  op norm (reshape_14) -> normalize_4[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_14) -> normalize_4[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_4) -> mul_34[n2,f16] param=up.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_34) -> getitem_71[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_34) -> getitem_72[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1475,7 +1475,7 @@
   op scale (cat_9) -> mul_36[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
   op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None along=features axis=f16
-  op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
+  op norm (reshape_15) -> normalize_5[n2,f16] param=None clamp=True eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale execution_transpose=False parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) parameter_shape=(n2) raw_parameter_view=True uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (mul_37) -> getitem_78[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
@@ -1663,16 +1663,16 @@
   op linear (x) -> stem.weight[n16] param=stem.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
   op spatial_pool (stem.weight) -> down[n16] param=None input_shape=('batch', Dim(name='n16', size=n, base_size=16), 1, 1) input_sizes=(2, 16, 32, 32) reduced_dims=(1, 1) spatial_pool={'kind': 'avg', 'kernel_size': 2, 'stride': 2, 'padding': 0, 'ceil_mode': False, 'count_include_pad': True, 'divisor_override': None}
   op stream (down) -> blocks.stream[n16] param=None depth=L
-  op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions uses=1
+  op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(batch~B,('pool', ('conv', ('input', 'x', 2), 3, 1, 1, 1), 2, 2, 0, 1, False)~1,('pool', ('conv', ('input', 'x', 3), 3, 1, 1, 1), 2, 2, 0, 1, False)~1)@0,2,3 uses=1
   op bias (blocks.0.bn1.weight) -> blocks.0.bn1.bias[n16] param=blocks.0.bn1.bias channel_axis=1 param_slice=None uses=1
   op act (blocks.0.bn1.bias) -> relu[n16] param=None fn=relu
   op linear (relu) -> blocks.0.conv1.weight[n16] param=blocks.0.conv1.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
-  op norm (blocks.0.conv1.weight) -> blocks.0.bn2.weight[n16] param=blocks.0.bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions uses=1
+  op norm (blocks.0.conv1.weight) -> blocks.0.bn2.weight[n16] param=blocks.0.bn2.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(batch~B,('conv', ('pool', ('conv', ('input', 'x', 2), 3, 1, 1, 1), 2, 2, 0, 1, False), 3, 1, 1, 1)~1,('conv', ('pool', ('conv', ('input', 'x', 3), 3, 1, 1, 1), 2, 2, 0, 1, False), 3, 1, 1, 1)~1)@0,2,3 uses=1
   op bias (blocks.0.bn2.weight) -> blocks.0.bn2.bias[n16] param=blocks.0.bn2.bias channel_axis=1 param_slice=None uses=1
   op act (blocks.0.bn2.bias) -> relu_1[n16] param=None fn=relu
   op linear (relu_1) -> blocks.0.conv2.weight[n16] param=blocks.0.conv2.weight factor=1 kernel=f9 positions=1 spatial={'kernel_size': (3, 3), 'padding': (1, 1)} transpose=False uses=1
   op residual (blocks.stream, blocks.0.conv2.weight) -> add[n16] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream uses=None
-  op norm (add) -> bn_f.weight[n16] param=bn_f.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(n16) stats=batch_positions uses=1
+  op norm (add) -> bn_f.weight[n16] param=bn_f.weight channel_axis=1 eps=1e-05 norm_kind=layer over=(batch~B,('pool', ('conv', ('input', 'x', 2), 3, 1, 1, 1), 2, 2, 0, 1, False)~1,('pool', ('conv', ('input', 'x', 3), 3, 1, 1, 1), 2, 2, 0, 1, False)~1)@0,2,3 uses=1
   op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias channel_axis=1 param_slice=None uses=1
   op act (bn_f.bias) -> relu_2[n16] param=None fn=relu
   op spatial_pool (relu_2) -> pool[n16] param=None input_shape=('batch', Dim(name='n16', size=n, base_size=16), 1, 1) input_sizes=(2, 16, 16, 16) reduced_dims=(1, 1) spatial_pool={'kind': 'adaptive_avg', 'output_size': 1}

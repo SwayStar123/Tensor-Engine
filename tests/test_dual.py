@@ -1,0 +1,272 @@
+"""Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
+import math
+
+import pytest
+import torch
+
+from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
+from tensor_engine.calculus import executed_transforms
+from tensor_engine.dual import DUAL, Dual
+from tensor_engine.errors import DerivationError
+from tensor_engine.model_zoo import models as M
+from tensor_engine.newton_schulz import orthogonalise
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives import conformance_cases
+from tensor_engine.sampled_map import SampledMap, null_correlation_map
+from tensor_engine.torch_bridge import param_groups as bridge_param_groups
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import conformance
+from tests import references as ref
+
+n = Mono.of(width=1)
+ONE = Mono()
+
+# every parameter's norm kind, per model: one table per graph, so a changed rule shows up as a changed entry
+_TRANSFORMER = {"embed": "columns", "pos_embed": "columns", "unembed": "spectral",
+                **{f"W_{s}": "spectral" for s in ("q", "k", "v", "o", "up", "down")},
+                **{f"b_{s}": "columns" for s in ("q", "k", "v", "o", "up", "down")},
+                **{name: "sign" for name in ("ln_attn", "ln_mlp", "ln_f", "q_norm", "k_norm")}}
+_NORMS = ("ln_f",) + tuple(f"{name}{i}" for name in ("ln_attn", "ln_mlp", "q_norm", "k_norm") for i in (0, 1))
+_READS = ({f"read_{s}{i}": "rows" for s in ("attn", "mlp") for i in (0, 1)} | {"read_out": "rows", "embed": "columns"}
+          | {name: "sign" for name in _NORMS})
+EXPECTED = {
+    "mlp": (M.mlp, {"W_in": "columns", "W_h1": "spectral", "W_out": "spectral",
+                    "b_in": "columns", "b_h1": "columns", "b_out": "columns"}),
+    "transformer": (lambda: M.deep_transformer(biases=True, pos_embed=True), _TRANSFORMER),
+    "shortconv": (conformance_cases()["shortconv"].graph, {"W_in": "spectral", "conv": "rows", "W_out": "spectral"}),
+    "sink": (conformance_cases()["sink_softmax"].graph, {"sink": "sign"}),
+    "pool": (conformance_cases()["pool"].graph, {"pooled_bias": "columns", "pooled_overlap_bias": "columns"}),
+    "grouped": (conformance_cases()["grouped"].graph, {"W_block": "spectral", "embed": "columns", "ln": "sign",
+                                                         "ln_f": "sign"}),
+    "depth_read": (conformance_cases()["depth_read"].graph, _READS),
+}
+
+
+@pytest.mark.parametrize("model", sorted(EXPECTED))
+def test_every_parameter_gets_a_norm_with_its_reason(model):
+    """Every parameter of the model gets a norm whose reason names its kind and every use applying it; the kinds of
+    the listed parameters are pinned (the rest of each graph is spectral matrices)."""
+    build, kinds = EXPECTED[model]
+    graph = build()
+    for name, geometry in param_geometry(graph).items():
+        norm = geometry.norm
+        uses = [op for op in graph.ops if op.param is not None and op.param.name == name]
+        assert norm.kind == kinds.get(name, "spectral"), (name, norm)
+        assert norm.reason.startswith(f"{norm.kind}: ") and all(op.output.name in norm.reason for op in uses), norm
+
+
+def test_block_fans_follow_the_roles():
+    """A lookup's block reads one column; an added vector has no fan-in; a row against an RMS input no fan-out; an
+    entrywise multiplier neither; a stack of matrices is per member."""
+    geometry = param_geometry(M.deep_transformer(biases=True))
+    fans = {name: (g.norm.fan_in, g.norm.fan_out) for name, g in geometry.items()}
+    assert fans["embed"] == (ONE, n) and fans["b_q"] == (ONE, n) and fans["ln_f"] == (ONE, ONE)
+    assert fans["W_up"] == (n, n) and fans["unembed"] == (n, ONE)
+    reads = param_geometry(conformance_cases()["depth_read"].graph())
+    assert (reads["read_out"].norm.fan_in, reads["read_out"].norm.fan_out) == (n, ONE)
+
+
+def test_a_tied_parameter_has_no_closed_form_dual():
+    """A tied embedding / head is a lookup and an RMS→RMS operator: its norm is their max, whose dual has no closed form,
+    so DUAL refuses the model instead of picking one of them."""
+    norm = param_geometry(M.deep_transformer(tied=True))["embed"].norm
+    assert norm.kind is None and "embed" in norm.reason and "unembed" in norm.reason
+    with pytest.raises(DerivationError, match="no steepest-descent step"):
+        derive_for(M.deep_transformer(tied=True), DUAL)
+
+
+def test_derived_lrs_carry_no_width_or_depth_exponent():
+    """The dual step moves each block's output by O(1) per unit lr, so every width (and, with the derived residual
+    multiplier L^-1, depth) exponent of the lr is 0; Muon's head lr keeps its sqrt(fan_out / fan_in)."""
+    graph = M.deep_transformer(biases=True, pos_embed=True)
+    d = derive_for(graph, DUAL)
+    assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=-1)
+    assert {name: rule.lr for name, rule in parameterize(d, DUAL).items()} == {name: ONE for name in graph.params}
+    assert parameterize(derive_for(graph, MUON), MUON)["unembed"].lr == Mono.of(width="-1/2")
+
+
+def test_modula_reference():
+    """Modula's per-atom step sizes (`tests/references.py`): its GPT's embed, block and head steps and residual branch
+    agree with DUAL's derived lrs and multiplier in width and depth; its plain MLP's 1/L per layer is a recorded
+    differing assumption (`KNOWN_DISAGREEMENTS`: the engine has no depth axis for a non-residual stack)."""
+    d = derive_for(M.deep_transformer(), DUAL)
+    rules = parameterize(d, DUAL)
+    roles = {"embed": "embed", "unembed": "output", **{f"W_{s}": "hidden" for s in ("q", "k", "v", "o", "up", "down")}}
+    assert {name: rules[name].lr for name in roles} == {name: ref.MODULA_GPT[(role, "dual_step")]
+                                                        for name, role in roles.items()}
+    assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.MODULA_GPT[("branch", "multiplier")]
+    engine = {rule.lr for rule in parameterize(derive_for(M.mlp(depth=4), DUAL), DUAL).values()}
+    assert engine == {ONE}           # no depth exponent: a plain MLP has no depth axis
+    for role in ("input", "hidden", "output"):
+        assert ref.MODULA_MLP[(role, "dual_step")] != ONE and ("MODULA_MLP", role, "dual_step") in ref.KNOWN_DISAGREEMENTS
+
+
+def test_only_a_resolved_step_executes():
+    """The descriptor's kind "auto" knows no norm, so it does not execute (a group built by name would otherwise guess);
+    an explicit kind is checked against the parameter's derived one, whose fans and layout it takes."""
+    assert not Dual().executable and "dual" not in [t.name for t in executed_transforms()]
+    with pytest.raises(NotImplementedError):
+        Dual().execute(torch.ones(2, 2), {}, 1, (0.9, 0.99), 1e-8)
+    geometry = param_geometry(M.mlp())
+    with pytest.raises(DerivationError, match="dual columns"):
+        Dual(kind="columns").resolved(geometry["W_h1"])
+    assert Dual(kind="columns").resolved(geometry["W_in"]) == Dual().resolved(geometry["W_in"])
+
+
+@pytest.mark.parametrize("kind", ["spectral", "columns", "rows", "sign"])
+def test_each_kind_is_degree_zero_with_its_declared_damping(kind):
+    """Scaling the gradient (and eps by its declared damping degree) leaves the step unchanged; the step is a
+    normalised one (`normalises_after_filter`)."""
+    torch.manual_seed(2)
+    g = torch.randn(5, 7, dtype=torch.double)
+    transform = Dual(kind=kind)
+    damping = 0 if transform.damping_homogeneity is None else sum(transform.damping_homogeneity)
+    assert transform.output_homogeneity == (0, 0) and transform.normalises_after_filter
+    torch.testing.assert_close(transform.execute(7.0 * g, {}, 1, (0.9, 0.99), 1e-6 * 7.0 ** damping),
+                               transform.execute(g, {}, 1, (0.9, 0.99), 1e-6))
+
+
+def _step(kind, g, flipped=False, eps=1e-12):
+    return Dual(kind=kind, flipped=flipped, momentum=0.0).execute(g, {}, 1, (0.9, 0.99), eps)
+
+
+def test_each_kind_takes_a_unit_step_in_its_norm():
+    """The executed step has norm 1 in its block's norm (claim `dual_step`): unit-RMS columns, rows of norm
+    1 / sqrt(length), the sign, and a scaled Newton-Schulz polar factor (singular values in its band: a 6 x 10 Gaussian's
+    smallest is far from 0)."""
+    torch.manual_seed(0)
+    g = torch.randn(6, 10, dtype=torch.double)
+    columns = _step("columns", g)
+    torch.testing.assert_close(columns.square().mean(dim=0), torch.ones(10, dtype=torch.double))
+    rows = _step("rows", g)
+    torch.testing.assert_close(rows.norm(dim=1) * 10 ** 0.5, torch.ones(6, dtype=torch.double))
+    assert torch.equal(_step("sign", g), torch.sign(g))
+    singular = torch.linalg.svdvals(_step("spectral", g)) / (6 / 10) ** 0.5
+    assert singular.min() > 0.68 and singular.max() < 1.21
+    for kind in ("columns", "rows", "spectral"):    # a flipped view is the same block stored transposed
+        torch.testing.assert_close(_step(kind, g.T, flipped=True), _step(kind, g).T)
+    assert all((g * _step(kind, g)).sum() > 0 for kind in ("columns", "rows", "sign", "spectral"))
+
+
+def test_the_shipped_path_lays_every_kind_out_and_steps_it():
+    """`param_groups` + `EngineOptimizer` on a GraphModel: each parameter's update, per unit lr, is its kind's unit
+    step (a 1-d bias is one column, a gain entrywise, the lookup per selected column, a matrix spectral)."""
+    graph = M.deep_transformer(biases=True)
+    d = derive_for(graph, DUAL)
+    shape = Shape({"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 2.0, "depth": 1.0}, {"stream": 1})
+    model = GraphModel(graph, d, parameterize(d, DUAL), shape).double()
+    groups = param_groups(model, 1e-3, 1e-12, optimizer=DUAL)
+    torch.manual_seed(1)
+    before = {}
+    for group in groups:
+        (p,) = group["params"]
+        p.grad = torch.randn_like(p)
+        if group["name"].startswith("embed"):
+            p.grad[:, : p.shape[1] // 2] = 0          # tokens not in the batch
+        before[group["name"]] = p.detach().clone()
+    EngineOptimizer(groups, momentum=0.0).step()
+    for group in groups:
+        (p,) = group["params"]
+        step = (before[group["name"]] - p.detach()) / group["lr"]
+        kind = group["transform"].kind
+        if kind == "sign":
+            torch.testing.assert_close(step, torch.sign(p.grad))
+        elif group["name"].startswith("embed"):     # the lookup: unit-RMS columns where it has a gradient, else 0
+            torch.testing.assert_close(step.square().mean(dim=0), (p.grad.abs().sum(dim=0) > 0).double())
+        elif kind == "columns":                     # a bias: one unit-RMS column
+            torch.testing.assert_close(step.square().mean(), torch.tensor(1.0, dtype=torch.double))
+        else:                                       # the matrix view of its out dims, orthogonalised and scaled
+            assert group["out_ndim"] == len(graph.params[group["name"].rsplit("__", 1)[0]].out_dims)
+            rows = p.shape[:group["out_ndim"]].numel()
+            grad = p.grad.reshape(rows, -1)
+            expected = orthogonalise(grad, eps=group["eps"]) * (rows / grad.shape[1]) ** 0.5
+            torch.testing.assert_close(step.reshape(rows, -1), expected)
+
+
+@pytest.mark.slow
+def test_dual_on_a_sphere_does_not_fire_on_pure_noise():
+    """Sphere(DUAL) puts the spectral and lookup (columns) matrices on spheres. The lr-free optimizer's null for the
+    lookup uses the map measured from its stateless step (`Dual.null_map_sampler`), and on pure-noise gradients (one
+    seed: a sanity check, not a calibration) its first confinement statistic is 1 within 3 null spreads."""
+    optimizer = Sphere(DUAL)
+    graph = M.mlp()
+    d = derive_for(graph, optimizer)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"in": 16, "hidden": 32, "out": 8},
+                                                                   {"width": 1.0}, {}))
+    lr_free = EngineOptimizer(param_groups(model, 1.0, 1e-8, optimizer=optimizer), lr_free=True, anytime=True)
+    spheres = {g["transform"].kind: g for g in lr_free.param_groups if g["sphere"]}
+    assert set(spheres) == {"columns", "spectral"}
+    shapes = [key[:3] for _, key, *_ in lr_free.null_models]
+    (lookup,) = spheres["columns"]["params"]
+    assert (spheres["columns"]["transform"], *lookup.shape) in shapes
+    assert isinstance(null_correlation_map(spheres["columns"]["transform"], *lookup.shape), SampledMap)
+    torch.manual_seed(5)
+    while not lr_free.checks and lr_free.t < 2000:
+        for p in model.parameters():
+            p.grad = torch.randn_like(p)
+        lr_free.step()
+    (_, statistic, spread), = lr_free.checks
+    assert abs(statistic - 1) < 3 * math.hypot(spread, lr_free.confinement_floor()) and lr_free.t0 is None
+
+
+def _unit_step(groups):
+    """Each group's single parameter: its update per unit lr after one momentum-free step on a random gradient."""
+    torch.manual_seed(3)
+    before = []
+    for group in groups:
+        (p,) = group["params"]
+        p.grad = torch.randn_like(p)
+        before.append(p.detach().clone())
+    EngineOptimizer(groups, momentum=0.0).step()
+    return [(b - group["params"][0].detach()) / group["lr"] for b, group in zip(before, groups)]
+
+
+def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
+    """A shortconv's taps (rows: per channel, norm 1 / sqrt(taps)) and an embedding stored (vocab, d) as nn.Embedding
+    does (a flipped lookup: every token's row unit RMS)."""
+    graph = conformance_cases()["shortconv"].graph()
+    d = derive_for(graph, DUAL)
+    model = GraphModel(graph, d, parameterize(d, DUAL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
+                                                              {"width": 1.0}, {})).double()
+    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=DUAL) if g["name"].startswith("conv")]
+    (taps,) = _unit_step(groups)
+    torch.testing.assert_close(taps.norm(dim=1) * taps.shape[1] ** 0.5, torch.ones(taps.shape[0], dtype=torch.double))
+    graph = M.deep_transformer()
+    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    table = torch.nn.Parameter(torch.randn(64, 16, dtype=torch.double))
+    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=DUAL,
+                                 graph=graph, transposed={"embed"})
+    (rows,) = _unit_step(groups)
+    torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
+
+
+# (case, axis) -> (quantity, name, measured band): a deviation of the case's own sizes, required to stay in its band
+DUAL_EXPECTED = {("grouped", "groups"): ("delta", "W_o", (-0.40, -0.15))}    # 4-16 head crossover (findings 2026-10-23)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
+def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
+    """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
+    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's tolerance and
+    explained deviations), but for the listed deviation, which must still be measured in its band."""
+    case = conformance_cases()[kind]
+    known = {key for key, _ in case.expected}
+    for axis in case.axes:
+        checks = conformance(case.graph(), DUAL, axis, **dict(case.kwargs))
+        quantity, name, (low, high) = DUAL_EXPECTED.get((kind, axis), (None, None, (None, None)))
+        listed = [c for c in checks if (c.quantity, c.name) == (quantity, name)]
+        assert all(low < c.measured < high for c in listed) and len(listed) == (quantity is not None), listed
+        assert [str(c) for c in checks if c.exceeds(case.tol) and c not in listed and (c.quantity, c.name) not in known
+                and (axis, c.quantity, c.name) not in known] == []
+
+
+@pytest.mark.slow
+def test_grouped_heads_crossover_settles_to_the_engines_exponent():
+    """The listed grouped deviation is a crossover: from 64 to 256 heads W_o's output change has the engine's exponent
+    (0) within 0.1 (measured +0.01, -0.04)."""
+    case = conformance_cases()["grouped"]
+    kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
+    (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
+    assert not check.exceeds(0.1), check

@@ -113,7 +113,7 @@ def test_pre_normalisation_sum_renormalises_to_the_recorded_block_output():
 
     for layer, (state, output) in enumerate(zip(states[:-1], states[1:], strict=True)):
         pre = pre_normalisation(model, layer, state)
-        assert torch.allclose(torch_ops.norm(pre, n_over=1), output, rtol=1e-12, atol=1e-12)
+        assert torch.allclose(torch_ops.norm(pre, (-1,)), output, rtol=1e-12, atol=1e-12)
 
 
 def _product(maps, size):
@@ -234,6 +234,8 @@ def test_run_insertion_case_reports_every_variant_and_finite_diagnostics():
         assert len(values) == 9
         assert all(math.isfinite(value) and value >= 0 for value in values)
     assert rows[0][3] > 0
+
+
 def test_init_block_tangent_maps_are_rotation_equivariant():
     """The moving-frame theorem's premise: rotating every weight by Q rotates states and tangent maps by Q."""
     model, x, _, _ = build_case(6, 3, 4, "alpha_half", 0.05)

@@ -3,6 +3,7 @@ from ..assumptions import Stated
 from ..capture import averaged
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import Mono, ONE
+from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, Primitive, passes
 from .feature_reduce import linear_reduction_delta, linear_reduction_forward
 
@@ -110,6 +111,28 @@ class PositionReduce(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def lipschitz_layouts(self, op):
+        return True                    # the builder only reduces verified position axes
+
+    def lipschitz(self, op, xs, weight, ctx):
+        if op.attrs["operation"] == "sum":
+            return no_rule(op, "no bound derived: a sum's constant is its reduced position count, which the "
+                               "certificate's context does not carry")
+        # a mean over slots: a per-slot norm is at most the slots' largest ("keys_l1" is not per slot: a pairwise
+        # input is read entrywise)
+        x = xs[0]
+        norm = "max" if x.norm == "keys_l1" else x.norm
+        also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}
+        return OpBound((norm,), (const(1.0),), x.size_in(norm), norm, keys=x.keys, also=also)
+
+    def constants(self, op, step):
+        from .dependence import reduced_constants
+        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
+
+    def demand(self, op, step, out):
+        from .dependence import reduction
+        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
         fn = getattr(xs[0], op.attrs["operation"])

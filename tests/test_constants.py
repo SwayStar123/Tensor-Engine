@@ -322,7 +322,7 @@ def test_unmasked_attention_averages_every_key():
     assert unmasked[0] < causal[0]
 
 
-def model(preset: str, unit_constants: bool):
+def model(preset: str, unit_constants: bool, init_law: str = "gaussian"):
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
@@ -330,11 +330,13 @@ def model(preset: str, unit_constants: bool):
     base = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}
     torch.manual_seed(0)
     return GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}),
-                      unit=geometry.unit, seq_len=63 if unit_constants else None)
+                      unit=geometry.unit, seq_len=63 if unit_constants else None, init_law=init_law)
 
 
-def test_init_rms_pass_predicts_a_modern_transformer():
-    m = model("mup", False)
+# Under orthogonal init the Gaussian pre-activation law of these constants is its large-width limit (`init_law`)
+@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+def test_init_rms_pass_predicts_a_modern_transformer(init_law):
+    m = model("mup", False, init_law)
     tokens = torch.randint(0, 256, (8, 64))
     with torch.no_grad():
         _, rec = m(tokens, record=True)
@@ -345,8 +347,9 @@ def test_init_rms_pass_predicts_a_modern_transformer():
             assert abs(measured / predicted[name][layer] - 1) < 0.12, (name, layer, measured, predicted[name][layer])
 
 
-def test_unit_scaling_constants_make_every_tensor_unit():
-    m = model("unit", True)
+@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+def test_unit_scaling_constants_make_every_tensor_unit(init_law):
+    m = model("unit", True, init_law)
     tokens = torch.randint(0, 256, (8, 64))
     with torch.no_grad():
         _, rec = m(tokens, record=True)

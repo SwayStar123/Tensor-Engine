@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from .. import provenance, rules
 from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
@@ -11,6 +12,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
+from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
 def read_fans(op) -> tuple:
@@ -37,6 +39,13 @@ ROUTED_SIGN_COHERENCE = Stated(
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
     "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+
+def spatial(op, ctx) -> dict:
+    """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
+    attrs = op.attrs.get("spatial")
+    if attrs is None:
+        raise NotImplementedError(f"{op.kind} convolution {op.output.name}: spatial attributes were not recorded")
+    return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
 
 
 class Linear(Primitive):
@@ -185,6 +194,11 @@ class Linear(Primitive):
         return xs[0] + factor                       # a fused multiplier scales this use's gradient contribution
 
     # ----- structure -----------------------------------------------------------------------------------------------
+    def param_roles(self, op):
+        p = op.param
+        out, summed = ("in", "out") if self.param_transposed(op) else ("out", "in")
+        return ("diag",) * len(p.group_dims) + (out,) * len(p.out_dims) + (summed,) * len(p.in_dims)
+
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
 
@@ -245,15 +259,59 @@ class Linear(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
+    # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
+    def lipschitz_layouts(self, op):
+        return True                    # checks a convolution's channel axis
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # u: x, or a convolution's patch of K slots (zero padded), RMS(u) <= RMS(x); stacked matrices: each member's
+        if op.attrs.get("kernel") is not None:
+            if op.param.group_dims:
+                return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
+                                   "one channel axis, which no layout places")
+            if feature_axes(op.inputs[0]) != (-3,) or feature_axes(op.output) != (-3,):
+                return no_rule(op, "no bound derived: no layout places its channels on the axis conv2d reads")
+        elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
+            return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
+        k, read = abs(ctx.factor(op)), "l1" if _selects(op) else "rms"
+        x = xs[0].size_in(read)
+        return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
+
+    def constants(self, op, step):
+        if op.attrs.get("kernel") is not None:
+            from .dependence import convolution_constants
+            return convolution_constants(step, **spatial(op, step.ctx))
+        import torch
+        cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
+        silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
+        silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
+        return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
+
+    def demand(self, op, step, out):
+        from .dependence import convolution, einsum
+        if op.attrs.get("kernel") is not None:
+            x, w = convolution(step, out, **spatial(op, step.ctx))
+            return [x], w.reshape(step.w_shape)
+        # y = W x within each position (``transpose``: W^T x): every output reads every input feature, and W's
+        # entry (o, i) is read where a demanded output o meets an input feature i that is not an exact zero
+        n_out, n_in = len(op.param.out_dims), len(op.param.in_dims)
+        transpose = bool(op.attrs.get("transpose"))
+        rows, cols = (n_in, n_out) if transpose else (n_out, n_in)      # the output's and the input's feature dims
+        y, x = out.flatten(-rows), step.nonzero(0).flatten(-cols)
+        read = y.any(-1, keepdim=True).expand(x.shape).reshape(step.shapes[0])
+        w = einsum("...i,...o->oi", x, y) if transpose else einsum("...o,...i->oi", y, x)
+        padding = op.attrs.get("embedding", {}).get("padding_idx")
+        if padding is not None:             # the padding entry's gradient is zeroed (`torch_ops.embedding`)
+            w[:, padding] = False
+        return [read], (w.T if transpose else w).reshape(step.w_shape)
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         transpose = op.attrs.get("execution_transpose", op.attrs.get("transpose"))
         if op.attrs.get("kernel") is not None:
-            spatial = op.attrs.get("spatial")
-            if spatial is None:
-                raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
+            attrs = spatial(op, ctx)
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
         if "embedding" in op.attrs:
             return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(transpose),
                                        **op.attrs.get("embedding", {}))
@@ -276,7 +334,8 @@ class Linear(Primitive):
     # ----- the infinite-width limit --------------------------------------------------------------------------------
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mixed_gaussian
+        from ..init_law import InitLaw
+        from ..step_constants import GradientLaw, StepRule, dense_columns, mixed_gaussian
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                       "grouped use")
@@ -289,14 +348,16 @@ class Linear(Primitive):
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
-            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in),)
+            orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
+            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if selects else
+                    mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows),)
 
         def gradient(g):
             uses = sc.uses(op, x)
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
-                               sc.coherence(x, g, None if selects else fan_in))
+                               sc.coherence(op, x, g, None if selects else fan_in))
         return StepRule(backward, gradient=gradient, inherit=True)
 
     def limit(self, op, model, xs, layer, name):

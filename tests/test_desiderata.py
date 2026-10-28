@@ -15,6 +15,7 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for,
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
+from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
@@ -536,7 +537,7 @@ def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
     request_token = solve._branch_requests.set([])
     try:
         solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,) * 4)
-        with pytest.raises(ValueError, match="infeasibility witness"):
+        with pytest.raises(FeasibleRows, match="the rows are feasible"):
             solve._certify_branches(*solve._branch_requests.get()[0])
     finally:
         solve._branch_requests.reset(request_token)

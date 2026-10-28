@@ -58,14 +58,14 @@ def test_rmsnorm(lean):
     for n, scale in [(1, 1.0), (4, 1.0), (16, 3.0), (8, 1e-6), (5, 1e-6)]:
         x, gain = _randn(g, n, scale=scale), _randn(g, n)
         cases.append(["rmsnorm", str(n), *floats(eps), "0", *floats(x)])
-        refs.append(torch_ops.norm(x.view(1, 1, n), 1))
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,)))
         cases.append(["rmsnorm", str(n), *floats(eps), "1", *floats(gain), *floats(x)])
-        refs.append(torch_ops.norm(x.view(1, 1, n), 1, gain))
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), gain))
         if scale < 1e-3:
             tiny.append((len(cases) - 2, x))
     x, gain = _randn(g, 3, 4), _randn(g, 3, 4)            # normalised over two trailing dims
     cases.append(["rmsnorm", "12", *floats(eps), "1", *floats(gain), *floats(x)])
-    refs.append(torch_ops.norm(x.view(1, 1, 3, 4), 2, gain))
+    refs.append(torch_ops.norm(x.view(1, 1, 3, 4), (-2, -1), gain))
     outs = lean(cases)
     _check(outs, refs, "rmsnorm")
     # the comparison can see the eps term: without it (or with eps outside the sqrt) the tiny cases differ
