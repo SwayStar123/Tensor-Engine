@@ -1,12 +1,17 @@
 """Explicit constants of the normalised-stream init transport bound (docs/research/hdepth_one_step.md, "Init suffix
 bound" item 3 and "Stream ε > 0" (P)): branch moments by quadrature over their exact reduction, then the closed-form
-per-block bounds. Nothing here is fitted or measured."""
+per-block bounds. Nothing here is fitted or measured; ``python -m experiments.normalized_stream_constants`` prints the
+doc's tables."""
 from __future__ import annotations
 
+import argparse
 import math
 
 import numpy as np
 from scipy import stats
+
+SHIPPED_EPS = 1e-12
+SKIPPED = 1e-18         # k >= 3 terms below this probability are bounded, not integrated
 
 
 def _chi2_log_grid(k: int, low: float, points: int):
@@ -17,31 +22,51 @@ def _chi2_log_grid(k: int, low: float, points: int):
     return np.exp(t), weights
 
 
-def branch_derivative_moments(width: int, eps: float) -> dict[str, float]:
+def _gordon(rows: int, columns: int, width: int) -> float:
+    """E||G||^2 <= ((sqrt rows + sqrt columns)^2 + 1)/n for a Gaussian rows x columns block with N(0, 1/n) entries
+    (Gordon's mean plus the Gaussian Poincare variance 1/n)."""
+    return ((math.sqrt(rows) + math.sqrt(columns)) ** 2 + 1) / width if rows and columns else 0.0
+
+
+def _skipped_bound(width: int, k: int) -> dict[str, float]:
+    """Bounds on the conditional moments given k >= 3 active units, any eps: E[1/s^2 | k] <= n^2/((k-2)(n-2)) and the
+    eps-terms are <= (V+k-1)/(RV) since eps <= s^2."""
+    n = width
+    inverse = n ** 2 / ((k - 2) * (n - 2))
+    tail = (1 + (k - 1) / (n - 2)) / (k - 2)
+    square = (k - 1) * (n - 1) / n ** 2 * inverse + tail
+    return {"square": square, "first": math.sqrt(square), "defect": 1.0,
+            "operator": 2 * _gordon(n, k - 1, n) * _gordon(k, n - 1, n) * inverse
+            + 4 * n * _gordon(k, n - 1, n) * tail}
+
+
+def branch_derivative_moments(width: int, eps: float, points: tuple[int, int] = (6000, 800)) -> dict[str, float]:
     """Moments of the branch at init by quadrature over the exact reduction to k ~ Bin(n, 1/2) active units,
     R = |relu(W_a h)|^2 ~ chi^2_k and V ~ chi^2_n, with s^2 = RV/n^2 + eps and g = Db e:
     E[|g|^2 | k, R, V] = (k-1)(n-1)/(n^2 s^2) + eps^2 (V+k-1)/(n^2 s^6).
 
     ``square`` is E|g|^2 (``window`` and ``two`` its k = 1 and k = 2 parts), ``first`` bounds E|g| (conditional
     Jensen), ``operator`` bounds E||Db P_h||^2 (Gordon's bound on the active Gaussian blocks; ``operator_window`` its
-    k = 1 part) and ``defect`` is E(1 - |b|^2/n)."""
+    k = 1 part) and ``defect`` is E(1 - |b|^2/n). Terms with k >= 3 and probability below ``SKIPPED`` enter through
+    ``_skipped_bound``; ``points`` sets the (R, V) grids (refinement check)."""
     n = width
-    variance, variance_weights = _chi2_log_grid(n, math.log(n) - 14, 800)
+    variance, variance_weights = _chi2_log_grid(n, math.log(n) - 14, points[1])
     result = dict.fromkeys(("square", "first", "operator", "window", "operator_window", "two"), 0.0)
     result["defect"] = 2.0 ** -n
     for k in range(1, n + 1):
         probability = math.comb(n, k) / 2 ** n
-        if probability < 1e-18:
+        if k >= 3 and probability < SKIPPED:
+            for key, value in _skipped_bound(n, k).items():
+                result[key] += probability * value
             continue
-        radius, radius_weights = _chi2_log_grid(k, -75, 6000)
+        radius, radius_weights = _chi2_log_grid(k, -75, points[0])
         weights = np.outer(radius_weights, variance_weights) * probability
         s2 = np.outer(radius, variance) / n ** 2 + eps
         tail = eps ** 2 * (variance[None, :] + k - 1) / (n ** 2 * s2 ** 3)
         square = (k - 1) * (n - 1) / (n ** 2 * s2) + tail
-        gordon_out = ((math.sqrt(n) + math.sqrt(k - 1)) ** 2 + 1) / n if k > 1 else 0.0
-        gordon_in = ((math.sqrt(k) + math.sqrt(n - 1)) ** 2 + 1) / n
+        gordon_in = _gordon(k, n - 1, n)
         parts = {"square": square, "first": np.sqrt(square), "defect": eps / s2,
-                 "operator": 2 * gordon_out * gordon_in / s2 + 4 * n * gordon_in * tail}
+                 "operator": 2 * _gordon(n, k - 1, n) * gordon_in / s2 + 4 * n * gordon_in * tail}
         for key, value in parts.items():
             result[key] += float((weights * value).sum())
         if k == 1:
@@ -53,15 +78,21 @@ def branch_derivative_moments(width: int, eps: float) -> dict[str, float]:
 
 def truncated_moments(moments: dict[str, float], width: int, eps: float) -> tuple[dict[str, float], float]:
     """Moments conditional on the block avoiding the k = 1 window {one active unit, its pre-activation < eps^(1/4)},
-    and the window's probability. On it E[|g|^2; k = 1] <= n 2^-n eps^(1/2) n^4 E V^-2 (s^2 >= RV/n^2), n > 4."""
+    and the window's probability. Off it E[|g|^2; k = 1] <= n 2^-n eps^(1/2) n^4 E V^-2 (s^2 >= RV/n^2), n > 4."""
     n = width
     probability = math.sqrt(2 / math.pi) * eps ** 0.25 * n / 2 ** n
     tail = n / 2 ** n * math.sqrt(eps) * n ** 4 / ((n - 2) * (n - 4))
-    operator_tail = 4 * n * ((1 + math.sqrt(n - 1)) ** 2 + 1) / n * tail
+    operator_tail = 4 * n * _gordon(1, n - 1, n) * tail
     kept = {**moments, "square": moments["square"] - moments["window"] + tail, "window": tail,
             "operator": moments["operator"] - moments["operator_window"] + operator_tail,
             "operator_window": operator_tail}
     return {key: value / (1 - probability) for key, value in kept.items()}, probability
+
+
+def widened(moments: dict[str, float], factor: float) -> dict[str, float]:
+    """Moments at a branch eps' in [eps, factor eps]: 1/s^2 falls in eps and eps'^2/s'^6 <= (eps'/eps)^2 eps^2/s^6."""
+    return {**moments, **{key: moments[key] * factor ** 2 for key in ("square", "operator")},
+            **{key: moments[key] * factor for key in ("first", "defect")}}
 
 
 def frame_function_bounds(cp: float) -> tuple[float, ...]:
@@ -74,15 +105,16 @@ def frame_function_bounds(cp: float) -> tuple[float, ...]:
     return f0, f1, f2, f0 + (1 + cp) * f1, 2 * f1 + (1 + cp) * f2, f0 + cp * f1
 
 
-def per_block_bounds(width: int, cp: float, moments: dict[str, float]) -> dict[str, float]:
-    """mu_2 <= 1 + c'^2 M2 + c'^3 M3 and lambda >= 1 - c'^2 Lambda2 - c'^3 Lambda3 for c' <= cp, with
-    |d lambda / d c'| <= c' slope and |lambda(c', eps') - lambda(c', eps)| <= c'^2 log-scale bound eta * scale when
-    the branch eps changes by a factor at most (1 - eta)^-2 (``scale`` multiplies eta)."""
+def per_block_bounds(width: int, cp: float, moments: dict[str, float], eta: float = 0.0) -> dict[str, float]:
+    """For c' <= cp: mu_2 <= 1 + c'^2 M2 + c'^3 M3, lambda >= 1 - c'^2 Lambda2 - c'^3 Lambda3, |d lambda/d c'| <=
+    c' slope, and |lambda(c', eps') - lambda(c', eps)| <= eta c'^2 scale for a branch eps' in [eps, eps (1-eta)^-2]."""
     n, g1, g2 = width, moments["first"], moments["square"]
     f0, f1, f2, c1, c2, s1 = frame_function_bounds(cp)
     kink = f2 + 2 * f1 * c1 + f0 * c2
     cosine = c1 * f0 + cp ** 2 * f0 ** 2 * f1
     sine = s1 * f0 + cp * f0 * f1
+    # a, <d, g>, <h, g>/sqrt(n) move by at most shift eta |g| when the branch eps grows by (1 - eta)^-2.
+    shift = 1 + ((1 - eta) ** -2 - 1) / (eta * (1 - eta)) if eta > 0 else 3.0
     return {
         "M2": g2 - (1 - moments["defect"]) + 4 * math.sqrt(g2 / n) + 4 / n,
         "M3": 2 * (g1 + 1) + (2 + cp) * (g2 + 1) + (2 + cp) ** 2 / (1 - cp) ** 2 * (2 * (g1 + 1) + cp * (g2 + 1)),
@@ -90,52 +122,156 @@ def per_block_bounds(width: int, cp: float, moments: dict[str, float]) -> dict[s
         "Lambda3": (g1 / 2 + 3 / 8 * (2 + cp) ** 2 * g1 / (1 - cp) ** 5 + 1.5 * (2 + cp) * (1 + g1) / (1 - cp) ** 5
                     + g1 / (1 - cp) ** 3 + (1 + cp) * (2 + g1) / (1 - cp) ** 5),
         "slope": kink + g1 * (f0 + f1 + cp * f0 ** 3 + cosine + f0 ** 2 + sine),
-        "scale": kink + g1 * (3.2 * f0 + f1 + 3.2 * cp * f0 ** 3 + cosine + 3.2 * f0 ** 2 + sine),
+        "scale": kink + g1 * (shift * f0 + f1 + shift * cp * f0 ** 3 + cosine + shift * f0 ** 2 + sine),
     }
+
+
+def _growth_shrink(width: int, cp: float, moments: dict[str, float]) -> tuple[float, float]:
+    """(c'^2 (M2 + c' M3), c'^2 (Lambda2 + c' Lambda3)): mu_2 <= 1 + growth and lambda >= 1 - shrink."""
+    bounds = per_block_bounds(width, cp, moments)
+    return cp ** 2 * (bounds["M2"] + cp * bounds["M3"]), cp ** 2 * (bounds["Lambda2"] + cp * bounds["Lambda3"])
 
 
 def init_suffix_bound(width: int, depth: int, moments: dict[str, float]) -> float:
     """Bound on E sup_(l<m) ||T_(m<-l)||^2 at stream eps = 0: the smaller of Doob's 16 (n-1) mu_2^L max(1, lambda^-2L)
     and the interval sum (n-1) sum_(l<m) mu_2^(m-l)."""
     c = depth ** -0.5
-    cp = c / (1 - c)
-    bounds = per_block_bounds(width, cp, moments)
-    growth = max(0.0, depth * cp ** 2 * (bounds["M2"] + cp * bounds["M3"]))
-    shrink = cp ** 2 * (bounds["Lambda2"] + cp * bounds["Lambda3"])
-    logs = [math.log((width - 1) * depth * (depth + 1) / 2) + growth]
+    growth, shrink = _growth_shrink(width, c / (1 - c), moments)
+    exponent = depth * max(0.0, growth)
+    logs = [math.log((width - 1) * depth * (depth + 1) / 2) + exponent]
     if shrink < 1:
-        logs.append(math.log(16 * (width - 1)) + growth + 2 * depth * shrink / (1 - shrink))
-    return math.exp(min(min(logs), 700.0)) if min(logs) < 700 else math.inf
+        logs.append(math.log(16 * (width - 1)) + exponent + 2 * depth * shrink / (1 - shrink))
+    return math.exp(min(logs)) if min(logs) < 700 else math.inf
+
+
+def operator_constant(width: int, depth: int, moments: dict[str, float]) -> float:
+    """kappa of P_op, E||Ã - lambda I||^2 <= kappa c^2 lambda^2: ||Ã - I|| <= c'(a0 + X/(1-c')), X = ||Db P_h||,
+    and |1 - lambda| <= max(shrink, growth/2) (lambda >= 1 - shrink; lambda <= sqrt(mu_2) <= 1 + growth/2)."""
+    c = depth ** -0.5
+    cp = c / (1 - c)
+    growth, shrink = _growth_shrink(width, cp, moments)
+    lam = 1 - shrink
+    if lam <= 0:
+        return math.inf
+    a0 = math.pi / 2 / (1 - cp) ** 2 + 1 / (1 - cp)
+    gap = max(shrink, growth / 2) / cp ** 2
+    return (4 * a0 ** 2 + 4 * moments["operator"] / (1 - cp) ** 2 + 2 * cp ** 2 * gap ** 2) / ((1 - c) ** 2 * lam ** 2)
 
 
 def stream_eps_bounds(width: int, depth: int, eps: float, moments: dict[str, float]) -> dict[str, float]:
-    """The per-block bounds (P) of the stream eps > 0 theorem on r in [1 - eta, 1], eta = 64 eps, and the quantities
-    its conditions use: ``mu`` = sup_r mu_2(r), ``lambda`` a lower bound on lambda(1), ``drift`` = sup_r
-    |lambda(r) - lambda(1)|, ``N2`` = E sup_r ||Psi||^2, ``D2`` = E sup_r ||d_r Psi||^2, ``B0`` = sqrt(n - 1)
-    sup_a mu^(a/2) lambda^-a, ``merge`` = l sqrt(N2) (l = 40 eps), ``budget`` = L drift B0 and ``tail`` = the bound
-    4 eta^2 (1 + 2 B0)^2 L D2 / (1 - merge)^2 on P(G^c)."""
-    n, eta = width, 64 * eps
+    """The per-block bounds (P) of the stream eps > 0 theorem and its conditions, for start radius r_0 in [1/2, 1]
+    and later radii in [1 - eta, 1] (eta = 64 eps, l = 40 eps): ``mu`` = sup_r mu_2(r), ``mu0`` = sup_(r_0) mu_2,
+    ``lambda`` and ``lambda0`` lower bounds on lambda(1) and lambda(r_0), ``drift`` = sup_r |lambda(r) - lambda(1)|,
+    ``N2`` = E sup_r ||Psi||^2, ``D2`` = E sup_r ||d_r Psi||^2, ``B0`` = sqrt(n-1) max(1, (sqrt(mu)/lambda)^L)
+    max(1, sqrt(mu0)/lambda0)/lambda, ``merge`` = l sqrt(N2), ``budget`` = L drift B0 (<= 1/4 gives
+    Lambda >= (3/4) lambda^a) and ``tail``, the bound 4 eta^2 (1 + 2 B0)^2 L D2 / (1 - merge)^2 on P(G^c)."""
+    n, eta, ell = width, 64 * eps, 40 * eps
     c = depth ** -0.5
     cp = c / (1 - c)
     step = c / ((1 - c) * (1 - eta) + c)
     gp = step / (1 - step)
-    widened = {**moments, **{key: moments[key] / (1 - eta) ** 4 for key in ("square", "operator")},
-               **{key: moments[key] / (1 - eta) ** 2 for key in ("first", "defect")}}
-    wide, base = per_block_bounds(n, gp, widened), per_block_bounds(n, cp, moments)
-    mu = 1 + gp ** 2 * max(0.0, wide["M2"] + gp * wide["M3"])
-    lam = 1 - cp ** 2 * (base["Lambda2"] + cp * base["Lambda3"])
-    drift = (gp - cp) * gp * wide["slope"] + eta * gp ** 2 * wide["scale"]
+    wide = widened(moments, (1 - eta) ** -2)
+    bounds = per_block_bounds(n, gp, wide, eta)
+    mu = 1 + max(0.0, _growth_shrink(n, gp, wide)[0])
+    mu0 = 1 + max(0.0, _growth_shrink(n, 2 * cp, widened(moments, 4.0))[0])     # r_0 >= 1/2: step <= 2c/(1+c)
+    lam = 1 - _growth_shrink(n, cp, moments)[1]
+    lam0 = 1 - _growth_shrink(n, 2 * cp, widened(moments, 4.0))[1]
+    drift = (gp - cp) * gp * bounds["slope"] + eta * gp ** 2 * bounds["scale"]
     norm = 1 - 2 * step
-    operator = widened["operator"]
+    operator = wide["operator"]
     n2 = 2 * (1 + step ** 2 * operator) / norm ** 2
     flat = c / (1 - eta) ** 2 / norm
     tilt = 2 / (1 - eta) * step / norm
     alpha0 = flat * (1 + 6 / norm) + tilt * 1.5 / norm
     alpha1 = flat * (1 + 6 * step / norm) + tilt * 1.5 * (1 + step / norm)
     d2 = 2 * alpha0 ** 2 + 2 * alpha1 ** 2 * operator
-    log_b0 = 0.5 * math.log(n - 1) + max(0.0, depth * (0.5 * math.log(mu) - math.log(lam))) if lam > 0 else math.inf
-    b0 = math.exp(log_b0) if log_b0 < 700 else math.inf
-    merge = 40 * eps * math.sqrt(n2)
-    return {"mu": mu, "lambda": lam, "drift": drift, "N2": n2, "D2": d2, "B0": b0, "merge": merge,
-            "budget": depth * drift * b0,
+    if min(lam, lam0) <= 0:
+        b0 = math.inf
+    else:
+        log_b0 = (0.5 * math.log(n - 1) + max(0.0, depth * (0.5 * math.log(mu) - math.log(lam)))
+                  + math.log(max(1 / lam, math.sqrt(mu0) / (lam * lam0))))
+        b0 = math.exp(log_b0) if log_b0 < 700 else math.inf
+    merge = ell * math.sqrt(n2)
+    return {"mu": mu, "mu0": mu0, "lambda": lam, "lambda0": lam0, "drift": drift, "N2": n2, "D2": d2, "B0": b0,
+            "merge": merge, "budget": depth * drift * b0,
             "tail": 4 * eta ** 2 * (1 + 2 * b0) ** 2 * depth * d2 / (1 - merge) ** 2 if merge < 1 else math.inf}
+
+
+def _depths(start: int, dense: int, stop: float = 1e9):
+    """Every depth from ``start`` to ``dense``, then a 1% geometric grid to ``stop``."""
+    yield from range(start, dense + 1)
+    depth = dense
+    while depth < stop:
+        depth = math.ceil(depth * 1.01)
+        yield depth
+
+
+def suffix_scan(width: int, moments: dict[str, float]) -> dict[str, float]:
+    """K_inf = 16 (n-1) e^(M2 + 2 Lambda2) at c' -> 0, L0 = first L >= 16 with init_suffix_bound <= 2 K_inf, and the
+    sup of init_suffix_bound over L >= 16 (on ``_depths``)."""
+    bounds = per_block_bounds(width, 0.0, moments)
+    limit = 16 * (width - 1) * math.exp(bounds["M2"] + 2 * bounds["Lambda2"])
+    values = [(depth, init_suffix_bound(width, depth, moments)) for depth in _depths(16, 100000)]
+    return {"K_inf": limit, "L0": next(depth for depth, value in values if value <= 2 * limit),
+            "sup": max(value for _, value in values)}
+
+
+def _holds(bounds: dict[str, float]) -> bool:
+    return bounds["lambda"] > 0 and bounds["lambda0"] > 0 and bounds["merge"] <= 0.5 and bounds["budget"] <= 0.25
+
+
+def stream_eps_scan(width: int, moments: dict[str, float], eps: float = SHIPPED_EPS,
+                    floors: tuple[int, ...] = (64, 256)) -> dict[str, float]:
+    """L_* = first L from which every condition holds at ``eps`` (on ``_depths``), the max P(G^c) bound over L >= L_*
+    and over each floor, and eps_0 over L >= L_* and each floor: the largest eps <= 1e-3 with every condition holding
+    on that range (bisection in log eps; the conditions are monotone in eps)."""
+    depths = list(_depths(16, 2000))
+    holds = [_holds(stream_eps_bounds(width, depth, eps, moments)) for depth in depths]
+    failing = [depth for depth, ok in zip(depths, holds, strict=True) if not ok]
+    if failing and failing[-1] == depths[-1]:
+        return {"L_star": math.inf}
+    start = depths[depths.index(failing[-1]) + 1] if failing else depths[0]
+    result = {"L_star": start}
+    for floor in (start, *floors):
+        span = [depth for depth in depths if depth >= max(floor, start)]
+        low, high = math.log(eps), math.log(1e-3)
+        if all(_holds(stream_eps_bounds(width, depth, 1e-3, moments)) for depth in span):
+            low = high
+        for _ in range(40):
+            middle = (low + high) / 2
+            if all(_holds(stream_eps_bounds(width, depth, math.exp(middle), moments)) for depth in span):
+                low = middle
+            else:
+                high = middle
+        name = "star" if floor == start else floor
+        result[f"eps0_{name}"] = math.exp(low)
+        result[f"tail_{name}"] = max(stream_eps_bounds(width, depth, eps, moments)["tail"] for depth in span)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--widths", type=int, nargs="+", default=[16, 32, 64, 128])
+    parser.add_argument("--eps", type=float, default=SHIPPED_EPS)
+    parser.add_argument("--operator-depths", type=int, nargs="+", default=[64, 256, 10 ** 9])
+    args = parser.parse_args()
+    print("width variant square window first operator M2 Lambda2 K_inf L0 sup L_star eps0_star eps0_64 eps0_256 "
+          "tail_star tail_64 kappa(" + ",".join(map(str, args.operator_depths)) + ") window_probability")
+    for width in args.widths:
+        moments = branch_derivative_moments(width, args.eps)
+        truncated, probability = truncated_moments(moments, width, args.eps)
+        for variant, values in (("full", moments), ("truncated", truncated)):
+            bounds = per_block_bounds(width, 0.0, values)
+            suffix = suffix_scan(width, values)
+            stream = stream_eps_scan(width, values, args.eps)
+            fields = [values["square"], values["window"], values["first"], values["operator"], bounds["M2"],
+                      bounds["Lambda2"], suffix["K_inf"], suffix["L0"], suffix["sup"], stream["L_star"]]
+            fields += [stream.get(key, math.nan) for key in ("eps0_star", "eps0_64", "eps0_256", "tail_star",
+                                                               "tail_64")]
+            fields += [operator_constant(width, depth, values) for depth in args.operator_depths]
+            print(width, variant, " ".join(f"{value:.4g}" for value in fields),
+                  f"{probability:.3g}" if variant == "truncated" else "-", flush=True)
+
+
+if __name__ == "__main__":
+    main()
