@@ -14,9 +14,10 @@ ideal program's empirical pivot at width n is exactly 0 with probability → 1, 
 combinations near the limit). The executed run's pivots stay small but nonzero; the closeness argument absorbs them.
 The limit follows for every S and T when each W_O use has a nonzero pivot or this local relation
 (`attention_adam_limit`); generic at T = 1 (x_0·k_0 ≠ 0), witnessed at every T with loss at position 0. Measured on
-the executed run (S = 3, T = 2, labels (1, −1, 1), base ε 0.03, n = 256-2048, 3 seeds): the predicted uses have
-pivots ≤ 2.5e-6 of the first, the others ≥ 9.5e-5; with nearly parallel k_r (base ε 0.3, or equal labels) a
-predicted-nonzero pivot is itself ~1e-6, so the contrast needs well-conditioned k_r. Supersedes the 2026-10-26
+the executed run (S = 3, T = 2, labels (1, −1, 1), base ε 0.03, n = 256-2048, 3 seeds): each predicted use has
+pivot ≤ 2.5e-6 of the first and shrinks with n, each other one ≥ 9.5e-5 and does not. A visible contrast needs both
+well-conditioned k_r (equal labels: cos(k_0, k_1) > 0.99) and small ε: at base ε 0.3 Adam is nearly linear, the
+rank-one W_V gradient adds one direction per step, and the predicted-nonzero (2,1) pivot is ~1e-6 (heuristic). Supersedes the 2026-10-26
 entry's "needs a master theorem without rank stability".
 
 ## 2026-10-26 — Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do
