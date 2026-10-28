@@ -42,14 +42,13 @@ import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
+import TensorEngine.Proofs.Programs.Examples
 import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.General.X.MYang
 import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.Programs.Training.AdamCumul
 import TensorEngine.Proofs.Programs.Training.AdamMoveLimit
 import TensorEngine.Proofs.Programs.Training.AdamStep
 import TensorEngine.Proofs.Programs.Training.Claims
-import TensorEngine.Proofs.Programs.Examples
 
 open MeasureTheory ProbabilityTheory
 
