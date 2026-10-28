@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import torch
 
 from experiments.normalized_stream_constants import branch_derivative_moments, per_block_bounds
-from experiments.normalized_stream_depth import D, _block_values, _forward, _ms, _states, build_case
+from experiments.normalized_stream_depth import D, _block_values, _forward, _ms, _states, _step, build_case
 from tensor_engine import torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -314,10 +314,7 @@ def run_case(width: int, depth: int, seed: int, base_lr: float):
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     snapshots = [copy.deepcopy(model)]
     for _ in range(2):
-        objective, _ = _forward(model, x)
-        optimizer.zero_grad()
-        objective.backward()
-        optimizer.step()
+        _step(model, x, optimizer)
         snapshots.append(copy.deepcopy(model))
     rows = []
     for step in range(3):
@@ -402,9 +399,8 @@ def coherent_control(perturbations, states):
 
 def relu_flips(initial_model, model, initial_states, trained_states) -> int:
     """Number of hidden units whose pre-activation sign differs between the initial and the trained path."""
-    return sum(int(((_block_values(initial_model, layer, old)["W_a"] > 0)
-                    != (_block_values(model, layer, new)["W_a"] > 0)).sum())
-               for layer, (old, new) in enumerate(zip(initial_states[:-1], trained_states[:-1], strict=True)))
+    return sum(int((old != new).sum()) for old, new in
+               zip(_patterns(initial_model, initial_states), _patterns(model, trained_states), strict=True))
 
 
 def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 2, order: int = 2,
@@ -423,10 +419,7 @@ def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps:
     generator = torch.Generator().manual_seed(seed)
     rows = []
     for step in range(1, steps + 1):
-        objective, _ = _forward(model, x)
-        optimizer.zero_grad()
-        objective.backward()
-        optimizer.step()
+        _step(model, x, optimizer)
         with torch.no_grad():
             _, recorded = _forward(model, x, record=True)
         trained_states = [state.detach() for state in _states(recorded)]
@@ -507,10 +500,7 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
         states = [state.detach() for state in _states(recorded)]
         optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
         for _ in range(steps):
-            objective, _ = _forward(model, x)
-            optimizer.zero_grad()
-            objective.backward()
-            optimizer.step()
+            _step(model, x, optimizer)
         with torch.no_grad():
             _, recorded = _forward(model, x, record=True)
         updates = torch.cat([(model.params[name] - initial.params[name]).detach().reshape(-1)

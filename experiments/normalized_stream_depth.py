@@ -100,13 +100,19 @@ def _block_values(model, layer, value):
     return {tensor.name: result for tensor, result in values.items()}
 
 
-def _one_step(model, x, optimizer):
-    old_model = copy.deepcopy(model)
-    objective, old_recorded = _forward(model, x, record=True)
-    old_states = [state.detach().clone() for state in _states(old_recorded)]
+def _step(model, x, optimizer, *, record=False):
+    """One optimizer step on the objective; returns the forward's record (taken before the step)."""
+    objective, recorded = _forward(model, x, record=record)
     optimizer.zero_grad()
     objective.backward()
     optimizer.step()
+    return recorded
+
+
+def _one_step(model, x, optimizer):
+    old_model = copy.deepcopy(model)
+    old_recorded = _step(model, x, optimizer, record=True)
+    old_states = [state.detach().clone() for state in _states(old_recorded)]
     with torch.no_grad():
         _, new_recorded = _forward(model, x, record=True)
         new_states = _states(new_recorded)

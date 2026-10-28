@@ -55,7 +55,7 @@ class Parity(Mapping):
     """An immutable parity: source -> -1 (odd) or 0 (mixed), even where absent, held as two bit masks over the source
     names (`bitmask.Registry`). A deep network's tensors carry O(depth) sources each, so the algebra below is word
     arithmetic rather than a walk over them. Built from any such mapping by `of`; equal only to a `Parity` (compare
-``dict(p)`` with a dict); pickled by its entries."""
+    ``dict(p)`` with a dict); pickled by its entries."""
     __slots__ = ("odd", "mixed")
 
     def __init__(self, odd: int = 0, mixed: int = 0):
