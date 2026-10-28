@@ -58,6 +58,21 @@ def attnW (m : ℕ → ℝ) (t : ℕ) (p q : Fin S) : ℝ := causalSoftmaxRow p 
 /-- κ_r,q = Σ_p P_r,pq ℓ'_p(f_rp): the step-r W_V gradient at position q is κ_r,q (W_O,rᵀ v_r/√n) (times H_q). -/
 def kapW (m : ℕ → ℝ) (r : ℕ) (q : Fin S) : ℝ := ∑ p, attnW (d := d) m r p q * c.dl p (m (idx (.fm r p : Slot S d)))
 
+lemma attnW_congr {m m' : ℕ → ℝ} {e t : ℕ} (h : Agree (base S d e) m m') (ht : 7 + 10 * t < e) :
+    attnW (S := S) (d := d) m t = attnW (S := S) (d := d) m' t := by
+  funext p q
+  unfold attnW
+  congr 1
+  funext k
+  exact h.slot _ (by simp only [Slot.major]; omega)
+
+lemma kapW_congr {m m' : ℕ → ℝ} {e r : ℕ} (h : Agree (base S d e) m m') (hr : 10 + 10 * r < e) :
+    kapW c m r = kapW c m' r := by
+  funext q
+  unfold kapW
+  rw [attnW_congr h (by omega)]
+  exact sum_congr rfl fun p _ => by rw [h.slot (.fm r p) (by simp only [Slot.major]; omega)]
+
 lemma z_fm {m : ℕ → ℝ} {t : ℕ} (v : ℕ → ℝ) (p : Fin S) :
     idealZ c (Ostar c T) v m (idx (.fm t p : Slot S d)) = m (idx (.fm t p : Slot S d)) := by
   rw [idealZ_eq]

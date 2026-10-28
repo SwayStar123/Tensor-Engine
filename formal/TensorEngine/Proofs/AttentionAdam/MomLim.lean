@@ -1,5 +1,6 @@
 /- The limit of a moment slot (`momLim`: its summand's expectation over the limit rows of `Ostar`) and the stored
-   limit moments of the ideal program at any stage, which equal it (`pMom_eq`). -/
+   limit moments of the ideal program at any stage, which agree with those of the whole program (`pMom_mStar`) and
+   equal it (`pMom_eq`). -/
 import TensorEngine.Proofs.AttentionAdam.PivotInit
 
 open MeasureTheory Finset
@@ -16,7 +17,15 @@ variable {S d : ℕ}
 def momLim (c : Cfg S d) (T : ℕ) (s : Slot S d) : ℝ :=
   ∫ ξ, psiSlot c s (uStar c T (Ostar c T) ξ) (zStar c T (Ostar c T) ξ) ∂(stdPi (K S d T))
 
-variable {c : Cfg S d} {T : ℕ} (hc : Reg c)
+variable {c : Cfg S d} {T : ℕ}
+
+/-- The stored limit moments of a stage agree below it with those of the whole program. -/
+lemma pMom_mStar {u : ℕ} (hu : u ≤ K S d T) : Agree u (pMom c T u) (mStar c T (Ostar c T)) := fun i hi => by
+  simp only [mStar, thStar, eg, hi, ↓reduceDIte]
+  exact (pg_thetaStarGM_stage (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T))
+    (idealPsi c (Ostar c T)) hu 4 hi hi).symm
+
+variable (hc : Reg c)
 include hc
 
 lemma plx_pRow (u b : ℕ) : Plx fun ξ : Fin u → ℝ => pRow c T u ξ b := by
@@ -48,12 +57,8 @@ lemma pMom_eq {u : ℕ} (hu : u ≤ K S d T) (s : Slot S d) (hs : idx s < u) : p
     simp only [uStar, eg, hi, (hi.trans_le hbK), ↓reduceDIte]
     exact (zG_stage (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (idealPsi c (Ostar c T)) hbK ξ
       ⟨i, hi⟩).symm
-  have hm : Agree (idx s) (pMom c T (idx s)) (mStar c T (Ostar c T)) := fun i hi => by
-    simp only [mStar, thStar, eg, hi, ↓reduceDIte]
-    exact (pg_thetaStarGM_stage (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T))
-      (idealPsi c (Ostar c T)) hbK 4 hi hi).symm
   dsimp only
   rw [← psiRow_idx s]
-  exact psiRow_congr (idx s) hrow fun e he => idealZ_congr _ e (hrow.mono he.le) (hm.mono (by omega))
+  exact psiRow_congr (idx s) hrow fun e he => idealZ_congr _ e (hrow.mono he.le) ((pMom_mStar hbK).mono (by omega))
 
 end TensorEngine.Programs.AttentionAdam.Prog

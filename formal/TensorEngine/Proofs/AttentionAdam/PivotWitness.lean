@@ -1,6 +1,5 @@
 /- Nonzero limit pivots of the W_O uses of the attention Adam program when only position 0 carries loss
-   (ℓ'_p = 0 for p ≠ 0), at every S and every step (`pivots_pos0`); with one position that is every loss
-   (`pivots_one`).
+   (ℓ'_p = 0 for p ≠ 0), at every S and every step (`pivots_pos0`); with one position that is every loss.
 
    Row 0 of a causal softmax attends to itself only, so the W_V history at q is δ_q0 P_r,00 gA_r0 (`gVR_pos0`) and
    the readout gradient is ℓ'_0(f_r0) Y_r0 (`gvR_pos0`): the one-position computation with token x_0. A zero pivot
@@ -441,13 +440,6 @@ theorem pivots_pos0 (h0 : ∀ p : Fin S, p ≠ 0 → c.dl p = 0) (hc : Reg c) (h
         fun hK => pivot_bo_succ h0 hc hη hβ0 hβ1 (hdl t (Kt (hlt (by simp only [Slot.major]; omega) hK))) hK
           (ih.1 (hlt (by simp only [Slot.major]; omega) hK))⟩
 
-/-- **Every W_O pivot is nonzero at one position** (`pivots_pos0` at S = 1). -/
-theorem pivots_one {c : Cfg 1 d} (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.η ≠ 0)
-    (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (hdl : ∀ t < T, c.dl 0 (momLim c T (.fm t 0)) ≠ 0) :
-    ∀ t, (idx (.fo t 0 : Slot 1 d) < K 1 d T → pPiv c T (idx (.fo t 0 : Slot 1 d))) ∧
-      (idx (.bo t : Slot 1 d) < K 1 d T → pPiv c T (idx (.bo t : Slot 1 d))) :=
-  pivots_pos0 (fun p hp => absurd (Subsingleton.elim p 0) hp) hc hx hη hβ0 hβ1 hdl
-
 /-- The Adam constants of the witnesses: η = 1, β₁ = 9/10, β₂ = 999/1000, ε = 1/1000. -/
 def witAdam : AdamMlp.Cfg where
   act := id
@@ -458,8 +450,8 @@ def witAdam : AdamMlp.Cfg where
   β₂ := 999 / 1000
   ε := 1 / 1000
 
-/-- **The hypotheses of `pivots_pos0` are satisfiable at every S ≥ 1**: d = S, the tokens the standard basis, the
-    logistic loss with label 1 at position 0 and no loss elsewhere, the constants `witAdam`. -/
+/-- **The hypotheses of `pivots_pos0` (and `limits_pos0`) are satisfiable at every S ≥ 1**: d = S, the tokens the
+    standard basis, the logistic loss with label 1 at position 0 and no loss elsewhere, the constants `witAdam`. -/
 theorem pos0_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, (∀ p : Fin S, p ≠ 0 → c.dl p = 0) ∧ Reg c ∧
     LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧
     ∀ T, ∀ t < T, c.dl 0 (momLim c T (.fm t 0)) ≠ 0 :=
@@ -474,30 +466,19 @@ theorem pos0_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, (∀ p : Fin S, p �
     (Pi.basisFun ℝ (Fin S)).linearIndependent, by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam],
     fun _ _ _ => by simpa only [↓reduceIte] using GenX.ylogistic_ne_zero one_ne_zero _⟩
 
-/-- **The hypotheses of `pivots_one` are satisfiable** (`pos0_witness` at S = 1: d = 1, x = 1, the logistic loss
-    with label 1). -/
-theorem one_position_witness : ∃ c : Cfg 1 1, Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧
-    c.adam.β₁ < 1 ∧ ∀ T, ∀ t < T, c.dl 0 (momLim c T (.fm t 0)) ≠ 0 := by
-  obtain ⟨c, -, h⟩ := pos0_witness 1
-  exact ⟨c, h⟩
-
 end Pos0
 
 /-! ### Step 1, any loss -/
-
-variable (c : Cfg S d) (T : ℕ) in
-/-- κ_0 at the limit: κ_0 q = Σ_p P_0,pq ℓ'_p(f_0p) at the limit scores and outputs. -/
-def kapLim (q : Fin S) : ℝ :=
-  ∑ p, causalSoftmaxRow p (fun k => momLim c T (.sc 0 p k)) q * c.dl p (momLim c T (.fm 0 p))
 
 section Step1
 
 variable [NeZero S]
 
 /-- **The forward pivot of W_O at (1, 0) is nonzero for every loss**, when ⟨x_0, k_0⟩ ≠ 0 for
-    k_0 = Σ_q κ_0 q x_q (`kTok`, `kapLim`), η ≠ 0 and 0 ≤ β₁ < 1. -/
+    k_0 = Σ_q κ_0 q x_q (`kTok`, `kapW` at the limit moments `mStar`), η ≠ 0 and 0 ≤ β₁ < 1. -/
 theorem pivot_fo1_pos0 (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
-    (hT : 1 ≤ T) (hk : ∑ b, c.x 0 b * kTok c (kapLim c T) b ≠ 0) : pPiv c T (idx (.fo 1 0 : Slot S d)) := by
+    (hT : 1 ≤ T) (hk : ∑ b, c.x 0 b * kTok c (kapW c (mStar c T (Ostar c T)) 0) b ≠ 0) :
+    pPiv c T (idx (.fo 1 0 : Slot S d)) := by
   have hφ := jointPL_idealPhi hc (outerPL_star T hc)
   set u := idx (.fo 1 0 : Slot S d)
   have hK : u < K S d T := idx_lt_base_of (by simp only [Slot.major]; omega)
@@ -513,16 +494,16 @@ theorem pivot_fo1_pos0 (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam
     simp only [ξ]
     rw [row_update_self, show z₀ j = 0 from rfl, sub_zero, mul_div_cancel₀ _ hL]
     ring
-  have hκ : kap c T u = kapLim c T := funext fun q => sum_congr rfl fun p _ => by
-    simp only [pMom_eq hc hK.le _ (idx_lt_idx (by simp only [Slot.major]; omega) : idx (.fm 0 p : Slot S d) < u),
-      fun k => pMom_eq hc hK.le _ (idx_lt_idx (by simp only [Slot.major]; omega) : idx (.sc 0 p k : Slot S d) < u)]
-  have hk0 : kTok c (kapLim c T) ≠ 0 := fun h => hk (by simp [h])
-  have hl : lam c (kapLim c T) 0 ≠ 0 := div_ne_zero hk (sum_mul_self_ne hk0)
+  set κ := kapW c (mStar c T (Ostar c T)) 0
+  have hκ : kapW c (pMom c T u) 0 = κ :=
+    kapW_congr c ((pMom_mStar hK.le).mono (base_le_fo 1 (m := 18) (by omega) 0)) (by omega)
+  have hk0 : kTok c κ ≠ 0 := fun h => hk (by simp [h])
+  have hl : lam c κ 0 ≠ 0 := div_ne_zero hk (sum_mul_self_ne hk0)
   -- A_10 = P_1,00 (V_00 − η λ_0 g(σ))
   have hinp : ∀ σ, GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u u
       (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) (ξ σ))
       = causalSoftmaxRow 0 (fun k => pMom c T u (idx (.sc 1 0 k : Slot S d))) 0
-        * (pRow c T u z₀ (idx (.fw 2 0 : Slot S d)) - c.adam.η * (lam c (kapLim c T) 0 * gStep c T (kapLim c T) σ)) :=
+        * (pRow c T u z₀ (idx (.fw 2 0 : Slot S d)) - c.adam.η * (lam c κ 0 * gStep c T κ σ)) :=
     fun σ => by
       rw [inp_fo1 c T 0 le_rfl, sum_causal_zero (by simp), hR, hκ, Ostar_prop hc,
         row_update_lt _ j _ (i := idx (.fw 2 0 : Slot S d)) (idx_lt_idx (by simp only [Slot.major]; omega))]
@@ -542,17 +523,18 @@ lemma ylogistic_one_neg (f : ℝ) : GenX.ylogistic 1 f < 0 := by
   simp only [GenX.ylogistic, GenX.dlogistic, one_mul, neg_lt_zero, inv_pos]
   positivity
 
-/-- **The hypotheses of `pivot_fo1_pos0` are satisfiable at every S ≥ 1 with loss at every position**: d = S, the
-    tokens the standard basis, the logistic loss with label 1 at every position, the constants `witAdam`. Then
-    ⟨x_0, k_0⟩ = κ_0 0 = Σ_p P_0,p0 ℓ'_p(f_0p) < 0: every term is ≤ 0, the p = 0 term < 0. -/
+/-- **The hypotheses of `pivot_fo1_pos0` (and `limits_step1`) are satisfiable at every S ≥ 1 with loss at every
+    position**: d = S, the tokens the standard basis, the logistic loss with label 1 at every position, the constants
+    `witAdam`. Then ⟨x_0, k_0⟩ = κ_0 0 = Σ_p P_0,p0 ℓ'_p(f_0p) < 0: every term is ≤ 0, the p = 0 term < 0. -/
 theorem step1_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, (∀ p, c.dl p = GenX.ylogistic 1) ∧ Reg c ∧
-    c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ ∀ T, ∑ b, c.x 0 b * kTok c (kapLim c T) b ≠ 0 := by
+    LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧
+    ∀ T, ∑ b, c.x 0 b * kTok c (kapW c (mStar c T (Ostar c T)) 0) b ≠ 0 := by
   refine ⟨{ adam := witAdam, dl := fun _ => GenX.ylogistic 1, x := Pi.basisFun ℝ (Fin S) }, fun _ => rfl,
     ⟨fun _ => GenX.lip_ylogistic 1, by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam]⟩,
-    by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam], fun T => ?_⟩
+    (Pi.basisFun ℝ (Fin S)).linearIndependent, by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam], fun T => ?_⟩
   simp only [kTok, Pi.basisFun_apply, Pi.single_apply, mul_ite, mul_one, mul_zero, sum_ite_eq', mem_univ,
     ↓reduceIte, ite_mul, one_mul, zero_mul, sum_ite_eq]
-  unfold kapLim
+  unfold kapW attnW
   refine (sum_neg' (fun p _ => mul_nonpos_of_nonneg_of_nonpos (causalSoftmaxRow_nonneg _ _ _)
     (ylogistic_one_neg _).le) ⟨0, mem_univ _, mul_neg_of_pos_of_neg ?_ (ylogistic_one_neg _)⟩).ne
   exact softmax_diag_pos (0 : Fin S) _

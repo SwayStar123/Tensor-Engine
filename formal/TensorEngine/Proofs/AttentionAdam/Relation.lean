@@ -27,6 +27,18 @@ def StructRel (t : ℕ) (p : Fin S) (m : ℕ → ℝ) : Prop :=
     ∑ b, (kTok c (attnW (d := d) m t p) b - ∑ p', γ p' * kTok c (attnW (d := d) m t p') b)
       * kTok c (kapW c m r) b = 0
 
+variable {c} in
+/-- `StructRel` at (t, p) reads the moments below step t's W_O forward uses only. -/
+lemma structRel_congr {t : ℕ} {p : Fin S} {m m' : ℕ → ℝ} (h : Agree (base S d (8 + 10 * t)) m m') :
+    StructRel c t p m ↔ StructRel c t p m' := by
+  have hA := attnW_congr (S := S) (d := d) h (t := t) (by omega)
+  have hK : ∀ r < t, kapW c m r = kapW c m' r := fun r hr => kapW_congr c h (by omega)
+  constructor <;> rintro ⟨γ, hγ0, hγ⟩ <;> refine ⟨γ, hγ0, fun r hr => ?_⟩
+  · rw [← hA, ← hK r hr]
+    exact hγ r hr
+  · rw [hA, hK r hr]
+    exact hγ r hr
+
 variable {c} (T : ℕ) {m U : ℕ → ℝ}
 
 /-! ### The inputs and the W_V events at moments m -/

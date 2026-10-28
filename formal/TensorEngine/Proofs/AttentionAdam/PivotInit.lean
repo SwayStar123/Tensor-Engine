@@ -1,10 +1,9 @@
 /- Limit pivots of the W_Q, W_K, W_V uses and of the step-0 W_O uses from linearly independent token inputs: the
    inputs of each family are linear in the Gaussian row with coefficients outside the span of the earlier ones
    (`pivot_of_family`). -/
-import TensorEngine.Proofs.AttentionAdam.Rank
 import TensorEngine.Proofs.AttentionAdam.Consistent
-import TensorEngine.Proofs.Programs.General.X.MLinPivot
 import TensorEngine.Proofs.Programs.General.X.MCalc
+import TensorEngine.Proofs.Programs.General.X.MLinPivot
 
 open MeasureTheory Finset
 
@@ -29,6 +28,34 @@ lemma aMat_cases {T k : ℕ} (hk : k < K S d T) :
     | fo t p => left; simp only; omega
     | bo t => left; simp only; omega
     | _ => right; simp only; omega
+
+/-- The uses of W_O: forward on A_tp, transposed on v_t. -/
+def IsWO (S d k : ℕ) : Prop :=
+  (∃ (t : ℕ) (p : Fin S), k = idx (Slot.fo (d := d) t p)) ∨ ∃ t : ℕ, k = idx (Slot.bo (S := S) (d := d) t)
+
+lemma WO_of_aMat {T k : ℕ} (hk : k < K S d T) (h : (aMat S d T k : ℕ) = 3) : IsWO S d k := by
+  unfold aMat at h
+  rcases hd : dec (S := S) (d := d) k with _ | s
+  · simp only [hd] at h
+    omega
+  · have hs := idx_of_dec hd
+    cases s with
+    | fw μ p => simp only [hd] at h; omega
+    | fo t p => exact Or.inl ⟨t, p, hs.symm⟩
+    | bo t => exact Or.inr ⟨t, hs.symm⟩
+    | _ => simp only [hd] at h; omega
+
+/-- The uses of W_Q, W_K, W_V (matrices 0-2) are their forward uses on the tokens. -/
+lemma fw_of_aMat {T k : ℕ} (hk : k < K S d T) (h : (aMat S d T k : ℕ) < 3) :
+    ∃ (μ : Fin 3) (p : Fin S), k = idx (.fw μ p : Slot S d) := by
+  unfold aMat at h
+  rcases hd : dec (S := S) (d := d) k with _ | s
+  · simp only [hd] at h
+    omega
+  · have hs := idx_of_dec hd
+    cases s with
+    | fw μ p => exact ⟨μ, p, hs.symm⟩
+    | _ => simp only [hd] at h; omega
 
 /-- The initial slots (embedding columns, initial readout) use their own matrices. -/
 lemma aMat_init (T : ℕ) {s0 : Slot S d} (h0 : s0.major = 0) : (aMat S d T (idx s0) : ℕ) = idx s0 + 4 := by

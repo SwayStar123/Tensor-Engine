@@ -7,6 +7,7 @@
    is a fixed combination of the earlier inputs of its class (`GenX.pivot_zero_of_comb`), so `step1_pivot_vanishes`. -/
 import TensorEngine.Proofs.AttentionAdam.StepOne
 import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.Programs.Degenerate.Rank
 
 open MeasureTheory Finset
 
@@ -184,13 +185,6 @@ theorem step1_pivot_vanishes (hc : Reg c) (hS : 2 ≤ S) :
     rw [hX₁₁, hX₀₀, hX₀₁, hX₁₀]
     field_simp
     ring
-
-/-- **The pivot hypothesis of `limits_of_pivots` fails for S ≥ 2 and T ≥ 1**, for every configuration. -/
-theorem step1_pivots_fail (hc : Reg c) (hS : 2 ≤ S) (hT : 1 ≤ T) :
-    ¬ ∀ t', 1 ≤ t' → (∀ p : Fin S, idx (.fo t' p : Slot S d) < K S d T → pPiv c T (idx (.fo t' p : Slot S d))) ∧
-      (idx (.bo t' : Slot S d) < K S d T → pPiv c T (idx (.bo t' : Slot S d))) := fun hP =>
-  step1_pivot_vanishes hc hS ⟨(hP 1 le_rfl).1 _ (idx_lt_base_of (by simp only [Slot.major]; omega)),
-    (hP 1 le_rfl).1 _ (idx_lt_base_of (by simp only [Slot.major]; omega))⟩
 
 end AttentionAdam.Prog
 

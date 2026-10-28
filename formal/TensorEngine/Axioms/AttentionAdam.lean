@@ -14,7 +14,9 @@ namespace TensorEngine
 #print axioms attention_adam_t_steps_executed_identity_holds
 #print axioms attention_adam_outer_consistent_identity_holds
 #print axioms attention_adam_init_pivots_identity_holds
-#print axioms attention_adam_one_position_limit_identity_holds
-#print axioms attention_adam_step1_pivots_fail_identity_holds
+#print axioms attention_adam_limit_identity_holds
+#print axioms attention_adam_pos0_limit_identity_holds
+#print axioms attention_adam_step1_limit_identity_holds
+#print axioms attention_adam_step1_pivot_vanishes_identity_holds
 
 end TensorEngine
