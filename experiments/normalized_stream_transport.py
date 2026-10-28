@@ -354,22 +354,52 @@ def _patterns(model, states):
     return [_block_values(model, layer, state)["W_a"] > 0 for layer, state in enumerate(states[:-1])]
 
 
-def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 2):
-    """How block ``block``'s trained input, the earlier updates and the init suffix depend on the sign of W_b^block.
+# Linear-response control: Adam eps 1e14 times the shipped one is ~100x the gradient, so the step is m / eps (linear in
+# the gradient); the lr factor brings its RMS to within ~2x of the shipped sign-like step (n = 64, L = 16 and 256).
+LINEAR_EPS_FACTOR, LINEAR_LR_FACTOR = 1e14, 250.0
+
+
+@contextlib.contextmanager
+def smooth_activation():
+    """Run the stack's ReLU as GELU (smooth, so pattern flips are not Hölder-½); a process-global patch of
+    ``torch_ops.ACTIVATIONS``, restored on exit."""
+    shipped = torch_ops.ACTIVATIONS["relu"]
+    torch_ops.ACTIVATIONS["relu"] = torch.nn.functional.gelu
+    try:
+        yield
+    finally:
+        torch_ops.ACTIVATIONS["relu"] = shipped
+
+
+def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 2,
+                  control: bool = False):
+    """How block ``block``'s trained input, the earlier updates, the init cotangent and the init suffix depend on the
+    sign of W_b^block.
 
     Two copies differ only by W_b^block -> -W_b^block (an equally likely init). Returns (init suffix change
     ||R^T U^- R - U^+|| op and Frobenius / sqrt(n), U = T_(L<-block+1) carried by the minimal rotations between the
-    copies' states; ReLU units whose init pattern differs between the copies after the block; the trained input
-    coupling RMS(h'^+ - h'^-) at the block; its displacement RMS(h'^+ - h); the earlier blocks' update difference
-    ||dW^+ - dW^-||_F / ||dW^+||_F; the fraction of those update entries whose sign differs)."""
-    plus, x, plus_groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
-    minus, _, minus_groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
-    with torch.no_grad():
-        minus.params[f"W_b__{block}"].neg_()
+    copies' states; ReLU units whose init pattern differs between the copies after the block; the init cotangent
+    difference RMS(u^+ - u^-) / RMS(u^+) at the block's input; the trained input coupling RMS(h'^+ - h'^-) at the block;
+    its displacement RMS(h'^+ - h); the earlier blocks' W_a, W_b update difference ||dW^+ - dW^-||_F / ||dW^+||_F; the
+    fraction of those update entries whose sign differs). ``control``: GELU and linear-response Adam, where every
+    dependence is smooth, so O(c)."""
+    with smooth_activation() if control else contextlib.nullcontext():
+        return _flip_coupling(width, depth, seed, base_lr, block, steps, control)
+
+
+def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
     copies = []
-    for model, groups in ((plus, plus_groups), (minus, minus_groups)):
+    for sign in (1.0, -1.0):
+        model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+        with torch.no_grad():
+            model.params[f"W_b__{block}"].mul_(sign)
+        if control:
+            for group in groups:
+                group["eps"] *= LINEAR_EPS_FACTOR
+                group["lr"] *= LINEAR_LR_FACTOR
         initial = copy.deepcopy(model)
-        _, recorded = _forward(model, x, record=True)
+        (loss,), recorded = model(None, inputs={"x": x}, record=True, retain_grad=True)
+        cotangent, = torch.autograd.grad(-loss.squeeze(), _states(recorded)[block])
         states = [state.detach() for state in _states(recorded)]
         optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
         for _ in range(steps):
@@ -384,14 +414,15 @@ def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int,
         product = torch.eye(width, dtype=D)
         for matrix in block_tangent_jacobians(initial, states)[block + 1:]:
             product = matrix.detach() @ product
-        copies.append((states, _patterns(initial, states)[block + 1:], product,
+        copies.append((states, _patterns(initial, states)[block + 1:], product, cotangent,
                        _states(recorded)[block].detach(), updates))
-    (plus_states, plus_patterns, plus_suffix, plus_input, plus_updates), (
-        minus_states, minus_patterns, minus_suffix, minus_input, minus_updates) = copies
+    (plus_states, plus_patterns, plus_suffix, plus_cotangent, plus_input, plus_updates), (
+        minus_states, minus_patterns, minus_suffix, minus_cotangent, minus_input, minus_updates) = copies
     rotations = state_rotations(plus_states, minus_states)
     change = rotations[-1].T @ minus_suffix @ rotations[block + 1] - plus_suffix
     flips = sum(int((left != right).sum()) for left, right in zip(plus_patterns, minus_patterns, strict=True))
     return (float(torch.linalg.matrix_norm(change, ord=2)), float(change.norm()) / width ** 0.5, flips,
+            (_ms(plus_cotangent - minus_cotangent) / _ms(plus_cotangent)) ** 0.5,
             _ms(plus_input - minus_input) ** 0.5, _ms(plus_input - plus_states[block]) ** 0.5,
             float((plus_updates - minus_updates).norm() / plus_updates.norm()),
             float((torch.sign(plus_updates) != torch.sign(minus_updates)).double().mean()))
@@ -451,6 +482,8 @@ def main():
                         help="init radius defect and transport at these stream renormalisation eps")
     parser.add_argument("--flip-coupling", action="store_true",
                         help="dependence on the sign of W_b at the middle block (decoupling lemma M1)")
+    parser.add_argument("--control", action="store_true",
+                        help="with --flip-coupling: the smooth, linear-response control (GELU, eps-dominated Adam)")
     args = parser.parse_args()
     if min(args.widths) < 2 or min(args.depths) < 1 or args.seeds < 1:
         parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
@@ -464,11 +497,11 @@ def main():
                 print(width, depth, seed, eps, " ".join(f"{v:.17g}" for v in values), flush=True)
         return
     if args.flip_coupling:
-        print("width depth lr seed suffix_change_op suffix_change_frob_rms downstream_flips input_coupling_rms "
-              "displacement_rms update_difference sign_differing_fraction")
+        print("width depth lr seed suffix_change_op suffix_change_frob_rms downstream_flips cotangent_difference "
+              "input_coupling_rms displacement_rms update_difference sign_differing_fraction")
         for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs,
                                                              range(args.seeds)):
-            values = flip_coupling(width, depth, seed, base_lr, depth // 2)
+            values = flip_coupling(width, depth, seed, base_lr, depth // 2, control=args.control)
             print(width, depth, base_lr, seed, " ".join(f"{v:.6g}" for v in values), flush=True)
         return
     if args.insertion:

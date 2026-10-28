@@ -401,13 +401,43 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
     assert maximum != exact_maximum
 
 
-def test_flip_coupling_has_no_suffix_change_after_the_last_block_and_couples_trained_inputs():
-    suffix_op, suffix_frob, flips, *_ = flip_coupling(6, 4, 0, 0.05, 3)
-    assert suffix_op < 1e-12 and suffix_frob < 1e-12 and flips == 0
+def test_flip_coupling_input_coupling_is_exactly_zero_without_training():
+    # block 2's input is computed before W_b^2, so at init (zero steps) the two copies agree exactly
+    _, suffix_frob, _, cotangent, coupling, displacement, *_ = flip_coupling(6, 4, 0, 0.05, 2, steps=0)
+    assert coupling == 0.0 and displacement == 0.0
+    assert suffix_frob > 0 and cotangent > 0
 
-    suffix_op, suffix_frob, flips, coupling, displacement, difference, fraction = flip_coupling(6, 4, 0, 0.05, 2)
-    assert 0 < suffix_frob <= suffix_op
-    assert flips >= 0
-    # block 2's input is computed before W_b^2 at init; only training can make it depend on W_b^2's sign
-    assert coupling > 0 and displacement > 0
+
+def test_flip_coupling_reports_flips_and_trained_coupling_at_an_interior_block():
+    *_, flips, cotangent, coupling, displacement, difference, fraction = flip_coupling(16, 8, 0, 0.05, 4)
+    assert flips > 0
+    assert cotangent > 0 and coupling > 0 and displacement > 0
     assert difference > 0 and 0 < fraction < 1
+
+
+def test_flip_coupling_suffix_change_matches_an_autograd_jacobian_of_the_suffix():
+    width, depth, block = 6, 5, 2
+    suffix_op, suffix_frob, *_ = flip_coupling(width, depth, 1, 0.05, block, steps=0)
+    suffixes, trajectories = [], []
+    for sign in (1.0, -1.0):
+        model, x, _, _ = build_case(width, depth, 1, "alpha_half", 0.05)
+        with torch.no_grad():
+            model.params[f"W_b__{block}"].mul_(sign)
+        _, recorded = _forward(model, x, record=True)
+        states = [state.detach().reshape(-1) for state in _states(recorded)]
+
+        def chain(h, model=model, shape=recorded["res"][0].shape):
+            value = h.reshape(shape)
+            for layer in range(block + 1, depth):
+                value = _block_values(model, layer, value)["res"]
+            return value.reshape(-1)
+
+        jacobian = torch.autograd.functional.jacobian(chain, states[block + 1])
+        suffixes.append(_tangent(states[depth]) @ jacobian @ _tangent(states[block + 1]))
+        trajectories.append(states)
+    start = _minimal_rotation(trajectories[0][block + 1], trajectories[1][block + 1])
+    end = _minimal_rotation(trajectories[0][depth], trajectories[1][depth])
+    change = end.T @ suffixes[1] @ start - suffixes[0]
+
+    assert suffix_op == pytest.approx(_norm(change), rel=1e-9)
+    assert suffix_frob == pytest.approx(float(change.norm()) / width ** 0.5, rel=1e-9)
