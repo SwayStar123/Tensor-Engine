@@ -38,7 +38,8 @@ theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_co
 
 theorem attention_adam_init_pivots_identity_holds : attention_adam_init_pivots_identity := by
   intro S d c T hc hx
-  exact ⟨Programs.AttentionAdam.Prog.pivot_fo_init T hc hx, fun hT => Programs.AttentionAdam.Prog.pivot_bo0 T hc hT⟩
+  exact ⟨fun μ => Programs.AttentionAdam.Prog.pivot_fw T hc hx μ, Programs.AttentionAdam.Prog.pivot_fo_init T hc hx,
+    fun hT => Programs.AttentionAdam.Prog.pivot_bo0 T hc hT⟩
 
 theorem attention_adam_limit_identity_holds : attention_adam_limit_identity := by
   intro S d c T hc hx hW t ht

@@ -119,36 +119,37 @@ def test_wo_pivots_one_position_only():
 
 
 def test_wo_pivots_follow_struct_rel():
-    """`attention_adam_limit`'s StructRel branch at S = 3, T = 2, loss at every position (labels (1, -1, 1)), base
-    eps 0.03. With k_r = sum_q kappa_rq x_q, kappa_rq = sum_p P_rpq l'_p(f_rp) and w_p = sum_q P_tpq x_q (the shipped
-    run's finite-width moments), the block M_t = (<w_p', k_r>)_(r, p' < t) is nonsingular at t = 1, 2, so StructRel
-    holds at (t, p) for every p >= t: the uses (1, 1), (1, 2), (2, 2) are predicted degenerate. Their relative pivots
-    are tiny (max measured 2.5e-6, bound 1e-5) and their geometric mean shrinks from n = 256 to n = 2048 (measured
-    ratio 0.21, bound 0.4); the other six (step 0, (1, 0), (2, 0), (2, 1)) are not (min measured 9.5e-5, bound 2e-5;
-    geometric-mean ratio 0.94, bound 0.5), as a contrast: Lean proves the step-0 and (1, 0) limit pivots nonzero
-    (`attention_adam_init_pivots`, `Prog.pivot_fo1_pos0`), not those of (2, 0), (2, 1)."""
-    labels, degenerate, other = (1.0, -1.0, 1.0), [4, 5, 8], [0, 1, 2, 3, 6, 7]
+    """`attention_adam_limit`'s StructRel branch at S = 3, T = 2, loss at every position. With k_r = sum_q kappa_rq
+    x_q, kappa_rq = sum_p P_rpq l'_p(f_rp) and w_p = sum_q P_tpq x_q (the shipped run's finite-width moments),
+    StructRel holds at (t, p) for every p >= t when M_t = (<w_p', k_r>)_(r, p' < t) is nonsingular: the uses (1, 1),
+    (1, 2), (2, 2) are predicted degenerate; (1, 0) is proved nonzero (`Prog.pivot_fo1_pos0`), (2, 0), (2, 1) are a
+    contrast (not proved). The configuration keeps (2, 0), (2, 1) detectable. Labels (1, -1, 1): with all labels 1,
+    k_0, k_1 are nearly parallel (cos >= 0.99), M_2 is near singular (smallest singular value of the normalised M_2
+    <= 0.05), so (2, 1) is near StructRel. Base eps 0.03: at eps 0.3, (2, 1) is undetectable (relative pivot <= 2e-6
+    although sigma_min(M_2) is 0.12-0.21; heuristically Adam is then near linear, the rank-one W_V gradient
+    v^_r (x) k_r adds one direction per step, and (2, 1) gets one only from Adam's nonlinearity). Here sigma_min of
+    the normalised M_t > 0.2 (measured >= 0.26). Per use, 3 seeds, n = 256 and 2048: degenerate relative pivots
+    < 1e-5 (max measured 2.5e-6) with seed geometric mean shrinking (ratio n = 2048 / 256 < 0.6, max measured 0.30);
+    the others > 2e-5 (min measured 9.5e-5, at (2, 1)) and not shrinking (ratio > 0.5, min measured 0.84; 0.88 at
+    (2, 1))."""
+    labels, degenerate, other = (1.0, -1.0, 1.0), [4, 5, 8], [1, 2, 3, 6, 7]
     y = torch.tensor(labels, dtype=D)
-    gmean = lambda v: v.log().mean().exp()
-    deg, oth = {}, {}
+    rel = {}
     for n in (256, 2048):
-        deg[n], oth[n] = [], []
+        rel[n] = []
         for seed in range(3):
             fwd, _, x, steps = _wo_pivots(3, 2, n, seed, y=labels, eps0=0.03)
-            k = [(P.T @ (-y * torch.sigmoid(-y * f))) @ x for P, f in steps[:2]]
+            k = torch.stack([(P.T @ (-y * torch.sigmoid(-y * f))) @ x for P, f in steps[:2]])
             for t in (1, 2):
                 w = steps[t][0][:t] @ x
-                M = torch.stack(k[:t]) @ w.T
-                # |det M| relative to its Hadamard bound prod |k_r| prod |w_p| (measured >= 0.3)
-                scale = torch.stack(k[:t]).norm(dim=1).prod() * w.norm(dim=1).prod()
-                assert abs(torch.linalg.det(M)) > 0.1 * scale, (t, M)
-            rel = fwd / fwd[0]
-            deg[n].append(rel[degenerate])
-            oth[n].append(rel[other])
-        deg[n], oth[n] = torch.cat(deg[n]), torch.cat(oth[n])
-        assert deg[n].max() < 1e-5 and oth[n].min() > 2e-5, (n, deg[n], oth[n])
-    assert gmean(deg[2048]) < 0.4 * gmean(deg[256]), deg
-    assert gmean(oth[2048]) > 0.5 * gmean(oth[256]), oth
+                M = (k[:t] / k[:t].norm(dim=1, keepdim=True)) @ (w / w.norm(dim=1, keepdim=True)).T
+                assert torch.linalg.svdvals(M).min() > 0.2, (t, M)
+            rel[n].append(fwd / fwd[0])
+        rel[n] = torch.stack(rel[n])
+        assert (rel[n][:, degenerate] < 1e-5).all() and (rel[n][:, other] > 2e-5).all(), (n, rel[n])
+    gmean = lambda r: r.log().mean(0).exp()
+    assert (gmean(rel[2048][:, other]) > 0.5 * gmean(rel[256][:, other])).all(), rel
+    assert (gmean(rel[2048][:, degenerate]) < 0.6 * gmean(rel[256][:, degenerate])).all(), rel
 
 
 def _program(H, W, v0, y, T, betas):

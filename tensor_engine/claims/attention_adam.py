@@ -182,10 +182,11 @@ ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
 
 ATTENTION_ADAM_INIT_PIVOTS = Claim(
     name="attention_adam_init_pivots",
-    used_by="the step-0 pivots of `attention_adam_limit`",
+    used_by="the W_Q, W_K, W_V and step-0 W_O pivots of `attention_adam_limit`",
     statement=("If every ℓ_p' is Lipschitz, 0 < β₂ < 1, ε > 0 (`Prog.Reg`) and the token inputs x_p are linearly "
-               "independent, the limit pivots (`Prog.pPiv`) of the step-0 forward uses of W_O (on A_0p) are nonzero, "
-               "and so is that of the step-0 transposed use (on v_0) when T ≥ 1. The W_V inputs H_p are linear in the "
+               "independent, the limit pivots (`Prog.pPiv`) of the uses of W_Q, W_K, W_V (on H_p, `Prog.pivot_fw`) "
+               "and of the step-0 forward uses of W_O (on A_0p) are nonzero, and so is that of the step-0 transposed "
+               "use (on v_0) when T ≥ 1. The inputs H_p are linear in the "
                "embedding coordinates with coefficients x_p, and A_0p = Σ_(q ≤ p) P_pq V_0q is triangular with "
                "diagonal P_pp L_pp ≠ 0 in the W_V coordinates (`GenX.pivot_ne_of_linear`); v_0 is the first input of "
                "its class, a Gaussian coordinate (`GenX.pivot_first_ne`)."),
@@ -193,6 +194,8 @@ ATTENTION_ADAM_INIT_PIVOTS = Claim(
     lean_identity="""
 ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
   LinearIndependent ℝ c.x →
+  (∀ (μ : Fin 3) (q : Fin S), Programs.AttentionAdam.Prog.pPiv c T
+      (Programs.AttentionAdam.Prog.idx (.fw μ q : Programs.AttentionAdam.Prog.Slot S d))) ∧
   (∀ p : Fin S, Programs.AttentionAdam.Prog.pPiv c T
       (Programs.AttentionAdam.Prog.idx (.fo 0 p : Programs.AttentionAdam.Prog.Slot S d))) ∧
   (0 < T → Programs.AttentionAdam.Prog.pPiv c T
@@ -217,9 +220,11 @@ def _limits(T: str) -> str:
         ({_P}.exRun c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q) ({_P}.momLim c {T} (.dp t p q)))"""
 
 
-_CONVERGE = ("the executed outputs, scores and attention weights after t ≤ T steps and attendBackP for t < T of "
-             "`attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) "
-             "to `Prog.momLim` (the attention weights to the causal softmax of the limit scores)")
+def _converge(T: str) -> str:
+    """The prose of `_limits(T)`."""
+    return (f"the executed outputs, scores and attention weights after t ≤ {T} steps and attendBackP for t < {T} of "
+            "`attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) "
+            "to `Prog.momLim` (the attention weights to the causal softmax of the limit scores)")
 
 ATTENTION_ADAM_LIMIT = Claim(
     name="attention_adam_limit",
@@ -228,13 +233,14 @@ ATTENTION_ADAM_LIMIT = Claim(
                "tokens x_p, if every W_O use of a step t' ≥ 1 inside the program satisfies: forward at (t', p), its "
                "limit pivot (`Prog.pPiv`) is nonzero OR `Prog.StructRel c t' p m` holds for every moment vector m "
                "near the limit moments (`Prog.mStar`); transposed at t', its limit pivot is nonzero, then "
-               + _CONVERGE + ". `StructRel c t p m`: with w_p = Σ_q P_tpq x_q and k_r = Σ_q κ_r,q x_q "
+               + _converge("T") + ". `StructRel c t p m`: with w_p = Σ_q P_tpq x_q and k_r = Σ_q κ_r,q x_q "
                "(κ_r,q = Σ_p P_rpq ℓ'_p(f_rp), `Prog.kapW`), some combination w_p − Σ_(p'<p) γ_p' w_p' is "
                "orthogonal to every k_r, r < t. It makes the limit input A_tp an exact combination of the earlier "
                "inputs of its class at every row (`Prog.fo_rel`: the W_V history reads the tokens only through the "
-               "k_r, a Gaussian orthogonality), so its pivot stays 0 at finite width (`GenX.rankStableG_of_localRel`)."
-               " The other pivots are nonzero: W_Q, W_K, W_V and step 0 (`attention_adam_init_pivots`); every other "
-               "matrix is used once. With S ≥ 2 the StructRel branch is needed (`attention_adam_step1_pivot_vanishes`)."),
+               "k_r, a Gaussian orthogonality), so in the ideal program at width n its pivot is 0 with probability "
+               "→ 1 (`GenX.rankStableG_of_localRel`; the executed run's pivot is only small). The other pivots are "
+               "nonzero: W_Q, W_K, W_V and step 0 (`attention_adam_init_pivots`); every other matrix is used once. "
+               "With S ≥ 2 the StructRel branch is needed (`attention_adam_step1_pivot_vanishes`)."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c → LinearIndependent ℝ c.x →
@@ -255,7 +261,7 @@ ATTENTION_ADAM_POS0_LIMIT = Claim(
                "loss (ℓ'_p = 0 for p ≠ 0), and row 0 of a causal softmax attends to itself only, so W_Q, W_K never "
                "move and every W_V gradient direction is x_0. For every S ≥ 1, d and T, under `Prog.Reg`, linearly "
                "independent tokens, η ≠ 0, 0 ≤ β₁ < 1 and ℓ'_0 nonzero at the limit outputs f_t0 (t < T), "
-               + _CONVERGE + ". The W_O pivots at position 0 and the transposed ones are nonzero (`pivots_pos0`: "
+               + _converge("T") + ". The W_O pivots at position 0 and the transposed ones are nonzero (`pivots_pos0`: "
                "moving the newest Gaussian G-var moves Adam's update by a term of its sign, `adS_flip_pos`); at "
                "p ≥ 1 StructRel holds at every m (every k_r ∝ x_0, `structRel_loss0`). Remark, not a result: at a "
                "stationary point (ℓ'_0(f_t) = 0) a transposed pivot vanishes, which is why ℓ'_0 ≠ 0 is assumed. "
@@ -279,12 +285,11 @@ ATTENTION_ADAM_STEP1_LIMIT = Claim(
     statement=("Probabilistic. The generic multi-position result after one Adam step: for every S ≥ 1, d and every "
                "Lipschitz loss, under `Prog.Reg`, linearly independent tokens, η ≠ 0, 0 ≤ β₁ < 1 and ⟨x_0, k_0⟩ ≠ 0 "
                "(k_0 = Σ_q κ_0,q x_q, κ_0,q = Σ_p P_0,pq ℓ'_p(f_0p) at the limit moments `Prog.mStar`: `Prog.kTok`, "
-               "`Prog.kapW`), " + _CONVERGE.replace("t ≤ T", "t ≤ 1").replace("t < T", "t < 1") + ". The pivot "
-               "of A_10 is nonzero (`pivot_fo1_pos0`: A_10 = P_1,00 (V_00 − η λ_0 g(v̂_0)), g odd-increasing in "
-               "the Gaussian v̂_0); A_1p, p ≥ 1, satisfies StructRel near the limit (`structRel_one`, a continuity "
-               "argument); there is no transposed use at step 1 when T = 1. First conjunct: the hypotheses hold "
-               "at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss with label 1 at every "
-               "position (then ⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³."),
+               "`Prog.kapW`), " + _converge("1") + ". The pivot of A_10 is nonzero (`pivot_fo1_pos0`: A_10 = "
+               "P_1,00 (V_00 − η λ_0 g(v̂_0)), v̂_0 Gaussian; the proof uses only g(1) > g(−1), `gStep_flip_pos`); "
+               "A_1p, p ≥ 1, satisfies StructRel near the limit (`structRel_one`, a continuity argument); there "
+               "is no transposed use at step 1 when T = 1. First conjunct: the hypotheses hold at every S ≥ 1 for "
+               "d = S, the standard-basis tokens, the logistic loss with label 1 at every position (then ⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³."),
     terms=(),
     lean_identity=f"""
 (∀ (S : ℕ) [NeZero S], ∃ c : {_P}.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧ {_P}.Reg c ∧
