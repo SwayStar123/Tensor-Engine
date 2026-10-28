@@ -129,7 +129,8 @@ class Optimizer:
     def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
-        if self.damping_homogeneity_for(param, geometry) is not None:     # a damped step's size is an upper bound
+        # a damped direction reaches its derived size only where the gradient is above its damping, normalised or not
+        if self.damping_homogeneity_for(param, geometry) is not None:
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         if self.normalises_after_filter(param, geometry):
             assumptions += (POST_FILTER_NORMALISATION_MEMORY,)

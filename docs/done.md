@@ -1,17 +1,8 @@
 # Done
-- **P0.11.6 Adam feature learning at every step; gain lr attainment (2026-10-28, task 13).** Lean, width-limit row
-  `rsA`, batch 1, any `d`, one repeated input, `0 ≤ β₁ < 1`, `0 < β₂ < 1`, `ε, η > 0`: step t+1 moves the feature on a
-  positive-measure set iff `θ_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ_q ≠ 0)` (`adam_moving_event_iff`); the cumulative movement
-  `φ(Z_t) ≠ φ(Z_0)` iff `∃ q < t, θ_q ≠ 0` (`adam_cumulative_moving_event_iff`: the large-`Z_0` limit `zLim` is not
-  identically 0 in `v_0`, by isolated zeros at its `v|v|` kink, `exists_zLim_ne`). Mean-square integral iffs; the
-  executed width-n run's per-step and cumulative movements converge in probability to constants positive exactly
-  under these conditions on `thetaStarA` (SiLU/GELU; ReLU also bounded ℓ' and the no-atom condition, which needs η/ε small and degrades with t). L2
-  drift bound, L3 with its constant (`tail_sum_ge`; the iffs need only positivity); L4 is an open neighbourhood of a far-tail row, not a box.
-  Gain lr: rests on the step's attained magnitude, not cotangent alignment; `attained step magnitude` is stated for
-  every parameter whose update is damped (read off `damping_homogeneity`, so DUAL is covered). Proved on paper (independently
-  reviewed): init alignment and step-1 attainment for any readout scale and for a batch (`ψ_V` spread, Lemma S in
-  Lean: `col_norm_sum_ge_spread`); the trained reference-cotangent premise fails
-  (`docs/research/gain_cotangent_nondegeneracy.md`).
+- **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
+  per-step and cumulative moving-event iffs (`adam_moving_event_iff`, `adam_cumulative_moving_event_iff`), their
+  integral forms and executed-run limits (`*_adam_feature_moves`); L2, L3 (`tail_sum_ge`). Gain lr rests on attained
+  step magnitude, now stated for every damped update; init and batch attainment proved on paper, Lemma S in Lean.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.

@@ -404,21 +404,25 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
 
 
 def test_attained_step_magnitude_follows_the_damping_not_the_transform():
-    """Every parameter whose selected update is damped rests on its damped step size being attained; an undamped
-    update (SGD, sign, Lion, DUAL's sign kind for a gain) does not."""
-    from tensor_engine import DUAL, SGD
+    """Every parameter whose selected update is damped rests on its damped step size being attained, also when the step
+    is normalised afterwards (sphere, update RMS); an undamped update (SGD, sign, Lion, DUAL's sign kind) does not."""
+    from tensor_engine import DUAL, SGD, Sphere
     from tensor_engine.model_zoo import models as M
-    graph = M.deep_transformer(biases=True)
-    geometry = param_geometry(graph)
-    for optimizer in (SGD, ADAM, LION, MUON, ADAFACTOR, SHAMPOO, SOAP, DUAL):
-        stated = derive_for(graph, optimizer).param_stated
-        damped = {name for name, p in graph.params.items() if p.trainable
-                  and optimizer.transform_for(p, geometry[name]).damping_homogeneity is not None}
-        assert {name for name, s in stated.items() if ATTAINED_STEP_MAGNITUDE in s} == damped, optimizer.name
-        assert bool(damped) == (optimizer not in (SGD, LION)), optimizer.name
-        if optimizer is DUAL:
-            assert stated.keys() - damped == {name for name in stated if name.startswith(("ln_", "q_norm", "k_norm"))}
+    from tensor_engine.update_norms import UnitRMS
 
+    def attained(graph, optimizer):
+        return {name for name, s in derive_for(graph, optimizer).param_stated.items() if ATTAINED_STEP_MAGNITUDE in s}
+
+    small = mlp()
+    every = set(small.params)
+    for optimizer in (ADAM, ADAFACTOR, MUON, SHAMPOO, SOAP, Sphere(ADAM), Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
+                      Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
+        assert attained(small, optimizer) == every, optimizer.name
+    for optimizer in (SGD, LION, Sphere(LION)):
+        assert attained(small, optimizer) == set(), optimizer.name
+    graph = M.deep_transformer(biases=True)
+    sign = {name for name, geometry in param_geometry(graph).items() if geometry.norm.kind == "sign"}
+    assert sign and attained(graph, DUAL) == {name for name, p in graph.params.items() if p.trainable} - sign
 
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():
     from tensor_engine import Graph

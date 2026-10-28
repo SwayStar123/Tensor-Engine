@@ -18,7 +18,7 @@ $C_t=\mathbb E[(\phi(Z_t)-\phi(Z_0))^2]$; signed $S_t=\mathbb E[A_{t-1}\phi'(Z_{
 - **Every finite $t$** (Lean, $B=1$, any $d$: positivity iffs `adam_moving_event_iff` for $M_t$ and
   `adam_cumulative_moving_event_iff` for $C_t$; the constant below is `tail_sum_ge`, which they do not need. The
   source's route fails for $C_t$: at large $Z^0$ the large-$|v_0|$ term $\sum$tailA can vanish, so the proof takes $v_0$
-  near the $v|v|$ kink of the limit `zLim` instead). $M_t>0$ and $C_t>0$ for every finite gradient history with $g_1\neq0$, via a positive-probability
+  near the $v|v|$ kink of the limit `zLim` instead). Source: $M_t>0$ for every finite gradient history with $g_1\neq0$, via a positive-probability
   event at large $Z^0$: readout learning adds $\eta_A\sum_{r<t}\beta_1^{t-r}\lambda_rp_r^2/d_r\ge\eta_A\beta_1^{t-1}|g_1|$ to
   the hidden momentum ($p_r=\sum_{j\le r}\beta_1^{r-j}g_j$, $\lambda_r=(1-\beta_1)/(1-\beta_1^r)$,
   $d_r^2=\sum_{j\le r}\nu_{rj}g_j^2$ with $\nu_{rj}=(1-\beta_2)\beta_2^{r-j}/(1-\beta_2^r)$). The certified probability can be

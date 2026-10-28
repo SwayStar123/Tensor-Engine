@@ -209,10 +209,11 @@ MOMENTUM_NONCANCELLATION = Stated(
 
 ATTAINED_STEP_MAGNITUDE = Stated(
     "attained step magnitude",
-    "Damped step sizes are upper bounds; the derived change reads them as attained: on coordinates of its "
-    "normalisation basis carrying a fixed fraction of the energy the update acts on (for an entrywise multiplier, the "
-    "input energy each entry multiplies; otherwise all entries), the gradient is not below its damping and the momentum "
-    "numerator does not cancel. Otherwise the derived change is an upper bound only "
+    "A damped update's derived change reads its step bound as attained: on coordinates of its normalisation basis "
+    "carrying a fixed share of the energy the update acts on (weighted by the input energy each entry multiplies when "
+    "entrywise, uniformly otherwise), the gradient is not below its damping and the momentum numerator keeps a fixed "
+    "share (a coefficient-level `momentum numerator noncancellation`). A normalised step (sphere, update RMS) has an "
+    "exact total size but needs the same share. Otherwise the derived change is an upper bound only "
     "(`docs/research/gain_cotangent_nondegeneracy.md`).")
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
