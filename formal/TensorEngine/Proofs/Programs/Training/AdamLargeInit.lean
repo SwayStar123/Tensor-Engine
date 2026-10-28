@@ -21,7 +21,7 @@ lemma coord_ne_zero {x : Fin d → ℝ} {j : Fin d} (h : x j ≠ 0) : x j * (1 /
   mul_ne_zero h (one_div_ne_zero (Real.sqrt_ne_zero'.2 (Nat.cast_pos.2 j.pos)))
 
 /-- The row `farRow x R v₀` starts at pre-activation `R` and readout `v₀`. -/
-private lemma rsA_one_large_init (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) {x : Fin d → ℝ} (hx : x ≠ 0) (θ : ℕ → ℝ)
+lemma rsA_one_large_init (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) {x : Fin d → ℝ} (hx : x ≠ 0) (θ : ℕ → ℝ)
     (v₀ R : ℝ) :
     hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ (farRow x R v₀)).u x = R ∧
       (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ (farRow x R v₀)).v = v₀ := by

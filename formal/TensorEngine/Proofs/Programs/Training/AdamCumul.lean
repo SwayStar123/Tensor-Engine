@@ -1,11 +1,12 @@
 /- Nondegeneracy of Adam's cumulative hidden-feature movement at large pre-activation: in the width-limit row `rsA`
    with batch 1 and one repeated input (coordinate weights c_j = x_j/√d), the limit pre-activation displacement
    `zLim` after t steps is nonzero for some initial readout iff some θ_q ≠ 0, q < t (`exists_zLim_ne`,
-   `zLim_eq_zero`). -/
+   `zLim_eq_zero`); it is the `R → ∞` limit of the displacement of the row started at `farRow x R v₀`
+   (`rsA_one_large_displacement`). -/
 import Mathlib.Analysis.Analytic.IsolatedZeros
 import Mathlib.Analysis.SpecialFunctions.Complex.Analytic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import TensorEngine.Proofs.Programs.Training.AdamTail
+import TensorEngine.Proofs.Programs.Training.AdamLargeInit
 
 open Finset Filter Topology
 
@@ -267,5 +268,46 @@ theorem zLim_eq_zero (η ε β₁ β₂ : ℝ) {θ : ℕ → ℝ} {d : ℕ} (c :
     rw [h i (by have := mem_range.1 hs; have := mem_range.1 hi; omega)]
     ring
   simp [this]
+
+/-! ### The large-row limits -/
+
+variable {d : ℕ}
+
+/-- As `R → ∞` the hidden second-moment root of coordinate `j` after `t` steps tends to `√nLim2` at
+    `c_j = x_j/√d`. -/
+theorem rsA_one_large_second_moment {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (hφ' : Tendsto φ' atTop (𝓝 1)) (t : ℕ) (j : Fin d) :
+    Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ (farRow x R v₀)).N j) atTop
+      (𝓝 (Real.sqrt (nLim2 η β₁ β₂ θ (x j * (1 / Real.sqrt d)) v₀ t))) := by
+  have h := tendsto_finsetSum (range t) fun s _ =>
+    have hv := rsA_one_large_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ hφ s
+    have hZ := rsA_one_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ s
+    ((((hv.const_mul (θ s)).mul (hφ'.comp hZ)).mul_const (x j * (1 / Real.sqrt d))).pow 2).const_mul
+      ((1 - β₂) * β₂ ^ (t - 1 - s))
+  simp only [mul_one] at h
+  exact h.sqrt.congr fun R => (rsA_one_second_moment_sqrt φ φ' η ε β₁ β₂ x hβ₂ hβ₂' t θ (farRow x R v₀) j).symm
+
+/-- As `R → ∞` the pre-activation displacement `Z_t − Z_0` of the row started at `farRow x R v₀` tends to `zLim`
+    (coordinate weights `c_j = x_j/√d`). -/
+theorem rsA_one_large_displacement {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (hφ' : Tendsto φ' atTop (𝓝 1)) (t : ℕ) :
+    Tendsto (fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ (farRow x R v₀)).u x - R) atTop
+      (𝓝 (zLim η ε β₁ β₂ θ (fun j => x j * (1 / Real.sqrt d)) v₀ t)) := by
+  have h := tendsto_finsetSum (range t) fun s _ => tendsto_finsetSum univ fun j _ =>
+    have hb : 0 < Real.sqrt (1 - β₂ ^ (s + 1)) :=
+      Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂.le hβ₂' s.succ_ne_zero))
+    (((((rsA_one_large_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hε.le hη θ v₀ hφ hφ' (s + 1) j).div_const
+      (1 - β₁ ^ (s + 1))).div (((rsA_one_large_second_moment hx hβ₁ hβ₁' hβ₂ hβ₂' hε.le hη θ v₀ hφ hφ' (s + 1)
+        j).div_const _).add_const ε) (add_pos_of_nonneg_of_pos (div_nonneg (Real.sqrt_nonneg _) hb.le) hε).ne'
+          ).const_mul η).neg.const_mul (x j * (1 / Real.sqrt d)))
+  refine h.congr fun R => ?_
+  have hsum := Finset.sum_range_sub (fun s => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).u x) t
+  rw [(rsA_one_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).1] at hsum
+  rw [← hsum]
+  refine sum_congr rfl fun s _ => ?_
+  rw [(rsA_one_step φ φ' η ε β₁ β₂ x s θ (farRow x R v₀)).2, Finset.mul_sum]
+  exact sum_congr rfl fun j _ => by simp only [Pi.div_apply]; ring
 
 end TensorEngine.Programs.Training

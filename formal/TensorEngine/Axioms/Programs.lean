@@ -243,7 +243,7 @@ namespace TensorEngine
 #print axioms Programs.Training.silu_adam_moving_event_iff
 #print axioms Programs.Training.gelu_adam_moving_event_iff
 #print axioms Programs.Training.adam_moving_meanSquare_pos_iff
-#print axioms Programs.Training.adamT_featureStep_limit_of_rule_le
+#print axioms Programs.Training.adamT_featureMove_limit_of_rule_le
 #print axioms Programs.Training.relu_adam_feature_moves
 #print axioms Programs.Training.silu_adam_feature_moves
 #print axioms Programs.Training.gelu_adam_feature_moves
@@ -258,6 +258,13 @@ namespace TensorEngine
 #print axioms Programs.Training.tail_sum_ge
 #print axioms Programs.Training.exists_zLim_ne
 #print axioms Programs.Training.zLim_eq_zero
+#print axioms Programs.Training.rsA_one_large_second_moment
+#print axioms Programs.Training.rsA_one_large_displacement
+#print axioms Programs.Training.adam_cumulative_moving_event_iff
+#print axioms Programs.Training.relu_adam_cumulative_moving_event_iff
+#print axioms Programs.Training.silu_adam_cumulative_moving_event_iff
+#print axioms Programs.Training.gelu_adam_cumulative_moving_event_iff
+#print axioms Programs.Training.adam_cumulative_meanSquare_pos_iff
 #print axioms Programs.Training.relu_adam_feature_integral_pos
 #print axioms Programs.Training.silu_adam_feature_integral_pos
 #print axioms Programs.Training.gelu_adam_feature_integral_pos
