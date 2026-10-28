@@ -204,6 +204,15 @@ def sphere_tangents(width: int, count: int, generator: torch.Generator):
     return states, tangents / tangents.norm(dim=1, keepdim=True)
 
 
+def redraw_init(model, width: int, generator: torch.Generator) -> None:
+    """Redraw every block weight W_a, W_b from the engine's init law N(0, 1/n) (``_derive`` checks
+    init_std = width^-1/2)."""
+    with torch.no_grad():
+        for name, value in model.params.items():
+            if name.startswith(("W_a", "W_b")):
+                value.copy_(width ** -0.5 * torch.randn(value.shape, generator=generator, dtype=D))
+
+
 def frame_scalars(model, layer: int, states: torch.Tensor, tangents: torch.Tensor) -> torch.Tensor:
     """Per-sample moving-frame quantities of block ``layer`` at stream eps = 0, for batches (rows) of sphere states h
     and unit tangents e: |Ãe|^2 and <R e, A e> from the shipped block's JVP, and the branch scalars a = <e, g>,
@@ -235,23 +244,20 @@ def frame_samples(width: int, depth: int, draws: int, seed: int, batch: int = 32
     """I.i.d. per-block samples of ``frame_scalars``, ``second_order_coefficients`` and |g| (columns
     ``SAMPLE_COLUMNS``) at the shipped c = depth^-1/2.
 
-    Weights are redrawn from the engine's init law N(0, 1/n) (``_derive`` checks init_std = width^-1/2). Each row
+    Weights are redrawn by ``redraw_init``. Each row
     averages one weight draw of one block over ``batch`` random (h, e) and over the antithetic pair W_b, -W_b (the
     flip leaves the init law invariant and cancels the first-order term)."""
     model, _, _, _ = build_case(width, depth, seed, "alpha_half")
     generator = torch.Generator().manual_seed(seed)
     rows = []
     for _ in range(draws):
-        with torch.no_grad():
-            for name, value in model.params.items():
-                if name.startswith(("W_a", "W_b")):
-                    value.copy_(width ** -0.5 * torch.randn(value.shape, generator=generator, dtype=D))
+        redraw_init(model, width, generator)
         for layer in range(depth):
             states, tangents = sphere_tangents(width, batch, generator)
             pair = []
             for _ in range(2):
                 values = frame_scalars(model, layer, states, tangents)
-                pair.append(torch.cat([values, second_order_coefficients(values, width), values[:, -1:].sqrt()],
+                pair.append(torch.cat([values, second_order_coefficients(values, width), values[:, FRAME_COLUMNS.index("g2"), None].sqrt()],
                                       1).mean(0))
                 with torch.no_grad():
                     model.params[f"W_b__{layer}"].neg_()

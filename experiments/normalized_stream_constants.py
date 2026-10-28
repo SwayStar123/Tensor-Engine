@@ -114,7 +114,7 @@ def per_block_bounds(width: int, cp: float, moments: dict[str, float], eta: floa
     cosine = c1 * f0 + cp ** 2 * f0 ** 2 * f1
     sine = s1 * f0 + cp * f0 * f1
     # a, <d, g>, <h, g>/sqrt(n) move by at most shift eta |g| when the branch eps grows by (1 - eta)^-2.
-    shift = 1 + ((1 - eta) ** -2 - 1) / (eta * (1 - eta)) if eta > 0 else 3.0
+    shift = 1 + ((1 - eta) ** -2 - 1) / (eta * (1 - eta)) if eta > 0 else 3.0      # 3 is its eta -> 0 limit
     return {
         "M2": g2 - (1 - moments["defect"]) + 4 * math.sqrt(g2 / n) + 4 / n,
         "M3": 2 * (g1 + 1) + (2 + cp) * (g2 + 1) + (2 + cp) ** 2 / (1 - cp) ** 2 * (2 * (g1 + 1) + cp * (g2 + 1)),
@@ -197,55 +197,96 @@ def stream_eps_bounds(width: int, depth: int, eps: float, moments: dict[str, flo
             "tail": 4 * eta ** 2 * (1 + 2 * b0) ** 2 * depth * d2 / (1 - merge) ** 2 if merge < 1 else math.inf}
 
 
-def _depths(start: int, dense: int, stop: float = 1e9):
-    """Every depth from ``start`` to ``dense``, then a 1% geometric grid to ``stop``."""
-    yield from range(start, dense + 1)
-    depth = dense
-    while depth < stop:
-        depth = math.ceil(depth * 1.01)
-        yield depth
+DENSE_SUFFIX = 100000      # init_suffix_bound is evaluated at every L up to here; Doob's form bounds the rest
+DENSE_STREAM = 2000        # stream conditions are evaluated at every L up to here; stream_eps_tail bounds the rest
 
 
 def suffix_scan(width: int, moments: dict[str, float]) -> dict[str, float]:
     """K_inf = 16 (n-1) e^(M2 + 2 Lambda2) at c' -> 0, L0 = first L >= 16 with init_suffix_bound <= 2 K_inf, and the
-    sup of init_suffix_bound over L >= 16 (on ``_depths``)."""
+    sup of init_suffix_bound over L >= 16. Every L <= DENSE_SUFFIX is evaluated; beyond it the Doob form is
+    non-increasing in L (L c'^2 = (1-c)^-2 and every per-block bound fall as c falls), so its value at DENSE_SUFFIX
+    bounds the rest."""
     bounds = per_block_bounds(width, 0.0, moments)
     limit = 16 * (width - 1) * math.exp(bounds["M2"] + 2 * bounds["Lambda2"])
-    values = [(depth, init_suffix_bound(width, depth, moments)) for depth in _depths(16, 100000)]
+    values = [(depth, init_suffix_bound(width, depth, moments)) for depth in range(16, DENSE_SUFFIX + 1)]
+    c = DENSE_SUFFIX ** -0.5
+    growth, shrink = _growth_shrink(width, c / (1 - c), moments)
+    beyond = 16 * (width - 1) * math.exp(DENSE_SUFFIX * (max(0.0, growth) + 2 * shrink / (1 - shrink)))
     return {"K_inf": limit, "L0": next(depth for depth, value in values if value <= 2 * limit),
-            "sup": max(value for _, value in values)}
+            "sup": max(beyond, *(value for _, value in values))}
+
+
+def stream_eps_tail(width: int, start: int, eps: float, moments: dict[str, float]) -> dict[str, float]:
+    """Bounds on ``stream_eps_bounds``' lambda, lambda0 (lower), merge, budget and tail (upper) valid for every
+    L >= ``start``. Each per-block bound grows with c' and c falls with L; with step <= c/(1-eta),
+    gamma' <= c/(1-eta-c), L (gamma' - c') gamma' <= eta/((1-eta-c)^2 (1-c)), L gamma'^2 <= (1-eta-c)^-2 and
+    L c'^2 = (1-c)^-2, every L-weighted factor is non-increasing in L, so its value at ``start`` bounds the rest."""
+    n, eta, ell = width, 64 * eps, 40 * eps
+    c = start ** -0.5
+    cp = c / (1 - c)
+    step = c / (1 - eta)
+    gp = c / (1 - eta - c)
+    wide = widened(moments, (1 - eta) ** -2)
+    bounds = per_block_bounds(n, gp, wide, eta)
+    growth = max(0.0, _growth_shrink(n, gp, wide)[0]) / gp ** 2 / (1 - eta - c) ** 2         # >= L growth
+    shrink = _growth_shrink(n, cp, moments)[1]
+    lam = 1 - shrink
+    lam0_growth, lam0_shrink = _growth_shrink(n, 2 * cp, widened(moments, 4.0))
+    lam0, mu0 = 1 - lam0_shrink, 1 + max(0.0, lam0_growth)
+    drift = (eta / ((1 - eta - c) ** 2 * (1 - c)) * bounds["slope"]
+             + eta / (1 - eta - c) ** 2 * bounds["scale"])                                     # >= L drift
+    norm = 1 - 2 * step
+    operator = wide["operator"]
+    n2 = 2 * (1 + step ** 2 * operator) / norm ** 2
+    flat = 1 / (1 - eta) ** 2 / norm
+    tilt = 2 / (1 - eta) ** 2 / norm
+    alpha0 = flat * (1 + 6 / norm) + tilt * 1.5 / norm                                         # >= sqrt(L) alpha0
+    alpha1 = flat * (1 + 6 * step / norm) + tilt * 1.5 * (1 + step / norm)
+    d2 = 2 * alpha0 ** 2 + 2 * alpha1 ** 2 * operator                                         # >= L D2
+    if min(lam, lam0) <= 0:
+        return {"lambda": lam, "lambda0": lam0, "merge": math.inf, "budget": math.inf, "tail": math.inf}
+    log_b0 = (0.5 * math.log(n - 1) + growth / 2 + shrink / (cp ** 2 * (1 - c) ** 2 * (1 - shrink))
+              + math.log(max(1.0, math.sqrt(mu0) / lam0) / lam))
+    b0 = math.exp(log_b0) if log_b0 < 700 else math.inf
+    merge = ell * math.sqrt(n2)
+    return {"lambda": lam, "lambda0": lam0, "merge": merge, "budget": drift * b0,
+            "tail": 4 * eta ** 2 * (1 + 2 * b0) ** 2 * d2 / (1 - merge) ** 2 if merge < 1 else math.inf}
 
 
 def _holds(bounds: dict[str, float]) -> bool:
     return bounds["lambda"] > 0 and bounds["lambda0"] > 0 and bounds["merge"] <= 0.5 and bounds["budget"] <= 0.25
 
 
+def _holds_from(width: int, floor: int, eps: float, moments: dict[str, float]) -> bool:
+    """Every condition at every L >= ``floor``: exactly up to DENSE_STREAM, by ``stream_eps_tail`` beyond."""
+    return (all(_holds(stream_eps_bounds(width, depth, eps, moments)) for depth in range(floor, DENSE_STREAM + 1))
+            and _holds(stream_eps_tail(width, max(floor, DENSE_STREAM + 1), eps, moments)))
+
+
 def stream_eps_scan(width: int, moments: dict[str, float], eps: float = SHIPPED_EPS,
-                    floors: tuple[int, ...] = (64, 256)) -> dict[str, float]:
-    """L_* = first L from which every condition holds at ``eps`` (on ``_depths``), the max P(G^c) bound over L >= L_*
-    and over each floor, and eps_0 over L >= L_* and each floor: the largest eps <= 1e-3 with every condition holding
-    on that range (bisection in log eps; the conditions are monotone in eps)."""
-    depths = list(_depths(16, 2000))
-    holds = [_holds(stream_eps_bounds(width, depth, eps, moments)) for depth in depths]
-    failing = [depth for depth, ok in zip(depths, holds, strict=True) if not ok]
-    if failing and failing[-1] == depths[-1]:
+                    floors: tuple[int, ...] = (256,)) -> dict[str, float]:
+    """L_* = first L from which every condition holds at ``eps`` for all larger L, the sup P(G^c) bound over
+    L >= L_* and over each floor, and eps_0 over L >= L_* and each floor: the largest eps <= 1e-3 with every condition
+    holding on that range (bisection in log eps; the conditions are monotone in eps)."""
+    if not _holds(stream_eps_tail(width, DENSE_STREAM + 1, eps, moments)):
         return {"L_star": math.inf}
-    start = depths[depths.index(failing[-1]) + 1] if failing else depths[0]
+    holds = [_holds(stream_eps_bounds(width, depth, eps, moments)) for depth in range(16, DENSE_STREAM + 1)]
+    failing = [depth for depth, ok in zip(range(16, DENSE_STREAM + 1), holds, strict=True) if not ok]
+    start = failing[-1] + 1 if failing else 16
     result = {"L_star": start}
     for floor in (start, *floors):
-        span = [depth for depth in depths if depth >= max(floor, start)]
+        floor = max(floor, start)
         low, high = math.log(eps), math.log(1e-3)
-        if all(_holds(stream_eps_bounds(width, depth, 1e-3, moments)) for depth in span):
+        if _holds_from(width, floor, 1e-3, moments):
             low = high
         for _ in range(40):
             middle = (low + high) / 2
-            if all(_holds(stream_eps_bounds(width, depth, math.exp(middle), moments)) for depth in span):
-                low = middle
-            else:
-                high = middle
+            low, high = (middle, high) if _holds_from(width, floor, math.exp(middle), moments) else (low, middle)
         name = "star" if floor == start else floor
         result[f"eps0_{name}"] = math.exp(low)
-        result[f"tail_{name}"] = max(stream_eps_bounds(width, depth, eps, moments)["tail"] for depth in span)
+        result[f"tail_{name}"] = max(stream_eps_tail(width, DENSE_STREAM + 1, eps, moments)["tail"],
+                                     *(stream_eps_bounds(width, depth, eps, moments)["tail"]
+                                       for depth in range(floor, DENSE_STREAM + 1)))
     return result
 
 
@@ -255,8 +296,8 @@ def main():
     parser.add_argument("--eps", type=float, default=SHIPPED_EPS)
     parser.add_argument("--operator-depths", type=int, nargs="+", default=[64, 256, 10 ** 9])
     args = parser.parse_args()
-    print("width variant square window first operator M2 Lambda2 K_inf L0 sup L_star eps0_star eps0_64 eps0_256 "
-          "tail_star tail_64 kappa(" + ",".join(map(str, args.operator_depths)) + ") window_probability")
+    print("width variant square window first operator M2 Lambda2 K_inf L0 sup L_star eps0_star eps0_256 "
+          "tail_star tail_256 kappa(" + ",".join(map(str, args.operator_depths)) + ") window_probability")
     for width in args.widths:
         moments = branch_derivative_moments(width, args.eps)
         truncated, probability = truncated_moments(moments, width, args.eps)
@@ -266,8 +307,7 @@ def main():
             stream = stream_eps_scan(width, values, args.eps)
             fields = [values["square"], values["window"], values["first"], values["operator"], bounds["M2"],
                       bounds["Lambda2"], suffix["K_inf"], suffix["L0"], suffix["sup"], stream["L_star"]]
-            fields += [stream.get(key, math.nan) for key in ("eps0_star", "eps0_64", "eps0_256", "tail_star",
-                                                               "tail_64")]
+            fields += [stream.get(key, math.nan) for key in ("eps0_star", "eps0_256", "tail_star", "tail_256")]
             fields += [operator_constant(width, depth, values) for depth in args.operator_depths]
             print(width, variant, " ".join(f"{value:.4g}" for value in fields),
                   f"{probability:.3g}" if variant == "truncated" else "-", flush=True)

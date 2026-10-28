@@ -735,7 +735,7 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
       `16(n-1) exp(Lc'^2(M_2 + c'M_3) + 2Lx/(1-x))` for `x = c'^2(Λ_2 + c'Λ_3) < 1`, with `Lc'^2 = (1-c)^-2`. For the
       L where this is loose, use the Frobenius sum `(n-1) Σ_{l<m} μ_2^(m-l)`. The minimum of the two is finite for
       every `L >= 5` and tends to `K_∞ = 16(n-1) e^{M_2 + 2Λ_2}`.
-   7. *Operator norm, n-free (`P_op`, proof).* `R^T P_{ĥ'} = P_h R^T` (R maps `ĥ` to `ĥ'`), so
+   7. *Operator norm, uniform in `n >= n_0(ε)` (`P_op`, proof).* `R^T P_{ĥ'} = P_h R^T` (R maps `ĥ` to `ĥ'`), so
       `Ã - I = P(R^T - I)P/√N' + (1/√N' - 1)P + c' R^T P_{ĥ'} Db P/√N'`. The rotation angle satisfies
       `θ <= (π/2) sin θ <= (π/2)c'/(1-c')`. So `||Ã - I|| <= c'(a_0 + X/(1-c'))` with
       `a_0 = (π/2)(1-c')^-2 + (1-c')^-1` and `X = ||Db P_h||`. Item 3.4 gives `λ >= 1 - c'^2(Λ_2 + c'Λ_3)`, and
@@ -756,7 +756,8 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    truncated constant is free of ε only up to that log term.
 
    Branch ε = 1e-12, proved values (`python -m experiments.normalized_stream_constants`; `L_0` = first L with bound
-   `<= 2K_∞`; `sup_L` over `L >= 16`):
+   `<= 2K_∞`; `sup_L` over `L >= 16`: every L <= 1e5 is evaluated, and beyond it the Doob form is non-increasing in
+   L because `Lc'^2 = (1-c)^-2` and every per-block bound fall with c):
 
    | n | G_2 (window) | G_1 | H_2 | M_2 bound | Λ_2 bound | K_∞ | L_0 | sup_L bound | truncated K_∞ |
    |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
@@ -792,7 +793,8 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
 
 **Scope.** At each fixed n, for stream ε = 0, boundedness in L at init is a theorem with explicit constants
 (stream ε > 0: next section). **n(L):** none is needed for it. A constant free of the branch ε, up to a
-`n² 2^-n log 1/ε` term from k = 2, needs the window truncation, i.e. `L n 2^-n ε^{1/4}` small. The branch-RMS lower bound needs `n >= log₂(L/δ)` (below). This does
+`n² 2^-n log 1/ε` term from k = 2, needs the window truncation, i.e. `L n 2^-n ε^{1/4}` small. The branch-RMS
+lower bound needs `n >= log₂(L/δ)` (below). This does
 **not** settle the width-first, n-uniform claim of the stated assumption: the constant grows with n. Leading terms
 (sketch, n → ∞): `λ = (1-c)/√(1-2c+2c^2)`, `λ^L → e^-1/2`, cancelled in mean square (`|Ãe| → 1` at every `c`):
 one tangent vector is moved almost isometrically, and the O(1) operator norm is the singular-value spread of a
@@ -895,7 +897,8 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    `B <= 2B_0` are finite, and `P(η Z* (1+B) > 1/2) <= 4 η² (1+B)² Σ_a E Z_a² = O(L c² η²) = O(ε²)`.
 
    **Theorem.** (P) holds (above). Take `n >= 3`, `L >= L_*(n, ε_b)` and `ε <= ε_0(n, ε_b)` (free of L; values
-   below), conditionally on an embedding with `r_0 >= 1/2`. Let `G = {η Z* (1+B) <= 1/2}`. Then `P(G^c) <= C_1(n, ε_b) ε²` and
+   below), conditionally on an embedding with `r_0 >= 1/2`. Let `G = {η Z* (1+B) <= 1/2}`. Then
+   `P(G^c) <= C_1(n, ε_b) ε²` and
    `E[sup_(l<m) ||T_(m<-l)||² ; G] <= C_2(n, ε_b)`. So `P(sup > t) <= C_2/t² + C_1 ε²` uniformly in L, with no
    `ε √L` condition. At ε = 0, `G = Ω` and this is init-suffix item 2's bound.
 
@@ -908,7 +911,10 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
 
    Then `P(G^c) <= 4η²(1+2B_0)² L E D²/(1-ℓ√E N²)²`. `ε_0` is the largest ε for which every condition holds on the
    given L range, found by bisection (`stream_eps_scan`). `L_*` is the first L from which every condition holds at
-   1e-12. Values (`python -m experiments.normalized_stream_constants`):
+   1e-12. Every L <= 2000 is evaluated. Beyond it `stream_eps_tail` bounds all L at once: every per-block bound
+   grows with c', and the L-weighted factors (`L(γ'-c')γ'`, `Lγ'^2`, `Lc'^2`, so `L·drift`, `L·E D²` and the
+   exponent of `(√μ̄/λ)^L`) are non-increasing in L, so their value at L = 2001 bounds the rest. That value is within
+   1% of the exact one there. Values (`python -m experiments.normalized_stream_constants`):
 
    | n | L_* | ε_0 over L >= L_* | ε_0 over L >= 256 | P(G^c) bound at 1e-12, L >= L_* |
    |--:|--:|--:|--:|--:|
@@ -917,11 +923,13 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    | 64 | 116 | 2.4e-11 | 1.1e-7 | 6.1e-4 |
    | 128 | 115 | 9.8e-12 | 1.0e-7 | 3.4e-3 |
 
-   So the shipped 1e-12 satisfies the hypotheses at n >= 32 for every `L >= L_*`, with a margin of 10–85× (from
+   So the shipped 1e-12 satisfies the hypotheses at n >= 32 for every `L >= L_*`, with a margin of ≈10–85× (from
    L = 256 on, about 1e5×). `L_*` is set by the start block. With `γ' <= 2c'` and moments widened by 16, the crude
    lower bound `λ_0` on `λ(r_0)` is not positive below `L_*`, and just above it `√μ_0/λ_0` dominates `B_0`. The
-   margin near `L_*` falls with n. At n = 16 the window's `e^{G_2/2}` in `B_0` breaks the conditions at every L. With the window truncation they hold, at a cost of
-   `P <= L·1.9e-7`. Not reached: an expectation bound on `G^c`, and ε of order one.
+   margin near `L_*` falls with n. At n = 16 the window's `e^{G_2/2}` in `B_0` keeps the budget
+   bound above 1/4: it is >= 128 for L <= 2000 and tends to 8.4 as L → ∞.
+   With the window truncation they hold, at a cost of `P <= L·1.9e-7`. Not reached: an expectation bound on
+   `G^c`, and ε of order one.
 
 `--stream-eps` (shipped path with the residual's ε replaced; embedding and branch ε stay 1e-12; float64, seeds 0–2,
 paired with the ε = 0 run on the same weights; `Δ` is the change of the interval sup):

@@ -3,16 +3,20 @@ import functools
 import itertools
 import math
 
+import numpy as np
 import pytest
 import torch
 
 from experiments.normalized_stream_constants import (
     SKIPPED,
+    _chi2_log_grid,
+    _skipped_bound,
     branch_derivative_moments,
     init_suffix_bound,
     per_block_bounds,
     stream_eps_bounds,
     stream_eps_scan,
+    stream_eps_tail,
     suffix_scan,
     truncated_moments,
 )
@@ -39,6 +43,7 @@ from experiments.normalized_stream_transport import (
     null_maps,
     per_block_measurement,
     pre_normalisation,
+    redraw_init,
     relu_flips,
     rotation_drift,
     run_case,
@@ -488,10 +493,7 @@ def test_operator_bound_covers_the_shipped_branch_jacobian():
     generator = torch.Generator().manual_seed(0)
     values = []
     for draw in range(20):
-        with torch.no_grad():
-            for name, value in model.params.items():
-                if name.startswith(("W_a", "W_b")):
-                    value.copy_(width ** -0.5 * torch.randn(value.shape, generator=generator, dtype=torch.float64))
+        redraw_init(model, width, generator)
         for layer in range(depth):
             state, _ = sphere_tangents(width, 1, generator)
             jacobian = torch.func.jacfwd(
@@ -525,6 +527,14 @@ def test_branch_moment_quadrature_is_stable_under_refinement_and_keeps_the_rare_
     for key in ("square", "first", "operator", "defect", "window"):
         assert fine[key] == pytest.approx(coarse[key], rel=1e-6)
     assert math.comb(128, 2) / 2 ** 128 < SKIPPED and wide["window"] > 0 and wide["two"] > 0
+
+
+def test_skipped_pattern_bound_covers_the_quadrature():
+    radius, weights = _chi2_log_grid(3, -75, 6000)
+    variance, variance_weights = _chi2_log_grid(16, math.log(16) - 14, 800)
+    s2 = np.outer(radius, variance) / 16 ** 2 + 1e-12
+    square = 2 * 15 / (16 ** 2 * s2) + 1e-24 * (variance[None, :] + 2) / (16 ** 2 * s2 ** 3)
+    assert float((np.outer(weights, variance_weights) * square).sum()) <= _skipped_bound(16, 3)["square"]
 
 
 def test_truncated_moments_remove_the_window():
@@ -566,6 +576,9 @@ def test_shipped_stream_eps_satisfies_the_theorem_conditions_from_l_star():
     assert at["budget"] <= 0.25 and at["lambda"] > 0 and at["lambda0"] > 0 and at["merge"] <= 0.5
     assert below["lambda0"] <= 0 < below["lambda"]
     assert scan["eps0_star"] > 1e-12
+    # Beyond the dense range the monotone tail bound holds and is close to the exact value at its start.
+    tail, exact = (bound(32, 2001, 1e-12, moments) for bound in (stream_eps_tail, stream_eps_bounds))
+    assert exact["budget"] <= tail["budget"] < 1.1 * exact["budget"] and tail["budget"] <= 0.25
 
 
 def test_proved_per_block_bounds_cover_the_shipped_moments():
