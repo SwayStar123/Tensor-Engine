@@ -303,7 +303,8 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     # the canonical conflict: W_v's non-laziness against the saturated res_attn_norm change and the imposed step
     rows = ("term of F[embed_norm]; term of F[stream]; stream stream changes by O(1) per step; term of Dshared[W_v]; "
             "term of F[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
-            "term of Dlocal[res_attn_norm]; change of stream stream; saturated change of res_attn_norm; ")
+            "term of Dlocal[res_attn_norm]; change of stream stream, with desiderata: saturated change of "
+            "res_attn_norm; ")
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
                   "infeasible; conflicting rows: ")
     conflict = {"depth=1": f"{CONFLICT} ({every_case}{rows}residual op 'res_attn' has imposed scale on input 1 "
@@ -332,9 +333,10 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         f"{CONFLICT} ({every_case}term of F[embed_norm]; term of F[stream]; stream stream changes by O(1) per step; "
         "term of Dshared[W_q]; term of F[W_v]; term of Dshared[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
         "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
-        "term of Dlocal[res_attn_norm]; change of stream stream; saturated change of q_norm; saturated change of "
-        "res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn'); W_q's own change "
-        "is not below its init scale, under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
+        "term of Dlocal[res_attn_norm]; change of stream stream, with desiderata: saturated change of q_norm; "
+        "saturated change of res_attn_norm; residual op 'res_attn' has imposed scale on input 1 (parameter "
+        "'step_attn'); W_q's own change is not below its init scale, under the pinned values of alpha[scores], "
+        "sigma[k_norm], sigma[q_norm])")
     assert unit_gains.unmet()["non_lazy"] == unit_gains.lazy()
     assert not any(CONFLICT in issue for issue in unit_gains.issues)
     half = Mono.of(depth=F(-1, 2))
@@ -395,7 +397,7 @@ def test_a_conflict_resting_on_a_frozen_split_is_qualified():
     assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_CONFLICT
     assert solve._frozen_note(error, requested, ()) == ""
     assert solve._conflict(error, solve.FROZEN_CONFLICT).endswith(
-        "; conflicting rows: a <= t; t attains one of its terms)" + solve.FROZEN_CONFLICT)
+        "; conflicting rows: a <= t, with desiderata: t attains one of its terms)" + solve.FROZEN_CONFLICT)
 
 
 def test_a_conflict_that_also_holds_without_the_frozen_splits_is_not_qualified():
@@ -409,7 +411,7 @@ def test_a_frozen_conflict_that_is_not_named_says_may_rest(monkeypatch):
     monkeypatch.setattr(solve, "MAX_CASES", 0)
     error, requested, split = _frozen_case()
     assert error.conflict is None
-    assert error.reason.endswith("; no conflict is named: the conflict search over the case splits is too large")
+    assert error.reason.endswith("; no conflict is named: the conflict search is too large")
     assert solve._frozen_note(error, requested, (split,)) == solve.FROZEN_MAYBE_CONFLICT
     assert "may rest" in solve.FROZEN_MAYBE_CONFLICT
 
@@ -427,7 +429,7 @@ def test_a_case_split_conflict_names_its_deciding_cases():
         assert raised.value.conflict == solve.Conflict(("a <= 0", "b <= 0"), (named,))
         assert str(raised.value) == (
             "[width] no stable parameterization exists: every case of the stability and desiderata constraints is "
-            f"infeasible; conflicting rows: a <= 0; b <= 0; {named.why}")
+            f"infeasible; conflicting rows: a <= 0; b <= 0, with desiderata: {named.why}")
 
 
 def _search_leaves(node):
@@ -514,6 +516,11 @@ def test_half_depth_attention_result_does_not_depend_on_names():
     original_names = {new: old for old, new in [*params.items(), *tensors.items()]}   # conflicts name parameters too
     for family, found in expected.unmet().items():      # renamed back: "stream stream" reads a kind and a name
         assert found == _renamed(actual.unmet()[family], original_names), family
+    # no original name leaks into the renamed run: the only one left is the template's stream kind before a name
+    text = repr(actual.unmet())
+    leaked = [(name, text[m.end():m.end() + 7]) for name in original_names.values()
+              for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    assert leaked and all(item == ("stream", " value_") for item in leaked), leaked
     assert expected.unmet()["conflict"]
     rules, rules_renamed = parameterize(expected, ADAM), parameterize(actual, ADAM)
     assert {params[n]: _rule_renamed(dataclasses.replace(r, param=params[n]), tensors, params)

@@ -277,9 +277,10 @@ def complete(rows, index: dict[Var, int], weights, order, pinned, choices, solut
     """Complete the relaxed maximum in selected pieces without changing its objectives (``index`` numbers the LP's
     variables; ``weights``: the ray)."""
     from .lp import Polyhedron, rational_point
+    from .solve import _exact_rows
     active = [min(d.alternatives, key=lambda alt: _value(alt, index, point, weights)) for d in choices]
     selected = rows + [(alt, d.why) for d, alt in zip(choices, active)]
-    exact = [({index[v]: Fraction(c) for v, c in expr.coeffs}, -expr.const.at(weights)) for expr, _ in selected]
+    exact = _exact_rows([expr for expr, _ in selected], index, weights)
     fixed = {index[v]: value for v, value in solution.items() if v in index and (v in order or v in pinned)}
     pins = {index[v]: value for v, value in pinned.items() if v in index}
     candidate = rational_point(exact[:len(rows)], pins, point)

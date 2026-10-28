@@ -459,17 +459,24 @@ def _some_case_feasible(elements, n, pins):
 
 
 def _deletion_filter(elements, n, pins):
-    """The canonical conflict by its definition: in reverse order, drop each element the remaining ones do not need."""
+    """The canonical conflict by its definition: in reverse order, drop each element the remaining ones do not need,
+    then each pin the kept ones do not need."""
     kept = list(range(len(elements)))
     for r in reversed(range(len(elements))):
         rest = [i for i in kept if i != r]
         if not _some_case_feasible([elements[i] for i in rest], n, pins):
             kept = rest
-    return kept
+    held = dict(pins)
+    for i in sorted(pins, reverse=True):
+        free = {j: value for j, value in held.items() if j != i}
+        if not _some_case_feasible([elements[r] for r in kept], n, free):
+            held = free
+    return kept, sorted(held)
 
 
 def _conflict(elements, n, pins):
-    return sorted(solve._minimal_conflict(elements, n, pins)[0])
+    kept, needed = solve._minimal_conflict(elements, n, pins)
+    return sorted(kept), needed
 
 
 def _random_row(rng, n):
@@ -477,13 +484,13 @@ def _random_row(rng, n):
 
 
 def _random_infeasible_systems(count, cases=False):
-    """Random infeasible elements (some with a pin); with ``cases``, some of at most 8 elements have two alternatives."""
+    """Random infeasible elements (some with pins); with ``cases``, some of at most 8 elements have two alternatives."""
     rng = random.Random(1 if cases else 0)
     while count:
         n = rng.randint(1, 4)
         elements = [[_random_row(rng, n) for _ in range(2 if cases and rng.random() < 0.4 else 1)]
                     for _ in range(rng.randint(2, 8 if cases else 12))]
-        pins = {0: F(rng.randint(-2, 2))} if rng.random() < 0.3 else {}
+        pins = {i: F(rng.randint(-2, 2)) for i in range(n) if rng.random() < 0.25}
         if not _some_case_feasible(elements, n, pins):
             count -= 1
             yield elements, n, pins
@@ -494,7 +501,7 @@ def test_conflict_rows_are_minimal():
     order (row 1 is dropped since rows 0 and 2 still conflict) and every named row is needed."""
     rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
     exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
-    named = _conflict([[row] for row in exact], 2, {})
+    named = _conflict([[row] for row in exact], 2, {})[0]
     assert named == [0, 2]
     assert not _feasible([exact[r] for r in named], 2)
     for dropped in named:
@@ -505,8 +512,8 @@ def test_conflict_rows_are_minimal():
 
 @pytest.mark.parametrize("cases", [False, True])
 def test_conflict_is_the_reverse_order_deletion_filter(cases):
-    """On random infeasible systems (some with a pin; with ``cases``, some elements are case splits) the named elements
-    are exactly the plain reverse deletion filter's."""
+    """On random infeasible systems (some with pins; with ``cases``, some elements are case splits) the named elements
+    and pins are exactly the plain reverse deletion filter's."""
     for elements, n, pins in _random_infeasible_systems(80, cases):
         assert _conflict(elements, n, pins) == _deletion_filter(elements, n, pins), (elements, pins)
 
@@ -514,7 +521,7 @@ def test_conflict_is_the_reverse_order_deletion_filter(cases):
 @pytest.mark.parametrize("cases", [False, True])
 def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
     """Witnesses steered by random objectives, and case splits chosen at random vertices (as another HiGHS build may
-    return), differ, yet the named elements do not."""
+    return), differ, yet the named elements and pins do not."""
     systems = list(_random_infeasible_systems(20, cases))
     expected = [_conflict(*system) for system in systems]
     searches = [set() for _ in systems]
@@ -545,7 +552,7 @@ def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
 def test_a_conflict_of_pins_alone_is_minimal():
     """Pinning a = 1 against a <= 0 is infeasible with one row and no free variable, and dropping it is feasible."""
     exact = [({0: F(1)}, F(0)), ({1: F(1)}, F(5))]
-    assert _conflict([[row] for row in exact], 2, {0: F(1)}) == [0]
+    assert _conflict([[row] for row in exact], 2, {0: F(1)}) == ([0], [0])
 
 
 def _broken_witness(monkeypatch):
@@ -632,6 +639,36 @@ def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
     assert "stability constraints are infeasible (conflict witness failed: " in text
     assert "conflict is not certified: could not construct" in text
     assert "str() failed" not in text
+
+
+def test_a_too_small_witness_is_caught_by_the_exact_refutation(monkeypatch):
+    """A support that names only the first row lets the filter drop the second without a search; the kept row alone
+    has a point, which the final exact refutation finds."""
+    monkeypatch.setattr(solve, "farkas_support",
+                        lambda rows, n, pins, cost: None if farkas_support(rows, n, pins, cost) is None else [0])
+    exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
+    with pytest.raises(ValueError, match="the exact refutation of the conflict finds a point"):
+        solve._minimal_conflict([[row] for row in exact], 1, {})
+
+
+def test_an_unnamed_conflict_pickles_and_says_why(monkeypatch):
+    monkeypatch.setattr(solve, "MAX_CASES", 0)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(_rows([({A: 1}, -1), ({A: -1}, -1)]), [A], [A], "width", {})
+    assert raised.value.conflict is None
+    assert raised.value.reason.endswith("are infeasible; no conflict is named: the conflict search is too large")
+    copy = pickle.loads(pickle.dumps(raised.value))
+    assert copy.conflict is None and copy.reason == raised.value.reason and str(copy) == str(raised.value)
+
+
+def test_an_unexpected_conflict_error_is_raised_on_every_read():
+    def broken():
+        raise RuntimeError("search bug")
+
+    error = solve.Infeasible("x", find=broken)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="search bug"):
+            error.conflict
 
 
 def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
