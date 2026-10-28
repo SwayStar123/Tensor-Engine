@@ -114,12 +114,7 @@ $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 (`probes.tested_use_noncancellation`), so $\operatorname{rms}(U)$ attaining the lr was unstated for matrices too.
 `assumptions.ATTAINED_STEP_MAGNITUDE` ("attained step magnitude") states it: on coordinates of the normalisation basis
 carrying a fixed fraction of the energy the update acts on, the gradient is not below its damping and the momentum
-numerator does not cancel; otherwise the derived change is an upper bound only. Returned by damped `Elementwise`
-(`assumes`, and `assumptions_for` at every onset including 1), `Rotated`, `Kronecker` and `Orthogonal` (each
-damps in its own normalisation basis: rotated coordinates, Gram eigendirections, singular directions); `Grafted`,
-`UnitRMS` and the manifolds propagate it. A normalised step (`UnitRMS`, sphere) attains its total size by construction
-but still needs the energy-weighted part. `ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy`
-unsatisfiable).
+numerator does not cancel; otherwise the derived change is an upper bound only. `Optimizer.assumptions_for` states it for every parameter whose selected update is damped (`damping_homogeneity` not None: Adam, Adafactor, SOAP, Shampoo, Muon, DUAL's normalised kinds; not SGD, sign, Lion), so no transform lists it; each damps in its own normalisation basis (coordinates, rotated coordinates, Gram eigendirections, singular directions). A normalised step (`UnitRMS`, sphere) attains its total size by construction but still needs the energy-weighted part. `ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy` unsatisfiable).
 
 **Open:** deriving the spectral cases (which singular / eigen directions must carry the energy, and how this relates
 to `orthogonal saturated Newton-Schulz branch`); they are stated, not derived.
