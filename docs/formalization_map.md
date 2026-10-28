@@ -55,24 +55,24 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (10836 of 139961 lines); **claim-count share: 22%** (135 of 600 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33579 of 139961 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 32%; 32% including TP. Generated Lean is not counted in those hand-written shares: 27047 lines, of which 17248 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 8%** (10836 of 141480 lines); **claim-count share: 22%** (135 of 600 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33579 of 141480 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 31%; 32% including TP. Generated Lean is not counted in those hand-written shares: 27047 lines, of which 17248 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 10521 | 7.5% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 10521 | 7.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 33579 | 24.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 33579 | 23.7% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 51 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 6270 | 4.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 44904 | 32.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 42715 | 30.5% | none (research) |
-| unreached | 1147 | 0.8% | none (no root uses it) |
+| cited | 6270 | 4.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 47632 | 33.7% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 41512 | 29.3% | none (research) |
+| unreached | 1141 | 0.8% | none (no root uses it) |
 
 ### Per area
 
@@ -80,7 +80,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 27327 | 1% | extra | 0 / 35 | - | 766 (0) |
+| Programs | 28846 | 1% | extra | 0 / 35 | - | 766 (0) |
 | Blocks | 14169 | 0% | extra | 0 / 40 | - | 506 (0) |
 | RuleCheck | 12848 | 99% | rule model | 0 / 6 | - | 56 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
@@ -107,7 +107,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Schedules | 1465 | 46% | cited | 10 / 18 | calculus, sde, walk | 263 (0) |
 | Coefficients | 1366 | 0% | cited | 0 / 17 | - | 880 (764) |
 | Limits | 1344 | 2% | extra | 0 / 3 | tp | 43 (0) |
-| TrainingNoAtom | 1300 | 0% | research | 0 / 7 | - | 126 (0) |
+| TrainingNoAtom | 1300 | 0% | extra | 0 / 7 | - | 126 (0) |
 | ActLower | 1295 | 0% | cited | 0 / 9 | - | 129 (0) |
 | StepConstants | 1073 | 98% | rule | 9 / 9 | primitives, step_constants | 124 (0) |
 | shared: Attention, AttnBall, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules | 1065 | 46% | extra | - | - | 0 (0) |
@@ -187,7 +187,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 7 / 13 | 28 / 66 |
 | TrainedStack | 10 / 22 | 34 / 133 |
 
-505 of 2202 theorem roots.
+505 of 2234 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -198,7 +198,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - adam_eps_above_noise — conditional numerical regime — finite-width gradient noise can exceed Adam's damping: `assumptions.ADAM_EPS_ABOVE_NOISE`, `calculus.ADAM_EPS_ABOVE_NOISE`
 - aligned head change — conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants: `assumptions.ALIGNED_HEAD_CHANGE`, `primitives.attend.ALIGNED_HEAD_CHANGE`
 - aligned members — conditional modelling assumption — routed members' update directions depend on training data and state: `primitives.grouped.ALIGNED_MEMBERS`, `primitives.grouped.Grouped.assumes`
-- attained step magnitude — conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain, trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md): `assumptions.ATTAINED_STEP_MAGNITUDE`, `calculus.ATTAINED_STEP_MAGNITUDE`
+- attained step magnitude — conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md): `assumptions.ATTAINED_STEP_MAGNITUDE`, `calculus.ATTAINED_STEP_MAGNITUDE`
 - balanced exposure — conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router: `primitives.route.BALANCED_EXPOSURE`, `primitives.route.Route.assumes`
 - balanced_flat_spectrum — conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient: `update_norms.BALANCED_FLAT_SPECTRUM`
 - bounded radial share — conditional modelling assumption — the radial component depends on the current input and update: `primitives.norm.Norm.assumes`
