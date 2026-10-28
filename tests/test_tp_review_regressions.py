@@ -209,7 +209,7 @@ def test_same_order_components_share_one_linear_gaussian_application(monkeypatch
     acted = matrix.act(mixed, False)
     total = value * 1.25
     torch.testing.assert_close(acted.coef(0), 5 * total)
-    by_parity = {frozenset(parity.items()): (coef, dependencies)
+    by_parity = {frozenset(parity.items()): (coef, frozenset(dependencies))
                  for coef, parity, dependencies in acted.terms[Fraction(0)].parts()}
     torch.testing.assert_close(by_parity[frozenset(zhat_parity.items())][0], 2 * total)
     torch.testing.assert_close(by_parity[frozenset(zdot_parity.items())][0], 3 * total)
@@ -233,7 +233,7 @@ def test_adam_restart_discards_lower_order_gradient_dependencies(monkeypatch):
     rule.explicit_step(model, "weight__0", None, dependent, 1, hyper, state)
     independent = Series.of(torch.eye(2, dtype=torch.float64))
     update = rule.explicit_step(model, "weight__0", None, independent, 2, hyper, state)
-    assert update.terms[Fraction(0)].dependencies == frozenset()
+    assert frozenset(update.terms[Fraction(0)].dependencies) == frozenset()
 
     seed_output, seed_parity = matrix.gauss.apply(update.coef(0), {})
     matrix.gauss.apply_t(seed_output, seed_parity)

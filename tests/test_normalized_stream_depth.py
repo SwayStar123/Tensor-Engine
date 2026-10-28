@@ -236,10 +236,11 @@ def test_width_limit_movement_requires_and_uses_base_lr():
 
 
 def test_width_limit_movement_is_pinned_to_the_dict_parity_calculator():
-    """Values of the calculator before parities and dependencies became bit masks (`provenance.Parity`,
-    `tp.series.Families`, 2026-10-28): the representation changes no bit of the run."""
-    assert experiment.width_limit_movement(2, 0.05, virtual=16) == 0.23993347010834418
-    assert experiment.width_limit_movement(8, 0.05, virtual=32) == 0.11035498624029508
+    """The deep-stream TP movement keeps the values the calculator gave (Linux, float64) before parities and
+    dependencies became bit masks (`provenance.Parity`, `tp.series.Families`): a representation change, so any
+    difference beyond float rounding of another platform's BLAS is a change of what is computed."""
+    assert experiment.width_limit_movement(2, 0.05, virtual=16) == pytest.approx(0.23993347010834418, rel=1e-12)
+    assert experiment.width_limit_movement(8, 0.05, virtual=32) == pytest.approx(0.11035498624029508, rel=1e-12)
 
 
 def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):

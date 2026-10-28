@@ -321,18 +321,23 @@ per-seed JSON in gitignored `results/tpmem/sweep/` of the tpmem worktree; base l
 | 512 | 16 | .1229±.016 | .0039 | .1251 | −0.6 | .1279 / .1245 | −1.3 / −0.4 | — | 0.819 |
 | 1024 | 16 | .1266±.014 | .0034 | .1253 | +0.4 | .1257 / .1226 | +0.3 / +1.2 | — | 0.774 |
 
-TP agrees with the measurements at every depth (|z| ≤ 0.6; Σz² = 1.0 on 7 dof, every point independent; the SE is
-from 16 to 32 seeds, so the z are t-like) and with the closed form within 1.3 SE. The earlier deficits were seed noise
+TP agrees with the measurements at every depth (|z| ≤ 0.6; the SE is from 16 to 32 seeds, so the z are t-like) and
+with the closed form within 1.3 SE. The z are not independent: calculator seeds 0..N−1 are shared across depths
+(per-seed correlation +.6 between L = 256 and 512), and Σz² = 1.0 on 7 dof is under-dispersed (p ≈ .005 for
+independent z), so it is no extra confirmation. The earlier deficits were seed noise
 of a calculator whose per-seed sd (.014 to .026) was underestimated by three seeds: seeds 0..2 reproduce the old L=512
 value (.108) exactly, and with 16 seeds the L=512 deficit is −0.6 SE. TP cannot separate λ·slope from λ·slope·r0 (their
-gap, .003 to .007, is one to two TP SEs). Virtual width at L=1024 (16 seeds each): virtual 64 gives .1247±.018, virtual
-128 .1266±.014 (difference −.002±.006); at L=256 (five seeds) virtual 64 / 96 / 128 gave 0.144 / 0.129 / 0.125, within
+gap, .003 to .007, is one to two TP SEs). Virtual width at L=1024, paired by seed (0..15): virtual 64 gives .1247±.018,
+virtual 128 .1266±.014, paired difference −.002±.006 (the seeds' draws differ with the width, correlation −.18, so the
+pairing removes no variance); at L=256 (five seeds) virtual 64 / 96 / 128 gave 0.144 / 0.129 / 0.125, within
 noise; the Adam sample has no effect beyond the virtual width (L=64, sample 256 and 512 identical). That the depth
 trend is not a width effect rests on the measured n-independence above, not on TP; the O(1/n) offset at n = 128 is
-measured in "Closed form of the drift". Cost: the calculator's memory was quadratic in depth (every series term held a
-dict parity and a frozenset of Gaussian-family dependencies with O(L) entries; peak RSS 0.98 / 2.06 GB at L = 128 / 256,
-virtual 128); with both as bit masks (`provenance.Parity`, `tp.series.Families`; bit-identical runs) it is linear: 1.1 /
-1.2 / 2.0 / 3.75 GB at L = 128 / 256 / 512 / 1024 (virtual 64 at 1024: 1.4 GB), and about 50 s CPU per seed at L=1024.
+measured in "Closed form of the drift". Cost: every series term holds a parity and a set of Gaussian-family
+dependencies with O(L) entries, so the trace's bookkeeping is O(L²). As dicts and frozensets it dominated (peak RSS 0.98
+/ 2.06 GB at L = 128 / 256, virtual 128, one seed per process); as bit masks (`provenance.Parity`,
+`tp.series.Families`; bit-identical runs) the O(L²) has a bit-per-entry constant and memory is near-linear up to
+L = 1024: peak RSS (`ru_maxrss` of the sweep process, all seeds of one depth, imports included) 1.1 / 1.2 / 2.0 / 3.75 GB
+at L = 128 / 256 / 512 / 1024 (virtual 64 at 1024: 1.4 GB), about 50 s CPU per seed at L=1024.
 
 ### Closed form of the drift (2026-10-25, this repo's own derivation)
 

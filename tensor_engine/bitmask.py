@@ -1,18 +1,32 @@
 """Bit positions for hashable keys, assigned on first use and fixed for the process: a set of keys is then one int,
-so unions and tests cost word operations instead of a walk over every key (`provenance.Parity`, `tp.series.Families`)."""
+so unions and tests cost word operations instead of a walk over every key (`provenance.Parity`, `tp.series.Families`).
+A mask means something only against the registry that made it: never persist a raw mask (pickle by keys)."""
 from __future__ import annotations
+
+import threading
 
 
 class Registry:
-    def __init__(self):
+    """``mark``: a predicate on keys; ``marked`` is the mask of the registered keys it holds for."""
+
+    def __init__(self, mark=None):
         self.bits: dict = {}
         self.keys: list = []
+        self.mark = mark
+        self.marked = 0
+        self._lock = threading.Lock()
 
     def bit(self, key) -> int:
         bit = self.bits.get(key)
         if bit is None:
-            bit = self.bits[key] = len(self.keys)
-            self.keys.append(key)
+            with self._lock:
+                bit = self.bits.get(key)
+                if bit is None:
+                    bit = len(self.keys)
+                    self.keys.append(key)
+                    if self.mark is not None and self.mark(key):
+                        self.marked |= 1 << bit
+                    self.bits[key] = bit
         return bit
 
     def mask(self, keys) -> int:

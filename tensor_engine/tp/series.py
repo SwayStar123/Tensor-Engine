@@ -51,7 +51,7 @@ _FAMILIES = Registry()
 class Families(Set):
     """An immutable set of Gaussian families (`GaussianMatrix.family`) a term depends on, held as a bit mask
     (`bitmask.Registry`): a deep network's terms depend on O(depth) families each. Built from any iterable by `of`;
-    equal to a frozenset of the same families."""
+    equal only to `Families` (compare ``frozenset(f)`` with a frozenset); pickled by its members."""
     __slots__ = ("mask",)
 
     def __init__(self, mask: int = 0):
@@ -73,12 +73,15 @@ class Families(Set):
         return self.mask.bit_count()
 
     def __eq__(self, other) -> bool:
-        if isinstance(other, Families):
-            return self.mask == other.mask
-        return isinstance(other, Set) and frozenset(self) == frozenset(other)
+        if not isinstance(other, Families):
+            return NotImplemented
+        return self.mask == other.mask
 
     def __hash__(self) -> int:
         return hash(self.mask)
+
+    def __reduce__(self):
+        return Families.of, (frozenset(self),)
 
     def __or__(self, other) -> "Families":
         return Families(self.mask | Families.of(other).mask)

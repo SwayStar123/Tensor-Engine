@@ -47,13 +47,15 @@ from .graph import Graph, Param, Tensor, along_scale
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
-_SOURCES = Registry()
+OWN = "~"
+_SOURCES = Registry(mark=lambda name: name.endswith(OWN))      # marked: the own-values keys (`without_own`)
 
 
 class Parity(Mapping):
     """An immutable parity: source -> -1 (odd) or 0 (mixed), even where absent, held as two bit masks over the source
     names (`bitmask.Registry`). A deep network's tensors carry O(depth) sources each, so the algebra below is word
-    arithmetic rather than a walk over them. Built from any such mapping by `of`; equal to a dict of the same entries."""
+    arithmetic rather than a walk over them. Built from any such mapping by `of`; equal only to a `Parity` (compare
+``dict(p)`` with a dict); pickled by its entries."""
     __slots__ = ("odd", "mixed")
 
     def __init__(self, odd: int = 0, mixed: int = 0):
@@ -63,7 +65,7 @@ class Parity(Mapping):
     def of(p: Mapping) -> "Parity":
         if isinstance(p, Parity):
             return p
-        if any(not isinstance(s, str) or v not in (-1, 0) for s, v in p.items()):
+        if any(not isinstance(s, str) or isinstance(v, bool) or v not in (-1, 0) for s, v in p.items()):
             raise ValueError(f"a parity maps source names to -1 (odd) or 0 (mixed), got {dict(p)}")
         return Parity(_SOURCES.mask(s for s, v in p.items() if v == -1), _SOURCES.mask(s for s, v in p.items() if v == 0))
 
@@ -81,12 +83,15 @@ class Parity(Mapping):
         return (self.odd | self.mixed).bit_count()
 
     def __eq__(self, other) -> bool:
-        if isinstance(other, Parity):
-            return self.odd == other.odd and self.mixed == other.mixed
-        return isinstance(other, Mapping) and dict(self) == dict(other)
+        if not isinstance(other, Parity):
+            return NotImplemented
+        return self.odd == other.odd and self.mixed == other.mixed
 
     def __hash__(self) -> int:
         return hash((self.odd, self.mixed))
+
+    def __reduce__(self):
+        return Parity.of, (dict(self),)
 
     def __repr__(self) -> str:
         return repr(dict(self))
@@ -182,7 +187,7 @@ class Contraction:
 
 @dataclass
 class InitProvenance:
-    parity: dict[str, dict] = field(default_factory=dict)            # tensor -> parity at init
+    parity: dict[str, Parity] = field(default_factory=dict)          # tensor -> parity at init
     transposes: dict[str, set] = field(default_factory=dict)         # tensor -> W^T products it depends on
     contractions: list[Contraction] = field(default_factory=list)
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
@@ -194,7 +199,7 @@ class Sweep:
     of the vectors fed to each weight (by (parameter, transposed use)), and the current op's transpose history (the
     W^T products its inputs depend on; a rule adds its own use)."""
     out: InitProvenance
-    fed: dict[tuple, dict] = field(default_factory=dict)
+    fed: dict[tuple, Parity] = field(default_factory=dict)
     hist: set = field(default_factory=set)
 
 
@@ -208,11 +213,11 @@ def init_provenance(graph: Graph) -> InitProvenance:
     sweep = Sweep(out)
     for t in graph.tensors.values():
         if t.producer is None:
-            par[t.name], trans[t.name] = {}, set()
+            par[t.name], trans[t.name] = Parity(), set()
     for op in graph.ops:
         xs = [par[t.name] for t in op.inputs]
         sweep.hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
-        par[op.output.name] = of(op).init_parity(op, xs, sweep)
+        par[op.output.name] = Parity.of(of(op).init_parity(op, xs, sweep))
         trans[op.output.name] = sweep.hist
     return out
 
@@ -229,18 +234,9 @@ def source(name: str) -> Parity:
     return Parity(_SOURCES.mask((name, name + OWN)))
 
 
-OWN = "~"
-_OWN_BITS = [0, 0]      # (registered names scanned, the bits of those ending in OWN)
-
-
 def without_own(p: Mapping) -> Parity:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
-    scanned, mask = _OWN_BITS
-    for bit in range(scanned, len(_SOURCES.keys)):
-        if _SOURCES.keys[bit].endswith(OWN):
-            mask |= 1 << bit
-    _OWN_BITS[:] = len(_SOURCES.keys), mask
-    return Parity.of(p).without(mask)
+    return Parity.of(p).without(_SOURCES.marked)
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:
