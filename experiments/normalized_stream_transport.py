@@ -362,7 +362,7 @@ def suffix_norms(jacobians):
     product = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
     norms = []
     for jacobian in reversed(jacobians):
-        product = product @ jacobian
+        product = product @ jacobian.detach()
         norms.append(float(torch.linalg.matrix_norm(product, ord=2)))
     return norms[::-1]
 
@@ -373,8 +373,9 @@ def suffix_measurement(widths, depths, seeds):
         for depth in depths:
             for seed in range(seeds):
                 model, x, _, _ = build_case(width, depth, seed, "alpha_half")
-                _, recorded = _forward(model, x, record=True)
-                shipped = suffix_norms(block_tangent_jacobians(model, _states(recorded)))
+                with torch.no_grad():
+                    _, recorded = _forward(model, x, record=True)
+                    shipped = suffix_norms(block_tangent_jacobians(model, _states(recorded)))
                 del model
                 null = suffix_norms(null_maps(width, depth, seed, "ginibre"))
                 yield width, depth, seed, shipped[0], max(shipped), null[0], max(null)
