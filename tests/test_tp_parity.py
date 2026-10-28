@@ -57,7 +57,7 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     a, b, h = particles(n, 1), particles(n, 2), particles(n, 3)
     fluct = bilinear(lambda u, v: (u * v).sum(0, keepdim=True), Series.of(a, 0, source("S")), Series.of(b, 0), moment=True,
                      fluctuation=(Fraction(1, 2), 1.0))
-    assert fluct.terms[Fraction(1, 2)].parity == {}
+    assert dict(fluct.terms[Fraction(1, 2)].parity) == {}
     later = bilinear(lambda g, x: g * x, fluct, Series.of(h, 0, source("T")))
     assert later.terms[Fraction(1, 2)].parity == source("T")
     assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
@@ -282,3 +282,80 @@ def test_an_input_against_itself_is_never_a_null_sum():
     law, fluctuation = moment(x, x, 1.0, Resolution(), "x", squares=True)
     assert law.diagonal().min() > 0 and fluctuation is not None
     assert fluctuation.diagonal().abs().max() == 0 and law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())
+
+
+def _dict_mul(p, q):
+    return {s: p.get(s, 1) * q.get(s, 1) for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) != 1}
+
+
+def _dict_merge(p, q):
+    out = {s: p.get(s, 1) if p.get(s, 1) == q.get(s, 1) else 0 for s in p.keys() | q.keys()}
+    return {s: v for s, v in out.items() if v != 1}
+
+
+def test_bit_mask_parities_and_families_follow_the_dict_and_set_algebra():
+    """`Parity` and `Families` are bit masks; every operation agrees with the plain dict / frozenset definitions on
+    random parities over sources and their own-values keys (absent: even, -1: odd, 0: mixed)."""
+    from tensor_engine.provenance import (OWN, Parity, odd_product, odd_sources, par_even, par_generic, par_mul,
+                                          shared_sources, without_own)
+    from tensor_engine.tp.series import Families
+    names = [f"S{i}" for i in range(7)] + [f"S{i}{OWN}" for i in range(7)]
+    gen = torch.Generator().manual_seed(0)
+
+    def draw():
+        values = torch.randint(0, 3, (len(names),), generator=gen).tolist()
+        return {s: v - 1 for s, v in zip(names, values) if v != 2}
+    for _ in range(200):
+        p, q = draw(), draw()
+        assert dict(Parity.of(p)) == p and len(Parity.of(p)) == len(p)
+        assert dict(par_mul(p, q)) == _dict_mul(p, q) and dict(par_merge(p, q)) == _dict_merge(p, q)
+        assert dict(par_generic(p, q)) == {s: 0 for s in p.keys() | q.keys()}
+        assert dict(par_even(p)) == {s: v for s, v in p.items() if v == 0}
+        assert dict(without_own(p)) == {s: v for s, v in p.items() if not s.endswith(OWN)}
+        odd = sorted(s for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) == -1)
+        assert odd_sources(p, q) == odd and odd_product(p, q) == bool(odd)
+        assert shared_sources(p, q) == sorted(p.keys() & q.keys())
+        a, b = frozenset((s, True) for s in p), frozenset((s, False) for s in q)
+        assert frozenset(Families.of(a) | b) == a | b and frozenset(Families().union(a, b)) == a | b
+        assert all((s, True) in Families.of(a) for s in p) and ("absent", True) not in Families.of(a)
+    for bad in ({"S0": 1}, {"S0": False}, {("S0", True): -1}):
+        with pytest.raises(ValueError):
+            Parity.of(bad)
+
+
+def test_bit_masks_compare_only_with_their_own_type_and_hash_by_content():
+    """Equal entries built in any order are equal and hash alike; a mask never equals a dict or frozenset (whose hashes
+    differ), so mixed dict keys stay apart."""
+    from tensor_engine.provenance import Parity
+    from tensor_engine.tp.series import Families
+    p, q = Parity.of({"A": -1, "B": 0}), Parity.of({"B": 0, "A": -1})
+    assert p == q and hash(p) == hash(q) and p != {"A": -1, "B": 0}
+    f = Families.of([("A", True), ("B", False)])
+    assert f == Families.of([("B", False), ("A", True)]) and f != frozenset(f)
+    assert len({p: 1, dict(p).__repr__(): 2, f: 3, frozenset(f): 4}) == 4
+
+
+_PICKLE_SCRIPT = """
+import pickle, sys
+from tensor_engine.provenance import Parity, par_mul
+from tensor_engine.tp.series import Families
+if sys.argv[1] == "dump":
+    Parity.of({"pad": -1})
+    sys.stdout.buffer.write(pickle.dumps((Parity.of({"A": -1, "B~": 0}), Families.of([("A", True)]))))
+else:
+    Parity.of({"B~": -1, "Z": 0, "A": 0})            # another registration order in this process
+    Families.of([("Z", False)])
+    parity, families = pickle.loads(sys.stdin.buffer.read())
+    assert dict(parity) == {"A": -1, "B~": 0}, dict(parity)
+    assert frozenset(families) == {("A", True)}, frozenset(families)
+    assert dict(par_mul(parity, {"A": -1})) == {"B~": 0}
+"""
+
+
+def test_bit_masks_pickle_by_entries_across_processes():
+    """A raw mask means something only in the registry that made it: a pickle written by one process is read
+    correctly by another that registered the names in a different order."""
+    import subprocess
+    import sys
+    dumped = subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "dump"], capture_output=True, check=True).stdout
+    subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "load"], input=dumped, capture_output=True, check=True)

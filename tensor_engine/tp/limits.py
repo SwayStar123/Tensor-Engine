@@ -13,7 +13,7 @@ from fractions import Fraction
 
 import torch
 
-from .series import Scalar, Series, par_merge, sum_origin
+from .series import Families, Scalar, Series, par_merge, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
 
@@ -107,8 +107,8 @@ class Orthogonal(LimitRule):
         coefs = torch.cat([torch.full((f[0].shape[1],), filter_weight(filt, t - s), dtype=ds.dtype) for s, f in live])
         e_d, e_x = live[0][1][2], live[0][1][3]
         pd, px = live[0][1][4], live[0][1][5]
-        dd = frozenset().union(*(f[6] for _, f in live))
-        dx = frozenset().union(*(f[7] for _, f in live))
+        dd = Families().union(*(f[6] for _, f in live))
+        dx = Families().union(*(f[7] for _, f in live))
         origin = sum_origin(*(f[8] for _, f in live))
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
             return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin)
@@ -196,7 +196,7 @@ class AdamEntrywise(LimitRule):
         return m.own.step_rms()
 
     def new_state(self):
-        return {"adam": None, "par": None, "dependencies": frozenset(), "origin": None, "top": None}
+        return {"adam": None, "par": None, "dependencies": Families(), "origin": None, "top": None}
 
     def explicit_step(self, model, key, node, g, t, h, state):
         lead = g.lead

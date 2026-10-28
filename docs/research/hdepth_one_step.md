@@ -307,29 +307,37 @@ in L (lr-linearity failure of 2026-10-14), so it is not evidence about a small-r
 
 `Trace.movement_rms` exposes the general RMS change observable and the TP path accepts an explicit loss cotangent
 (`width_limit_movement(depth, base_lr)`; the rate is a required argument and `compare_width_limit` takes it from the
-measured record). TP, base lr 0.05, virtual width 128, Adam sample 512 (mean±sd over calculator seeds; L=128 and 256
-ten seeds, seconds per seed 20 and 46 at one thread; L=16..64 and 512 are the earlier three-seed values):
+measured record). TP, base lr 0.05, virtual width 128, Adam sample 512, calculator seeds 0..N−1 (mean±sd, SE = sd/√N; z
+against the 128-seed n=128 measurement with both SEs, and against the closed form λ·slope and λ·slope·r0 with the TP SE;
+per-seed JSON in gitignored `results/tpmem/sweep/` of the tpmem worktree; base lr 0.5: earlier three to ten seeds):
 
-| L | TP, base lr 0.05 | measured, n=64 / 128 / 256 | TP, base lr 0.5 | measured 0.5, n=64 |
-|---:|---:|---:|---:|---:|
-| 16 | 0.160±0.029 | .165 / .163 / .163 | 0.8755±0.047 | 0.807 |
-| 32 | 0.131±0.020 | .151 / .151 / .150 | 0.7913±0.052 | 0.805 |
-| 64 | 0.132±0.009 | .146 / .140 / .140 | 0.8021±0.010 | 0.804 |
-| 128 | 0.135±0.015 | .135 / .134 / .133 | 0.807±0.084 | 0.794 |
-| 256 | 0.125±0.016 | .130 / .130 / .128 | 0.797±0.055 | 0.759 |
-| 512 | 0.108±0.011 | .127 / .125 / .125 | — | 0.819 |
+| L | N | TP, base lr 0.05 | SE | measured n=128 | z | λ·slope / ×r0 | z / z | TP, base lr 0.5 | measured 0.5, n=64 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 16 | 32 | .1652±.026 | .0045 | .1629 | +0.5 | .1679 / .1609 | −0.6 / +1.0 | 0.8755±0.047 | 0.807 |
+| 32 | 32 | .1499±.023 | .0041 | .1511 | −0.3 | .1529 / .1472 | −0.7 / +0.7 | 0.7913±0.052 | 0.805 |
+| 64 | 32 | .1409±.016 | .0029 | .1403 | +0.2 | .1426 / .1382 | −0.6 / +1.0 | 0.8021±0.010 | 0.804 |
+| 128 | 20 | .1325±.014 | .0032 | .1342 | −0.5 | .1357 / .1318 | −1.0 / +0.2 | 0.807±0.084 | 0.794 |
+| 256 | 20 | .1297±.015 | .0034 | .1297 | +0.0 | .1310 / .1278 | −0.4 / +0.6 | 0.797±0.055 | 0.759 |
+| 512 | 16 | .1229±.016 | .0039 | .1251 | −0.6 | .1279 / .1245 | −1.3 / −0.4 | — | 0.819 |
+| 1024 | 16 | .1266±.014 | .0034 | .1253 | +0.4 | .1257 / .1226 | +0.3 / +1.2 | — | 0.774 |
 
-With ten seeds TP agrees with the 128-seed measurements at L=128 (0.135±0.005 against .133 to .135) and L=256
-(0.125±0.005 against .128 to .130, under 1 standard error). At L=16 to 64 the three-seed TP values are up to 1.6 SE below
-the measurements (L=32: 0.131±0.012 against .150; L=64: 0.132±0.005 against .140);
-these have not been rerun with more seeds. The L=512 TP value (3 seeds, 2.5 SE below) is unchanged: TP at L=512 and
-L=1024 could not be rerun here, because the calculator's memory grows faster than linearly in L (peak RSS 0.98 GB at
-L=128, 2.0 GB at 256, 4.6 GB at 512 for virtual 64 and about 9 GB for virtual 128, extrapolating about 14 GB at L=1024;
-the cap was 3 GB). Virtual-width sensitivity at L=256, five seeds each: virtual 64 gives 0.144±0.035, virtual 96
-0.129±0.009, virtual 128 0.125±0.016 (ten seeds): consistent within noise, no monotone bias, but virtual 64 is
-noisier; the Adam sample size has no effect when it exceeds the virtual width (L=64, sample 256 and 512 give identical
-values), so it was not varied further. That the depth trend is not a width effect rests on the measured n-independence
-above, not on TP; the O(1/n) offset at n = 128 is measured in "Closed form of the drift". Open: TP at L ≥ 512 needs a larger-memory run.
+TP agrees with the measurements at every depth (|z| ≤ 0.6; the SE is from 16 to 32 seeds, so the z are t-like) and
+with the closed form within 1.3 SE. The z are not independent: calculator seeds 0..N−1 are shared across depths
+(per-seed correlation +.6 between L = 256 and 512), and Σz² = 1.0 on 7 dof is under-dispersed (p ≈ .005 for
+independent z), so it is no extra confirmation. The earlier deficits were seed noise
+of a calculator whose per-seed sd (.014 to .026) was underestimated by three seeds: seeds 0..2 reproduce the old L=512
+value (.108) exactly, and with 16 seeds the L=512 deficit is −0.6 SE. TP cannot separate λ·slope from λ·slope·r0 (their
+gap, .003 to .007, is one to two TP SEs). Virtual width at L=1024, paired by seed (0..15): virtual 64 gives .1247±.018,
+virtual 128 .1266±.014, paired difference −.002±.006 (the seeds' draws differ with the width, correlation −.18, so the
+pairing removes no variance); at L=256 (five seeds) virtual 64 / 96 / 128 gave 0.144 / 0.129 / 0.125, within
+noise; the Adam sample has no effect beyond the virtual width (L=64, sample 256 and 512 identical). That the depth
+trend is not a width effect rests on the measured n-independence above, not on TP; the O(1/n) offset at n = 128 is
+measured in "Closed form of the drift". Cost: every series term holds a parity and a set of Gaussian-family
+dependencies with O(L) entries, so the trace's bookkeeping is O(L²). As dicts and frozensets it dominated (peak RSS 0.98
+/ 2.06 GB at L = 128 / 256, virtual 128, one seed per process); as bit masks (`provenance.Parity`,
+`tp.series.Families`; bit-identical runs) the O(L²) has a bit-per-entry constant and memory is near-linear up to
+L = 1024: peak RSS (`ru_maxrss` of the sweep process, all seeds of one depth, imports included) 1.1 / 1.2 / 2.0 / 3.75 GB
+at L = 128 / 256 / 512 / 1024 (virtual 64 at 1024: 1.4 GB), about 50 s CPU per seed at L=1024.
 
 ### Closed form of the drift (2026-10-25, this repo's own derivation)
 
@@ -519,8 +527,8 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = 1 + 0.0495 k
   0.3% above the λ = 0.0005 value; the residual is the small-lr n = 128 offset (above), not the non-linearity.
 - The n = 256 means from the drift table (128 seeds; L ≤ 512) are .1630, .1497, .1399, .1331, .1283, .1254, 0.1 to 1.1%
   below the n = 128 means (L=256: −1.1%), the sign the O(1/n) offset predicts; r0 is width-independent within SE (checked at L = 16, 256).
-- The fitted limits (.1168 to .1195) bracket the predicted .1175. TP agrees at L = 128, 256 (above); the L=512 TP
-  value (0.108±0.011) is below both.
+- The fitted limits (.1168 to .1195) bracket the predicted .1175. TP agrees with both at L = 16..1024 (16 to 32 seeds,
+  above); its old L=512 value (0.108, three seeds) was seed noise.
 - The theory ratio for L = 256/16 is 0.780; the measured ratio is .787 to .796 (128 seeds). The earlier 0.70
   (n = 64/128, three seeds, 2026-10-14) was noise.
 - The preregistered verdicts are decided above (finite-depth correction at n = 128, 256); the closed form supplies the

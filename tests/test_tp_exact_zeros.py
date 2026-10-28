@@ -127,7 +127,7 @@ def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order(
         for e, coefficient in expected.items():
             torch.testing.assert_close(actual.terms[e].coef, coefficient, rtol=1e-10, atol=1e-12)
     assert gx.terms[Fraction(-5, 6)].origin is Origin.CLT
-    assert gx.terms[Fraction(-5, 6)].parity == {"Z": 0, "Z~": 0}
+    assert dict(gx.terms[Fraction(-5, 6)].parity) == {"Z": 0, "Z~": 0}
 
 
 def test_the_directional_jvp_path_matches_the_enumerated_path(monkeypatch):

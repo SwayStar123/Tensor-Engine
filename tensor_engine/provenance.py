@@ -37,63 +37,120 @@ The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from collections.abc import Mapping
 from fractions import Fraction
 
 from .assumptions import BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
+from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
+OWN = "~"
+_SOURCES = Registry(mark=lambda name: name.endswith(OWN))      # marked: the own-values keys (`without_own`)
 
-def par_mul(p: dict, q: dict) -> dict:
+
+class Parity(Mapping):
+    """An immutable parity: source -> -1 (odd) or 0 (mixed), even where absent, held as two bit masks over the source
+    names (`bitmask.Registry`). A deep network's tensors carry O(depth) sources each, so the algebra below is word
+    arithmetic rather than a walk over them. Built from any such mapping by `of`; equal only to a `Parity` (compare
+``dict(p)`` with a dict); pickled by its entries."""
+    __slots__ = ("odd", "mixed")
+
+    def __init__(self, odd: int = 0, mixed: int = 0):
+        self.odd, self.mixed = odd, mixed
+
+    @staticmethod
+    def of(p: Mapping) -> "Parity":
+        if isinstance(p, Parity):
+            return p
+        if any(not isinstance(s, str) or isinstance(v, bool) or v not in (-1, 0) for s, v in p.items()):
+            raise ValueError(f"a parity maps source names to -1 (odd) or 0 (mixed), got {dict(p)}")
+        return Parity(_SOURCES.mask(s for s, v in p.items() if v == -1), _SOURCES.mask(s for s, v in p.items() if v == 0))
+
+    def __getitem__(self, s: str) -> int:
+        if _SOURCES.has(self.odd, s):
+            return -1
+        if _SOURCES.has(self.mixed, s):
+            return 0
+        raise KeyError(s)
+
+    def __iter__(self):
+        return iter(_SOURCES.members(self.odd | self.mixed))
+
+    def __len__(self) -> int:
+        return (self.odd | self.mixed).bit_count()
+
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, Parity):
+            return NotImplemented
+        return self.odd == other.odd and self.mixed == other.mixed
+
+    def __hash__(self) -> int:
+        return hash((self.odd, self.mixed))
+
+    def __reduce__(self):
+        return Parity.of, (dict(self),)
+
+    def __repr__(self) -> str:
+        return repr(dict(self))
+
+    def without(self, mask: int) -> "Parity":
+        """The parity with the sources of ``mask`` dropped."""
+        return Parity(self.odd & ~mask, self.mixed & ~mask)
+
+
+def par_mul(p: Mapping, q: Mapping) -> Parity:
     """Parity of a product (0 absorbs)."""
-    out = {}
-    for s in p.keys() | q.keys():
-        v = p.get(s, 1) * q.get(s, 1)
-        if v != 1:
-            out[s] = v
-    return out
+    p, q = Parity.of(p), Parity.of(q)
+    mixed = p.mixed | q.mixed
+    return Parity((p.odd ^ q.odd) & ~mixed, mixed)
 
 
-def par_merge(p: dict, q: dict) -> dict:
+def par_merge(p: Mapping, q: Mapping) -> Parity:
     """Parity of a sum: the common parity per source, else mixed."""
-    out = {}
-    for s in p.keys() | q.keys():
-        a, b = p.get(s, 1), q.get(s, 1)
-        v = a if a == b else 0
-        if v != 1:
-            out[s] = v
-    return out
+    p, q = Parity.of(p), Parity.of(q)
+    mixed = p.mixed | q.mixed | (p.odd ^ q.odd)
+    return Parity(p.odd & q.odd & ~mixed, mixed)
 
 
-def par_generic(*ps: dict) -> dict:
+def par_generic(*ps: Mapping) -> Parity:
     """Parity of a general nonlinear function of the arguments: even only where all are even."""
-    out = {}
-    for p in ps:
-        for s, v in p.items():
-            if v != 1:
-                out[s] = 0
-    return out
+    mixed = 0
+    for p in map(Parity.of, ps):
+        mixed |= p.odd | p.mixed
+    return Parity(0, mixed)
 
 
-def par_even(p: dict) -> dict:
+def par_even(p: Mapping) -> Parity:
     """Parity of f'(x) for an odd function f: odd sources become even, mixed stay mixed."""
-    return {s: v for s, v in p.items() if v == 0}
+    return Parity(0, Parity.of(p).mixed)
 
 
-def odd_product(p: dict, q: dict) -> bool:
+def _odd_mask(p: Mapping, q: Mapping) -> int:
+    p, q = Parity.of(p), Parity.of(q)
+    return (p.odd ^ q.odd) & ~(p.mixed | q.mixed)
+
+
+def odd_product(p: Mapping, q: Mapping) -> bool:
     """Whether a * b is odd under some source, so that E[a b] = 0 exactly."""
-    return any(p.get(s, 1) * q.get(s, 1) == -1 for s in p.keys() | q.keys())
+    return bool(_odd_mask(p, q))
 
 
-def odd_sources(p: dict, q: dict) -> list[str]:
-    return sorted(s for s in p.keys() | q.keys() if p.get(s, 1) * q.get(s, 1) == -1)
+def odd_sources(p: Mapping, q: Mapping) -> list[str]:
+    return sorted(_SOURCES.members(_odd_mask(p, q)))
 
 
-def shared_sources(p: dict, q: dict) -> list[str]:
+def shared_sources(p: Mapping, q: Mapping) -> list[str]:
     """Sources both depend on (non-even in both): what can make E[a b] nonzero."""
-    return sorted(s for s in p.keys() & q.keys())
+    p, q = Parity.of(p), Parity.of(q)
+    return sorted(_SOURCES.members((p.odd | p.mixed) & (q.odd | q.mixed)))
+
+
+def source_mask(names) -> int:
+    """The bits of these source names (`Parity.without`)."""
+    return _SOURCES.mask(names)
 
 
 def grows(dims) -> bool:
@@ -130,7 +187,7 @@ class Contraction:
 
 @dataclass
 class InitProvenance:
-    parity: dict[str, dict] = field(default_factory=dict)            # tensor -> parity at init
+    parity: dict[str, Parity] = field(default_factory=dict)          # tensor -> parity at init
     transposes: dict[str, set] = field(default_factory=dict)         # tensor -> W^T products it depends on
     contractions: list[Contraction] = field(default_factory=list)
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
@@ -142,7 +199,7 @@ class Sweep:
     of the vectors fed to each weight (by (parameter, transposed use)), and the current op's transpose history (the
     W^T products its inputs depend on; a rule adds its own use)."""
     out: InitProvenance
-    fed: dict[tuple, dict] = field(default_factory=dict)
+    fed: dict[tuple, Parity] = field(default_factory=dict)
     hist: set = field(default_factory=set)
 
 
@@ -156,16 +213,16 @@ def init_provenance(graph: Graph) -> InitProvenance:
     sweep = Sweep(out)
     for t in graph.tensors.values():
         if t.producer is None:
-            par[t.name], trans[t.name] = {}, set()
+            par[t.name], trans[t.name] = Parity(), set()
     for op in graph.ops:
         xs = [par[t.name] for t in op.inputs]
         sweep.hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
-        par[op.output.name] = of(op).init_parity(op, xs, sweep)
+        par[op.output.name] = Parity.of(of(op).init_parity(op, xs, sweep))
         trans[op.output.name] = sweep.hist
     return out
 
 
-def source(name: str) -> dict:
+def source(name: str) -> Parity:
     """Parity of a random init object: odd under flipping it (key ``name``: the exact symmetry, which propagates
     through everything computed from it) and under flipping its own values only (key ``name~``). In the
     infinite-width limit the Gaussian part Z-hat^{Wx} of a product with a two-sided growing W is a leaf of W's
@@ -174,19 +231,15 @@ def source(name: str) -> dict:
     E[h x]). So the own-values flip of a source K != W fixes every W-leaf, and that of W negates all of them; both
     preserve the joint law, and the own-values flip does not pass through such products (`init_provenance`). Both
     keys are symmetries of the limit; a moment odd under either is exactly zero there."""
-    return {name: -1, name + OWN: -1}
+    return Parity(_SOURCES.mask((name, name + OWN)))
 
 
-OWN = "~"
-
-
-def without_own(p: dict) -> dict:
+def without_own(p: Mapping) -> Parity:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
-    return {k: v for k, v in p.items() if not k.endswith(OWN)}
+    return Parity.of(p).without(_SOURCES.marked)
 
 
-
-def zdot_parity(fed: dict, x: dict, fed_leaf: dict) -> dict:
+def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:
     """Parity of a Z-dot term of W x (x passed through W^T): sum_f f E[dZ^x / dZ-hat^{W^T f}], a fed vector f times a
     coefficient that flips with x and with the Gaussian Z-hat^{W^T f} (parity ``fed_leaf``). Under an exact flip this is
     x's parity times W's (as the Gaussian part); under an own-values flip it is f's times x's, which the fed vector's
