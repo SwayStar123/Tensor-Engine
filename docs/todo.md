@@ -882,15 +882,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22). A held-out
       fixed-β batch check exceeded the regression tolerance: noise or a real failure of the rule; settle which.
 
-    6. **Adam feature learning (formalization).** Proved for `B = d = 1`, one repeated input (`docs/done.md`
-       2026-10-25): the width-limit row `rsA` moves at step t+1 on a positive-measure set of rows exactly when
-       `θ t ≠ 0 ∨ (b1 > 0 ∧ some earlier θ ≠ 0)`; the executed width-n run's per-step movement converges to a positive
-       constant when `dloss 0 0 ≠ 0` and `b1 > 0 ∨ θ*_t ≠ 0` (SiLU/GELU; ReLU also needs bounded ℓ' and HLimit's
-       small-lr no-atom condition). Open:
+    6. **Adam feature learning (formalization).** Proved for `B = 1`, any `d`, one repeated input (`docs/done.md`
+       2026-10-28): the width-limit row `rsA` moves at step t+1 on a positive-measure set of rows exactly when
+       `θ t ≠ 0 ∨ (b1 > 0 ∧ some earlier θ ≠ 0)`; the executed width-n run's per-step movement converges to a constant
+       that is positive exactly under that condition on `thetaStarA`, else 0 (SiLU/GELU; ReLU also needs bounded ℓ' and
+       HLimit's small-lr no-atom condition). Open:
        - cumulative movement `Z_t ≠ Z_0` (the quantity `HLimit` ties to `trajA`) for every θ: the large-`Z_0` limit
          is a function `F(v_0)` whose large-`|v_0|` term `Σ tailA` can vanish (e.g. `b1 = 0`, `θ_1 = −θ_0`),
          so `F ≢ 0` needs another argument;
-       - general `d` with `B = 1`; `B > 1` (six-input batch counterexample: prove the conjectured population
+       - `B > 1` (six-input batch counterexample: prove the conjectured population
          cancellation as an exact every-step width-limit invariant; the finite-width regression reports only
          fitted slopes);
        - leaky ReLU and scaled activations (`φ z / z → c > 0` suffices; the proof uses `c = 1`);

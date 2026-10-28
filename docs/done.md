@@ -1,4 +1,9 @@
 # Done
+- **P0.11.6 Adam feature learning, any input dimension (2026-10-28).** With `B = 1` every hidden-gradient coordinate
+  is `H_s x_j/√d` with `H_s` common, so the first moments are `M x_j/√d` and the pre-activation step is a positive
+  multiple of `−M`; the `d = 1` results become `d`-general (`rsA_one_*`, `adam_moving_event_iff`). The mean-square
+  integral and the executed `*_adam_feature_moves` are now iffs: the limit is positive exactly when
+  `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)`, else 0.
 - **P0.11.6 Adam feature learning, every finite step (2026-10-25).** For `B = d = 1` and one repeated input, Lean
   proves the drift bound (L2), positivity of the large-tail momentum term (L3 without its explicit constant;
   `exists_mLim_ne`), continuity of `rsA` in its row and the large-`Z_0` limits; the event is an open neighbourhood of a

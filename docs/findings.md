@@ -308,10 +308,10 @@ n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
-For `B = d = 1` and one repeated input, the width-limit row moves at step t+1 on a positive-measure set iff
-θ_t ≠ 0 ∨ (β₁ > 0 ∧ an earlier θ ≠ 0) (`adam_moving_event_iff`, Lean; positivity only, from a far-tail event); for the
-executed run this gives sufficiency (SiLU/GELU; ReLU under small lr and bounded ℓ'). Cumulative movement for every
-history and a generic batch criterion remain open.
+For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t+1 on a positive-measure set iff
+θ_t ≠ 0 ∨ (β₁ > 0 ∧ an earlier θ ≠ 0) (`adam_moving_event_iff`, Lean; positivity only, from a far-tail event); the
+executed run's per-step movement has a positive limit exactly under this condition on θ*, else limit 0 (SiLU/GELU;
+ReLU under small lr and bounded ℓ'). Cumulative movement for every history and a generic batch criterion remain open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale, stated (`attained step magnitude`) for every damped update; trained attainment reduces to a nonvanishing

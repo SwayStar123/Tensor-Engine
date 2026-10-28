@@ -785,9 +785,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `calculus.Elementwise.execute` with EMA moments and bias correction,
   `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
-  rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below). Every later Adam step, `B = d = 1`: the row moves on a positive-measure set iff the gradient history allows it
-  (`adam_moving_event_iff`) and the executed run's per-step movement has a positive limit (`*_adam_feature_moves`,
-  `Training/AdamMove*.lean`); cumulative movement and `B > 1` open. Adam / Muon / relu on an n×n hidden matrix
+  rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below).
+  Every later Adam step, `B = 1`, any `d`: the row moves on a positive-measure set iff the gradient history allows it
+  (`adam_moving_event_iff`) and the executed run's per-step movement has a positive limit iff the same holds for θ*
+  (`*_adam_feature_moves`, `Training/AdamMove*.lean`); cumulative movement and `B > 1` open. Adam / Muon / relu on an n×n hidden matrix
   over T steps: the sections below
 
 ## L4 — stability (`claims/stability.py`)
