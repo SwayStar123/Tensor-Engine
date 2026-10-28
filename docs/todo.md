@@ -831,6 +831,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
     - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
       (Modula's manifold Muon, a tangent-space dual ascent) is open;
+    - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
+      against each tensor's scaling exponents give, per group:
+      - update stagnation under low-precision weights (per width / depth / schedule tail);
+      - stochastic rounding as a noise source in `sde`;
+      - range (fp16 loss scale per group, fp8 drift per gauge);
+      - accumulation error (Higham–Mary √K·u, a stated assumption).
+      Crossings are evaluated at the user's base constants. The results become lint checks.
+      Pathwise effects (cloud task 17):
+      - exact arithmetic is an unstated assumption of the exact-zero / deadlock / onset claims; rounding-seeded escape
+        takes ln(1/u)/λ;
+      - compounding bias (Adam's v in low precision) feeding back into the dynamics;
+      - hypothesis: under μP, function-space divergence between precisions is O(n^-1/2);
+      - the run-to-run noise floor for the JUPITER protocol.
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
         max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias
