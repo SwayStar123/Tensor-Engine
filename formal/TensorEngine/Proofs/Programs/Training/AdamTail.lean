@@ -101,18 +101,20 @@ private lemma tailA_mul_tailP_nonneg {β₁ β₂ : ℝ} (θ : ℕ → ℝ) (q :
   exact div_nonneg (div_nonneg (mul_nonneg (sub_nonneg.2 h₁'.le) (mul_self_nonneg _)) hb.le)
     (div_nonneg (Real.sqrt_nonneg _) (Real.sqrt_nonneg _))
 
-private lemma tailP_of_prefix_zero (β₁ : ℝ) (θ : ℕ → ℝ) {q : ℕ} (h : ∀ j < q, θ j = 0) :
+/-- With θ zero before q, the first-moment EMA at q is θ q. -/
+lemma tailP_of_prefix_zero (β₁ : ℝ) (θ : ℕ → ℝ) {q : ℕ} (h : ∀ j < q, θ j = 0) :
     tailP β₁ θ q = θ q := by
   rw [tailP, sum_range_succ, sum_eq_zero fun j hj => by simp [h j (mem_range.1 hj)]]
   simp
 
-private lemma tailD_of_prefix_zero (β₂ : ℝ) (θ : ℕ → ℝ) {q : ℕ} (h : ∀ j < q, θ j = 0) :
+/-- With θ zero before q, the second-moment EMA at q is (1 - β₂) θ q². -/
+lemma tailD_of_prefix_zero (β₂ : ℝ) (θ : ℕ → ℝ) {q : ℕ} (h : ∀ j < q, θ j = 0) :
     tailD β₂ θ q = (1 - β₂) * θ q ^ 2 := by
   rw [tailD, sum_range_succ, sum_eq_zero fun j hj => by simp [h j (mem_range.1 hj)]]
   simp
 
 /-- At the first nonzero `θ q`, the term `tailA * tailP` is positive. -/
-private lemma tailA_mul_tailP_pos {β₁ β₂ : ℝ} (θ : ℕ → ℝ) {q : ℕ} (h₁ : 0 ≤ β₁) (h₁' : β₁ < 1) (h₂ : 0 ≤ β₂)
+lemma tailA_mul_tailP_pos {β₁ β₂ : ℝ} (θ : ℕ → ℝ) {q : ℕ} (h₁ : 0 ≤ β₁) (h₁' : β₁ < 1) (h₂ : 0 ≤ β₂)
     (h₂' : β₂ < 1) (hq : θ q ≠ 0) (h : ∀ j < q, θ j = 0) : 0 < tailA β₁ β₂ θ q * tailP β₁ θ q := by
   have hb : 0 < 1 - β₁ ^ (q + 1) := sub_pos.2 (pow_lt_one₀ h₁ h₁' q.succ_ne_zero)
   have hs : 0 < Real.sqrt (1 - β₂ ^ (q + 1)) :=
