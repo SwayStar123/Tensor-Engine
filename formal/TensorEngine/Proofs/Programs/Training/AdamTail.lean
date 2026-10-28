@@ -126,6 +126,22 @@ private lemma tailA_mul_tailP_pos {β₁ β₂ : ℝ} (θ : ℕ → ℝ) {q : �
       div_pos (div_pos (mul_pos (sub_pos.2 h₁') (mul_self_pos.2 hq)) hb) (div_pos hD hs)
     _ = _ := by ring
 
+/-- The first term `tailA * tailP` at `q = 0` is `|θ 0|`. -/
+private lemma tailA_mul_tailP_zero {β₁ β₂ : ℝ} (θ : ℕ → ℝ) (h₁' : β₁ < 1) (h₂' : β₂ < 1) :
+    tailA β₁ β₂ θ 0 * tailP β₁ θ 0 = |θ 0| := by
+  by_cases h : θ 0 = 0
+  · simp [tailA, tailP, tailD, h]
+  have hc : 1 - β₁ ≠ 0 := (sub_pos.2 h₁').ne'
+  have hs : Real.sqrt (1 - β₂) ≠ 0 := (Real.sqrt_pos.2 (sub_pos.2 h₂')).ne'
+  have hD : Real.sqrt (tailD β₂ θ 0) = Real.sqrt (1 - β₂) * |θ 0| := by
+    rw [tailD, sum_range_one, ← Real.sqrt_sq_eq_abs, ← Real.sqrt_mul (sub_pos.2 h₂').le]
+    simp
+  have ha : |θ 0| ≠ 0 := abs_ne_zero.2 h
+  rw [tailA, hD]
+  simp only [tailP, sum_range_one, zero_add, pow_one, Nat.sub_self, pow_zero, one_mul]
+  field_simp
+  rw [sq_abs]
+
 /-- With `β₁ > 0` and a nonzero gradient before `t`, the sum of the terms `β₁^(t-q) tailA tailP` is positive. -/
 private lemma tail_sum_pos {β₁ β₂ : ℝ} (θ : ℕ → ℝ) (t : ℕ) (h₁ : 0 < β₁) (h₁' : β₁ < 1) (h₂ : 0 ≤ β₂)
     (h₂' : β₂ < 1) (hq : ∃ q < t, θ q ≠ 0) :
@@ -142,6 +158,17 @@ private lemma tail_sum_pos {β₁ β₂ : ℝ} (θ : ℕ → ℝ) (t : ℕ) (h�
   refine lt_of_lt_of_le (mul_pos (pow_pos h₁ (t - Nat.find hex)) hpos) ?_
   exact single_le_sum (f := fun q => β₁ ^ (t - q) * (tailA β₁ β₂ θ q * tailP β₁ θ q))
     (fun q _ => mul_nonneg (pow_nonneg h₁.le _) (tailA_mul_tailP_nonneg θ q h₁.le h₁')) (mem_range.2 hlt)
+
+/-- L3: the readout-learning term of the limit hidden first moment is at least `η β₁^t |θ 0|`. Verifies the
+`non-lazy tensors` desideratum's nondegeneracy witness under Adam (`adam_moving_event_iff`). -/
+theorem tail_sum_ge {β₁ β₂ : ℝ} (η : ℝ) (θ : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) (hη : 0 ≤ η) (h₁ : 0 ≤ β₁)
+    (h₁' : β₁ < 1) (h₂' : β₂ < 1) :
+    η * (β₁ ^ t * |θ 0|) ≤ η * ∑ q ∈ range t, β₁ ^ (t - q) * (tailA β₁ β₂ θ q * tailP β₁ θ q) := by
+  refine mul_le_mul_of_nonneg_left ?_ hη
+  have := single_le_sum (f := fun q => β₁ ^ (t - q) * (tailA β₁ β₂ θ q * tailP β₁ θ q))
+    (fun q _ => mul_nonneg (pow_nonneg h₁ _) (tailA_mul_tailP_nonneg θ q h₁ h₁')) (mem_range.2 ht)
+  simpa [tailA_mul_tailP_zero θ h₁' h₂'] using this
+
 private lemma tailP_zero_beta (θ : ℕ → ℝ) (t : ℕ) : tailP 0 θ t = θ t := by
   unfold tailP
   rw [sum_eq_single t]

@@ -254,6 +254,7 @@ namespace TensorEngine
 #print axioms Programs.Training.adam_momentum_hat_step
 #print axioms Programs.Training.adam_momentum_hat_weights_sum
 #print axioms Programs.Training.adam_momentum_hat_weight_ge
+#print axioms Programs.Training.tail_sum_ge
 #print axioms Programs.Training.relu_adam_feature_integral_pos
 #print axioms Programs.Training.silu_adam_feature_integral_pos
 #print axioms Programs.Training.gelu_adam_feature_integral_pos
