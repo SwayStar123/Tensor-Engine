@@ -466,7 +466,7 @@ def test_one_active_unit_window_grows_like_eps_to_the_minus_half():
 
 def test_proved_per_block_bounds_cover_the_shipped_moments():
     """mu_2 - 1 <= c'^2 (M2 + c' M3) and lambda - 1 >= -c'^2 (Lambda2 + c' Lambda3) on shipped samples (4 SE)."""
-    (square, mean, _, _), (upper, lower) = per_block_measurement(8, 64, 0, rows=256)
+    (square, mean, _, _), (upper, lower) = per_block_measurement(32, 64, 0, rows=128)
 
     assert square[0] + 4 * square[1] <= upper
     assert mean[0] - 4 * mean[1] >= lower

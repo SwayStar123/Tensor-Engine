@@ -454,15 +454,16 @@ def init_measurement(widths, depths, seeds):
                 yield (width, depth, seed, *init_statistics(model, x), *nulls)
 
 
-def per_block_measurement(width: int, depth: int, seed: int, rows: int = 512):
+def per_block_measurement(width: int, depth: int, seed: int, rows: int = 512, eps: float = 1e-12):
     """Measured per-block moments at c' = c/(1-c), each as (mean, SE) over i.i.d. rows: (E|Ãe|^2 - 1)/c'^2,
-    (lambda - 1)/c'^2, the exact coefficients M2 and Lambda2; then the proved M2 + c' M3 and -(Lambda2 + c' Lambda3)."""
+    (lambda - 1)/c'^2, the exact coefficients M2 and Lambda2; then the proved M2 + c' M3 and -(Lambda2 + c' Lambda3)
+    at branch ``eps`` (the shipped 1e-12)."""
     c = depth ** -0.5
     cp = c / (1 - c)
     samples = frame_samples(width, depth, max(1, rows // depth), seed)
     column = dict(zip(SAMPLE_COLUMNS, samples.T, strict=True))
     measured = [(column["square"] - 1) / cp ** 2, (column["mean"] - 1) / cp ** 2, column["M2"], column["Lambda2"]]
-    bounds = per_block_bounds(width, cp, branch_derivative_moments(width, 1e-12))
+    bounds = per_block_bounds(width, cp, branch_derivative_moments(width, eps))
     return ([(float(value.mean()), float(value.std() / len(value) ** 0.5)) for value in measured],
             (bounds["M2"] + cp * bounds["M3"], -bounds["Lambda2"] - cp * bounds["Lambda3"]))
 
