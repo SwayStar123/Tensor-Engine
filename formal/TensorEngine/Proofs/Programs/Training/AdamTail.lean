@@ -161,8 +161,9 @@ private lemma tail_sum_pos {β₁ β₂ : ℝ} (θ : ℕ → ℝ) (t : ℕ) (h�
   exact single_le_sum (f := fun q => β₁ ^ (t - q) * (tailA β₁ β₂ θ q * tailP β₁ θ q))
     (fun q _ => mul_nonneg (pow_nonneg h₁.le _) (tailA_mul_tailP_nonneg θ q h₁.le h₁')) (mem_range.2 hlt)
 
-/-- L3: the readout-learning term of the limit hidden first moment is at least `η β₁^t |θ 0|`. Verifies the
-`non-lazy tensors` desideratum's nondegeneracy witness under Adam (`adam_moving_event_iff`). -/
+/-- L3: the readout-learning term of the limit hidden first moment is at least `η β₁^t |θ 0|`. The quantitative form
+of L3 (task 13): `t` indexes `mLim … (t + 1)`, so this is η β₁^(t'−1)|θ 0| at step t' = t + 1.
+`adam_moving_event_iff` needs only positivity (`tail_sum_pos`). -/
 theorem tail_sum_ge {β₁ β₂ : ℝ} (η : ℝ) (θ : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) (hη : 0 ≤ η) (h₁ : 0 ≤ β₁)
     (h₁' : β₁ < 1) (h₂' : β₂ < 1) :
     η * (β₁ ^ t * |θ 0|) ≤ η * ∑ q ∈ range t, β₁ ^ (t - q) * (tailA β₁ β₂ θ q * tailP β₁ θ q) := by

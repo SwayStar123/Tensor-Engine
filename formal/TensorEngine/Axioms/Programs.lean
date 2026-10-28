@@ -265,6 +265,11 @@ namespace TensorEngine
 #print axioms Programs.Training.silu_adam_cumulative_moving_event_iff
 #print axioms Programs.Training.gelu_adam_cumulative_moving_event_iff
 #print axioms Programs.Training.adam_cumulative_meanSquare_pos_iff
+#print axioms Programs.Training.adam_moving_event_iff_beta_zero
+#print axioms Programs.Training.adam_feature_moves_pos_of_rule
+#print axioms Programs.Training.relu_adam_feature_moves_pos
+#print axioms Programs.Training.silu_adam_feature_moves_pos
+#print axioms Programs.Training.gelu_adam_feature_moves_pos
 #print axioms Programs.Training.relu_adam_feature_integral_pos
 #print axioms Programs.Training.silu_adam_feature_integral_pos
 #print axioms Programs.Training.gelu_adam_feature_integral_pos

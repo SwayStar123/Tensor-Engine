@@ -390,11 +390,7 @@ theorem rsA_one_second_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (
 theorem rsA_one_second_moment_nonneg (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (t : ℕ) (θ : ℕ → ℝ)
     (r : Fin (d + 1) → ℝ) (j : Fin d) :
     0 ≤ (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).N j := by
-  cases t with
-  | zero => simp [rsA]
-  | succ t =>
-      rw [((rsA_one_step φ φ' η ε β₁ β₂ x t θ r).1 j).2]
-      exact Real.sqrt_nonneg _
+  cases t <;> simp [rsA, Real.sqrt_nonneg]
 
 /-- The hidden denominator accumulator of coordinate `j` is the nonnegative square root of its finite second-moment
 history. -/
@@ -450,12 +446,7 @@ theorem rsA_one_readout_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ �
         rw [(rsA_one_readout_step φ φ' η ε β₁ β₂ x s θ r).2.1]
         exact Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂.le (sq_nonneg _))
           (mul_nonneg (sub_nonneg.mpr hβ₂'.le) (sq_nonneg _)))) t
-  rw [← hsq, Real.sqrt_sq]
-  cases t with
-  | zero => simp [rsA]
-  | succ t =>
-      rw [(rsA_one_readout_step φ φ' η ε β₁ β₂ x t θ r).2.1]
-      exact Real.sqrt_nonneg _
+  rw [← hsq, Real.sqrt_sq (by cases t <;> simp [rsA, Real.sqrt_nonneg])]
 
 /-- L1: with batch 1 and one repeated input, on the executable Adam domain, the pre-activation displacement is the
 sum of bias-corrected coordinate directions written entirely in finite gradient histories; the bias corrections and
