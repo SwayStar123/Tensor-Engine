@@ -13,7 +13,9 @@ readout scale ($R_{ij}=\Theta(n^{-1/2})$ included) and any logit-function cotang
 \|q\|\|h\|$ and step-1 (A1), with $O_p(n^{-1/2})$ errors (paper proofs; the finite-dimensional steps in Lean) (supersedes the $n^{-1/3}$ sign-flip route). Refutes the earlier
 note's premise (a): $\langle e,h\rangle$ equals the trained cross-entropy gap minus its init value, so a trained cotangent is not a
 small perturbation of the reference one whenever that gap is Θ(1). Open: the trained width limit's nonvanishing, deriving
-the spectral (Kronecker / Orthogonal) case, the batch ratio (`docs/research/gain_cotangent_nondegeneracy.md`).
+the spectral (Kronecker / Orthogonal) case (`docs/research/gain_cotangent_nondegeneracy.md`). Batch (2026-10-28):
+alignment holds with $\psi_V=\min_{x\in\operatorname{span}h_b}\|x\|_1/(\sqrt n\|x\|_2)$ in place of κ; per-input κ is not
+enough (near-identical inputs with opposite labels drive the ratio to 0).
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 

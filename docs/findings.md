@@ -309,13 +309,14 @@ n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t+1 on a positive-measure set iff
-θ_t ≠ 0 ∨ (β₁ > 0 ∧ an earlier θ ≠ 0) (`adam_moving_event_iff`, Lean; positivity only, from a far-tail event); the
-executed run's per-step movement has a positive limit exactly under this condition on θ*, else limit 0 (SiLU/GELU;
-ReLU under small lr and bounded ℓ'). Cumulative movement for every history and a generic batch criterion remain open.
+θ_t ≠ 0 ∨ (β₁ > 0 ∧ an earlier θ ≠ 0), and cumulatively (φ(Z_t) ≠ φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity
+only, from far-tail events); the executed run's movements have positive limits exactly under these conditions on θ*,
+else limit 0 (SiLU/GELU; ReLU under small lr and bounded ℓ'). The large-|v₀| route to cumulative movement fails (Σ tailA
+can vanish); the proof uses the kink of the limit at v₀ = 0. A generic batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
-readout scale, stated (`attained step magnitude`) for every damped update; trained attainment reduces to a nonvanishing
-width limit, open. The reference-cotangent premise fails for trained weights ([log](findings_log.md#2026-10-25--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)).
+readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
+update; trained attainment reduces to a nonvanishing width limit, open. The reference-cotangent premise fails for trained weights ([log](findings_log.md#2026-10-25--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)).
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 Injective fixed-entry feature selection has backward moment exponent equal to its output/input logical-size ratio;

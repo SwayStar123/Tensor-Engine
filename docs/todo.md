@@ -874,26 +874,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated
        (`attained step magnitude`, every damped update), not on cotangent alignment
        (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any readout
-       scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Open: trained
-       nonvanishing $P(Z^{g_T}\ne0)>0$ (M1/M2); deriving the Kronecker / Orthogonal case (stated); the batch ratio; the
+       scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch
+       (fixed B): alignment under the input-span spread $\psi_V$, step-1 attainment iff the aggregated cotangent is
+       $\Theta(1)$ on a fixed energy share. Open: trained nonvanishing $P(Z^{g_T}\ne0)>0$ (M1; M2 reduces to the newest
+       readout update, missing lemma in the note); deriving the Kronecker / Orthogonal case (stated); growing B; the
        gain-only GPU sweep (JUPITER Slurm bundle).
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
       measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22). A held-out
       fixed-β batch check exceeded the regression tolerance: noise or a real failure of the rule; settle which.
 
-    6. **Adam feature learning (formalization).** Proved for `B = 1`, any `d`, one repeated input (`docs/done.md`
-       2026-10-28): the width-limit row `rsA` moves at step t+1 on a positive-measure set of rows exactly when
-       `θ t ≠ 0 ∨ (b1 > 0 ∧ some earlier θ ≠ 0)`; the executed width-n run's per-step movement converges to a constant
-       that is positive exactly under that condition on `thetaStarA`, else 0 (SiLU/GELU; ReLU also needs bounded ℓ' and
-       HLimit's small-lr no-atom condition). Open:
-       - cumulative movement `Z_t ≠ Z_0` (the quantity `HLimit` ties to `trajA`) for every θ: the large-`Z_0` limit
-         is a function `F(v_0)` whose large-`|v_0|` term `Σ tailA` can vanish (e.g. `b1 = 0`, `θ_1 = −θ_0`),
-         so `F ≢ 0` needs another argument;
-       - `B > 1` (six-input batch counterexample: prove the conjectured population
-         cancellation as an exact every-step width-limit invariant; the finite-width regression reports only
-         fitted slopes);
-       - leaky ReLU and scaled activations (`φ z / z → c > 0` suffices; the proof uses `c = 1`);
+    6. **Adam feature learning (formalization).** Done for batch 1, any `d`, one repeated input (`docs/done.md`
+       2026-10-28): per-step and cumulative movement iffs, limit and executed run. Open:
+       - `B > 1`: no common gradient direction, so no iff in θ alone; the six-input batch counterexample's
+         population cancellation as an exact every-step width-limit invariant (the finite-width regression reports
+         only fitted slopes);
+       - activations without a linear tail (tanh, sigmoid, relu6, sin, ...): the far-tail event needs `φ(z)/z → 1`,
+         `φ' → 1` (`TailAct`; softplus, hardswish, identity satisfy it but have no Lean op);
        - any uniform-in-t floor needs a coercivity or persistent-innovation condition (external, unverified
          flat-loss example with `E_t / E_1 → 0`); TP IVb's false Lemma 3.1.5 cannot supply it (`docs/papers/tp4b.md`
          9a). The certified event is in the far tail: positivity only, no constant.

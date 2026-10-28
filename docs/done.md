@@ -1,20 +1,16 @@
 # Done
-- **P0.11.6 Adam feature learning, any input dimension (2026-10-28).** With `B = 1` every hidden-gradient coordinate
-  is `H_s x_j/√d` with `H_s` common, so the first moments are `M x_j/√d` and the pre-activation step is a positive
-  multiple of `−M`; the `d = 1` results become `d`-general (`rsA_one_*`, `adam_moving_event_iff`). The mean-square
-  integral and the executed `*_adam_feature_moves` are now iffs: the limit is positive exactly when
-  `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)`, else 0.
-- **P0.11.6 Adam feature learning, every finite step (2026-10-25).** For `B = d = 1` and one repeated input, Lean
-  proves the drift bound (L2), positivity of the large-tail momentum term (L3 without its explicit constant;
-  `exists_mLim_ne`), continuity of `rsA` in its row and the large-`Z_0` limits; the event is an open neighbourhood of a
-  far-tail point, not an explicit box. `adam_moving_event_iff` characterises a positive-measure moving event of `rsA`
-  at every step under executable hyperparameters; `*_adam_feature_moves` give the executed run's per-step mean-square
-  movement a positive in-probability limit when `dloss 0 0 ≠ 0` and `β₁ > 0 ∨ θ*_t ≠ 0` (SiLU/GELU; ReLU also needs
-  bounded ℓ' and the small-lr no-atom condition). Cumulative movement and `B > 1` stay open.
-
-- **Gain lr attainment (2026-10-25).** `attained step magnitude` stated by damped `Elementwise` (every onset),
-  `Rotated`, `Kronecker` and `Orthogonal`; init alignment and step-1 attainment proved on paper for any readout scale, Adam magnitude / pairing lemmas in
-  Lean (`Training/AdamStep.lean`); the trained reference-cotangent premise refuted
+- **P0.11.6 Adam feature learning at every step; gain lr attainment (2026-10-28, task 13).** Lean, width-limit row
+  `rsA`, batch 1, any `d`, one repeated input, `0 ≤ β₁ < 1`, `0 < β₂ < 1`, `ε, η > 0`: step t+1 moves the feature on a
+  positive-measure set iff `θ_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ_q ≠ 0)` (`adam_moving_event_iff`); the cumulative movement
+  `φ(Z_t) ≠ φ(Z_0)` iff `∃ q < t, θ_q ≠ 0` (`adam_cumulative_moving_event_iff`: the large-`Z_0` limit `zLim` is not
+  identically 0 in `v_0`, by isolated zeros at its `v|v|` kink, `exists_zLim_ne`). Mean-square integral iffs; the
+  executed width-n run's per-step and cumulative movements converge in probability to constants positive exactly
+  under these conditions on `thetaStarA` (SiLU/GELU; ReLU also bounded ℓ' and the small-lr no-atom condition). L2
+  drift bound, L3 with its constant (`tail_sum_ge`); L4 is an open neighbourhood of a far-tail row, not a box.
+  Gain lr: rests on the step's attained magnitude, not cotangent alignment; `attained step magnitude` is stated for
+  every parameter whose update is damped (read off `damping_homogeneity`, so DUAL is covered). Proved on paper (independently
+  reviewed): init alignment and step-1 attainment for any readout scale and for a batch (`ψ_V` spread, Lemma S in
+  Lean: `col_norm_sum_ge_spread`); the trained reference-cotangent premise fails
   (`docs/research/gain_cotangent_nondegeneracy.md`).
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
