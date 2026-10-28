@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+from scipy.integrate import quad
+from scipy.special import ndtr
 
 from experiments import normalized_stream_depth as experiment
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
@@ -303,15 +305,13 @@ def test_first_step_zdot_coefficients_are_linear_in_depth():
     depth = 9
     s = depth ** -0.5
     rho2 = (1 - s) ** 2 + s ** 2
-    _, c = experiment._first_step_variances(depth, np.zeros(depth), np.zeros(depth))
+    _, c = experiment._first_step_variances(depth)
     assert c == pytest.approx(-4 * np.sqrt(2) * s ** 3 * np.arange(depth + 1) / (np.pi * rho2), abs=1e-15)
 
 
 def _layer_kink_integrals(variance, c, s, lr):
     """E[(relu(U') - relu(U)) Q] - lr E[1[U>0] D Q] and E(relu(U') - relu(U))^2 - lr^2 E[1[U>0] D^2], U' = U + lr D on
     active units (D = N + sqrt(2) c Q - s sqrt(2/pi) sign Q) and U + lr N on inactive ones; U integrated exactly."""
-    from scipy.integrate import quad
-    from scipy.special import ndtr
 
     def density(x):
         return np.exp(-x * x / 2) / np.sqrt(2 * np.pi)
@@ -361,7 +361,6 @@ def _one_layer_movement(lr):
     """Width-limit first-step movement of h_1 at L = 1 (s = rho = 1, h_1 = u), exact in lr > 0 under the Z-dot rules:
     the branch b' = xi' + kappa G - lr beta' sign G with xi' Gaussian (variance E z'^2, covariance E z z' with b), the
     step da = -lr sign(Z - H) sign G, h_1' = Norm(u' + da (u' - H))."""
-    from scipy.special import ndtr
     p0 = 1 / np.sqrt(2 * np.pi)
     e = lr * np.sqrt(2 / np.pi)                    # an active unit's pre-activation moves by -e sign Q
     tail, first = 1 - ndtr(e), p0 * np.exp(-e * e / 2)
@@ -390,7 +389,7 @@ def test_kink_coefficient_matches_a_direct_one_layer_computation():
 
 def test_kink_coefficient_is_the_exact_derivative_and_has_its_depth_limit():
     depth = 8
-    variance, c = experiment._first_step_variances(depth, np.zeros(depth), np.zeros(depth))
+    variance, c = experiment._first_step_variances(depth)
     gamma, noise = experiment._kink_terms(variance[:-1], c[:-1], depth ** -0.5)
     shifted = [experiment._first_step_variances(depth, h * gamma, h * noise)[0][-1] for h in (-1, 0.3, 1)]
     # quadratic in the kink scale: the value at 0.3 is fixed by those at -1, 0, 1
@@ -402,3 +401,30 @@ def test_kink_coefficient_is_the_exact_derivative_and_has_its_depth_limit():
     values = [experiment.movement_kink_coefficient(int(L))[-1] for L in depths]
     limit = np.linalg.solve(np.c_[np.ones(3), s, s * s], values)[0]
     assert limit == pytest.approx(experiment.movement_kink_depth_limit(), abs=2e-4)
+
+
+@pytest.mark.parametrize("n, depth, seed", [(64, 4, 0), (128, 16, 3)])
+def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, seed):
+    """At lr = 1e-7 the shipped step's kink term is below 1e-7 relative."""
+    model = experiment.build_case(n, depth, seed, "alpha_half")[0]
+    shipped = experiment.movement_profile(n, depth, seed, 1e-7)
+    assert experiment.linear_movement(model, depth)[1:] == pytest.approx(shipped[1:], rel=1e-6)
+    replaced = experiment.linear_movement(model, depth, experiment.REPLACEMENTS)
+    assert not np.allclose(replaced[1:], shipped[1:], rtol=1e-3)
+    with pytest.raises(ValueError, match="unknown replacements"):
+        experiment.linear_movement(model, depth, ("width",))
+
+
+def test_kink_fit_recovers_the_kink_and_curvature_coefficients():
+    rates = np.array([0.0005, 0.005, 0.01, 0.02, 0.05])
+    k, j = -0.5, -4.0
+    rng = np.random.default_rng(0)
+    scale = 1 + 0.05 * rng.standard_normal(64)               # per-seed slope, shared by the rates (paired)
+    jitter = 1 + 1e-6 * rng.standard_normal((len(rates), 64))
+    moves = rates[:, None] * (1 + k * rates + j * rates ** 2)[:, None] * scale * jitter
+    fit = experiment.kink_fit(moves, rates, resamples=200)
+    reference = 1 + k * rates[0] + j * rates[0] ** 2        # y = (k + j (lr + lr_0)) / reference
+    assert (fit["k"], fit["j"]) == pytest.approx((k / reference, j / reference), rel=1e-4)
+    small = (k + j * (rates[1:3] + rates[0])) / reference
+    assert small.min() - 1e-6 <= fit["k_small"] <= small.max() + 1e-6
+    assert 0 < fit["k_se"] < 1e-3
