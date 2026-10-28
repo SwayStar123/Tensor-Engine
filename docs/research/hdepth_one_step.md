@@ -443,13 +443,10 @@ E m²/m∞² when it alone is replaced:
 
 - b agrees with the shipped table's fits (1.70±0.72, 2.66±0.81).
 - The finite-n fluctuations of the two RMS normalisations carry about all of μ; Jensen (v/2) and the overlaps are
-  smaller and negative. The groups do not add (5.6 + 2.6 − 0.7 = 7.5 against 6.6 together at L = 16), so the split is
-  only indicative.
-- Not derived. A forward-only delta method for the RMS fluctuations (σ̂² = ζ·χ²_n/n, ρ̂² = ρ²(1 + x), per-layer
-  scales in the recursion; scratch, not committed) gave 7.25 for the branch and 2.10 for the stream part at L = 16,
-  missing forward-only replacements of the same scratch diagnostic (8.6±0.2, 2.7±0.3; fresh seeds) by about 7 and
-  2 SE; it is not confirmed. The
-  backward (gradient-sign) part, the interactions and the rest are open.
+  smaller and negative. The groups may not add (5.6 + 2.6 − 0.7 = 7.5 against 6.6 together at L = 16, about 2 SE), so the
+  split is only indicative.
+- Not derived: an analytic account of the RMS-fluctuation terms (forward and backward), their interaction, and the
+  rest.
 - Reproduce: `linear_movements(128, L, range(N), [(), ("branch",), ("stream",), ("overlaps",), REPLACEMENTS])`.
 
 **lr non-linearity (derived 2026-10-28; same heuristic Z-dot framework, batch 1).**
