@@ -7,10 +7,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 |---|---|
 | 1 | done (#27) |
 | 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
-| 6, 10, 11, 12, 13, 14 | PRs open (#16, #38, #36, #34, #35, #39, #37); landing together through 19 |
+| 6, 10, 11 | PRs open (#16, #38, #36, #34); landing together through 19 |
 | 19 | integration train 3; start now |
 | 8 | start now (`lint()` is on master) |
-| 15, 16, 17 | start now if not already running |
+| 12–17 | in progress; not part of train 3 |
 | 18 | after 19 merges (remove the lr-free research) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
