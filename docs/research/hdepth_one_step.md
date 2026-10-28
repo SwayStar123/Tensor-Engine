@@ -636,7 +636,9 @@ tangent spaces at different states, so any projection mismatch between the initi
 Expanding a trained suffix by the locations at which `E_j` is selected, each term with `r` selections has norm at most
 `K^(r+1)` times the corresponding product of `||E_j||`. Summing the elementary symmetric polynomials gives
 `||prod_j (A_j + E_j)|| <= K prod_j (1 + K ||E_j||) <= K exp(K sum_j ||E_j||)`.
-Thus the coherent route requires `sum_j ||E_j|| <= M`.
+Thus the coherent route requires `sum_j ||E_j|| <= M`. Lean (any normed ring, `Proofs/StreamTransport/Insertion.lean`):
+`TensorEngine.StreamTransport.seg_add_eq_sum_powerset` (expansion), `norm_insertion_part_le` (`K^(r+1) e_r`),
+`norm_seg_add_le`, `norm_seg_add_le_exp`, `norm_seg_add_interval_le`.
 
 An interval bound on an *unweighted* sum of the `E_j` does not bound the product (each `E_j` is weighted by different
 prefixes and suffixes); the incoherent route needs the total norm `B_r` of all ordered `r`-insertion terms, giving
@@ -704,6 +706,10 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
    `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
    `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
+   Lean, `p = 2` (the case item 3 uses; empty intervals included):
+   `TensorEngine.StreamTransport.lintegral_sup_interval_sq_le_of_iIndep` (independent integrable factors in a Banach
+   algebra, mean `λ 1`), via `lintegral_runMax_sq_le` (Doob's L² inequality, derived from Mathlib's weak one) and
+   `lintegral_sup_interval_sq_le`.
 3. **Per-block moments (proof sketch).** `W_b -> -W_b` flips the first-order term `c(<e, Db e> - ρ)`
    (`ρ = <h, b>/n`); the second `c`-derivative (including that of `R_j`) is dominated by a polynomial `K(n, ε)` in
    `||W_b|| ||W_a||/√ε`. So `E|Ãe|^2, λ = 1 + O(E K c^2)` and, with `L c^2 = 1`,
@@ -863,8 +869,9 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
   `Omega_(j+1)`). With `R_(j+1)^T R_j - I = Omega_j - Omega_(j+1) + O(||Delta Omega_j|| (||Delta Omega_j|| +
   ||Omega_j||))` and `A_(>j) X A_(<j) - A_(>j+1) X A_(<j+1) = A_(>j+1)(D_(j+1) X - X D_j) A_(<j)`,
   `sum_j A_(>j)(Omega_j - Omega_(j+1))A_(<j)` equals two boundary terms (norm `<= 2 K max ||Omega|| = O(lambda)`)
-  minus `sum_j A_(>j+1)(D_(j+1) Omega_(j+1) - Omega_(j+1) D_j)A_(<j)`. Every `Delta Omega_j`, whatever its parity,
-  has telescoped away. In the remaining terms scalar parts of `D_j` cancel, and the identity parts give the commutator
+  minus `sum_(j<L-1) A_(>j+1)(D_(j+1) Omega_(j+1) - Omega_(j+1) D_j)A_(<j)` (boundary terms `A_(>0) Omega_0` and
+  `Omega_L A_(<L-1)`; Lean: `TensorEngine.StreamTransport.rotation_summation_by_parts`). Every `Delta Omega_j`,
+  whatever its parity, has telescoped away. In the remaining terms scalar parts of `D_j` cancel, and the identity parts give the commutator
   `P_(j+2)[P_(j+1), Omega_(j+1)]P_j = theta P_(j+2)(e_(j+1) d^T + d e_(j+1)^T)P_j` (`Omega_(j+1) = theta(d e^T -
   e d^T)`), which is `O(c lambda)` because `P_(j+2) e_(j+1)` and `e_(j+1)^T P_j` are the `O(c)` block increments,
   whose leading part `c N(F)` is odd in `W_b^(j+1)`, `W_b^j`; the `c Y_j` parts are odd likewise. These are the class

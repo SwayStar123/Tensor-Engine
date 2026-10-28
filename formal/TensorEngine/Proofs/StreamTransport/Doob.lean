@@ -54,7 +54,8 @@ theorem lintegral_runMax_sq_le [IsFiniteMeasure μ] {𝓕 : Filtration ℕ m0} {
     have hν : ∫⁻ ω, ENNReal.ofReal (runMax f n ω) ∂ν =
         ∫⁻ ω, ENNReal.ofReal (f n ω) * ENNReal.ofReal (runMax f n ω) ∂μ :=
       lintegral_withDensity_eq_lintegral_mul μ (hmeas n).ennreal_ofReal hM.ennreal_ofReal
-    rw [layer, ← hν, lintegral_eq_lintegral_meas_le ν (ae_of_all _ hM0) hM.aemeasurable, ← lintegral_const_mul' 2 _ (by simp)]
+    rw [layer, ← hν, lintegral_eq_lintegral_meas_le ν (ae_of_all _ hM0) hM.aemeasurable,
+      ← lintegral_const_mul' 2 _ (by simp)]
     exact setLIntegral_mono' measurableSet_Ioi weak
   -- `2 f M <= 2 f² + M²/2` pointwise, then absorb `X/2` (finite)
   have amgm : ∀ ω, 2 * (ENNReal.ofReal (f n ω) * ENNReal.ofReal (runMax f n ω)) ≤

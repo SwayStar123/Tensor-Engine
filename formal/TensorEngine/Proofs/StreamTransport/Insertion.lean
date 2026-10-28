@@ -92,13 +92,13 @@ theorem norm_seg_pick_le {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l 
       K ^ ((S ∩ range m).card + 1) * ∏ j ∈ S ∩ range m, ‖E j‖ := by
     intro m
     induction m with
-    | zero => intro k hk; simpa using hK 0 k hk
+    | zero => exact fun k hk => by simpa using hK 0 k hk
     | succ m ih =>
       intro k hk
       rw [seg_succ, zero_add, range_add_one]
       by_cases hm : m ∈ S
-      · rw [inter_insert_of_mem hm, card_insert_of_notMem (by simp), prod_insert (by simp), pick, ite_eq_left_of_eq_true _ _ (eq_true hm),
-          ← mul_assoc, ← mul_assoc]
+      · rw [inter_insert_of_mem hm, card_insert_of_notMem (by simp), prod_insert (by simp), pick,
+          ite_eq_left_of_eq_true _ _ (eq_true hm), ← mul_assoc, ← mul_assoc]
         calc ‖seg A (m + 1) k * E m * seg (pick A E S) 0 m‖
             ≤ ‖seg A (m + 1) k‖ * ‖E m‖ * ‖seg (pick A E S) 0 m‖ :=
               (norm_mul_le _ _).trans (mul_le_mul_of_nonneg_right (norm_mul_le _ _) (norm_nonneg _))
@@ -142,7 +142,8 @@ theorem norm_seg_add_le {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l +
         ring
     _ = _ := by simp_rw [add_comm (K * _) 1]
 
-/-- The exponential form `||Π_j (A_j + E_j)|| <= K exp(K Σ_j ||E_j||)`: the coherent route needs `Σ_j ||E_j|| = O(1)`. -/
+/-- The exponential form `||Π_j (A_j + E_j)|| <= K exp(K Σ_j ||E_j||)`: the coherent route needs
+`Σ_j ||E_j|| = O(1)`. -/
 theorem norm_seg_add_le_exp {A E : ℕ → R} {L : ℕ} {K : ℝ} (hK : ∀ l k, l + k ≤ L → ‖seg A l k‖ ≤ K) :
     ‖seg (A + E) 0 L‖ ≤ K * Real.exp (K * ∑ j ∈ range L, ‖E j‖) := by
   have hK0 := norm_nonneg_bound hK

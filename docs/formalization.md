@@ -690,6 +690,16 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   iff ρ is bounded below, independent iff ρ m/p = O(1); the readings differ only when fi > fo) (`transpose_reuse_mixed`,
   v fixed). Open: the exact-step identities are for a linear net, one step, one input, and dy independent of W; many
   steps of real networks are the L4 training theorems (MLP SGD, Adam, Muon, relu)
+- [x] Normalised-stream transport steps (`NORMALIZED_STREAM_TRANSPORT`, `docs/research/hdepth_one_step.md`; lake root
+  `Proofs/StreamTransport/IndepProduct`, no claim area). `Insertion`: in any normed ring, if every contiguous product of
+  the `A_j` (empty included) has norm ≤ K, the ordered `Π(A_j + E_j)` is the sum over insertion sets, its r-insertion
+  part is ≤ K^(r+1) e_r(‖E‖), and ‖Π(A_j + E_j)‖ ≤ K Π(1 + K‖E_j‖) ≤ K exp(K Σ‖E_j‖), on every interval; the
+  frame-rotation summation by parts as an exact ring identity. `Doob`: Doob's L² maximal inequality (from Mathlib's
+  weak `maximal_ineq` by the layer cake) and its two-parameter form E sup_(l≤m≤L) g² ≤ 16 E Z² under forward/backward
+  conditional-expectation domination. `IndepProduct`: that domination for g(l,m) = |λ|^-(m-l)‖A_(m-1)…A_l‖ with
+  independent integrable A_j in a Banach algebra, E A_j = λ1, λ ≠ 0 (pull-out, independence, conditional Jensen).
+  Not covered: general p; the moving-frame reduction (init-suffix item 1: independence and scalar mean of the Ã_j
+  are hypotheses here), the per-block moments (item 3) and anything trained
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m

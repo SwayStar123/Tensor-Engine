@@ -92,7 +92,8 @@ def test_every_lean_file_has_an_area():
     unattributed = [m for m, a in areas.items() if a == "-" and m.startswith("TensorEngine.Proofs.")]
     # standalone modules no area root uses (lake roots or unused helpers)
     known = {"TensorEngine.Proofs.AttentionLimit.NetFloat", "TensorEngine.Proofs.AttentionLimit.NetGenEq",
-             "TensorEngine.Proofs.Sched3.LowerTail"}
+             "TensorEngine.Proofs.Sched3.LowerTail", "TensorEngine.Proofs.StreamTransport.Insertion",
+             "TensorEngine.Proofs.StreamTransport.Doob", "TensorEngine.Proofs.StreamTransport.IndepProduct"}
     assert set(unattributed) <= known, unattributed
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
