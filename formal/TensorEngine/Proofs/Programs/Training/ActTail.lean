@@ -1,5 +1,5 @@
-/- Tail regularity of ReLU, SiLU and exact GELU (continuity, `φ(z)/z → 1`, `φ' → 1`, monotone on `(0, ∞)`) with their
-   shipped derivatives, used by `adam_moving_event_iff`. -/
+/- Tail regularity of ReLU, SiLU and exact GELU (continuity, `φ(z)/z → 1`, `φ' → 1`, `φ'` continuous and `φ` strictly
+   monotone on some tail `(z₀, ∞)`) with their shipped derivatives, used by `adam_moving_event_iff`. -/
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import TensorEngine.Proofs.Gelu.Pointwise
 import TensorEngine.Proofs.ActLower.Pointwise
@@ -10,13 +10,13 @@ noncomputable section
 
 namespace TensorEngine.Programs.Training
 
-/-- The tail hypotheses on an activation φ with derivative φ'. -/
+/-- The tail hypotheses on an activation φ with derivative φ' (only the `+∞` tail is constrained beyond continuity of
+    φ, so any activation that is eventually linear qualifies, e.g. hardswish). -/
 structure TailAct (φ φ' : ℝ → ℝ) : Prop where
   cont : Continuous φ
   ratio : Tendsto (fun z => φ z / z) atTop (𝓝 1)
   deriv : Tendsto φ' atTop (𝓝 1)
-  derivCont : ContinuousOn φ' (Set.Ioi 0)
-  mono : StrictMonoOn φ (Set.Ioi 0)
+  tail : ∃ z₀, ContinuousOn φ' (Set.Ioi z₀) ∧ StrictMonoOn φ (Set.Ioi z₀)
 
 /-- `z e^{-z²/2} → 0` at +∞. -/
 private lemma tendsto_mul_exp_neg_sq_div_two : Tendsto (fun z : ℝ => z * Real.exp (-z ^ 2 / 2)) atTop (𝓝 0) := by
@@ -33,7 +33,7 @@ theorem tailAct_relu : TailAct Ops.relu (Ops.reluVjp 1) := by
   have hD : ∀ᶠ z : ℝ in atTop, Ops.reluVjp 1 z = 1 := by
     filter_upwards [eventually_gt_atTop (0 : ℝ)] with z hz
     simp [Ops.reluVjp, hz]
-  refine ⟨by rw [hfun]; fun_prop, ?_, tendsto_const_nhds.congr' (hD.mono fun z h => h.symm), ?_, ?_⟩
+  refine ⟨by rw [hfun]; fun_prop, ?_, tendsto_const_nhds.congr' (hD.mono fun z h => h.symm), 0, ?_, ?_⟩
   · refine tendsto_const_nhds.congr' ?_
     filter_upwards [eventually_gt_atTop (0 : ℝ)] with z hz
     rw [Ops.relu_real, max_eq_left hz.le, div_self hz.ne']
@@ -48,7 +48,7 @@ theorem tailAct_silu : TailAct Ops.silu (Ops.siluVjp 1) := by
   have hfun : (Ops.silu : ℝ → ℝ) = fun x => x * Real.sigmoid x := funext Ops.silu_real
   have hD : Ops.siluVjp 1 = fun z => Real.sigmoid z * (1 + z * (1 - Real.sigmoid z)) :=
     funext ActLower.siluVjp_one
-  refine ⟨by rw [hfun]; exact continuous_id.mul continuous_sigmoid, ?_, ?_, ?_, ?_⟩
+  refine ⟨by rw [hfun]; exact continuous_id.mul continuous_sigmoid, ?_, ?_, 0, ?_, ?_⟩
   · refine Real.tendsto_sigmoid_atTop.congr' ?_
     filter_upwards [eventually_gt_atTop (0 : ℝ)] with z hz
     rw [Ops.silu_real, mul_div_cancel_left₀ _ hz.ne']
@@ -70,7 +70,7 @@ theorem tailAct_silu : TailAct Ops.silu (Ops.siluVjp 1) := by
 /-- Exact GELU with its derivative `geluD`. -/
 theorem tailAct_gelu : TailAct Ops.gelu Gelu.geluD := by
   have hfun : (Ops.gelu : ℝ → ℝ) = fun x => x * Ops.normCdf x := funext Gelu.gelu_eq
-  refine ⟨Gelu.continuous_gelu, ?_, ?_, Gelu.continuous_geluD.continuousOn, ?_⟩
+  refine ⟨Gelu.continuous_gelu, ?_, ?_, 0, Gelu.continuous_geluD.continuousOn, ?_⟩
   · refine Gelu.tendsto_normCdf_atTop.congr' ?_
     filter_upwards [eventually_gt_atTop (0 : ℝ)] with z hz
     rw [Gelu.gelu_eq, mul_div_cancel_left₀ _ hz.ne']

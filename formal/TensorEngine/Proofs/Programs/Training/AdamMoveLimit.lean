@@ -186,6 +186,43 @@ theorem adam_feature_moves_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ �
     (adam_cumulative_meanSquare_pos_iff hφ hlip hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ (t + 1)).trans
       (by simp only [Nat.lt_succ_iff])⟩⟩
 
+/-- From the iff form of `adam_feature_moves_of_rule` with `θ 0 ≠ 0`: the cumulative limit is positive, and with
+    `β₁ > 0` so is the per-step one. -/
+private lemma moves_pos_of_iff {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {X Y : ∀ n, Ω n → ℝ} {θ : ℕ → ℝ} {β₁ : ℝ} {t : ℕ} (h0 : θ 0 ≠ 0)
+    (h : (∃ c ≥ 0, CvP μ X c ∧ (0 < c ↔ (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)))) ∧
+      ∃ c ≥ 0, CvP μ Y c ∧ (0 < c ↔ ∃ q ≤ t, θ q ≠ 0)) :
+    (∃ c > 0, CvP μ Y c) ∧ (0 < β₁ → ∃ c > 0, CvP μ X c) := by
+  obtain ⟨⟨c, -, hX, hc⟩, c', -, hY, hc'⟩ := h
+  refine ⟨⟨c', hc'.2 ⟨0, t.zero_le, h0⟩, hY⟩, fun hβ => ⟨c, hc.2 ?_, hX⟩⟩
+  rcases t.eq_zero_or_pos with rfl | ht
+  · exact Or.inl h0
+  · exact Or.inr ⟨hβ, 0, ht, h0⟩
+
+/-- **The executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`** (batch 1, one repeated input `x ≠ 0`, any
+    `d`, a rule for φ' along the first `t+1` steps): the mean square of `φ(h^(t+1)(x)) − φ(h^0(x))` over the width
+    converges in probability to a positive constant, and with `β₁ > 0` so does that of `φ(h^(t+1)(x)) − φ(h^t(x))`.
+    `adam_feature_moves_of_rule` with `θ*_0 = ℓ'_0(0)` (`thetaStarA_zero`); verifies the `non-lazy tensors`
+    desideratum's nondegeneracy witness on the executed run in terms of the loss alone; no lower bound uniform in
+    `t`. -/
+theorem adam_feature_moves_pos_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hφ : TailAct φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ')
+    (hℓ : ∀ b, Continuous (dloss b)) (h0 : dloss 0 0 ≠ 0) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (t : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
+    (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
+      LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
+    (hP : ∀ s ≤ t, P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x)) :
+    (∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c) ∧
+    (0 < β₁ → ∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E t).U x i))) c) :=
+  moves_pos_of_iff (by rwa [thetaStarA_zero hlip])
+    (adam_feature_moves_of_rule hφ hlip hφ' hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t P hrule hP)
+
 /-- SiLU: the executed Adam run's hidden-feature movement at step `t+1` converges to `c ≥ 0`, positive exactly under
     the `thetaStarA` condition (batch 1, one repeated input, any `d`); the movement from initialisation after `t+1`
     steps converges to `c ≥ 0`, positive iff some `θ*_q ≠ 0`, `q ≤ t`. No bound uniform in `t`. -/
@@ -269,5 +306,59 @@ theorem relu_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {M η ε β₁ β�
       (fun a b ha hb => by simp [TrainNoAtom.slope, ha, hb])
       (fun a b ha hb => by simp [TrainNoAtom.slope, not_lt.2 ha.le, not_lt.2 hb.le]) h)
     (fun s hs => hatom s 0 one_pos (by omega))
+
+/-- SiLU: the executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`: the mean square of
+    `φ(h^(t+1)(x)) − φ(h^0(x))` converges in probability to a positive constant, and with `β₁ > 0` so does that of
+    `φ(h^(t+1)(x)) − φ(h^t(x))` (batch 1, one repeated input, any `d`; no bound uniform in `t`). -/
+theorem silu_adam_feature_moves_pos {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hℓ : ∀ b, Continuous (dloss b)) (h0 : dloss 0 0 ≠ 0) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (t : ℕ) :
+    (∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        Ops.silu (hid (trajA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - Ops.silu (hid (trajA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c) ∧
+    (0 < β₁ → ∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        Ops.silu (hid (trajA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - Ops.silu (hid (trajA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E t).U x i))) c) :=
+  moves_pos_of_iff (by rwa [thetaStarA_zero (abs_sub_le_of_deriv Coefficients.silu_sups.1 Coefficients.silu_sups.2.1)])
+    (silu_adam_feature_moves hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t)
+
+/-- Exact GELU: the executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`: the mean square of
+    `φ(h^(t+1)(x)) − φ(h^0(x))` converges in probability to a positive constant, and with `β₁ > 0` so does that of
+    `φ(h^(t+1)(x)) − φ(h^t(x))` (batch 1, one repeated input, any `d`; no bound uniform in `t`). -/
+theorem gelu_adam_feature_moves_pos {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hℓ : ∀ b, Continuous (dloss b)) (h0 : dloss 0 0 ≠ 0) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (t : ℕ) :
+    (∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        Ops.gelu (hid (trajA Ops.gelu Gelu.geluD dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - Ops.gelu (hid (trajA Ops.gelu Gelu.geluD dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c) ∧
+    (0 < β₁ → ∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        Ops.gelu (hid (trajA Ops.gelu Gelu.geluD dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - Ops.gelu (hid (trajA Ops.gelu Gelu.geluD dloss η ε β₁ β₂ 1 (fun _ => x) E t).U x i))) c) :=
+  moves_pos_of_iff (by rwa [thetaStarA_zero Gelu.gelu_lipschitz])
+    (gelu_adam_feature_moves hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t)
+
+/-- ReLU (bounded loss derivative, learning rate below the no-atom threshold of `relu_adam_feature_moves`): the
+    executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`: the mean square of `φ(h^(t+1)(x)) − φ(h^0(x))`
+    converges in probability to a positive constant, and with `β₁ > 0` so does that of `φ(h^(t+1)(x)) − φ(h^t(x))`
+    (batch 1, one repeated input, any `d`; no bound uniform in `t`). -/
+theorem relu_adam_feature_moves_pos {dloss : ℕ → ℝ → ℝ} {M η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hℓ : ∀ b, Continuous (dloss b)) (hM : ∀ b z, |dloss b z| ≤ M) (h0 : dloss 0 0 ≠ 0) (hx : x ≠ 0)
+    (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (t : ℕ)
+    (hlip : (TrainNoAtom.lipSeq (TrainNoAtom.wBound 1 0 M 1 fun _ => x) η β₁ β₂ ε (t + 1)).1 < 1) :
+    (∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c) ∧
+    (0 < β₁ → ∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
+      (fun n E => Ops.meanSquare n (fun i =>
+        Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
+          - Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E t).U x i))) c) :=
+  moves_pos_of_iff (by rwa [thetaStarA_zero (Lφ := 1) fun a b => by
+      simpa only [Ops.relu_real, one_mul] using abs_max_sub_max_le_abs a b 0])
+    (relu_adam_feature_moves hℓ hM hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t hlip)
 
 end TensorEngine.Programs.Training
