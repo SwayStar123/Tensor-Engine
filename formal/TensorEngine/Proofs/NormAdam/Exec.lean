@@ -2,9 +2,9 @@
 
    From `init` (U = [g0, 0], W = W_0, v = g1, moments 0), after t ≤ T executed Adam steps (`NormAdam.run`):
      W_t x/√n = W_0 x/√n − η (1/n) Σ_j (Σ_(s<t) qW_ij(s)) x_j          (and its transpose),
-   every Adam moment is the EMA of its (scaled) gradient history, and the first layer, the RMS moment, the normalised
-   activation, the second layer, the output and the backprop rows are the row functions of the program `Xexec`
-   (`run_identity`). The program's G-vars are the executed ops on these inputs (`aA_col`). -/
+   every Adam moment is the EMA of its (scaled) gradient history, and the first layer, the RMS moment, the gain, the
+   normalised activation, the second layer, the output and the backprop rows are the row functions of the program
+   `Xexec` (`run_identity`). The program's G-vars are the executed ops on these inputs (`aA_col`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.NormAdam.Backward
 import TensorEngine.Proofs.NormAdam.Congr
@@ -60,7 +60,7 @@ lemma psiRow_oI : psiRow c (oI t) u z = vv c u z t * c.act (h2 c u z t) := by
   unfold psiRow oI
   rw [if_neg (by omega), if_pos (by omega), show (4 + 5 * t - 2) / 5 = t by omega]
 
-lemma psiRow_tauI : psiRow c (tauI t) u z = c.γ * dx c u z t * aa c u z t := by
+lemma psiRow_tauI : psiRow c (tauI t) u z = gm c u z t * dx c u z t * aa c u z t := by
   unfold psiRow tauI
   rw [if_neg (by omega), if_neg (by omega), if_pos (by omega), show (6 + 5 * t - 2) / 5 = t by omega]
 
@@ -144,7 +144,7 @@ lemma aZ_bwd (j : Fin n) (t : ℕ) :
     show (5 * t + 3) / 5 = t by omega]
 
 lemma aZ_tau (i : Fin n) (t : ℕ) :
-    Zz i (5 * t + 4) = (∑ j, c.γ * dx c (Aa j) (Zz j) t * aa c (Aa j) (Zz j) t) / n := by
+    Zz i (5 * t + 4) = (∑ j, gm c (Aa j) (Zz j) t * dx c (Aa j) (Zz j) t * aa c (Aa j) (Zz j) t) / n := by
   show execZ c Aa (5 * t + 4) i = _
   rw [execZ_eq]
   unfold evExec
@@ -167,11 +167,13 @@ local notation "Sx" => run c (init c T Ws)
 abbrev gUh (i : Fin n) (r : ℕ) : ℝ := c.dact (h1 c (Aa i) (Zz i) r) * dA c (Aa i) (Zz i) r
 abbrev gVh (i : Fin n) (r : ℕ) : ℝ := gV c (Aa i) (Zz i) r
 abbrev pWh (i j : Fin n) (r : ℕ) : ℝ := dd c (Aa i) (Zz i) r * x1 c (Aa j) (Zz j) r
+abbrev gGh (i : Fin n) (r : ℕ) : ℝ := gG c (Aa i) (Zz i) r
 
 /-- The invariant after t executed steps. -/
 def Inv (t : ℕ) : Prop :=
   (∀ i, (Sx t).U i 0 = h1 c (Aa i) (Zz i) t) ∧
   (∀ i, (Sx t).v i = vv c (Aa i) (Zz i) t) ∧
+  (∀ i, (Sx t).g i = gm c (Aa i) (Zz i) t) ∧
   (∀ (x : Fin n → ℝ) i, (∑ j, (Sx t).W i j * x j) * (1 / Real.sqrt n)
       = (∑ j, blk Ws 0 i j * x j) * (1 / Real.sqrt n)
         - c.η * ((∑ j, (∑ s : Fin t, qW c Aa Zz i j s) * x j) / n)) ∧
@@ -184,17 +186,22 @@ def Inv (t : ℕ) : Prop :=
     (Sx t).wW i j = AdamMlp.ema c.β₂ (fun r : Fin t => pWh c T Ws i j r * pWh c T Ws i j r)
       / (n * Real.sqrt n) ^ 2) ∧
   (∀ i, (Sx t).mv i = AdamMlp.ema c.β₁ (fun r : Fin t => gVh c T Ws i r) / n ∧
-    (Sx t).wv i = AdamMlp.ema c.β₂ (fun r : Fin t => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2)
+    (Sx t).wv i = AdamMlp.ema c.β₂ (fun r : Fin t => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2) ∧
+  (∀ i, (Sx t).mg i = AdamMlp.ema c.β₁ (fun r : Fin t => gGh c T Ws i r) / n ∧
+    (Sx t).wg i = AdamMlp.ema c.β₂ (fun r : Fin t => gGh c T Ws i r * gGh c T Ws i r) / n ^ 2)
 
 lemma inv_zero : Inv c T Ws 0 := by
-  refine ⟨fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_, fun i => ?_, fun i j => ?_, fun i => ?_⟩
-  · simp [NormAdam.run, init, h1_zero]
-  · simp [NormAdam.run, init, vv]
-  · simp [NormAdam.run, init]
-  · simp [NormAdam.run, init]
-  · simp [NormAdam.run, init, AdamMlp.ema]
-  · simp [NormAdam.run, init, AdamMlp.ema]
-  · simp [NormAdam.run, init, AdamMlp.ema]
+  refine ⟨fun i => ?_, fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_, fun i => ?_, fun i j => ?_,
+    fun i => ?_, fun i => ?_⟩
+  · simp [NormAdam.run, init, NormAdam.netState, h1_zero]
+  · simp [NormAdam.run, init, NormAdam.netState, vv]
+  · simp [NormAdam.run, init, NormAdam.netState, gm_zero]
+  · simp [NormAdam.run, init, NormAdam.netState]
+  · simp [NormAdam.run, init, NormAdam.netState]
+  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
+  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
+  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
+  · simp [NormAdam.run, init, NormAdam.netState, AdamMlp.ema]
 
 variable {c T Ws}
 
@@ -202,78 +209,83 @@ lemma inv_h1 {t : ℕ} (hI : Inv c T Ws t) (i : Fin n) : netH1 (Sx t).U x0 i = h
   rw [netH1_apply, Fin.sum_univ_two]
   simp [hI.1 i]
 
-lemma inv_aa {t : ℕ} (hI : Inv c T Ws t) (i : Fin n) :
-    NormNet.netAN c.act (Sx t).U x0 i = aa c (Aa i) (Zz i) t := by
-  unfold NormNet.netAN aa
+lemma inv_aa {t : ℕ} (hI : Inv c T Ws t) (i : Fin n) : NormAdam.actN c (Sx t) i = aa c (Aa i) (Zz i) t := by
+  unfold NormAdam.actN NormNet.netAN aa
   rw [inv_h1 hI i]
 
 lemma inv_mu {t : ℕ} (hI : Inv c T Ws t) (i : Fin n) :
-    Ops.meanSquare n (NormNet.netAN c.act (Sx t).U x0) = Zz i (5 * t) := by
+    Ops.meanSquare n (NormAdam.actN c (Sx t)) = Zz i (5 * t) := by
   rw [Ops.meanSquare_eq, aZ_mu c T Ws i t]
   simp_rw [inv_aa hI]
 
-lemma inv_x1 {t : ℕ} (hI : Inv c T Ws t) (j : Fin n) :
-    NormNet.netX1 c.act c.εNorm c.γ (Sx t).U x0 j = x1 c (Aa j) (Zz j) t := by
+lemma inv_rms {t : ℕ} (hI : Inv c T Ws t) (j : Fin n) :
+    Ops.rmsnorm c.εNorm (NormAdam.actN c (Sx t)) j = aa c (Aa j) (Zz j) t * sc c (Zz j) t := by
   have hz : 0 ≤ Zz j (5 * t) := by rw [← inv_mu hI j]; exact Ops.meanSquare_nonneg n _
-  rw [NormNet.netX1_apply, inv_mu hI j]
-  unfold x1 sc
-  rw [NormNet.sN_of_nonneg _ hz, ← inv_aa hI j]
-  unfold NormNet.netAN
+  rw [Ops.rmsnorm_apply, inv_mu hI j, inv_aa hI j]
+  unfold sc
+  rw [NormNet.sN_of_nonneg _ hz]
+  ring
+
+lemma inv_x1 {t : ℕ} (hI : Inv c T Ws t) (j : Fin n) : NormAdam.x1N c (Sx t) j = x1 c (Aa j) (Zz j) t := by
+  have h := inv_rms hI j
+  rw [Ops.rmsnorm_apply] at h
+  rw [NormAdam.x1N_apply, h, hI.2.2.1 j]
+  unfold x1
   ring
 
 lemma inv_h2 {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) (i : Fin n) :
-    NormNet.netH2N c.act c.εNorm c.γ (Sx t).W (Sx t).U x0 i = h2 c (Aa i) (Zz i) t := by
-  rw [NormNet.netH2N_apply]
+    NormAdam.h2N c (Sx t) i = h2 c (Aa i) (Zz i) t := by
+  rw [NormAdam.h2N_apply]
   simp_rw [inv_x1 hI]
-  rw [hI.2.2.1 _ i, h2, aZ_fwd c T Ws i t, aA_fI c T Ws ht i]
+  rw [hI.2.2.2.1 _ i, h2, aZ_fwd c T Ws i t, aA_fI c T Ws ht i]
 
 lemma inv_out {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) :
-    NormNet.netOutN c.act c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0
-      = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t)) / n := by
-  rw [NormNet.netOutN_apply, mul_one_div]
+    NormAdam.outN c (Sx t) = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t)) / n := by
+  rw [NormAdam.outN_apply, mul_one_div]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [hI.2.1 i, inv_h2 ht hI i]
 
 lemma inv_delta2 {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) (i : Fin n) :
-    NormNet.netDelta2N c.act c.dact c.dl c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0 i = dd c (Aa i) (Zz i) t := by
-  unfold NormNet.netDelta2N dd
+    NormAdam.delta2N c (Sx t) i = dd c (Aa i) (Zz i) t := by
+  unfold NormAdam.delta2N dd
   rw [inv_out ht hI, hI.2.1 i, inv_h2 ht hI i, ← aZ_out c T Ws i t]
 
 lemma inv_dx1 {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (j : Fin n) :
-    NormNet.netDx1N c.act c.dact c.dl c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0 j = dx c (Aa j) (Zz j) t := by
-  rw [NormNet.netDx1N_apply]
+    NormAdam.dx1N c (Sx t) j = dx c (Aa j) (Zz j) t := by
+  rw [NormAdam.dx1N_apply]
   simp_rw [inv_delta2 ht.le hI]
-  rw [hI.2.2.2.1 _ j, ← aA_bI c T Ws ht j, dx, aZ_bwd c T Ws j t]
+  rw [hI.2.2.2.2.1 _ j, ← aA_bI c T Ws ht j, dx, aZ_bwd c T Ws j t]
 
 lemma inv_dA {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (i : Fin n) :
-    NormNet.netDAN c.act c.dact c.dl c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0 i = dA c (Aa i) (Zz i) t :=
-  netDAN_eq_dA _ (inv_aa hI) (inv_mu hI) (inv_dx1 ht hI) (fun i => by
-    rw [aZ_tau c T Ws i t]
-    congr 1
-    exact Finset.sum_congr rfl fun j _ => by ring) i
+    NormAdam.dAN c (Sx t) i = dA c (Aa i) (Zz i) t :=
+  dAN_eq_dA _ (inv_aa hI) (inv_mu hI) hI.2.2.1 (inv_dx1 ht hI) (fun i => (aZ_tau c T Ws i t).symm) i
 
 lemma sqrt_n_pos (i : Fin n) : 0 < Real.sqrt n := Real.sqrt_pos.2 (Nat.cast_pos.2 (Fin.pos i))
 lemma n_pos (i : Fin n) : (0 : ℝ) < n := Nat.cast_pos.2 (Fin.pos i)
 
 /-- One executed step preserves the invariant. -/
 theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1) := by
-  obtain ⟨hU, hv, hF, hB, hmU, hmW, hmv⟩ := hI
-  have hI : Inv c T Ws t := ⟨hU, hv, hF, hB, hmU, hmW, hmv⟩
+  obtain ⟨hU, hv, hg, hF, hB, hmU, hmW, hmv, hmg⟩ := hI
+  have hI : Inv c T Ws t := ⟨hU, hv, hg, hF, hB, hmU, hmW, hmv, hmg⟩
   have hgU : ∀ i, NormAdam.gradU c (Sx t) i 0 = gUh c T Ws i t / n := by
     intro i
-    simp only [NormAdam.gradU, NormNet.netGradUN, inv_dA ht hI i, inv_h1 hI i]
+    simp only [NormAdam.gradU, inv_dA ht hI i, inv_h1 hI i]
     simp
     ring
   have hgV : ∀ i, NormAdam.gradV c (Sx t) i = gVh c T Ws i t / n := by
     intro i
-    simp only [NormAdam.gradV, NormNet.netGradVN, inv_out ht.le hI, inv_h2 ht.le hI i, gVh, gV]
+    simp only [NormAdam.gradV, inv_out ht.le hI, inv_h2 ht.le hI i, gVh, gV]
     rw [← aZ_out c T Ws i t]
     ring
   have hgW : ∀ i j, NormAdam.gradW c (Sx t) i j = pWh c T Ws i j t / (n * Real.sqrt n) := by
     intro i j
-    simp only [NormAdam.gradW, NormNet.netGradWN, inv_delta2 ht.le hI i, inv_x1 hI j, pWh]
+    simp only [NormAdam.gradW, inv_delta2 ht.le hI i, inv_x1 hI j, pWh]
     field_simp
+  have hgG : ∀ i, NormAdam.gradG c (Sx t) i = gGh c T Ws i t / n := by
+    intro i
+    simp only [NormAdam.gradG, inv_dx1 ht hI i, inv_rms hI i, gGh, gG]
+    ring
   have mU1 : ∀ i, c.β₁ * (Sx t).mU i 0 + (1 - c.β₁) * NormAdam.gradU c (Sx t) i 0
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gUh c T Ws i r) / n := by
     intro i; rw [AdamMlp.ema_succ, (hmU i).1, hgU i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
@@ -286,6 +298,12 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   have wv1 : ∀ i, c.β₂ * (Sx t).wv i + (1 - c.β₂) * (NormAdam.gradV c (Sx t) i * NormAdam.gradV c (Sx t) i)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gVh c T Ws i r * gVh c T Ws i r) / n ^ 2 := by
     intro i; rw [AdamMlp.ema_succ, (hmv i).2, hgV i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+  have mg1 : ∀ i, c.β₁ * (Sx t).mg i + (1 - c.β₁) * NormAdam.gradG c (Sx t) i
+      = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gGh c T Ws i r) / n := by
+    intro i; rw [AdamMlp.ema_succ, (hmg i).1, hgG i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
+  have wg1 : ∀ i, c.β₂ * (Sx t).wg i + (1 - c.β₂) * (NormAdam.gradG c (Sx t) i * NormAdam.gradG c (Sx t) i)
+      = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gGh c T Ws i r * gGh c T Ws i r) / n ^ 2 := by
+    intro i; rw [AdamMlp.ema_succ, (hmg i).2, hgG i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
   have mW1 : ∀ i j, c.β₁ * (Sx t).mW i j + (1 - c.β₁) * NormAdam.gradW c (Sx t) i j
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => pWh c T Ws i j r) / (n * Real.sqrt n) := by
     intro i j; rw [AdamMlp.ema_succ, (hmW i j).1, hgW i j]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
@@ -299,8 +317,8 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     show (NormAdam.step c (Sx t) t).W i j = _
     rw [NormAdam.step_W, NormAdam.updateW, mW1, wW1, AdamMlp.adamUpd_scale' _ _ _ _ hp]
     rfl
-  refine ⟨fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_, fun i => ⟨?_, ?_⟩, fun i j => ⟨?_, ?_⟩,
-    fun i => ⟨?_, ?_⟩⟩
+  refine ⟨fun i => ?_, fun i => ?_, fun i => ?_, fun x i => ?_, fun y j => ?_, fun i => ⟨?_, ?_⟩,
+    fun i j => ⟨?_, ?_⟩, fun i => ⟨?_, ?_⟩, fun i => ⟨?_, ?_⟩⟩
   · show (NormAdam.step c (Sx t) t).U i 0 = _
     rw [NormAdam.step_U, NormAdam.updateU, mU1, wU1, AdamMlp.adamUpd_scale' _ _ _ _ (n_pos i), hU i, h1_succ]
     rfl
@@ -312,6 +330,9 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
     unfold adS AdamMlp.adS
     simp only [NormAdam.Cfg.adam_β₁, NormAdam.Cfg.adam_β₂, NormAdam.Cfg.adam_ε]
     ring
+  · show (NormAdam.step c (Sx t) t).g i = _
+    rw [NormAdam.step_g, NormAdam.updateG, mg1, wg1, AdamMlp.adamUpd_scale' _ _ _ _ (n_pos i), hg i, gm_succ]
+    rfl
   · have hsplit : (∑ j, (Sx (t + 1)).W i j * x j)
         = (∑ j, (Sx t).W i j * x j) - c.η / Real.sqrt n * ∑ j, qW c Aa Zz i j t * x j := by
       simp_rw [hWq, Finset.mul_sum, ← Finset.sum_sub_distrib]
@@ -332,30 +353,30 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   · exact wW1 i j
   · exact mv1 i
   · exact wv1 i
+  · exact mg1 i
+  · exact wg1 i
 
 theorem inv_all : ∀ t ≤ T, Inv c T Ws t
   | 0, _ => inv_zero c T Ws
   | t + 1, h => inv_succ (Nat.lt_of_succ_le h) (inv_all t (Nat.le_of_succ_le h))
 
 /-- **T executed Adam steps of the normalised network are the executed program.** After t ≤ T steps: the first
-    layer is h1_t, the RMS moment is the event μ_t, the normalised activation is x1_t, the second layer h2_t, the
-    readout weights v_t, the output the event f_t, the backprop signal at h2 is δh2_t, and (t < T) the signal at x1
-    is δx1_t and the executed RMS backward is dA_t, all read from the rows and events of `Xexec`. -/
+    layer is h1_t, the RMS moment is the event μ_t, the gain is g_t, the normalised activation is x1_t, the second
+    layer h2_t, the readout weights v_t, the output the event f_t, the backprop signal at h2 is δh2_t, and (t < T)
+    the signal at x1 is δx1_t and the executed RMS backward is dA_t, all read from the rows and events of `Xexec`. -/
 theorem run_identity {t : ℕ} (ht : t ≤ T) :
-    NormNet.netOutN c.act c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0
-        = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t)) / n ∧
+    NormAdam.outN c (Sx t) = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t)) / n ∧
       (∀ i, netH1 (Sx t).U x0 i = h1 c (Aa i) (Zz i) t) ∧
-      (∀ i, Ops.meanSquare n (NormNet.netAN c.act (Sx t).U x0) = Zz i (5 * t)) ∧
-      (∀ i, NormNet.netX1 c.act c.εNorm c.γ (Sx t).U x0 i = x1 c (Aa i) (Zz i) t) ∧
-      (∀ i, NormNet.netH2N c.act c.εNorm c.γ (Sx t).W (Sx t).U x0 i = h2 c (Aa i) (Zz i) t) ∧
+      (∀ i, Ops.meanSquare n (NormAdam.actN c (Sx t)) = Zz i (5 * t)) ∧
+      (∀ i, (Sx t).g i = gm c (Aa i) (Zz i) t) ∧
+      (∀ i, NormAdam.x1N c (Sx t) i = x1 c (Aa i) (Zz i) t) ∧
+      (∀ i, NormAdam.h2N c (Sx t) i = h2 c (Aa i) (Zz i) t) ∧
       (∀ i, (Sx t).v i = vv c (Aa i) (Zz i) t) ∧
-      (∀ i, NormNet.netDelta2N c.act c.dact c.dl c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0 i
-        = dd c (Aa i) (Zz i) t) ∧
-      (t < T → ∀ i, NormNet.netDx1N c.act c.dact c.dl c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0 i
-        = dx c (Aa i) (Zz i) t ∧
-        NormNet.netDAN c.act c.dact c.dl c.εNorm c.γ (Sx t).W (Sx t).U (Sx t).v x0 i = dA c (Aa i) (Zz i) t) := by
+      (∀ i, NormAdam.delta2N c (Sx t) i = dd c (Aa i) (Zz i) t) ∧
+      (t < T → ∀ i, NormAdam.dx1N c (Sx t) i = dx c (Aa i) (Zz i) t ∧
+        NormAdam.dAN c (Sx t) i = dA c (Aa i) (Zz i) t) := by
   have hI := inv_all (c := c) (Ws := Ws) t ht
-  exact ⟨inv_out ht hI, inv_h1 hI, inv_mu hI, inv_x1 hI, inv_h2 ht hI, hI.2.1, inv_delta2 ht hI,
+  exact ⟨inv_out ht hI, inv_h1 hI, inv_mu hI, hI.2.2.1, inv_x1 hI, inv_h2 ht hI, hI.2.1, inv_delta2 ht hI,
     fun h i => ⟨inv_dx1 h hI i, inv_dA h hI i⟩⟩
 
 end Run

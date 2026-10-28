@@ -2,9 +2,9 @@
    G-vars and events, every event e reads the columns below e + 2 and the events below e (ideal: the moments below
    e + 3), and instruction k reads the columns below k and the events e with e + 2 < k.
 
-   Reading bounds: h1_t, act(h1_t), v_t read u below `muI t` and z below 5t; x1_t also z (5t); h2_t, f_t read u
-   below `oI t` and z below 5t + 2; δh2_t z below 5t + 3; δx1_t, dA_t read u below `tauI t` and z below 5t + 4,
-   5t + 5. -/
+   Reading bounds: h1_t, the gain g_t, act(h1_t), v_t read u below `muI t` and z below 5t; x1_t also z (5t); h2_t,
+   f_t read u below `oI t` and z below 5t + 2; δh2_t z below 5t + 3; δx1_t, dA_t read u below `tauI t` and z below
+   5t + 4, 5t + 5. -/
 import TensorEngine.Proofs.NormAdam.Construction
 
 open Finset
@@ -21,12 +21,22 @@ variable (c : Cfg)
 
 /-! ### Unfolding equations -/
 
-lemma h1_zero (u z : ℕ → ℝ) : h1 c u z 0 = u 0 := by rw [h1]
+lemma hg_succ (u z : ℕ → ℝ) (t : ℕ) :
+    hg c u z (t + 1) = (h1 c u z t - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r),
+      gm c u z t - c.ηG * adS c (fun r : Fin (t + 1) => gG c u z r)) := by
+  rw [hg]
+  rfl
+
+lemma h1_zero (u z : ℕ → ℝ) : h1 c u z 0 = u 0 := by unfold h1; rw [hg]
+lemma gm_zero (u z : ℕ → ℝ) : gm c u z 0 = c.γ := by unfold gm; rw [hg]
 
 lemma h1_succ (u z : ℕ → ℝ) (t : ℕ) :
     h1 c u z (t + 1) = h1 c u z t - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r) := by
-  rw [h1]
-  rfl
+  rw [h1, hg_succ]
+
+lemma gm_succ (u z : ℕ → ℝ) (t : ℕ) :
+    gm c u z (t + 1) = gm c u z t - c.ηG * adS c (fun r : Fin (t + 1) => gG c u z r) := by
+  rw [gm, hg_succ]
 
 lemma execZ_unfold {n : ℕ} (A : Fin n → ℕ → ℝ) (e : ℕ) :
     execZ c A e = evExec c A (fun i e' => if e' < e then execZ c A e' i else 0) e := by
@@ -53,26 +63,41 @@ lemma dx_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u
   unfold dx
   rw [hu _ (by unfold bI tauI; omega), hz _ (by omega)]
 
-lemma h1_congr (u u' z z' : ℕ → ℝ) :
-    ∀ t, (∀ i < muI t, u i = u' i) → (∀ e < 5 * t, z e = z' e) → h1 c u z t = h1 c u' z' t := by
+lemma hg_congr (u u' z z' : ℕ → ℝ) :
+    ∀ t, (∀ i < muI t, u i = u' i) → (∀ e < 5 * t, z e = z' e) → hg c u z t = hg c u' z' t := by
   intro t
   induction t using Nat.strong_induction_on with
   | _ t ih =>
   intro hu hz
   cases t with
-  | zero => rw [h1_zero, h1_zero]; exact hu 0 (by unfold muI; omega)
+  | zero => rw [hg, hg, hu 0 (by unfold muI; omega)]
   | succ t =>
-      have hr : ∀ r : Fin (t + 1), h1 c u z r = h1 c u' z' r := fun r =>
-        ih r r.isLt (fun i hi => hu i (by unfold muI at hi ⊢; omega))
+      have hr : ∀ r : Fin (t + 1), hg c u z r = hg c u' z' r := fun r =>
+        ih r (by omega) (fun i hi => hu i (by unfold muI at hi ⊢; omega))
           (fun e he => hz e (by have := r.isLt; omega))
-      rw [h1_succ, h1_succ, ih t (Nat.lt_succ_self t) (fun i hi => hu i (by unfold muI at hi ⊢; omega))
+      have hdx : ∀ r : Fin (t + 1), dx c u z r = dx c u' z' r := fun r => by
+        have := r.isLt
+        unfold dx
+        rw [hu _ (by unfold bI muI; omega), hz _ (by omega)]
+      have hsc : ∀ r : Fin (t + 1), sc c z r = sc c z' r := fun r => by
+        have := r.isLt
+        exact sc_congr z z' r fun e he => hz e (by omega)
+      have hτ : ∀ r : Fin (t + 1), z (5 * r + 4) = z' (5 * r + 4) := fun r => by
+        have := r.isLt
+        exact hz _ (by omega)
+      rw [hg_succ, hg_succ]
+      simp only [h1, gm, dA, gG, aa, hr, hdx, hsc, hτ, ih t (by omega) (fun i hi => hu i (by unfold muI at hi ⊢; omega))
         (fun e he => hz e (by omega))]
-      congr 3
-      funext r
-      have := r.isLt
-      unfold dA aa
-      rw [hr r, dx_congr u u' z z' r (fun i hi => hu i (by unfold tauI muI at *; omega))
-          (fun e he => hz e (by omega)), sc_congr z z' r (fun e he => hz e (by omega)), hz _ (by omega)]
+
+lemma h1_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) :
+    h1 c u z t = h1 c u' z' t := by
+  unfold h1
+  rw [hg_congr u u' z z' t hu hz]
+
+lemma gm_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) :
+    gm c u z t = gm c u' z' t := by
+  unfold gm
+  rw [hg_congr u u' z z' t hu hz]
 
 lemma aa_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) :
     aa c u z t = aa c u' z' t := by
@@ -82,14 +107,22 @@ lemma aa_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u'
 lemma x1_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t + 1, z e = z' e) :
     x1 c u z t = x1 c u' z' t := by
   unfold x1
-  rw [aa_congr u u' z z' t hu (fun e he => hz e (by omega)), sc_congr z z' t hz]
+  rw [gm_congr u u' z z' t hu (fun e he => hz e (by omega)), aa_congr u u' z z' t hu (fun e he => hz e (by omega)),
+    sc_congr z z' t hz]
 
 lemma dA_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u' i) (hz : ∀ e < 5 * t + 5, z e = z' e) :
     dA c u z t = dA c u' z' t := by
   unfold dA
   rw [dx_congr u u' z z' t hu (fun e he => hz e (by omega)), sc_congr z z' t (fun e he => hz e (by omega)),
     aa_congr u u' z z' t (fun i hi => hu i (by unfold muI tauI at *; omega)) (fun e he => hz e (by omega)),
+    gm_congr u u' z z' t (fun i hi => hu i (by unfold muI tauI at *; omega)) (fun e he => hz e (by omega)),
     hz _ (by omega)]
+
+lemma gG_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u' i) (hz : ∀ e < 5 * t + 4, z e = z' e) :
+    gG c u z t = gG c u' z' t := by
+  unfold gG
+  rw [dx_congr u u' z z' t hu hz, sc_congr z z' t (fun e he => hz e (by omega)),
+    aa_congr u u' z z' t (fun i hi => hu i (by unfold muI tauI at *; omega)) (fun e he => hz e (by omega))]
 
 lemma h2_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < oI t, u i = u' i) (hz : ∀ e < 5 * t + 2, z e = z' e) :
     h2 c u z t = h2 c u' z' t := by
@@ -146,6 +179,7 @@ lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u'
   rw [if_neg h2, if_neg h2]
   by_cases h4 : 2 ≤ k ∧ (k - 2) % 5 = 4
   · rw [if_pos h4, if_pos h4,
+      gm_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega)),
       dx_congr u u' z z' _ (fun i hi => hu i (by unfold tauI at hi; omega)) (fun e he => hz e (by omega)),
       aa_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))]
   rw [if_neg h4, if_neg h4]
@@ -206,7 +240,8 @@ lemma evExec_congr (A A' Z Z' : Fin n → ℕ → ℝ) (e : ℕ) (hA : ∀ l, �
   rw [if_neg h3, if_neg h3]
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
-  rw [dx_congr _ _ _ _ _ (fun b hb => hA j b (by unfold tauI at hb; omega)) (fun e' he => hZ j e' (by omega)),
+  rw [gm_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega)),
+    dx_congr _ _ _ _ _ (fun b hb => hA j b (by unfold tauI at hb; omega)) (fun e' he => hZ j e' (by omega)),
     aa_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega))]
 
 /-- Event e of the executed program reads the columns below e + 2 only. -/

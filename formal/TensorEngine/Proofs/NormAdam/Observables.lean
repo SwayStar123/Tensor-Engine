@@ -16,39 +16,36 @@ def activation (S : Net n) (i : Fin n) : ℝ := c.act (GenX.netH1 S.U x0 i)
 
 def normMoment (S : Net n) : ℝ := (1 / (n : ℝ)) * ∑ i, activation c S i * activation c S i
 
-def scaledGradU (S : Net n) (i : Fin n) : ℝ :=
-  c.dact (GenX.netH1 S.U x0 i) *
-    NormNet.netDAN c.act c.dact c.dl c.εNorm c.γ S.W S.U S.v x0 i
+def scaledGradU (S : Net n) (i : Fin n) : ℝ := c.dact (GenX.netH1 S.U x0 i) * dAN c S i
 
-def scaledGradWLeft (S : Net n) (i : Fin n) : ℝ :=
-  NormNet.netDelta2N c.act c.dact c.dl c.εNorm c.γ S.W S.U S.v x0 i
+def scaledGradWLeft (S : Net n) (i : Fin n) : ℝ := delta2N c S i
 
-def scaledGradWRight (S : Net n) (j : Fin n) : ℝ :=
-  NormNet.netX1 c.act c.εNorm c.γ S.U x0 j
+def scaledGradWRight (S : Net n) (j : Fin n) : ℝ := x1N c S j
 
-def scaledGradV (S : Net n) (i : Fin n) : ℝ :=
-  c.dl (NormNet.netOutN c.act c.εNorm c.γ S.W S.U S.v x0) *
-    c.act (NormNet.netH2N c.act c.εNorm c.γ S.W S.U x0 i)
+def scaledGradV (S : Net n) (i : Fin n) : ℝ := c.dl (outN c S) * c.act (h2N c S i)
+
+def scaledGradG (S : Net n) (i : Fin n) : ℝ := dx1N c S i * Ops.rmsnorm c.εNorm (actN c S) i
 
 /-- The executed RMS statistic really is the empirical program moment of the activation rows. -/
 lemma meanSquare_activation (S : Net n) :
-    Ops.meanSquare n (NormNet.netAN c.act S.U x0) = normMoment c S := by
+    Ops.meanSquare n (actN c S) = normMoment c S := by
   rw [Ops.meanSquare_eq]
-  unfold normMoment activation NormNet.netAN
+  unfold normMoment activation actN NormNet.netAN
   simp_rw [sq]
   ring
 
-/-- All three executed gradients have the row/outer-product factorisation required by the
+/-- All four executed gradients have the row/outer-product factorisation required by the
     finite-width GenX construction. -/
 theorem gradient_factorization (S : Net n) :
     (∀ i j, gradU c S i j = (1 / (n : ℝ)) * scaledGradU c S i * x0 j) ∧
     (∀ i j, gradW c S i j = (1 / (n : ℝ)) * scaledGradWLeft c S i *
       scaledGradWRight c S j * (1 / Real.sqrt n)) ∧
-    (∀ i, gradV c S i = (1 / (n : ℝ)) * scaledGradV c S i) := by
-  refine ⟨fun i j => ?_, fun i j => ?_, fun i => ?_⟩
-  · rfl
-  · rfl
-  · unfold gradV NormNet.netGradVN scaledGradV
+    (∀ i, gradV c S i = (1 / (n : ℝ)) * scaledGradV c S i) ∧
+    (∀ i, gradG c S i = (1 / (n : ℝ)) * scaledGradG c S i) := by
+  refine ⟨fun i j => rfl, fun i j => rfl, fun i => ?_, fun i => ?_⟩
+  · unfold gradV scaledGradV
+    ring
+  · unfold gradG scaledGradG
     ring
 
 end TensorEngine.Programs.NormAdam

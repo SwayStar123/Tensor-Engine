@@ -3,7 +3,7 @@
 
    Layout (`K T = 5T + 5`): 0 = h1_0, 1 = v_0, then per step t: `muI t` (host of μ_t = ms(act(h1_t))), `fI t`
    (W forward on x1_t), `oI t` (host of f_t), and for t < T `bI t` (W transposed on δh2_t), `tauI t` (host of
-   τ_t = ⟨γ δx1_t, act(h1_t)⟩_n). Events: 5t = μ_t, 5t + 1 = forward outer term, 5t + 2 = f_t, 5t + 3 = transposed
+   τ_t = ⟨g_t δx1_t, act(h1_t)⟩_n). Events: 5t = μ_t, 5t + 1 = forward outer term, 5t + 2 = f_t, 5t + 3 = transposed
    outer term, 5t + 4 = τ_t. The norm scale is `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε), Lipschitz for ε > 0 and
    equal to the executed 1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
 import Mathlib.Probability.Moments.Basic
@@ -42,22 +42,32 @@ def aTr (k : ℕ) : Bool := decide (2 ≤ k ∧ (k - 2) % 5 = 3)
 /-- The norm scale s(μ_t) of step t (μ_t is event 5t). -/
 def sc (z : ℕ → ℝ) (t : ℕ) : ℝ := NormNet.sN c.εNorm (z (5 * t))
 
-/-- h1_(t+1) = h1_t − η adS(act'(h1_r) dA_r, r ≤ t) (`h1_succ`; dA is unfolded to keep the recursion structural). -/
-def h1 (u z : ℕ → ℝ) : ℕ → ℝ
-  | 0 => u 0
-  | t + 1 => h1 u z t - c.η * adS c (fun r : Fin (t + 1) =>
-      c.dact (h1 u z r) * (c.γ * (u (bI r) - c.η * z (5 * r + 3)) * sc c z r -
-        c.act (h1 u z r) * z (5 * r + 4) * sc c z r ^ 3))
-termination_by t => t
-
-def aa (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.act (h1 c u z t)
 /-- δx1_t (times n) = g^(bI t) − η yB_t. -/
 def dx (u z : ℕ → ℝ) (t : ℕ) : ℝ := u (bI t) - c.η * z (5 * t + 3)
-/-- The executed RMS backward row: dA_t = γ δx1_t s(μ_t) − act(h1_t) τ_t s(μ_t)³. -/
-def dA (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.γ * dx c u z t * sc c z t - aa c u z t * z (5 * t + 4) * sc c z t ^ 3
 
-/-- The normalised activation x1_t = γ act(h1_t) s(μ_t). -/
-def x1 (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.γ * aa c u z t * sc c z t
+/-- (h1_t, g_t), the first layer and the gain: h1_(t+1) = h1_t − η adS(act'(h1_r) dA_r, r ≤ t) and
+    g_(t+1) = g_t − ηG adS(gG_r, r ≤ t) (`h1_succ`, `gm_succ`; dA and gG are unfolded to keep the recursion
+    structural). -/
+def hg (u z : ℕ → ℝ) : ℕ → ℝ × ℝ
+  | 0 => (u 0, c.γ)
+  | t + 1 => ((hg u z t).1 - c.η * adS c (fun r : Fin (t + 1) =>
+        c.dact (hg u z r).1 * ((hg u z r).2 * dx c u z r * sc c z r -
+          c.act (hg u z r).1 * z (5 * r + 4) * sc c z r ^ 3)),
+      (hg u z t).2 - c.ηG * adS c (fun r : Fin (t + 1) => dx c u z r * c.act (hg u z r).1 * sc c z r))
+termination_by t => t
+
+def h1 (u z : ℕ → ℝ) (t : ℕ) : ℝ := (hg c u z t).1
+/-- The trained gain g_t of the row. -/
+def gm (u z : ℕ → ℝ) (t : ℕ) : ℝ := (hg c u z t).2
+
+def aa (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.act (h1 c u z t)
+/-- The executed RMS backward row: dA_t = g_t δx1_t s(μ_t) − act(h1_t) τ_t s(μ_t)³. -/
+def dA (u z : ℕ → ℝ) (t : ℕ) : ℝ := gm c u z t * dx c u z t * sc c z t - aa c u z t * z (5 * t + 4) * sc c z t ^ 3
+/-- The gain's gradient row (times n): δx1_t act(h1_t) s(μ_t). -/
+def gG (u z : ℕ → ℝ) (t : ℕ) : ℝ := dx c u z t * aa c u z t * sc c z t
+
+/-- The normalised activation x1_t = g_t act(h1_t) s(μ_t). -/
+def x1 (u z : ℕ → ℝ) (t : ℕ) : ℝ := gm c u z t * aa c u z t * sc c z t
 def h2 (u z : ℕ → ℝ) (t : ℕ) : ℝ := u (fI t) - c.η * z (5 * t + 1)
 def gV (u z : ℕ → ℝ) (r : ℕ) : ℝ := c.dl (z (5 * r + 2)) * c.act (h2 c u z r)
 def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ := u 1 - c.η * ∑ s : Fin t, adS c (fun r : Fin (s + 1) => gV c u z r)
@@ -71,7 +81,7 @@ def phiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ :=
 def psiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ :=
   if 2 ≤ k ∧ (k - 2) % 5 = 0 then aa c u z ((k - 2) / 5) ^ 2
   else if 2 ≤ k ∧ (k - 2) % 5 = 2 then vv c u z ((k - 2) / 5) * c.act (h2 c u z ((k - 2) / 5))
-  else if 2 ≤ k ∧ (k - 2) % 5 = 4 then c.γ * dx c u z ((k - 2) / 5) * aa c u z ((k - 2) / 5)
+  else if 2 ≤ k ∧ (k - 2) % 5 = 4 then gm c u z ((k - 2) / 5) * dx c u z ((k - 2) / 5) * aa c u z ((k - 2) / 5)
   else 0
 
 /-! ### The executed events: exact finite-width averages -/
@@ -85,7 +95,7 @@ def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
   else if e % 5 = 1 then (∑ j, (∑ s : Fin (e / 5), qW c A Z i j s) * x1 c (A j) (Z j) (e / 5)) / n
   else if e % 5 = 2 then (∑ l, vv c (A l) (Z l) (e / 5) * c.act (h2 c (A l) (Z l) (e / 5))) / n
   else if e % 5 = 3 then (∑ l, (∑ s : Fin (e / 5), qW c A Z l i s) * dd c (A l) (Z l) (e / 5)) / n
-  else (∑ j, c.γ * dx c (A j) (Z j) (e / 5) * aa c (A j) (Z j) (e / 5)) / n
+  else (∑ j, gm c (A j) (Z j) (e / 5) * dx c (A j) (Z j) (e / 5) * aa c (A j) (Z j) (e / 5)) / n
 def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
   evExec c A (fun i e' => if _h : e' < e then execZ A e' i else 0) e
 termination_by e
@@ -131,7 +141,6 @@ abbrev aG (Ws : Idx (K T + 1) n → ℝ) : Fin n → Fin (K T) → ℝ := GenX.g
 abbrev aA (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i => eg (aG c T Ws i)
 abbrev aZ (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
 def init (Ws : Idx (K T + 1) n → ℝ) : Net n :=
-  { U := fun i => ![aA c T Ws i 0, 0], W := blk Ws 0, v := fun i => aA c T Ws i 1,
-    mU := 0, wU := 0, mW := 0, wW := 0, mv := 0, wv := 0 }
+  NormAdam.netState c (fun i => ![aA c T Ws i 0, 0], blk Ws 0, fun i => aA c T Ws i 1)
 
 end TensorEngine.Programs.NormAdamExec
