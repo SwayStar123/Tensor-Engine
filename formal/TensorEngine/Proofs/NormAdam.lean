@@ -33,20 +33,15 @@ theorem norm_mlp_adam_t_steps_limit_identity_holds : norm_mlp_adam_t_steps_limit
     fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
 
 theorem norm_mlp_adam_pivots_identity_holds : norm_mlp_adam_pivots_identity := by
-  intro c T hc hη hgain hzero hinj hd hd2 hdl hb0 hb1
-  exact Programs.NormAdamExec.allPivots_star hc T hη hgain hzero hinj hd hd2 hdl hb0 hb1
+  intro c T hc hη hγ hzero hinj hd hd2 hdl hb0 hb1
+  exact Programs.NormAdamExec.allPivots_star hc T hη hγ hzero hinj hd hd2 hdl hb0 hb1
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic_identity := by
-  intro η β₁ β₂ εA εN γ T hη hγ hb0 hb1 hb2 hb2' hεA hεN
-  obtain ⟨η₀, hη₀, hsmall⟩ := gain_small (reg_tanhCfg (η := η) (β₁ := β₁) (γ := γ) (ηG := 0) hb2 hb2' hεA hεN).adam
-    T hγ
-  refine ⟨η₀, hη₀, fun ηG hηG => ?_⟩
-  intro c
+  intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
   have hc : Reg c := reg_tanhCfg hb2 hb2' hεA hεN
-  have hgain := hsmall ηG hηG
-  have hRS := rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' hεA hεN hgain
-  exact ⟨hc, allPivots_tanhCfg T hη hb0 hb1 hb2 hb2' hεA hεN hgain,
+  have hRS := rankStable_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact ⟨hc, allPivots_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
     fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
     fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
 

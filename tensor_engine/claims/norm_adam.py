@@ -43,8 +43,6 @@ _LIMITS = f"""(∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
       - ∫ ξ, f (fun d => {P}.trainQ c (sel d).1 (sel d).2 {_US} {_ZS}) ∂(Programs.stdPi ({P}.K T))|}})
       Filter.atTop (nhds 0))"""
 
-_GAIN = "(∀ t : ℕ, t ≤ T → ∀ p : Fin t → ℝ, |c.ηG * Programs.AdamMlp.Uf c.adam t p| < |c.γ|)"
-
 _NET = ("Network (`Programs.NormAdam`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε_Adam, ε_norm, γ, η_G)): "
         "x ↦ f = ⟨v, act(W x1/√n)⟩_n with x1 = `Ops.rmsnormGain ε_norm g` of act(U x) (`NormAdam.x1N`, `h2N`, "
         "`outN`: readout multiplier 1/n, the engine's pre-norm placement), U : n × 2, W : n × n, v : n and the "
@@ -169,17 +167,19 @@ NORM_MLP_ADAM_PIVOTS = Claim(
     name="norm_mlp_adam_pivots",
     used_by="discharges the pivot hypothesis of `norm_mlp_adam_t_steps_limit` (with `norm_mlp_adam_tanh_logistic`)",
     statement=("`NormAdamExec.AllPivots` holds for the consistent pair of `norm_mlp_adam_outer_consistent` under "
-               + _HYP + ", η ≠ 0, a gain that cannot reach 0 within T steps (|η_G Uf_t(p)| < |γ| for every t ≤ T and "
-               "every history p, Uf_t the accumulated Adam update; for η_G = 0 this is γ ≠ 0), η_G = 0 or act has a "
-               "zero, act injective, act' never 0 and not constant, ℓ' never 0, 0 ≤ β₁ < 1 "
-               "(`NormAdamExec.allPivots_star`). Proof as `adam_transposed_pivots`: fI 0, bI 0 are first uses "
-               "(x1_0 ≠ 0 somewhere since γ ≠ 0, s > 0); later x1_t depends on the coordinate of bI (t − 1) through "
-               "Adam's newest U-gradient entry, affine with slope act'(h1) g_(t-1) s ≠ 0, taken at a row where the "
-               "gain's newest update is frozen (η_G = 0, or act(h1_(t-1)) = 0, reached by the intermediate value "
-               "theorem in h1_0: `piv_base`), and δh2_t on that of fI t through act'(h2_t)."),
+               + _HYP + ", η ≠ 0, γ ≠ 0, η_G = 0 or act has a zero (a sufficient proof device, see below), act "
+               "injective, act' never 0 and not constant, ℓ' never 0, 0 ≤ β₁ < 1 (`NormAdamExec.allPivots_star`); "
+               "any T and any η_G. Proof as `adam_transposed_pivots`: fI 0, bI 0 are first uses (x1_0 ≠ 0 somewhere "
+               "since γ ≠ 0, s > 0); later x1_t depends on the coordinate of bI (t − 1) through Adam's newest "
+               "U-gradient entry, affine with slope act'(h1) g_(t-1) s ≠ 0, and δh2_t on that of fI t through "
+               "act'(h2_t). The forward pivots are taken at a row where the gain is still γ at steps t − 1 and t "
+               "(`piv_base`): each earlier coordinate bI r is moved so that δx1_r = 0 (`zeroRow`, affine in the "
+               "coordinate with its nonzero pivot slope), so every earlier gain update is Adam's of a zero history; "
+               "and the newest one is frozen by η_G = 0 or by act(h1_(t-1)) = 0, reached by the intermediate value "
+               "theorem in h1_0."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {P}.Reg c → c.η ≠ 0 → {_GAIN} → (c.ηG = 0 ∨ ∃ z, c.act z = 0) →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {P}.Reg c → c.η ≠ 0 → c.γ ≠ 0 → (c.ηG = 0 ∨ ∃ z, c.act z = 0) →
   Function.Injective c.act →
   (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ f, c.dl f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
   {_PIVOTS}
@@ -189,17 +189,15 @@ NORM_MLP_ADAM_PIVOTS = Claim(
 NORM_MLP_ADAM_TANH_LOGISTIC = Claim(
     name="norm_mlp_adam_tanh_logistic",
     used_by=("non-vacuity of `norm_mlp_adam_t_steps_limit`: for tanh with the logistic loss its conclusions hold "
-             "under hyperparameter ranges only"),
+             "under hyperparameter ranges only, every gain learning rate included"),
     statement=("For c = (tanh, 1 − tanh², `GenX.dlogistic`, η, β₁, β₂, ε_Adam, ε_norm, γ, η_G) with η ≠ 0, γ ≠ 0, "
-               "0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, there is η₀ > 0 such that for every gain learning "
-               "rate |η_G| < η₀ (the frozen gain η_G = 0 included; `NormAdamExec.gain_small`): `Reg c`, `AllPivots`, "
-               "and both conclusions of `norm_mlp_adam_t_steps_limit` hold. The network is initialized from the "
-               "program's Gaussian arrays (`NormAdamExec.init`); from iid N(0, 1) weights: "
+               "any gain learning rate η_G (frozen included), 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, every "
+               "T: `Reg c`, `AllPivots`, and both conclusions of `norm_mlp_adam_t_steps_limit` hold. The network is "
+               "initialized from the program's Gaussian arrays (`NormAdamExec.init`); from iid N(0, 1) weights: "
                "`norm_mlp_adam_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
-∀ (η β₁ β₂ εA εN γ : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
-  ∃ η₀ : ℝ, 0 < η₀ ∧ ∀ ηG : ℝ, |ηG| < η₀ →
+∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
   let c := Programs.NormAdam.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ εA εN γ
     ηG
   {P}.Reg c ∧ {_PIVOTS} ∧
