@@ -91,13 +91,9 @@ theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps
     fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
 
 theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_network_law_identity := by
-  intro η β₁ β₂ εA εN γ T hη hγ hb0 hb1 hb2 hb2' hεA hεN
-  obtain ⟨η₀, hη₀, hsmall⟩ := Programs.NormAdamExec.gain_small
-    (Programs.NormAdamExec.reg_tanhCfg (η := η) (β₁ := β₁) (γ := γ) (ηG := 0) hb2 hb2' hεA hεN).adam T hγ
-  refine ⟨η₀, hη₀, fun ηG hηG => ?_⟩
-  intro c
+  intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
   have hc := Programs.NormAdamExec.reg_tanhCfg (η := η) (β₁ := β₁) (γ := γ) (ηG := ηG) hb2 hb2' hεA hεN
-  have hRS := Programs.NormAdamExec.rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' hεA hεN (hsmall ηG hηG)
+  have hRS := Programs.NormAdamExec.rankStable_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
   exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
     fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
 

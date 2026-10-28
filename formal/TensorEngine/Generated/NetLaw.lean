@@ -169,11 +169,10 @@ def norm_mlp_adam_t_steps_network_law_identity : Prop :=
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
         Filter.atTop (nhds 0))
 
-/-- For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, for every T there is η₀ > 0 such that for every gain learning rate |η_G| < η₀ (frozen included): from iid N(0, 1) initial weights (`netLawD 2`), gain γ and zero moments, the executed output of the RMS-normalised MLP after t ≤ T μP Adam steps and every degree-1 pseudo-Lipschitz average of its trained quantities converge in probability to their limits. No hypothesis beyond these hyperparameter ranges (the pivots are discharged by `norm_mlp_adam_tanh_logistic`).
+/-- For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, any gain learning rate η_G (frozen included), for every T: from iid N(0, 1) initial weights (`netLawD 2`), gain γ and zero moments, the executed output of the RMS-normalised MLP after t ≤ T μP Adam steps and every degree-1 pseudo-Lipschitz average of its trained quantities converge in probability to their limits. No hypothesis beyond these hyperparameter ranges (the pivots are discharged by `norm_mlp_adam_tanh_logistic`).
     Used by: non-vacuity of `norm_mlp_adam_t_steps_network_law`. -/
 def norm_mlp_adam_tanh_network_law_identity : Prop :=
-  ∀ (η β₁ β₂ εA εN γ : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
-    ∃ η₀ : ℝ, 0 < η₀ ∧ ∀ ηG : ℝ, |ηG| < η₀ →
+  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
     let c := Programs.NormAdamExec.tanhCfg η β₁ β₂ εA εN γ ηG
     (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdamExec.run c (Programs.NormAdam.netState c θ) t)

@@ -14,6 +14,7 @@ checked against a Monte Carlo of the ideal program (`_limit_m` on the same spec,
 """
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -23,7 +24,8 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, EPS0, ETA, adam_hist, check_limit, groups, outer_avg, outer_avg_T, run_program
+from .adam_programs import (BETAS, EPS0, ETA, adam_hist, check_limit, groups, mc_limit, outer_avg, outer_avg_T,
+                            run_program)
 
 D = torch.float64
 GAMMA, ETA_G, EPS_N, T = 1.3, 0.5, 0.2, 2
@@ -54,7 +56,8 @@ def _steps(g, m, lib, cache, normalise=True, eta_g=ETA_G):
     ``normalise=False`` replaces the norm scale s(μ_t) by 1 and ``eta_g=0`` freezes the gain (mutations the checks
     must reject)."""
     act, dact, dl = _fns(lib)
-    K, st, gu, gv, gg, vsum, h1, gm, t = len(g), [], [], [], [], 0.0, g[0], GAMMA + 0.0 * g[0], 0
+    ones = torch.ones_like(g[0]) if lib is torch else np.ones_like(g[0])
+    K, st, gu, gv, gg, vsum, h1, gm, t = len(g), [], [], [], [], 0.0, g[0], GAMMA * ones, 0
     while True:
         a = act(h1)
         s = {"h1": h1, "a": a, "g": gm}
@@ -117,9 +120,21 @@ def _prog(normalise=True, eta_g=ETA_G):
     return mat, tr, (1.0,) * K, inputs, moments
 
 
+@functools.cache
+def _gain_rule():
+    """The engine's μP Adam rule for the RMSNorm gain of this network (pre-norm placement between W_in and W_h1)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    h = g.act(g.linear(g.norm(h, "ln"), n, "W_h1"), "tanh", name="h1")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return parameterize(derive_for(g, ADAM), ADAM)["ln"]
+
+
 def _gain_group(n):
-    """The gain's Adam rule: lr ETA_G, eps EPS0/n (the engine's, `test_engine_gain_rule`)."""
-    return {"lr": ETA_G, "eps": EPS0 / n}
+    """The gain's Adam group from the engine's rule: lr ETA_G times its lr, eps EPS0 times its eps."""
+    point = {"width": float(n)}
+    return {"lr": ETA_G * _gain_rule().lr.value(point), "eps": EPS0 * _gain_rule().eps.value(point)}
 
 
 def _train(U, W, v, n):
@@ -152,7 +167,9 @@ def _train(U, W, v, n):
 
 def test_executed_program_is_the_shipped_adam_run():
     """`norm_mlp_adam_t_steps_executed`: the program's rows and events are the shipped optimizer's run (t ≤ T), and its
-    backward rows δx1_t, dA_t (t < T) are autograd's; the program with a frozen gain is not."""
+    backward rows δx1_t, dA_t (t < T) are autograd's; the program with a frozen gain is not. The operating point
+    (ηG = ETA_G = 0.5, γ = GAMMA = 1.3, tanh) satisfies the hypotheses of `norm_mlp_adam_pivots` (γ ≠ 0, tanh has the
+    zero 0)."""
     n = 64
     g, m, (W0,) = run_program(_prog(), n, torch.Generator().manual_seed(3))
     steps = _steps(g, m, torch, {})
@@ -173,31 +190,29 @@ def test_executed_program_is_the_shipped_adam_run():
 
 
 def test_engine_gain_rule():
-    """The engine's μP Adam rule for the RMSNorm gain of this network (pre-norm placement between W_in and W_h1) is
-    the gain group of `_train`: init Θ(1), lr Θ(1), eps ~ 1/n."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
-    h = g.act(g.linear(g.norm(h, "ln"), n, "W_h1"), "tanh", name="h1")
-    g.loss(g.linear(h, d_out, "W_out"))
-    rule = parameterize(derive_for(g, ADAM), ADAM)["ln"]
-    for width in (128.0, 512.0):
-        point = {"width": width}
-        assert math.isclose(rule.init_std.value(point), 1.0) and math.isclose(rule.lr.value(point), 1.0)
-        assert math.isclose(rule.eps.value(point), 1 / width)
-        assert math.isclose(EPS0 * rule.eps.value(point), _gain_group(int(width))["eps"])
+    """The engine's gain rule is the one the Lean network trains with (`NormAdam.step`): init Θ(1), lr Θ(1) (ηG),
+    eps ε_Adam/n."""
+    for width in (128, 512):
+        point = {"width": float(width)}
+        assert math.isclose(_gain_rule().init_std.value(point), 1.0)
+        assert _gain_group(width) == pytest.approx({"lr": ETA_G, "eps": EPS0 / width}, rel=1e-12)
 
 
 @pytest.mark.slow
 def test_norm_adam_t_steps_limit():
     """`norm_mlp_adam_t_steps_limit` / `norm_mlp_adam_tanh_logistic`: the executed outputs f_1, f_2 approach the ideal
-    program's Monte Carlo limit, and the limit computed without the norm scale s(μ_t) is rejected.
+    program's Monte Carlo limit, and the limits computed without the norm scale s(μ_t) or with a frozen gain are
+    rejected.
 
     Calibration: the limit's Monte Carlo s.e. (4 seeds) and the executed runs' s.e. (8 seeds at n = 2048; 4 runs at
-    n = 128 for the shrinking gap) are measured here; z = 4 on their combination (bound ~0.02). The Monte Carlo's
-    O(1/samples) bias was not resolved above noise (f*_1 at 1000 vs 4000 samples, 16 seeds each: 0.009 ± 0.005), nor
-    the executed O(1/n) bias at n = 2048; neither is included in the bound. The mutation moves f*_1, f*_2 by ~0.06."""
-    mean, lim, mut, bound = check_limit(_prog, lambda: _prog(False), lambda k: idx(*k), [("o", 1), ("o", 2)], [],
+    n = 128 for the shrinking gap) are measured here; z = 4 on their combination (bound ~0.025, 0.029). The Monte
+    Carlo's O(1/samples) bias was not resolved above noise (f*_1, f*_2 at 1000 vs 4000 samples, 16 seeds each:
+    -0.005 ± 0.004, -0.005 ± 0.005), nor the executed O(1/n) bias at n = 2048; neither is included in the bound. The
+    executed means sit ~0.05 from both mutated limits (no norm scale: 0.051, 0.057; frozen gain: 0.046, 0.053)."""
+    keys = [("o", 1), ("o", 2)]
+    mean, lim, mut, bound = check_limit(_prog, lambda: _prog(False), lambda k: idx(*k), keys, [],
                                         samples=4000, seeds_lim=4, seeds_exec=8)
+    frozen, _ = mc_limit(lambda: _prog(eta_g=0.0), lambda k: idx(*k), keys, 2, 4000)
     assert abs(lim[1] - lim[0]) > 0.1                                 # Θ(1) change of the output along training
     assert np.all(np.abs(mean - mut) > bound), (mean, mut, bound)     # a wrong limit is rejected
+    assert np.all(np.abs(mean - frozen) > bound), (mean, frozen, bound)   # and so is the frozen-gain one

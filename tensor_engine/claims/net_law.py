@@ -7,7 +7,8 @@ from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
 from .core import Claim, claim_exports
 
 AREA = "NetLaw"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet", "TensorEngine.Proofs.NormAdam.Limit",
+LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet",
+                "TensorEngine.Proofs.NormAdam.Limit",
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch",
                 "TensorEngine.Proofs.NormAdam.Tanh",
@@ -271,16 +272,15 @@ NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
     name="norm_mlp_adam_tanh_network_law",
     used_by="non-vacuity of `norm_mlp_adam_t_steps_network_law`",
     statement=("For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, "
-               "0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, for every T there is η₀ > 0 such that for every gain learning rate "
-               "|η_G| < η₀ (frozen included): from iid N(0, 1) initial weights (`netLawD 2`), gain γ and zero "
+               "0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, any gain learning rate η_G (frozen included), for every T: "
+               "from iid N(0, 1) initial weights (`netLawD 2`), gain γ and zero "
                "moments, the executed output of the RMS-normalised MLP after t ≤ T μP Adam steps and every degree-1 "
                "pseudo-Lipschitz average of its trained quantities converge in probability to their limits. No "
                "hypothesis beyond these hyperparameter ranges (the pivots are discharged by "
                "`norm_mlp_adam_tanh_logistic`)."),
     terms=(),
     lean_identity=f"""
-∀ (η β₁ β₂ εA εN γ : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
-  ∃ η₀ : ℝ, 0 < η₀ ∧ ∀ ηG : ℝ, |ηG| < η₀ →
+∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
   let c := {_N}tanhCfg η β₁ β₂ εA εN γ ηG{_NORM_NETLAW}
 """,
 )
