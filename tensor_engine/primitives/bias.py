@@ -8,7 +8,9 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
+from .dependence import param_copies, pointwise
 
 
 class Bias(Primitive):
@@ -82,6 +84,9 @@ class Bias(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):      # claims.BROADCAST_BACKWARD_SUM over its copies
         return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a, op)
 
+    def param_roles(self, op):
+        return ("out",) * len(op.param.shape)               # added: it indexes the output only
+
     def carried(self, op):
         return op.inputs
 
@@ -113,6 +118,28 @@ class Bias(Primitive):
         return xs[0]                        # b is deterministic at init
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise, or a channel axis it checks
+
+    def lipschitz(self, op, xs, weight, ctx):
+        axis, layout = op.attrs.get("channel_axis"), layout_of(op.inputs[0])
+        added = trailing(op.inputs[0]) if axis is None else (
+            None if layout is None else (axis % len(layout) - len(layout),))
+        if feature_axes(op.inputs[0]) != added:
+            return no_rule(op, "no bound derived: no layout shows the axes it adds along are the feature axes")
+        # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
+        return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
+
+    def weight_norm(self, op, w, ctx):
+        if op.attrs.get("param_slice") is not None:          # its slice is its block
+            lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
+            w = w[lo:hi]
+        return super().weight_norm(op, w, ctx)
+
+    def demand(self, op, step, out):
+        import torch
+        return pointwise(step, out), param_copies(step, out, [torch.zeros(step.shapes[0], dtype=torch.float64)])
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if op.attrs.get("param_slice") is not None:
@@ -140,7 +167,7 @@ class Bias(Primitive):
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
-                               coherence=sc.coherence(ones, g))
+                               coherence=sc.coherence(op, ones, g))
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
 
     def limit(self, op, model, xs, layer, name):

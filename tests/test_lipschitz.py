@@ -1,0 +1,839 @@
+"""Lipschitz certificates (`tensor_engine.lipschitz`): the bound algebra, the norm conversions, every primitive's rule
+checked numerically (random points and a gradient ascent on the ratio), and composed certificates of whole models."""
+from __future__ import annotations
+
+import functools
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import ADAM, derive, lipschitz as L, parameterize
+from tensor_engine.exponents import ONE
+from tensor_engine.graph import Graph
+from tensor_engine.activations import ACTIVATIONS, numpy_functions
+from tensor_engine.claims import lipschitz as lipschitz_claims
+from tensor_engine.model_zoo import models
+from tensor_engine.primitives import PRIMITIVES, of
+from tensor_engine.param_geometry import is_lookup_input
+from tensor_engine.primitives.route import executed_k, moe_block
+from tensor_engine.primitives.base import Primitive
+from tensor_engine.primitives.norm import couples_slots
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import _draw_inputs
+
+from .lipschitz_harness import OpCheck
+from .patching import patch_claim
+
+TOL = 1 + 1e-9
+SEQ = 5
+
+
+# ----- the bound algebra ------------------------------------------------------------------------------------------
+
+def test_bounds_simplify_and_evaluate():
+    a, b = L.symbol("a"), L.symbol("b")
+    expr = L.least(a * 2 + b, 3.0) * a
+    assert expr.evaluate({"a": 1.0, "b": 0.5}) == 2.5
+    assert expr.evaluate({"a": 2.0, "b": 0.5}) == 6.0
+    assert expr.symbols() == {"a", "b"}
+    assert (L.const(2) + 3).kind == "const" and (L.const(2) * 3).value == 6
+    infinite = L.unbounded("why")
+    assert not (a + infinite).bounded and (a + infinite).reasons == {"why"}
+    assert L.least(infinite, a) is a                          # a bound that holds makes the min finite
+    assert (L.ZERO * infinite).value == 0                     # the output does not depend on that factor
+    assert L.least(infinite, L.unbounded("other")).reasons == {"why", "other"}
+    assert L.largest(a, 2.0).evaluate({"a": 1.0}) == 2.0 and not L.largest(a, infinite).bounded
+    with pytest.raises(ValueError):
+        L.const(-1.0)
+
+
+def test_deep_bounds_evaluate_without_recursion():
+    x = L.symbol("x")
+    for _ in range(20000):
+        x = x * 1.0001 + L.symbol("y")
+    assert math.isfinite(x.evaluate({"x": 1.0, "y": 1e-6}))
+
+
+@pytest.mark.parametrize("source", L.NORMS)
+@pytest.mark.parametrize("target", L.NORMS)
+def test_conversions_hold_and_are_attained(source, target):
+    """||x||_target <= c ||x||_source on random and extreme slots, with equality reached by one of them."""
+    n, keys = 6, 4
+    gen = torch.Generator().manual_seed(0)
+    xs = [torch.randn(3, 2, keys, n, generator=gen, dtype=torch.float64) for _ in range(20)]
+    spike = torch.zeros(1, 1, keys, n, dtype=torch.float64)
+    spike[..., 0, 0] = 1.0
+    xs += [torch.ones(1, 1, keys, n, dtype=torch.float64), spike]
+    c = L.convert(source, target, n, keys)
+    ratios = [L.measure(x, target, 1, 2) / L.measure(x, source, 1, 2) for x in xs]
+    assert max(ratios) <= c * TOL
+    if source != "keys_l1" and target != "keys_l1":
+        assert max(ratios) == pytest.approx(c)
+
+
+# ----- activations' constants ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", list(ACTIVATIONS))
+def test_activation_constants_hold_on_a_grid(name):
+    """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the
+    magnitude bound holds."""
+    act, phi = ACTIVATIONS[name], numpy_functions()[name]
+    x = np.linspace(-40, 40, 800001)
+    y = phi(x)
+    slopes = np.abs(np.diff(y) / np.diff(x))
+    assert slopes.max() <= act.lipschitz * TOL
+    assert slopes.max() >= act.lipschitz - 1e-4
+    a, b, cap = act.magnitude
+    assert np.all(np.abs(y) <= a + b * np.abs(x) + 1e-12)
+    if cap is not None:
+        assert np.abs(y).max() <= cap * TOL
+
+
+# ----- every primitive has a rule, checked numerically --------------------------------------------------------------
+
+def test_every_primitive_states_a_rule():
+    missing = [kind for kind, p in PRIMITIVES.items() if type(p).lipschitz is Primitive.lipschitz]
+    assert not missing, f"primitives without a Lipschitz rule: {missing}"
+
+
+def build(graph, base=None, blocks: int = 1, seed: int = 0):
+    """A float64 `GraphModel` at its base shape (every dim 6 unless given, ``blocks`` blocks per stream), derived under
+    Adam."""
+    d = derive(graph)
+    streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
+    shape = Shape({name: 6 for name in graph.dims} | dict(base or {}), {axis: 1.0 for axis in graph.scaling_axes},
+                  dict.fromkeys(streams, blocks))
+    torch.manual_seed(seed)
+    return GraphModel(graph, d, parameterize(d, ADAM), shape).double()
+
+
+HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6); rope needs an even head_dim
+
+
+def fixed_maps():
+    """The fixed entrywise maps (a scale, scalar and table multipliers and offsets), a learned gain and a lerp."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    table = [[[0.5, -2.0, 1.0, 3.0, -0.25, 1.5]]]          # broadcast over (batch, positions, d = 6)
+    y = g.scale(h, ONE, "scaled")
+    y = g.scale(y, ONE, "times_table")
+    y.producer.attrs["table_value"] = table
+    y = g.scale(y, ONE, "over_table")
+    y.producer.attrs.update(table_value=table, table_divide=True)
+    y = g.offset(g.offset(y, "shift", value=0.5), "shift_table", table="table")
+    y.producer.attrs["table_value"] = table
+    y = g.lerp(h, g.gain(y, "gain", (d,)), "skip", "fac", (d,))
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def conv_net():
+    """A 3x3 convolution over a recorded (batch, channel, height, width) layout, a channel-axis bias, max pooling."""
+    g = Graph()
+    c, out = g.dim("c", width=1), g.dim("out_c", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), c, "W_in")
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", c, 2, 2), source_batch_axis=0)
+    y = g.conv(spatial, out, g.dim("kernel"), "conv")
+    y.producer.attrs["spatial"] = {"kernel_size": (3, 3), "padding": (1, 1)}
+    y = g.bias(y, "conv_b", zero_init=False)
+    y.producer.attrs["channel_axis"] = 1
+    pooled = g.spatial_pool(g.act(y, "relu", "relu"), "pool", {"kind": "max", "kernel_size": 2},
+                            input_shape=("batch", out, 2, 2))
+    tokens = g.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, out), source_batch_axis=0)
+    g.loss(g.linear(tokens, g.dim("out"), "W_out"))
+    return g
+
+
+def acts_graph():
+    """Every activation through one act op, summed."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    y = h
+    for fn in ACTIVATIONS:
+        y = g.add(y, g.act(h, fn, f"act_{fn}"), f"sum_{fn}")
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def position_reductions():
+    """A mean and a sum over every position (a count that does not grow: `SEQ` executed), after a learned map and before
+    another."""
+    g = Graph(seq=ONE, positions=ONE)
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    y = g.add(g.position_reduce(x, "average", keepdim=True), g.position_reduce(x, "total", keepdim=True,
+                                                                              operation="sum"), "both")
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def norms_graph():
+    """Every normalisation kind, with and without a learned gain, summed."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    y = h
+    for kind in ("rms", "l2", "layer"):
+        for gain in (True, False):
+            y = g.add(y, g.norm(h, f"{kind}_{gain}", gain=gain, kind=kind), f"sum_{kind}_{gain}")
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def norm_without_eps():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    g.loss(g.linear(g.norm(h, "bare", eps=0.0), g.dim("out"), "W_out"))
+    return g
+
+
+def delta_rules_graph():
+    """The delta rule without beta and decay, and with the erasure off, with either or both."""
+    g = Graph()
+    d_in, d, heads = g.dim("in"), g.dim("d", width=1), g.dim("heads")
+    dk, dv, hv = g.dim("dk", width=1), g.dim("dv", width=1), g.dim("hv", width=1)
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    v = g.linear(h, (heads, dv), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
+    reads = [g.delta_rule(q, k, v, None, None, "o_bare"), g.delta_rule(q, k, v, None, beta, "o_beta", erase=False),
+             g.delta_rule(q, k, v, decay, None, "o_decay", erase=False),
+             g.delta_rule(q, k, v, decay, beta, "o_both", erase=False)]
+    y = reads[0]
+    for i, read in enumerate(reads[1:]):
+        y = g.add(y, read, f"sum_{i}")
+    g.loss(g.linear(g.reshape(y, (hv,), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+# ----- traced modules: the variants only the frontend builds ------------------------------------------------------------
+
+class SmallCNN(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv1 = torch.nn.Conv2d(3, width, 3, padding=1)
+        self.bn = torch.nn.BatchNorm2d(width)
+        self.conv2 = torch.nn.Conv2d(width, width, 3, padding=1, padding_mode="reflect")
+        self.pool = torch.nn.MaxPool2d(2)
+        self.fc = torch.nn.Linear(width, 4)
+
+    def forward(self, x):
+        x = torch.relu(self.bn(self.conv1(x)))
+        return self.fc(self.pool(torch.relu(self.conv2(x))).mean((2, 3)))
+
+
+def _random_batch_norm(module):
+    with torch.no_grad():
+        module.bn.running_mean.uniform_(-1, 1)
+        module.bn.running_var.uniform_(0.5, 2)
+
+
+class Lookups(torch.nn.Module):
+    """An embedding with a padding index (the lookup's ``embedding`` attribute) read by a linear layer."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.emb = torch.nn.Embedding(11, width, padding_idx=0)
+        self.fc = torch.nn.Linear(width, 4)
+
+    def forward(self, idx):
+        return self.fc(self.emb(idx))
+
+
+class Selections(torch.nn.Module):
+    """A feature slice (``select``), a position index, and one member of an unbound axis (``physical_index``)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.fc, self.lower, self.first = (torch.nn.Linear(width, width), torch.nn.Linear(width // 2, 3),
+                                           torch.nn.Linear(width, 3))
+        self.members = torch.nn.Linear(width, 2 * width)
+        self.out = torch.nn.Linear(width, 3)
+
+    def forward(self, x):
+        h = self.fc(x)
+        a = self.lower(h[..., : h.shape[-1] // 2])
+        b = self.first(h[:, 0])
+        member = self.members(x).view(x.shape[0], x.shape[1], 2, -1).unbind(2)[1]
+        return a.mean(1) + b + self.out(member).mean(1)
+
+
+class Windows(torch.nn.Module):
+    """A tensor unfold along the positions."""
+
+    def __init__(self, width, length):
+        super().__init__()
+        self.length = length
+        self.projection = torch.nn.Linear(3, width)
+
+    def forward(self, x):
+        return self.projection(x).unfold(1, 3, 2)
+
+
+class Pools(torch.nn.Module):
+    """Adaptive average and max pools and an average pool with a divisor override."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = torch.nn.Conv2d(3, width, 3, padding=1)
+        self.avg = torch.nn.AdaptiveAvgPool2d(1)
+        self.max = torch.nn.AdaptiveMaxPool2d(2)
+        self.divided = torch.nn.AvgPool2d(2, divisor_override=3)
+        self.fc = torch.nn.Linear(width, 3)
+
+    def forward(self, x):
+        h = self.conv(x)
+        return self.fc(self.avg(h).flatten(1) + self.max(h).mean((2, 3)) + self.divided(h).mean((2, 3)))
+
+
+class GroupedConvolution(torch.nn.Module):
+    """A grouped convolution (its merged output is a regroup that keeps the executed tensor: ``physical_identity``)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv = torch.nn.Conv2d(width, width, 3, padding=1, groups=2)
+        self.fc = torch.nn.Linear(width, 3)
+
+    def forward(self, x):
+        return self.fc(self.conv(x).mean((2, 3)))
+
+
+class Heads(torch.nn.Module):
+    """Attention with separate key and value widths: its in-projection biases are slices of one stored vector."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.attention = torch.nn.MultiheadAttention(width, 2, batch_first=True, kdim=2 * width, vdim=2 * width)
+        self.fc = torch.nn.Linear(width, 3)
+
+    def forward(self, x, y):
+        return self.fc(self.attention(x, y, y, need_weights=False)[0])
+
+
+@dataclass(frozen=True)
+class Made:
+    """A corpus model, ready to check: its engine, certificate and every tensor's executed value at layer 0 (inputs
+    included), the number of positions, and for a traced case the trace, torch module and graph inputs."""
+    model: GraphModel
+    certificate: L.Certificate
+    values: dict
+    seq: int
+    traced: object = None
+    module: torch.nn.Module = None
+    inputs: dict = None
+
+
+def graph_case(graph, base=None, seq: int = SEQ, evaluating: bool = False):
+    def make():
+        model = build(graph(), base).train(not evaluating)
+        torch.manual_seed(0)
+        inputs = _draw_inputs(model, 2, seq)
+        _, recorded = model(None, record=True, inputs=inputs)
+        values = {**inputs, **{name: per_layer[0] for name, per_layer in recorded.items()}}
+        return Made(model, L.certify(model, seq), values, seq)
+    return make
+
+
+def traced_case(module, example, layouts, axes, seq: int, prepare=None, evaluating: bool = True):
+    """A traced torch module (``axes``: its build arguments' two values), certified at the larger ones with its own
+    parameters, and run on one example."""
+    def make():
+        from tensor_engine import trace
+
+        traced = trace(lambda **sizes: module(**sizes).train(not evaluating), example, None, layouts, axes=axes)
+        scale = {name: high for name, (_, high) in axes.items()}
+        torch.manual_seed(0)
+        built = module(**scale).double().train(not evaluating)
+        if prepare is not None:
+            prepare(built)
+        certificate, engine = L.certify_module(traced, built, scale, seq)
+        given = {name: x.double() if x.is_floating_point() else x for name, x in zip(layouts, example(built))}
+        inputs = {t.name: (torch.nn.functional.one_hot(given[traced.integer_inputs[t.name]],
+                                                       engine.shape.size(traced.graph, t.dims[0].name)).double()
+                           if t.name in traced.integer_inputs else given[t.name])
+                  for t in traced.graph.tensors.values() if t.producer is None}
+        _, recorded = engine(None, record=True, inputs=inputs)
+        values = {**inputs, **{name: per_layer[0] for name, per_layer in recorded.items()}}
+        return Made(engine, certificate, values, seq, traced, built, inputs)
+    return make
+
+
+def corpus():
+    """name -> `Made` builder of the models every primitive's rule is checked on: each primitive's conformance graph
+    (at its own positions where fewer: physical shapes fix them), the model zoo, and the variants only an extra graph or
+    a traced module builds."""
+    cases = {f"conformance:{kind}": graph_case(case.graph, (kwargs := dict(case.kwargs)).get("base"),
+                                               min(kwargs.get("seq", SEQ), SEQ))
+             for kind, p in PRIMITIVES.items() if (case := p.conformance_case())}
+    zoo = [("mlp", models.mlp, None), ("transformer", models.transformer, HEADS),
+           ("deep_transformer", models.deep_transformer, HEADS),
+           ("modern_transformer", lambda: models.deep_transformer(modern=True), HEADS), ("gpt", models.gpt, HEADS),
+           ("lookup_mlp", lambda: models.lookup_mlp(tied=True), None), ("multi_stream", models.multi_stream, None),
+           ("gated_residual", models.gated_residual, None), ("dropout_attention", models.dropout_attention, HEADS),
+           ("cat_norm", models.cat_norm, {"cat": 12}), ("fixed_maps", fixed_maps, None),
+           ("acts", acts_graph, None), ("norms", norms_graph, None), ("position_reductions", position_reductions, None),
+           ("delta_rules", delta_rules_graph, {"heads": 2, "hv": 12}),
+           ("moe_every_member", lambda: moe_block(normalize=False), None),
+           ("moe_normalized_every_member", moe_block, None), ("norm_without_eps", norm_without_eps, None),
+           ("ngpt_stack", lambda: models.prenorm_mlp_stack(stream="normalized"), None),
+           ("conv_net", conv_net, {"kernel": 9})]
+    cases |= {name: graph_case(graph, base, 4 if name == "conv_net" else SEQ) for name, graph, base in zoo}
+    cases["dropout_attention:eval"] = graph_case(models.dropout_attention, HEADS, evaluating=True)
+
+    def images(m):
+        return (torch.randn(2, 3, 4, 4),)
+
+    cases |= {
+        "traced_cnn": traced_case(SmallCNN, images, {"x": "BCHW"}, {"width": (8, 16)}, 16, _random_batch_norm),
+        "traced_lookups": traced_case(Lookups, lambda m: (torch.randint(1, 11, (2, 5)),), {"idx": "BT"},
+                                      {"width": (8, 16)}, 5),
+        "traced_selections": traced_case(Selections, lambda m: (torch.randn(2, 5, m.width),), {"x": "BTF"},
+                                         {"width": (8, 16)}, 5),
+        "traced_windows": traced_case(Windows, lambda m: (torch.randn(2, m.length, 3),), {"x": "BTF"},
+                                      {"width": (4, 8), "length": (7, 9)}, 9),
+        "traced_batch_norm": traced_case(SmallCNN, images, {"x": "BCHW"}, {"width": (8, 16)}, 16, _random_batch_norm,
+                                         evaluating=False),
+        "traced_pools": traced_case(Pools, images, {"x": "BCHW"}, {"width": (8, 16)}, 16),
+        "traced_grouped_convolution": traced_case(GroupedConvolution, lambda m: (torch.randn(2, m.conv.in_channels, 4, 4),),
+                                                  {"x": "BCHW"}, {"width": (8, 16)}, 16),
+        "traced_heads": traced_case(Heads, lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 5, 2 * m.width)),
+                                    {"x": "BTF", "y": "BTF"}, {"width": (8, 16)}, 5),
+    }
+    return cases
+
+
+CASES = corpus()
+
+
+@functools.cache
+def made(name: str) -> Made:
+    return CASES[name]()
+
+
+@functools.cache
+def survey(name: str) -> list:
+    """(op, variant label, the reasons its own rule is unbounded) of every op of a corpus model, the rule at its
+    executed operands."""
+    m = made(name)
+    checks = [OpCheck(m.model, op, m.values, m.certificate, m.seq) for op in m.model.graph.ops]
+    return [(c.op, variant(c.op, c.ctx), c.unbounded()) for c in checks]
+
+
+def _broken(m: Made, name: str) -> list[str]:
+    """The ops whose bound fails between their executed inputs and perturbed ones (inputs and weight), at random points
+    or at the worst points a gradient ascent on the ratio finds, or whose magnitude bounds fail at either; an op is
+    skipped only where its own rule is unbounded."""
+    failures = []
+    for op, _, reasons in survey(name):
+        if reasons:
+            continue
+        change, magnitude = OpCheck(m.model, op, m.values, m.certificate, m.seq).worst(trials=6, steps=25)
+        if change > TOL or magnitude > TOL:
+            failures.append(f"{op.kind} {op.output.name}: change ratio {change:.6g}, magnitude ratio {magnitude:.6g}")
+    return failures
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(CASES))
+def test_primitive_bounds_hold(name):
+    failures = _broken(made(name), name)
+    assert not failures, "\n".join(failures)
+
+
+@pytest.mark.slow
+def test_traced_convolution_bounds_hold():
+    """A traced CNN (its input's (batch, channel, height, width) layout recorded; eval-mode batch norm: fixed
+    per-channel tables) has a finite certificate, and its output's magnitude bound holds on the torch module."""
+    m = made("traced_cnn")
+    ((_, out),) = m.certificate.outputs.items()
+    assert all(b.bounded for b in (out.size, *out.sources.values()))
+    x = m.inputs["x"]
+    norms = L.weight_norms(m.certificate, m.model) | {"|x|": L.measure(L.features_last(x, m.traced.graph.tensors["x"]),
+                                                                         "rms", 1)}
+    assert L.measure(m.module(x), "rms", 1) <= out.size.evaluate(norms) * TOL
+
+
+# ----- which ops have no finite rule, and which variants of each rule are checked ----------------------------------------
+
+# the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
+UNBOUNDED = {
+    "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
+    "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
+    "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
+                            "which the certificate's context does not carry"},
+    "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
+    "traced_batch_norm": {"norm bn.weight: no bound derived: batch statistics couple the slots, whose count is not in the "
+                          "shape"},
+    "traced_grouped_convolution": {
+        "bias conv.bias: no bound derived: no layout shows the axes it adds along are the feature axes",
+        "grouped conv.weight: no bound derived: a grouped convolution's output holds its (group, out) dims in one "
+        "channel axis, which no layout places"},
+}
+
+
+def test_exactly_these_rules_are_unbounded():
+    found = {name: {reason for _, _, reasons in survey(name) for reason in reasons} for name in CASES}
+    assert {name: reasons for name, reasons in found.items() if reasons} == UNBOUNDED
+
+
+def _flags(*names):
+    """The label of a rule branch chosen by which of the attributes ``names`` an op records."""
+    return lambda op, ctx: "+".join(n for n in names if op.attrs.get(n) is not None) or "plain"
+
+
+def _route(op, ctx):
+    every = executed_k(op, ctx) == ctx.size(op.inputs[1].dims[0])
+    return f"k{'=' if every else '<'}N normalize={op.attrs['normalize']}"
+
+
+def _linear(op, ctx):
+    parts = [name for name, on in (("conv", op.attrs.get("kernel") is not None),
+                                   ("lookup", is_lookup_input(op.inputs[0])),
+                                   ("embedding", "embedding" in op.attrs)) if on]
+    return "+".join(parts) or "dense"
+
+
+def _norm(op, ctx):
+    return f"{op.attrs['norm_kind']}{'+gain' if op.param else ''}{'+batch' if couples_slots(op) else ''}"
+
+
+def _scale(op, ctx):
+    table = "buffer" if "buffer" in op.attrs else "table_value" if "table_value" in op.attrs else "plain"
+    return table + ("+divide" if op.attrs.get("table_divide") else "")
+
+
+def _delta(op, ctx):
+    slots = op.attrs["slots"]
+    return f"{'beta' if 'beta' in slots else ''}{'+decay' if 'decay' in slots else ''} erase={op.attrs['erase']}"
+
+
+# kind -> (the label of the branch of its rule an op takes, the labels whose rules are finite). A kind absent here has one
+# branch. The branches with an unbounded rule (route k < N or normalised weights, top-k key masks, batch statistics, a
+# grouped convolution, ...) are in UNBOUNDED.
+VARIANTS = {
+    "act": (lambda op, ctx: op.attrs["fn"], set(ACTIVATIONS)),
+    "bias": (_flags("channel_axis", "param_slice"), {"plain", "channel_axis", "param_slice"}),
+    "concat": (lambda op, ctx: op.attrs["along"], {"features", "positions"}),
+    "delta_rule": (_delta, {"beta+decay erase=True", " erase=True", "beta erase=False", "+decay erase=False",
+                            "beta+decay erase=False"}),
+    "dropout": (lambda op, ctx: "train" if ctx.training else "eval", {"train", "eval"}),
+    "feature_reduce": (lambda op, ctx: op.attrs["operation"], {"mean", "sum"}),
+    "grouped": (_flags("kernel"), {"plain"}),
+    "keymask": (lambda op, ctx: op.attrs["mode"], {"window", "blocks"}),
+    "linear": (_linear, {"dense", "lookup", "conv", "lookup+embedding"}),
+    "norm": (_norm, {f"{kind}{gain}" for kind in ("rms", "l2", "layer") for gain in ("", "+gain")}),
+    "offset": (lambda op, ctx: next(n for n in ("buffer", "table_value", "value") if n in op.attrs),
+               {"buffer", "table_value", "value"}),
+    "pool": (lambda op, ctx: "overlap" if op.attrs["overlap"] else "block", {"overlap", "block"}),
+    "position_reduce": (lambda op, ctx: op.attrs["operation"], {"mean"}),
+    "reshape": (_flags("physical_identity", "order", "physical_index", "position_index", "physical_shape", "select"),
+                {"plain", "physical_identity", "order", "physical_index", "position_index", "physical_shape",
+                 "select"}),
+    "residual": (lambda op, ctx: "normalized" if op.attrs.get("normalized") else "plain", {"normalized", "plain"}),
+    "route": (_route, {"k=N normalize=False"}),
+    "scale": (_scale, {"plain", "table_value", "table_value+divide", "buffer"}),
+    "spatial_pool": (lambda op, ctx: op.attrs["spatial_pool"]["kind"]
+                     + ("+divisor_override" if op.attrs["spatial_pool"].get("divisor_override") else ""),
+                     {"max", "avg", "adaptive_max", "adaptive_avg", "avg+divisor_override"}),
+    "spatial_transform": (lambda op, ctx: op.attrs["transform"][0], {"pad", "interpolate"}),
+    "unfold": (lambda op, ctx: op.attrs["unfold"]["kind"], {"spatial", "tensor"}),
+}
+
+
+def variant(op, ctx) -> str:
+    return VARIANTS[op.kind][0](op, ctx) if op.kind in VARIANTS else "plain"
+
+
+def test_every_variant_with_a_finite_rule_is_checked():
+    """Every (primitive, branch of its rule) with a finite rule is the rule of some op of the corpus that
+    `test_primitive_bounds_hold` checks (its own rule is bounded): the labels in `VARIANTS` are exactly those."""
+    checked = {(op.kind, label) for name in CASES for op, label, reasons in survey(name) if not reasons}
+    expected = {(kind, label) for kind in PRIMITIVES for label in VARIANTS.get(kind, (None, {"plain"}))[1]}
+    assert checked == expected, f"unchecked: {sorted(expected - checked)}; unlisted: {sorted(checked - expected)}"
+
+
+# ----- composed certificates ----------------------------------------------------------------------------------------
+
+def _logits(model, inputs):
+    torch.manual_seed(0)
+    (y,), _ = model(None, inputs=inputs)
+    return y
+
+
+COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None),
+            ("prenorm_stack", models.prenorm_mlp_stack, None), ("gpt", models.gpt, HEADS)]
+
+
+def _larger(a: dict, b: dict) -> dict:
+    return a | {k: max(v, a.get(k, v)) for k, v in b.items()}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, graph, base", COMPOSED, ids=[c[0] for c in COMPOSED])
+def test_composed_certificate_holds(name, graph, base):
+    """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
+    points (inputs perturbed; weights perturbed, the bound read at the larger norms), under the normalisers' premise
+    measured at both points (`lipschitz.measured_floors`)."""
+    model = build(graph(), base, blocks=3)
+    certificate = L.certify(model, SEQ)
+    ((name_out, out),) = certificate.outputs.items()
+    torch.manual_seed(1)
+    inputs = _draw_inputs(model, 2, SEQ)
+    dense = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
+    norms = L.weight_norms(certificate, model)
+    worst = 0.0
+    for trial in range(8):
+        scale = 10.0 ** (-3 + trial / 2)
+        moved = {k: v + scale * torch.randn_like(v) if k in dense else v for k, v in inputs.items()}
+        radii = {f"|{k}|": max(L.measure(inputs[k], "rms", 1), L.measure(moved[k], "rms", 1)) for k in dense}
+        floors = _larger(L.measured_floors(certificate, model, inputs), L.measured_floors(certificate, model, moved))
+        radii |= floors
+        y, y2 = _logits(model, inputs), _logits(model, moved)
+        allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms | radii)
+                      * L.measure(inputs[k] - moved[k], "rms", 1) for k in dense)
+        if allowed:
+            worst = max(worst, L.measure(y - y2, "rms", 1) / allowed)
+        assert L.measure(y, "rms", 1) <= out.size.evaluate(norms | radii) * TOL
+        # one weight at a time: the change is at most its certified constant times the weight's change
+        for symbol, (key, _, _) in certificate.weights.items():
+            if symbol not in norms:
+                continue
+            p = model.params[key]
+            uses = {s: use for s, use in certificate.weights.items() if use[0] == key}
+            before = {s: model.used_parameter(op, layer).detach().double() for s, (_, op, layer) in uses.items()}
+            saved = p.detach().clone()
+            with torch.no_grad():
+                p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
+            moved_norms = L.weight_norms(certificate, model) | _larger(
+                floors, L.measured_floors(certificate, model, inputs))
+            deltas = {s: model.used_parameter(op, layer).detach().double() - before[s] for s, (_, op, layer) in
+                      uses.items()}
+            change = L.measure(_logits(model, inputs) - y, "rms", 1)
+            with torch.no_grad():
+                p.copy_(saved)
+            at = _larger(norms | radii, moved_norms)
+            lipschitz = certificate.weight_lipschitz(name_out)
+            lip = sum(lipschitz[s].evaluate(at) * of(op).weight_norm(op, deltas[s], model.ctx)
+                      for s, (_, op, _) in uses.items() if s in lipschitz)
+            assert change <= lip * TOL + 1e-12, (symbol, change, lip)
+    assert worst <= TOL
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, graph, base", [("lookup_mlp", lambda: models.lookup_mlp(tied=True), None),
+                                               ("gpt", models.gpt, HEADS)])
+def test_composed_certificate_holds_on_the_l1_ball_of_a_one_hot_input(name, graph, base):
+    """A one-hot input is moved by a real vector inside the l1 ball its bound is for (radius 1 per slot, not only the
+    one-hot points): the output's change is at most the certified input-Lipschitz constant times the l1 change, and
+    its magnitude bound holds at the moved point."""
+    model = build(graph(), base)
+    certificate = L.certify(model, SEQ)
+    ((name_out, out),) = certificate.outputs.items()
+    torch.manual_seed(1)
+    inputs = _draw_inputs(model, 2, SEQ)
+    hot = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "one_hot"]
+    assert hot and not [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
+    norms = L.weight_norms(certificate, model)
+    y, gen, worst = _logits(model, inputs), torch.Generator().manual_seed(0), 0.0
+    for t in (1e-3, 1e-2, 0.1, 0.5, 1.0):
+        moved = dict(inputs)
+        for k in hot:
+            other = torch.randn(inputs[k].shape, generator=gen, dtype=torch.float64)
+            moved[k] = (1 - t) * inputs[k] + t * other / other.abs().sum(-1, keepdim=True)
+            assert L.measure(moved[k], "l1", 1) <= 1 + 1e-12
+        allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms) * L.measure(inputs[k] - moved[k], "l1", 1)
+                      for k in hot)
+        y2 = _logits(model, moved)
+        assert allowed > 0
+        worst = max(worst, L.measure(y - y2, "rms", 1) / allowed)
+        assert L.measure(y2, "rms", 1) <= out.size.evaluate(norms) * TOL
+    assert 0 < worst <= TOL
+
+
+def test_certify_composes_by_the_claim(monkeypatch):
+    """The composition reads `claims.LIPSCHITZ_COMPOSITION`: doubling its combination doubles every constant."""
+    model = build(models.mlp(depth=2))
+    before = L.certify(model, SEQ)
+    claim = lipschitz_claims.LIPSCHITZ_COMPOSITION
+    doubled = claim.__class__(**{**claim.__dict__, "formula": lambda terms: {k: v * 2 for k, v in
+                                                                              claim.formula(terms).items()}})
+    patch_claim(monkeypatch, lipschitz_claims, "LIPSCHITZ_COMPOSITION", doubled)
+    after = L.certify(model, SEQ)
+    (name,) = before.outputs
+    norms = L.weight_norms(before, model)
+    for source, bound in before.outputs[name].sources.items():
+        assert after.outputs[name].sources[source].evaluate(norms) >= 2 * bound.evaluate(norms) * (1 - 1e-12)
+
+
+def test_certify_module_bounds_the_torch_module():
+    """A traced module's certificate (on its graph check) bounds the module's own outputs and input changes."""
+    from torch import nn
+
+    from tensor_engine import trace
+
+    class MLP(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc1, self.fc2 = nn.Linear(8, width), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return self.head(torch.tanh(self.fc2(torch.relu(self.fc1(x)))))
+
+    traced = trace(MLP, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    torch.manual_seed(0)
+    module = MLP(16).double()
+    certificate, engine = L.certify_module(traced, module, {"width": 16}, 1)
+    ((name, out),) = certificate.outputs.items()
+    norms = L.weight_norms(certificate, engine)
+    assert set(norms) == {f"{p}__0|{p}" for p, _ in module.named_parameters()}
+    (lip,) = certificate.input_lipschitz(name).values()
+    for trial in range(20):
+        x = torch.randn(64, 8, dtype=torch.float64) * (trial + 1) / 10
+        x2 = x + 1e-2 * torch.randn_like(x)
+        radius = {"|x|": max(L.measure(x, "rms", 1), L.measure(x2, "rms", 1))}
+        assert L.measure(module(x), "rms", 1) <= out.size.evaluate(norms | radius) * TOL
+        change = (module(x) - module(x2)).pow(2).mean(-1).sqrt() / (x - x2).pow(2).mean(-1).sqrt()
+        assert change.max().item() <= lip.evaluate(norms | radius) * TOL
+
+
+def test_certify_module_bounds_a_norm_over_a_non_trailing_feature_axis():
+    """F.normalize over the feature axis of a feature-first layout (a `Reduction` over an executed axis holding only
+    feature dims): its groups are features of one slot, so the normaliser's bound holds under the measured floors."""
+    from torch import nn
+    import torch.nn.functional as F
+
+    from tensor_engine import trace
+
+    class Normalized(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.p, self.q = nn.Linear(6, width, bias=False), nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return self.q(F.normalize(self.p(x).transpose(1, 2), dim=1).transpose(1, 2))
+
+    traced = trace(Normalized, lambda m: (torch.randn(2, 5, 6),), widths=(4, 8), layouts={"x": "BTF"})
+    (norm,) = [op for op in traced.graph.ops if op.kind == "norm"]
+    assert norm.attrs["over"].axes is not None
+    torch.manual_seed(0)
+    module = Normalized(16).double()
+    certificate, engine = L.certify_module(traced, module, {"width": 16}, 5)
+    ((name, out),) = certificate.outputs.items()
+    (lip,) = certificate.input_lipschitz(name).values()
+    for trial in range(20):
+        x = torch.randn(8, 5, 6, dtype=torch.float64) * (trial + 1) / 10
+        x2 = x + 1e-2 * torch.randn_like(x)
+        values = L.weight_norms(certificate, engine) | L.measured_floors(certificate, engine, {"x": torch.cat([x, x2])})
+        values["|x|"] = max(L.measure(x, "rms", 1), L.measure(x2, "rms", 1))
+        assert L.measure(module(x), "rms", 1) <= out.size.evaluate(values) * TOL
+        change = (module(x) - module(x2)).pow(2).mean(-1).sqrt() / (x - x2).pow(2).mean(-1).sqrt()
+        assert lip.evaluate(values) < 1e3                       # the premise, not 1 / sqrt(eps), bounds it
+        assert change.max().item() <= lip.evaluate(values) * TOL
+
+
+@pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball", "sphere"])
+def test_projected_norms_hold_through_training(constraint):
+    """Constrained matrices' norms read from their radius bound the measured ones at every step (equal for Stiefel), so
+    the certificate evaluated at them holds throughout training."""
+    from tensor_engine import Assignment, EngineOptimizer, Manifold, SpectralBall, Stiefel
+    from tensor_engine.param_geometry import is_matrix, is_vector
+    from tensor_engine.torch_model import param_groups
+
+    manifold = {"stiefel": Stiefel(step="raw"), "spectral_ball": SpectralBall(), "sphere": Manifold(step="raw")}
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold[constraint])], constraint)
+    graph = models.mlp(depth=3, act="tanh")
+    d = derive(graph)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
+    model = model.double()
+    opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer))
+    certificate = L.certify(model, SEQ)
+    inputs = _draw_inputs(model, 4, SEQ)
+    projected_any = False
+    for _ in range(5):
+        opt.zero_grad()
+        (y,), _ = model(None, inputs=inputs)
+        y.pow(2).mean().backward()
+        opt.step()
+        measured, projected = L.weight_norms(certificate, model), L.projected_norms(certificate, model, opt)
+        for name, value in measured.items():
+            assert value <= projected[name] * TOL
+            if constraint == "stiefel" and projected[name] != value:
+                assert value == pytest.approx(projected[name], rel=1e-9)
+        projected_any |= measured != projected
+    assert projected_any
+
+
+def test_rules_reading_trailing_features_refuse_another_layout():
+    """An op whose rule reads features on the trailing axes gets no bound when its input's layout puts them elsewhere
+    (here channel-first), with the reason; an entrywise op keeps its bound."""
+    from tensor_engine import Graph
+    graph = Graph()
+    channels, out = graph.dim("c", width=1), graph.dim("out")
+    x = graph.input("x", channels, encoding="dense")
+    x.layout = ("batch", channels, 4)
+    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"), graph.norm(x, "ln"),
+           graph.bias(x, "b")]
+    for t in (*ops, graph.act(x, "tanh", name="y")):
+        graph.loss(t)
+    tensors = L.certify(build(graph, {"c": 4}), SEQ).tensors
+    for t in ops:
+        assert not tensors[t.name].size.bounded
+        assert any("trailing" in r or "feature axes" in r for r in tensors[t.name].size.reasons), t.name
+    assert tensors["y"].size.bounded
+
+
+@pytest.mark.parametrize("act", ["tanh", "relu"])
+def test_mup_stiefel_certificates_do_not_grow_with_width(act):
+    """Under the engine's Adam rules with every matrix on a Stiefel manifold, every certified constant of an MLP is read
+    off the radii (`projected_norms`), which the init sets: the derived init makes each layer's RMS -> RMS norm
+    width-independent, so from width 32 to 256 the input- and weight-Lipschitz constants move by less than 15% (the
+    Gaussian init's Frobenius norm concentrates)."""
+    from tensor_engine import Assignment, EngineOptimizer, Stiefel, derive_for
+    from tensor_engine.param_geometry import is_matrix, is_vector
+    from tensor_engine.torch_model import param_groups
+
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, Stiefel())], "stiefel")
+    graph = models.mlp(depth=3, act=act, biases=False)
+    d = derive_for(graph, optimizer)
+    rules = parameterize(d, optimizer)
+    constants = []
+    for ratio in (4, 8, 16, 32):
+        torch.manual_seed(0)
+        model = GraphModel(graph, d, rules, Shape({n: 8 for n in graph.dims}, {"width": float(ratio)}, {})).double()
+        opt = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=optimizer))
+        for p in model.parameters():
+            p.grad = torch.zeros_like(p)
+        opt.step()                                     # records each matrix's radius
+        certificate = L.certify(model, SEQ)
+        values = L.projected_norms(certificate, model, opt) | {"|x|": 1.0}
+        ((_, out),) = certificate.outputs.items()
+        constants.append([b.evaluate(values) for b in out.sources.values()])
+    for per_width in zip(*constants):
+        assert max(per_width) / min(per_width) < 1.15
+
+
+def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
+    """eps = 0: the certificate is infinite until the premise is stated, and says which premise; at the floors measured
+    on a batch it is finite."""
+    model = build(norm_without_eps())
+    certificate = L.certify(model, SEQ)
+    ((_, out),) = certificate.outputs.items()
+    (source, bound), *_ = out.sources.items()
+    values = L.weight_norms(certificate, model) | {s: 1.0 for s in bound.symbols() if s.startswith("|")}
+    assert bound.evaluate(values) == math.inf
+    (why,) = certificate.explain(bound, values)
+    assert why.startswith("premise 1/rms|") and "normalises has RMS at least" in why
+    floors = L.measured_floors(certificate, model, _draw_inputs(model, 2, SEQ))
+    assert math.isfinite(bound.evaluate(values | floors)) and certificate.explain(bound, values | floors) == []

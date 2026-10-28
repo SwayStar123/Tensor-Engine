@@ -93,7 +93,7 @@ WALK_MAP_ERROR = 5e-4      # standard error of a measured per-shape map: ~0.2% o
 
 def _per_shape_map(transform, rows: int, cols: int) -> Callable[[np.ndarray], np.ndarray]:
     """The transform's correlation map at this shape: its stated map, or, where it names a stateless direction
-    (`calculus.Transform.null_map_sampler`: orthogonalisation, whose stated higher-chaos table is for one shape and
+    (`calculus.Transform.null_map_sampler`, e.g. orthogonalisation, whose stated higher-chaos table is for one shape and
     off by 1-3% at 32 x 32 .. 128 x 344), that direction measured on Gaussian pairs at the shape (`sampled_map`),
     to ``WALK_MAP_ERROR``. The same underlying samples serve both calculations."""
     from .sampled_map import null_correlation_map

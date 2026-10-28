@@ -31,6 +31,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, 
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import ROUTED_SIGN_COHERENCE, _positions
@@ -434,7 +435,8 @@ def _locality(build):
     (lambda g, x, e: (g.contract(x, x, x.dims[1], "s").producer, 1), False),      # a key feeds every query
     (lambda g, x, e: (g.norm(x, "n", over=(x.dims[1],)).producer, 0), True),
     (lambda g, x, e: (g.norm(x, "n", over=x.dims).producer, 0), False),
-    (lambda g, x, e: (g.norm(x, "n", over=(x.dims[1],), stats="batch_positions").producer, 0), None),
+    (lambda g, x, e: (g.norm(x, "n", over=Reduction.of(g, (Count(Mono.of(batch=1), "batch"), x.dims[1]), "n",
+                                                        ((0, 3), 4))).producer, 0), None),
     (lambda g, x, e: (g.linear(x, x.dims[1], "w").producer, 0), False),          # sums over the members
     (lambda g, x, e: (g.rope(x, "r", x.dims[1]).producer, 0), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res").producer, 1), True),

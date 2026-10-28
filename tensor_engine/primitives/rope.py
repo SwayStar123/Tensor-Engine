@@ -1,9 +1,12 @@
 """rope: rotary position embedding, rotating pairs of the last dim by position-dependent angles."""
 from __future__ import annotations
 
+import math
+
 from ..capture import Law
 from ..claims import ROPE_ROTATION
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound, const
 from .base import Primitive
 
 
@@ -124,6 +127,30 @@ class Rope(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # a fixed rotation of feature pairs at each position: linear and orthogonal per slot (an entry is at most its
+        # pair's l2 norm, sqrt(2) max)
+        x = xs[0]
+        return OpBound(("rms",), (const(1.0),), x.size_in("rms"), also={"max": math.sqrt(2) * x.size_in("max")})
+
+    def constants(self, op, step):
+        import torch
+        from .dependence import zero_unless
+        first, second = (step.constants[0] != 0).chunk(2, -1)
+        pair = first | second
+        return zero_unless(torch.cat([pair, pair], -1), step.out_shape)
+
+    def demand(self, op, step, out):
+        # each pair (i, i + d/2) is rotated: a coordinate reads its partner where the angle's sine is not zero
+        import torch
+        from ..torch_ops import rope_angles
+        shape = step.shapes[0]
+        lead = len(shape) - 3
+        angles = rope_angles(shape[1], shape[-1], position_scale=op.attrs.get("position_scale", 1))
+        cos, sin = (f.reshape(1, shape[1], *[1] * lead, -1) != 0 for f in (angles.cos(), angles.sin()))
+        first, second = out.chunk(2, -1)
+        return [torch.cat([first & cos | second & sin, first & sin | second & cos], -1)], None
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

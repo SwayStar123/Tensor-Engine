@@ -15,10 +15,12 @@ import torch
 from tensor_engine import Mono, calculus
 from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
-from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, FLAT_SINGULAR_VALUE, GRAFT_NORM,
+from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                                   ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
                                   SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+from tensor_engine import dual
+from tensor_engine.dual import Dual
 from tests.patching import patch_claim
 
 F = Fraction
@@ -47,7 +49,7 @@ def _scalar(claim, **inputs):
 
 def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
-    assert names == {"rank_one_frobenius", "spectral_entry_scale", "flat_singular_value", "gram_eigenvalue",
+    assert names == {"rank_one_frobenius", "spectral_entry_scale", "dual_step", "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
                      "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
                      "rotated_damping"}
@@ -268,6 +270,35 @@ def test_grafting_keeps_the_norm_of_the_first_transform():
     assert math.isclose((A.norm() / B.norm() * B).norm().item(), A.norm().item(), rel_tol=1e-12)
 
 
+@pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
+def test_dual_entries_and_eps(g, fans):
+    """A spectral block's entry is `spectral_entry_scale` at `dual_step`'s singular values; a column (fan-in 1) has
+    unit entries, a row (fan-out 1) entries 1 / fan_in, the sign unit entries and no damping."""
+    fi, fo = fans
+    sing = _scalar(DUAL_STEP, fan_in=fi, fan_out=fo)
+    assert sing == (fo - fi) / 2
+    spectral = Dual(kind="spectral", fan_in=fi, fan_out=fo)
+    assert spectral.entry(g, ONE, ONE) == _scalar(SPECTRAL_ENTRY_SCALE, sing=sing, rank=fi.min(fo), fan_in=fi, fan_out=fo)
+    assert spectral.eps(g, ONE, ONE) == _scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
+    assert Dual(kind="columns", fan_in=ONE, fan_out=fo).entry(g, ONE, ONE) == ONE
+    assert Dual(kind="rows", fan_in=fi, fan_out=ONE).entry(g, ONE, ONE) == -fi
+    sign = Dual(kind="sign", fan_in=ONE, fan_out=ONE)
+    assert sign.entry(g, ONE, ONE) == ONE and sign.eps(g, ONE, ONE) is None
+
+
+def test_executed_dual_singular_values_are_the_claims():
+    """`dual_step`'s singular values sqrt(m / n): the executed spectral step's within Newton-Schulz's band (a 12 x 20
+    Gaussian's spectrum is far from 0), a column's and a row's exactly."""
+    torch.manual_seed(4)
+    g = torch.randn(12, 20, dtype=torch.float64)
+    singular = torch.linalg.svdvals(Dual(kind="spectral").execute(g, {}, 1, (0.9, 0.99), 1e-12)) / math.sqrt(12 / 20)
+    assert singular.min() > 0.68 and singular.max() < 1.21
+    column = Dual(kind="columns").execute(g[:, :1], {}, 1, (0.9, 0.99), 1e-12)
+    row = Dual(kind="rows").execute(g[:1], {}, 1, (0.9, 0.99), 1e-12)
+    assert math.isclose(torch.linalg.svdvals(column).item(), math.sqrt(12), rel_tol=1e-9)
+    assert math.isclose(torch.linalg.svdvals(row).item(), math.sqrt(1 / 20), rel_tol=1e-9)
+
+
 # ---------------------------------------------------------------- (b) the transforms compute from the claims
 
 def _patch(monkeypatch, name, claim, **coefs):
@@ -287,6 +318,12 @@ def test_identity_and_elementwise_entries_come_from_their_claims(monkeypatch):
     _patch(monkeypatch, "ADAM_DAMPING", ADAM_DAMPING, grad=3)
     assert Elementwise().eps(g, N, N) == g * 3
     assert Elementwise(power=2).eps(g, N, N) == g * 6
+
+
+def test_dual_comes_from_its_claim(monkeypatch):
+    fi, fo = N, Mono.of(width=F(1, 2))
+    patch_claim(monkeypatch, dual, "DUAL_STEP", _with_terms(DUAL_STEP, _coefs(DUAL_STEP, fan_out=1, fan_in=0)))
+    assert Dual(kind="spectral", fan_in=fi, fan_out=fo).entry(ONE, ONE, ONE) == fo + (fi.min(fo) - fi - fo) / 2
 
 
 # needs rule integration

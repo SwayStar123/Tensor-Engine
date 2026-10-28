@@ -6,14 +6,22 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-25--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
+- [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
+- [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
+- [Liveness on the frontier replicas: K3's first depth-read query is dead](findings_log.md#2026-10-24--liveness-on-the-frontier-replicas-k3s-first-depth-read-query-is-dead)
+- [Steepest descent in the derived norm leaves no width or depth in the lr](findings_log.md#2026-10-23--steepest-descent-in-the-derived-norm-leaves-no-width-or-depth-in-the-lr)
+- [A normalised-update default buys maximality, not safety](findings_log.md#2026-10-23--a-normalised-update-default-buys-maximality-not-safety)
+- [Orthogonal init changes constants, not exponents](findings_log.md#2026-10-23--orthogonal-init-changes-constants-not-exponents)
+- [2026-10-23 — The query gradient's position covariance is the score rows' second moments](findings_log.md#2026-10-23--the-query-gradients-position-covariance-is-the-score-rows-second-moments)
+- (superseded by the entry above it) [2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row](findings_log.md#2026-10-23--the-query-projections-first-step-signal-covariance-misses-causal-attentions-first-row)
+- [2026-10-23 — The key gradient's source-axis covariance is the softmax rows' sum-zero blocks](findings_log.md#2026-10-23--the-key-gradients-source-axis-covariance-is-the-softmax-rows-sum-zero-blocks)
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
-
 - [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock)
-
 - [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
-
 - [Growing position reductions require parameter-gradient count lineage](findings_log.md#2026-10-22--growing-position-reductions-require-parameter-gradient-count-lineage)
 - [Growing position sums and means have distinct CLT and LLN scales](findings_log.md#2026-10-22--growing-position-sums-and-means-have-distinct-clt-and-lln-scales)
+- [2026-10-22 — Auxiliary first-step statistics require tensor-local extents](findings_log.md#2026-10-22--auxiliary-first-step-statistics-require-tensor-local-extents)
+
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
 
 - [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
@@ -148,7 +156,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
 - [Growing-axis selection requires sparse backward rules](findings_log.md#2026-10-10--growing-axis-selection-requires-sparse-backward-rules)
 - [Constant folding must inspect keyword dependencies](findings_log.md#2026-10-10--constant-folding-must-inspect-keyword-dependencies)
-- [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules)
+- [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules) (superseded: norms carry batch / position counts, `docs/done.md` 2026-10-24)
 - [Cross-build selectors and batch-position feature axes](findings_log.md#2026-10-10--cross-build-selectors-and-batch-position-feature-axes)
 - [The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved](findings_log.md#2026-10-10--the-engine-fixes-decay-horizon-equivalence-to-final-loss-optimal-decay-is-unproved)
 - [HDEPTH shared-control correction](findings_log.md#2026-10-10--hdepth-shared-control-correction)
@@ -210,7 +218,15 @@ Direct operand reads are classified from attained forward and change alternative
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
-fixed masks without a derivable visibility law reject.
+fixed masks without a derivable visibility law reject. First-step constants of unequal-length and windowed attention
+reject. In square attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key
+gradients' position covariances are the softmax score rows' second moments (stated row law), not the query-axis loss
+kernel. Open: correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a
+skewed law, a 1/width term (0.10 at width 8); T = 16 at a skewed law degrades (W_q within 20%, W_v within 14% and
+between-sequence 1.3x its budget; not in the test suite); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at
+T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79).
+Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
+source-axis offset, interpolation, normalization, or exact-zero paths.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -323,7 +339,7 @@ before they are relied on.
   backward.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
-  placement for BatchNorm. Batch-position L2 rejects until reduction-size rules exist.
+  placement for BatchNorm. L2 over a batch or position axis reads that axis's count at the run's shape.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
   retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and

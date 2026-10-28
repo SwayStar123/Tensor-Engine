@@ -33,6 +33,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const, least
 from .base import Primitive, RegimeRead
 
 UNCORRELATED_SCORES = Stated(
@@ -90,6 +91,18 @@ def _contraction_certificate(tensor: Tensor):
         return certificate
     return next((certificate for index in primitive.value_preserving_inputs(producer)
                  if (certificate := _contraction_certificate(producer.inputs[index])) is not None), None)
+
+
+def _state(op, step):
+    """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
+    which held one before t."""
+    import torch
+    nonzero = {slot: step.nonzero(i) for i, slot in enumerate(op.attrs["slots"])}
+    written = nonzero["v"] & nonzero["k"].any(-1, keepdim=True)
+    if "beta" in nonzero:
+        written = written & nonzero["beta"][..., None]
+    held = written.to(torch.uint8).cummax(1).values.bool()
+    return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
 
 
 class DeltaRule(Primitive):
@@ -257,6 +270,56 @@ class DeltaRule(Primitive):
             else "q and k not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # Per head, in l2 / spectral norms, with |q|, |k|, |v| <= Q, K, V, |beta| <= b, |decay| <= a, e the erasure:
+        # A_t = (I - e beta k k^T) Diag(decay) has ||A_t|| <= rho = a (1 + e b K^2), so ||S_t|| <= sigma = b K V G with
+        # G = sum_{i<T} rho^i. dS_t = A_t dS_{t-1} + dA_t S'_{t-1} + d(beta k v^T)_t, with ||dA|| <= (1 + e b K^2)
+        # |d decay| + e a (K^2 |dbeta| + 2 b K |dk|) and ||d(beta k v^T)|| <= K V |dbeta| + b V |dk| + b K |dv|, gives
+        # ||dS_t|| <= G x (those terms), and do_t = S_t^T dq + dS_t^T q'. A head's l2 norm is at most the slot's
+        # (sqrt(numel) RMS); the output's RMS over H dv features is at most a head's l2 norm / sqrt(dv).
+        slots = op.attrs["slots"]
+        s, dims = dict(zip(slots, xs)), dict(zip(slots, (t.dims for t in op.inputs)))
+        root = {name: math.sqrt(ctx.numel(dims[name])) for name in ("q", "k", "v")}
+        q, k, v = (least(root[n] * s[n].size_in("rms"), math.sqrt(ctx.size(dims[n][-1])) * s[n].size_in("max"))
+                   for n in ("q", "k", "v"))
+        b = s["beta"].size_in("max") if "beta" in s else const(1.0)
+        a = s["decay"].size_in("max") if "decay" in s else const(1.0)
+        e = 1.0 if op.attrs["erase"] else 0.0
+        rho = a * (1 + e * b * k * k)
+        g = const(1.0)
+        for _ in range(ctx.seq_len - 1):
+            g = 1 + rho * g
+        sigma = b * k * v * g
+        out = 1 / math.sqrt(ctx.size(dims["v"][-1]))
+        reads = q * g * out
+        lips = {"q": sigma * root["q"] * out, "k": reads * (2 * e * a * b * k * sigma + b * v) * root["k"],
+                "v": reads * b * k * root["v"], "beta": reads * (e * a * k * k * sigma + k * v),
+                "decay": reads * sigma * (1 + e * b * k * k)}
+        return OpBound(tuple("max" if name in ("beta", "decay") else "rms" for name in slots),
+                       tuple(lips[name] for name in slots), q * sigma * out)
+
+    def constants(self, op, step):
+        # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
+        from .dependence import zero_unless
+        nonzero, held, _ = _state(op, step)
+        return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
+
+    def demand(self, op, step, out):
+        # o_t[v] = q_t . S_t[:, v] per head: the state's column v holds the writes beta_s k_s v_s[v] (s <= t), decayed
+        # and (with erasure) moved along every key channel by beta_s k_s (k_s . S_{s-1}); each factor is read where
+        # what it multiplies is not an exact zero
+        import torch
+        nonzero, held, before = _state(op, step)
+        q, k, v = (nonzero[c].any(-1, keepdim=True) if c != "v" else nonzero[c] for c in "qkv")
+        beta = nonzero["beta"][..., None] if "beta" in nonzero else torch.ones_like(k)
+        later = (out & q).flip(1).cummax(1).values.flip(1)       # read by a demanded output at t >= s
+        writes = (later & v).any(-1, keepdim=True)
+        erases = (later & before).any(-1, keepdim=True) & op.attrs["erase"]
+        reads = {"q": (out & held).any(-1, keepdim=True), "v": later & k & beta, "k": beta & (writes | erases),
+                 "beta": k & (writes | erases), "decay": (later & before).any(-1, keepdim=True)}
+        return [reads[slot].expand(shape).clone() if len(shape) == len(step.out_shape) else reads[slot][..., 0].clone()
+                for slot, shape in zip(op.attrs["slots"], step.shapes)], None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

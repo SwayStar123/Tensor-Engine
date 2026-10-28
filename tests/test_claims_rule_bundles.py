@@ -325,7 +325,7 @@ def _stack(x0, weights, factor, width, perturb=None):
     branches, streams = [], []
     for l, w in enumerate(weights):
         ww = w if perturb is None else w + perturb[l]
-        h = torch_ops.norm(x, 1)
+        h = torch_ops.norm(x, (-1,))
         b = torch.einsum("boi,bi->bo", ww, h) / math.sqrt(width)
         branches.append(b)
         streams.append(x)
@@ -403,8 +403,8 @@ def _block_changes(weights, d_weights, x0, factor, width):
     _, streams_m, _ = _stack(x0, weights, factor, width, perturb=d_weights)
     own, prop = [], []
     for l, w in enumerate(weights):
-        h = torch_ops.norm(streams[l], 1)
-        hm = torch_ops.norm(streams_m[l], 1)
+        h = torch_ops.norm(streams[l], (-1,))
+        hm = torch_ops.norm(streams_m[l], (-1,))
         own.append(torch.einsum("boi,bi->bo", d_weights[l], h) / math.sqrt(width))
         prop.append(torch.einsum("boi,bi->bo", w, hm - h) / math.sqrt(width))
     return own, prop

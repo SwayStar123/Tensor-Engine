@@ -27,14 +27,46 @@ EXPECTED_LABELS = (
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
 CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: HiGHS Infeasible; "
-            "stability and desiderata constraints are infeasible)")
+            "stability and desiderata constraints are infeasible; conflicting rows: {})")
 UNSATISFIED = "order solution kept: enforced solution still violates the requested desiderata"
 COUPLED_REASONS = {f"model_zoo/completep_transformer/{optimizer}": UNSATISFIED for optimizer in OPTIMIZERS}
-CONFLICTS = {
-    f"model_zoo/{model}/{optimizer}": {"depth=1": CONFLICT, "depth=1, width=1": CONFLICT}
-    for model in ("deep_transformer_alpha_half", "dropout_stack_alpha_half", "prenorm_tanh_stack")
-    for optimizer in OPTIMIZERS
+# The canonical conflict rows of each stability conflict (the same under every optimizer)
+CONFLICT_ROWS = {
+    "deep_transformer_alpha_half": {
+        "depth=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of '
+            'F[probs]; term of Dlocal[attn]; term of Dlocal[merge]; term of Dlocal[W_o]; change of stream stream;'
+            " residual op 'res_attn' has imposed scale on input 1 (parameters 'W_o', 'W_v', 'ln_attn'); ln_attn's"
+            ' own change is not below its init scale'),
+        "depth=1, width=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of '
+            'F[probs]; term of Dlocal[attn]; term of Dlocal[merge]; term of Dlocal[W_o]; change of stream stream;'
+            " ln_attn's own change is not below its init scale, under the pinned values of sigma[W_o], "
+            'sigma[W_v], sigma[ln_attn]'),
+    },
+    "dropout_stack_alpha_half": {
+        "depth=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln]; term of Dlocal[W_up]; term of '
+            "Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; change of stream stream; residual op 'res' "
+            "has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln'); ln's own change is not below its "
+            'init scale'),
+        "depth=1, width=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln]; term of Dlocal[W_up]; term of '
+            "Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; change of stream stream; ln's own change is"
+            ' not below its init scale, under the pinned values of sigma[W_down], sigma[W_up], sigma[ln]'),
+    },
+    "prenorm_tanh_stack": {
+        "depth=1": (
+            'stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of Dshared[W]; change of '
+            "stream stream; residual op 'res' has imposed scale on input 1 (parameter 'W'); W's own change is not"
+            ' below its init scale'),
+        "depth=1, width=1": (
+            'stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of Dshared[W]; change of '
+            "stream stream; W's own change is not below its init scale, under the pinned values of sigma[W]"),
+    },
 }
+CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
+             for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
 
 
 @pytest.mark.slow
