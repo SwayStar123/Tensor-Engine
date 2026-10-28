@@ -7,7 +7,7 @@
   (`GenX.rankStableG_of_localRel`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
   inputs (signed dedup), a zero pivot for cancelling labels (`adam_batch_*`, `muon_batch_*`, `batch_mlp_tanh_weighted`).
   iid network laws for every MLP program on one transport (`netLawD_tendsto`); batch Muon trained averages; Monte Carlo
-  checks of the NormAdam and one-position attention-Adam limits.
+  checks of the NormAdam, one-position and two-position (step-1) attention-Adam limits.
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

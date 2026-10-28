@@ -739,7 +739,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   moment without ε; under `RankStableG`, round 3: every use with a ZERO limit pivot has a zero empirical pivot with
   probability → 1, implied by `NonDegenerateG`). `netsor_rank_stability`: rank stability holds whenever the zero-pivot
   uses and the earlier uses of their classes do not read moments (then the relation is exact at every width), so for
-  all general NETSOR⊤. `netsor_moment_master_stable` drops the rank hypothesis: φ mean-square stable (`MsStab`:
+  all general NETSOR⊤; more generally whenever each zero-pivot use is, on a neighbourhood of the limit moments, an exact
+  combination of the earlier inputs of its class (`GenX.rankStableG_of_localRel`; used by `attention_adam_limit`). `netsor_moment_master_stable` drops the rank hypothesis: φ mean-square stable (`MsStab`:
   Lipschitz, sums, Lipschitz compositions, moment-continuous coefficients, products with a bounded stable factor), ψ
   with stable averages; conclusions for degree-1 test functions and every moment, via the frozen-moment program and
   `program_stability`. Not covered: an input that is a product of two unbounded G-vars (g·g′), degree > 1 tests in the
@@ -1030,7 +1031,7 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   zero-pivot toolkit for limit Gram tables (`AttentionLimit/{Classes,LinForm,Recon}.lean`: `Z_gauss`,
   `lin_gauss_cls_eq`), exact row-map oracle `_limit_exact` (tests/tp_helpers.py). Any token matrix x with token Gram G
   (`heads_step2_tokens`; `heads_step2_limit` is G = δ); repeated-token witness 32H(H²+3)/81. Not covered: T > 2, Adam, a finite-width rate
-- Not covered: S → ∞, H → ∞, Adam with attention beyond one position, steps > 2 for the scores, a Float differential of the heads network (round 6, T2: Adam's
+- Not covered: S → ∞, H → ∞, Adam attention beyond the cases of `attention_adam_limit`, steps > 2 for the scores, a Float differential of the heads network (round 6, T2: Adam's
   first-update calculus and the algebra of the step-2 closed form, `attention_adam_first_step`, `attention_step2_closed_form`, below; neither
   is a statement about the limit `attnMomStar` or Adam inside the attention program)
   (validated by a Python mirror against torch autograd to 1e-9)

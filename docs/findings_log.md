@@ -9,12 +9,15 @@ The zero step-t W_O pivots of the 2026-10-26 entry are structural: the step-t W_
 k_(t−1)·ξ)(x_q·ξ)] with k_r = Σ_q κ_rq x_q, so a token combination orthogonal to every k_r averages out, and whenever
 w_p − Σ_(p'<p) γ_p' w_p' ⊥ k_r (w_p = Σ_q P_tpq x_q) the input A_tp is an exact combination of A_0·, A_tp' (p' < p) at
 every moment vector satisfying that condition (`fo_rel`). If it holds on a neighbourhood of the limit moments, the
-empirical pivot is 0 with probability → 1, since the empirical moments converge (`GenX.rankStableG_of_localRel`). So
-Yang's rank stability holds without moment-free inputs, and the limit follows for every S and T when each W_O use has
-a nonzero pivot or this local relation (`attention_adam_limit`); generic at T = 1 (x_0·k_0 ≠ 0), witnessed at every T
-with loss at position 0. Measured (S = 3, T = 2, n = 256-2048, 3 seeds): exactly the predicted uses have pivots
-≤ 2.5e-6 of the first, the others ≥ 9.5e-5. Supersedes the 2026-10-26 entry's "needs a master theorem without rank
-stability".
+ideal program's empirical pivot at width n is exactly 0 with probability → 1, since the empirical moments converge
+(`GenX.rankStableG_of_localRel`: rank stability for inputs that read the moments, when the degenerate ones are exact
+combinations near the limit). The executed run's pivots stay small but nonzero; the closeness argument absorbs them.
+The limit follows for every S and T when each W_O use has a nonzero pivot or this local relation
+(`attention_adam_limit`); generic at T = 1 (x_0·k_0 ≠ 0), witnessed at every T with loss at position 0. Measured on
+the executed run (S = 3, T = 2, labels (1, −1, 1), base ε 0.03, n = 256-2048, 3 seeds): the predicted uses have
+pivots ≤ 2.5e-6 of the first, the others ≥ 9.5e-5; with nearly parallel k_r (base ε 0.3, or equal labels) a
+predicted-nonzero pivot is itself ~1e-6, so the contrast needs well-conditioned k_r. Supersedes the 2026-10-26
+entry's "needs a master theorem without rank stability".
 
 ## 2026-10-26 — Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do
 
@@ -26,6 +29,8 @@ zero inputs and x_a = ±x_b with an odd activation; signed deduplication removes
 class whose signed labels cancel has a provably zero transposed pivot (`adam_batch_cancel_pivot_zero`).
 
 ## 2026-10-26 — Multi-position Adam attention is not a rank-stable Tensor Program
+
+Superseded by 2026-10-28 (its measurements stand).
 
 In the μP Adam attention program (one head, frozen embedding, S ≥ 2 positions) every position's step-0 backward
 signal is a multiple of W_Oᵀv₀, so the step-0 W_V gradient is exactly rank one. Its Adam update is entrywise nonlinear

@@ -145,8 +145,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      via `GenX.rankStableG_of_localRel`); discharged at T = 1 when x_0·k_0 ≠ 0 (`attention_adam_step1_limit`) and at
      every T for position-0 loss (`attention_adam_pos0_limit`). Open: discharge it generically at T ≥ 2 (missing: the
      nonzero pivots of the uses `StructRel` does not cover, i.e. L²-independence modulo the earlier inputs of the
-     min(t, S) new W_V functions of step t, of which only Y_(t−1) is fresh); configurations where `StructRel` fails
-     at the limit but holds nearby (genuinely not rank stable); then row-average limits;
+     min(t, S) new W_V functions of step t, of which only Y_(t−1) is fresh); configurations where a W_O input is a
+     combination at the limit moments but on no neighbourhood of them (e.g. x_0·k_0 = 0 at T = 1); then row-average limits;
    - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
      (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
      inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
