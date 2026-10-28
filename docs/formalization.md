@@ -961,12 +961,14 @@ network form is restated for every MLP instance, batch programs included (`*_net
   tanh output `norm_mlp_tanh_network_law`). At init the radial term vanishes, τ*_0 = 0, so ms(dA_0) → υ*_0/(μ*_0 + ε): `rms_norm_backward`'s bound is
   attained exactly in the limit (also for ε = 0) (`norm_mlp_init_backward_attained`; numerically ~8% slack after a
   step). Not covered: ε = 0 for t ≥ 1, trained gain, relu
-- [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network trained by shipped μP Adam (frozen γ) is an
-  outer-event GenX program at every width (`norm_mlp_adam_t_steps_executed`); consistent outer functions; output and
-  degree-1 averages converge under nonzero forward and transposed W pivots (forward ones are needed because x1_t reads
-  μ_t); pivots discharged for γ ≠ 0; tanh + logistic needs only hyperparameter ranges (`norm_mlp_adam_tanh_logistic`).
-  iid network law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit (slow test). Not covered:
-  ε_norm = 0, trained gain, relu
+- [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network with a trained RMSNorm gain (init γ, Adam
+  lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an outer-event GenX program at every width
+  (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_adam_gradient_is_derivative`); consistent
+  outer functions; output and degree-1 averages (incl. the gain) converge under nonzero forward and transposed W
+  pivots; pivots discharged for γ ≠ 0 when η_G = 0 or act has a zero (a proof device: the base row freezes the newest
+  gain update); tanh + logistic needs only hyperparameter ranges, any η_G (`norm_mlp_adam_tanh_logistic`). iid network
+  law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
+  Not covered: ε_norm = 0, relu
 - [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
   not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded
   in L for α ≥ ½, divergent for α < ½ (`residual_init_depth`); T SGD steps exact and convergent with no pivots
