@@ -694,7 +694,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `NORMALIZED_STREAM_TRANSPORT`, `docs/research/hdepth_one_step.md`; proofs in `Proofs/StreamTransport/`).
   `Insertion`: in any normed ring, if every contiguous product of the `A_j` (empty included) has norm ≤ K, the ordered
   `Π(A_j + E_j)` is the sum over insertion sets, its r-insertion part B_r is ≤ K^(r+1) e_r(‖E‖), and
-  ‖Π(A_j + E_j)‖ ≤ K + Σ_(r≥1) B_r and ≤ K Π(1 + K‖E_j‖) ≤ K exp(K Σ‖E_j‖), on every interval; the frame-rotation
+  ‖Π(A_j + E_j)‖ ≤ K + Σ_(r≥1) B_r and ≤ K Π(1 + K‖E_j‖) ≤ K exp(K Σ‖E_j‖) (the product bound on every interval); the frame-rotation
   summation by parts as an exact ring identity. `Doob`: Doob's L² maximal inequality (from Mathlib's weak
   `maximal_ineq` by the layer cake) and its two-parameter form E sup_(l≤m≤L) g² ≤ 16 E Z² under forward/backward
   conditional-expectation domination. `IndepProduct`: that domination for g(l,m) = |λ|^-(m-l)‖A_(m-1)…A_l‖ with

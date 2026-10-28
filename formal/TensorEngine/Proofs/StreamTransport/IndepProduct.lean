@@ -93,11 +93,11 @@ lemma gnorm_integrable (hA : ∀ j, Measurable (A j)) (hind : iIndepFun A μ) (h
   ((wprod_integrable_mean hA hind hint hmean l (m - l)).1.norm.const_mul _)
 
 omit [MeasurableSpace R] [BorelSpace R] [SecondCountableTopology R] in
-/-- **The Jensen step.** For `U` independent of `𝓗` with mean `c 1`, `V` measurable for `𝓗` and `B` bilinear and
-`ℝ`-linear in its first slot, `κ |c| ||B 1 V|| <= E[κ ||B U V|| | 𝓗]` (`κ >= 0`): pull-out, independence, then
+/-- **The Jensen step.** For `U` independent of `𝓗` with mean `c 1`, `V` measurable for `𝓗` and `B` bilinear,
+`κ |c| ||B 1 V|| <= E[κ ||B U V|| | 𝓗]` (`κ >= 0`): pull-out, independence, then
 conditional Jensen for the norm. -/
 lemma scaled_norm_le_condExp {𝓗 𝓘 : MeasurableSpace Ω} (h𝓗 : 𝓗 ≤ m0) (h𝓘 : 𝓘 ≤ m0) (hind : Indep 𝓘 𝓗 μ)
-    (B : R →L[ℝ] R →L[ℝ] R) (hB : ∀ (c : ℝ) x y, B (c • x) y = c • B x y) {U V : Ω → R} {c κ : ℝ} (hκ : 0 ≤ κ)
+    (B : R →L[ℝ] R →L[ℝ] R) {U V : Ω → R} {c κ : ℝ} (hκ : 0 ≤ κ)
     (hU : StronglyMeasurable[𝓘] U) (hUi : Integrable U μ) (hUmean : μ[U] = c • (1 : R))
     (hV : StronglyMeasurable[𝓗] V) (hUV : Integrable (fun ω => B (U ω) (V ω)) μ) :
     (fun ω => κ * (|c| * ‖B 1 (V ω)‖)) ≤ᵐ[μ] μ[fun ω => κ * ‖B (U ω) (V ω)‖ | 𝓗] := by
@@ -108,7 +108,7 @@ lemma scaled_norm_le_condExp {𝓗 𝓘 : MeasurableSpace Ω} (h𝓗 : 𝓗 ≤ 
   filter_upwards [hpull, hindep, hjensen, hsmul] with ω h1 h2 h3 h4
   rw [show (fun ω => κ * ‖B (U ω) (V ω)‖) = κ • fun ω => ‖B (U ω) (V ω)‖ from rfl, h4, Pi.smul_apply,
     smul_eq_mul]
-  rw [h1, h2, hUmean, hB, norm_smul, Real.norm_eq_abs] at h3
+  rw [h1, h2, hUmean, map_smul, ContinuousLinearMap.smul_apply, norm_smul, Real.norm_eq_abs] at h3
   exact mul_le_mul_of_nonneg_left h3 hκ
 
 /-- **Forward Jensen step.** `g(l,m) <= E[g(l,L) | σ(A_(<m))]` for `l <= m <= L`. -/
@@ -118,7 +118,7 @@ lemma gnorm_le_condExp_forward (hA : ∀ j, Measurable (A j)) (hind : iIndepFun 
     gnorm A lam l m ≤ᵐ[μ] μ[gnorm A lam l L | window A 0 m] := by
   have hS := wprod_integrable_mean hA hind hint hmean m (L - m)
   have h := scaled_norm_le_condExp (window_le hA 0 m) (window_le hA m L) (indep_window_of_le hA hind le_rfl).symm
-    (mulCLM R) (fun c x y => smul_mul_assoc c x y) (κ := (|lam| ^ (L - l))⁻¹) (by positivity)
+    (mulCLM R) (κ := (|lam| ^ (L - l))⁻¹) (by positivity)
     (measurable_wprod_window (L - m) le_rfl (by omega)).stronglyMeasurable hS.1 hS.2
     (measurable_wprod_window (m - l) (Nat.zero_le l) (by omega)).stronglyMeasurable
     (by simpa [ContinuousLinearMap.mul_apply', ← wprod_split A hlm hmL] using
@@ -141,7 +141,7 @@ lemma gnorm_le_condExp_backward (hA : ∀ j, Measurable (A j)) (hind : iIndepFun
   have hsplit : ∀ ω, wprod A 0 L ω = wprod A l (L - l) ω * wprod A 0 l ω := fun ω => by
     simpa using wprod_split A (Nat.zero_le l) hlL ω
   have h := scaled_norm_le_condExp (window_le hA l L) (window_le hA 0 l) (indep_window_of_le hA hind le_rfl)
-    (mulCLM R).flip (fun c x y => mul_smul_comm c y x) (κ := (|lam| ^ L)⁻¹) (by positivity)
+    (mulCLM R).flip (κ := (|lam| ^ L)⁻¹) (by positivity)
     (measurable_wprod_window l le_rfl (by omega)).stronglyMeasurable hP.1 hP.2
     (measurable_wprod_window (L - l) le_rfl (by omega)).stronglyMeasurable
     (by simpa [ContinuousLinearMap.mul_apply', ← hsplit] using (wprod_integrable_mean hA hind hint hmean 0 L).1)
