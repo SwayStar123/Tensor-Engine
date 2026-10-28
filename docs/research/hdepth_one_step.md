@@ -834,13 +834,21 @@ mean ± sd (ginibre null, same n, L, seeds):
 |64|2.94±.83 (2.41±.25)|3.29±.78 (2.67±.37)|2.87±.35 (3.06±.14)|2.96±.23 (2.98±.22)|3.14±.16 (3.05±.15)|2.98±.02 (3.03±.14)|
 |256|3.19±.57 (2.41±.47)|2.55±.46 (2.55±.41)|2.71±.30 (2.73±.13)|2.70±.14 (2.90±.18)|2.92±.13 (2.89±.16)|n/a|
 
-The max over suffixes exceeds the endpoint by at most .25 (n = 32) and by ≤ .03 for n ≥ 256. Regression on log2 n
-(all seeds): shipped endpoint +.002 ± .060 (L = 64), −.037 ± .053 (L = 256) per doubling, no trend; the ginibre null
-rises +.14 ± .03 / +.13 ± .04, so the shipped product is above its null at n = 32–64 (by 1–2 sd) and indistinguishable
-from n = 128 on. The all-interval supremum at n = 256, L = 64 (`--init-only`, 3 seeds): 3.06 ± .14 against ginibre
-3.13 ± .07 (n = 512 all-interval was not run: 20 min per seed at n = 256 on 2 threads, ≈ 8× more at 512). So over
-n = 32–1024 at L = 64 and 32–512 at L = 256 the endpoint is flat within seed spread: consistent with an n-uniform bound,
-not a proof (finite seeds; the null itself drifts slowly).
+The max over suffixes exceeds the endpoint by a mean .27 / .11 at n = 32 (L = 64 / 256; worst seed .57 / .44) and by
+≤ .03 at n ≥ 256 (worst seed ≤ .07). Regression on log2 n (all seeds), shipped endpoint per doubling of n (the null in
+parentheses):
+
+| fit | L = 64 | L = 256 |
+|:--|--:|--:|
+|n = 32–512|+.002 ± .060 (+.137 ± .030)|−.037 ± .053 (+.132 ± .038)|
+|n ≥ 128|+.083 ± .057 (−.003 ± .038)|+.109 ± .059 (+.079 ± .046)|
+
+The pooled fit is driven by the small-n excess (shipped above its null at n = 32–64 by 1–2.5 SE of the mean difference).
+The null rises through n = 128 and is flat after. For n ≥ 128 a shipped slope up to about +.12 per doubling (about 20% over the
+range) is not excluded; n = 1024 has 2 seeds, so its ±.02 is uninformative. The all-interval supremum at n = 256, L = 64
+(`--init-only`, 3 seeds) is 3.06 ± .14 against ginibre 3.13 ± .07 (n = 512 all-interval not run: 20 min per seed at
+n = 256 on 2 threads, ≈ 8× more at 512). The endpoint is therefore consistent with an n-uniform bound over n = 32–1024
+(L = 64) and 32–512 (L = 256) but does not establish one.
 
 ### Trained weighted-insertion lemma (2026-10-25)
 
@@ -921,8 +929,8 @@ n = 64 .10 / .38 / .06, .75 / 1.95 / .36; n = 128 .13 / .08 / .13, .27 / .27 / .
 - Width (n = 32 → 64 → 128, L = 16 / 64 / 256): trained / sign is 1.12 / 1.05 / 1.02, 1.13 / 1.15 / .98,
   1.14 / 1.11 / 1.15 at lr .05 and 1.7 / 1.9 / 1.9, 2.3 / 2.3 / 2.1, 2.0 / 2.0 / 2.3 at lr .5; the block-common excess
   (trained − permuted, lr .5) is 1.3 / .9 / .6, .8 / 1.1 / .4, 1.2 / .4 / .5. Neither the ratio nor the excess moves
-  with n beyond seed noise, and `B_1` itself is flat in n (lr .5, L = 16: 7.9 / 7.0 / 7.7). That fits the width-first
-  heuristic (`tau(O O^*) ~ delta` has no n factor at fixed `delta`), but n ≤ 128 shows no decay to confirm a limit.
+  with n beyond seed noise, That fits the width-first
+  heuristic (`tau(O O^*) ~ delta` has no n factor at fixed `delta`), but n ≤ 256 shows no decay to confirm a limit.
 - The rotation drift's `B_1` is lr-linear at small lr (.035 / .33 / 1.33 at n = 64, L = 64) and flat in `L`, while
   `sum ||T_j||` grows like `L^0.33`–`L^0.42` (L = 16 → 256), below the crude bound's `L^1/2`; the summation by parts
   predicts the flat `B_1`. The own part falls with `L`.
@@ -935,7 +943,7 @@ resulting second-variation term carries a factor of `delta` (needed for a `lambd
 log-free, width-first operator-norm concentration for the dependent series `sum_j c U_j O_j V_j` (matrix Khintchine
 loses `sqrt(log n)`; free-probability concentration needs Gaussian coefficients, which flip sets are not). The base-lr
 interval is below.
-n ≤ 256 shows no trend in `B_1`: consistent with, not evidence for, a width-first limit.
+n ≤ 256 shows no trend in `B_1` at L ≤ 64: consistent with, not evidence for, a width-first limit.
 
 **n = 256** (step 2, `B_1` max over intervals, mean ± sd over 3 seeds; nulls over seeds and draws; L = 256 not run: about
 4 h per seed from the L² interval cost, L = 16 took 1 min):
@@ -948,21 +956,21 @@ n ≤ 256 shows no trend in `B_1`: consistent with, not evidence for, a width-fi
 |.5|64|6.18±1.16|2.68±.16|5.53±.93|18.1|1.3|1.2|21.1|8.2±2.5|55.6|
 
 Trained / sign is 1.10 / 1.11 (lr .05) and 2.1 / 2.3 (lr .5), as at n = 32–128; `B_1` at lr .5, L = 16 is 7.9 / 7.0 / 7.7 / 7.5
-for n = 32 / 64 / 128 / 256, flat. `sum ||E_j||` and flips per block do grow with n (lr .05, L = 16: 7.0 / 7.8 / 8.9 for
-n = 64 / 128 / 256), the product norm does not.
+for n = 32 / 64 / 128 / 256, flat. `sum ||E_j||` grows with n (lr .05, L = 16: 7.0 / 7.8 / 8.9 for
+n = 64 / 128 / 256), `B_1` does not.
 
 **Base-lr interval** (n = 64, 3 seeds, `B_2 / B_1` of the trained maxima; log grid .05–.5):
 
 | step | L | .05 | .089 | .158 | .281 | .5 |
 |--:|--:|--:|--:|--:|--:|--:|
 |1|16|.22|.32|.45|.66|1.01|
-|1|64|.20|.29|.39|.59|.89|
+|1|64|.20|.29|.40|.59|.88|
 |2|16|.36|.47|.70|.98|1.34|
 |2|64|.30|.41|.61|.86|1.21|
 
-At step 2 `B_2 = B_1` at lr ≈ .29 (L = 16) and ≈ .35 (L = 64, log-interpolated); at step 1 near .5. The crossing falls with the
-step count, so the series argument (`B_2 < B_1`, which is only the second ratio: `B_3` is not measured) applies for lr ≲ .15
-(ratio ≤ .7 at two steps), not just ≤ .05; at lr .5 and two steps it fails.
+`B_2 < B_1` (ratio ≤ .70) at n = 64, two steps, for lr ≤ .16. At step 2 the crossing is lr ≈ .29 (L = 16) and ≈ .35 (L = 64,
+log-interpolated); at step 1 it is near .5 at L = 16 and L = 64 never crosses (.88). `B_r` for r ≥ 3, more than two steps and
+n ≠ 64 are unmeasured, so convergence of `sum B_r` is not established; at lr ≥ .5 and two steps `B_2 > B_1`.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 

@@ -27,6 +27,7 @@ from experiments.normalized_stream_transport import (
     rotation_drift,
     run_insertion_case,
     run_case,
+    suffix_measurement,
     suffix_norms,
     state_rotations,
     stream_eps,
@@ -117,10 +118,22 @@ def test_suffix_norms_are_the_full_interval_norms_of_every_start():
         product = torch.eye(jacobians[0].shape[0], dtype=torch.float64)
         for jacobian in jacobians[start:]:
             product = jacobian @ product
-        explicit.append(float(torch.linalg.matrix_norm(product, ord=2)))
+        explicit.append(float(torch.linalg.matrix_norm(product.detach(), ord=2)))
 
     assert norms == pytest.approx(explicit, rel=1e-12)
     assert max(norms) == pytest.approx(_transport_statistics(jacobians)[2], rel=1e-12)
+
+
+def test_suffix_measurement_reports_shipped_and_null_endpoint_and_suffix_max():
+    (width, depth, seed, endpoint, max_suffix, null_endpoint, null_max), = suffix_measurement([6], [3], 1)
+    model, x, _, _ = build_case(6, 3, 0, "alpha_half")
+    _, recorded = _forward(model, x, record=True)
+    shipped = suffix_norms(block_tangent_jacobians(model, _states(recorded)))
+    null = suffix_norms(null_maps(6, 3, 0, "ginibre"))
+
+    assert (width, depth, seed) == (6, 3, 0)
+    assert (endpoint, max_suffix) == pytest.approx((shipped[0], max(shipped)), rel=1e-12)
+    assert (null_endpoint, null_max) == pytest.approx((null[0], max(null)), rel=1e-12)
 
 
 def test_pre_normalisation_sum_renormalises_to_the_recorded_block_output():
