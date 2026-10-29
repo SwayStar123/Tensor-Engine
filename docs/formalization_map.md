@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (10836 of 140453 lines); **claim-count share: 22%** (135 of 603 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33579 of 140453 lines).
+- **single-source (claims the engine reads): 8%** (10836 of 140486 lines); **claim-count share: 22%** (135 of 603 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33579 of 140486 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 32%; 32% including TP. Generated Lean is not counted in those hand-written shares: 27131 lines, of which 17306 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,8 +70,8 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6270 | 4.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 45183 | 32.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 42925 | 30.6% | none (research) |
+| extra | 45220 | 32.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 42921 | 30.6% | none (research) |
 | unreached | 1150 | 0.8% | none (no root uses it) |
 
 ### Per area
@@ -121,10 +121,10 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Calculus | 629 | 100% | rule | 15 / 16 | calculus, dual | 309 (0) |
 | ShiftExp | 609 | 0% | research | 0 / 7 | - | 81 (0) |
 | Ops | 608 | 98% | rule | - | - | 0 (0) |
+| StreamTransport | 525 | 0% | extra | 0 / 3 | - | 26 (0) |
 | shared: Steps, TrainedRules | 524 | 0% | extra | - | - | 0 (0) |
 | Gaussian | 523 | 0% | extra | 0 / 4 | - | 58 (0) |
 | NetLaw | 501 | 0% | research | 0 / 9 | - | 96 (0) |
-| StreamTransport | 492 | 0% | extra | 0 / 3 | - | 26 (0) |
 | Recurrence | 417 | 90% | rule | 10 / 11 | primitives | 181 (0) |
 | Dropout | 379 | 36% | research | 2 / 4 | primitives | 79 (0) |
 | shared: AdamRelu, Attention, AttnBall, BatchLimit, Blocks, Elementwise, NonSmooth, NormLimit, Positivity, PreNormLimit, Programs, ResidualLimit, RuleBundles, RuleCheck, TrainedAttention, TrainedDeep, TrainedRules, TrainingNoAtom | 375 | 79% | rule | - | - | 0 (0) |
