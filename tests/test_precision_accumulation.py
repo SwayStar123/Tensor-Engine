@@ -16,12 +16,12 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, derive, parameterize
-from tensor_engine.assumptions import TRAINED_GAIN_READING
+from tensor_engine.assumptions import SHARED_BATCH_MEAN, TRAINED_GAIN_READING
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.primitives.base import Accumulation, Primitive, Sums
+from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 
@@ -319,7 +319,7 @@ def test_every_primitive_states_its_sums():
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     assert undeclared | sum_free | declaring == set(PRIMITIVES)
     for kind in undeclared:
-        with pytest.raises(NotImplementedError, match="not declared"):
+        with pytest.raises(UndeclaredSums, match="not declared"):
             PRIMITIVES[kind].accumulations(None, None)
     assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
     assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule for kind in declaring)
@@ -330,8 +330,21 @@ def test_every_primitive_states_its_sums():
     assert {(op.kind, s.what) for graph, d, *_ in SETUPS.values() for op in graph.ops
             for s in of(op).accumulations(op, d)} == set(CASES)
     assert {"grouped", "hyper_residual", "mix", "position_reduce", "sink_softmax"} <= undeclared
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(TypeError, match="states no `Sums`"):       # an engine bug, not undeclared sums
         Primitive().accumulations(None, None)
+
+    class Declaring(Primitive):
+        sums = Sums.DECLARED
+    with pytest.raises(TypeError, match="no sum rule"):
+        Declaring().accumulations(None, None)
+
+
+def test_gain_bound_marks_the_upper_bound_readings():
+    """A gain is an upper-bound reading exactly when it rests on a trained or shared-mean alignment."""
+    bounds = {TRAINED_GAIN_READING, SHARED_BATCH_MEAN}
+    sums = [s for graph, d, *_ in SETUPS.values() for op in graph.ops for s in of(op).accumulations(op, d)]
+    assert any(s.gain_bound for s in sums) and not all(s.gain_bound for s in sums)
+    assert all(s.gain_bound == bool(bounds & set(s.assumes)) for s in sums)
 
 
 class _Positions(torch.nn.Module):
@@ -381,7 +394,7 @@ def _grouped():
 
 @pytest.mark.parametrize("graph", [_lookup, _grouped], ids=["lookup", "grouped"])
 def test_undeclared_sums_raise(graph):
-    with pytest.raises(NotImplementedError, match="not declared"):
+    with pytest.raises(UndeclaredSums, match="not declared"):
         accumulation_errors(derive(graph()), BF16, "nearest")
 
 

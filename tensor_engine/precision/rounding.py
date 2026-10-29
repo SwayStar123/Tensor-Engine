@@ -139,15 +139,18 @@ class RoundingNoise:
         return w + du - s * 2, w * 2 - s * 2
 
     @property
-    def exponents(self) -> tuple[Mono, Mono, Open | None] | Undetermined:
+    def exponents(self) -> tuple[Mono, Mono, tuple[Open, ...]] | Undetermined:
         """Exponents at constant lr of the ratio bound in the small-update (|Δ| < u|W|/2) and large-update regimes,
-        and the axes an input is open along (the pieces have no part along them); undetermined when an input is."""
+        and the axes the inputs are open along, one `Open` per reason (the pieces have no part along them);
+        undetermined when an input is."""
         known = self._known()
         if isinstance(known, Undetermined):
             return known
-        opened = [part.open for part in known if part.open]
-        axes = frozenset().union(*(o.axes for o in opened))
-        return *self._pieces(known), Open(axes, opened[0].why) if opened else None
+        axes: dict[Undetermined, frozenset[str]] = {}
+        for part in known:
+            if part.open:
+                axes[part.open.why] = axes.get(part.open.why, frozenset()) | part.open.axes
+        return *self._pieces(known), tuple(Open(opened, why) for why, opened in axes.items())
 
     def variance(self, ratios: Mapping[str, float], lr_scale: float = 1.0, law: StepLaw | None = None) -> float:
         """Per-entry SR variance at the sizes and lr scale: the bound, or its expectation under ``law``

@@ -228,7 +228,8 @@ tensors that do not learn; undetermined coefficients.
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
 adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
 fixed scale or a shared loss scale, growing sums in a low-precision accumulator, stochastic-rounding noise growing
-against the batch noise. Crossing sizes need base values, in the analyses' own calls (`tensor_engine.precision`).
+against the batch noise. They rank below every structural finding, and `Precision.gauge` must be the gauge the
+user's code stores weights in. Crossing sizes need base values, in the analyses' own calls (`tensor_engine.precision`).
 
 ### Geometry and lr-free training
 

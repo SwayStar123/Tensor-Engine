@@ -134,16 +134,16 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     if training is not None:
         stated.append(MEAN_LOSS)
         per_token, loss = -B, (MEAN_LOSS,)
-    readers = {op.output.name: op.param.name for op in d.graph.ops if op.param is not None}
+    producers = {op.output.name: op.param.name for op in d.graph.ops if op.param is not None}
     out = []
     for name, scale in d.forward.items():
-        out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, scale, readers.get(name)))
+        out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, scale, producers.get(name)))
         trained = d.trained(name)
         if trained != scale:
             out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, monomial(trained, f"{name}: trained scale"),
-                              readers.get(name)))
+                              producers.get(name)))
         if d.grad.get(name) is not None and d.graph.tensors[name].producer is not None:
-            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, readers.get(name),
+            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, producers.get(name),
                               assumes=loss))
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     for name, r in d.params.items():
@@ -180,6 +180,13 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             stated.append(INSTANTANEOUS_SQUARE)
         out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))
     return tuple(out), tuple(dict.fromkeys(stated))
+
+
+def at_regime(tensors, regime: Regime) -> tuple[Stored, ...]:
+    """The rows that coexist in ``regime``: each tensor's row of that regime, else its only one (`stored_tensors` gives
+    a tensor a row per regime only where the regimes differ)."""
+    keys = {t.key for t in tensors}
+    return tuple(t for t in tensors if t.regime is regime or (t.kind, t.name, regime) not in keys)
 
 
 # ----- windows ---------------------------------------------------------------------------------
@@ -302,16 +309,18 @@ class LossScale:
 
 
 def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[str, float],
-               base_sizes: Mapping[str, float], overflow_rate: float, underflow_rate: float,
+               base_sizes: Mapping[str, float], overflow_rate: float, underflow_rate: float, regime: Regime,
                group: str | None = None) -> LossScale:
     """The AMP loss scale S multiplies the loss gradient and so every backward tensor and stored gradient (until
     unscaled before the optimizer step); weights, updates and v (accumulated from unscaled gradients) are untouched.
+    Only the rows of one ``regime`` coexist (`at_regime`): init and trained gradients are never in one step.
     Loss-scaled tensors are linear in the loss gradient (power 1), so S multiplies their law RMS. A member open along
     an axis (`Stored.open`) leaves the window None where ``ratios`` move that axis, and no closing size along it."""
-    members = [t for t in tensors if t.loss_scaled and (group is None or t.param == group)]
+    members = [t for t in at_regime(tensors, regime) if t.loss_scaled and (group is None or t.param == group)]
     if not members:
         raise ValueError(f"no loss-scaled tensor in group {group}")
-    assert all(t.power == 1 for t in members)
+    if any(t.power != 1 for t in members):
+        raise ValueError("a loss-scaled tensor is linear in the loss gradient: power 1")
     if any(isinstance(t.rms, Undetermined) or t.key not in base for t in members):
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
     opened = frozenset().union(*(t.open.axes for t in members if t.open))

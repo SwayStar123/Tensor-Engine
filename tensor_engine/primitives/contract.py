@@ -105,12 +105,13 @@ class Contract(Primitive):
         (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
         trained = (TRAINED_GAIN_READING,)
         sums = [Accumulation("contraction", total_size(op.attrs["over"]),
-                             d.trained(out) - factor - d.trained(a.name) - d.trained(b.name), trained)]
+                             d.trained(out) - factor - d.trained(a.name) - d.trained(b.name), trained, True)]
         g = d.grad.get(out)
         if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
             da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
-            sums += [Accumulation("query gradient", op.attrs["keys"], da - g - factor - d.trained(b.name), trained),
-                     Accumulation("key gradient", d.graph.seq, db - g - factor - d.trained(a.name), trained)]
+            sums += [Accumulation("query gradient", op.attrs["keys"], da - g - factor - d.trained(b.name), trained,
+                                  True),
+                     Accumulation("key gradient", d.graph.seq, db - g - factor - d.trained(a.name), trained, True)]
         return tuple(sums)
 
     def carried(self, op):

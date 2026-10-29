@@ -843,7 +843,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Range: a readout-aware entry law (softmax minus one-hot) where the Gaussian law fails; Adam's v as its EMA, not
         the instantaneous square; an init-scale reading for outputs of zero-init parameters (`d.forward` gives b_out 1
         instead of n^-1/2); validate update / trained rows on a trained run; the fraction check sees finite-size
-        exponent corrections (up to ~15%) and is reported, not asserted.
+        exponent corrections (up to ~15%) and is reported, not asserted. Adam's first moment m has no stored-tensor row
+        (`Precision.moments` covers v only).
       - Accumulation: declare the sums of position_reduce, feature_reduce, pool, spatial_pool, mix, route, sink_softmax,
         delta_rule, shortconv, depth_read, depth_push, hyper_residual, sinkhorn, grouped, the normalised residual and
         a trainable lookup's scatter (`accumulation_errors` raises on them; `lint` reports each such op unchecked);

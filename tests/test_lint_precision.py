@@ -3,16 +3,17 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
+from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
                                        TRAINED_GAIN_READING)
 from tensor_engine.findings import KINDS
-from tensor_engine.formats import BF16, E4M3, FP16, FP32
+from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.parameterize import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
-from tensor_engine.precision.range import MEAN_LOSS, ZERO_INIT, Kind, Regime, stored_tensors
+from tensor_engine.precision.lint import _loss_scale
+from tensor_engine.precision.range import MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, stored_tensors
 from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.precision.stagnation import DOMINANT_PART
 from tensor_engine.sde import parameter_schedules
@@ -64,12 +65,12 @@ def test_range_follows_the_gauge():
     """muP storage keeps the hidden weight at its init RMS n^-1/2 (drifting toward underflow) and its gradient at
     x delta^T ~ n^-1; unit storage divides the weight by the multiplier n^-1/2 (Theta(1), no drift) and multiplies the
     gradient by it (n^-3/2), while the materialised effective weight keeps n^-1/2. A fixed scale leaves a format of W
-    binades within a size ratio 2^(W/|p|): bf16 spans 254 binades, so n^-1/2 leaves it within 2^508."""
-    mup = lint(mlp(), ADAM, precision=Precision(BF16, FP16))
-    unit = lint(mlp(), ADAM, precision=Precision(BF16, FP16, gauge=UnitInit()))
+    binades within a size ratio 2^(W/|p|): fp16 spans 30 binades, so n^-1/2 leaves it within 2^60."""
+    mup = lint(mlp(), ADAM, precision=Precision(FP16, FP16))
+    unit = lint(mlp(), ADAM, precision=Precision(FP16, FP16, gauge=UnitInit()))
     weight = [f for f in of_kind(mup, "range") if f.reason.startswith("stored weight entries (init, trained) of W_h1 ")]
     assert [f.scaling for f in weight] == ["entries like n^(-1/2): toward underflow along width; out of any fixed "
-                                           "scale within a size ratio of 2^508.0 along width"]
+                                           "scale within a size ratio of 2^60.0 along width"]
     assert not [f for f in of_kind(unit, "range") if f.reason.startswith("stored weight entries")
                 and "W_h1" in f.params]
     assert not [f for f in of_kind(mup, "range") if f.reason.startswith("stored effective weight")]
@@ -81,7 +82,7 @@ def test_range_follows_the_gauge():
     assert mup_grad.scaling.startswith("entries like n^-1: toward underflow along width;")
     assert mup_grad.scaling.endswith("within a size ratio of 2^30.0 along width")       # fp16: 30 binades
     assert unit_grad.scaling.startswith("entries like n^(-3/2): toward underflow along width;")
-    assert "in fp16 over" in mup_grad.reason and "in bf16 over" in effective.reason
+    assert "in fp16 over" in mup_grad.reason and "in fp16 over" in effective.reason
 
 
 def test_range_toward_overflow():
@@ -91,10 +92,10 @@ def test_range_toward_overflow():
     d = derive_for(mlp(), ADAM)
     schedule = parameter_schedules(d, ADAM, WEAK)["b_in"]
     assert schedule.update == Mono.of(batch=1, tokens=-1) and d.params["b_in"].mu == Mono()
-    found = lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP16))
+    found = lint(mlp(), ADAM, training=WEAK, precision=Precision(FP16, FP16))
     (update,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored update entries (trained) of b_in ")]
     assert update.scaling == ("entries like B D^-1: toward overflow along batch; toward underflow along tokens; out of "
-                              "any fixed scale within a size ratio of 2^254.0 along batch, 2^254.0 along tokens")
+                              "any fixed scale within a size ratio of 2^30.0 along batch, 2^30.0 along tokens")
     assert update.assumes == schedule.assumes
 
 
@@ -110,18 +111,28 @@ def test_zero_init_rows_are_skipped():
 
 @pytest.mark.parametrize("fmt, overflow, normal, binades", [
     (FP16, Fraction(65504) + 16, Fraction(2) ** -14 - Fraction(2) ** -25, "30.0"),   # ulp(65504) = 2^(15-10)
-    (BF16, (2 - Fraction(2) ** -7) * Fraction(2) ** 127 + Fraction(2) ** 119,           # ulp(max) = 2^(127-7)
-     Fraction(2) ** -126 - Fraction(2) ** -134, "254.0"),
     (E4M3, Fraction(448) + 16, Fraction(2) ** -6 - Fraction(2) ** -10, "15.0"),      # OCP E4M3: ulp(448) = 2^(8-3)
 ])
 def test_binades_are_the_format_spec_range(fmt, overflow, normal, binades):
     """A scale fixed at the base holds a tensor over W = log2(overflow / normal) binades: the round-to-nearest
     boundaries max + ulp(max)/2 and min_normal - min_subnormal/2, from spec literals (fp16 max 65504, min normal 2^-14,
-    min subnormal 2^-24; bf16 max (2 - 2^-7) 2^127, 2^-126, 2^-133; e4m3 max 448, 2^-6, 2^-9)."""
+    min subnormal 2^-24; e4m3 max 448, 2^-6, 2^-9)."""
     assert (fmt.overflow, fmt.normal) == (overflow, normal)
-    found = lint(mlp(), ADAM, precision=Precision(fmt, fmt))
-    assert all(f"in {fmt.name} over at most {binades} binades (between the normal boundary and overflow)" in f.reason
-               for f in of_kind(found, "range") if f.reason.startswith("stored"))
+    found = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(fmt, fmt)), "range")
+             if f.reason.startswith("stored")]
+    assert found and all(f"in {fmt.name} over at most {binades} binades (between the normal boundary and overflow)"
+                         in f.reason for f in found)
+
+
+def test_unreachable_ratios_are_dropped():
+    """bf16 spans 254 binades (max (2 - 2^-7) 2^127 + ulp/2 with ulp(max) = 2^120, normal boundary 2^-126 - 2^-134) and
+    fp32 254 too: an mlp's exponents (|p| <= 2 along width, 1 along batch and tokens) leave them only past a size ratio
+    of 2^127 > 2^63, which no int64-indexed axis reaches, so no range finding; fp16 (30 binades) still reports."""
+    assert (BF16.overflow, BF16.normal) == ((2 - Fraction(2) ** -7) * Fraction(2) ** 127 + Fraction(2) ** 119,
+                                            Fraction(2) ** -126 - Fraction(2) ** -134)
+    for fmt in (BF16, FP32):
+        assert not of_kind(lint(mlp(), ADAM, training=WEAK, precision=Precision(fmt, fmt)), "range")
+    assert of_kind(lint(mlp(), ADAM, training=WEAK, precision=Precision(FP32, FP16)), "range")
 
 
 def test_shared_loss_scale():
@@ -147,6 +158,65 @@ def test_shared_loss_scale():
                          "parameter open, not W_h1, W_in, W_out, b_h1, b_in, b_out (their own powers spread: "
                          "per-tensor scales)")
     assert MEAN_LOSS in batch.assumes
+
+
+def normed_graph() -> Graph:
+    """W_r between two norms over its fixed output dim: its input is n^-1/2 at init (`ParamResult.grad_init`)."""
+    g = Graph()
+    vocab, d_model, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
+    h = g.linear(g.input("tokens", vocab), d_model, "embed")
+    g.loss(g.linear(g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r"), vocab, "unembed"))
+    return g
+
+
+def test_loss_scale_per_regime():
+    """Init and trained gradients never meet in one step, so each regime's window is its own. SGD on `normed_graph`:
+    trained, embed and ln have backward and gradient n^-1, W_r, ln_r and unembed Theta(1) (3 groups against 2: embed,
+    ln off; spread 1, 2^30 in fp16). At init the gradients of embed and ln are n^-1/2 and W_r's n^(1/2) (each spreads
+    against its n^-1 or Theta(1) backward tensor): ln_r and unembed hold 0, the rest are off; spread 3/2, 2^20."""
+    d = derive_for(normed_graph(), SGD)
+    tensors, _ = stored_tensors(d, SGD)
+    init = {t.name: t.rms for t in tensors if t.kind is Kind.GRADIENT and t.regime is Regime.INIT}
+    assert init == {"embed": Mono.of(width=Fraction(-1, 2)), "ln": Mono.of(width=Fraction(-1, 2)),
+                    "W_r": Mono.of(width=Fraction(1, 2))}
+    found = {f.reason.split(":")[0]: f for f in of_kind(lint(normed_graph(), SGD, precision=Precision(FP16, FP16)),
+                                                        "range") if f.reason.startswith("one loss scale")}
+    trained, at_init = found["one loss scale shared by every group (trained)"], found[
+        "one loss scale shared by every group (init)"]
+    assert trained.params == ("embed", "ln")
+    assert trained.scaling == "their powers along width span -1 to 0: closed within a size ratio of 2^30.0"
+    assert at_init.params == ("W_r", "embed", "ln")
+    assert at_init.scaling == "their powers along width span -1 to 1/2: closed within a size ratio of 2^20.0"
+    assert at_init.fix.endswith("keep ln_r, unembed open, not W_r, embed, ln (their own powers spread: per-tensor "
+                                "scales)")
+
+
+def test_loss_scale_blames_groups_not_rows():
+    """One vote per group: B's three rows do not outvote A and C (one row each); a tie blames every group. Tensors of
+    no parameter off the common power are blamed through the parameters upstream of them."""
+    def rows(*spec):
+        return tuple(Stored(name, kind, Regime.TRAINED, Mono.of(width=p), param) for name, kind, p, param in spec)
+    upstream = {"h": ("C",)}.__getitem__
+    tied = rows(("A", Kind.BACKWARD, -1, "A"), ("C", Kind.BACKWARD, -1, "C"), ("B", Kind.BACKWARD, 0, "B"),
+                ("B", Kind.GRADIENT, 0, "B"), ("b", Kind.BACKWARD, 0, "B"))
+    (finding,) = _loss_scale(tied, FP16, upstream)
+    assert finding[1] == ("B",)          # A and C vote -1 (two groups), B votes 0 once
+    unowned = rows(("A", Kind.BACKWARD, -1, "A"), ("A", Kind.GRADIENT, -1, "A"), ("B", Kind.GRADIENT, -1, "B"),
+                   ("h", Kind.BACKWARD, 0, None))
+    (finding,) = _loss_scale(unowned, FP16, upstream)
+    assert finding[1] == ("C",)
+    (finding,) = _loss_scale(rows(("A", Kind.GRADIENT, -1, "A"), ("B", Kind.GRADIENT, 0, "B")), FP16, upstream)
+    assert finding[1] == ("A", "B")
+
+
+def test_precision_checks_its_fields():
+    assert Precision(BF16, FP16, rounding="stochastic").rounding is Rounding.STOCHASTIC
+    with pytest.raises(ValueError):
+        Precision(BF16, FP16, rounding="stochastc")
+    with pytest.raises(TypeError, match="weights: .* lint checks per-tensor formats"):
+        Precision(MXFP8_E4M3, FP16)
+    with pytest.raises(TypeError, match="moments"):
+        Precision(BF16, FP16, moments=MXFP8_E4M3)
 
 
 def test_rounding_grows_where_both_pieces_grow():
@@ -187,7 +257,7 @@ def test_rounding_open_axes_keep_width():
                  precision=Precision(BF16, BF16, rounding=Rounding.STOCHASTIC))
     (open_,) = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("rounding")]
     assert open_.params == ("W_h1", "W_in", "W_out") and open_.scaling == "not checked along batch, tokens"
-    assert open_.fix == "state the `TrainingScale` assumption the reason names"
+    assert open_.fix == "resolve the undetermined exponent the reason names"
     (rounding,) = of_kind(found, "rounding")
     assert rounding.params == ("W_h1",) and rounding.scaling == "bound like min(n^(1/2), n), growing along width"
 
@@ -246,23 +316,24 @@ def test_fp32_fixes_do_not_suggest_fp32():
 def test_fp8_precision():
     """e4m3 everywhere (t = 4, W = 15 binades): the hidden step stalls below u|w|/2 with u = 2^-4; the readout's
     aligned forward sum (gain K) may swamp from K = 2^4, surely from 2^5; Adam's v ~ n^-2 in its own format leaves a
-    fixed scale within 2^(15/2) (in bf16 when `moments` says so)."""
+    fixed scale within 2^(15/2)."""
     found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, surely from 2^5" in forward.reason
     (moment,) = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3)), "range")
                  if f.reason.startswith("stored second moment entries (trained) of W_h1 ")]
     assert moment.scaling.endswith("within a size ratio of 2^7.5 along width")
-    (bf16_moment,) = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=BF16)), "range")
-                      if f.reason.startswith("stored second moment entries (trained) of W_h1 ")]
-    assert "in bf16 over at most 254.0 binades" in bf16_moment.reason
+    # in bf16 (254 binades) v leaves a fixed scale only past 2^127: unreachable, no finding
+    assert not [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=BF16)), "range")
+                if f.reason.startswith("stored second moment")]
     (stall,) = of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3)), "stagnation")
     assert "e4m3 (u = 2^-4)" in stall.reason
 
 
-def batch_norm_graph() -> Graph:
-    """A LayerNorm-kind norm whose statistics run over the batch and the positions (BatchNorm)."""
-    g = Graph(seq=Mono.of(seq=1))
+def batch_norm_graph(uses: Mono = Mono.of(seq=1)) -> Graph:
+    """A LayerNorm-kind norm whose statistics run over the batch and the positions (BatchNorm); every op is used at
+    each of the seq positions (``uses``)."""
+    g = Graph(seq=Mono.of(seq=1), uses=uses)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
     over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
     g.loss(g.linear(g.norm(h, "nrm", kind="layer", over=over), g.dim("out"), "W_out"))
@@ -271,23 +342,38 @@ def batch_norm_graph() -> Graph:
 
 def test_batch_statistics_sums():
     """BatchNorm sums its statistics over K = B seq entries (one per example and position): the mean (a shared
-    per-feature mean: aligned, K, `SHARED_BATCH_MEAN`), the mean square (nonnegative: K), and backward the mean and radial gradients (at the
-    training gradient scale: aligned, K, an upper-bound reading); the gain's weight gradient sums over the batch."""
+    per-feature mean: aligned, K, `SHARED_BATCH_MEAN`, an upper bound), the mean square (nonnegative: K), and backward
+    the mean and radial gradients (at the training gradient scale: aligned, K, an upper-bound reading). The
+    per-feature gain multiplies all B seq entries, so its weight gradient sums K = B seq terms, independent over the
+    batch only (P_eff = 1): gain B^(1/2) seq, a trained reading."""
     g = batch_norm_graph()
     d = derive_for(g, ADAM)
     (op,) = [op for op in g.ops if op.output.name == "nrm"]
     k = Mono.of(batch=1, seq=1)
-    sums = {e.sum.what: (e.sum.length, e.sum.gain, e.sum.assumes) for e in op_errors(d, op, BF16, "nearest")}
-    trained = (k, k, (TRAINED_GAIN_READING,))
-    assert sums == {"mean": (k, k, (SHARED_BATCH_MEAN,)), "mean square": (k, k, ()),
+    errors = op_errors(d, op, BF16, "nearest")
+    sums = {e.sum.what: (e.sum.length, e.sum.gain, e.sum.assumes, e.sum.gain_bound) for e in errors}
+    trained = (k, k, (TRAINED_GAIN_READING,), True)
+    assert sums == {"mean": (k, k, (SHARED_BATCH_MEAN,), True), "mean square": (k, k, (), False),
                     "mean gradient": trained, "radial gradient": trained,
-                    "weight gradient": (Mono.of(batch=1), Mono.of(batch=Fraction(1, 2)), ())}
+                    "weight gradient": (k, Mono.of(batch=Fraction(1, 2), seq=1), (TRAINED_GAIN_READING,), True)}
     found = [f for f in of_kind(lint(g, ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
              if f.params == ("nrm",)]
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
     (mean,) = [f for f in found if f.reason.startswith("mean sums")]
-    assert SHARED_BATCH_MEAN in mean.assumes and "from K = 2^8," in mean.reason
+    assert SHARED_BATCH_MEAN in mean.assumes
+    assert mean.reason.endswith("from K = 2^8, surely from 2^9 at the read gain (an upper bound: earliest onsets)")
+    (square,) = [f for f in found if f.reason.startswith("mean square sums")]
+    assert square.reason.endswith("from K = 2^8, surely from 2^9")
+
+
+def test_batch_statistics_need_declared_uses():
+    """A gain used once per example while its statistic spans every position: the declared uses undercount it."""
+    g = batch_norm_graph(uses=Mono())
+    d = derive_for(g, ADAM)
+    (op,) = [op for op in g.ops if op.output.name == "nrm"]
+    with pytest.raises(ValueError, match="nrm: the gain's weight gradient sums B terms, fewer than the B seq"):
+        op_errors(d, op, BF16, "nearest")
 
 
 def test_analyses_that_cannot_run_are_unchecked():

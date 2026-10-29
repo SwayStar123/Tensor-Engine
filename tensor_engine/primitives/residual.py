@@ -10,7 +10,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..assumptions import (DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING,
                            Coherence, Stated)
-from ..capture import Law, factor_scale, join, join_scaled, leading_indices, renormalized
+from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
@@ -48,13 +48,15 @@ class Residual(Primitive):
         present = [(scale, how) for scale, how in parts if scale is not None]
         gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
                 - mono_max([scale for scale, _ in present]))
-        sums = (Accumulation("depth", depth, gain, (TRAINED_GAIN_READING,) if len(present) > 1 else ()),)
+        mixed = len(present) > 1
+        sums = (Accumulation("depth", depth, gain, (TRAINED_GAIN_READING,) if mixed else (), mixed),)
         if d.grad.get(op.output.name) is None:
             return sums
         how, stated = backward_coherence(d)
         if how == Coherence.INDEPENDENT:
             how = rules.depth_coherence(rules.Channel.PROP, tied)     # untied blocks' Jacobians are independent
-        return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
+        return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated,
+                                    bool(stated)),)
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

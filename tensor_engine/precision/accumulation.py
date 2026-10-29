@@ -39,6 +39,8 @@ class AccumulationError:
     swamping: Quantity | None   # round to nearest: u |result| / |term|, exponent the gain R
     stated: tuple[Stated, ...]
     undetermined: str | None = None     # why a supplied base length gives no swamping value
+    rho: Fraction | None = None         # round to nearest: the gain is K^rho (`gain_fraction`)
+    why: str | None = None              # round to nearest: why the gain is no power of K
 
     def breaks(self, tolerance: float, axis: str, base_size: float) -> float | None:
         """An UPPER BOUND on the safe size along ``axis`` of a ``format`` accumulator: where ``error`` reaches
@@ -81,7 +83,8 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
     rho, why = gain_fraction(gain, k)
     swamping = Quantity(gain, None if base is None or rho is None else u * base ** float(rho))
-    return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, None if base is None else why)
+    return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, None if base is None else why,
+                             rho, why)
 
 
 def gain_fraction(gain: Scale, k: Mono) -> tuple[Fraction | None, str | None]:

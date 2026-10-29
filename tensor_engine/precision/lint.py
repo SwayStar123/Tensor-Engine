@@ -3,7 +3,8 @@
 Findings are base-free: exponents and format constants only. A crossing size needs base values, which the analyses'
 own calls take (named in each fix). Each check is per coordinate axis, not per ray: B^-1 D grows along tokens although
 it is flat on the fixed-steps ray. A ValueError from an analysis (e.g. an inconsistent sum declaration) propagates: it
-is an engine bug, not a property of the model, so it never becomes an unchecked finding.
+is an engine bug, not a property of the model, so it never becomes an unchecked finding. A range finding whose every
+size ratio exceeds 2^63 is dropped: no int64-indexed axis reaches it (`UNREACHABLE`).
 """
 from __future__ import annotations
 
@@ -13,20 +14,21 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
 
-from ..assumptions import TRAINED_GAIN_READING
 from ..exponents import Mono
 from ..findings import Finding, upstream_params
 from ..formats import FP32, Format
 from ..parameterize import Gauge, MultiplierFree
+from ..primitives.base import UndeclaredSums
 from ..sde import Undetermined
-from .accumulation import Rounding, gain_fraction, op_errors
+from .accumulation import Rounding, op_errors
 from .quantity import Open
-from .range import ZERO_INIT, Kind, stored_tensors
+from .range import ZERO_INIT, Kind, Regime, at_regime, stored_tensors
 from .rounding import rounding_noise
 from .stagnation import DOMINANT_PART, STEP_SCALE, fixes, ratio
 
 UNCHECKED = "precision unchecked"
 WEIGHT_KINDS = (Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT, Kind.UPDATE)     # an update is applied in the weights' format
+UNREACHABLE = 63    # binades: a size ratio past 2^63 from a base >= 1 needs an axis longer than int64 indexes
 
 
 @dataclass(frozen=True)
@@ -40,8 +42,16 @@ class Precision:
     gauge: Gauge = MultiplierFree()         # the multiplier placement the stored tensors follow
     moments: Format | None = None           # Adam's v; None: ``tensors``
 
+    def __post_init__(self):
+        object.__setattr__(self, "rounding", Rounding(self.rounding))
+        for name in ("weights", "tensors", "accumulator", "moments"):
+            value = getattr(self, name)
+            if not isinstance(value, Format) and not (value is None and name in ("accumulator", "moments")):
+                raise TypeError(f"{name}: {value!r} is not a `Format`; lint checks per-tensor formats (MX: "
+                                "`precision.range.block_fractions`)")
 
-def findings(d, optimizer, training, precision: Precision) -> list[Finding]:
+
+def precision_findings(d, optimizer, training, precision: Precision) -> list[Finding]:
     """The precision findings of the derivation ``d`` under ``optimizer`` and ``training`` (None: no batch, tokens)."""
     upstream = cache(lambda tensor: upstream_params(d.graph, tensor))
     items = _range(d, optimizer, training, precision, upstream)
@@ -69,12 +79,11 @@ def _along(exponent: Mono, sign: int) -> list[str]:
 
 
 def _unchecked(analysis: str, params, why: Undetermined | Open) -> tuple:
+    fix = "resolve the undetermined exponent the reason names"
     if isinstance(why, Open):       # an open schedule axis
         axes = ", ".join(sorted(why.axes))
-        return (UNCHECKED, params, f"{analysis}: {axes}: {why.why.reason}", f"not checked along {axes}",
-                "state the `TrainingScale` assumption the reason names", ())
-    return (UNCHECKED, params, f"{analysis}: {why.reason}", "not checked",
-            "resolve the undetermined exponent the reason names", ())
+        return UNCHECKED, params, f"{analysis}: {axes}: {why.why.reason}", f"not checked along {axes}", fix, ()
+    return UNCHECKED, params, f"{analysis}: {why.reason}", "not checked", fix, ()
 
 
 def _binades(fmt: Format) -> float:
@@ -111,10 +120,9 @@ def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
         if isinstance(exponents, Undetermined):
             items.append(_unchecked("rounding", (name,), exponents))
             continue
-        small, large, opened = exponents
-        if opened:
-            items.append(_unchecked("rounding", (name,), opened))
-        growing = sorted(axis for axis in small.axes & large.axes - (opened.axes if opened else frozenset())
+        small, large, opens = exponents
+        items += [_unchecked("rounding", (name,), opened) for opened in opens]
+        growing = sorted(axis for axis in small.axes & large.axes - frozenset().union(*(o.axes for o in opens))
                          if min(small.get(axis), large.get(axis)) > 0)
         if growing:
             items.append(("rounding", (name,), f"stochastic rounding in {fmt.name} is growing against the batch "
@@ -147,6 +155,8 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             regimes.setdefault(key, {}).setdefault(t.regime.value, set()).add(t.name)
     for (kind, params, fmt, entries, assumes), by_regime in regimes.items():
         width = _binades(fmt)
+        if all(width / abs(p) > UNREACHABLE for _, p in entries.powers):
+            continue
         toward = [f"toward {end} along {', '.join(axes)}"
                   for end, axes in (("overflow", _along(entries, 1)), ("underflow", _along(entries, -1))) if axes]
         bound = ", ".join(f"2^{width / abs(p):.1f} along {axis}" for axis, p in entries.powers)
@@ -158,14 +168,22 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
                       f"{bound}",
                       "a per-tensor scale that follows the exponent (or a gauge that removes it), or a wider-range "
                       "format; sizes: `precision.range.crossings` with base RMS values", assumes))
-    return items + _loss_scale(tensors, precision.tensors)
+    return items + _loss_scale(tensors, precision.tensors, upstream)
 
 
-def _loss_scale(tensors, fmt: Format) -> list[tuple]:
-    """One loss scale shared by every group: its window closes along an axis the loss-scaled tensors spread along. The
-    groups off the power most of them share are the problem (all, when no power is the most common)."""
-    scaled = [t for t in tensors if t.loss_scaled and isinstance(t.rms, Mono)]
+def _loss_scale(tensors, fmt: Format, upstream) -> list[tuple]:
+    """One loss scale shared by every group: its window closes along an axis the loss-scaled tensors of one regime
+    (`at_regime`) spread along."""
     width = _binades(fmt)
+    items = []
+    for regime in Regime:
+        scaled = [t for t in at_regime(tensors, regime) if t.loss_scaled and isinstance(t.rms, Mono)]
+        if regime is Regime.TRAINED or any(t.regime is regime for t in scaled):     # else: the trained rows again
+            items += _shared_scale(scaled, regime, fmt, width, upstream)
+    return items
+
+
+def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -> list[tuple]:
     items = []
     for axis in sorted(set().union(*(t.rms.axes for t in scaled))):
         members = [t for t in scaled if not (t.open and axis in t.open.axes)]     # open ones: unchecked in `_range`
@@ -176,11 +194,15 @@ def _loss_scale(tensors, fmt: Format) -> list[tuple]:
             powers.setdefault(t.param, []).append(t.rms.get(axis))
         every = [p for group in powers.values() for p in group]
         spread = max(every) - min(every)
-        if not spread:
+        if not spread or width / spread > UNREACHABLE:
             continue
-        counts = Counter(every).most_common()
-        common = counts[0][0] if len(counts) == 1 or counts[0][1] > counts[1][1] else None
-        off = tuple(sorted(g for g, p in powers.items() if g is not None and (common is None or set(p) != {common})))
+        # one vote per group holding a single power; the groups off the winning power are blamed (all, on a tie)
+        votes = Counter(p[0] for p in powers.values() if max(p) == min(p)).most_common()
+        common = votes[0][0] if votes and (len(votes) == 1 or votes[0][1] > votes[1][1]) else None
+        off = [g for g, p in powers.items() if common is None or set(p) != {common}]
+        params = {g for g in off if g is not None}
+        if None in off:     # tensors of no parameter: the parameters upstream of them
+            params.update(q for t in members if t.param is None for q in upstream(t.name))
         label = {g: g or "the tensors of no parameter" for g in powers}
         flat = [label[g] for g in sorted(powers, key=str) if max(powers[g]) == min(powers[g])]
         loose = [label[g] for g in sorted(powers, key=str) if max(powers[g]) != min(powers[g])]
@@ -189,8 +211,9 @@ def _loss_scale(tensors, fmt: Format) -> list[tuple]:
                if flat else "no group's own window stays open: per-tensor scales or a wider-range format")
         unowned = sorted({t.name for t in members if t.param is None})
         assumes = tuple(dict.fromkeys(a for t in members for a in t.assumes))
-        items.append(("range", off, f"one loss scale shared by every group: its window in {fmt.name} is at most "
-                      f"{width:.1f} binades wide and closes as the loss-scaled tensors spread apart"
+        items.append(("range", tuple(sorted(params)), f"one loss scale shared by every group ({regime.value}): its "
+                      f"window in {fmt.name} is at most {width:.1f} binades wide and closes as the loss-scaled "
+                      "tensors spread apart"
                       + (f"; tensors of no parameter: {', '.join(unowned)}" if unowned else ""),
                       f"their powers along {axis} span {min(every)} to {max(every)}: closed within a size ratio of "
                       f"2^{width / spread:.1f}", fix, assumes))
@@ -205,17 +228,16 @@ def _accumulation(d, fmt: Format, upstream) -> list[tuple]:
     for op in d.graph.ops:
         try:
             errors += op_errors(d, op, fmt, Rounding.NEAREST)
-        except NotImplementedError as error:
+        except UndeclaredSums as error:
             items.append((UNCHECKED, upstream(op.output.name), f"accumulation: {error}",
                           f"{op.output.name}'s sums not checked", "declare the primitive's sums "
                           "(`Primitive.accumulations`)", ()))
     for e in errors:
         if not _along(e.sum.length, 1):
             continue
-        rho, why = gain_fraction(e.sum.gain, e.sum.length)
-        upper = " at the read gain (an upper bound: earliest onsets)" if TRAINED_GAIN_READING in e.stated else ""
-        swamps = (f"round to nearest may swamp a typical term from K = 2^{Fraction(t) / rho}, surely from "
-                  f"2^{Fraction(t + 1) / rho}{upper}" if rho is not None else f"swamping: {why}")
+        upper = " at the read gain (an upper bound: earliest onsets)" if e.sum.gain_bound else ""
+        swamps = (f"round to nearest may swamp a typical term from K = 2^{Fraction(t) / e.rho}, surely from "
+                  f"2^{Fraction(t + 1) / e.rho}{upper}" if e.rho is not None else f"swamping: {e.why}")
         items.append(("accumulation", upstream(e.op),
                       f"{e.sum.what} sums of K terms in a {fmt.name} accumulator (u = 2^-{t}): relative error "
                       f"u K^(1/2) rms, u K worst; {swamps}",

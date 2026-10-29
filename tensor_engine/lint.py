@@ -15,7 +15,7 @@ from .assumptions import Assumptions
 from .calculus import ADAM
 from .exponents import ray_label
 from .findings import KINDS, Finding, upstream_params
-from .precision.lint import Precision, findings
+from .precision.lint import Precision, precision_findings
 from .sde import Undetermined
 
 
@@ -39,8 +39,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
              *_lazy(graph, derivation), *_undetermined(rules)]
     if precision is not None:
-        found += findings(derivation, optimizer, training, precision)
-    return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling))
+        found += precision_findings(derivation, optimizer, training, precision)
+    return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling, f.fix,
+                                       tuple(a.name for a in f.assumes)))
 
 
 FIXES = {       # `liveness.Cut.kind` -> the design change that removes it

@@ -101,6 +101,10 @@ def _stored_transposed(op: Op) -> bool:
     return tuple(parameter_map.axes) == (1, 0)
 
 
+class UndeclaredSums(NotImplementedError):
+    """A primitive's accumulations that are not declared yet (`Primitive.sums` names them)."""
+
+
 class UnsupportedFirstStepError(NotImplementedError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
@@ -133,6 +137,7 @@ class Accumulation:
     length: Mono
     gain: Scale
     assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
+    gain_bound: bool = False                # the gain is an upper-bound (aligned) reading of a trained or shared sum
 
 
 class Sums(Enum):
@@ -512,11 +517,11 @@ class Primitive:
             return ()
         if self.sums is Sums.DECLARED:
             return self.sum_rule(op, d)
-        raise NotImplementedError(f"accumulation: no sum rule for op kind {self.kind!r}")
+        raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
-        raise NotImplementedError(f"accumulation: {self.kind} declares sums but has no sum rule")
+        raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
 
     def change_coherence(self, op: Op, trained: dict[str, bool], assumptions):
         """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
@@ -627,7 +632,7 @@ class Primitive:
 
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
-    raise NotImplementedError(f"{kind}: accumulation of {sums} is not declared")
+    raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono) -> Accumulation:
@@ -644,8 +649,9 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono) -> Accumulation:
     batch = ONE if uses.get("batch") == 1 else Mono.of(batch=1)
     count = batch + uses
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else batch + effective
-    stated = () if independent == count else (TRAINED_GAIN_READING,)
-    return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)), stated)
+    trained = independent != count
+    return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
+                        (TRAINED_GAIN_READING,) if trained else (), trained)
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:

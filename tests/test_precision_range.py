@@ -159,7 +159,8 @@ def test_batch_and_duration_exponents():
     assert {found["batch", t].why for t in Threshold} == {open_rows[Kind.UPDATE, "W_h1", TRAINED].open.why.reason}
     members = [t for t in open_rows.values() if t.loss_scaled and t.param == "W_h1"]
     sizes, base = {"width": 64, "batch": 32}, {t.key: 1e-3 for t in members}
-    held, moved = (loss_scale(members, FP16, base, {"width": 2, "batch": batch}, sizes, 1e-6, 1e-2, "W_h1")
+    held, moved = (loss_scale(members, FP16, base, {"width": 2, "batch": batch}, sizes, 1e-6, 1e-2, TRAINED,
+                              "W_h1")
                    for batch in (1, 2))
     assert held.low is not None and moved.low is moved.high is None and dict(held.closes)["batch"] is None
 
@@ -230,18 +231,28 @@ def test_loss_scale_window_and_closing_size():
     base = {small.key: 1e-3, large.key: 10.0, weight.key: 1e-9}
     sizes = {"width": 64}
     bounds = window(FP16, 1, 1e-6, 1e-2)
-    scale = loss_scale((small, large, weight), FP16, base, {"width": 1.0}, sizes, 1e-6, 1e-2)
+    scale = loss_scale((small, large, weight), FP16, base, {"width": 1.0}, sizes, 1e-6, 1e-2, TRAINED)
     assert scale.low == pytest.approx(bounds.subnormal / 1e-3) and scale.high == pytest.approx(bounds.overflow / 10)
     (axis, closes), = scale.closes
     # rms_large / rms_small = 1e4 (N/64)^(3/2) reaches overflow / subnormal
     assert closes == pytest.approx(64 * (bounds.overflow / bounds.subnormal / 1e4) ** (2 / 3))
-    at = loss_scale((small, large), FP16, base, {"width": closes / 64}, sizes, 1e-6, 1e-2)
+    at = loss_scale((small, large), FP16, base, {"width": closes / 64}, sizes, 1e-6, 1e-2, TRAINED)
     assert at.low == pytest.approx(at.high)
-    beyond = loss_scale((small, large), FP16, base, {"width": 2 * closes / 64}, sizes, 1e-6, 1e-2)
+    beyond = loss_scale((small, large), FP16, base, {"width": 2 * closes / 64}, sizes, 1e-6, 1e-2, TRAINED)
     assert beyond.low > beyond.high
-    assert loss_scale((small, large), FP16, {small.key: 1e-3}, {"width": 1.0}, sizes, 1e-6, 1e-2).low is None
+    assert loss_scale((small, large), FP16, {small.key: 1e-3}, {"width": 1.0}, sizes, 1e-6, 1e-2, TRAINED).low is None
     with pytest.raises(ValueError, match="no loss-scaled tensor"):
-        loss_scale((small, large), FP16, base, {"width": 1.0}, sizes, 1e-6, 1e-2, group="other")
+        loss_scale((small, large), FP16, base, {"width": 1.0}, sizes, 1e-6, 1e-2, TRAINED, group="other")
+    # an init gradient never meets the trained one: at init the window holds small and it (same power: never closes)
+    init = Stored("large", Kind.GRADIENT, INIT, Mono.of(width=-1), "W")
+    base[init.key] = 1.0
+    assert loss_scale((small, large, init), FP16, base, {"width": 1.0}, sizes, 1e-6, 1e-2, INIT).closes == (
+        ("width", None),)
+    assert loss_scale((small, large, init), FP16, base, {"width": 1.0}, sizes, 1e-6, 1e-2, TRAINED).closes == (
+        ("width", closes),)
+    with pytest.raises(ValueError, match="power 1"):
+        loss_scale((Stored("v", Kind.GRADIENT, TRAINED, Mono(), "W", power=2),), FP16, {}, {}, sizes, 1e-6, 1e-2,
+                   TRAINED)
 
 
 def test_block_fractions_refuse_scales_outside_e8m0():

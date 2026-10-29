@@ -154,21 +154,28 @@ class Norm(Primitive):
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
         square of nonnegative terms (aligned), a LayerNorm's mean of zero-mean iid features (`LAYER_NORM_IID`) or of
-        batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned); backward, the radial projection sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence`
-        (its aligned reading bounds any sum; its init one is `weight_gradient`'s over batch entries); a gain's weight
-        gradient."""
+        batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned, an upper bound); backward, the radial projection
+        sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence` (its aligned reading bounds any
+        sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
         size, layer = op.attrs["over"].size, op.attrs.get("norm_kind", "rms") == "layer"
-        mean = (Accumulation("mean", size, size, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
+        aligned = rules.aligned_gain(size, Coherence.ALIGNED)
+        mean = (Accumulation("mean", size, aligned, (SHARED_BATCH_MEAN,), True) if couples_slots(op) else
                 Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_IID,)))
         sums = (mean,) if layer else ()
-        sums += (Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)),)
+        sums += (Accumulation("mean square", size, aligned),)
         x = op.inputs[0]
         if x.producer is not None and d.grad.get(x.name) is not None:     # a graph input's gradient is not formed
             how, stated = backward_coherence(d)
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
-            sums += tuple(Accumulation(what, size, rules.aligned_gain(size, how), stated) for what in gradient)
+            sums += tuple(Accumulation(what, size, rules.aligned_gain(size, how), stated, bool(stated))
+                          for what in gradient)
         if op.param is not None and op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions),)
+            gradient = weight_gradient(op, d, d.graph.positions)
+            slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
+            if not slots.le(gradient.length):     # the gain multiplies every slot its statistic sums over
+                raise ValueError(f"{op.output.name}: the gain's weight gradient sums {gradient.length} terms, fewer "
+                                 f"than the {slots} batch / position slots its statistic spans; declare the uses")
+            sums += (gradient,)
         return sums
 
     def param_roles(self, op):

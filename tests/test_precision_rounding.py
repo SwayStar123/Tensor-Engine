@@ -13,8 +13,9 @@ from tensor_engine.calculus import Elementwise, Identity, executed_transforms
 from tensor_engine.claims import SDE_STEP_DIFFUSION
 from tensor_engine.formats import BF16, FP16, Format
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
-from tensor_engine.precision.rounding import (expected_variance, neighbours, rounding_noise, rounding_variance,
-                                              sr_variance, stochastic_round)
+from tensor_engine.precision.quantity import Open, Quantity
+from tensor_engine.precision.rounding import (RoundingNoise, expected_variance, neighbours, rounding_noise,
+                                              rounding_variance, sr_variance, stochastic_round)
 from tensor_engine.precision.stagnation import StepLaw
 from tensor_engine.sde import STEP_DIFFUSION_RESPONSE, StationaryResponse, TrainingScale, Undetermined, schedule
 from tensor_engine.torch_optim import EngineOptimizer
@@ -231,17 +232,29 @@ def test_undetermined_schedule_keeps_width():
     base = {"W_h1": (0.05, 1e-4, 3e-4)}
     record = rounding_noise(d, ADAM, TrainingScale(), BF16, base=base)["W_h1"]
     determined = rounding_noise(d, ADAM, WEAK, BF16, base=base)["W_h1"]
-    small, large, opened = record.exponents
+    small, large, (opened,) = record.exponents
     assert record.update.open.axes == opened.axes == {"batch", "tokens"}
     assert not (small.axes | large.axes) & opened.axes      # the open factor is left out of the pieces
     assert (small.get("width"), large.get("width")) == tuple(p.get("width") for p in determined.exponents[:2])
-    assert determined.exponents[2] is None
+    assert determined.exponents[2] == ()
     assert record.crossings("width", 64) == determined.crossings("width", 64) != ()
     assert record.crossings("tokens", 1e6) is None and record.crossings("batch", 32) is None
     wide = {"width": 2, "batch": 1, "tokens": 1}
     assert record.ratio(wide) == determined.ratio(wide)
     with pytest.raises(ValueError, match="batch, tokens"):
         record.ratio({**wide, "batch": 2})
+
+
+def test_open_inputs_keep_each_reason():
+    """Step and diffusion open for different reasons: one `Open` per reason, each with its own axes."""
+    step, diffusion = Undetermined("step RMS: open"), Undetermined("step diffusion: open")
+    record = RoundingNoise("W", BF16, Quantity(Mono.of(width=-1)),
+                           Quantity(Mono.of(width=-1), open=Open(frozenset({"batch"}), step)),
+                           Quantity(Mono.of(width=-2), open=Open(frozenset({"batch", "tokens"}), diffusion)),
+                           Mono(), Mono(), ())
+    small, large, opens = record.exponents
+    assert (small, large) == (Mono.of(width=2), Mono.of(width=2))
+    assert opens == (Open(frozenset({"batch"}), step), Open(frozenset({"batch", "tokens"}), diffusion))
 
 
 def test_missing_training_entry_is_named():
@@ -261,7 +274,7 @@ def test_ratio_exponents_on_model_zoo(graph, optimizer):
     for name, record in records.items():
         r = d.params[name]
         weight = d.scales[name].grown if r.sigma is None else r.sigma.max(d.scales[name].grown)
-        assert record.exponents == (weight - r.mu, (weight - r.mu) * 2 + D - B, None)
+        assert record.exponents == (weight - r.mu, (weight - r.mu) * 2 + D - B, ())
         assert record.crossings("width", 64) is None
 
 
@@ -270,7 +283,7 @@ BASE = {"width": 1, "batch": 1, "tokens": 1}
 
 def test_mup_hidden_matrix_values_and_crossings():
     record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (0.05, 1e-4, 3e-4)})["W_h1"]
-    assert record.exponents == (Mono.of(width="1/2"), Mono.of(width=1, tokens=1, batch=-1), None)
+    assert record.exponents == (Mono.of(width="1/2"), Mono.of(width=1, tokens=1, batch=-1), ())
     u = 2.0 ** -8
     small, large = 2 * u * 0.05 * 1e-4 / 9e-8, (u * 0.05 / 3e-4) ** 2
     assert record.ratio(BASE) == pytest.approx(min(small, large), rel=1e-12)
