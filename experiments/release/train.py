@@ -71,6 +71,24 @@ def _root():
     )
 
 
+def _sync(path):
+    """Force a file or directory to stable storage: GPFS can lose dirty data after a node crash, even once closed."""
+    if os.name == "nt" and path.is_dir():    # directories cannot be opened on Windows
+        return
+    descriptor = os.open(path, os.O_RDONLY if path.is_dir() else os.O_RDWR)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _write_durable(path, text):
+    with path.open("w") as stream:
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def _log(path, record):
     with path.open("a") as stream:
         stream.write(json.dumps(record, sort_keys=True) + "\n")
@@ -179,21 +197,30 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
         "python": random.getstate(),
     }
     torch.save(rng, partial / f"rng_{rank}.pt")
+    _sync(partial / f"rng_{rank}.pt")
     model_state, optimizer_state = get_state_dict(model, optimizer)
     # collective: returns only after every rank's files (rng included) and the global metadata are written
     dcp.save({"model": model_state, "optimizer": optimizer_state}, checkpoint_id=partial)
     if rank == 0:
-        (partial / "meta.json").write_text(
-            json.dumps({"step": step, "gpu_seconds": gpu_seconds, "world": world, "log_bytes": log_bytes})
+        _write_durable(
+            partial / "meta.json",
+            json.dumps({"step": step, "gpu_seconds": gpu_seconds, "world": world, "log_bytes": log_bytes}),
         )
+        _sync(partial)
         if target.exists():    # an unusable checkpoint of this step that the resume fell back past
             shutil.rmtree(target)
         os.replace(partial, target)
-        previous = next((name for name in _manifest(path) if name != target.name), None)
+        _sync(path)
+        # the newest older usable checkpoint: a newer entry is an abandoned timeline whose log offset no longer fits
+        previous = next(
+            (name for name in _manifest(path) if int(name.removeprefix("step_")) < step and _usable(path / name)),
+            None,
+        )
         manifest = [target.name] + ([previous] if previous else [])
         manifest_tmp = path / "manifest.json.tmp"
-        manifest_tmp.write_text(json.dumps({"checkpoints": manifest}) + "\n")
+        _write_durable(manifest_tmp, json.dumps({"checkpoints": manifest}) + "\n")
         os.replace(manifest_tmp, path / "manifest.json")
+        _sync(path)
         for old in path.glob("step_*"):
             if old.name not in manifest:
                 shutil.rmtree(old)
@@ -207,11 +234,16 @@ def _drop_checkpoints(run):
 
 
 def _finish(run, final):
-    """Publish ``final.json`` atomically, then drop the checkpoints: only a run without it resumes from them."""
+    """Publish ``final.json`` atomically, then drop the checkpoints: only a run without it resumes from them.
+
+    A diverged run keeps them for diagnosis; nothing resumes it.
+    """
     partial = run / "final.json.tmp"
-    partial.write_text(final)
+    _write_durable(partial, json.dumps(final, indent=2, sort_keys=True) + "\n")
     os.replace(partial, run / "final.json")
-    _drop_checkpoints(run)
+    _sync(run)
+    if final.get("diverged") is None:
+        _drop_checkpoints(run)
 
 
 def _usable(candidate):
@@ -280,7 +312,7 @@ def main(path):
     root = _root()
     run = root / "runs" / cfg.name
     if (run / "final.json").exists():
-        if rank == 0:
+        if rank == 0 and json.loads((run / "final.json").read_text()).get("diverged") is None:
             _drop_checkpoints(run)    # a kill between final.json and the pruning
         return 0
     run.mkdir(parents=True, exist_ok=True)
@@ -368,6 +400,7 @@ def main(path):
     def checkpoint(step, reason, gpu_seconds):
         if rank == 0:    # logged first, so the log length stored with the checkpoint includes this record
             _log(log_path, {"kind": "ckpt", "step": step, "reason": reason})
+            _sync(log_path)
         log_bytes = log_path.stat().st_size if rank == 0 else None
         _save(run / "ckpt", model, optimizer, step, gpu_seconds, log_bytes, rank, world)
 
@@ -558,12 +591,18 @@ def main(path):
         if rank == 0:
             final = _final_config(cfg)
             final.update(finished=False, oom=True, steps=0)
-            _finish(run, json.dumps(final, indent=2) + "\n")
+            _finish(run, final)
         return 0
     gpu_seconds = elapsed + (time.monotonic() - started) * world
     if diverged is None:
         if start_step < steps:    # a job resumed at the last step already has it (e.g. killed in the final evaluation)
             checkpoint(steps, "final", gpu_seconds)
+        late_stop = torch.tensor(int(stop.exists() or signal_stop), device=device)
+        if world > 1:
+            dist.all_reduce(late_stop, op=dist.ReduceOp.MAX)
+        if late_stop:    # the resumed job starts at the last step, skips the loop and evaluates
+            (run / "REQUEUE").touch()
+            return 3
         val_loss, val_tokens = _evaluate(
             model, val, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world
         )
@@ -612,7 +651,7 @@ def main(path):
             ),
             max_mem_gb=max_mem,
         )
-        _finish(run, json.dumps(final, indent=2, sort_keys=True) + "\n")
+        _finish(run, final)
     return 0
 
 

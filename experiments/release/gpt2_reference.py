@@ -78,7 +78,12 @@ def evaluate(source, data, variant, device, micro_seqs=16):
     (config,) = sweep.generate(variant, "2", "parity", data)
     seq = config["seq"]
     shards = Shards(data, "test")
-    windows = train._eval_windows(shards.windows(seq), config["final_eval_tokens"], seq, 0, 1)
+    world = 4 * config["nodes"]    # the parity run's final eval drops the windows beyond a multiple of its world
+    windows = sorted(
+        window
+        for rank in range(world)
+        for window in train._eval_windows(shards.windows(seq), config["final_eval_tokens"], seq, rank, world)
+    )
     state = {k: v.to(device) for k, v in load_checkpoint(source).items()}
     total = 0.0
     with torch.no_grad():
