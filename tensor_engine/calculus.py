@@ -819,11 +819,12 @@ class Orthogonal(Transform):
     full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
     makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
     "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping
-    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
-    Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
+    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum (heavy ball with
+    ``nesterov=False``), then Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
-    momentum: float = 0.95      # executed Nesterov momentum
+    momentum: float = 0.95      # executed Nesterov (or heavy-ball) momentum
     memory_class: MemoryClass = MemoryClass.FIXED
+    nesterov: bool = True
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
     normalises_after_filter = True
@@ -888,13 +889,17 @@ class Orthogonal(Transform):
         return Elementwise(memory_class=self.memory_class)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
+        from .newton_schulz import orthogonalise
+        return orthogonalise(self._momentum(g, state), eps=eps)
+
+    def _momentum(self, g, state):
+        """The executed momentum (Nesterov or heavy ball), updating ``state``."""
         import torch
 
-        from .newton_schulz import orthogonalise
         if "m" not in state:
             state["m"] = torch.zeros_like(g)
         state["m"].mul_(self.momentum).add_(g)
-        return orthogonalise(g + self.momentum * state["m"], eps=eps)
+        return g + self.momentum * state["m"] if self.nesterov else state["m"]
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -921,7 +926,7 @@ class Orthogonal(Transform):
 
     def momentum_filter(self, betas):
         mu = self.momentum
-        return 1 + mu, mu, mu            # Nesterov on the gradient sequence
+        return (1 + mu, mu, mu) if self.nesterov else (1.0, 1.0, mu)     # Nesterov / heavy ball
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map
