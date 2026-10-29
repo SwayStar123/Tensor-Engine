@@ -11,12 +11,18 @@ monotonically with width; under SP the best learning rate drifts.
 Tasks: gpt (TinyStories bytes, next-byte prediction), cnn (CIFAR-10 classification),
 hdit (CIFAR-10 denoising diffusion, epsilon prediction at log-normal noise levels).
 
+With --scale-op KIND the engine's base lr is fixed (--log2-lrs, one value) and the sweep is over a multiplier on
+the lr of the parameters owned by graph ops of primitive KIND (e.g. norm: the norm gains), times
+(width / smallest width)^--scale-width-exponent.
+
     python -m experiments.lr_transfer --arch gpt
     python -m experiments.lr_transfer --arch hdit --widths 32,64,128
+    python -m experiments.lr_transfer --params engine --scale-op norm --log2-lrs=-7 --log2-mults=-4,0,2,4,5,6,7,8
 """
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import pickle
 import time
@@ -45,12 +51,12 @@ class Task:
     steps: int
 
 
-def gpt_task(steps: int) -> Task:
+def gpt_task(steps: int, device: str = "cuda") -> Task:
     seq = 128
     parts = splits(((False, 0.9), (True, 1.0)))
 
     def batch(rng, evaluating):
-        s = windows(parts[evaluating], 32 if evaluating else 16, seq, rng)
+        s = windows(parts[evaluating], 32 if evaluating else 16, seq, rng, device)
         return (s[:, :-1],), s[:, 1:]
 
     spec = PROBES["gpt"]
@@ -58,24 +64,24 @@ def gpt_task(steps: int) -> Task:
                 loss=lambda out, y: F.cross_entropy(out.flatten(0, 1), y.flatten()), batch_size=16, steps=steps)
 
 
-def cifar(root="data"):
+def cifar(device, root="data"):
     folder = Path(root) / "cifar-10-batches-py"
     parts = [pickle.load(open(folder / f"data_batch_{i}", "rb"), encoding="bytes") for i in range(1, 6)]
     test = pickle.load(open(folder / "test_batch", "rb"), encoding="bytes")
     to_tensor = lambda d: (torch.tensor(d[b"data"]).view(-1, 3, 32, 32), torch.tensor(d[b"labels"]))  # noqa: E731
     xs, ys = zip(*(to_tensor(p) for p in parts))
-    train = (torch.cat(xs).cuda(), torch.cat(ys).cuda())
-    return {False: train, True: tuple(t.cuda() for t in to_tensor(test))}
+    train = (torch.cat(xs).to(device), torch.cat(ys).to(device))
+    return {False: train, True: tuple(t.to(device) for t in to_tensor(test))}
 
 
 def images(data, rng, evaluating, n):
     x, y = data[evaluating]
-    idx = torch.as_tensor(rng.integers(0, len(x), n), device="cuda")
+    idx = torch.as_tensor(rng.integers(0, len(x), n), device=x.device)
     return x[idx].float() / 127.5 - 1, y[idx]
 
 
-def cnn_task(steps: int) -> Task:
-    data = cifar()
+def cnn_task(steps: int, device: str = "cuda") -> Task:
+    data = cifar(device)
 
     def batch(rng, evaluating):
         x, y = images(data, rng, evaluating, 512 if evaluating else 128)
@@ -86,14 +92,14 @@ def cnn_task(steps: int) -> Task:
                 loss=F.cross_entropy, batch_size=128, steps=steps)
 
 
-def hdit_task(steps: int) -> Task:
-    data = cifar()
+def hdit_task(steps: int, device: str = "cuda") -> Task:
+    data = cifar(device)
 
     def batch(rng, evaluating):
         x0, _ = images(data, rng, evaluating, 256 if evaluating else 32)
-        g = torch.Generator(device="cuda").manual_seed(int(rng.integers(1 << 31)))
-        sigma = torch.exp(-1.2 + 1.2 * torch.randn(len(x0), 1, generator=g, device="cuda"))
-        eps = torch.randn(x0.shape, generator=g, device="cuda")
+        g = torch.Generator(device=device).manual_seed(int(rng.integers(1 << 31)))
+        sigma = torch.exp(-1.2 + 1.2 * torch.randn(len(x0), 1, generator=g, device=device))
+        eps = torch.randn(x0.shape, generator=g, device=device)
         noisy = (x0 + sigma[:, :, None, None] * eps) / torch.sqrt(1 + sigma[:, :, None, None] ** 2)
         return (noisy, torch.log(sigma) / 4), eps
 
@@ -122,12 +128,17 @@ def fit_optimum(log2_lrs, losses):
     return float(-b / (2 * a)) if a > 0 else None
 
 
-def train(task, traced, rules, width, lr, seed, param):
+def train(task, traced, rules, width, lr, seed, param, device="cuda", scaled=frozenset(), scale=1.0):
+    """``scaled``: engine parameters whose engine lr is multiplied by ``scale``."""
     torch.manual_seed(seed)
-    model = task.build(width).cuda()
+    model = task.build(width).to(device)
     if param == "engine":
         traced.init_(model, rules, {"width": width})
-        opt = torch.optim.Adam(traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12), betas=(0.9, 0.99))
+        groups = traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12)
+        for group in groups:
+            if traced.engine_name(group["name"]) in scaled:
+                group["lr"] *= scale
+        opt = torch.optim.Adam(groups, betas=(0.9, 0.99))
     else:
         opt = torch.optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.99), eps=1e-12)
     rng = np.random.default_rng(seed)
@@ -160,30 +171,52 @@ def main():
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--steps", type=int, default=488)      # gpt: 1M tokens at 16x128
     ap.add_argument("--params", default="engine,standard")
+    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--threads", type=int, default=0, help="torch CPU threads (0: torch default)")
+    ap.add_argument("--scale-op", default=None, help="primitive kind whose parameters' lr multiplier is swept")
+    ap.add_argument("--log2-mults", default="0")
+    ap.add_argument("--scale-width-exponent", type=float, default=0.0)
     args = ap.parse_args()
+    if args.threads:
+        torch.set_num_threads(args.threads)
 
-    task = TASKS[args.arch](args.steps)
+    task = TASKS[args.arch](args.steps, args.device)
     widths = [int(w) for w in args.widths.split(",")]
     lrs = [2.0 ** float(e) for e in args.log2_lrs.split(",")]
     traced = trace(task.build, task.example, (widths[0], 2 * widths[0]), task.layouts)
     derivation = derive(traced.graph)
     assert not derivation.issues, derivation.issues
     rules = parameterize(derivation, ADAM)
+    scaled = frozenset(op.param.name for op in traced.graph.ops if op.param is not None and op.kind == args.scale_op)
+    if args.scale_op is not None and (not scaled or len(lrs) != 1 or args.params != "engine"):
+        raise SystemExit("--scale-op needs a kind that owns parameters, one --log2-lrs value and --params engine")
+    sweep = [float(e) for e in args.log2_mults.split(",")] if scaled else [math.log2(lr) for lr in lrs]
+
+    def run(w, x, s, param):
+        if not scaled:
+            return train(task, traced, rules, w, 2.0 ** x, s, param, args.device)
+        scale = 2.0 ** x * (w / widths[0]) ** args.scale_width_exponent
+        return train(task, traced, rules, w, lrs[0], s, param, args.device, scaled, scale)
 
     for param in args.params.split(","):
         print(f"\n{param}: median eval loss over {args.seeds} seeds, {args.arch}, {args.steps} steps"
               f" (lr = base lr for engine: the value at width {widths[0]})")
-        print("width   " + "  ".join(f"2^{math.log2(lr):<5g}" for lr in lrs) + "   best")
+        if scaled:
+            print(f"swept: log2 lr multiplier on {args.scale_op} parameters {sorted(scaled)}, times (width/"
+                  f"{widths[0]})^{args.scale_width_exponent:g}; base lr 2^{math.log2(lrs[0]):g}")
+        print("width   " + "  ".join(f"2^{x:<5g}" for x in sweep) + "   best")
         for w in widths:
             t0 = time.time()
-            per_seed = np.array([[train(task, traced, rules, w, lr, s, param) for s in range(args.seeds)] for lr in lrs])
+            per_seed = np.array([[run(w, x, s, param) for s in range(args.seeds)] for x in sweep])
             row = [float(np.median(r)) if np.all(np.isfinite(r)) else float("nan") for r in per_seed]
-            log2_lrs = [math.log2(lr) for lr in lrs]
-            fits = [fit_optimum(log2_lrs, per_seed[:, k]) for k in range(args.seeds)]
-            fits = [f for f in fits if f is not None]
-            fitted = (f"fit 2^{np.median(fits):.2f} [{min(fits):.2f}, {max(fits):.2f}]" if len(fits) == args.seeds
-                      else f"fit: optimum at grid edge for {args.seeds - len(fits)} seed(s)")
-            print(f"{w:<7} " + "  ".join(f"{v:7.4f}" for v in row) + f"   {fitted}   ({time.time() - t0:.0f}s)", flush=True)
+            fits = [fit_optimum(sweep, per_seed[:, k]) for k in range(args.seeds)]
+            found = [f for f in fits if f is not None]
+            fitted = (f"fit 2^{np.median(found):.2f} [{min(found):.2f}, {max(found):.2f}]" if len(found) == args.seeds
+                      else f"fit: optimum at grid edge for {args.seeds - len(found)} seed(s)")
+            seeds = " ".join("edge" if f is None else f"{f:.3f}" for f in fits)
+            print(f"{w:<7} " + "  ".join(f"{v:7.4f}" for v in row) + f"   {fitted}   per seed: {seeds}"
+                  f"   ({time.time() - t0:.0f}s)", flush=True)
+            print(f"raw {w} (rows: sweep, columns: seeds): {json.dumps(per_seed.round(5).tolist())}", flush=True)
 
 
 if __name__ == "__main__":
