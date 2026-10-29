@@ -45,7 +45,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 | arm | init | per-group lr / eps / wd / betas | tuned |
 |---|---|---|---|
 | **SP** | every ≥2-D weight N(0, 0.02) (Llama) / N(0, 0.006) (DeepSeek, V3 report); other parameters as constructed | one lr; AdamW β (0.9, 0.95), ε 1e-8, wd 0.1 on ≥2-D weights; grad clip 1.0 | lr at every size |
-| **μP** | TP5 Table 3 (Adam), base-width form (`docs/papers/tp5.md`); width-scaled dims found by comparing parameter shapes of two builds (as the `mup` package does); width only | as SP; hidden and output lr ÷ ñ; output init var ÷ ñ (ñ = width / base width) | lr on the proxy only |
+| **μP** | TP5 Table 3 (Adam), base-width form (`docs/papers/tp5.md`); width-scaled dims found by comparing parameter shapes of two builds (as the `mup` package does); width only | as SP; hidden and output lr ÷ ñ; hidden init std ÷ √ñ, output init std ÷ ñ (Table 3's 1/fan_in and 1/fan_in² variances from SP's at the base width; ñ = width / base width) | lr on the proxy only |
 | **Engine** | `trace` → `derive_for(…, ADAM)` → `parameterize(…, ADAM, MultiplierFree(), training=TrainingScale.weak_force())`; `Traced.init_` and `Traced.param_groups` (ratios: width, experts, depth, batch, tokens) into `torch.optim.AdamW` | engine per group; base β (0.9, 0.95), ε 1e-8, wd 0.1 at the reference (proxy) point; no clipping (the theory is silent on it) | base lr on the proxy only |
 
 - Every arm uses the same schedule: linear warmup over 2% of steps, then cosine to 10% of peak.
@@ -281,28 +281,136 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 ## Running on JUPITER
 
-1. On the login node: clone the repository; enter its root; export `ACCOUNT`, `RELEASE_ROOT`, and a
-   `RELEASE_VENV` path on `$SCRATCH`; then run `bash experiments/release/slurm/setup_env.sh`.
-2. Download there with `"$RELEASE_VENV/bin/python" -m experiments.release.preprocess download --out
-   "$RELEASE_ROOT/source" --files N`, then run `sbatch --account="$ACCOUNT"
-   experiments/release/slurm/preprocess.sbatch` to tokenize and verify it. Its log reports the train tokens. They
-   must be at least 11B for Stages 1–2 (the parity run needs 10B) and at least 26B for MEDIUM. If they fall short,
-   download more files, delete `$RELEASE_ROOT/data` and tokenize again.
-3. Run `bash experiments/release/slurm/stage1a.sh`, then `"$RELEASE_VENV/bin/python" -m
-   experiments.release.collect --stage 1a --root "$RELEASE_ROOT"`. If it passes, run `bash
-   experiments/release/slurm/stage1b.sh`, then the same collect command with `--stage 1b`.
-4. Run `bash experiments/release/slurm/stage2.sh`; when it finishes, collect Stage 2 with the command from step 3.
-5. If every Stage 2 gate passes and the user approves, run `touch "$RELEASE_ROOT/GO_MEDIUM" && bash
-   experiments/release/slurm/stage3.sh`; when it finishes, collect Stage 3.
+Every command runs from the repository root on a login node unless it says otherwise. Every stage script checks its
+inputs and fails before `sbatch` with a one-line message naming the fix; `--dry-run` prints what it would submit.
+GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times assume the jobs start at once.
+
+0. **Locally (any CPU machine), before anything is submitted:** `python -m pytest tests/test_release_*.py` and the
+   end-to-end dry run, which runs download (from a local stand-in hub), tokenize, every arm × architecture, STOP /
+   SIGKILL / resume, advance and collect offline (≈ 5 min on 4 cores):
+
+   ```bash
+   python -m experiments.release.dryrun --root /tmp/release-dryrun
+   ```
+
+1. **Environment** (login node, once; minutes):
+
+   ```bash
+   export ACCOUNT=<project> RELEASE_ROOT=$SCRATCH/<project>/release RELEASE_VENV=$SCRATCH/<project>/release-venv
+   bash experiments/release/slurm/setup_env.sh
+   ```
+
+   `setup_env.sh` installs the pinned `slurm/requirements.txt` as binary wheels only and fails if any of them would
+   replace the module's torch or numpy.
+2. **Download** (login node, the only networked step; hours, ≈ 2 bytes per token on disk). Resumable: rerun after an
+   interruption and it skips complete files. It also fetches the GPT-2 tokenizer and the GPT-2 124M checkpoint for
+   gate 2.2.
+
+   ```bash
+   "$RELEASE_VENV/bin/python" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --files N
+   ```
+
+3. **Tokenize** (1 CPU node, ≤ 4 h, 0 GPU-h). Its log reports the train tokens; they must be ≥ 11B for Stages 1–2
+   (the parity run needs 10B) and ≥ 26B for MEDIUM. If short, download more files, delete `$RELEASE_ROOT/data` and
+   resubmit.
+
+   ```bash
+   sbatch --account="$ACCOUNT" experiments/release/slurm/preprocess.sbatch
+   ```
+
+4. **Preflight** (login node, minutes; it hashes every shard). It checks the install's binaries against the machine
+   (aarch64), that nothing shadows the module's torch / numpy, the paths (absolute, writable, not under `$HOME`), the
+   disk needed for the variant's checkpoints, and that everything later stages read is present offline. Fix every
+   `PREFLIGHT FAIL` line before submitting.
+
+   ```bash
+   "$RELEASE_VENV/bin/python" -m experiments.release.check_env --preflight --variant small
+   ```
+
+5. **Stage 1a** (one array of 1-node elements, 4 tasks each: 126 tiny-landscape runs, 8 resume runs, 2 coordinate
+   checks; ≈ 6 GPU-h of training at the assumed MFU, but start-up dominated (compile, engine trace): budget ≤ 1 h per
+   element, ≤ 140 GPU-h).
+
+   ```bash
+   bash experiments/release/slurm/stage1a.sh
+   ```
+
+   ```bash
+   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 1a --root "$RELEASE_ROOT"
+   ```
+
+6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it reruns the preflight with
+   `--gpu` on every rank first), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and the
+   2-node requeue job (two or three 20-min slices, ≤ 8 GPU-h).
+
+   ```bash
+   bash experiments/release/slurm/stage1b.sh
+   ```
+
+   ```bash
+   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 1b --root "$RELEASE_ROOT"
+   ```
+
+7. **GPT-2 reference for gate 2.2** (one GPU, minutes; any time after step 3):
+
+   ```bash
+   sbatch --account="$ACCOUNT" --partition=booster --nodes=1 --gres=gpu:1 --time=00:30:00 --wrap='source experiments/release/slurm/env.sh && "${release_python[@]}" -m experiments.release.analyze --root "$RELEASE_ROOT" --variant small --reference-gpt2 "$RELEASE_ROOT/source" --data "$RELEASE_ROOT/data"'
+   ```
+
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h, ≈ 1.1 days on 32
+   GPUs). `advance.sh` submits one phase at a time and a 10-min follow-up job that submits the next, until the
+   ladder finishes or a run fails (it then writes `$RELEASE_ROOT/advance/STOPPED`).
+
+   ```bash
+   bash experiments/release/slurm/stage2.sh
+   ```
+
+   ```bash
+   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
+   ```
+
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h, ≈ 5.2 days on 32
+   GPUs):
+
+   ```bash
+   touch "$RELEASE_ROOT/GO_MEDIUM" && bash experiments/release/slurm/stage3.sh
+   ```
+
+   ```bash
+   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 3 --root "$RELEASE_ROOT"
+   ```
+
+**Requeue and failures.** Training jobs checkpoint every 30 min and on SIGUSR1 (10 min before the 12-h limit),
+then requeue themselves. Checkpoints are written to `step_N.tmp` and renamed when complete, so a killed save leaves
+the previous checkpoint loadable, and a resumed run cuts `log.jsonl` back to its checkpoint, so its records equal an
+uninterrupted run's. A job requeues at most `RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a
+message and keeps its checkpoint. A resume with a different number of processes than the checkpoint fails loudly.
+Compute jobs run with the Hugging Face libraries offline.
+
+**Host memory.** Each rank of an engine run traces its model at start (float64 graph check): budget > 12 GB host RAM
+and a few minutes per rank at the release vocabulary and sequence length (measured below 11 GB only at reduced
+sizes).
 
 Apptainer fallback:
-1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def`.
+1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def` (the base image is
+   pinned by digest to a multi-arch manifest with an arm64 entry).
 2. Export `RELEASE_CONTAINER="$RELEASE_ROOT/release.sif"` before setup or submission.
 3. Re-run `setup_env.sh`; all launchers then use the container with `--nv`.
 
 For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch
 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
-array element when any trainer exits with the checkpoint code.
+array element when any trainer exits with the checkpoint code. The P0.6 bundle: `python -m experiments.p06_jupiter
+prefetch` on the login node, then the `sbatch` lines `python -m experiments.p06_jupiter tasks --out-dir DIR` prints.
+
+## Engine lint (2026-10-29)
+
+`lint(traced, ADAM, training=…)` on the engine arm's trace (trace axes width 256/512, depth 1/2, experts 4/8):
+- Llama (vocab 4096, seq 1024) and DeepSeek (vocab 512, seq 256): 0 findings, 0 derivation issues (12 and 31 stated
+  assumptions). DeepSeek's indexer is live only through `keymask.objective` (its KL loss; hard top-k gives it no LM
+  gradient), by design.
+- Not measured at vocab 50304 / seq 1024: the trace exceeded the 11 GB of the machine that ran it.
+- `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, norm balls, ungrouped parameters, missing
+  coefficients). `tests/test_release_train.py::test_engine_arm_lint_has_no_unexpected_findings` pins the empty set.
 
 ## Change log
 
@@ -310,3 +418,13 @@ array element when any trainer exits with the checkpoint code.
   measure the model. On both release models it raises today: Llama's fused SDPA internals are unobservable, and
   DeepSeek fails with "delta keymask: non-finite or negative RMS". That is reported to the engine (P0.10) and
   recorded in the coord JSON. The RMS-slope criteria are unchanged.
+- 2026-10-29: the μP arm's init now follows its stated definition (TP5 Table 3, base-width form). The code kept SP's
+  fixed std for hidden weights and divided the output std by √ñ; with this SP's width-independent std that is not
+  Table 3. A CPU coordinate check (Llama, widths 256–1024) had μP block RMS growing +1.29 log₂ per width doubling;
+  after the fix +0.005. μP still equals SP at the base width.
+- 2026-10-29, open, needs the user's decision (gate not edited): under Table 3 the logits at init scale like
+  width^-1/2 (TP5: a GP of variance Θ(σ²/width)), so 1a.1's ±0.15 logit criterion fails for μP and Engine by
+  construction (CPU: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
+  Options: (a) gate the logits' change since init, RMS(logits_t − logits_0), which Table 3 makes Θ(1), instead of
+  the logits themselves; (b) zero-init the output layer in both arms (TP5's recommendation; an arm change).
+  Recommendation: (a).
