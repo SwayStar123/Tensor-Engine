@@ -460,6 +460,56 @@ def test_flip_free_monte_carlo_matches_the_one_layer_closed_form():
     assert error / (2 * lr * lr) < 0.015
 
 
+def _interpolated_coefficients(movement, step=5e-3, points=8):
+    """(slope, k, j) of movement(lr) = lr slope (1 + k lr + j lr^2 + ...): movement^2 / lr^2 interpolated at lr = step,
+    ..., points step (at smaller rates the closed forms lose digits to cancellation; this grid is stable to 1e-5)."""
+    lrs = step * np.arange(1, points + 1)
+    values = np.array([movement(lr) ** 2 for lr in lrs]) / lrs ** 2
+    c0, c1, c2 = np.polynomial.polynomial.polyfit(lrs, values, points - 1)[:3]
+    k = c1 / (2 * c0)
+    return np.sqrt(c0), k, (c2 / c0 - k * k) / 2
+
+
+def _seed_mean(values):
+    values = np.asarray(values)
+    return values.mean(axis=0), values.std(axis=0, ddof=1) / len(values) ** 0.5
+
+
+def test_width_limit_sign_step_matches_the_one_layer_closed_forms():
+    """The exact-in-lr particle evaluator against the L = 1 closed forms above, ten samples of 1e5 particles: m(lr) /
+    m(0.001) at lr = 0.1, 0.3 with and without flips (per-sample sd 2e-4, 1.2e-3), and k, j_flip, j_x (sd 4e-4, 2e-4,
+    6e-3). Without flips the lr = 0.3 ratio moves by 0.005, 13 SE here."""
+    samples = range(10)
+    lrs = np.array([0.0, 0.001, 0.1, 0.3])
+    for flips, movement in ((True, _one_layer_movement), (False, _one_layer_flip_free_movement)):
+        squares = np.array([experiment.width_limit_sign_step(1, lrs, 100_000, seed, flips) for seed in samples])
+        mean, error = _seed_mean(np.sqrt(squares[:, 2:] / squares[:, 1:2]) * lrs[1] / lrs[2:])
+        exact = [movement(lr) / lr / (movement(lrs[1]) / lrs[1]) for lr in lrs[2:]]
+        assert np.all(np.abs(mean - exact) < 3 * error), flips
+        assert np.all(error < [1e-4, 6e-4])
+    slope, k, j = _interpolated_coefficients(_one_layer_movement)
+    _, _, j_free = _interpolated_coefficients(_one_layer_flip_free_movement)
+    runs = [experiment.width_limit_lr_coefficients(1, 100_000, seed) for seed in samples]
+    for name, exact in (("k", k), ("j_flip", j - j_free), ("j_x", j_free + 3 / 8 * slope ** 2)):
+        mean, error = _seed_mean([run[name] for run in runs])
+        assert abs(mean - exact) < 3 * error, name
+        assert error < 0.01 * abs(exact), name
+
+
+@pytest.mark.parametrize("depth", [2, 3])
+def test_flip_curvature_matches_the_exact_in_lr_width_limit(depth):
+    """The recursion's k and j_flip (perturbative, O(L^2)) against the exact-in-lr particle evaluator (shares no code
+    with it), 16 samples of 1e5 particles. Per-sample sd of j_flip is about 1.4% of it; at 200 samples L = 2 gives
+    0.10400 +- 0.00005 against 0.10397. Dropping the flips' mean-relu term or the kink-on-kink terms moves j_flip by
+    0.12 / 0.18 or 0.02 / 0.27 at L = 2 / 3, at least 40 SE here."""
+    runs = [experiment.width_limit_lr_coefficients(depth, 100_000, seed) for seed in range(16)]
+    for name, theory in (("k", experiment.movement_kink_coefficient(depth)[-1]),
+                         ("j_flip", experiment.movement_flip_curvature(depth))):
+        mean, error = _seed_mean([run[name] for run in runs])
+        assert abs(mean - theory) < 3 * error, name
+        assert error < 0.005 * abs(theory), name
+
+
 def test_sign_step_movements_is_the_shipped_first_step():
     n, depth, seed = 32, 3, 1
     params = experiment.parameters(experiment.build_case(n, depth, seed, "alpha_half")[0])

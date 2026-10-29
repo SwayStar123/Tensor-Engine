@@ -26,7 +26,7 @@ from fractions import Fraction
 
 import numpy as np
 import torch
-from scipy.special import erf, gammaln
+from scipy.special import erf, gammaln, ndtr
 from scipy.stats import binom
 
 from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, _ms, _slope_with_se
@@ -690,6 +690,119 @@ def movement_kink_depth_limit(nodes: int = 64) -> float:
     change = coherent_change(1.0) + weights @ [coherent_change(t) for t in x] - (2 / (3 * np.pi)) * weights @ profile ** 3
     second_moment = _continuum_coherent(1.0, _first_order_source, x, weights) + weights @ coherent
     return float(change / (2 * second_moment))
+
+
+_RULE_NODES, _RULE_WEIGHTS = _legendre_nodes(64)
+
+
+def _legendre_rule(lo, hi):
+    """Gauss-Legendre nodes and weights on [lo, hi] (arrays, broadcast), shape (..., 64)."""
+    lo, hi = np.asarray(lo, dtype=float)[..., None], np.asarray(hi, dtype=float)[..., None]
+    return lo + (hi - lo) * _RULE_NODES, (hi - lo) * _RULE_WEIGHTS
+
+
+def _active_change_moments(mu, u, tau, flips: bool):
+    """E dr, E dr^2 over xi for an active unit (u > 0), dr = relu(mu + tau xi) - u, or mu + tau xi - u without flips;
+    written without cancellation, as dr is O(lr)."""
+    gap = mu - u
+    if not flips:
+        return gap, gap * gap + tau * tau
+    if tau == 0:
+        change = np.maximum(mu, 0) - u
+        return change, change * change
+    t = mu / tau
+    cdf, pdf = ndtr(t), _DENSITY0 * np.exp(-t * t / 2)
+    return (gap + tau * (pdf - t * ndtr(-t)),
+            gap * gap * cdf + 2 * gap * tau * pdf + tau * tau * (cdf - t * pdf) + u * u * ndtr(-t))
+
+
+def _sign_step_layer_integrals(rho, tau, c, e, flips: bool) -> np.ndarray:
+    """E dr^2, E[dr relu U], E[r' Q], E[1[U>0] r'] for the moved pre-activation a' = rho U + tau xi + 1[U>0] d(Q),
+    d = sqrt(2) c Q - e sign Q (U, xi, Q independent standard normals), r' = relu a' (or 1[U>0] a' without flips) and
+    dr = r' - relu U; by quadrature, split where an active unit's mean crosses zero."""
+    q, q_weights = _legendre_rule(0.0, 10.0)
+    q = np.r_[q, -q]
+    q_weights = np.r_[q_weights, q_weights] * _DENSITY0 * np.exp(-q * q / 2)
+    shift = np.sqrt(2) * c * q - e * np.sign(q)
+    totals = np.array([0.0, 0.0, 0.0, _DENSITY0])             # E[1[U>0] relu U] = phi(0)
+    ends = [np.zeros_like(q), np.full_like(q, 10.0)]
+    if flips:
+        cross, width = -shift / rho, 12 * tau / rho
+        ends = np.sort(np.clip(np.stack([ends[0], cross - width, cross, cross + width, ends[1]]), 0, 10), axis=0)
+    for lo, hi in zip(ends[:-1], ends[1:]):
+        u, weights = _legendre_rule(lo, hi)
+        first, second = _active_change_moments(rho * u + shift[:, None], u, tau, flips)
+        weights = weights * _DENSITY0 * np.exp(-u * u / 2) * q_weights[:, None]
+        totals += [np.sum(weights * second), np.sum(weights * first * u), np.sum(weights * first * q[:, None]),
+                   np.sum(weights * first)]
+    if flips and tau > 0:            # inactive units switched on (U < 0): they add only to E dr^2
+        u, weights = _legendre_rule(-min(12 * tau / rho, 10.0), 0.0)
+        t = rho * u / tau
+        second = (rho * rho * u * u + tau * tau) * ndtr(t) + rho * u * tau * _DENSITY0 * np.exp(-t * t / 2)
+        totals[0] += np.sum(weights * _DENSITY0 * np.exp(-u * u / 2) * second)
+    return totals
+
+
+def width_limit_sign_step(depth: int, lrs: Sequence[float], particles: int, seed: int,
+                          flips: bool = True) -> np.ndarray:
+    """E m_L^2 after the first sign step at each base lr (lrs[0] must be 0), width limit under the heuristic Z-dot
+    rules, exact in lr; shares no code with the recursion. Per coordinate the law is linear in independent Gaussians
+    (H_0; per layer Z_l, the fresh xi_l, the backward Y_l with G_{l+1} = A G_l + B Y_l, X_l = B G_l - A Y_l) with
+    scalar coefficients and the step's signs; the coefficients follow from layer integrals over (U_l, Q_l, the fresh
+    part of W_a h_l'), done by quadrature, so the ReLU flips add no sampling noise. The Gaussians are `particles`
+    samples, eightfold antithetic (forward, backward and fresh variables flipped), so odd moments vanish exactly; the
+    normalisations use the sample. ``flips=False`` keeps the init ReLU masks after the step."""
+    lrs = np.asarray(lrs, dtype=float)
+    if lrs[0] != 0:
+        raise ValueError("lrs[0] must be 0 (the init path)")
+    rng = np.random.default_rng(seed)
+    signs = np.array(np.meshgrid([1, -1], [1, -1], [1, -1], indexing="ij")).reshape(3, 8)
+    s = depth ** -0.5
+    rho = np.sqrt((1 - s) ** 2 + s * s)
+    a, b = (1 - s) / rho, s / rho
+
+    def draw(group):                  # 0: forward, 1: backward, 2: fresh
+        x = rng.standard_normal(particles // 8)
+        return np.concatenate([sign * x for sign in signs[group]])
+
+    def normalised(x):
+        return x / np.sqrt(np.mean(x * x, axis=0))
+
+    h = normalised(draw(0))[:, None] * np.ones(len(lrs))
+    g = draw(1)
+    for _ in range(depth):
+        y, z, xi = draw(1), draw(0), draw(2)
+        x, g = b * g - a * y, a * g + b * y
+        start = h[:, :1]
+        overlap = np.mean(h * start, axis=0)
+        spread = np.sqrt(np.mean((h - overlap * start) ** 2, axis=0))       # the fresh part of W_a h'
+        zdot = np.mean((h - start) * x[:, None], axis=0)                    # E[h' X]; E[h X] = 0
+        step = s * lrs * np.mean(np.sign(start) * h, axis=0)                # the W_a step's <sign h, h'> / n
+        square, cross, stein, mean_relu = np.array([
+            _sign_step_layer_integrals(overlap[i], spread[i], zdot[i], step[i], flips) for i in range(len(lrs))]).T
+        branch = (np.sqrt(2) * (0.5 + cross) * z[:, None] + np.sqrt(square - 2 * cross * cross) * xi[:, None]
+                  + stein * g[:, None] - s * lrs * mean_relu * np.sign(g)[:, None])
+        u = normalised(branch)
+        sign_step = np.sign((u[:, :1] - start) * g[:, None])
+        h = normalised(h + s * (1 - s * lrs * sign_step) * (u - h))
+    return np.mean((h - h[:, :1]) ** 2, axis=0)
+
+
+def width_limit_lr_coefficients(depth: int, particles: int, seed: int, step: float = 1e-3,
+                                points: int = 6) -> dict[str, float]:
+    """slope, k, j, j_flip and j_x of m_L = |lr| slope (1 + k |lr| + j lr^2 + ...) from ``width_limit_sign_step`` with
+    and without flips on one particle sample: E m^2 / lr^2 interpolated at lr = step, ..., points * step. j_x = j
+    without flips + (3/8) slope^2 with the sample's own slope."""
+    lrs = step * np.arange(points + 1)
+
+    def coefficients(flips):
+        values = width_limit_sign_step(depth, lrs, particles, seed, flips)[1:] / lrs[1:] ** 2
+        c0, c1, c2 = np.polynomial.polynomial.polyfit(lrs[1:], values, points - 1)[:3]
+        return np.sqrt(c0), c1 / (2 * c0), (c2 / c0 - (c1 / (2 * c0)) ** 2) / 2
+    slope, k, j = coefficients(True)
+    _, _, j_free = coefficients(False)
+    return {"slope": float(slope), "k": float(k), "j": float(j), "j_flip": float(j - j_free),
+            "j_x": float(j_free + 3 / 8 * slope ** 2)}
 
 
 def compare_width_limit(result, seeds: int = 3):
