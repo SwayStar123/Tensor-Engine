@@ -2,11 +2,12 @@
 
    * `trajA_rows` (exact, every width, 0 ≤ β₂ ≤ 1): after t steps U_i = u^t, v_i = v^t of the per-row recursion
      `rsA` with rescaled moments m_exec = m / n, w_exec = N² / n² (N = n √w_exec); `chiHatA_eq`.
-   * `rsA_moment_bound`: |m| ≤ K_t N for every coordinate (0 ≤ β₁ ≤ 1, 0 ≤ β₂ < 1, β₁ = 0 if β₂ = 0): a
-     gradient-free bound on the bias-corrected step (`adamC`).
+   * `rsA_moment_bound`: |m| ≤ K_t N for every coordinate (0 ≤ β₁ ≤ 1, 0 ≤ β₂ < 1, β₁ = 0 if β₂ = 0, then
+     K_(t+1) = 1): a gradient-free bound on the bias-corrected step (`adamC`).
    * `adamT_limit_of_rule`, `adamT_limit` (φ' Lipschitz), `adamT_limit_jump` (relu-type φ', no-atom
      hypothesis), 0 ≤ β₂ < 1: χ_p → χ̊_p = `thetaStarA p`; the output and the feature change after t steps converge
-     (the update (m/c₁)/(N/√c₂ + ε) is `LPS` by `LPS.ratio`, although √ is not Lipschitz at 0). -/
+     (the update (m/c₁)/(N/√c₂ + ε) is `LPS` by `LPS.ratio`: N is Lipschitz, `emaN_lip`, and the ε > 0 in the
+     denominator bounds the ratio by |m|/ε). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic

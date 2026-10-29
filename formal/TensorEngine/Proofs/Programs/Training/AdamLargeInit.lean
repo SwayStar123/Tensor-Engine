@@ -45,17 +45,17 @@ private lemma rsA_one_large_near {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ
   dsimp only at h
   rwa [(rsA_one_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).1] at h
 
+/-- A function within a bounded distance of the identity tends to `+∞`. -/
+lemma tendsto_atTop_of_abs_sub_le {f : ℝ → ℝ} {C : ℝ} (h : ∀ R, |f R - R| ≤ C) : Tendsto f atTop atTop :=
+  tendsto_atTop_mono (fun R => by simp only [id]; linarith [(abs_le.1 (h R)).1])
+    (tendsto_atTop_add_const_right _ (-C) tendsto_id)
+
 /-- As `R → ∞` every pre-activation of the row tends to `+∞`. -/
 theorem rsA_one_large_preactivation {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
     (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 ≤ ε) (hη : 0 ≤ η)
     (θ : ℕ → ℝ) (v₀ : ℝ) (s : ℕ) :
-    Tendsto (fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).u x) atTop atTop := by
-  refine tendsto_atTop_mono (fun R => ?_) (tendsto_atTop_add_const_right _
-    (-(η * (∑ j, |x j * (1 / Real.sqrt d)|) * ∑ q ∈ range s, adamC β₁ β₂ (q + 1))) tendsto_id)
-  have := rsA_one_large_near (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ s R
-  rw [abs_le] at this
-  simp only [id]
-  linarith
+    Tendsto (fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).u x) atTop atTop :=
+  tendsto_atTop_of_abs_sub_le (rsA_one_large_near hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ s)
 
 /-- As `R → ∞`, `φ(Z_s) / R → 1`. -/
 private lemma rsA_one_large_ratio {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
@@ -88,9 +88,10 @@ private lemma rsA_one_large_ratio {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : �
   field_simp
 
 /-- As `R → ∞`, if every `φ(Z_j)` over a positive scale `g(R)` tends to `L ≠ 0` and `ε / g(R)` to `ε'`, each readout
-    step tends to the Adam direction `tailA ε' L` of θ (`g = R` for a linear tail, `g = 1` for a bounded one). -/
+    step tends to the Adam direction `tailA ε' L` of θ (`g = R` for a linear tail, `g = 1` for a bounded one; ε' > 0,
+    or β₁ = 0 if β₂ = 0, keeps the limit continuous where the second moment vanishes). -/
 private lemma rsA_one_scaled_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ ε' L : ℝ} {x : Fin d → ℝ} (hβ₂ : 0 ≤ β₂)
-    (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (v₀ : ℝ) {g : ℝ → ℝ} (hg : ∀ᶠ R in atTop, 0 < g R)
+    (hβ₂' : β₂ < 1) (hβ₁₂ : 0 < ε' ∨ (β₂ = 0 → β₁ = 0)) (θ : ℕ → ℝ) (v₀ : ℝ) {g : ℝ → ℝ} (hg : ∀ᶠ R in atTop, 0 < g R)
     (hεg : Tendsto (fun R => ε / g R) atTop (𝓝 ε')) (hε' : 0 ≤ ε') (hL : L ≠ 0)
     (hF : ∀ j, Tendsto (fun R => φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) j θ (farRow x R v₀)).u x) / g R)
       atTop (𝓝 L)) (q : ℕ) :
@@ -117,8 +118,14 @@ private lemma rsA_one_scaled_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ ε' 
     exact congrArg _ (sum_congr rfl fun j _ => by ring)
   have hc := sub_pos.2 hβ₂'
   have hterm : ∀ j, 0 ≤ (1 - β₂) * β₂ ^ (q - j) * θ j ^ 2 := fun j => by positivity
-  rcases (sum_nonneg fun j _ => hterm j : 0 ≤ tailD β₂ θ q).eq_or_lt with hD | hD
-  · -- every momentum term vanishes (θ j = 0, or β₂ = 0 = β₁ and j < q): readout gradients and direction are zero
+  have hb : 0 < Real.sqrt (1 - β₂ ^ (q + 1)) :=
+    Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂ hβ₂' q.succ_ne_zero))
+  by_cases hpos : 0 < |L| * Real.sqrt (tailD β₂ θ q) / Real.sqrt (1 - β₂ ^ (q + 1)) + ε'
+  swap
+  · -- ε' = 0 and every momentum term vanishes (θ j = 0, or β₂ = 0 = β₁ and j < q): the direction is zero
+    have hD : 0 = tailD β₂ θ q := (sum_nonneg fun j _ => hterm j : 0 ≤ tailD β₂ θ q).eq_or_lt.resolve_right
+      fun hD => hpos (add_pos_of_pos_of_nonneg (div_pos (mul_pos (abs_pos.2 hL) (Real.sqrt_pos.2 hD)) hb) hε')
+    have hβ₁₂ := hβ₁₂.resolve_left fun h => hpos (add_pos_of_nonneg_of_pos (by positivity) h)
     have hz : ∀ j ∈ range (q + 1), β₁ ^ (q - j) * θ j = 0 := fun j hj => by
       rcases mul_eq_zero.1 ((sum_eq_zero_iff_of_nonneg fun j _ => hterm j).1 hD.symm j hj) with h | h
       · obtain ⟨h0, hj'⟩ := pow_eq_zero_iff'.1 ((mul_eq_zero.1 h).resolve_left hc.ne')
@@ -130,11 +137,8 @@ private lemma rsA_one_scaled_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ ε' 
       rw [Nat.add_sub_cancel, mul_assoc, ← mul_assoc (β₁ ^ (q - j)), hz j hj, zero_mul, mul_zero], tailA,
       show tailP β₁ θ q = 0 from sum_eq_zero hz]
     simp
-  have hb : 0 < Real.sqrt (1 - β₂ ^ (q + 1)) :=
-    Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂ hβ₂' q.succ_ne_zero))
   have hden := (hN.div_const (Real.sqrt (1 - β₂ ^ (q + 1)))).add hεg
-  have h := (hM.div_const (1 - β₁ ^ (q + 1))).div hden (add_pos_of_pos_of_nonneg
-    (div_pos (mul_pos (abs_pos.2 hL) (Real.sqrt_pos.2 hD)) hb) hε').ne'
+  have h := (hM.div_const (1 - β₁ ^ (q + 1))).div hden hpos.ne'
   refine h.congr' (hg.mono fun R hR => ?_)
   have hm : (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (q + 1) θ (farRow x R v₀)).mv =
       ∑ j ∈ range (q + 1), (1 - β₁) * β₁ ^ (q - j) * (θ j * φ (Z j R)) := by
@@ -163,7 +167,7 @@ private lemma rsA_one_scaled_step {φ φ' : ℝ → ℝ} {η ε β₁ β₂ ε' 
 /-- As `R → ∞`, under the scaled readout limit of `rsA_one_scaled_step`, the readout after `s` steps tends to
     `vLim ε' L`. -/
 theorem rsA_one_scaled_readout {φ φ' : ℝ → ℝ} {η ε β₁ β₂ ε' L : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₂ : 0 ≤ β₂)
-    (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (v₀ : ℝ) {g : ℝ → ℝ} (hg : ∀ᶠ R in atTop, 0 < g R)
+    (hβ₂' : β₂ < 1) (hβ₁₂ : 0 < ε' ∨ (β₂ = 0 → β₁ = 0)) (θ : ℕ → ℝ) (v₀ : ℝ) {g : ℝ → ℝ} (hg : ∀ᶠ R in atTop, 0 < g R)
     (hεg : Tendsto (fun R => ε / g R) atTop (𝓝 ε')) (hε' : 0 ≤ ε') (hL : L ≠ 0)
     (hF : ∀ j, Tendsto (fun R => φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) j θ (farRow x R v₀)).u x) / g R)
       atTop (𝓝 L)) (s : ℕ) :
@@ -188,7 +192,7 @@ theorem rsA_one_large_readout {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {
     (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (s : ℕ) :
     Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).v) atTop
       (𝓝 (vLim η β₁ β₂ 0 1 θ v₀ s)) :=
-  rsA_one_scaled_readout hx hβ₂ hβ₂' hβ₁₂ θ v₀ (eventually_gt_atTop 0)
+  rsA_one_scaled_readout hx hβ₂ hβ₂' (Or.inr hβ₁₂) θ v₀ (eventually_gt_atTop 0)
     (tendsto_const_nhds.div_atTop tendsto_id) le_rfl one_ne_zero
     (fun j => rsA_one_large_ratio hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hφ j) s
 
