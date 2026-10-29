@@ -34,7 +34,7 @@ def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gau
 
 def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
     # the seeds share one derivation (what `measure_first_step` derives by default for each)
-    kw.setdefault("derivation", derive_for(graph, optimizer, init_independent_of=kw.get("init_independent_of", ("depth",))))
+    kw.setdefault("derivation", derive_for(graph, optimizer, init_independent_of=("depth",)))
     return [measure_first_step(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=s, **kw) for s in range(seeds)]
 
 

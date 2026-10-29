@@ -25,8 +25,8 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
-from tests.sharing import copied
 from tensor_engine.primitives.grouped import grouped_linear
+from tests.sharing import copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731

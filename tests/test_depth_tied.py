@@ -28,7 +28,7 @@ def _derived_deep(tied, optimizer, assumptions):
 
 
 def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
-    """The deep transformer's derivation, once per case."""
+    """The deep transformer's derivation, once per case (defaults and explicit arguments share one cache key)."""
     return _derived_deep(tied, optimizer, assumptions)
 
 
