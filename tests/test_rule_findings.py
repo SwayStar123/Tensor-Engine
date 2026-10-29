@@ -9,8 +9,10 @@
 3. Norm backward reads the bound mean(u^2) / (ms + eps): exact in exponent unless a consumer reads the output's
    magnitude at a higher order than its direction; then it over-estimates (stable, not transfer-preserving).
 4. Gain / lerp second-order terms are carried; they bind only at the learned logit scale.
-5. Positions sum and batch noise: the mean-loss step noise is one use's sigma / sqrt(P_noise), `sde`'s B^-1/2 with the
-   noise count per token fixed; a positions axis grown with B counts it twice (stated in `sde`).
+5. Positions sum and batch noise: the engine's step averages a parameter's uses (the loss sums positions, the batch is
+   a mean); SGD's lr holds for it (coherent gradients P^0, incoherent P^-1/2: its noise sigma / sqrt(P_noise), `sde`'s
+   B^-1/2). A position-summed step is P times larger, which no rule carries. A positions axis grown with B counts the
+   noise twice (stated in `sde`).
 6. Batch / token eps: sqrt(v) ~ B^-1/2 with no D factor; Complete(d)P's sqrt(D / B) is an underived table entry.
 7. Concat part sizes: unequal parts conform; the backward's training term holds for SGD / Muon and over-estimates a
    diluted part under Adam.
@@ -579,6 +581,7 @@ _MLP = mlp(biases=False)
 _MLP_D = derive_for(_MLP, ADAM)
 _MLP_RULES = parameterize(_MLP_D, ADAM, training=TrainingScale.weak_force())
 _MLP_BASE = {"in": 8, "hidden": 32, "out": 16}
+_DOMINANCE = TrainingScale.weak_force().moments()[2]   # sde's two-moment dominance, the noise-count condition
 
 
 def _mlp_model(batch: float = 1, tokens: float = 1) -> GraphModel:
@@ -616,10 +619,10 @@ def _gradient_noise(B: int, P: int, r: int, draws: int, seed: int) -> dict[str, 
     return {name: float(g.var(0).mean().sqrt()) for name, g in grads.items()}
 
 
-def test_mean_loss_gradient_noise_is_one_use_over_sqrt_p_eff():
-    """w = P_eff gamma^2 / S_qq (claim `positions_sign_action`) under a mean-reduced loss, for iid and exactly
-    repeated positions only: the step's gradient noise is one use's sigma / sqrt(P_eff), however P_eff splits into
-    sequences and positions; averaging over all K = B P uses instead is off by sqrt(r)."""
+def test_use_mean_gradient_noise_is_one_use_over_sqrt_p_noise():
+    """The CLT on a mean of iid / exactly repeated draws: the step's gradient (the mean over its K = B P uses) has noise
+    one use's sigma / sqrt(P_noise), P_noise = B P / r distinct draws however they split into sequences and positions;
+    dividing by sqrt(K) instead is off by sqrt(r)."""
     single = _gradient_noise(1, 1, 1, draws=8000, seed=0)
     for B, P, r in ((1, 8, 1), (4, 8, 1), (1, 8, 4), (4, 8, 4), (2, 16, 2)):
         noise = _gradient_noise(B, P, r, draws=2000, seed=1)
@@ -630,9 +633,9 @@ def test_mean_loss_gradient_noise_is_one_use_over_sqrt_p_eff():
 
 
 def test_engine_eps_is_one_use_gradient_times_batch_noise():
-    """eps = one position's gradient (rules.param_activation) x B^-1/2: the positions axis adds no sum factor (the
-    readout's eps has none; W_in's sqrt(positions) is the readout's sign-diluted trained size), and the condition
-    under which B^-1/2 is sigma / sqrt(P_eff) is stated."""
+    """eps = one use's gradient (rules.param_activation, the use-mean step's) x B^-1/2: the positions axis adds no sum
+    factor (the readout's eps has none; W_in's sqrt(positions) is the readout's sign-diluted trained size), and the
+    condition under which B^-1/2 is sigma / sqrt(P_noise) is stated (sde's two-moment dominance)."""
     graph = Graph(positions=Mono.of(positions=1))
     h = graph.input("x", graph.dim("in"))
     h = graph.act(graph.linear(h, graph.dim("hidden", width=1), "W_in"), "relu", name="h0")
@@ -645,7 +648,7 @@ def test_engine_eps_is_one_use_gradient_times_batch_noise():
     assert readout.mu.value({"width": 64, "positions": 4}) == 2 * readout.mu.value({"width": 64, "positions": 1})
     assert derivation.params["W_in"].grad == readout.mu
     assert rules["W_in"].eps == readout.mu + Mono.of(batch="-1/2")
-    assert any("noise count per token" in a.statement for a in rules["W_out"].assumes)
+    assert _DOMINANCE in rules["W_out"].assumes
 
 
 def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
@@ -674,7 +677,7 @@ def test_parameterize_composes_sign_coherence_and_sde_factors():
         assert rule.lr == width[name].lr + sde_lr, name
     held_ray = {"batch": 1, "width": 2}
     assert _POS_RULES["W_out"].lr.at(held_ray) == (sde_lr + Mono.of(width=-1)).at(held_ray)
-    assert any("must be per token" in a.statement for a in _POS_RULES["W_out"].assumes)
+    assert _DOMINANCE in _POS_RULES["W_out"].assumes
     plain = parameterize(derive_for(_positions_graph(Mono()), ADAM), ADAM, training=TrainingScale.weak_force())
     coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
     for p in (1 / 16, 4):
@@ -716,17 +719,22 @@ def _sde_displacement(T: int, positions_grow: bool, seed: int, base_steps: int =
 def test_sde_batch_factor_alone_keeps_the_trajectory():
     """T = 16 vs 256 tokens per step at fixed D, lr / betas from the shipped rules, log2 RMS change over 8 seeds:
     positions held (lr ~ sqrt(B)) predicts shift 0, positions grown with B (lr ~ B on W_h1, W_out: 1/4 at T = 16)
-    predicts ~ -2 bits. Bands from the null, an independent 8-seed base set against the first: held within it,
-    grown below -1 (midpoint of the predictions)."""
-    def bits(T, grow, seeds):
-        return 0.5 * math.log2(np.mean([_sde_displacement(T, grow, s) for s in seeds]))
+    predicts ~ -2 bits. The band is 3 standard errors of a shift, from the null's seed spread (two 8-seed base sets);
+    it must separate the predictions (< 1 bit), and an independent base set must fall inside it."""
+    def draws(T, grow, seeds):
+        return np.array([_sde_displacement(T, grow, s) for s in seeds])
+
+    def bits(d):
+        return 0.5 * math.log2(d.mean())
 
     seeds = range(1, 9)
-    base = bits(256, False, seeds)
-    null = bits(256, False, range(101, 109)) - base
-    held, grown = bits(16, False, seeds) - base, bits(16, True, seeds) - base
-    assert abs(null) < 0.5 and abs(held) < 0.5, (null, held)
-    assert grown < -1, grown
+    base, other = draws(256, False, seeds), draws(256, False, range(101, 109))
+    pooled = np.concatenate([base, other])
+    band = 3 * math.sqrt(2) * 0.5 * pooled.std(ddof=1) / pooled.mean() / math.sqrt(len(seeds)) / math.log(2)
+    null = bits(other) - bits(base)
+    held, grown = bits(draws(16, False, seeds)) - bits(base), bits(draws(16, True, seeds)) - bits(base)
+    assert band < 1 and abs(null) < band and abs(held) < band, (band, null, held)
+    assert grown < -band, (band, grown)
 
 
 _ATT = attention_block()
@@ -750,15 +758,54 @@ def _sgd_attention_step(T: int, seed: int, reduction: str) -> float:
     return float((after["attn"][0] - before["attn"][0])[:, T // 2:].pow(2).mean().sqrt())
 
 
-def test_sgd_first_step_position_sum_is_the_step_noise():
-    """Item 3's SGD +1/2 (output change vs T at the derived seq^0 lr) is its sum-reduced loss: under the engine's
-    mean-reduced convention the same step falls like T^-1/2, the step's noise sigma sqrt(fan_in / P) over P = T
-    incoherent positions (T > fan_in), which `sde.py` carries as B^-1/2; no SGD lr factor along positions is missing."""
+def test_sgd_attention_position_sum_is_the_incoherent_cross_term():
+    """Item 1's SGD +1/2 (output change vs T at the derived seq^0 lr, position-summed loss): the cross-position term
+    sqrt(P fan_in) of sum_p g_p x_p^T x_q, which dominates the self term fan_in at P = T > d_model (random targets: the
+    scores' gradient is incoherent over positions). The engine's use-mean step is that over T: T^-1/2, its noise."""
     Ts = [64, 256, 1024]
     mean = [np.mean([_sgd_attention_step(T, T + s, "mean") for s in range(3)]) for T in Ts]
     total = [np.mean([_sgd_attention_step(T, T + s, "sum") for s in range(3)]) for T in Ts]
     assert abs(_slope(Ts, mean) + 0.5) < 0.1, _slope(Ts, mean)
     assert abs(_slope(Ts, total) - 0.5) < 0.1, _slope(Ts, total)
+
+
+_SGD_POS_D = derive_for(_POS, SGD)
+_SGD_POS_RULES = parameterize(_SGD_POS_D, SGD)
+
+
+def _sgd_positions_step(T: int, seed: int, targets: str) -> float:
+    """RMS change of h1 after one EngineOptimizer SGD step of W_h1 alone at its derived lr (`_POS`, hidden 16, batch
+    2 of T positions), loss averaged over positions (the engine's use-mean step); targets a fixed
+    linear teacher (gradient coherent over positions) or noise around the current output (incoherent)."""
+    torch.manual_seed(seed)
+    model = GraphModel(_POS, _SGD_POS_D, _SGD_POS_RULES, Shape({**_POS_BASE, "hidden": 16}, {"width": 1}, {})).to(DT)
+    opt = EngineOptimizer([g for g in param_groups(model, 1e-4, optimizer=SGD) if g["name"].startswith("W_h1")])
+    gen = _gen(seed)
+    x = torch.randn(2, T, _POS_BASE["in"], generator=gen, dtype=DT)
+    (y,), before = model(None, inputs={"x": x}, record=True)
+    if targets == "teacher":
+        t = x @ torch.randn(_POS_BASE["in"], _POS_BASE["out"], generator=_gen(0), dtype=DT)
+    else:
+        t = y.detach() + torch.randn(y.shape, generator=gen, dtype=DT)
+    loss = ((y - t) ** 2).sum(-1)
+    loss.mean().backward()
+    opt.step()
+    with torch.no_grad():
+        _, after = model(None, inputs={"x": x}, record=True)
+    return float((after["h1"][0] - before["h1"][0]).pow(2).mean().sqrt())
+
+
+@pytest.mark.parametrize("targets,use_mean", [("teacher", 0.0), ("noise", -0.5)])
+def test_sgd_lr_holds_for_the_use_mean_step(targets, use_mean):
+    """SGD's lr has no positions factor; its step on x_q is lr / P sum_p g_p x_p^T x_q (the use mean): the self term
+    fan_in / P, the incoherent cross term sqrt(fan_in / P) and the coherent E[g x^T] x_q (P^0, the aligned reading).
+    Over P = 64..1024 > fan_in = 16 (3 seeds): coherent gradients give P^0 (the engine's lr holds), incoherent P^-1/2
+    (the step noise; the lr is conservative); each is read by the nearer prediction (threshold 1/4). A position-summed
+    step is P times this (slopes + 1, +1/2 for the incoherent case as in attention), which no SGD rule carries."""
+    assert all(r.lr.get("positions") == 0 for r in _SGD_POS_RULES.values())
+    Ts = [64, 256, 1024]
+    mean = [np.mean([_sgd_positions_step(T, T + s, targets) for s in range(3)]) for T in Ts]
+    assert abs(_slope(Ts, mean) - use_mean) < 0.25, _slope(Ts, mean)
 
 
 # ----- 6. batch/token eps vs Complete(d)P -----------------------------------------------------------------------------

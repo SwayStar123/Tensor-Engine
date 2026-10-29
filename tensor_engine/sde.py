@@ -211,13 +211,12 @@ class TrainingScale:
         assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point is compared in log space "
                             f"at corners of {ranges}, with boundary tolerance {LOG_RATIO_BOUNDARY_TOL:g}; "
                             f"A scales as {self.mean_gradient} and sigma as {self.token_noise}. sigma is one use's "
-                            "gradient noise; under a mean-reduced loss the step's is sigma / sqrt(P_noise) (P_noise: "
-                            "the step's uses counted by the per-entry correlation of their noise), read as sigma "
-                            "B^-1/2 (B tokens per step): the noise count per token P_noise / B is fixed along the "
-                            "scaled axes (it moves with sequence length; along width and depth it is not derived). "
-                            "In the noise-dominated branch the graph's `positions` (the sign-step P_eff, taken as this "
-                            "noise count) must be per token, not grown with B: grown with B it counts B^1/2 twice "
-                            "(lr ~ B, where sqrt(B) holds).")
+                            "gradient noise; the step's gradient is the mean over its uses (one use's: "
+                            "`rules.param_activation`), so its noise is sigma / sqrt(P_noise) (P_noise: the uses "
+                            "counted by their noise correlation), read as sigma B^-1/2 (B tokens per step): P_noise / "
+                            "B is fixed along the scaled axes (not derived along width and depth). The graph's "
+                            "`positions` (the sign-step P_eff) must not grow with B: positions = seq with seq growing "
+                            "the tokens per step counts B^1/2 twice (lr ~ B, where sqrt(B) holds).")
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
