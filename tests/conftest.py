@@ -50,6 +50,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
+    "test_tp_limit.py::test_the_particle_noise_test_flags_the_dropout_residue",
+    "test_tp_limit.py::test_the_particle_noise_test_holds_its_level_at_a_boundary_row_of_the_shipped_path",
 ))
 
 
