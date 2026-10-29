@@ -287,6 +287,36 @@ def linear_movements(n: int, depth: int, seeds: Iterable[int], cases: Sequence[d
     return moves
 
 
+def branch_rms_samples(n: int, depth: int, seeds: Iterable[int], cases: Sequence[dict]) -> dict[str, np.ndarray]:
+    """On ``init_parameters`` models: "moves", ``linear_movement`` of h_L for no replacement and then each case (rows;
+    keyword arguments of ``linear_movement``), and each layer's branch RMS factors "X" = 2 RMS(relu a)^2 and
+    "Y" = RMS(b)^2 / RMS(relu a)^2 (seeds x depth), for ``control_variate_drop``."""
+    seeds = list(seeds)
+    moves, x, y = np.zeros((len(cases) + 1, len(seeds))), np.zeros((len(seeds), depth)), np.zeros((len(seeds), depth))
+    for column, seed in enumerate(seeds):
+        params = init_parameters(n, depth, seed)
+        for row, case in enumerate([{}, *cases]):
+            moves[row, column] = linear_movement(params, depth, **case)[-1]
+        for l, layer in enumerate(_sign_step_record(params, depth)[0]):
+            relu_square = float(_rms(torch.relu(layer["a"])) ** 2)
+            x[column, l], y[column, l] = 2 * relu_square, float(_rms(layer["b"]) ** 2) / relu_square
+    return {"moves": moves, "X": x, "Y": y}
+
+
+def control_variate_drop(samples: dict[str, np.ndarray], case: int, width: int, depth: int) -> tuple[float, float]:
+    """n (E m^2 - E m_case^2) / m_inf^2 (case >= 1, a row of ``branch_rms_samples``) and its SE, with each layer's
+    X^-1/2, X^-1, Y^-1/2, Y^-1 as control variates about their exact means at `width`
+    (``branch_factor_inverse_moments``); the coefficients are fitted by least squares."""
+    moves = samples["moves"]
+    drop = width * (moves[0] ** 2 - moves[case] ** 2) / movement_slope_recursion(depth)[-1] ** 2
+    exact = branch_factor_inverse_moments(width)
+    controls = np.hstack([samples[name] ** -power - (1 + exact[name][index] / width)
+                          for name in ("X", "Y") for index, power in enumerate((0.5, 1.0))])
+    coefficients = np.linalg.lstsq(np.c_[np.ones(len(drop)), controls], drop, rcond=None)[0]
+    adjusted = drop - controls @ coefficients[1:]
+    return float(adjusted.mean()), float(adjusted.std(ddof=1) / len(adjusted) ** 0.5)
+
+
 def sign_step_movements(params, depth: int, lrs: Sequence[float], flips: bool = True) -> np.ndarray:
     """RMS change of h_L per unit |lr| after the first sign step, exactly, at each base lr of either sign (a negative lr
     is the step of the model with W_out flipped). ``flips=False`` keeps the init ReLU masks after the step."""
@@ -545,21 +575,31 @@ def movement_kink_coefficient(depth: int) -> np.ndarray:
     return (up - down)[1:] / (4 * variance[1:])
 
 
-def movement_flip_curvature(depth: int, step: float = 1e-3) -> float:
+FLIP_TERMS = ("kinked_inputs", "mean_relu")
+
+
+def movement_flip_curvature(depth: int, step: float = 1e-3, terms: Iterable[str] = FLIP_TERMS) -> float:
     """The ReLU-flip part of j in m_L(lr) = |lr| slope_L (1 + k_L |lr| + j_L lr^2 + ...), width limit (heuristic Z-dot,
     batch 1): (P - k^2) / 2, P the lr^2 coefficient of m_L^2 / (lr slope_L)^2 with every layer's kink shifts
     (`_kink_terms`) taken at its kinked input moments and the active units' flips raising the W_b step's mean relu by
     lr^2 E D^2 / 4 (relative; E relu(U + w) - E[U + w; U > 0] = phi(0) w^2 / 2 for w < 0). The rest of j is the final
-    normalisation's -(3/8) slope_L^2 and the flip-free remainder (docs/research/hdepth_one_step.md). Central
+    normalisation's -(3/8) slope_L^2 and the flip-free remainder (docs/research/hdepth_one_step.md). `terms` drops
+    "kinked_inputs" (kink shifts at the first-order input moments instead) or "mean_relu", for ablations. Central
     differences in lr with `step`; their error is O(step^2)."""
+    terms = set(terms)
+    if terms - set(FLIP_TERMS):
+        raise ValueError(f"unknown terms {sorted(terms - set(FLIP_TERMS))}")
     s = depth ** -0.5
     e = s * _STEP_OVERLAP
+    first_order = _first_step_variances(depth)
 
     def kinked(lr):
-        def shifts(_, variance, c):
+        def shifts(layer, variance, c):
+            if "kinked_inputs" not in terms:
+                variance, c = first_order[0][layer], first_order[1][layer]
             gamma, noise = _kink_terms(np.array([variance]), np.array([c]), s)
             move = variance + 2 * c * c + e * e - 4 * c * e / np.sqrt(np.pi)          # E D^2
-            return lr * gamma[0], lr * noise[0], lr * lr * move / 4
+            return lr * gamma[0], lr * noise[0], lr * lr * move / 4 * ("mean_relu" in terms)
         return _first_step_variances(depth, shifts)[0][-1]
 
     base, up, down = kinked(0.0), kinked(step), kinked(-step)
@@ -567,23 +607,42 @@ def movement_flip_curvature(depth: int, step: float = 1e-3) -> float:
     return float(((up + down - 2 * base) / (2 * step * step * base) - k * k) / 2)
 
 
-def _branch_factor_moments(width: int | None) -> tuple[float, float]:
-    """n E[a - 1] and n E[(a - 1)^2] for a = 1/(sqrt 2 RMS b) = (X Y)^-1/2: X = 2 chi2_K / n with K ~ Bin(n, 1/2) active
-    units, Y = chi2_n / n; exact at `width` (K >= 3, the rest has probability below 2^-n n^2), leading order if None."""
+def branch_factor_inverse_moments(width: int | None) -> dict[str, tuple[float, float]]:
+    """n (E F^-1/2 - 1) and n (E F^-1 - 1) for the factors of 2 RMS(b)^2 = X Y: X = 2 chi2_K / n with K ~ Bin(n, 1/2)
+    active units and Y = chi2_n / n; exact at `width` (K >= 3, the rest has probability below 2^-n n^2), leading order
+    if None."""
     if width is None:
-        return 21 / 8, 7 / 4
+        return {"X": (15 / 8, 5.0), "Y": (3 / 4, 2.0)}
     active = np.arange(3, width + 1)
     weights = binom.pmf(active, width, 0.5)
+    weights /= weights.sum()
 
     def inverse(dof, power):          # E[chi2_dof^-power]
         return np.exp(gammaln(dof / 2 - power) - gammaln(dof / 2)) / 2 ** power
 
-    first = weights @ inverse(active, 0.5) * inverse(width, 0.5) * width / np.sqrt(2) / weights.sum()
-    second = weights @ inverse(active, 1.0) * inverse(width, 1.0) * width ** 2 / 2 / weights.sum()
-    return width * (first - 1), width * (second - 2 * first + 1)
+    x = weights @ inverse(active, 0.5) * (width / 2) ** 0.5, weights @ inverse(active, 1.0) * width / 2
+    y = inverse(width, 0.5) * width ** 0.5, inverse(width, 1.0) * width
+    return {"X": (width * (x[0] - 1), width * (x[1] - 1)), "Y": (width * (y[0] - 1), width * (y[1] - 1))}
 
 
-def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-3) -> dict[str, float]:
+def _branch_factor_moments(width: int | None, factor: str = "XY") -> tuple[float, float, float]:
+    """n E[a - a'], n E[(a - 1)^2 - (a' - 1)^2] and n E[(a - a')(a - 1)] for the branch factor a = (X Y)^-1/2 when the
+    named factors ("XY", "X" or "Y") are replaced by 1, leaving a' (1, Y^-1/2 or X^-1/2)."""
+    if factor not in ("XY", "X", "Y"):
+        raise ValueError(f"unknown factor {factor!r}")
+    moments = branch_factor_inverse_moments(width)
+    eps = 0.0 if width is None else 1 / width
+    if factor == "XY":
+        (x1, x2), (y1, y2) = moments["X"], moments["Y"]
+        square = x2 + y2 + x2 * y2 * eps - 2 * (x1 + y1 + x1 * y1 * eps)
+        return x1 + y1 + x1 * y1 * eps, square, square
+    (r1, r2), (k1, k2) = moments[factor], moments["Y" if factor == "X" else "X"]    # replaced, kept
+    return ((1 + k1 * eps) * r1, r2 + k2 * r2 * eps - 2 * r1 - 2 * k1 * r1 * eps,
+            r2 - 2 * r1 + eps * (k2 * r2 - k1 * r1 - k2 * r1))
+
+
+def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-3,
+                         factor: str = "XY") -> dict[str, float]:
     """Layer-local delta method (heuristic Z-dot, batch 1) for the O(1/n) offset of E m_L^2 at lr -> 0: n times the
     drop of E m_L^2 / m_inf^2 when ``linear_movement`` replaces one finite-n RMS by its width limit: the branch RMS in
     the tangent ("branch_tangent") or the gradient ("branch_gradient"), the stream RMS in the tangent ("stream_tangent";
@@ -595,7 +654,9 @@ def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-
     variable covaries with the log amplitudes of the fresh noise, the G coefficient, the W_b sign step and the
     gradient's |M Q| by -1/4, -1/2, -3/2, -1/4 over n. rho / RMS v = (1 + 2 s (1 - s) cos(h, u) / rho^2)^-1/2 with
     E cos^2 = 1/n covaries with the step term's RMS sqrt(1 - cos). `width`: the branch factor's moments exact at that
-    width (`_branch_factor_moments`), the rest at leading order. Central differences with `step`."""
+    width (`_branch_factor_moments`), the rest at leading order. `factor` "X" or "Y" replaces only that factor of the
+    branch RMS (``linear_movement``'s "branch_rms_relu" / "branch_rms_wb"); the mask covariances go with X. Central
+    differences with `step`."""
     s = depth ** -0.5
     rho2 = (1 - s) ** 2 + s ** 2
     tilt = 4 * s * s * (1 - s) ** 2 / rho2 ** 2           # n E x^2, rho / RMS v = (1 + x)^-1/2
@@ -619,15 +680,17 @@ def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-
         return sum(i * j * variance(layer, **{x: i * step, y: j * step}) for i in (1, -1) for j in (1, -1)) / (
             4 * step * step)
 
-    mean, second = _branch_factor_moments(width)
+    mean, square, cross = _branch_factor_moments(width, factor)
+    masked = factor != "Y"
     covariances = {"noise": -1 / 4, "gamma": -1 / 2, "sign": -3 / 2}
     drops = dict.fromkeys(("branch_tangent", "branch_gradient", "stream_tangent"), 0.0)
     for layer in range(depth):
         both = derivative(layer, "branch", "backward")
         for name, own in (("branch_tangent", "branch"), ("branch_gradient", "backward")):
-            drops[name] += (mean * derivative(layer, own) + second * (derivative(layer, own, own) / 2 + both)
-                            + sum(c * derivative(layer, own, x) for x, c in covariances.items())
-                            - (derivative(layer, own, "backward") + (own == "backward") * derivative(layer, own)) / 4)
+            drops[name] += (mean * derivative(layer, own) + square * derivative(layer, own, own) / 2 + cross * both
+                            + masked * (sum(c * derivative(layer, own, x) for x, c in covariances.items())
+                                        - (derivative(layer, own, "backward")
+                                           + (own == "backward") * derivative(layer, own)) / 4))
         drops["stream_tangent"] += (3 / 8 * tilt * derivative(layer, "stream")
                                     + tilt / 8 * derivative(layer, "stream", "stream")
                                     + s * (1 - s) / (2 * rho2) * derivative(layer, "stream", "step"))

@@ -349,8 +349,9 @@ miss no exponent or log. The verdict rests on:
 - first order in the base lr λ (the |λ| and λ² corrections are below), for the batch-1, single-token first step;
 - numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024 within +2.6% (the O(1/n) offset below).
 
-The lr non-linearity m = |λ|·slope·(1 + k(L)|λ| + j(L)λ² + O(|λ|³)): k is derived ("lr non-linearity" below), j
-too, its flip-free remainder j_x as a number from the exact-in-λ law ("The O(λ²) term j").
+The lr non-linearity m = |λ|·slope·(1 + k(L)|λ| + j(L)λ² + O(|λ|³)): k is derived ("lr non-linearity" below); j
+comes from the same heuristic law, j_flip by the recursion and j_x evaluated numerically, with no closed form ("The
+O(λ²) term j").
 
 `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
 
@@ -520,7 +521,7 @@ movements and each layer's X, Y) in `results/r4drift/` of the r4drift worktree.
 Shipped path, n = 128, seeds 0..127 (0..63 at L = 1024), rates 0.0005, 0.005, 0.01, 0.02, 0.05 on the same models.
 `kink_fit` fits y = (r − 1)/Δλ = k + j(λ + λ₀) by GLS on the seed-bootstrap covariance of the four y (1000
 resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + .0025j)/(1 + .0005k), j = 0 or derived,
-or exact in λ (`width_limit_sign_step` at λ = .0005, .05; 2 to 8 samples of 1e5 particles, SE ≤ .0005):
+or to all orders in λ (evaluator, below; at L = 512, 1024 subject to its ~1% particle bias in k, about 2e-4 in r0):
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|
@@ -532,8 +533,8 @@ or exact in λ (`width_limit_sign_step` at λ = .0005, .05; 2 to 8 samples of 1e
 | r0 z, k only | −5.2 | −5.9 | −5.7 | −5.7 | −3.9 | −6.1 | −5.9 |
 | r0 theory, k and j | .9586 | .9654 | .9698 | .9726 | .9744 | .9756 | .9764 |
 | r0 z, k and j | −0.2 | −1.3 | −0.6 | −1.1 | +0.8 | −1.6 | −0.7 |
-| r0 width limit, exact | .9599 | .9662 | .9706 | .9731 | .9751 | .9763 | .9770 |
-| r0 z, exact | −0.8 | −1.7 | −1.1 | −1.4 | +0.3 | −2.1 | −1.2 |
+| r0 width limit, all orders in λ (evaluator) | .9599 | .9662 | .9706 | .9731 | .9751 | .9763 | .9770 |
+| r0 z, evaluator | −0.8 | −1.7 | −1.1 | −1.4 | +0.3 | −2.1 | −1.2 |
 
 - The GLS k is consistent with the theory at every measured depth (z = +0.2, +0.3, +0.3, −0.3; λ ≤ 0.01: +0.8, −0.7,
   −0.3, −1.4). The GLS z are under-dispersed (Σz² ≈ 0.3 on 4 dof, p ≈ .01), but not because the SE is conservative: on
@@ -542,13 +543,17 @@ or exact in λ (`width_limit_sign_step` at λ = .0005, .05; 2 to 8 samples of 1e
   and the two depths' k correlate at −.19 under a joint seed bootstrap. The small Σz² is consistent with chance. k = 0
   is rejected (χ² 203 on 4 dof); a depth-constant k (−0.43) is only weakly disfavoured (χ² 8.0 on 3 dof, p = 0.045), so
   the depth dependence of k is not itself established.
-- r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with the derived j ("The O(λ²) term j" below, nothing measured)
-  every depth is within 1.6 SE (Σz² 6.9 on 7 dof). j_flip and j_x nearly cancel at every L ≥ 16, so this mostly
-  confirms k and the chord term (chord alone: Σz² 7.7). The exact-in-λ width limit adds the O(|λ|³) and higher terms,
-  +.0005 to +.0013 in r0; against it the n = 128 values sit .0018 low on average (Σz² 12.9 on 7 dof, p ≈ .07), the
-  size of the O(1/n) shift of k (about .0025 in r0); the n = 256 values (L = 16, 256) sit −0.4 and −0.7 SE low. The
+- r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with the derived j ("The O(λ²) term j" below, j_x evaluated
+  from the law) every depth is within 1.6 SE (Σz² 6.9 on 7 dof). j_flip and j_x nearly cancel at every L ≥ 16, so this
+  mostly confirms k and the chord term (chord alone: Σz² 7.7). The evaluator adds the O(|λ|³) and higher terms, +.0005
+  to +.0013 in r0. Against it the n = 128 values sit low: 6 of 7 z negative, Σz = −8.1, weighted mean offset
+  −.0017±.0006 (SE as if the depths were independent; they share seed indices). Unexplained; an untested candidate is
+  the O(1/n) shift of k at n = 128 (about .0025 in r0 if as at L = 4, n = 256); the n = 256 values (L = 16, 256) sit
+  −0.4 and −0.7 SE low. The
   fitted j agree with the derived ones (−4.20, −3.06, −2.64, −2.47) within 0.9 SE, though a fit linear in λ is biased
   by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same seeds and models.
+- Reproduce the evaluator row: r0 = √(m²[2]/m²[1])/100 with m² = `width_limit_sign_step(L, [0, .0005, .05], 100_000,
+  seed)`, seeds 0..N−1, N = 8, 6, 4, 3, 3, 2, 2 at L = 16..1024.
 - Reproduce: `kink_fit(paired_movements(128, L, range(N), rates), rates)` with N = 128 (64 at L = 1024); raw arrays in
   the gitignored `results/lr2/` of the drift2 worktree.
 
@@ -585,7 +590,7 @@ Reproduce: `symmetric_kink_fit(kink_samples(n, L, range(N), lrs), lrs)`; per-see
   shifts), evaluated exactly in λ below (a number from the law, no closed form for L ≥ 2; L = 1: −0.1961, test helper).
 
 **Exact-in-λ width limit (2026-10-29).** `width_limit_sign_step` evaluates the same Z-dot law exactly in λ and shares
-no code with the recursion. Per coordinate every state is linear in independent Gaussians (H_0; per layer Z_l, a fresh
+no modelling code with the recursion (only quadrature nodes and constants). Per coordinate every state is linear in independent Gaussians (H_0; per layer Z_l, a fresh
 ξ_l and the backward pair G_{l+1} = A G_l + B Y_l, X_l = B G_l − A Y_l), with scalar coefficients and the init sign
 patterns as factors. The coefficients come from four integrals per layer over (U_l, Q_l, the fresh part of W_a h_l'),
 done by quadrature split where an active unit's moved mean crosses zero. The ReLU flips live only in those integrals, so
@@ -596,30 +601,32 @@ j_flip = j − j_free and j_x = j_free + (3/8)slope² (the sample's own slope). 
 
 | L | 1 | 2 | 3 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| N × M | 10×1e5 | 200×4e5 | 40×2e5 | 40×2e5 | 20×1e5 | 12×1e5 | 8×1e5 | 6×1e5 | 4×1e5 | 4×1e5, 2×4e5 | 2×1e5 | 2×1e5 |
+| N × M | 10×1e5 | 200×4e5 | 40×4e5, 40×2e5 | 10×1.6e6 | 20×1e5 | 12×1e5 | 8×1e5 | 6×1e5 | 4×1e5 | 4×1e5, 2×4e5 | 2×1e5 | 2×1e5 |
 | j_flip, recursion | .0325 | .1040 | .3294 | .5231 | .6697 | .5441 | .4233 | .3458 | .2982 | .2683 | .2491 | .2363 |
-| z (evaluator) | +1.1 | +1.2 | +0.4 | −0.5 | −0.4 | −0.6 | +0.4 | −0.1 | −0.8 | ‡ | −0.9 | −0.7 |
-| k z (evaluator) | −0.2 | −1.2 | +0.1 | +1.1 | +0.3 | +0.5 | −0.6 | +0.1 | +0.7 | ‡ | +0.9 | +1.1 |
-| j_x, evaluator | −.1955±.0018 | −.1061±.0005 | −.398±.002 | −.605±.004 | −.685±.008 | −.515±.005 | −.407±.004 | −.355±.002 | −.341±.001 | −.335±.002 | −.334±.003 | −.333±.002 |
+| z (evaluator) | +1.1 | +1.2 | +2.1, +0.4 | −0.3 | −0.4 | −0.6 | +0.4 | −0.1 | −0.8 | ‡ | ‡ | ‡ |
+| k z (evaluator) | −0.2 | −1.2 | −2.6, +0.1 | −0.3 | +0.3 | +0.5 | −0.6 | +0.1 | +0.7 | ‡ | ‡ | ‡ |
+| j_x, evaluator | −.1955±.0018 | −.1061±.0005 | −.403, −.398 (±.002) | −.616±.003 | −.685±.008 | −.515±.005 | −.407±.004 | −.355±.002 | −.341±.001 | −.335±.002 | −.334±.003 | −.333±.002 |
 | j_x, measured | — | −.1±.07 | −.36±.07 | −.63±.05 | — | −.5±.1 | −.56±.09* | −.48±.07 | −.38±.06* | −.34±.07* | −.45±.13* | −.31±.12* |
-| j | −2.281 | −4.558 | −5.839 | −6.113 | −5.290 | −4.200 | −3.490 | −3.061 | −2.805 | −2.643 | −2.537 | −2.466 |
+| j | −2.281 | −4.558 | −5.845 | −6.124 | −5.290 | −4.200 | −3.490 | −3.061 | −2.805 | −2.643 | −2.537 | −2.466 |
 
 - j_flip and k: the recursion's flip bookkeeping is complete at O(λ²) within the framework. At L = 2 the evaluator
-  gives j_flip = .10400±.00005 (also .1040±.0001 at M = 1e5, so no particle-count bias at 0.1%); dropping the mean-relu
-  term or the kink-on-kink terms moves j_flip by 0.12 / 0.18 or 0.02 / 0.27 at L = 2 / 3. Seeds 0..39 at M = 4e5
-  (whose early draws L = 2–4 share) gave z +2.8, +2.1, +2.7 for j_flip and −2.4, −2.6, −2.2 for k; 200 samples at
-  L = 2 and ten at M = 1.6e6, L = 4 (z −0.3, −0.3) do not repeat it, so it is that sample, not a bias. ‡: deep
+  gives j_flip = .10400±.00005 (also .1040±.0001 at M = 1e5: no particle-count bias in j_flip at L = 2 at 0.1%).
+  Without its mean-relu term, or with the kinks at the first-order input moments, the recursion's j_flip is .081 /
+  −.020 (L = 2) and .062 / .154 (L = 3), excluded by the evaluator (tested; `movement_flip_curvature(L, terms=...)`).
+  Seeds 0..39 at M = 4e5 (whose early draws L = 2–4 share) gave z +2.8, +2.1, +2.7 for j_flip and −2.4, −2.6, −2.2
+  for k; 200 samples at L = 2, the M = 2e5 run at L = 3 and ten at M = 1.6e6, L = 4 do not repeat it. ‡: deep
   stacks carry an O(1/M) particle bias: at L = 256, M = 1e5 / 4e5 give j_flip .2647 / .2673 and k −.3804 / −.3830,
   which extrapolate in 1/M to .2682 and −.3839 (recursion .2683, −.3839); at L = 64 the two M agree within 1 SE.
-  So the M = 1e5 values at L ≥ 256 (j_flip, k, j_x) may be off by about 1% (j_x: −.3325 / −.3349 at L = 256). Tests:
+  L = 512, 1024 were run only at M = 1e5 (z −0.9, −0.7 for j_flip; +0.9, +1.1 for k, 2 samples each) and are not
+  counted as agreement; their j_x may be off by about 1% (L = 256: −.3325 / −.3349 at M = 1e5 / 4e5). Tests:
   `test_width_limit_sign_step_matches_the_one_layer_closed_forms` (m(λ) up to λ = 0.3 with and without flips, k, j_flip,
   j_x), `test_flip_curvature_matches_the_exact_in_lr_width_limit` (L = 2, 3; 16 samples).
 - j_x: the measured values (finite-width networks with the init masks kept, `flip_free_remainder(kink_samples(n, L,
   range(N), [.0025], flips=False), .0025, L)`; L = 4: a + b/n over n = 256–2048, L = 2, 16: a + b/n or the mean over
   n = 256–2048, L = 3: n = 1024, 2048, L = 64: n = 256–1024; *: one width, biased by O(1/n)) agree within 1.8 SE
-  (Σz² 8.0 on 10 dof). j_x is −0.333 to −0.336 from L = 256 to 1024 (within the particle bias), its depth limit to
+  (Σz² 7.9 on 10 dof). j_x is −0.333 to −0.336 from L = 256 to 1024 (within the particle bias), its depth limit to
   that precision if it stays flat.
-- Depth limit: j∞ ≈ −2.180 + 0.21 − 0.33 = −2.30 (chord −(3/8)·2.4111², j_flip extrapolated from the recursion at
+- Depth limit: j∞ ≈ −2.180 + 0.21 − 0.33 = −2.30, to about 1% (chord −(3/8)·2.4111², j_flip extrapolated from the recursion at
   L = 256, 1024, 4096).
 - The exact one-layer step (L = 1) has j = −2.2813, the closed forms' −2.1175 − 0.1961 + 0.0325 = −2.2811 (tested).
 - Reproduce: `width_limit_lr_coefficients(L, M, seed)` for seeds 0..N−1 (L = 2: also 0..199 at M = 1e5; M = 1.6e6 at

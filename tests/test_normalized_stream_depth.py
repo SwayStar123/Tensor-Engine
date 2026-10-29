@@ -415,10 +415,14 @@ def test_kink_coefficient_is_the_exact_derivative_and_has_its_depth_limit():
 LRS = (0.0025, 0.005, 0.01, 0.02, 0.04)
 
 
-def _lr_coefficients(movement, slope, lrs):
-    """(k, j) of movement(lr) = lr slope (1 + k lr + j lr^2 + c lr^3) from three small rates."""
-    relative = [(movement(lr) / (lr * slope) - 1) / lr for lr in lrs]
-    return np.linalg.solve(np.vander(lrs, 3, increasing=True), relative)[:2]
+def _interpolated_coefficients(movement, step=5e-3, points=8):
+    """(slope, k, j) of movement(lr) = lr slope (1 + k lr + j lr^2 + ...): movement^2 / lr^2 interpolated at lr = step,
+    ..., points step (at smaller rates the closed forms lose digits to cancellation; this grid is stable to 1e-5)."""
+    lrs = step * np.arange(1, points + 1)
+    values = np.array([movement(lr) ** 2 for lr in lrs]) / lrs ** 2
+    c0, c1, c2 = np.polynomial.polynomial.polyfit(lrs, values, points - 1)[:3]
+    k = c1 / (2 * c0)
+    return np.sqrt(c0), k, (c2 / c0 - k * k) / 2
 
 
 def _one_layer_flip_free_movement(lr):
@@ -435,10 +439,9 @@ def _one_layer_flip_free_movement(lr):
 def test_flip_curvature_is_the_one_layer_gap_between_the_exact_and_flip_free_steps():
     """At L = 1 (N = 0, c = 0) the flips' lr^2 term (+0.0325) is almost all the mean-relu shift (+0.0326; the kinks'
     square adds -0.0002); the flip-free j is the final normalisation's -(3/8) slope^2 = -2.1175 and -0.1961 more."""
-    slope = experiment.movement_slope_recursion(1)[-1]
-    lrs = np.array([1e-3, 2e-3, 3e-3])
-    k, j = _lr_coefficients(_one_layer_movement, slope, lrs)
-    k_free, j_free = _lr_coefficients(_one_layer_flip_free_movement, slope, lrs)
+    slope, k, j = _interpolated_coefficients(_one_layer_movement)
+    _, k_free, j_free = _interpolated_coefficients(_one_layer_flip_free_movement)
+    assert slope == pytest.approx(experiment.movement_slope_recursion(1)[-1], rel=1e-9)
     assert k == pytest.approx(experiment.movement_kink_coefficient(1)[-1], abs=1e-5)
     assert k_free == pytest.approx(0, abs=1e-6)
     assert j - j_free == pytest.approx(experiment.movement_flip_curvature(1), abs=1e-4)
@@ -451,23 +454,12 @@ def test_flip_free_monte_carlo_matches_the_one_layer_closed_form():
     """The instrument for the flip-free j at L >= 2: n = 256 networks with the init masks kept, +-lr averaged ratio of
     mean squared movements at lr = 0.0025 (its lr^4 remainder is below 1e-4 of the signal). At 1000 seeds, n = 512 it
     gives -2.3124 +- 0.0042 against the closed form's -2.3136; dropping the -0.196 beyond the chord is 15 SE here."""
-    slope = experiment.movement_slope_recursion(1)[-1]
-    _, j_free = _lr_coefficients(_one_layer_flip_free_movement, slope, np.array([1e-3, 2e-3, 3e-3]))
+    _, _, j_free = _interpolated_coefficients(_one_layer_flip_free_movement)
     lr = 0.0025
     samples = experiment.kink_samples(256, 1, range(200), [lr], flips=False)
     ratio, error = experiment.ratio_of_means((samples[1] + samples[2]) / 2, samples[0])
     assert abs((ratio - 1) / (2 * lr * lr) - j_free) < 3 * error / (2 * lr * lr)
     assert error / (2 * lr * lr) < 0.015
-
-
-def _interpolated_coefficients(movement, step=5e-3, points=8):
-    """(slope, k, j) of movement(lr) = lr slope (1 + k lr + j lr^2 + ...): movement^2 / lr^2 interpolated at lr = step,
-    ..., points step (at smaller rates the closed forms lose digits to cancellation; this grid is stable to 1e-5)."""
-    lrs = step * np.arange(1, points + 1)
-    values = np.array([movement(lr) ** 2 for lr in lrs]) / lrs ** 2
-    c0, c1, c2 = np.polynomial.polynomial.polyfit(lrs, values, points - 1)[:3]
-    k = c1 / (2 * c0)
-    return np.sqrt(c0), k, (c2 / c0 - k * k) / 2
 
 
 def _seed_mean(values):
@@ -498,16 +490,20 @@ def test_width_limit_sign_step_matches_the_one_layer_closed_forms():
 
 @pytest.mark.parametrize("depth", [2, 3])
 def test_flip_curvature_matches_the_exact_in_lr_width_limit(depth):
-    """The recursion's k and j_flip (perturbative, O(L^2)) against the exact-in-lr particle evaluator (shares no code
-    with it), 16 samples of 1e5 particles. Per-sample sd of j_flip is about 1.4% of it; at 200 samples L = 2 gives
-    0.10400 +- 0.00005 against 0.10397. Dropping the flips' mean-relu term or the kink-on-kink terms moves j_flip by
-    0.12 / 0.18 or 0.02 / 0.27 at L = 2 / 3, at least 40 SE here."""
+    """The recursion's k and j_flip (perturbative, O(L^2)) against the exact-in-lr particle evaluator (no shared
+    modelling code), 16 samples of 1e5 particles. Per-sample sd of j_flip is about 1.4% of it; at 200 samples L = 2
+    gives 0.10400 +- 0.00005 against 0.10397. The recursion without its mean-relu term or with the kinks taken at the
+    first-order input moments is excluded."""
     runs = [experiment.width_limit_lr_coefficients(depth, 100_000, seed) for seed in range(16)]
     for name, theory in (("k", experiment.movement_kink_coefficient(depth)[-1]),
                          ("j_flip", experiment.movement_flip_curvature(depth))):
         mean, error = _seed_mean([run[name] for run in runs])
         assert abs(mean - theory) < 3 * error, name
         assert error < 0.005 * abs(theory), name
+    for terms in (("kinked_inputs",), ("mean_relu",)):
+        assert abs(mean - experiment.movement_flip_curvature(depth, terms=terms)) > 10 * error, terms
+    with pytest.raises(ValueError, match="unknown terms"):
+        experiment.movement_flip_curvature(depth, terms=("width",))
 
 
 def test_sign_step_movements_is_the_shipped_first_step():
@@ -587,6 +583,36 @@ def test_finite_width_offsets_match_the_tangent_rms_replacements():
     predicted = experiment.finite_width_offsets(depth, n)
     for name, drop in zip(("branch_tangent", "stream_tangent"), drops, strict=True):
         assert abs(drop.mean() - predicted[name]) < 3 * drop.std(ddof=1) / seeds ** 0.5, name
+
+
+def test_branch_factor_moments_match_the_network_and_split_additively():
+    """The exact factor moments at n = 128 against the per-layer X, Y of networks (400 seeds, L = 2; 800 samples per
+    factor, SE about 0.4 in these n units); at leading order the X and Y replacements add up to the full one."""
+    n = 128
+    samples = experiment.branch_rms_samples(n, 2, range(400), [])
+    for name, (first, second) in experiment.branch_factor_inverse_moments(n).items():
+        for power, exact in ((0.5, first), (1.0, second)):
+            values = n * (samples[name].ravel() ** -power - 1)
+            assert abs(values.mean() - exact) < 3 * values.std(ddof=1) / values.size ** 0.5, (name, power)
+    parts = np.add(experiment._branch_factor_moments(None, "X"), experiment._branch_factor_moments(None, "Y"))
+    assert parts == pytest.approx(experiment._branch_factor_moments(None, "XY"), rel=1e-12)
+    assert experiment._branch_factor_moments(None, "XY") == pytest.approx((21 / 8, 7 / 4, 7 / 4), rel=1e-12)
+
+
+def test_control_variate_drop_removes_the_branch_factor_noise():
+    """Synthetic drops linear in each layer's X^-1/2 plus small noise: the control-variate mean recovers the constant
+    with an SE far below the raw one."""
+    n, depth, seeds = 128, 2, 400
+    samples = experiment.branch_rms_samples(n, depth, range(seeds), [])
+    exact = 1 + experiment.branch_factor_inverse_moments(n)["X"][0] / n
+    rng = np.random.default_rng(0)
+    drop = 2.0 + 50 * (samples["X"] ** -0.5 - exact).sum(axis=1) + 0.01 * rng.standard_normal(seeds)
+    slope = experiment.movement_slope_recursion(depth)[-1]
+    samples["moves"] = np.stack([np.full(seeds, 3.0), np.sqrt(9 - drop * slope ** 2 / n)])
+    mean, error = experiment.control_variate_drop(samples, 1, n, depth)
+    raw = drop.std(ddof=1) / seeds ** 0.5
+    assert abs(mean - 2.0) < 3 * error
+    assert error < raw / 20
 
 
 def test_kink_fit_recovers_the_kink_and_curvature_coefficients():
