@@ -269,7 +269,10 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "RMS is what the normaliser ending the branch divides by (the branch output's own RMS if none ends it); and every "
     "pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, with high probability over a "
     "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
-    "subpolynomially in width (`docs/research/hdepth_one_step.md`, Trained weighted-insertion lemma)")
+    "subpolynomially in width. Status: at initialization the Jacobian bound is proved for the shipped residual block "
+    "family (stream ε 0; small ε > 0 with high probability), at each fixed width and uniformly in width up to a "
+    "subpolynomial factor; the RMS clauses and every trained point are open (`docs/research/hdepth_one_step.md`, Init "
+    "suffix bound and Trained weighted-insertion lemma)")
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
