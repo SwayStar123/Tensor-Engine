@@ -238,6 +238,58 @@ theorem regAlong_frozen {k : ℕ} (hk : k ≤ K) (e : PExpr (k + k)) (he : e.WF)
     funext ξ
     rw [limPt_eq]
 
+omit hφ hψ hKO in
+/-- **The unit step of a stable function is stable** when its frozen values have no atom at the kink: then the tent
+    averages of the frozen values, which converge, are small for a small tent. -/
+lemma stabAlong_heav {a k j : ℕ} {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ} {Z : (Fin j → ℝ) → Fin k → ℝ}
+    {κ : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {m0 : Fin a → ℝ} (s : StabAlong G κ m0)
+    (hmeas : Measurable fun ξ => κ m0 (Z ξ)) (h0 : stdPi j {ξ | κ m0 (Z ξ) = 0} = 0)
+    (hT : ∀ δ : ℝ, 0 < δ → CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, tent δ (κ m0 (G n Ws i))) / n)
+      (∫ ξ, tent δ (κ m0 (Z ξ)) ∂(stdPi j))) :
+    StabAlong G (fun m u => heav (κ m u)) m0 := fun G' m hd hm ε hε => by
+  obtain ⟨δ, hδ, hint⟩ := exists_tent_small (μ := stdPi j) hmeas h0 (ε := ε / 4) (by positivity)
+  have hA := hT δ hδ (ε / 4) (by positivity)
+  have hB := s G' m hd hm (ε * δ ^ 2 / 2) (by positivity)
+  refine Stab.tendsto_measure_zero_of_subset (fun n Ws hW => ?_) hA hB
+  by_contra hcon
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hcon hW
+  obtain ⟨h1, h2⟩ := hcon
+  have hk := ms_heav_le (n := n) hδ (fun i => κ (m n Ws) (G' n Ws i)) (fun i => κ m0 (G n Ws i))
+  have h3 : (∑ i, tent δ (κ m0 (G n Ws i))) / n < ε / 4 + ε / 4 := by
+    have := (abs_lt.1 h1).2
+    linarith
+  have h4 : Stab.ms (fun i => κ (m n Ws) (G' n Ws i) - κ m0 (G n Ws i)) / δ ^ 2 < ε / 2 := by
+    rw [div_lt_iff₀ (by positivity)]
+    linarith
+  linarith
+
+omit hψ hKO in
+lemma measurable_eval_limPt {k : ℕ} (e : PExpr (k + k)) (he : e.WF) :
+    Measurable fun ξ => e.eval (limPt mat tr σ eφ eψ K k ξ) :=
+  (PExpr.measurable_eval e he).comp ((continuous_append_right _).measurable.comp
+    (measurable_pi_iff.2 fun c => measurable_stG mat tr σ (pwFun eφ) (measurable_pwFun hφ) k _ c 0))
+
+/-- **The unit step of an expression is stable along the frozen arrays** when the function κ it evaluates is, and
+    the expression has no atom (itself and at its kinks) at the stage-k limit point. -/
+theorem stabAlong_heav_expr {k : ℕ} (hk : k ≤ K) (e : PExpr (k + k)) (he : e.WF)
+    (hek : e.NoKinkAtom (stdPi k) (limPt mat tr σ eφ eψ K k))
+    (h0 : stdPi k {ξ | e.eval (limPt mat tr σ eφ eψ K k ξ) = 0} = 0)
+    {κ : (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hκ : ∀ m u, κ m u = e.eval (Fin.append m u))
+    (s : StabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n k Ws)
+      κ (fun b : Fin k => momStar mat tr σ (pwFun eφ) (pwFun eψ) K b)) :
+    StabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n k Ws)
+      (fun m u => heav (κ m u)) (fun b : Fin k => momStar mat tr σ (pwFun eφ) (pwFun eψ) K b) := by
+  have hpt : ∀ ξ, κ (fun b : Fin k => momStar mat tr σ (pwFun eφ) (pwFun eψ) K b)
+      (zG mat tr σ (pwFun eφ) k (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k) ξ)
+      = e.eval (limPt mat tr σ eφ eψ K k ξ) := fun ξ => by rw [hκ, limPt_eq]
+  refine stabAlong_heav (Z := zG mat tr σ (pwFun eφ) k (thetaStarG mat tr σ (pwFun eφ) (pwFun eψ) K k)) s ?_ ?_
+    fun δ hδ => ?_
+  · simpa only [hpt] using measurable_eval_limPt hφ e he
+  · simpa only [hpt] using h0
+  · have h := lln_frozen_expr hφ hψ hKO hk e he hek (f := tent δ) ((plx_coord 0).comp (lip_tent hδ))
+    simp only [← hκ, ← hpt] at h
+    exact h
+
 /-- **Master theorem for NETSOR⊤+ programs with piecewise nonlinearities that read the moments, no pivot
     hypothesis**: when the inputs are stable and the moments have stable averages along the frozen arrays, every
     degree-1 test function of the executed G-vars and every moment converge in probability. -/
@@ -275,30 +327,5 @@ theorem netsorPW_master_frozen
     (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n K Ws)
     (fun n Ws => gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) hcl _
     (hpl (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq) hf _ (hpl f L 1 hf) ε hε
-
-omit hφ hψ hKO in
-/-- **The unit step of a stable function is stable** when its frozen values have no atom at the kink: then the tent
-    averages of the frozen values, which converge, are small for a small tent. -/
-lemma stabAlong_heav {a k j : ℕ} {G : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ} {Z : (Fin j → ℝ) → Fin k → ℝ}
-    {κ : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {m0 : Fin a → ℝ} (s : StabAlong G κ m0)
-    (hmeas : Measurable fun ξ => κ m0 (Z ξ)) (h0 : stdPi j {ξ | κ m0 (Z ξ) = 0} = 0)
-    (hT : ∀ δ : ℝ, 0 < δ → CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, tent δ (κ m0 (G n Ws i))) / n)
-      (∫ ξ, tent δ (κ m0 (Z ξ)) ∂(stdPi j))) :
-    StabAlong G (fun m u => heav (κ m u)) m0 := fun G' m hd hm ε hε => by
-  obtain ⟨δ, hδ, hint⟩ := exists_tent_small (μ := stdPi j) hmeas h0 (ε := ε / 4) (by positivity)
-  have hA := hT δ hδ (ε / 4) (by positivity)
-  have hB := s G' m hd hm (ε * δ ^ 2 / 2) (by positivity)
-  refine Stab.tendsto_measure_zero_of_subset (fun n Ws hW => ?_) hA hB
-  by_contra hcon
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hcon hW
-  obtain ⟨h1, h2⟩ := hcon
-  have hk := ms_heav_le (n := n) hδ (fun i => κ (m n Ws) (G' n Ws i)) (fun i => κ m0 (G n Ws i))
-  have h3 : (∑ i, tent δ (κ m0 (G n Ws i))) / n < ε / 4 + ε / 4 := by
-    have := (abs_lt.1 h1).2
-    linarith
-  have h4 : Stab.ms (fun i => κ (m n Ws) (G' n Ws i) - κ m0 (G n Ws i)) / δ ^ 2 < ε / 2 := by
-    rw [div_lt_iff₀ (by positivity)]
-    linarith
-  linarith
 
 end TensorEngine.Programs.GenX.NonSmooth

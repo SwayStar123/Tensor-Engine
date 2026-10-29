@@ -410,14 +410,13 @@ BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
     used_by="the output limit of `batch_relu_mlp_t_steps` for the network's own iid-Gaussian initialization",
     statement=("The output conclusion of `batch_relu_mlp_t_steps` under the iid NETWORK law (`GenX.netLawD`), "
                "trained by t ≤ T executed batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, "
-               "act' = relu' = 1[· > 0]. Same hypotheses, including the conditional ones: every ℓ'_b Lipschitz, the "
-               "program's nondegeneracy (`NonDegenerateG`) and no atom at the kinks (`KinksOK`), which are assumed, not "
-               "proved, as in `batch_relu_mlp_t_steps`. Then on every batch or evaluation input the output converges "
-               "in probability to f*_(tP+b). relu' is measurable, which is all the transfer needs."),
+               "act' = relu' = 1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, "
+               "assumed, not proved, as in `batch_relu_mlp_t_steps`); no pivot hypothesis. Then on every batch or "
+               "evaluation input the output converges in probability to f*_(tP+b). relu' is measurable, which is all "
+               "the transfer needs."),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
-  Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
   {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
   ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |BatchLimit.netOut c.act {_BRUN}.2.1 {_BRUN}.1 {_BRUN}.2.2 (c.inp b)

@@ -6,7 +6,7 @@
    moments are the executed ops), `Inv` / `InvStep` (the program IS T executed batch SGD steps), `Limit` (the
    limit theorems), `Trained` (averages of the trained quantities), `Grad` / `GradMean` (the executed backward map is
    the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
-   conditional relu theorem), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+   relu theorem under no atom at the kinks), `ReluStab` (its stability along the frozen program), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
 import TensorEngine.Proofs.BatchLimit.GradMean
@@ -39,8 +39,9 @@ theorem batch_mlp_trained_averages_identity_holds : batch_mlp_trained_averages_i
 
 theorem batch_relu_mlp_t_steps_identity_holds : batch_relu_mlp_t_steps_identity := by
   intro c hact hdact hl
-  exact ⟨BatchLimit.Cfg.pwFun_tPhiE hact hdact, BatchLimit.Cfg.pwFun_tPsiE hact hdact,
-    fun hND hKO => BatchLimit.Cfg.relu_limit_of_pivots hact hdact hl hND hKO⟩
+  refine ⟨BatchLimit.Cfg.pwFun_tPhiE hact hdact, BatchLimit.Cfg.pwFun_tPsiE hact hdact, fun hKO => ?_⟩
+  obtain ⟨h1, h2, h3⟩ := BatchLimit.Cfg.relu_limit hact hdact hl hKO
+  exact ⟨h1, h2, h3, fun hND => (BatchLimit.Cfg.relu_limit_of_pivots hact hdact hl hND hKO).1⟩
 
 theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
   refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩
