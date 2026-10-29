@@ -25,12 +25,11 @@ variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 lemma CQ_dl_mul (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t : ℕ} (ht : t ≤ T)
     (hout : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
     (hq : CQ c T Fs Gs q) (hqPL : GenPL q) : CQ c T Fs Gs fun u z => c.dl (z (3 * t + 1)) * q u z := by
-  obtain ⟨L, hL0, hL⟩ := hc.dl
   have hm : ToConst (outE c T t) (mStar c T Fs Gs (oI t)) := by
     rw [mStar_oI hc hF hG ht]
     exact ToConst.of_toZero (fI_lim hc hF hG t) hout
-  exact (rowsLLN hc T hF hG).rowClose_mul_scl hq hqPL ((SCl.of_toConst hm (toConst_const _)).lip hL0 hL)
-    (fun _ Ws i => by rw [aZ_out']) fun _ Ws i => by rw [idZ_out Ws i t]
+  exact (rowsLLN hc T hF hG).rowClose_mul_lip hq hqPL hm (fun _ Ws i => aZ_out' Ws i t)
+    (fun _ Ws i => idZ_out Ws i t) hc.dl
 
 /-! ### The induction -/
 

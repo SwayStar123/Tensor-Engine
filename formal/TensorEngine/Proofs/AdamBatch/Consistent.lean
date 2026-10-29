@@ -278,13 +278,13 @@ lemma PhiG_pl (t b : ℕ) (hb : b < c.B) (e : Fin (t * c.B + t * c.B + 1)) :
   (plx_rowG hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t b hb e).pl
 
 lemma Fform_pl (t b : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiF_pl hc T hF hG t b)
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiF_pl hc T hF hG t b)
   obtain ⟨B, L, -, hQ⟩ := regular_QF hc t
   have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiF c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
 
 lemma Gform_pl (t b : ℕ) (hb : b < c.B) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiG_pl hc T hF hG t b hb)
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiG_pl hc T hF hG t b hb)
   obtain ⟨B, L, -, hQ⟩ := regular_QG hc t
   have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiG c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩

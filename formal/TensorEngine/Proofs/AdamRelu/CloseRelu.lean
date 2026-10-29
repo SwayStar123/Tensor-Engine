@@ -6,9 +6,7 @@
    relu'(h1_r) in the Adam history of the first layer and relu'(h2_t) in δh2_t are steps, whose closeness
    (`CQ_heav`) uses the no-atom hypothesis; act = relu is unbounded, so the output f_t, an average of a product of
    two unbounded factors, is handled by `avg_mul_close`; every ideal-side bound is from `ideal_lln_pw`. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamRelu.ClosePW
 import TensorEngine.Proofs.AdamRelu.Ideal0
 import TensorEngine.Proofs.Programs.Adam.CloseInd

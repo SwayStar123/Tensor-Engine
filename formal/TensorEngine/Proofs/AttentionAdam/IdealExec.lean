@@ -41,33 +41,12 @@ abbrev idG : Fin n → Fin (K S d T) → ℝ := GenX.gvarsT (aMat S d T) (aTr S 
 abbrev idA (i : Fin n) : ℕ → ℝ := eg (idG c T Of Ws i)
 abbrev idZ (i : Fin n) : ℕ → ℝ := idealZ c Of (idA c T Of Ws i) (mStar c T Of)
 
-/-- The frozen moments are the stored limit moments. -/
-lemma eg_momStar {k : ℕ} (hk : k ≤ K S d T) : Agree k (eg fun b : Fin k => GenX.momStar (aMat S d T) (aTr S d)
-    (fun _ => 1) (idealPhi c Of) (idealPsi c Of) (K S d T) b) (mStar c T Of) := fun b hb => by
-  rw [AdamMlp.eg_fin _ hb]
-  exact (GenX.pg_star4_eq _ _ _ _ _ (lt_of_lt_of_le hb hk)).symm
-
 lemma xin_ideal {k : ℕ} (hk : k < K S d T) (j : Fin n) :
     GenX.xin (idX c T Of) (GenX.gvarsT (aMat S d T) (aTr S d) (idX c T Of) n k Ws) k j
-      = phiRow c k (idA c T Of Ws j) (idZ c T Of Ws j) := by
-  rw [xin_xM_gvarsT (aMat S d T) (aTr S d) Ws _ _ _ hk.le j, one_mul]
-  unfold idPhi GenX.phiFrozen
-  rw [ite_eq_left hk]
-  unfold idealPhi
-  have hu : Agree k (eg fun c' => idG c T Of Ws j (Fin.castLE hk.le c')) (idA c T Of Ws j) :=
-    fun b hb => AdamMlp.eg_castLE' hk.le _ hb
-  refine phiRow_congr c k hu fun e he => ?_
-  exact idealZ_congr Of e (hu.mono he.le) ((eg_momStar c T Of hk.le).mono (by omega))
-
-lemma idA_col {k : ℕ} (hk : k < K S d T) (i : Fin n) :
-    idA c T Of Ws i k = (if aTr S d k then Ops.linearT (1 / Real.sqrt n) (blk Ws (aMat S d T k))
-        (fun j => phiRow c k (idA c T Of Ws j) (idZ c T Of Ws j))
-      else Ops.linear (1 / Real.sqrt n) (blk Ws (aMat S d T k))
-        (fun j => phiRow c k (idA c T Of Ws j) (idZ c T Of Ws j))) i := by
-  show eg (idG c T Of Ws i) k = _
-  simp only [eg, hk, ↓reduceDIte]
-  show GenX.gvarsT (aMat S d T) (aTr S d) (idX c T Of) n (K S d T) Ws i ⟨k, hk⟩ = _
-  rw [gvarsT_col (aMat S d T) (aTr S d) (idX c T Of) Ws hk i, funext (xin_ideal c T Of Ws hk)]
+      = phiRow c k (idA c T Of Ws j) (idZ c T Of Ws j) :=
+  (xin_frozen_rowPhi (aMat S d T) (aTr S d) (fun _ => 1) (idealPsi c Of) (phiRow c) (idealZ c Of) hk
+    (fun _ _ => rfl) (fun _ _ _ _ hu hm => phiRow_congr c k hu fun e he => idealZ_congr Of e (Agree.mono hu he.le)
+      (Agree.mono hm (by omega))) Ws j).trans (one_mul _)
 
 /-- The ideal event of a moment slot is its limit moment. -/
 lemma idZ_mom {s : Slot S d} (hs : IsMom s) (i : Fin n) : idZ c T Of Ws i (idx s) = mStar c T Of (idx s) := by

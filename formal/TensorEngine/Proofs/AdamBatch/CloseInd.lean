@@ -29,12 +29,11 @@ lemma CQ_dl_mul (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht
     (hout : ToZero fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws)
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPL : GenPL q) :
     CQ c T Fs Gs fun u z => c.dl b (z (eO c.B t b)) * q u z := by
-  obtain ⟨L, hL0, hL⟩ := hc.dl b hb
   have hm : ToConst (outE c T t b) (mStar c T Fs Gs (oI c.B d t b)) := by
     rw [mStar_oI hc hF hG ht hb]
     exact ToConst.of_toZero (fI_lim hc hF hG t b) hout
-  exact (rowsLLN hc T hF hG).rowClose_mul_scl hq hqPL ((SCl.of_toConst hm (toConst_const _)).lip hL0 hL)
-    (fun _ Ws i => by rw [aZ_out' Ws i hb]) fun _ Ws i => by rw [idZ_out Ws i hb]
+  exact (rowsLLN hc T hF hG).rowClose_mul_lip hq hqPL hm (fun _ Ws i => aZ_out' Ws i hb)
+    (fun _ Ws i => idZ_out Ws i hb) (hc.dl b hb)
 
 /-! ### The induction -/
 

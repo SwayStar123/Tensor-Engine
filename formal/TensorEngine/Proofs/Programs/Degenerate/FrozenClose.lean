@@ -7,9 +7,10 @@
    the limit moments). A row functional q is close (`RowClose`) when q(A_i, Z_i) − q(A'_i, Z'_i) → 0 in mean square.
    Closeness is closed under sums, constants and Lipschitz maps. When the second rows obey the LLN for row functionals
    with a pseudo-Lipschitz limit row (`RowsLLN`, as a frozen program's rows do: `frozen_rows_lln`), it is also closed
-   under products with a bounded close factor and with close random scalars (`rowClose_mul_bdd`, `rowClose_mul_scl`);
-   an outer event, whose frozen value is its limit, is close once the row it reads is (`RowsLLN.outer_close`); and
-   degree-1 averages of close row functionals converge to the limit (`RowsLLN.avg_transfer`).
+   under products with a bounded close factor and with close random scalars (`rowClose_mul_bdd`, `rowClose_mul_scl`,
+   `rowClose_mul_lip`); an outer event, whose frozen value is its limit, is close once the row it reads is
+   (`RowsLLN.outer_close`); and degree-1 averages of close row functionals converge to the limit
+   (`RowsLLN.avg_transfer`).
 
    **`rows_close`**: if both programs' inputs are one row functional φ_k of the rows and events, and φ_k is close
    whenever the columns below k are (the inputs are stable along the frozen program), every column is close (by
@@ -128,6 +129,7 @@ namespace RowsLLN
 variable {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ} (h : RowsLLN A' Z' U Zs)
 include h
 
+-- q is inferred from `hq`: unifying the expected type first loops on `?q (A' n Ws i) (Z' n Ws i)` (not a pattern)
 @[elab_without_expected_type]
 lemma avg {q : RowFn} (hq : GenPL q) {f : ℝ → ℝ} (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
     ToConst (fun n Ws => (∑ i, f (q (A' n Ws i) (Z' n Ws i))) / n) (∫ ξ, f (q (U ξ) (Zs ξ)) ∂(stdPi K)) := by
@@ -166,6 +168,15 @@ lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : GenPL q) 
     exact congrArg (· * _) (he n Ws i)
   · funext n Ws i
     exact congrArg (· * _) (hi n Ws i)
+
+/-- A close row times g of an event that is a random scalar on the first rows converging to its value on the second
+    rows, g Lipschitz. -/
+lemma rowClose_mul_lip {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : GenPL q) {e : ℕ} {α : RV M} {a : ℝ}
+    (hα : ToConst α a) (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = a) {g : ℝ → ℝ}
+    (hg : Lip g) : RowClose A Z A' Z' fun u z => g (z e) * q u z := by
+  obtain ⟨L, hL0, hL⟩ := hg
+  exact h.rowClose_mul_scl hq hqPL ((SCl.of_toConst hα (toConst_const a)).lip hL0 hL) (fun n Ws i => by rw [he])
+    fun n Ws i => by rw [hi]
 
 /-- An outer event, the executed average (1/n) Σ_j Q(R_i, R_j) and the frozen value its limit E Q(R_i, R*), is close
     once the row R it reads is. -/
@@ -211,9 +222,10 @@ variable (mat : ℕ → Fin M) (tr : ℕ → Bool)
 /-- The rows of a program's G-vars at horizon K. -/
 abbrev gRows (X : InMap) (K : ℕ) : Rows M := fun n Ws i => eg (gvarsT mat tr X n K Ws i)
 
-/-- **An executed program stays close to its frozen program**: if both programs' inputs are the row functional φ_k
-    of their rows and events, and φ_k is close whenever the columns below k are, every column is close. -/
-theorem rows_close {X X' : InMap} {K : ℕ} {Z Z' : Rows M} (φ : ℕ → RowFn)
+/-- **Columns of two programs with the same row-functional inputs are close**: for two programs on the same matrices
+    whose inputs are the same row functional φ_k of their rows and events (Z, Z'), if φ_k is close whenever the columns
+    below k are, every column is close. -/
+theorem rows_close {X X' : InMap} {K : ℕ} (φ : ℕ → RowFn)
     (hX : ∀ {n : ℕ} (Ws : Idx M n → ℝ) {k : ℕ}, k < K → ∀ j,
       xin X (gvarsT mat tr X n k Ws) k j = φ k (eg (gvarsT mat tr X n K Ws j)) (Z n Ws j))
     (hX' : ∀ {n : ℕ} (Ws : Idx M n → ℝ) {k : ℕ}, k < K → ∀ j,

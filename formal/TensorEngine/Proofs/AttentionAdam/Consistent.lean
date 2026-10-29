@@ -188,7 +188,7 @@ lemma PhiRow_pl (o : Outer S) (t : ℕ) (k : Fin (t * S + t * S + 1)) :
     o t ((base_le_idx _).trans (Nat.le_succ _)) k).pl
 
 lemma Form_pl (o : Outer S) (t : ℕ) : ∃ L, PseudoLipschitz (Form c T Of o t) L 0 := by
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiRow_pl hc T hO o t)
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiRow_pl hc T hO o t)
   obtain ⟨B, L, -, hQ⟩ := regular_Q hc t
   have h1 := Outer.outerLim_pl (stdPi (K S d T)) (PhiRow c T Of o t) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 embA_pl⟩

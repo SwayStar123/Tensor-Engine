@@ -44,29 +44,10 @@ abbrev idZ (i : Fin n) : ℕ → ℝ := idealZ c Fs Gs (idA c T Fs Gs Ws i) (mSt
 
 lemma xin_ideal {k : ℕ} (hk : k < K T) (j : Fin n) :
     GenX.xin (idX c T Fs Gs) (GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n k Ws) k j
-      = phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j) := by
-  rw [xin_xM_gvarsT (aMat T) aTr Ws _ _ _ hk.le j, one_mul]
-  unfold idPhi GenX.phiFrozen
-  rw [if_pos hk]
-  unfold idealPhi
-  have hu : ∀ b < k, eg (fun c' => idG c T Fs Gs Ws j (Fin.castLE hk.le c')) b = idA c T Fs Gs Ws j b :=
-    fun b hb => eg_castLE' hk.le _ hb
-  have hm := fun b (hb : b < k) => GenX.eg_momStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hk.le hb
-  refine phiRow_congr k _ _ _ _ hu fun e he => ?_
-  exact idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))
-
-lemma idA_col {k : ℕ} (hk : k < K T) (i : Fin n) :
-    idA c T Fs Gs Ws i k = (if aTr k then Ops.linearT (1 / Real.sqrt n) (blk Ws (aMat T k))
-        (fun j => phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j))
-      else Ops.linear (1 / Real.sqrt n) (blk Ws (aMat T k))
-        (fun j => phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j))) i := by
-  show eg (idG c T Fs Gs Ws i) k = _
-  simp only [eg, dif_pos hk]
-  show GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n (K T) Ws i ⟨k, hk⟩ = _
-  rw [gvarsT_col (aMat T) aTr (idX c T Fs Gs) Ws hk i]
-  have hx : GenX.xin (idX c T Fs Gs) (GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n k Ws) k
-      = fun j => phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j) := funext (xin_ideal c T Fs Gs Ws hk)
-  rw [hx]
+      = phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j) :=
+  (xin_frozen_rowPhi (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) (phiRow c) (idealZ c Fs Gs) hk (fun _ _ => rfl)
+    (fun _ _ _ _ hu hm => phiRow_congr k _ _ _ _ hu fun e _ => idealZ_congr Fs Gs _ _ _ _ e
+      (fun b _ => hu b (by omega)) fun b _ => hm b (by omega)) Ws j).trans (one_mul _)
 
 end Prog
 

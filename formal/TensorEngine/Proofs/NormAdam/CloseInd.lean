@@ -53,12 +53,11 @@ lemma CQ_ev_mul {e k : ℕ} (he : IsMom e) (hek : e + 2 = k) (hk : k < K T)
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPL : GenPL q) :
     CQ c T Fs Gs fun u z => g (z e) * q u z := by
   subst hek
-  obtain ⟨L, hL0, hL⟩ := hg
   have hm : ToConst (momE c T (e + 2)) (mStar c T Fs Gs (e + 2)) := by
     rw [mStar_psi hc T hF hG hk]
     exact ToConst.of_toZero (momI_lim hc hF hG (e + 2)) hmom
-  exact (rowsLLN hc T hF hG).rowClose_mul_scl hq hqPL ((SCl.of_toConst hm (toConst_const _)).lip hL0 hL)
-    (fun _ Ws i => by rw [aZ_mom he]) fun _ Ws i => by rw [idZ_mom he]
+  exact (rowsLLN hc T hF hG).rowClose_mul_lip hq hqPL hm (fun _ Ws i => aZ_mom he Ws i)
+    (fun _ Ws i => idZ_mom he Ws i) hg
 
 end Calc
 
