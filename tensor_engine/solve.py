@@ -1143,8 +1143,8 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     multi-axis diagnostics) returns that solution or raises its failure: the key is the exact content of every input
     (rows, variables, order, axis, pins, desiderata: frozen dataclasses of Fractions) but the rows' reasons, so a hit
     is the same LP (its certificates carry the first call's reasons), and a copy is returned (callers add entries to
-    the solution). The memo lives for the one `derive` call (`_solve_memo`);
-    outside `derive`, nothing is remembered.
+    the solution). An infeasible solve is keyed by the reasons too: its conflict names the rows. The memo lives for the
+    one `derive` call (`_solve_memo`); outside `derive`, nothing is remembered.
     """
     def run() -> dict[Var, Fraction]:
         certificates = _solve_certificates.get()
@@ -1199,27 +1199,33 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     if memo is None:
         return run()
     key = _memo_key(rows, variables, order, axis, pinned, desiderata)
+    named = (key, tuple(str(why) for _, why in rows))      # an infeasibility's conflict names its rows: kept by reason
     certificates, requests = _solve_certificates.get(), _branch_requests.get()
     failure = None
-    if key not in memo:
+    hit = key if key in memo else named if named in memo else None
+    if hit is None:
         before = len(certificates) if certificates is not None else 0
         asked = len(requests) if requests is not None else 0
+        hit = key
         try:
             outcome = run()
-        except (CaseSplitLimitError, Infeasible, Unbounded) as error:
+        except (CaseSplitLimitError, Unbounded) as error:
             outcome = failure = error
-        memo[key] = (outcome, [] if certificates is None else certificates[before:],
+        except Infeasible as error:
+            outcome = failure = error
+            hit = named
+        memo[hit] = (outcome, [] if certificates is None else certificates[before:],
                      [] if requests is None else requests[asked:])
     else:                                        # the reused solve's certificates and searches certify this one too
         if certificates is not None:
-            certificates.extend(memo[key][1])
+            certificates.extend(memo[hit][1])
         if requests is not None:
-            requests.extend(memo[key][2])
-        if isinstance(memo[key][0], Exception):     # a failed solve fails again on the same LP
-            raise memo[key][0].with_traceback(None)
+            requests.extend(memo[hit][2])
+        if isinstance(memo[hit][0], Exception):     # a failed solve fails again on the same LP
+            raise memo[hit][0].with_traceback(None)
     if failure is not None:
         raise failure
-    return dict(memo[key][0])
+    return dict(memo[hit][0])
 
 
 def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
