@@ -52,6 +52,7 @@ from experiments.normalized_stream_transport import (
     rotation_drift,
     run_case,
     run_insertion_case,
+    run_series_case,
     second_order_coefficients,
     sphere_tangents,
     suffix_measurement,
@@ -291,6 +292,18 @@ def test_run_insertion_case_reports_every_variant_and_finite_diagnostics():
         assert len(values) == 9
         assert all(math.isfinite(value) and value >= 0 for value in values)
     assert rows[0][3] > 0
+
+
+def test_series_case_matches_insertion_case_and_bounds_a_short_product_exactly():
+    rows = run_series_case(4, 3, 0, 0.05, steps=2, order=3)
+    trained = [row for row in run_insertion_case(4, 3, 0, 0.05, steps=2, order=2, draws=0) if row[1] == "trained"]
+
+    products = [row[2] for row in run_case(4, 3, 0, 0.05) if row[1] == 1.0]
+
+    for (_, base, product, *degrees), (_, _, _, b1, b2, *_), expected in zip(rows, trained, products, strict=True):
+        assert product == pytest.approx(expected)
+        assert degrees[:2] == pytest.approx([b1, b2])
+        assert product <= base + sum(degrees) * (1 + 1e-9)
 
 
 def test_init_block_tangent_maps_are_rotation_equivariant():

@@ -401,6 +401,22 @@ def relu_flips(initial_model, model, initial_states, trained_states) -> int:
                zip(_patterns(initial_model, initial_states), _patterns(model, trained_states), strict=True))
 
 
+def _transported_step(model, x, initial_states, initial):
+    """The trained states, their rotations from the initial states, the trained tangent maps and their E_j."""
+    with torch.no_grad():
+        _, recorded = _forward(model, x, record=True)
+    trained_states = [state.detach() for state in _states(recorded)]
+    rotations = state_rotations(initial_states, trained_states)
+    trained = [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)]
+    return trained_states, rotations, trained, transported_perturbations(initial, trained, rotations)
+
+
+def _initial_maps(model, x):
+    _, recorded = _forward(model, x, record=True)
+    states = [state.detach() for state in _states(recorded)]
+    return states, [matrix.detach() for matrix in block_tangent_jacobians(model, states)]
+
+
 def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 2, order: int = 2,
                        draws: int = 3):
     """Insertion statistics of the shipped alpha = 1/2 Adam path at each step endpoint.
@@ -410,20 +426,13 @@ def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps:
     sum ||E_j||, max and mean ||E_j|| sqrt(L), then the step's ReLU flips per block and mean stream displacement RMS."""
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
     initial_model = copy.deepcopy(model)
-    _, recorded = _forward(model, x, record=True)
-    initial_states = [state.detach() for state in _states(recorded)]
-    initial = [matrix.detach() for matrix in block_tangent_jacobians(model, initial_states)]
+    initial_states, initial = _initial_maps(model, x)
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     generator = torch.Generator().manual_seed(seed)
     rows = []
     for step in range(1, steps + 1):
         _step(model, x, optimizer)
-        with torch.no_grad():
-            _, recorded = _forward(model, x, record=True)
-        trained_states = [state.detach() for state in _states(recorded)]
-        rotations = state_rotations(initial_states, trained_states)
-        trained = [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)]
-        perturbations = transported_perturbations(initial, trained, rotations)
+        trained_states, rotations, trained, perturbations = _transported_step(model, x, initial_states, initial)
         own = [matrix.detach() - base for matrix, base in
                zip(block_tangent_jacobians(model, initial_states), initial, strict=True)]
         variants = [("trained", 0, perturbations), ("own", 0, own),
@@ -440,6 +449,21 @@ def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps:
             norms = torch.stack([torch.linalg.matrix_norm(matrix, ord=2) for matrix in maps])
             rows.append((step, name, draw, *maxima, *full, float(norms.sum()), float(norms.max()) * depth ** 0.5,
                          float(norms.mean()) * depth ** 0.5, flips, displacement))
+    return rows
+
+
+def run_series_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 4, order: int = 3):
+    """Per step 1..steps: the initial product max K, the trained product max, and the trained B_1..B_order (max over
+    intervals), for the series bound K + sum_r B_r on the trained product."""
+    model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    initial_states, initial = _initial_maps(model, x)
+    base = _transport_statistics(initial)[0]
+    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    rows = []
+    for step in range(1, steps + 1):
+        _step(model, x, optimizer)
+        _, _, trained, perturbations = _transported_step(model, x, initial_states, initial)
+        rows.append((step, base, _transport_statistics(trained)[0], *insertion_norms(initial, perturbations, order)[0]))
     return rows
 
 
@@ -617,6 +641,13 @@ def print_insertions(widths, depths, seeds, base_lrs):
                               " ".join(f"{v:.6g}" for v in values), flush=True)
 
 
+def print_series(widths, depths, seeds, base_lrs, steps, order):
+    print("width depth lr seed step K product " + " ".join(f"B{r}" for r in range(1, order + 1)))
+    for width, depth, base_lr, seed in itertools.product(widths, depths, base_lrs, range(seeds)):
+        for step, *values in run_series_case(width, depth, seed, base_lr, steps, order):
+            print(width, depth, base_lr, seed, step, " ".join(f"{v:.6g}" for v in values), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--widths", type=int, nargs="+", default=[32, 64, 128])
@@ -624,6 +655,10 @@ def main():
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.05, 0.5])
     parser.add_argument("--insertion", action="store_true", help="the weighted-insertion statistics instead")
+    parser.add_argument("--series", action="store_true",
+                        help="the trained B_1..B_order and the product norm over --series-steps steps")
+    parser.add_argument("--series-steps", type=int, default=4)
+    parser.add_argument("--series-order", type=int, default=3)
     parser.add_argument("--init-only", action="store_true",
                         help="init statistics of the moving-frame theorem and the two null products")
     parser.add_argument("--suffixes", action="store_true",
@@ -672,6 +707,9 @@ def main():
             deviations = operator_deviations(width, depth, seed)
             print(width, depth, seed, f"{float(deviations.mean()):.6g}",
                   f"{float(deviations.std() / len(deviations) ** 0.5):.6g}", flush=True)
+        return
+    if args.series:
+        print_series(args.widths, args.depths, args.seeds, args.base_lrs, args.series_steps, args.series_order)
         return
     if args.insertion:
         print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)
