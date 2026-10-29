@@ -2726,6 +2726,18 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tupl
             {t.name: v for t, v in grad.items()}, param_grads)
 
 
+def direct_change(d: Derivation, name: str) -> dict[str, Mono | None]:
+    """Change per step that parameter ``name``'s update alone sets on each tensor through the shared channel
+    (`rules.Channel.SHARED`: not what other blocks' updates feed back through a stream), every other update off, in
+    training (`state`)."""
+    scales = {p: s if p == name else replace(s, mu=None) for p, s in d.scales.items()}
+    a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
+    ctx, _, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward)
+    if ctx.issues:
+        raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
+    return {t.name: c[Channel.SHARED] for t, c in change.items()}
+
+
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     """Parameter name -> the gain of the sum over layers of its gradient, for a weight shared by every layer of a depth-tied
     block (`Assumptions.depth_tied`): the L layers' contributions g_l x_l^T read the same weights and near-identical inputs,
