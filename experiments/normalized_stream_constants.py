@@ -1,7 +1,7 @@
 """Explicit constants of the normalised-stream init transport bound (docs/research/hdepth_one_step.md, "Init suffix
 bound" item 3 and "Stream ε > 0" (P)): branch moments by Riemann-sum bounds over their exact reduction, then the
-closed-form per-block bounds. Nothing here is fitted or measured; ``python -m experiments.normalized_stream_constants`` prints the
-doc's tables."""
+closed-form per-block bounds. Nothing here is fitted or measured; ``python -m experiments.normalized_stream_constants``
+prints the doc's tables."""
 from __future__ import annotations
 
 import argparse
@@ -34,9 +34,9 @@ def _gordon(rows: int, columns: int, width: int) -> float:
 
 
 def _product_operator(width: int, k: int) -> float:
-    """E||G1 G2||^2 for independent G1 (n x (k-1)) and G2 ((k-1) x (n-1)), N(0, 1/n) entries. Given G2, Sudakov-Fernique
-    gives E||G1 G2|| <= ||G2|| + ||G2||_F/sqrt(n) (Chevet with a sphere factor) and Poincare adds ||G2||^2/n; then
-    Cauchy-Schwarz over G2 with Gordon's E||G2||^2 and E||G2||_F^2 = (k-1)(n-1)/n."""
+    """E||G1 G2||^2 for independent G1 (n x (k-1)) and G2 ((k-1) x (n-1)), N(0, 1/n) entries. Given G2,
+    Sudakov-Fernique gives E||G1 G2|| <= ||G2|| + ||G2||_F/sqrt(n) (Chevet with a sphere factor) and Poincare adds
+    ||G2||^2/n; then Cauchy-Schwarz over G2 with Gordon's E||G2||^2 and E||G2||_F^2 = (k-1)(n-1)/n."""
     n = width
     inner = _gordon(k - 1, n - 1, n)
     return (math.sqrt(inner) + math.sqrt((k - 1) * (n - 1)) / n) ** 2 + inner / n
@@ -55,8 +55,8 @@ def _skipped_bound(width: int, k: int) -> dict[str, float]:
 
 def branch_derivative_moments(width: int, eps: float, points: tuple[int, int, int, int] = (2000, 1000, 100, 600),
                                lower: bool = False) -> dict[str, float]:
-    """Moments of the branch at init, bounded by Riemann sums over the exact reduction to k ~ Bin(n, 1/2) active units,
-    R = |relu(W_a h)|^2 ~ chi^2_k and V ~ chi^2_n, with s^2 = RV/n^2 + eps and g = Db e:
+    """Moments of the branch at init, bounded by Riemann sums over the exact reduction to k ~ Bin(n, 1/2) active
+    units, R = |relu(W_a h)|^2 ~ chi^2_k and V ~ chi^2_n, with s^2 = RV/n^2 + eps and g = Db e:
     E[|g|^2 | k, R, V] = (k-1)(n-1)/(n^2 s^2) + eps^2 (V+k-1)/(n^2 s^6).
 
     ``square`` is E|g|^2 (``square_tail`` its eps^2 part, ``window`` and ``two`` its k = 1 and k = 2 parts), ``first``
@@ -250,14 +250,15 @@ def operator_constant(width: int, depth: int, moments: dict[str, float]) -> floa
 
 
 def stream_eps_bounds(width: int, depth: int, eps: float, moments: dict[str, float]) -> dict[str, float]:
-    """The per-block bounds (P) of the stream eps > 0 theorem and its conditions, for start radius r_0 in
-    [1 - sqrt(eps), 1] (``embedding_probability``) and later radii in [1 - eta, 1] (eta = 64 eps, l = 40 eps): ``mu`` = sup_r mu_2(r), ``mu0`` = sup_(r_0) mu_2,
-    ``lambda`` and ``lambda0`` lower bounds on lambda(1) and lambda(r_0), ``drift`` = sup_r |lambda(r) - lambda(1)|,
-    ``N2`` = E sup_r ||Psi||^2, ``D2`` = E sup_r ||d_r Psi||^2, ``width`` = width_factor at the chain's relative
-    variance, ``B0`` = sqrt(width) max(1, (sqrt(mu)/lambda)^L) max(1, sqrt(mu0)/lambda0)/lambda, ``merge`` =
-    l sqrt(N2), ``budget`` = L drift B0 (<= 1/4 gives Lambda >= (3/4) lambda^a), ``tail``, the bound
-    4 eta^2 (1 + 2 B0)^2 L D2 / (1 - merge)^2 on P(G^c), and ``C2`` = 256 C_Lambda^2 width mu0 mu^(L-1) with
-    C_Lambda = (16/9) max(1, 1/lambda0) max(1, lambda^-(L-1)), the bound on E[sup ||T||^2; G]."""
+    """The per-block bounds (P) of the stream eps > 0 theorem and its conditions, for start radius r_0 in [1 -
+    sqrt(eps), 1] (``embedding_probability``) and later radii in [1 - eta, 1] (eta = 64 eps, l = 40 eps): ``mu`` =
+    sup_r mu_2(r), ``mu0`` = sup_(r_0) mu_2, ``lambda`` and ``lambda0`` lower bounds on lambda(1) and lambda(r_0),
+    ``drift`` = sup_r |lambda(r) - lambda(1)|, ``N2`` = E sup_r ||Psi||^2, ``D2`` = E sup_r ||d_r Psi||^2, ``width``
+    = width_factor at the chain's relative variance, ``B0`` = sqrt(width) max(1, (sqrt(mu)/lambda)^L) max(1,
+    sqrt(mu0)/lambda0)/lambda, ``merge`` = l sqrt(N2), ``budget`` = L drift B0 (<= 1/4 gives Lambda >= (3/4)
+    lambda^a), ``tail``, the bound 4 eta^2 (1 + 2 B0)^2 L D2 / (1 - merge)^2 on P(G^c), and ``C2`` = 256 C_Lambda^2
+    width mu0 mu^(L-1) with C_Lambda = (16/9) max(1, 1/lambda0) max(1, lambda^-(L-1)), the bound on E[sup ||T||^2;
+    G]."""
     n, eta, ell = width, 64 * eps, 40 * eps
     c = depth ** -0.5
     cp = c / (1 - c)
@@ -306,10 +307,10 @@ DENSE_STREAM = 2000        # stream conditions are evaluated at every L up to he
 
 
 def suffix_scan(width: int, moments: dict[str, float]) -> dict[str, float]:
-    """K_inf = 16 width_factor e^(M2 + 2 Lambda2) at c' -> 0 (L operator_variance -> (n^-1/2 + sqrt H_2)^2, E u^2 = 1/n),
-    L0 = first L >= 16 with init_suffix_bound <= 2 K_inf, and the sup of init_suffix_bound over L >= 16. Every
-    L <= DENSE_SUFFIX is evaluated; beyond it the Doob form with n - 1 for width_factor is non-increasing in L
-    (L c'^2 = (1-c)^-2 and every per-block bound fall as c falls), so its value at DENSE_SUFFIX bounds the rest."""
+    """K_inf = 16 width_factor e^(M2 + 2 Lambda2) at c' -> 0 (L operator_variance -> (n^-1/2 + sqrt H_2)^2, E u^2 =
+    1/n), L0 = first L >= 16 with init_suffix_bound <= 2 K_inf, and the sup of init_suffix_bound over L >= 16. Every
+    L <= DENSE_SUFFIX is evaluated; beyond it the Doob form with n - 1 for width_factor is non-increasing in L (L
+    c'^2 = (1-c)^-2 and every per-block bound fall as c falls), so its value at DENSE_SUFFIX bounds the rest."""
     bounds = per_block_bounds(width, 0.0, moments)
     variance = (width ** -0.5 + math.sqrt(moments["operator"])) ** 2
     limit = 16 * width_factor(width, variance) * math.exp(bounds["M2"] + 2 * bounds["Lambda2"])
