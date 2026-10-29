@@ -132,10 +132,7 @@ class Infeasible(DerivationError):
 
     @property
     def reason(self) -> str:
-        conflict = self.conflict
-        if conflict is not None:
-            return f"{self._reason}; {conflict}"
-        return self._reason if self._unnamed is None else f"{self._reason}; no conflict is named: {self._unnamed}"
+        return _infeasible_reason(self._reason, self.conflict, self._unnamed)
 
     def _text(self) -> str:
         try:
@@ -150,6 +147,26 @@ class Infeasible(DerivationError):
         self._text()
         return type(self), (self._reason, self._axis), {"_conflict": self._conflict, "_failure": self._failure,
                                                         "_unnamed": self._unnamed}
+
+
+def _infeasible_reason(message: str, conflict: Conflict | None, unnamed: str | None) -> str:
+    if conflict is not None:
+        return f"{message}; {conflict}"
+    return message if unnamed is None else f"{message}; no conflict is named: {unnamed}"
+
+
+@dataclass(frozen=True)
+class DesiderataConflict:
+    """A ray where stability proves the stated desiderata infeasible: the infeasibility's message, its `Conflict` (or
+    why none is named, ``unnamed``) and the note on `Frozen` splits (`_frozen_note`)."""
+    message: str
+    conflict: Conflict | None
+    unnamed: str | None = None
+    frozen: str = ""
+
+    def __str__(self) -> str:
+        reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
+        return f"the stated desiderata conflict with stability ({reason}){self.frozen}"
 
 
 class Unbounded(DerivationError):
@@ -289,7 +306,8 @@ class Derivation(DesiderataReport):
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
-    desiderata_conflicts: dict[str, str] = field(default_factory=dict)  # rays where stability proves them infeasible
+    desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)   # rays where stability proves
+    # them infeasible
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
@@ -2172,12 +2190,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         """The desiderata with the case splits that make them exact (`_term_splits`): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
 
-    def conflict(error: Infeasible, axis) -> str:
+    def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
         return _conflict(error, _frozen_note(error, requested, desiderata_build().frozen_splits))
 
     abandoned: dict[str, str] = {}
-    conflicts: dict[str, str] = {}
+    conflicts: dict[str, DesiderataConflict] = {}
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -2308,8 +2326,9 @@ FROZEN_CONFLICT = _FROZEN_NOTE.format("rests")
 FROZEN_MAYBE_CONFLICT = _FROZEN_NOTE.format("may rest")
 
 
-def _conflict(error: Infeasible, frozen: str) -> str:
-    return f"the stated desiderata conflict with stability ({_reason(error)}){frozen}"
+def _conflict(error: Infeasible, frozen: str) -> DesiderataConflict:
+    conflict = error.conflict       # sets ``_unnamed`` when none is named
+    return DesiderataConflict(error._reason, conflict, error._unnamed, frozen)
 
 
 def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: tuple[Desideratum, ...]) -> str:
