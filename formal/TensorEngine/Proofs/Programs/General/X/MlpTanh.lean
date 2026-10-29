@@ -106,6 +106,11 @@ lemma dlogistic_zero : dlogistic 0 ≠ 0 := by
   unfold dlogistic
   norm_num
 
+lemma dlogistic_ne_zero (f : ℝ) : dlogistic f ≠ 0 := by
+  unfold dlogistic
+  have : 0 < 1 + Real.exp f := by positivity
+  exact neg_ne_zero.2 (inv_ne_zero this.ne')
+
 /-- The squared loss with target y: ℓ'(f) = f − y is Lipschitz, and ℓ'(0) ≠ 0 iff y ≠ 0. -/
 lemma squared_loss_hyps (y : ℝ) (hy : y ≠ 0) :
     (∀ f, HasDerivAt (fun f => (f - y) ^ 2 / 2) (f - y) f) ∧ Lip (fun f => f - y) ∧ (fun f => f - y) 0 ≠ 0 := by

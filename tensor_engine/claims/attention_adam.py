@@ -342,7 +342,8 @@ ATTENTION_ADAM_STEP2_LIMIT = Claim(
                "there generically (⟨k_0, k_1⟩ = 0 is codimension one). First conjunct, a satisfiability case "
                "only, one `attention_adam_pos0_limit` already covers: the hypotheses hold at every S ≥ 1 for d = S, "
                "the standard-basis tokens, the logistic loss with label 1 at position 0 and no loss elsewhere, "
-               "η = 1, β = (0.9, 0.999), ε = 10⁻³ (StructRel fails at p = 0 and holds everywhere at p ≠ 0)."),
+               "η = 1, β = (0.9, 0.999), ε = 10⁻³ (StructRel fails at p = 0 and holds everywhere at p ≠ 0). A case "
+               "with loss at every position is `attention_adam_step2_witness`."),
     terms=(),
     lean_identity=f"""
 (∀ (S : ℕ) [NeZero S], ∃ c : {_P}.Cfg S S, {_P}.Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧
@@ -398,6 +399,53 @@ ATTENTION_ADAM_STEP2_RELATION = Claim(
 """,
 )
 
+# one line: a structure instance continued on a new line must align with its first field
+_WIT2 = ("{ adam := { act := id, dact := fun _ => 1, dl := id, η := 1, β₁ := 9 / 10, β₂ := 999 / 1000, "
+         "ε := 1 / 1000 }, dl := ![fun f => f - 1, fun _ => 1], x := Pi.basisFun ℝ (Fin 2) }")
+
+ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
+    name="attention_adam_step1_output_sign",
+    used_by="`attention_adam_step2_witness`: its step-2 determinant is nonzero because f*_10 ≠ 0",
+    statement=("For every S ≥ 1, d, T ≥ 1 and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, "
+               "0 ≤ β₁ < 1 and η⟨x_0, k_0⟩ ≠ 0 (k_0 at the limit moments, as in `attention_adam_step1_limit`), the "
+               "step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. "
+               "f*_10 = E[v_1 Y_10] is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n "
+               "through the step-0 transposed use of W_O, the step-1 W_O event at position 0 and the step-0 readout "
+               "update (`Prog.out10_sign`). Checked on the shipped run in tests/test_claims_attention_adam.py."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S d : ℕ}} [NeZero S] (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
+  c.adam.β₁ < 1 → 1 ≤ T →
+  c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 0) b ≠ 0 →
+  c.adam.η * (∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 0) b)
+    * {_P}.momLim c T (.fm 1 0) < 0
+""",
+)
+
+# one line: a structure instance continued on a new line must align with its first field
+_WIT2 = ("{ adam := { act := id, dact := fun _ => 1, dl := id, η := 1, β₁ := 9 / 10, β₂ := 999 / 1000, "
+         "ε := 1 / 1000 }, dl := ![fun f => f - 1, fun _ => 1], x := Pi.basisFun ℝ (Fin 2) }")
+
+ATTENTION_ADAM_STEP2_WITNESS = Claim(
+    name="attention_adam_step2_witness",
+    used_by="instance of `attention_adam_step2_limit` with loss at every position; satisfiability witness",
+    statement=("Probabilistic. `attention_adam_step2_limit` on S = d = 2, the standard-basis tokens, ℓ'_0(f) = f − 1 "
+               "(squared loss with target 1), ℓ'_1 ≡ 1 (linear loss), η = 1, β = (0.9, 0.999), ε = 10⁻³: first "
+               "conjunct, its hypotheses hold; second, its conclusion, " + _converge("2") + ". There "
+               "⟨x_0, k_0⟩ = −P_0,11 ≠ 0 (f*_00 = 0), so f*_10 ≠ 0 (`attention_adam_step1_output_sign`) and the step-2 "
+               "determinant P_2,11 (f*_00 P_1,11 − f*_10 P_0,11) is nonzero; with β₁ > 0, `StructRel` then fails at "
+               "p = 0, 1 at the limit moments (`Prog.structRel_det_cases`)."),
+    terms=(),
+    lean_identity=f"""
+let c : {_P}.Cfg 2 2 := {_WIT2}
+({_P}.Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧
+  ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c 2 ({_P}.Ostar c 2)) 0) b ≠ 0 ∧
+  ∀ p : Fin 2, ¬ {_P}.StructRel c 2 p ({_P}.mStar c 2 ({_P}.Ostar c 2)) ∨
+    ∀ᶠ m in nhds ({_P}.mStar c 2 ({_P}.Ostar c 2)), {_P}.StructRel c 2 p m) ∧
+∀ t ≤ 2,{_limits("2")}
+""",
+)
+
 ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     name="attention_adam_step1_pivot_vanishes",
     used_by="statement quality: why `attention_adam_limit` needs the StructRel branch for S ≥ 2",
@@ -425,4 +473,5 @@ CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_OUTER_CONSISTENT,
           ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_POS0_LIMIT,
           ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP2_PIVOTS, ATTENTION_ADAM_STEP2_LIMIT,
-          ATTENTION_ADAM_STEP2_RELATION, ATTENTION_ADAM_STEP1_PIVOT_VANISHES)
+          ATTENTION_ADAM_STEP2_RELATION, ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP2_WITNESS,
+          ATTENTION_ADAM_STEP1_PIVOT_VANISHES)

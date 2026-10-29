@@ -148,8 +148,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `StructRel` at the limit but on no neighbourhood of it. `StructRel` admits earlier-step inputs; it is orthogonality
      (`PerpRel`) except in the β₁ = 0, k_0 ⊥ k_1 corner, where it is strictly wider (`attention_adam_step2_relation`),
      but that corner is codimension one, so a corner limit falls in the uncovered case generically.
-     Open: a witness with loss at every position (missing: `momLim wit2Cfg 2 (.fm 1 0) ≠ 0`, the step-1 limit output
-     of `WitnessTwo.wit2Cfg`; then `limits_step2_wit2` applies); T ≥ 3; the uncovered case above; then row-average limits;
+     A witness with loss at every position is done (`attention_adam_step2_witness`, via the step-1 output sign
+     `attention_adam_step1_output_sign`). Open: T ≥ 3; the uncovered case above; then row-average limits;
    - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
      (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
      inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
@@ -170,9 +170,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
-   - NormAdam (`norm_mlp_adam_*`; trained gain and ε_norm = 0 done): pivots for an act without a zero need
-     g_(t+1)·act(h1_(t+1)) non-constant in the moved coordinate; ε_norm = 0 needs act bounded away from 0 on a
-     half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`);
+   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and acts without a zero done): ε_norm = 0 needs act
+     bounded away from 0 on a half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`);
    - iid-network-law corollaries: done for every MLP program (SGD, Adam, Muon, ReLU SGD, Adam+ReLU momentum, NormAdam,
      batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_cols`). Open: batch ReLU SGD transfers the output
      only (missing: an array-side trained-average law for relu, i.e. the piecewise master theorem with empirical

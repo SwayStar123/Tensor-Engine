@@ -1,14 +1,12 @@
-/- Toward a witness of the step-2 determinant with loss at every position.
+/- A witness of the step-2 determinant with loss at every position.
 
    The step-0 limit outputs vanish (`momLim_fm0`): f*_0p = E[v_0 Ŷ_0p], and Ŷ_0p reads only the step-0 W_O
    coordinates (`GenX.zG_decomp`: no transposed use precedes it), so the integrand is odd in the readout coordinate.
    On `wit2Cfg` (S = d = 2, standard-basis tokens, ℓ'_0(f) = f − 1, ℓ'_1 ≡ 1) the determinant is
-   P_2,11 (f_00 P_1,11 − f_10 P_0,11) and ⟨x_0, k_0⟩ = f_00 − P_0,11 at every moment vector (`wit2_det`,
-   `wit2_x0k0`), so every hypothesis of `limits_step2_det` holds once the step-1 limit output at position 0 is
-   nonzero (`wit2_hyps`). -/
-import TensorEngine.Proofs.AttentionAdam.PivotWitness
+   P_2,11 (f_00 P_1,11 − f_10 P_0,11) and ⟨x_0, k_0⟩ = f_00 − P_0,11 = −P_0,11 at the limit (`wit2_det`,
+   `wit2_x0k0`), so f*_10 ≠ 0 (`out10_sign`) and the determinant is nonzero (`wit2_hyps`). -/
+import TensorEngine.Proofs.AttentionAdam.OutOne
 import TensorEngine.Proofs.AttentionAdam.Relation
-import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory Finset
 
@@ -121,8 +119,8 @@ lemma wit2_det (m : ℕ → ℝ) : detTwo wit2Cfg (by norm_num) m = attnW (S := 
   simp [wit2Cfg, Pi.single_apply]
   ring
 
-/-- **The `limits_step2_det` hypotheses hold on `wit2Cfg` when the step-1 limit output at position 0 is nonzero.** -/
-theorem wit2_hyps (hf : momLim wit2Cfg 2 (.fm 1 0) ≠ 0) :
+/-- **On `wit2Cfg` the step-2 determinant is nonzero**, with β₁ > 0 and ⟨x_0, k_0⟩ ≠ 0. -/
+theorem wit2_hyps :
     Reg wit2Cfg ∧ LinearIndependent ℝ wit2Cfg.x ∧ wit2Cfg.adam.η ≠ 0 ∧ 0 ≤ wit2Cfg.adam.β₁ ∧
       wit2Cfg.adam.β₁ < 1 ∧ 0 < wit2Cfg.adam.β₁ ∧
       ∑ b, wit2Cfg.x 0 b * kTok wit2Cfg (kapW wit2Cfg (mStar wit2Cfg 2 (Ostar wit2Cfg 2)) 0) b ≠ 0 ∧
@@ -132,11 +130,16 @@ theorem wit2_hyps (hf : momLim wit2Cfg 2 (.fm 1 0) ≠ 0) :
   have h0 := momLim_fm0 (T := 2) wit2_reg (0 : Fin 2)
   have hP : ∀ t, 0 < attnW (S := 2) (d := 2) (mStar wit2Cfg 2 (Ostar wit2Cfg 2)) t (1 : Fin 2) 1 := fun t =>
     softmax_diag_pos _ _
-  refine ⟨wit2_reg, (Pi.basisFun ℝ (Fin 2)).linearIndependent, by norm_num [wit2Cfg, witAdam],
-    by norm_num [wit2Cfg, witAdam], by norm_num [wit2Cfg, witAdam], by norm_num [wit2Cfg, witAdam], ?_, ?_⟩
-  · rw [wit2_x0k0, hm 0 (by omega), h0, zero_sub, neg_ne_zero]
+  have hη : wit2Cfg.adam.η = 1 := by norm_num [wit2Cfg, witAdam]
+  have hk : ∑ b, wit2Cfg.x 0 b * kTok wit2Cfg (kapW wit2Cfg (mStar wit2Cfg 2 (Ostar wit2Cfg 2)) 0) b ≠ 0 := by
+    rw [wit2_x0k0, hm 0 (by omega), h0, zero_sub, neg_ne_zero]
     exact (hP 0).ne'
-  · rw [wit2_det, hm 0 (by omega), hm 1 le_rfl, h0, zero_mul, zero_sub, mul_neg, neg_ne_zero]
-    exact mul_ne_zero (hP 2).ne' (mul_ne_zero hf (hP 0).ne')
+  have hf : momLim wit2Cfg 2 (.fm 1 0) ≠ 0 := fun h => (out10_sign (T := 2) wit2_reg
+    (Pi.basisFun ℝ (Fin 2)).linearIndependent (by norm_num [wit2Cfg, witAdam]) (by norm_num [wit2Cfg, witAdam])
+    (by norm_num) (by rw [hη, one_mul]; exact hk)).ne (by rw [h, mul_zero])
+  refine ⟨wit2_reg, (Pi.basisFun ℝ (Fin 2)).linearIndependent, by norm_num [wit2Cfg, witAdam],
+    by norm_num [wit2Cfg, witAdam], by norm_num [wit2Cfg, witAdam], by norm_num [wit2Cfg, witAdam], hk, ?_⟩
+  rw [wit2_det, hm 0 (by omega), hm 1 le_rfl, h0, zero_mul, zero_sub, mul_neg, neg_ne_zero]
+  exact mul_ne_zero (hP 2).ne' (mul_ne_zero hf (hP 0).ne')
 
 end TensorEngine.Programs.AttentionAdam.Prog

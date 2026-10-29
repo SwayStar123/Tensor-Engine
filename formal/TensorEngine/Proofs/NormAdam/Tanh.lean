@@ -2,7 +2,7 @@
 
    `tanhCfg`: act = tanh, act' = 1 − tanh², ℓ' = `GenX.dlogistic`. With 0 < β₂ < 1 and positive Adam and norm
    epsilons, `Reg` holds (`reg_tanhCfg`), so the NormAdam limit applies; with also η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1 and any
-   gain learning rate ηG every limit pivot is nonzero (`allPivots_tanhCfg`; tanh has the zero 0). -/
+   gain learning rate ηG every limit pivot is nonzero (`allPivots_tanhCfg`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.NormAdam.Pivots
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
@@ -32,6 +32,6 @@ include hη hγ hβ₁ hβ₁' hβ₂ hβ₂' hεA hεN
 lemma allPivots_tanhCfg : AllPivots (tanhCfg η β₁ β₂ εA εN γ ηG) T (Fstar (tanhCfg η β₁ β₂ εA εN γ ηG) T)
     (Gstar (tanhCfg η β₁ β₂ εA εN γ ηG) T) := by
   obtain ⟨hinj, hd, hd2, hdl, -⟩ := tanh_logistic_T_hyps
-  exact allPivots_star (reg_tanhCfg hβ₂ hβ₂' hεA hεN) T hη hγ (Or.inr ⟨0, Real.tanh_zero⟩) hinj hd hd2 hdl hβ₁ hβ₁'
+  exact allPivots_star (reg_tanhCfg hβ₂ hβ₂' hεA hεN) T hη hγ hinj hd hd2 hdl hβ₁ hβ₁'
 
 end TensorEngine.Programs.NormAdamExec

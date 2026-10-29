@@ -180,8 +180,8 @@ def _assert_same(steps, run):
 def test_executed_program_is_the_shipped_adam_run():
     """`norm_mlp_adam_t_steps_executed`: the program's rows and events are the shipped optimizer's run (t ≤ T), and its
     backward rows δx1_t, dA_t (t < T) are autograd's; the program with a frozen gain is not. The operating point
-    (ηG = ETA_G = 0.5, γ = GAMMA = 1.3, tanh) satisfies the hypotheses of `norm_mlp_adam_pivots` (γ ≠ 0, tanh has the
-    zero 0)."""
+    (ηG = ETA_G = 0.5, γ = GAMMA = 1.3, tanh) satisfies the hypotheses of `norm_mlp_adam_pivots` (γ ≠ 0, tanh
+    injective)."""
     n = 64
     g, m, (W0,) = run_program(_prog(), n, torch.Generator().manual_seed(3))
     steps = _steps(g, m, torch, {})
