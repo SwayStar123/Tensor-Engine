@@ -6,21 +6,28 @@ import math
 import numpy as np
 import pytest
 import torch
+from scipy import integrate
 
 from experiments.normalized_stream_constants import (
     SKIPPED,
-    _chi2_log_grid,
+    _chi2_cells,
+    _gordon,
+    _product_operator,
     _skipped_bound,
     branch_derivative_moments,
+    drift_terms,
+    embedding_probability,
     init_suffix_bound,
     operator_constant,
     operator_variance,
     per_block_bounds,
+    sphere_mean,
     stream_eps_bounds,
     stream_eps_scan,
     stream_eps_tail,
     suffix_scan,
     truncated_moments,
+    widened,
     width_factor,
 )
 from experiments.normalized_stream_depth import _block_values, _forward, _states, build_case
@@ -47,6 +54,7 @@ from experiments.normalized_stream_transport import (
     measure_model,
     moving_frame_maps,
     null_maps,
+    operator_deviations,
     per_block_measurement,
     pre_normalisation,
     redraw_init,
@@ -349,25 +357,31 @@ def test_series_case_matches_insertion_case_and_bounds_a_short_product_exactly()
 
 
 def test_init_block_tangent_maps_are_rotation_equivariant():
-    """The moving-frame theorem's premise: rotating every weight by Q rotates states and tangent maps by Q."""
+    """The moving-frame theorem's premise: rotating every weight by an orthogonal Q (proper or improper) rotates
+    states and tangent maps by Q."""
     model, x, _, _ = build_case(6, 3, 4, "alpha_half", 0.05)
-    rotation, _ = torch.linalg.qr(torch.randn(6, 6, generator=torch.Generator().manual_seed(0), dtype=x.dtype))
-    rotated = copy.deepcopy(model)
-    with torch.no_grad():
-        for name, value in rotated.params.items():
-            if name.startswith(("W_e", "W_b")):
-                value.copy_(rotation @ value)
-            elif name.startswith("W_a"):
-                value.copy_(value @ rotation.T)
     _, recorded = _forward(model, x, record=True)
-    _, rotated_recorded = _forward(rotated, x, record=True)
-    states, rotated_states = _states(recorded), _states(rotated_recorded)
+    states = _states(recorded)
+    rotation, _ = torch.linalg.qr(torch.randn(6, 6, generator=torch.Generator().manual_seed(0), dtype=x.dtype))
+    improper = rotation @ torch.diag(torch.tensor([-1.0, 1, 1, 1, 1, 1], dtype=x.dtype))
+    assert float(torch.linalg.det(rotation) * torch.linalg.det(improper)) < 0
 
-    for state, rotated_state in zip(states, rotated_states, strict=True):
-        assert torch.allclose(rotated_state.reshape(-1), rotation @ state.reshape(-1), rtol=1e-12, atol=1e-12)
-    for jacobian, rotated_jacobian in zip(block_tangent_jacobians(model, states),
-                                          block_tangent_jacobians(rotated, rotated_states), strict=True):
-        assert torch.allclose(rotated_jacobian, rotation @ jacobian @ rotation.T, rtol=1e-10, atol=1e-12)
+    for u in (rotation, improper):
+        rotated = copy.deepcopy(model)
+        with torch.no_grad():
+            for name, value in rotated.params.items():
+                if name.startswith(("W_e", "W_b")):
+                    value.copy_(u @ value)
+                elif name.startswith("W_a"):
+                    value.copy_(value @ u.T)
+        _, rotated_recorded = _forward(rotated, x, record=True)
+        rotated_states = _states(rotated_recorded)
+
+        for state, rotated_state in zip(states, rotated_states, strict=True):
+            assert torch.allclose(rotated_state.reshape(-1), u @ state.reshape(-1), rtol=1e-12, atol=1e-12)
+        for jacobian, rotated_jacobian in zip(block_tangent_jacobians(model, states),
+                                              block_tangent_jacobians(rotated, rotated_states), strict=True):
+            assert torch.allclose(rotated_jacobian, u @ jacobian @ u.T, rtol=1e-10, atol=1e-12)
 
 
 def test_minimal_rotation_is_the_plane_rotation_between_two_directions():
@@ -382,6 +396,21 @@ def test_minimal_rotation_is_the_plane_rotation_between_two_directions():
     assert torch.allclose(rotation @ complement, complement, atol=1e-12)
     with pytest.raises(ValueError, match="antipodal"):
         _minimal_rotation(left, -2 * left)
+
+
+def test_minimal_rotation_is_orthogonally_equivariant_and_maps_the_state():
+    """The Lean frame model's hypotheses on R (`stream_transport_moving_frame`): R(Uh, Uh') = U R(h, h') U^T for
+    every orthogonal U (reflections included), and R(h, h') h = h' when |h| = |h'|."""
+    generator = torch.Generator().manual_seed(2)
+    left, right = torch.randn(2, 5, generator=generator, dtype=torch.float64)
+    right = right * left.norm() / right.norm()
+    orthogonal, _ = torch.linalg.qr(torch.randn(5, 5, generator=generator, dtype=torch.float64))
+    reflection = torch.eye(5, dtype=torch.float64) - 2 * torch.outer(left, left) / left.square().sum()
+
+    for u in (orthogonal, reflection):
+        assert torch.allclose(_minimal_rotation(u @ left, u @ right), u @ _minimal_rotation(left, right) @ u.T,
+                              atol=1e-12)
+    assert torch.allclose(_minimal_rotation(left, right) @ left, right, atol=1e-12)
 
 
 def _init_maps(model, x):
@@ -761,8 +790,9 @@ def test_branch_derivative_moments_match_the_shipped_branch():
 
 
 def test_operator_bound_covers_the_shipped_branch_jacobian():
-    """E||Db P_h||^2 from the shipped branch's full Jacobian at random sphere states stays below ``operator``."""
-    width, depth = 8, 16
+    """E||Db P_h||^2 from the shipped branch's full Jacobian at random sphere states stays below the k >= 2 part of
+    ``operator`` (main part and the rank-one part without the k = 1 window, joined by Minkowski)."""
+    width, depth = 16, 16
     model, _, _, _ = build_case(width, depth, 0, "alpha_half")
     generator = torch.Generator().manual_seed(0)
     values = []
@@ -776,58 +806,168 @@ def test_operator_bound_covers_the_shipped_branch_jacobian():
             values.append(float(torch.linalg.matrix_norm(jacobian.detach() @ _tangent(state.reshape(-1)), ord=2)) ** 2)
     sample = torch.tensor(values)
     moments = branch_derivative_moments(width, 1e-12)
-    # The bound must be met by the bulk (k >= 2) at n = 8; the 1e-12 window is rare enough not to be sampled.
-    assert float(sample.mean()) + 4 * float(sample.std()) / len(sample) ** 0.5 < (
-        moments["operator"] - moments["operator_window"])
+    # n = 16, not 8: at n = 8 the k <= 2 patterns (P(k = 1) = 2^-5) give a heavy-tailed sample whose SE is useless;
+    # at n = 16, P(k = 1) = 2^-12 and the window is not sampled.
+    bulk = (moments["operator_main"] ** 0.5 + (moments["operator_tail"] - moments["operator_window"]) ** 0.5) ** 2
+    assert float(sample.mean()) + 4 * float(sample.std()) / len(sample) ** 0.5 < bulk
+
+
+def test_product_operator_covers_sampled_gaussian_products_and_beats_gordon_squared():
+    """E||G1 G2||^2 for Gaussian n x (k-1) and (k-1) x (n-1) blocks (N(0, 1/n)) stays below the conditional
+    Sudakov-Fernique bound, which is below the product of the two Gordon bounds."""
+    generator = np.random.default_rng(0)
+    for width, k in ((8, 2), (16, 9), (32, 16)):
+        sample = np.array([np.linalg.norm(generator.standard_normal((width, k - 1))
+                                          @ generator.standard_normal((k - 1, width - 1)), 2) ** 2 / width ** 2
+                           for _ in range(400)])
+        bound = _product_operator(width, k)
+        assert sample.mean() + 4 * sample.std() / len(sample) ** 0.5 < bound
+        assert bound < _gordon(width, k - 1, width) * _gordon(k - 1, width - 1, width)
+    assert _product_operator(16, 1) == 0.0
+
+
+def test_operator_variance_covers_the_shipped_moving_frame_maps():
+    """P_op on the shipped path: the sampled ||Ã_j - lambda I||^2/c'^2 (lambda by the trace) stays below
+    operator_variance/c'^2 (truncated moments: the window is not sampled), and within a factor 8 of it."""
+    width, depth = 16, 16
+    sample = torch.cat([operator_deviations(width, depth, seed) for seed in range(3)])
+    truncated, _ = truncated_moments(branch_derivative_moments(width, 1e-12), width, 1e-12)
+    cp = 1 / (depth ** 0.5 - 1)
+    bound = operator_variance(width, cp, truncated) / cp ** 2
+    assert float(sample.mean()) + 4 * float(sample.std()) / len(sample) ** 0.5 < bound < 8 * float(sample.mean())
 
 
 def test_one_active_unit_window_grows_like_eps_to_the_minus_half():
     """E[|g|^2; k = 1] -> 2^-n E sqrt(chi^2_n) (3 pi / 8) / sqrt(2 pi eps) as eps -> 0: at the shipped 1e-12 it makes
-    E|g|^2 about 29 at n = 16 and is below 1e-3 at n = 32."""
+    E|g|^2 about 29 at n = 16 and is below 1e-3 at n = 32; the lower and upper sums bracket the limit."""
     small, larger = (branch_derivative_moments(width, 1e-12) for width in (16, 32))
+    lower = branch_derivative_moments(16, 1e-12, lower=True)
     root_mean = math.sqrt(2) * math.exp(math.lgamma(8.5) - math.lgamma(8))
+    limit = 1e6 * 2.0 ** -16 * root_mean * 3 * math.pi / 8 / math.sqrt(2 * math.pi)
 
-    assert small["window"] * 1e-6 == pytest.approx(2.0 ** -16 * root_mean * 3 * math.pi / 8 / math.sqrt(2 * math.pi),
-                                                   rel=1e-3)
+    assert lower["window"] < 1.001 * limit and 0.999 * limit < small["window"] < 1.015 * limit
     assert 25 < small["window"] < small["square"] < small["window"] + 1.5
     assert larger["window"] < 1e-3 and larger["square"] < 1.2
 
 
-def test_branch_moment_quadrature_is_stable_under_refinement_and_keeps_the_rare_patterns():
-    coarse = branch_derivative_moments(16, 1e-12)
-    fine = branch_derivative_moments(16, 1e-12, points=(12000, 1600))
+def test_branch_moment_sums_bracket_the_moments_and_keep_the_rare_patterns():
+    """The left-edge (upper) and right-edge (lower) Riemann sums of every moment differ by under 3%, and the
+    k = 1, 2 patterns are integrated even at n = 128."""
+    upper = branch_derivative_moments(16, 1e-12)
+    lower = branch_derivative_moments(16, 1e-12, lower=True)
     wide = branch_derivative_moments(128, 1e-12)
 
-    for key in ("square", "first", "operator", "defect", "window"):
-        assert fine[key] == pytest.approx(coarse[key], rel=1e-6)
+    for key in ("square", "square_tail", "operator_main", "operator_tail", "window", "two"):
+        assert lower[key] <= upper[key] < 1.03 * lower[key]
     assert math.comb(128, 2) / 2 ** 128 < SKIPPED and wide["window"] > 0 and wide["two"] > 0
 
 
+def test_chi2_cells_partition_the_support_with_exact_masses_and_partial_means():
+    left, right, mass, mean = _chi2_cells(5, -30.0, 50, 20)
+    assert left[0] == 0 and right[-1] == np.inf and np.array_equal(left[1:], right[:-1])
+    assert mass.sum() == pytest.approx(1, abs=1e-14) and mean.sum() == pytest.approx(5, abs=1e-12)
+    assert np.all(left * mass <= mean + 1e-15) and np.all(mean[:-1] <= right[:-1] * mass[:-1] + 1e-15)
+
+
 def test_skipped_pattern_bound_covers_the_quadrature():
-    """At k = 3 (the largest skipped bound per unit probability) the quadrature of E[|g|^2 | k] and of the operator
-    bound's integrand stays below ``_skipped_bound``."""
-    width, k = 16, 3
-    radius, weights = _chi2_log_grid(k, -75, 6000)
-    variance, variance_weights = _chi2_log_grid(width, math.log(width) - 14, 800)
-    s2 = np.outer(radius, variance) / width ** 2 + 1e-12
-    tail = 1e-24 * (variance[None, :] + k - 1) / (width ** 2 * s2 ** 3)
-    square = (k - 1) * (width - 1) / (width ** 2 * s2) + tail
-    gordon_in = ((k ** 0.5 + (width - 1) ** 0.5) ** 2 + 1) / width
-    gordon_out = ((width ** 0.5 + (k - 1) ** 0.5) ** 2 + 1) / width
-    operator = 2 * gordon_out * gordon_in / s2 + 4 * width * gordon_in * tail
+    """At k = 3 (the largest skipped bound per unit probability) the lower (right-edge) Riemann sums of E[. | k],
+    below the true moments, stay below ``_skipped_bound``."""
+    width, k, eps = 16, 3, 1e-12
+    _, _, r_mass, _ = r_cells = _chi2_cells(k, math.log(eps) - 10, 2000, 1000)
+    _, _, v_mass, v_mean = v_cells = _chi2_cells(width, math.log(width) - 20, 100, 600)
+    s2 = np.outer(r_cells[1], v_cells[1]) / width ** 2 + eps
+    cube = eps ** 2 / (width ** 2 * s2 ** 3)
+    sums = {"square": ((k - 1) * (width - 1) / (width ** 2 * s2) + (k - 1) * cube) * v_mass + cube * v_mean,
+            "square_tail": (k - 1) * cube * v_mass + cube * v_mean,
+            "operator_main": _product_operator(width, k) / s2 * v_mass,
+            "operator_tail": (width - 1) * cube * v_mean}
     bound = _skipped_bound(width, k)
-    for value, key in ((square, "square"), (operator, "operator")):
-        assert float((np.outer(weights, variance_weights) * value).sum()) <= bound[key]
+    for key, value in sums.items():
+        assert float((r_mass @ value).sum()) <= bound[key]
 
 
 def test_truncated_moments_remove_the_window():
-    moments = branch_derivative_moments(16, 1e-12)
-    truncated, probability = truncated_moments(moments, 16, 1e-12)
+    """The window's k = 1 part (all rank-one: operator_window = (n-1) window) is replaced by its off-window bound, and
+    every moment is conditioned by 1/(1 - p_w); H_2 recombines its parts by Minkowski."""
+    width, eps = 16, 1e-12
+    moments = branch_derivative_moments(width, eps)
+    truncated, probability = truncated_moments(moments, width, eps)
+    tail = width / 2 ** width * eps ** 0.5 * width ** 4 / ((width - 2) * (width - 4))
 
     assert probability == pytest.approx(math.sqrt(2 / math.pi) * 1e-3 * 16 / 2 ** 16)
-    assert truncated["window"] < 1e-6 < moments["window"]
-    assert truncated["square"] == pytest.approx((moments["square"] - moments["window"]) / (1 - probability), rel=1e-6)
-    assert truncated["operator"] < moments["operator"] / 40
+    assert moments["operator_window"] == pytest.approx((width - 1) * moments["window"], rel=1e-12)
+    assert truncated["window"] == pytest.approx(tail / (1 - probability)) and truncated["window"] < 1e-6
+    assert truncated["square"] == pytest.approx((moments["square"] - moments["window"] + tail) / (1 - probability))
+    assert truncated["operator_tail"] == pytest.approx(
+        (moments["operator_tail"] - moments["operator_window"] + (width - 1) * tail) / (1 - probability))
+    assert truncated["operator"] == pytest.approx(
+        (truncated["operator_main"] ** 0.5 + truncated["operator_tail"] ** 0.5) ** 2)
+    assert truncated["operator"] < moments["operator"] / 30
+
+
+def test_widened_moments_grow_only_the_eps_squared_parts():
+    moments = branch_derivative_moments(16, 1e-12)
+    wide = widened(moments, 2.0)
+    assert wide["square"] == pytest.approx(moments["square"] + 3 * moments["square_tail"])
+    assert wide["operator"] == pytest.approx((moments["operator_main"] ** 0.5 + 2 * moments["operator_tail"] ** 0.5)
+                                             ** 2)
+    assert wide["first"] == pytest.approx(moments["first"] + moments["square_tail"] ** 0.5)
+    assert wide["defect"] == pytest.approx(2 * moments["defect"])
+
+
+def test_sphere_mean_is_an_upper_sum_of_the_coordinate_law():
+    """|u| for u a coordinate of a uniform unit vector: total mass 1, E u^2 = 1/n bounded from above within 1%, and an
+    increasing function's sum is above the exact integral."""
+    for width in (5, 16, 128):
+        assert sphere_mean(width, lambda r: np.ones_like(r)) == pytest.approx(1, abs=1e-12)
+        assert 1 / width <= sphere_mean(width, lambda r: r ** 2) < 1.01 / width
+        log_norm = math.lgamma(width / 2) - math.lgamma((width - 1) / 2) - 0.5 * math.log(math.pi)
+        exact = integrate.quad(lambda r, log_norm=log_norm, width=width: 2 * math.exp(log_norm)
+                               * (1 - r * r) ** ((width - 3) / 2) * (1 - 2 * r / 3) ** -6, 0, 1, epsrel=1e-12)[0]
+        assert exact <= sphere_mean(width, lambda r: (1 - 2 * r / 3) ** -6) < 1.01 * exact
+
+
+def test_drift_terms_bound_the_exact_per_sample_derivatives():
+    """On the whole constraint set and on shipped scalars, at every c' <= cp: |d/dc' (F - c'(a - rho))| <=
+    c'(kink + gradient |g|) for F = <Re, Ae> (item 3.1), and the a, <d,g>, <h,g>/sqrt(n) coefficients of
+    T_2 + T_3 + T_4 sum to at most c'^2 coefficient, with the terms read at |rho|."""
+    width, step = 8, 1e-6
+    samples = [_frame_values(width, 16, layer)[0] for layer in range(2)]
+    samples.append(_admissible_scalars(width, 4000, torch.Generator().manual_seed(1)))
+    for values, cp in itertools.product(samples, (1 / 3, 1 / 7, 2 / 3)):
+        kink, gradient, coefficient = (torch.as_tensor(term) for term in drift_terms(cp, values["rho"].abs().numpy()))
+        g = values["g2"].sqrt()
+        for c in (cp / 3, cp):
+            derivative = (_closed_forms(values, c + step, width)[1] - _closed_forms(values, c - step, width)[1]) / (
+                2 * step) - values["a"] + values["rho"]
+            assert bool((derivative.abs() <= c * (kink + gradient * g) + 1e-6).all())
+        rho, beta2 = values["rho"], values["beta2"]
+        normal = 1 + 2 * cp * rho + cp ** 2 * beta2
+        f, q = normal ** -0.5, (beta2 - rho ** 2).sqrt()
+        cosine, sine = (1 + cp * rho) * f, cp * q * f
+        weights = cp * ((f - 1).abs() + (1 - cosine) * f + sine * f)
+        assert bool((weights <= cp ** 2 * coefficient + 1e-12).all())
+
+
+def test_embedding_probability_is_the_chi2_law_of_the_renormalised_radius():
+    """r_0 = sqrt(m/(m + eps)), m = |z|^2/n: the shipped embedding renormalisation has this radius (W_e scaled so
+    that m is near its 1e-12 eps), the closed form matches sampled radii, and it is O(eps^(n/4)) at 1e-12."""
+    model, x, _, _ = build_case(16, 16, 0, "alpha_half")
+    weight, = (parameter for name, parameter in model.named_parameters() if "W_e" in name)
+    with torch.no_grad():
+        weight.mul_(1e-6)
+        m = float((weight[:, 0] ** 2).mean())
+        _, recorded = _forward(model, x, record=True)
+    radius2 = float((recorded["embed_norm"][0] ** 2).mean())
+    assert 0.1 < radius2 < 0.9 and radius2 == pytest.approx(m / (m + 1e-12), rel=1e-9)
+
+    width, eps = 4, 1e-2
+    z = np.random.default_rng(0).standard_normal((200000, width))
+    m = (z ** 2).mean(1)
+    sampled = float((np.sqrt(m / (m + eps)) < 1 - eps ** 0.5).mean())
+    exact = embedding_probability(width, eps)
+    assert abs(sampled - exact) < 4 * (exact / len(m)) ** 0.5 and exact > 1e-3
+    assert embedding_probability(16, 1e-12) < 1e-40 < embedding_probability(16, 1e-6)
 
 
 def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit():
@@ -878,14 +1018,14 @@ def test_operator_constant_is_the_operator_variance_over_c2_lambda2():
 
 def test_shipped_stream_eps_satisfies_the_theorem_conditions_from_l_star():
     """The doc's claim at n = 32: every condition of the stream eps > 0 theorem holds at 1e-12 from L = 16 on (start
-    radius r_0 in [1/2, 1] included), with eps_0 about 1e-8; C2 is the stated closed form."""
+    radius r_0 in [1 - sqrt(eps), 1]), with eps_0 about 2e-6; C2 is the stated closed form."""
     moments = branch_derivative_moments(32, 1e-12)
     scan = stream_eps_scan(32, moments)
     at = stream_eps_bounds(32, 16, 1e-12, moments)
 
     assert scan["L_star"] == 16
     assert at["budget"] <= 0.25 and at["lambda"] > 0 and at["lambda0"] > 0 and at["merge"] <= 0.5
-    assert 1e-9 < scan["eps0_star"] < 1e-7
+    assert 1e-6 < scan["eps0_star"] < 1e-5
     assert not stream_eps_bounds(32, 16, 10 * scan["eps0_star"], moments)["budget"] <= 0.25
     c_lambda = 16 / 9 * max(1, 1 / at["lambda0"]) * max(1, at["lambda"] ** -15)
     assert at["C2"] == pytest.approx(256 * c_lambda ** 2 * at["width"] * at["mu0"] * at["mu"] ** 15)

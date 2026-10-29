@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Init transport constants are within a few times of the measured moments
+
+Refines 2026-10-29 "Init transport constants are tight enough to read". A conditional Sudakov–Fernique bound on the
+product of the two independent Gaussian blocks of the branch Jacobian (plus its exact rank-one part) cuts H₂ from
+35–41 to 12–15, so κ in (P_op) drops from 168–432 to 13–26 (measured about 8; 1.7–3.7× loose at n = 32–128). With the
+start radius conditioned on r₀ ≥ 1 − √ε (shipped Gaussian embedding: probability O(ε^{n/4})) and drift bounds averaged
+over the uniform sphere coordinate, ε₀ rises from about 1e-8 to about 2e-6 for every L ≥ 16, and C₂ falls about 100×.
+All moments are certified upper Riemann sums over exact χ² cell masses (floating point aside), not quadrature.
+
 ## 2026-10-29 — The alpha-half O(lr^2) term is the normalisation's chord; the kink matches exact finite-width steps
 
 Refines 2026-10-28 "The alpha-half lr non-linearity is a |lr| kink from ReLU mask flips". An exact finite-width sign
