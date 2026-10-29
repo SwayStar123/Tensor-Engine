@@ -838,12 +838,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - range (fp16 loss scale per group, fp8 drift per gauge);
       - accumulation error (Higham–Mary √K·u, a stated assumption).
       Crossings are evaluated at the user's base constants. The results become lint checks.
-      Pathwise effects (cloud task 17):
-      - exact arithmetic is an unstated assumption of the exact-zero / deadlock / onset claims; rounding-seeded escape
-        takes ln(1/u)/λ;
-      - compounding bias (Adam's v in low precision) feeding back into the dynamics;
-      - hypothesis: under μP, function-space divergence between precisions is O(n^-1/2);
-      - the run-to-run noise floor for the JUPITER protocol.
+      Pathwise effects (cloud task 17; findings 2026-10-29). Open:
+      - seeded escape (`seeded`): derive the product pair and its Jacobian from graph rules (the SGD-onset item above);
+        λ for degree-0 transforms (Adam, sign, Muon: their response to a ~u gradient difference is a noise statistic);
+        the sparse-seed regime (bf16 round-to-nearest storage); the escape-time K dependence is 1.4× the √K
+        prediction; the seed law of tree / split-K reductions; escape times as `lint()` findings;
+      - `adam_eps_above_noise` fires on zero-init parameters (`first_update != 1`), whose absent steps are exact zeros
+        in floats; the eps-vs-rounding-residue condition bites for the cancellation parameters (`onset.cancelled`);
+      - compounding (`compounding`): the sign of v's bias needs each entry's gradient SNR over the 1/(1-β₂) window (a
+        task statistic: both branches reported); the fused Adam kernel is unmodelled; no error bound for the
+        mean-field ratchet; the low-bias branch's loss-spike feedback is derived, not tested; move `Grid` onto task
+        16's `formats` when #41 lands;
+      - width and divergence: the saturation plateau and a coherent-rounding floor O(u) need longer runs / larger n;
+        an escape-time distribution (many seeds) for reordered fp32; the r^-1/2 fluctuation after init (item 5) would
+        make the bound's rate an engine computation.
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
         max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias

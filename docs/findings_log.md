@@ -3,6 +3,53 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Width tames bf16 rounding divergence like n^-1/2; reordered fp32 escapes by rare events
+
+Preregistered (`experiments/width_butterfly_preregistration.md`, committed before the run); model-zoo MLP, Adam, 300
+steps, widths 64-2048, 3 seeds (`experiments/width_butterfly.py`). Function divergence between same-seed fp32 and bf16
+runs falls like n^-1/2 under the engine's rules (slope -0.48, seeds -0.49..-0.47) and under SP with lr ∝ 1/n (-0.43);
+SP at a fixed lr grows (+0.77). Mechanism: an incoherent perturbation of relative size ρ (weight divergence over the
+update, width-independent: fc2 slope -0.01) moves the output by ρ·n^-1/2 (CLT vs LLN), not saturation; nothing
+saturated within 300 steps (precision/seed-null ratio 0.08-0.09). Refuted (H2): fp32 with reordered batch rows stays
+at u level until a discrete event (one ReLU gate flip) fires, whose rate grows with width, so wider nets diverge more.
+Adam's first step turns a relative-u gradient error into ρ0 ≈ 2√u (sign flips). Premise corrections: the bound needs a
+deterministic limit, incoherent rounding, fixed T and compute (not storage) precision, not μP as such; SP with lr ∝
+1/n is deterministic only conditional on its O(1) Gaussian f0, so its seed null does not shrink. The r^-1/2 rate after
+init is assumed, not computed by the engine (todo 5).
+
+## 2026-10-29 — Low-precision Adam v is biased high, not low, in bf16 minibatch training
+
+With 1-β₂ ≤ u/2 (bf16 at β₂ ≥ 0.998) a stored v never decreases and rises only when g²/v exceeds (u/(2(1-β₂)),
+u/(1-β₂)] (two-step kernels; one more for a single rounding). On noisy gradients v ratchets high: ×4 after 30k steps,
+within 1% of the mean-field `compounding.ratchet_path` (3 seeds); after a 100× gradient drop the step falls to ×0.09
+within 6k steps (effective lr collapse, no blow-up). v is biased low only for steady gradients (it stops at
+[0.26, 0.51)·g²: steps ×1.4, ×1.95 fused) and under fp16 flush (v = 0 for |g| ≤ 5.5e-3; eps ≤ 3e-8 also flushes and the
+step is non-finite at step 1, predicted per group from the derived exponents). Under the engine's clock 1-β₂ ∝ B/D
+every long bf16 run reaches the freeze. Torch CPU facts: `add_` casts alpha to the state dtype; foreach casts β to it
+(bf16(0.999) = 1). A bf16 gradient accumulator stops counting after 256-512 micro-batches. The task's "biased low,
+larger steps" premise holds only for those two narrow cases. `experiments/compounding_bias.py`.
+
+## 2026-10-29 — Rounding-seeded escape follows ln(c/s)/λ
+
+Copies of a two-layer linear net at its rank-1 saddle escape as the engine's product pair (λ = ln(1 + ησ₂),
+`onset.linearized_log_growth_factor`). Fixed-order arithmetic never escapes (500 steps, 4 formats × 3 seeds: copies
+bitwise identical). Injected seeds 1e-3..1e-12 match `seeded.escape_steps` to +1.3 steps; slope of the escape step vs
+ln(1/u): 8.33 (shuffled order) and 8.56 (stochastic rounding) against 1/λ = 8.49 (3 seeds). The reordered-sum seed
+grows like √K·u, at 0.70-0.97 of the independent-error constant (same-grid summands round alike). Open: the √K
+difference in escape time is 1.4× the prediction; sparse seeds (bf16 round-to-nearest storage) do not follow the RMS
+law. `experiments/seeded_escape.py`.
+
+## 2026-10-29 — Exact zeros survive floats; cancellation zeros and copies do not
+
+Zeros that are a product with an exact zero (the zero-init deadlock, index-dead entries) stay exactly 0 in IEEE
+arithmetic under every rounding mode, order and stochastic rounding while values are finite (every executed optimizer
+kind, fp32 / bf16 / SR, weight decay on). Cancellation zeros do not: gpt's key bias gets a gradient of 1-6u relative to
+a live bias (fp32 and fp64), and Adam with eps below it, or Lion, steps it fully. CPU matmul keeps identical rows
+bitwise identical (216 shapes, fp32 / bf16) but a weight gradient over identical neurons breaks at tile remainders
+(5/216 shapes, ≤ 7.8u, deterministic): determinism does not imply permutation equivariance. Shuffled order breaks 92%
+of copied entries, stochastic rounding to bf16 32-43%. Now stated: `EXACT_CANCELLATION`, `EXACT_COPIES`.
+`experiments/exact_arithmetic.py`.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections
