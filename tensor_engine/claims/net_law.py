@@ -1,7 +1,7 @@
 """Exact network facts needed to transfer program-array limits to iid network weights."""
 from __future__ import annotations
 
-from .adam_batch import TRANSPOSED_PIVOT, lean_ns as adam_batch_ns
+from .adam_batch import lean_ns as adam_batch_ns
 from .adam_limit import PIVOT
 from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
 from .core import Claim, claim_exports
@@ -482,9 +482,8 @@ ADAM_BATCH_NETWORK_LAW = Claim(
     statement=("The conclusions of `adam_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) "
                "independent with iid N(0, 1) entries (`GenX.netLawD`) and zero Adam moments "
                "(`AdamBatch.networkStateD`), trained on the batch by t ≤ T executed μP Adam steps (`AdamBatch.run`). "
-               "Same hypotheses (`AdamBatch.Reg c` and the transposed pivot condition; discharged for tanh with the "
-               "logistic loss for inputs nonzero and distinct up to sign: `adam_batch_tanh_logistic`, "
-               "`adam_batch_tanh_dependent`). Then the output on every training input converges in "
+               "Same hypothesis (`AdamBatch.Reg c`; no pivot condition). Then the output on every training input "
+               "converges in "
                "probability to E[v*_t act(h2*_(t,b))] and every degree-1 pseudo-Lipschitz average of the trained "
                "quantities (`AdamBatch.netQState`) converges to its limit expectation. Proof: `AdamBatch.init` is the "
                "network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` "
@@ -492,7 +491,6 @@ ADAM_BATCH_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=adam_batch_ns(f"""
 ∀ {{d : ℕ}} (c : §Cfg d) (T : ℕ), §Reg c →
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + TRANSPOSED_PIVOT + adam_batch_ns(f""") →
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD d n {{θ | ε ≤ |BatchLimit.netOut c.act {_ARUN}.W {_ARUN}.U
         {_ARUN}.v (c.xs b)

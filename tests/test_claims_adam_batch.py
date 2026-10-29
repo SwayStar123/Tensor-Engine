@@ -9,7 +9,7 @@ R^d with the batch-mean logistic loss (1/B) sum_b log(1 + exp(-y_b f(x_b))) by t
     run at finite width (outputs f_(t,b), first-layer pre-activations h1_(t,b), readout weights after each step);
   * `adam_batch_gradient`: the batch-mean backward formulas are autograd's gradient of the batch-mean loss;
   * the engine's muP Adam rules for mlp(depth=2) are this network in another gauge (same run on the batch);
-  * `adam_batch_limit` (tanh, logistic loss, the pivot hypothesis satisfied by these inputs): the executed outputs
+  * `adam_batch_limit` (tanh, logistic loss; no pivot hypothesis): the executed outputs
     f_(t,b) approach the limit of the IDEAL program (outer averages replaced by their expectations over the limit rows),
     computed by Monte Carlo over the limit row map (`_limit_m`, the NETSOR+ limit with Gram-Schmidt / Z-dot
     coefficients; outer expectations by sample averages over the same limit rows, i.e. the consistent pair), the error
@@ -376,6 +376,23 @@ def test_adam_batch_limit():
     assert np.all(errs[-1] < 0.06), (errs, f_lim)
 
 
+def test_cancelling_batch_has_a_limit(monkeypatch):
+    """`adam_batch_limit` without pivots: the batch (x, 1), (−x, 1) cancels (signed labels 1 − 1), so the
+    moment-reading ideal program is not rank stable (`adam_batch_cancel_pivot_zero`), yet the executed outputs
+    f_(t,b) converge in probability to constants: their spread over six seeds shrinks by more than 2 from width 128 to
+    2048 (n^(-1/2) predicts 4; a random limit would keep it), and f_(t,1) = −f_(t,0) exactly (the network is odd)."""
+    _set_batch(monkeypatch, ((1.0, 0.5), (-1.0, -0.5)), (1.0, 1.0))
+    spread = []
+    for n in (128, 2048):
+        outs = []
+        for seed in range(6):
+            _, m, _ = _run_exec(n, torch.Generator().manual_seed(1000 * n + seed))
+            outs.append([m[_o(t * B + b)] for t in (1, 2) for b in range(B)])
+            assert abs(outs[-1][0] + outs[-1][1]) < 1e-9 and abs(outs[-1][2] + outs[-1][3]) < 1e-9, outs[-1]
+        spread.append(np.std(outs, axis=0))
+    assert np.all(spread[1] < spread[0] / 2), spread
+
+
 def test_diag_pivots_are_nonzero(monkeypatch):
     """`adam_batch_diag_pivots`: for diagonal inputs x_b = lambda_b e_(sigma b) every use of W
     (forward and transposed, all slots) has a nonzero limit pivot (the Cholesky diagonal of the limit Gram matrix of
@@ -440,29 +457,78 @@ def _ylog(y, f):
     return -y / (1.0 + math.exp(y * f))
 
 
-def _class_b0_pivots(monkeypatch, dl):
-    """The limit pivot of the first transposed use bI(0, 0) for one class x with aggregated loss derivative dl, at two
-    Monte Carlo seeds."""
+def _bI0_pivots(monkeypatch, xs, dls, b):
+    """The limit pivot of the step-0 transposed use bI(0, b) for classes x_u with aggregated loss derivatives dls[u],
+    at two Monte Carlo seeds."""
     import sys
-    _set_batch(monkeypatch, ((1.0, 0.5),), (1.0,))
+    _set_batch(monkeypatch, xs, (1.0,) * len(xs))
     monkeypatch.setattr(sys.modules[__name__], "T", 1)
     monkeypatch.setattr(sys.modules[__name__], "_fns", lambda lib: (
         torch.tanh if lib is torch else np.tanh, lambda v: 1 - (torch.tanh if lib is torch else np.tanh)(v) ** 2,
-        lambda b, f: dl(f)))
-    return np.array([_w_pivots(seed)[1] for seed in (3, 4)])
+        lambda u, f: dls[u](f)))
+    return np.array([_w_pivots(seed)[2 * b + 1] for seed in (3, 4)])
+
+
+def _cancel(f):
+    return (_ylog(1.0, f) + _ylog(-1.0, f)) / 2
 
 
 def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
     """`adam_batch_cancel_pivot_zero`: the class (x, 1), (−x, 1) deduplicates (`aggTanhCfg`) to ℓ̃'(f) =
-    (ℓ'_1(f) + ℓ'_(−1)(f))/2, which vanishes at 0, and the bI(0, 0) pivot is 0 up to Monte Carlo error. Null: the seed
-    difference of two pivots that are not 0, the consistent class (x, 1), (−x, −1) (ℓ̃' = ℓ'_1) and the non-cancelling
-    inconsistent class (x, 1), (x, 1), (−x, 1) (ℓ̃' = (2 ℓ'_1 + ℓ'_(−1))/3), both of which must stay far above it."""
-    cancel = _class_b0_pivots(monkeypatch, lambda f: (_ylog(1.0, f) + _ylog(-1.0, f)) / 2)
-    consistent = _class_b0_pivots(monkeypatch, lambda f: _ylog(1.0, f))
-    unequal = _class_b0_pivots(monkeypatch, lambda f: (2 * _ylog(1.0, f) + _ylog(-1.0, f)) / 3)
+    (ℓ'_1(f) + ℓ'_(−1)(f))/2, which vanishes at 0, and the bI(0, 0) Monte Carlo pivot is the predicted null
+    |ℓ̃'(f̂_(0,0))| / |ℓ'_1(f̂_(0,0))| times the consistent class's pivot (f̂_(0,0) is 0 within its standard error,
+    `test_step0_outputs_vanish`). Positive controls: the consistent class (x, 1), (−x, −1) (ℓ̃' = ℓ'_1) and the
+    non-cancelling inconsistent class (x, 1), (x, 1), (−x, 1) (ℓ̃' = (2 ℓ'_1 + ℓ'_(−1))/3) stay 10 seed differences
+    above 0."""
+    one = ((1.0, 0.5),)
+    cancel = _bI0_pivots(monkeypatch, one, (_cancel,), 0)
+    consistent = _bI0_pivots(monkeypatch, one, (lambda f: _ylog(1.0, f),), 0)
+    unequal = _bI0_pivots(monkeypatch, one, (lambda f: (2 * _ylog(1.0, f) + _ylog(-1.0, f)) / 3,), 0)
+    f00 = np.array([_outputs(0, seed)[0][0][0] for seed in (3, 4)])
+    null = np.abs([_cancel(f) / _ylog(1.0, f) for f in f00]) * consistent
+    assert np.allclose(cancel, null, rtol=1e-6, atol=1e-12), (cancel, null)
     noise = max(abs(consistent[0] - consistent[1]), abs(unequal[0] - unequal[1]))
-    assert np.all(np.abs(cancel) < noise), (cancel, noise)
-    assert np.all(consistent > 20 * noise) and np.all(unequal > 10 * noise), (consistent, unequal, noise)
+    assert np.all(cancel < 0.01 * consistent), (cancel, consistent)
+    assert np.all(consistent > 10 * noise) and np.all(unequal > 10 * noise), (consistent, unequal, noise)
+
+
+def _outputs(t, seed):
+    """The Monte Carlo limit outputs f̂_(t,b) (b < B) of the current batch and their standard errors."""
+    prog = _prog()
+    _, _, z, m = _limit_m(prog, samples=3000, seed=seed)
+    ks = [_o(t * B + b) for b in range(B)]
+    return [(m[k], float(np.std(prog[4](z[:k], m[:k], k, np))) / math.sqrt(3000)) for k in ks], z
+
+
+def test_step0_outputs_vanish(monkeypatch):
+    """`adam_batch_cancel_pivot_zero` (1), `mom_out0`: every step-0 limit output is 0, so |f̂_(0,b)| stays within 4
+    Monte Carlo standard errors, for two batches and two seeds. The detector fires (|f̂| > 10 SE) on the step-1
+    outputs of the same runs and on a perturbed step-0 output, readout mean 0.5 and act = tanh(· + 0.5), on the same
+    samples."""
+    for xs, ys in ((XS, YS), (((1.0, 0.5), (0.5, -1.0)), (1.0, 1.0))):
+        _set_batch(monkeypatch, xs, ys)
+        for seed in (3, 4):
+            out0, z = _outputs(0, seed)
+            assert all(abs(f) < 4 * se for f, se in out0), out0
+            out1, _ = _outputs(1, seed)
+            assert all(abs(f) > 10 * se for f, se in out1), out1
+            for b in range(B):
+                w = (z[DIM] + 0.5) * np.tanh(z[_f(b)] + 0.5)
+                assert abs(w.mean()) > 10 * w.std() / math.sqrt(w.size), (b, w.mean())
+
+
+def test_cancelling_class_in_place(monkeypatch):
+    """`adam_batch_cancel_pivot_zero` (2): a cancelling class u = 1 after a consistent class 0 (two classes in ℝ², the
+    Lean witness's pattern) has a zero bI(0, 1) pivot in the given class order. Its Monte Carlo pivot is the predicted
+    null |ℓ̃'_1(f̂_(0,1))| / |ℓ'_1(f̂_(0,1))| times the pivot with class 1 consistent (the step-0 rows do not read ℓ',
+    and f̂_(0,1) is 0 within its standard error, `test_step0_outputs_vanish`); the consistent pivot stays above 0.1."""
+    two = ((1.0, 0.5), (0.5, -1.0))
+    cancel = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), _cancel), 1)
+    consistent = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), lambda f: _ylog(1.0, f)), 1)
+    f01 = np.array([_outputs(0, seed)[0][1][0] for seed in (3, 4)])
+    null = np.abs([_cancel(f) / _ylog(1.0, f) for f in f01]) * consistent
+    assert np.allclose(cancel, null, rtol=1e-6, atol=1e-12), (cancel, null)
+    assert np.all(consistent > 0.1) and np.all(cancel < 0.01 * consistent), (cancel, consistent)
 
 
 # signed expanded batch: (class, sign) per sample: x_0, its antipode (signed label kept), a zero input, x_1

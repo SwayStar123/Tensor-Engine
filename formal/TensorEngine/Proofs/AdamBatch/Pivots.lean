@@ -71,18 +71,8 @@ lemma piv_gram_one {k : ℕ} (hk : k < d + 1) :
 lemma piv_first {k : ℕ} (hk : k < d + 1) : ∀ s < k, cls (aMat c.B d T) (aTr d) s ≠ cls (aMat c.B d T) (aTr d) k := by
   intro s hs hc
   obtain ⟨hm, -⟩ := (cls_eq_iff (aMat c.B d T) (aTr d)).1 hc
-  have h1 : (aMat c.B d T s : ℕ) = s + 1 := by
-    unfold aMat
-    rw [if_neg (by unfold IsW; omega)]
-    simp only
-    unfold K
-    omega
-  have h2 : (aMat c.B d T k : ℕ) = k + 1 := by
-    unfold aMat
-    rw [if_neg (by unfold IsW; omega)]
-    simp only
-    unfold K
-    omega
+  have h1 := aMat_val_init (B := c.B) (T := T) (show s < d + 1 by omega)
+  have h2 := aMat_val_init (B := c.B) (T := T) hk
   have := congrArg Fin.val hm
   omega
 
@@ -124,19 +114,6 @@ lemma piv_shift_fI (u u' m : ℕ → ℝ) (t b : ℕ) (δ : ℝ) (hu : ∀ i < f
     unfold evIdeal
     simp only [if_neg (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
       if_pos (show eO c.B t b % 3 = 1 by unfold eO; omega)]
-
-/-- The output event of slot (t, b) is the stored moment f_(t,b). -/
-lemma idealZ_eO (u m : ℕ → ℝ) {t b : ℕ} (hb : b < c.B) :
-    idealZ c Fs Gs u m (eO c.B t b) = m (oI c.B d t b) := by
-  have hq : eO c.B t b / 3 = t * c.B + b := by unfold eO; omega
-  have ht : (t * c.B + b) / c.B = t := by
-    rw [show t * c.B + b = b + c.B * t by ring, Nat.add_mul_div_left _ _ c.Bpos, Nat.div_eq_of_lt hb, zero_add]
-  have hb' : (t * c.B + b) % c.B = b := by
-    rw [show t * c.B + b = b + c.B * t by ring, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
-  rw [idealZ_eq]
-  unfold evIdeal
-  simp only [if_neg (show ¬ (eO c.B t b % 3 = 0) by unfold eO; omega),
-    if_pos (show eO c.B t b % 3 = 1 by unfold eO; omega), hq, tOf, bOf, ht, hb']
 
 end Shift
 

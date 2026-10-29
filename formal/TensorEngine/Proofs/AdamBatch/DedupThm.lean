@@ -5,7 +5,8 @@
    its input Gram matrix is singular. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.Dedup
-import TensorEngine.Proofs.AdamBatch.SepThm
+import TensorEngine.Proofs.AdamBatch.Ridge
+import TensorEngine.Proofs.AdamBatch.TanhBatch
 import TensorEngine.Proofs.Programs.Signs
 
 set_option linter.deprecated false
@@ -121,13 +122,10 @@ theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
             (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ) t (b / m))
         ∂(stdPi (K B' d T))) := by
   have hreg := reg_tanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hp := sep_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
-  have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
-    (fun t ht b hb => (hp t ht b hb).2)
   have hb' : b / m < B' := (Nat.div_lt_iff_lt_mul hm).2 (by rw [mul_comm]; exact hb)
   have hD := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
   have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
-  have h := hD.toConst hle T t hb (adam_out_limit hreg hRS ht hb')
+  have h := hD.toConst hle T t hb (adam_out_limit hreg ht hb')
   rwa [one_mul] at h
 
 /-- **Every degree-one pseudo-Lipschitz empirical average of the executed repeated-batch quantities has the
@@ -148,9 +146,6 @@ theorem tanh_repeat_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   let c := tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε
   let c' := tanhCfg B' hB' ys xs η β₁ β₂ ε
   have hreg := reg_tanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hp := sep_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
-  have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
-    (fun t ht b hb => (hp t ht b hb).2)
   have hD : Dedup c c' (fun b => b / m) (fun _ => 1) := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
   have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
   let F : ∀ n, (ℕ → Net n d) → ℝ := fun n S =>
@@ -158,7 +153,7 @@ theorem tanh_repeat_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   have hlim : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (fun t => run c' (init c' T Ws) t))
       (∫ ξ, f (fun e => trainQ c' (sel e).1 (sel e).2.1 (sel e).2.2
         (uStar c' T (Fstar c' T) (Gstar c' T) ξ) (zStar c' T (Fstar c' T) (Gstar c' T) ξ)) ∂(stdPi (K c'.B d T))) := by
-    simpa [F, netQ, c'] using adam_net_avg_limit hreg hRS sel hsel hselB hf
+    simpa [F, netQ, c'] using adam_net_avg_limit hreg sel hsel hselB hf
   have htransfer := hD.trajectory_toConst hle T F hlim
   refine fun δ hδ => (htransfer δ hδ).congr' (Eventually.of_forall fun n => ?_)
   congr 1
