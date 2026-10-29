@@ -15,6 +15,11 @@
   rows with norm <= tau * mean row norm zeroed, K alternating row / column l2 normalisations (rows first and last),
   times sqrt(row length) (unit row RMS). A diagonal rescaling of its input (rank preserved), unit-RMS rows,
   degree-0 homogeneous; a sign outer product on a rank-one gradient (`claims.BALANCED_*`).
+* `PostSecondMoment(inner, block, beta)`: the inner transform's output divided by the root of a running second moment
+  of that output, averaged over a block of entries (each entry, or each output coordinate's fan-in vector, NorMuon's
+  neuron): degree-0 homogeneous, O(1) entries whatever the inner's scale. Its eps tracks the inner's entries.
+  NorMuon and AdaMuon are compositions (`NORMUON`, `ADAMUON`): Muon (AdaMuon: of Sign(M)), this normaliser, then
+  ``UnitRMS(by="actual")`` (their 0.2 sqrt(mn) / ||O||_F).
 * `clip_factor` / `score_clip_factors`: QK-Clip's factor on a bilinear score from the score's trained scale
   (`claims.QK_CLIP`); the executed clip is `score_clip.ScoreClip`.
 
@@ -27,9 +32,9 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import USES_RANK, Stated, Structure
-from .calculus import Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _linear_map
+from .calculus import Chain, Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _linear_map
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .exponents import ONE, Mono, mono_max
+from .exponents import ONE, Mono, mono_max, mono_min
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
@@ -73,7 +78,7 @@ class UnitRMS(Transform):
 
     @classmethod
     def variants(cls):
-        return (cls(),)                 # Moonlight / Kimi's 0.2
+        return cls(), NORMUON_STEP, ADAMUON_STEP        # Moonlight / Kimi's 0.2; NorMuon's and AdaMuon's alignment
 
     @property
     def spectral(self):
@@ -294,6 +299,148 @@ class Balanced(Transform):
         import functools
 
         return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)
+
+
+POST_MOMENT_SHARED_DAMPING = Stated(
+    "post_moment_shared_damping",
+    "One damping scalar serves a second-moment-normalised update and its inner transform (an optimizer group has one "
+    "eps): it tracks the smaller of the two damped quantities on every ray (the running root second moment, the inner's "
+    "entry scale; the inner's own, e.g. Muon's ||M||_F), so neither damping exceeds its quantity and, where they "
+    "differ, the larger's damping vanishes relative to it. The rules then hold for the base constant at which the "
+    "damping is a guard (both papers' reading; a damped Newton-Schulz is linear, not orthogonalising).")
+BLOCK_MOMENTS_COMPARABLE = Stated(
+    "block_moments_comparable",
+    "Normalising a flat update Q by its output coordinates' running RMS, D Q with D diagonal, keeps Q's flat spectrum "
+    "(to a constant) when those RMS values are comparable: exact for an exactly orthogonal Q with fan_out <= fan_in "
+    "(unit rows), otherwise its rows' leverage must be spread.")
+ENTRY_MOMENTS_SPREAD = Stated(
+    "entry_moments_spread",
+    "An entrywise second-moment-normalised flat update Q / sqrt(V) is a sign-like matrix with O(1) entries spread "
+    "over min(fan_in, fan_out) directions: its part linear in Q is flat and its remainder full rank, as for a sign "
+    "matrix (calculus.SIGN_FULL_RANK).")
+
+
+@dataclass(frozen=True)
+class PostSecondMoment(Transform):
+    """Q'(G) = Q(G) / (sqrt(V) + eps), V <- beta V + (1 - beta) mean_block(Q(G)^2) (zero-initialised, no bias
+    correction, as NorMuon and AdaMuon publish it). ``block`` in the (fan_out, fan_in) view: "entry" (AdaMuon), "in"
+    (one block per output coordinate, its fan-in vector: NorMuon's neuron), "out" (per input coordinate); `transposed`
+    swaps "in" and "out". ``beta``: the EMA's decay; None shares the inner filter's (AdaMuon's one beta).
+
+    Exponents: entries O(1), exponent 0, whatever the inner's scale (|u| <= sqrt(V / (1 - beta)) per block, and
+    degree-0 homogeneous); eps tracks sqrt(V), the inner's entry scale (gradient-free for Muon: 1/sqrt(max(fan_in,
+    fan_out)) at full rank), or the inner's damped quantity where that is smaller (`POST_MOMENT_SHARED_DAMPING`;
+    never for Sign(M), whose Frobenius norm is sqrt(fan_in fan_out)). Structure: a block "in" /
+    "out" step is a diagonal rescaling D Q (rank and cap kept exactly; flat under `BLOCK_MOMENTS_COMPARABLE`); an
+    entrywise one keeps an aligned Q aligned (a positive reweighting of a rank-one step built from the input acts on
+    that input as a sum of positive terms; exactly rank one when Q's entries share one magnitude, as Newton-Schulz of
+    a rank-one Sign(M) does, since V is then a scalar), keeps a full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`) and
+    refuses a rank-capped flat Q (the division mixes its directions with a full-rank remainder). Memory: fixed
+    (a constant beta), composed with the inner's; normalised after its filter. Vectors run the inner's vector rule.
+    Its walk is the inner's: the same filter, and the inner's correlation map, reading V as slowly varying and even
+    over blocks (Adam's approximation, `calculus._linear_map`)."""
+    inner: Transform = Orthogonal()
+    block: str = "entry"
+    beta: float | None = 0.95
+    normalises_after_filter = True
+    second_moment_normalised = True
+    output_homogeneity = (0, 0)
+
+    def __post_init__(self):
+        if self.block not in ("entry", "in", "out"):
+            raise ValueError(f"PostSecondMoment block {self.block!r}: 'entry', 'in' or 'out'")
+        if self.block == "entry" and self.inner.structure == Structure.FLAT and self.inner.cap is not None:
+            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank cap {self.inner.cap}: an entrywise "
+                             "division of a rank-capped flat update is not derived")
+
+    @property
+    def name(self):
+        return f"{self.inner.name}_{self.block}_moment"
+
+    @property
+    def memory_class(self):
+        return _composed_memory_class(self.name, self.inner, MemoryClass.FIXED)
+
+    @property
+    def executable(self):
+        return self.inner.executable
+
+    @property
+    def damping_homogeneity(self):
+        return self.inner.output_homogeneity        # sqrt(V) scales like the inner's output
+
+    @property
+    def structure(self):
+        return self.inner.structure
+
+    @property
+    def cap(self):
+        return self.inner.cap
+
+    @property
+    def assumes(self):
+        return self.assumptions_for(None)
+
+    def assumptions_for(self, first_update):
+        own = (POST_MOMENT_SHARED_DAMPING,)
+        if self.inner.structure == Structure.FLAT:
+            own += (ENTRY_MOMENTS_SPREAD if self.block == "entry" else BLOCK_MOMENTS_COMPARABLE,)
+        return tuple(dict.fromkeys(self.inner.assumptions_for(first_update) + own))
+
+    def entry(self, g, fi, fo):
+        return ONE      # |u| <= sqrt(V / (1 - beta)) per block, V itself built from u: O(1), degree 0
+
+    def eps(self, g, fi, fo):
+        own = self.inner.entry(g, fi, fo)          # sqrt(V): the RMS of the inner's entries over a block
+        inner = self.inner.eps(g, fi, fo)
+        return own if inner is None else mono_min((own, inner))
+
+    def below_damping_degree(self):
+        # as the gradient falls, the inner's damping (or its own degree) shrinks its output and sqrt(V) follows it
+        return self.inner.below_damping_degree() or sum(self.inner.output_homogeneity) or None
+
+    def vectors(self):
+        return self.inner.vectors()
+
+    def transposed(self):
+        return dataclasses.replace(self, inner=self.inner.transposed(),
+                                   block={"in": "out", "out": "in"}.get(self.block, self.block))
+
+    def resolved(self, geometry):
+        return dataclasses.replace(self, inner=self.inner.resolved(geometry))
+
+    def execute(self, g, state, t, betas, eps):
+        self._executed()
+        import torch
+
+        u = self.inner.execute(g, state.setdefault("inner", {}), t, betas, eps)
+        beta = self.inner.momentum_filter(betas)[2] if self.beta is None else self.beta
+        square = u.square()
+        if self.block != "entry":
+            square = square.mean(dim=1 if self.block == "in" else 0, keepdim=True)
+        if "v" not in state:
+            state["v"] = torch.zeros_like(square)
+        state["v"].mul_(beta).add_(square, alpha=1 - beta)
+        return u / (state["v"].sqrt() + eps)
+
+    def momentum_filter(self, betas):
+        return self.inner.momentum_filter(betas)
+
+    def correlation_map(self, rows, cols):
+        return self.inner.correlation_map(rows, cols)
+
+    def null_map_sampler(self):
+        return self.inner.null_map_sampler()
+
+
+# NorMuon (normuon main.tex:271-289): EMA momentum, NS5, per-neuron second moment (beta2 = 0.95, main.tex:385), 0.2
+# sqrt(mn) / ||O||_F. AdaMuon (adamuon sec/1.intro.tex:26-44): heavy-ball momentum, NS(Sign(M)), entrywise second
+# moment with Muon's beta, the same alignment. Both orthogonalise without Nesterov; the rank follows the uses.
+NORMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(rank="auto", nesterov=False), "in"), 0.2, by="actual")
+ADAMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(rank="auto", nesterov=False, sign=True), "entry", beta=None), 0.2,
+                       by="actual")
+NORMUON = Chain(NORMUON_STEP, "normuon")
+ADAMUON = Chain(ADAMUON_STEP, "adamuon")
 
 
 # ----- QK-Clip: its factor on a bilinear score ---------------------------------------------------------------------

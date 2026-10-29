@@ -650,6 +650,21 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
 
+SIGN_FULL_RANK = Stated(
+    "sign_full_rank",
+    "Sign(M) of a full-rank (noise-dominated) momentum is a sign matrix of nearly independent entries, whose spectrum "
+    "is spread over min(fan_in, fan_out) directions (Marchenko-Pastur by universality), so Newton-Schulz of it is "
+    "flat over those directions as for Muon's full rank.")
+
+SIGN_RANK_ONE_MOMENTUM = Stated(
+    "sign_rank_one_momentum",
+    "Newton-Schulz of Sign(M) is the rank-one sign outer product only while M is rank one (the first step, or no "
+    "momentum): a momentum of two rank-one terms already gives a sign kernel whose orthogonalised spectrum spreads "
+    "over ~0.4 n directions (n <= 1024; it saturates only once its modes fall below Newton-Schulz's crossover), so "
+    "its entries are then ~1/sqrt(max(fan_in, fan_out)), not 1/sqrt(fan_in fan_out). The aligned action on the "
+    "current input is what the rank-one rules use (tests/test_update_norms.py); entry-scale rules (a damping "
+    "tracking the entries) read the rank-one scale.")
+
 _NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 _NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
 ORTHOGONAL_SATURATED_BRANCH = Stated(
@@ -680,16 +695,23 @@ class Orthogonal(Transform):
     full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
     makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
     "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping
-    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
-    Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
+    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum (heavy ball with
+    ``nesterov=False``), then Newton-Schulz (`newton_schulz.py`, which also holds its correlation map).
+    ``sign``: orthogonalise Sign(M) instead of M (AdaMuon). Sign(M) has unit entries, so its Frobenius norm, the
+    damped quantity, is sqrt(fan_in fan_out) whatever the gradient (undamped in effect); on a rank-one M it is the
+    sign outer product (rank one, exact; with momentum only at the first step, `SIGN_RANK_ONE_MOMENTUM`), on a
+    full-rank one a sign matrix spread over min(fan_in, fan_out) directions (`SIGN_FULL_RANK`). Between, Sign(M)'s
+    rank is set by how many of its nonlinear modes clear Newton-Schulz's fixed crossover, which no exponent captures:
+    a growing rank R is refused."""
     rank: str | Mono = "full"
-    momentum: float = 0.95      # executed Nesterov momentum
+    momentum: float = 0.95      # executed Nesterov (or heavy-ball) momentum
     memory_class: MemoryClass = MemoryClass.FIXED
+    nesterov: bool = True
+    sign: bool = False
     executable = True
     null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
     normalises_after_filter = True
     output_homogeneity = (0, 0)
-    damping_homogeneity = (1, 0)
 
     def __post_init__(self):
         try:
@@ -701,18 +723,30 @@ class Orthogonal(Transform):
         if isinstance(self.rank, Mono):
             if not ONE.le(self.rank):     # a rank is at least 1: no axis may shrink it
                 raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
+            if self.sign and self.rank != ONE:
+                raise ValueError(f"Orthogonal(sign=True) rank {self.rank}: the rank of Newton-Schulz of Sign(M) for a "
+                                 "growing 1 < R < min(fan_in, fan_out) is not derived; use 'one' or 'full'")
         elif self.rank not in ("full", "one", "auto"):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
-    spectral = True
+    @property
+    def spectral(self):
+        return not self.sign        # Sign(M) mixes M's singular directions
+
     @property
     def name(self):
-        return "muon"
+        return "sign_muon" if self.sign else "muon"
 
     @property
     def assumes(self):
         common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
-        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
+        if self.rank == "one":
+            return (SIGN_RANK_ONE_MOMENTUM, *common) if self.sign else common
+        return (SIGN_FULL_RANK if self.sign else FLAT_SPECTRUM, *common)
+
+    @property
+    def damping_homogeneity(self):
+        return (0, 0) if self.sign else (1, 0)
 
     @classmethod
     def variants(cls):
@@ -739,11 +773,12 @@ class Orthogonal(Transform):
         return _spectral_entry(ONE, rank, fi, fo)
 
     def eps(self, g, fi, fo):
-        (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
+        # Sign(M): unit entries, ||Sign(M)||_F^2 = fan_in fan_out exactly (unit entry scale in RANK_ONE_FROBENIUS)
+        (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(ONE if self.sign else g, fi, fo))
         return out
 
     def below_damping_degree(self):
-        return 1
+        return None if self.sign else 1
 
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
@@ -755,9 +790,15 @@ class Orthogonal(Transform):
         if "m" not in state:
             state["m"] = torch.zeros_like(g)
         state["m"].mul_(self.momentum).add_(g)
-        return orthogonalise(g + self.momentum * state["m"], eps=eps)
+        m = g + self.momentum * state["m"] if self.nesterov else state["m"]
+        return orthogonalise(m.sign() if self.sign else m, eps=eps)
+
+    def _unsigned(self, what: str):
+        if self.sign:
+            raise NotImplementedError(f"{what} of Orthogonal(sign=True): derived for Newton-Schulz of the momentum only")
 
     def limit_rule(self):
+        self._unsigned("limit rule")
         from .tp.limits import ORTHOGONAL
         return ORTHOGONAL
 
@@ -765,6 +806,7 @@ class Orthogonal(Transform):
         """Muon's first step orthogonalises (1 + mu) G, which Newton-Schulz normalises by ||G||_F: the singular values
         s_j / ||G||_F of the gradient go through the executed quintic (claims.STEP_FIRST_ORDER_GAIN: p^5(1) = 0.6964 for
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2)."""
+        self._unsigned("first-step coefficients")
         if not law.matrix:
             raise NotImplementedError("first-step coefficients of Muon on a vector")
         from .newton_schulz import NEWTON_SCHULZ_STEPS
@@ -775,6 +817,7 @@ class Orthogonal(Transform):
         """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
         rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
         1 + rho (n - r) / r."""
+        self._unsigned("action ratio")
         if law.x is None:
             return 1.0
         r = min(law.rows, law.cols)
@@ -782,15 +825,21 @@ class Orthogonal(Transform):
 
     def momentum_filter(self, betas):
         mu = self.momentum
-        return 1 + mu, mu, mu            # Nesterov on the gradient sequence
+        return (1 + mu, mu, mu) if self.nesterov else (1.0, 1.0, mu)     # Nesterov / heavy ball
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map
-        return correlation_map(rows, cols)
+        f = correlation_map(rows, cols)
+        if not self.sign:
+            return f
+        import numpy as np
+        # Sign's exact entry map, then Newton-Schulz's Gaussian map on the sign matrices (an approximation: their
+        # i.i.d. entries share the Gaussian spectrum only by universality); the null measures it (`null_map_sampler`)
+        return lambda rho: f(2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0)))
 
     def null_map_sampler(self):
         from .newton_schulz import orthogonalise        # the higher-chaos table is for one shape
-        return orthogonalise
+        return (lambda g: orthogonalise(g.sign())) if self.sign else orthogonalise
 
     def full_rank(self):
         return dataclasses.replace(self, rank="full")

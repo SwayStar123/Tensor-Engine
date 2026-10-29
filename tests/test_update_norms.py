@@ -3,6 +3,7 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 `update_norms.clip_factor`): their rules, their execution against the closed forms, and the engine's view of them.
 
 """
+import dataclasses
 import math
 from fractions import Fraction
 
@@ -15,8 +16,11 @@ from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, e
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
-                                        score_clip_factors)
+from tensor_engine.calculus import SIGN_FULL_RANK, SIGN_RANK_ONE_MOMENTUM
+from tensor_engine.exponents import mono_min
+from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
+                                        ENTRY_MOMENTS_SPREAD, NORMUON, POST_MOMENT_SHARED_DAMPING, Balanced,
+                                        PostSecondMoment, UnitRMS, clip_factor, score_clip_factors)
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -307,6 +311,196 @@ def test_frontier_assignments_derive_and_run():
         _train(model, EngineOptimizer(groups), steps=3)
         assert all(torch.isfinite(p).all() for p in model.params.values())
         assert any(not torch.equal(before[k], p) for k, p in model.params.items())
+
+
+# ----- PostSecondMoment: NorMuon and AdaMuon -----------------------------------------------------------------------
+
+def _paper_step(g, state, beta, block, sign, eps=1e-8):
+    """NorMuon's Algorithm 1 (normuon main.tex:279-284) or AdaMuon's (adamuon sec/1.intro.tex:36-40) written out:
+    heavy-ball M (NorMuon's EMA differs by a scale Newton-Schulz removes), NS(M) or NS(Sign(M)), the zero-initialised
+    EMA of the squared entries (averaged over each row for NorMuon), O / (sqrt(V) + eps), times 0.2 sqrt(mn) / ||O||_F."""
+    from tensor_engine.newton_schulz import orthogonalise
+    state["m"] = beta * state.get("m", torch.zeros_like(g)) + g
+    o = orthogonalise(state["m"].sign() if sign else state["m"], eps=eps)
+    square = o.square().mean(dim=1, keepdim=True) if block == "in" else o.square()
+    state["v"] = beta * state.get("v", torch.zeros_like(square)) + (1 - beta) * square
+    o = o / (state["v"].sqrt() + eps)
+    return 0.2 * math.sqrt(o.numel()) / o.norm() * o
+
+
+@pytest.mark.parametrize("chain, block, sign", [(NORMUON, "in", False), (ADAMUON, "entry", True)],
+                         ids=["normuon", "adamuon"])
+def test_executed_normuon_and_adamuon_are_the_published_algorithms(chain, block, sign):
+    gen = torch.Generator().manual_seed(3)
+    transform, ours, paper = chain.transform, {}, {}
+    for t in range(1, 6):
+        g = torch.randn(24, 40, generator=gen, dtype=torch.double)
+        u = transform.execute(g, ours, t, (0.9, 0.99), 1e-8)
+        assert torch.allclose(u, _paper_step(g, paper, 0.95, block, sign), rtol=1e-9, atol=1e-12)
+        assert u.square().mean().sqrt().item() == pytest.approx(0.2)
+
+
+def test_post_moment_rank_one_gradients_give_rank_one_steps():
+    """Fresh rank-one gradients a b^T every step: NorMuon's step is a row rescaling of Muon's (Sign(a) (sqrt(n) b)^T up
+    to the history in V: rank one), AdaMuon's is the sign outer product exactly (Newton-Schulz of a rank-one Sign(M)
+    has entries of one magnitude, so V is a scalar). Without the sign the entrywise V mixes the steps' magnitudes and
+    the step is no longer rank one: why the entrywise normaliser's rank cap is exact for Sign-Muon only."""
+    gen = torch.Generator().manual_seed(5)
+    rows, cols = 16, 24
+    inner = Orthogonal(rank="one", momentum=0.0, nesterov=False)
+    unsigned = PostSecondMoment(inner, "entry")
+    states = {name: {} for name in ("normuon", "adamuon", "unsigned")}
+    second = lambda m: (lambda s: (s[1] / s[0]).item())(torch.linalg.svdvals(m))
+    for t in range(1, 5):
+        a, b = torch.randn(rows, 1, generator=gen, dtype=torch.double), torch.randn(1, cols, generator=gen,
+                                                                                      dtype=torch.double)
+        g = a @ b
+        row = PostSecondMoment(inner, "in").execute(g, states["normuon"], t, (0.9, 0.99), 1e-12)
+        signed = PostSecondMoment(dataclasses.replace(inner, sign=True), "entry", beta=None).execute(
+            g, states["adamuon"], t, (0.9, 0.99), 1e-12)
+        free = unsigned.execute(g, states["unsigned"], t, (0.9, 0.99), 1e-12)
+        outer = a.sign() @ b.sign()
+        assert second(row) < 1e-9 and torch.equal(row.sign(), outer)
+        assert torch.allclose(signed / signed.abs().max(), outer, atol=1e-9)
+        if t > 1:
+            assert second(free) > 1e-2
+    assert PostSecondMoment(Orthogonal(rank="one"), "entry").structure == "aligned"
+
+
+def _post_moment_sizes(t, rank, sizes, steps=3):
+    """(entry RMS, RMS of sqrt(V)) of ``t``'s executed step after ``steps`` fresh full-rank or rank-one gradients."""
+    entries, roots = [], []
+    for size in sizes:
+        gen = torch.Generator().manual_seed(size)
+        state = {}
+        for step in range(1, steps + 1):
+            g = (torch.randn(size, size, generator=gen, dtype=torch.double) if rank == "full" else
+                 torch.randn(size, 1, generator=gen, dtype=torch.double)
+                 @ torch.randn(1, size, generator=gen, dtype=torch.double))
+            u = t.execute(g, state, step, (0.9, 0.99), 1e-30)
+        entries.append(u.square().mean().sqrt().item())
+        roots.append(state["v"].mean().sqrt().item())
+    return entries, roots
+
+
+def _slope(sizes, ys):
+    import numpy as np
+    return float(np.polyfit(np.log(sizes), np.log(ys), 1)[0])
+
+
+def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_entry_scale():
+    """The scaling claims against the executed step at several sizes: the normalised entries are O(1) (within the
+    bound sqrt(1 / (1 - beta)), flat over the sizes) for full-rank and rank-one momenta, and sqrt(V), what eps is added
+    to, scales like Muon's entries (the engine's eps exponent): n^-1/2 at full rank, n^-1 for a rank-one square
+    matrix (momentum 0: M = G stays rank one)."""
+    sizes = (32, 64, 128, 256)
+    for rank, inner_slope, momentum in (("full", -0.5, 0.95), ("one", -1.0, 0.0)):
+        for block, sign in (("in", False), ("entry", True)):
+            t = PostSecondMoment(Orthogonal(rank=rank, sign=sign, momentum=momentum), block)
+            entries, roots = _post_moment_sizes(t, rank, sizes)
+            assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
+            assert _slope(sizes, roots) == pytest.approx(inner_slope, abs=0.05), (rank, block, roots)
+            g_, fan = Mono.of(gradient=1), n
+            assert t.entry(g_, fan, fan) == ONE
+            assert t.eps(g_, fan, fan) == (n * F(inner_slope) if sign else mono_min((n * F(inner_slope),
+                                                                                    Orthogonal().eps(g_, fan, fan))))
+
+
+def test_sign_spreads_a_momentum_of_rank_one_gradients():
+    """`SIGN_RANK_ONE_MOMENTUM`: once the momentum holds two rank-one terms, Sign(M) is no longer rank one and
+    Newton-Schulz spreads it, so AdaMuon's sqrt(V) follows full-rank entries (n^-1/2), not the rank-one n^-1 the rule
+    reads; NorMuon's (no sign) stays rank one."""
+    sizes = (32, 64, 128, 256)
+    _, signed = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one", sign=True), "entry"), "one", sizes)
+    _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "in"), "one", sizes)
+    assert _slope(sizes, signed) > -0.6 and _slope(sizes, unsigned) == pytest.approx(-1.0, abs=0.05)
+    assert SIGN_RANK_ONE_MOMENTUM in Orthogonal(rank="one", sign=True).assumes
+
+
+def test_post_moment_rules_and_settings():
+    """Structure and cap follow the block (a diagonal rescaling keeps them; entrywise refuses a rank-capped flat
+    inner), the block swaps with the stored orientation, memory is fixed, vectors run Adam, Sign(M) refuses a
+    growing rank, and the composites are registered under their names with their assumptions."""
+    rank = Mono.of(seq=1)
+    assert PostSecondMoment(Orthogonal(rank=rank), "in").cap == rank
+    assert PostSecondMoment(Orthogonal(rank=rank), "in").structure == "flat"
+    with pytest.raises(ValueError, match="rank-capped"):
+        PostSecondMoment(Orthogonal(rank=rank), "entry")
+    with pytest.raises(ValueError, match="sign=True"):
+        Orthogonal(rank=rank, sign=True)
+    with pytest.raises(ValueError):
+        PostSecondMoment(block="row")
+    assert PostSecondMoment(block="in").transposed() == PostSecondMoment(block="out")
+    assert PostSecondMoment().memory_class == "fixed" and PostSecondMoment().vectors() == Elementwise(memory_class="fixed")
+    with pytest.raises(ValueError, match="incompatible memory"):
+        PostSecondMoment(Elementwise()).memory_class
+    assert transform_named("muon_in_moment_rms") == NORMUON.transform
+    assert transform_named("sign_muon_entry_moment_rms") == ADAMUON.transform
+    full = PostSecondMoment(Orthogonal(sign=True))
+    assert SIGN_FULL_RANK in full.assumes and ENTRY_MOMENTS_SPREAD in full.assumes
+    assert BLOCK_MOMENTS_COMPARABLE in PostSecondMoment(block="in").assumes
+    assert POST_MOMENT_SHARED_DAMPING in NORMUON.transform.assumes
+    assert ENTRY_MOMENTS_SPREAD not in PostSecondMoment(Orthogonal(rank="one")).assumes
+    assert Orthogonal(sign=True).below_damping_degree() is None and Orthogonal().below_damping_degree() == 1
+    assert Orthogonal(nesterov=False).momentum_filter(None) == (1.0, 1.0, 0.95)
+
+
+def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
+    """O(1) entries with Muon's action: at rank one the aligned (muP-Adam) lr, n^-1 on a hidden matrix; at full rank
+    the flat action's n^-1/2 (Muon's lr times its entry scale sqrt(n): the published 0.2 sqrt(max) form)."""
+    graph = mlp()
+    assert lrs(graph, NORMUON)["W_h1"] == lrs(graph, ADAMUON)["W_h1"] == lrs(graph, ADAM)["W_h1"] == -n
+    full = Chain(UnitRMS(PostSecondMoment(Orthogonal(), "in"), by="actual"))
+    assert lrs(graph, full)["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"]
+
+
+@pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
+def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain):
+    """`test_mlp_width` measures the first step, where AdaMuon's Sign(M) of a rank-one gradient is exactly rank one;
+    at step 4 its momentum holds four terms and Sign(M) is spread (`SIGN_RANK_ONE_MOMENTUM`), yet every per-step
+    change still follows the aligned rules."""
+    from tensor_engine.model_zoo.models import mlp as zoo_mlp
+    from tensor_engine.validate import conformance, expected_quantities, measured
+    checks = conformance(zoo_mlp(), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=4, step=4)
+    assert measured(checks) == expected_quantities(zoo_mlp())
+    assert [str(c) for c in checks if c.exceeds(0.15)] == []
+
+
+@pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
+def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
+    """Derive, parameterize and train through `EngineOptimizer` on the MLP and the transformer: every matrix runs the
+    composite with the rank its uses give and vectors run Adam, and each matrix's first step moves it by exactly
+    its derived lr times 0.2 RMS (the executed alignment)."""
+    from tensor_engine.model_zoo.models import mlp as zoo_mlp
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.validate import _inputs, _objective
+    for graph, base, depth in ((zoo_mlp(), {"in": 16, "hidden": 32, "out": 8}, {}),
+                               (deep_transformer(modern=True),
+                                {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"stream": 2})):
+        d = derive_for(graph, chain, init_independent_of=("depth",))
+        torch.manual_seed(0)
+        shape = Shape(base, {"width": 2.0, "depth": 1.0}, depth)
+        model = GraphModel(graph, d, parameterize(d, chain), shape)
+        groups = param_groups(model, 1e-2, 1e-8, optimizer=chain)
+        for group in groups:
+            (p,) = group["params"]
+            if p.dim() >= 2:
+                assert isinstance(group["transform"], UnitRMS) and group["transform"].inner.inner.rank == "one"
+            else:
+                assert group["transform"] == Elementwise(memory_class="fixed")
+        before = {k: p.detach().clone() for k, p in model.params.items()}
+        opt = EngineOptimizer(groups)
+        logits, _ = model(None, inputs=_inputs(graph, shape, 4, 8))
+        sum(_objective(t, y, None, 4) for t, y in zip(graph.loss_inputs, logits)).backward()
+        opt.step()
+        for group in groups:
+            (p,) = group["params"]
+            if p.dim() >= 2 and p.grad is not None and p.grad.abs().max() > 0:
+                key = next(k for k, q in model.params.items() if q is p)
+                step = (p.detach() - before[key]).square().mean().sqrt().item()
+                assert step == pytest.approx(0.2 * group["lr"], rel=1e-4), key
 
 
 # ----- QK-Clip -------------------------------------------------------------------------------------------------------

@@ -13,7 +13,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import DUAL, Graph, Mono, derive, parameterize
+from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
@@ -140,12 +140,13 @@ ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow
 
 
 @pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
-@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
     # the head's per-step change approaches its width-independent limit only from below at these
-    # small widths (as the MLP's W_out does, flat by width ~1000)
+    # small widths (as the MLP's W_out does, flat by width ~1000); AdaMuon's falls further (slope ~-0.6): Sign of its
+    # 4-position gradient is spread, not rank one (`calculus.SIGN_RANK_ONE_MOMENTUM`)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert off(checks, 0.3, expected={("delta", "unembed")}) == []
 
