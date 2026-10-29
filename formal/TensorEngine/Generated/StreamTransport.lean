@@ -24,14 +24,14 @@ def stream_transport_rotation_summation_identity : Prop :=
         ∑ j ∈ Finset.range n, StreamTransport.seg A (j + 2) (n - 1 - j) *
           ((A (j + 1) - 1) * W (j + 1) - W (j + 1) * (A j - 1)) * StreamTransport.seg A 0 j
 
-/-- For independent integrable random elements A_j of a second-countable Banach algebra with its Borel sigma-algebra, E A_j = lam 1, lam != 0, and g(l,m) = |lam|^-(m-l) ||A_(m-1)...A_l||: E sup_(l<=m<=L) g(l,m)^2 <= 16 E g(0,L)^2 (Doob over intervals at p = 2). Item 1's moving frame, which supplies independence and the scalar mean, is a hypothesis.
+/-- For independent integrable random elements A_j of a second-countable Banach algebra with its Borel sigma-algebra, E A_j = lam 1, lam != 0, and g(l,m) = |lam|^-(m-l) ||A_(m-1)...A_l||: for every real p > 1, E sup_(l<=m<=L) g(l,m)^p <= (p/(p-1))^(2p) E g(0,L)^p (Doob over intervals). Item 1's moving frame, which supplies independence and the scalar mean, is a hypothesis.
     Used by: research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Init suffix bound item 2). -/
 def stream_transport_doob_intervals_identity : Prop :=
   ∀ {Ω R : Type} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ] [NormedRing R] [NormedAlgebra ℝ R]
     [CompleteSpace R] [MeasurableSpace R] [BorelSpace R] [SecondCountableTopology R] (A : ℕ → Ω → R) (lam : ℝ),
     (∀ j, Measurable (A j)) → ProbabilityTheory.iIndepFun A μ → (∀ j, Integrable (A j) μ) → lam ≠ 0 →
-    (∀ j, ∫ ω, A j ω ∂μ = lam • (1 : R)) → ∀ L : ℕ,
-    ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (StreamTransport.gnorm A lam l m ω ^ 2) ∂μ ≤
-      16 * ∫⁻ ω, ENNReal.ofReal (StreamTransport.gnorm A lam 0 L ω ^ 2) ∂μ
+    (∀ j, ∫ ω, A j ω ∂μ = lam • (1 : R)) → ∀ (p : ℝ), 1 < p → ∀ L : ℕ,
+    ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (StreamTransport.gnorm A lam l m ω ^ p) ∂μ ≤
+      ENNReal.ofReal ((p / (p - 1)) ^ (2 * p)) * ∫⁻ ω, ENNReal.ofReal (StreamTransport.gnorm A lam 0 L ω ^ p) ∂μ
 
 end TensorEngine

@@ -1,7 +1,7 @@
 /- Init-suffix item 2 ("Doob over intervals") of `docs/research/hdepth_one_step.md` for products of independent
    integrable random elements of a second-countable Banach algebra with its Borel σ-algebra (e.g. finite-dimensional
    operators, or matrices with an operator norm and `borel`), with scalar mean `λ 1`, `λ ≠ 0`: the Jensen and
-   independence steps that feed `lintegral_sup_interval_sq_le`. -/
+   independence steps that feed `lintegral_sup_interval_rpow_le`. -/
 import TensorEngine.Proofs.StreamTransport.Doob
 import TensorEngine.Proofs.StreamTransport.Insertion
 import Mathlib.Probability.Independence.Integration
@@ -175,25 +175,30 @@ lemma measurable_gnorm {l m a : ℕ} (hal : a ≤ l) (hlm : l ≤ m) :
 
 /-- **Doob over intervals for independent products.** Let `A_j` be independent, integrable random elements of a
 second-countable Banach algebra with its Borel σ-algebra (e.g. finite-dimensional operators, or matrices with an
-operator norm and `borel`), with `E A_j = λ 1`, `λ ≠ 0`, and `g(l,m) = |λ|^-(m-l) ||A_(m-1)...A_l||`. Then
-`E sup_(l <= m <= L) g(l,m)² <= 16 E g(0,L)²`. Only `j < L` enter; a family of `L` factors is padded with the
-constants `λ 1` for `j >= L`. Init-suffix item 2 of `docs/research/hdepth_one_step.md` at `p = 2`, with `A_j` the
-moving-frame block maps `Ã_j` (`NORMALIZED_STREAM_TRANSPORT`, the supremum over intervals); the independence of the
-`Ã_j` (item 1) is the hypothesis `iIndepFun`. -/
-theorem lintegral_sup_interval_sq_le_of_iIndep (hA : ∀ j, Measurable (A j)) (hind : iIndepFun A μ)
-    (hint : ∀ j, Integrable (A j) μ) (hlam : lam ≠ 0) (hmean : ∀ j, μ[A j] = lam • (1 : R)) (L : ℕ) :
-    ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (gnorm A lam l m ω ^ 2) ∂μ ≤
-      16 * ∫⁻ ω, ENNReal.ofReal (gnorm A lam 0 L ω ^ 2) ∂μ := by
-  by_cases hfin : ∫⁻ ω, ENNReal.ofReal (gnorm A lam 0 L ω ^ 2) ∂μ = ⊤
-  · rw [hfin, ENNReal.mul_top (by norm_num)]
+operator norm and `borel`), with `E A_j = λ 1`, `λ ≠ 0`, and `g(l,m) = |λ|^-(m-l) ||A_(m-1)...A_l||`. Then, for every
+`p > 1`, `E sup_(l <= m <= L) g(l,m)^p <= (p/(p-1))^(2p) E g(0,L)^p` (both sides may be infinite). Only `j < L` enter;
+a family of `L` factors is padded with the constants `λ 1` for `j >= L`. Init-suffix item 2 of
+`docs/research/hdepth_one_step.md`, with `A_j` the moving-frame block maps `Ã_j` (`NORMALIZED_STREAM_TRANSPORT`, the
+supremum over intervals); the independence of the `Ã_j` (item 1) is the hypothesis `iIndepFun`. -/
+theorem lintegral_sup_interval_rpow_le_of_iIndep (hA : ∀ j, Measurable (A j)) (hind : iIndepFun A μ)
+    (hint : ∀ j, Integrable (A j) μ) (hlam : lam ≠ 0) (hmean : ∀ j, μ[A j] = lam • (1 : R)) {p : ℝ} (hp : 1 < p)
+    (L : ℕ) :
+    ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (gnorm A lam l m ω ^ p) ∂μ ≤
+      ENNReal.ofReal ((p / (p - 1)) ^ (2 * p)) * ∫⁻ ω, ENNReal.ofReal (gnorm A lam 0 L ω ^ p) ∂μ := by
+  have hg0 : ∀ l m ω, 0 ≤ gnorm A lam l m ω := fun l m ω => by unfold gnorm; positivity
+  have hp0 : 0 < p := one_pos.trans hp
+  by_cases hfin : ∫⁻ ω, ENNReal.ofReal (gnorm A lam 0 L ω ^ p) ∂μ = ⊤
+  · rw [hfin, ENNReal.mul_top (by simp; positivity)]
     exact le_top
   have hgi := gnorm_integrable (μ := μ) hA hind hint hmean
   have hY : Integrable (runMax (fun l => gnorm A lam l L) L) μ :=
     memLp_one_iff_integrable.1 (memLp_runMax
       (fun l hl => (measurable_gnorm (Nat.zero_le l) hl).mono (window_le hA 0 L) le_rfl)
-      (fun l ω => by unfold gnorm; positivity) fun l _ => memLp_one_iff_integrable.2 (hgi l L))
-  refine lintegral_sup_interval_sq_le (𝓕 := prefixFiltration hA) (𝓖 := suffixFiltration hA L)
-    (fun l m ω => by unfold gnorm; positivity)
+      (hg0 · L) fun l _ => memLp_one_iff_integrable.2 (hgi l L))
+  have habs : ∀ ω, |gnorm A lam 0 L ω| = gnorm A lam 0 L ω := fun ω => abs_of_nonneg (hg0 0 L ω)
+  rw [show ∫⁻ ω, ENNReal.ofReal (gnorm A lam 0 L ω ^ p) ∂μ = ∫⁻ ω, ENNReal.ofReal (|gnorm A lam 0 L ω| ^ p) ∂μ by
+    simp_rw [habs]]
+  refine lintegral_sup_interval_rpow_le (𝓕 := prefixFiltration hA) (𝓖 := suffixFiltration hA L) hp hg0
     (fun l hl => (measurable_gnorm (Nat.zero_le l) hl).stronglyMeasurable) ?_ ?_
     (fun l m hlm hmL => (gnorm_le_condExp_forward hA hind hint hlam hmean hlm hmL).trans
       (condExp_mono (hgi l L) hY (ae_of_all _ (le_runMax (fun l => gnorm A lam l L) (hlm.trans hmL)))))
@@ -204,9 +209,12 @@ theorem lintegral_sup_interval_sq_le_of_iIndep (hA : ∀ j, Measurable (A j)) (h
   · show StronglyMeasurable[window A (L - L) L] _
     rw [Nat.sub_self]
     exact (measurable_gnorm le_rfl (Nat.zero_le L)).stronglyMeasurable
-  · have hm := ((measurable_gnorm (A := A) (lam := lam) le_rfl (Nat.zero_le L)).mono (window_le hA 0 L)
-      le_rfl).aestronglyMeasurable (μ := μ)
-    refine (memLp_two_iff_integrable_sq hm).2 ⟨(hm.pow 2), ?_⟩
-    exact (hasFiniteIntegral_iff_ofReal (ae_of_all _ fun ω => sq_nonneg _)).2 (lt_top_iff_ne_top.2 hfin)
+  · have hm := (measurable_gnorm (A := A) (lam := lam) le_rfl (Nat.zero_le L)).mono (window_le hA 0 L) le_rfl
+    rw [← integrable_norm_rpow_iff hm.aestronglyMeasurable (ENNReal.ofReal_pos.2 hp0).ne' ENNReal.ofReal_ne_top,
+      ENNReal.toReal_ofReal hp0.le]
+    refine ⟨(hm.norm.pow_const p).aestronglyMeasurable, ?_⟩
+    simp_rw [Real.norm_eq_abs, habs]
+    exact (hasFiniteIntegral_iff_ofReal (ae_of_all _ fun ω => Real.rpow_nonneg (hg0 0 L ω) p)).2
+      (lt_top_iff_ne_top.2 hfin)
 
 end TensorEngine.StreamTransport
