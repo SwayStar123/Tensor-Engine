@@ -4,7 +4,7 @@
    With the G-var columns below an instruction close, every row quantity of the steps it reads is close. Step t:
    h1_t (Adam on U: products act'(h1_r) dA_r of a bounded factor with a G-var-like one, the Lipschitz Adam map), the
    gain g_t (Adam on g, bounded: `gm_bound`), the RMS moment μ_t (an average, `mom_close`), x1_t = s(μ_t) g_t act(h1_t)
-   (a converging random scalar times a row, `CQ_ev_mul`, s = `NormNet.sN` Lipschitz), the forward outer event, h2_t,
+   (a converging random scalar times a row, `CQ_ev_mul`, s Lipschitz), the forward outer event, h2_t,
    v_t, f_t, ℓ'(f_t) act(h2_t), δh2_t; for t < T the transposed outer event, δx1_t, the radial moment τ_t,
    dA_t = s(μ_t) g_t δx1_t − s(μ_t)³ τ_t act(h1_t) and the gain gradient gG_t = s(μ_t) δx1_t act(h1_t).
    Then every G-var column is close (`gvars_close`). -/
@@ -172,8 +172,8 @@ lemma step_x1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
   have ha : CQ c T Fs Gs (fun u z => aa c u z t) := CQ_comp hhg.1 hc.act
   have hμ : MomClose c T Fs Gs (muI t) :=
     mom_close hc hF hG hRS (fun u z => by rw [psiRow_muI, sq]) ha ha (genPL_aa hc t) fun u z => hBa _
-  have hx : CQ c T Fs Gs (fun u z => NormNet.sN c.εNorm (z (5 * t)) * (gm c u z t * aa c u z t)) :=
-    CQ_ev_mul hc hF hG hRS (e := 5 * t) (Or.inl (by omega)) (by unfold muI; omega) (muI_lt_K ht) hμ hc.sN
+  have hx : CQ c T Fs Gs (fun u z => c.scale (z (5 * t)) * (gm c u z t * aa c u z t)) :=
+    CQ_ev_mul hc hF hG hRS (e := 5 * t) (Or.inl (by omega)) (by unfold muI; omega) (muI_lt_K ht) hμ hc.scale
       (CQ_mul_bdd hc hF hG hRS hhg.2 ha (genPL_gm hc t) hBa0 fun u z => hBa _)
       (genPL_mul (genPL_gm hc t) (genPL_aa hc t))
   refine ⟨hhg.1, hhg.2, close_of_eq ?_ ?_ hx, hμ⟩ <;> funext n Ws i <;> (unfold x1 sc; ring)
@@ -238,11 +238,11 @@ lemma step_bwd {t : ℕ} (ht : t < T) (hS : StepsClose c T Fs Gs t) (hfw : FwdCl
   have hτ : MomClose c T Fs Gs (tauI t) :=
     mom_close hc hF hG hRS (fun u z => by rw [psiRow_tauI]; ring) hgdx ha hgdxPL fun u z => hBa _
   have hs : ∀ {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}, CQ c T Fs Gs q → GenPL q →
-      CQ c T Fs Gs fun u z => NormNet.sN c.εNorm (z (5 * t)) * q u z := fun hq hqPL =>
-    CQ_ev_mul hc hF hG hRS (Or.inl (by omega)) (by unfold muI; omega) (muI_lt_K ht.le) hfw.2.2.2.1 hc.sN hq hqPL
+      CQ c T Fs Gs fun u z => c.scale (z (5 * t)) * q u z := fun hq hqPL =>
+    CQ_ev_mul hc hF hG hRS (Or.inl (by omega)) (by unfold muI; omega) (muI_lt_K ht.le) hfw.2.2.2.1 hc.scale hq hqPL
   have hsPL : ∀ {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}, GenPL q →
-      GenPL fun u z => NormNet.sN c.εNorm (z (5 * t)) * q u z := fun hq =>
-    genPL_mul (genPL_comp (genPL_ev _) hc.sN) hq
+      GenPL fun u z => c.scale (z (5 * t)) * q u z := fun hq =>
+    genPL_mul (genPL_comp (genPL_ev _) hc.scale) hq
   have hτa : CQ c T Fs Gs (fun u z => id (z (5 * t + 4)) * aa c u z t) :=
     CQ_ev_mul hc hF hG hRS (Or.inr (Or.inr (by omega))) (by unfold tauI; omega) (tauI_lt_K ht) hτ lip_id ha
       (genPL_aa hc t)

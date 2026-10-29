@@ -11,6 +11,9 @@ namespace TensorEngine
 #print axioms norm_mlp_adam_t_steps_limit_identity_holds
 #print axioms norm_mlp_adam_pivots_identity_holds
 #print axioms norm_mlp_adam_tanh_logistic_identity_holds
+#print axioms norm_mlp_adam_eps0_limit_identity_holds
+#print axioms norm_mlp_adam_eps0_pivots_identity_holds
+#print axioms norm_mlp_adam_tanh_eps0_identity_holds
 #print axioms norm_mlp_adam_moments_executed_identity_holds
 #print axioms norm_mlp_adam_parameters_executed_identity_holds
 #print axioms norm_mlp_adam_gradient_factorization_identity_holds

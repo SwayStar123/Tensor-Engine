@@ -7,6 +7,7 @@ import TensorEngine.Proofs.NetLaw.AdamBatch
 import TensorEngine.Proofs.NetLaw.Batch
 import TensorEngine.Proofs.NetLaw.MuonBatch
 import TensorEngine.Proofs.NormAdam.Tanh
+import TensorEngine.Proofs.NormAdam.Eps0
 import TensorEngine.Proofs.AdamRelu.Cfg
 
 namespace TensorEngine
@@ -182,6 +183,41 @@ def norm_mlp_adam_tanh_network_law_identity : Prop :=
       Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |(∑ i, f fun d =>
           Programs.NormAdamExec.stateQ c (Programs.NormAdamExec.run c (Programs.NormAdam.netState c θ) (sel d).2) (sel d).1 i) / n
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
+        Filter.atTop (nhds 0))
+
+/-- The conclusion of `norm_mlp_adam_eps0_limit` under the iid NETWORK law (`netLawD 2`, gain γ, zero Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away from 0 on a half-line, nonzero pivots of every clipped program `NormAdamExec.clip c δ`): some δ > 0 lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the output and every degree-1 pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps converge in probability to the limit of `clip c δ`. Proof: the transport of `norm_mlp_adam_t_steps_network_law` (`NormAdamExec.out_netLaw`, `avg_netLaw`) applied to `norm_mlp_adam_eps0_limit`. Non-vacuity: `norm_mlp_adam_tanh_eps0_network_law`.
+    Used by: the limit of `norm_mlp_adam_eps0_limit` (ε_norm = 0 included) for the network's own iid-Gaussian initialization. -/
+def norm_mlp_adam_eps0_network_law_identity : Prop :=
+  ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 ≤ c.εNorm →
+    (∃ y₀ m : ℝ, 0 < m ∧ ∀ y, y₀ ≤ y → m ≤ |c.act y|) →
+    (∀ δ : ℝ, 0 < δ → Programs.NormAdamExec.AllPivots (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T)) →
+    ∃ δ : ℝ, 0 < δ ∧
+    (∀ t : ℕ, t ≤ T → δ < ∫ ξ, Programs.NormAdamExec.aa (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t ^ 2 ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ∧
+    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdamExec.run c (Programs.NormAdam.netState c θ) t)
+        - ∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t * c.act (Programs.NormAdamExec.h2 (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |(∑ i, f fun d =>
+          Programs.NormAdamExec.stateQ c (Programs.NormAdamExec.run c (Programs.NormAdam.netState c θ) (sel d).2) (sel d).1 i) / n
+        - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ (Programs.NormAdamExec.clip c δ) (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
+        Filter.atTop (nhds 0))
+
+/-- For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε_Adam > 0, ε_norm ≥ 0 (ε_norm = 0 included), any gain learning rate η_G, every T: the conclusion of `norm_mlp_adam_eps0_network_law`. No hypothesis beyond these hyperparameter ranges (discharged as in `norm_mlp_adam_tanh_eps0`).
+    Used by: non-vacuity of `norm_mlp_adam_eps0_network_law`. -/
+def norm_mlp_adam_tanh_eps0_network_law_identity : Prop :=
+  ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 ≤ εN →
+    let c := Programs.NormAdamExec.tanhCfg η β₁ β₂ εA εN γ ηG
+    ∃ δ : ℝ, 0 < δ ∧
+    (∀ t : ℕ, t ≤ T → δ < ∫ ξ, Programs.NormAdamExec.aa (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t ^ 2 ∂(Programs.stdPi (Programs.NormAdamExec.K T))) ∧
+    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.NormAdam.outN c (Programs.NormAdamExec.run c (Programs.NormAdam.netState c θ) t)
+        - ∫ ξ, Programs.NormAdamExec.vv (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t * c.act (Programs.NormAdamExec.h2 (Programs.NormAdamExec.clip c δ) (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) t) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|}) Filter.atTop (nhds 0)) ∧
+    (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |(∑ i, f fun d =>
+          Programs.NormAdamExec.stateQ c (Programs.NormAdamExec.run c (Programs.NormAdam.netState c θ) (sel d).2) (sel d).1 i) / n
+        - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ (Programs.NormAdamExec.clip c δ) (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ) (Programs.NormAdamExec.zStar (Programs.NormAdamExec.clip c δ) T (Programs.NormAdamExec.Fstar (Programs.NormAdamExec.clip c δ) T) (Programs.NormAdamExec.Gstar (Programs.NormAdamExec.clip c δ) T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
         Filter.atTop (nhds 0))
 
 /-- The convergences of `norm_mlp_executed_limits` under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), trained on x0 = (1, 0) by t ≤ T executed μP SGD steps of the RMS-normalised MLP (`NormNet.runN`, the step of `NormNet.stateN` from any weights). Same hypotheses: act, act', ℓ' Lipschitz, act' bounded, norm eps ε > 0; any η, γ. Then the output f_t → f*_t, the norm input's mean square ms(a_t) → μ*, the norm output's ms(x1_t) → γ² μ*/(μ* + ε), the gradient arriving at the norm ms(γ δx1_t) → υ*, ⟨γ δx1_t, a_t⟩_n → τ*, and the gradient leaving it ms(dA_t) → D* (`NormNet.dAStar`), in probability. Proof: `stateN` is `runN` from the program's first two G-vars, the Gaussian columns of blocks 1 and 2 (`NormNet.RwN_eq_gaussianColumn`); each observable is a measurable function of the state that ignores U's second column at x0 (`NormNet.runN_replace_second`); `netLaw_tendsto_cols` transports (`NormNet.cvP_netLaw_of_stateN`). Non-vacuity: `norm_mlp_tanh_network_law`.

@@ -3,7 +3,7 @@
 
    As for `AdamMlp`: the row u and the events z are functions U v, Zs v of a vector v with pseudo-Lipschitz
    coordinates; every row function at step t is pseudo-Lipschitz in v as soon as the events it reads are. The norm
-   enters through the scale `NormNet.sN ε` of the RMS event, Lipschitz for ε > 0 (`NormNet.sN_lip`). -/
+   enters through the program's scale of the RMS event (the network's `NormNet.sN ε`, Lipschitz for ε > 0). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormAdam.Congr
 import TensorEngine.Proofs.Programs.Adam.IdealPL
@@ -18,8 +18,8 @@ namespace TensorEngine.Programs.NormAdamExec
 
 open GenX Limits
 
-/-- Regularity of the configuration: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, positive Adam and
-    norm epsilons. -/
+/-- Regularity of the program: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, positive Adam epsilon, a
+    Lipschitz positive norm scale (for the network's program: ε_norm > 0, `reg_ofNet_iff`). -/
 structure Reg (c : Cfg) : Prop where
   act : Lip c.act
   dact : Lip c.dact
@@ -29,7 +29,8 @@ structure Reg (c : Cfg) : Prop where
   β₂pos : 0 < c.β₂
   β₂lt : c.β₂ < 1
   εAdam : 0 < c.εAdam
-  εNorm : 0 < c.εNorm
+  scale : Lip c.scale
+  scalePos : ∀ m, 0 < c.scale m
 
 variable {c : Cfg}
 
@@ -37,7 +38,16 @@ variable {c : Cfg}
 lemma Reg.adam (hc : Reg c) : AdamMlp.Reg c.adam :=
   ⟨hc.act, hc.dact, hc.dl, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
 
-lemma Reg.sN (hc : Reg c) : Lip (NormNet.sN c.εNorm) := NormNet.sN_lip hc.εNorm
+lemma sN_pos {ε : ℝ} (hε : 0 < ε) (m : ℝ) : 0 < NormNet.sN ε m :=
+  one_div_pos.2 (Real.sqrt_pos.2 (add_pos_of_nonneg_of_pos (le_max_right _ _) hε))
+
+/-- The network's program is regular iff its Adam part is and ε_norm > 0. -/
+lemma reg_ofNet_iff {c : NormAdam.Cfg} : Reg c ↔ AdamMlp.Reg c.adam ∧ 0 < c.εNorm := by
+  refine ⟨fun hc => ⟨hc.adam, ?_⟩, fun ⟨hc, hε⟩ =>
+    ⟨hc.act, hc.dact, hc.dl, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εpos, NormNet.sN_lip hε, sN_pos hε⟩⟩
+  have h := hc.scalePos 0
+  simp only [Cfg.ofNet_scale, NormNet.sN, max_self, zero_add, one_div, inv_pos] at h
+  exact Real.sqrt_pos.1 h
 
 lemma plx_cube {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Plx f) : Plx fun v => f v ^ 3 :=
   LocPL.congr (fun _ v => by ring) ((hf.mul hf).mul hf)
@@ -49,7 +59,7 @@ variable {m : ℕ} (hc : Reg c) {U Zs : (Fin m → ℝ) → ℕ → ℝ} (hU : �
 include hc hU hZ
 
 omit hU in
-lemma plx_sc {t : ℕ} (h : 5 * t < E) : Plx fun v => sc c (Zs v) t := (hZ _ h).comp hc.sN
+lemma plx_sc {t : ℕ} (h : 5 * t < E) : Plx fun v => sc c (Zs v) t := (hZ _ h).comp hc.scale
 
 omit hc in
 lemma plx_dx {t : ℕ} (h : 5 * t + 3 < E) : Plx fun v => dx c (U v) (Zs v) t :=

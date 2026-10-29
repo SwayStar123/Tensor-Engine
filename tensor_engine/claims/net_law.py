@@ -12,6 +12,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.N
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch",
                 "TensorEngine.Proofs.NormAdam.Tanh",
+                "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -234,19 +235,35 @@ ADAM_MLP_TANH_NETWORK_LAW = Claim(
 )
 
 _N = "Programs.NormAdamExec."
-_NFG = f"({_N}Fstar c T) ({_N}Gstar c T)"
-_NSTAR = f"({_N}uStar c T {_NFG} ξ) ({_N}zStar c T {_NFG} ξ)"
 _NRUN = f"({_N}run c (Programs.NormAdam.netState c θ) t)"
-_NORM_NETLAW = f"""
+
+
+def _nfg(q: str) -> str:
+    return f"({_N}Fstar {q} T) ({_N}Gstar {q} T)"
+
+
+def _nstar(q: str) -> str:
+    return f"({_N}uStar {q} T {_nfg(q)} ξ) ({_N}zStar {q} T {_nfg(q)} ξ)"
+
+
+def _norm_netlaw(q: str) -> str:
+    """The network c from iid weights converges to the limit of program q."""
+    st = _nstar(q)
+    return f"""
   (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.NormAdam.outN c {_NRUN}
-      - ∫ ξ, {_N}vv c {_NSTAR} t * c.act ({_N}h2 c {_NSTAR} t) ∂(Programs.stdPi ({_N}K T))|}}) Filter.atTop (nhds 0)) ∧
+      - ∫ ξ, {_N}vv {q} {st} t * c.act ({_N}h2 {q} {st} t) ∂(Programs.stdPi ({_N}K T))|}}) Filter.atTop (nhds 0)) ∧
   (∀ {{D : ℕ}} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
     Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |(∑ i, f fun d =>
         {_N}stateQ c ({_N}run c (Programs.NormAdam.netState c θ) (sel d).2) (sel d).1 i) / n
-      - ∫ ξ, f (fun d => {_N}trainQ c (sel d).1 (sel d).2 {_NSTAR}) ∂(Programs.stdPi ({_N}K T))|}})
+      - ∫ ξ, f (fun d => {_N}trainQ {q} (sel d).1 (sel d).2 {st}) ∂(Programs.stdPi ({_N}K T))|}})
       Filter.atTop (nhds 0))"""
+
+
+_NFG = _nfg("c")
+_NORM_NETLAW = _norm_netlaw("c")
+_NCLIP = f"({_N}clip c δ)"
 
 NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
     name="norm_mlp_adam_t_steps_network_law",
@@ -282,6 +299,43 @@ NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
     lean_identity=f"""
 ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
   let c := {_N}tanhCfg η β₁ β₂ εA εN γ ηG{_NORM_NETLAW}
+""",
+)
+
+NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_eps0_network_law",
+    used_by="the limit of `norm_mlp_adam_eps0_limit` (ε_norm = 0 included) for the network's own iid-Gaussian initialization",
+    statement=("The conclusion of `norm_mlp_adam_eps0_limit` under the iid NETWORK law (`netLawD 2`, gain γ, zero "
+               "Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away "
+               "from 0 on a half-line, nonzero pivots of every clipped program `NormAdamExec.clip c δ`): some δ > 0 "
+               "lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the output and every degree-1 "
+               "pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps "
+               "converge in probability to the limit of `clip c δ`. Proof: the transport of "
+               "`norm_mlp_adam_t_steps_network_law` (`NormAdamExec.out_netLaw`, `avg_netLaw`) applied to "
+               "`norm_mlp_adam_eps0_limit`. Non-vacuity: `norm_mlp_adam_tanh_eps0_network_law`."),
+    terms=(),
+    lean_identity=f"""
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 ≤ c.εNorm →
+  (∃ y₀ m : ℝ, 0 < m ∧ ∀ y, y₀ ≤ y → m ≤ |c.act y|) →
+  (∀ δ : ℝ, 0 < δ → {_N}AllPivots {_NCLIP} T {_nfg(_NCLIP)}) →
+  ∃ δ : ℝ, 0 < δ ∧
+  (∀ t : ℕ, t ≤ T → δ < ∫ ξ, {_N}aa {_NCLIP} {_nstar(_NCLIP)} t ^ 2 ∂(Programs.stdPi ({_N}K T))) ∧{_norm_netlaw(_NCLIP)}
+""",
+)
+
+NORM_MLP_ADAM_TANH_EPS0_NETWORK_LAW = Claim(
+    name="norm_mlp_adam_tanh_eps0_network_law",
+    used_by="non-vacuity of `norm_mlp_adam_eps0_network_law`",
+    statement=("For tanh with the logistic loss (`NormAdamExec.tanhCfg`) and η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1, "
+               "0 < β₂ < 1, ε_Adam > 0, ε_norm ≥ 0 (ε_norm = 0 included), any gain learning rate η_G, every T: the "
+               "conclusion of `norm_mlp_adam_eps0_network_law`. No hypothesis beyond these hyperparameter ranges "
+               "(discharged as in `norm_mlp_adam_tanh_eps0`)."),
+    terms=(),
+    lean_identity=f"""
+∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 ≤ εN →
+  let c := {_N}tanhCfg η β₁ β₂ εA εN γ ηG
+  ∃ δ : ℝ, 0 < δ ∧
+  (∀ t : ℕ, t ≤ T → δ < ∫ ξ, {_N}aa {_NCLIP} {_nstar(_NCLIP)} t ^ 2 ∂(Programs.stdPi ({_N}K T))) ∧{_norm_netlaw(_NCLIP)}
 """,
 )
 
@@ -562,6 +616,8 @@ CLAIMS: tuple[Claim, ...] = (
     ADAM_MLP_TANH_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
     NORM_MLP_ADAM_TANH_NETWORK_LAW,
+    NORM_MLP_ADAM_EPS0_NETWORK_LAW,
+    NORM_MLP_ADAM_TANH_EPS0_NETWORK_LAW,
     NORM_MLP_T_STEPS_NETWORK_LAW,
     NORM_MLP_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,

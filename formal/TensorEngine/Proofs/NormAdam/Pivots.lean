@@ -1,7 +1,7 @@
 /- The limit pivots of the uses of W in the ideal NormAdam program, by the argument of `AdamMlp.Pivots`: the first
    forward use fI 0 and the first transposed use bI 0 are first-of-class pivots (`GenX.pivot_first_ne`); from then
    on they are later-use pivots (`GenX.pivot_ne_of_dep`). The norm adds requirements: the forward input
-   x1_t = g_t act(h1_t) s(μ_t) must depend on act(h1_t), so the gain must not reach 0 (s(μ) > 0 for ε > 0); and
+   x1_t = g_t act(h1_t) s(μ_t) must depend on act(h1_t), so the gain must not reach 0 (s > 0); and
    since a trained gain moves with the same coordinate as h1_t, the later forward pivots are taken at a row where
    act(h1_(t-1)) = 0 (by the intermediate value theorem: h1 moves its first coordinate by a bounded amount), which
    freezes the gain's newest update. -/
@@ -132,9 +132,6 @@ lemma idealZ_tau : idealZ c Fs Gs u m (5 * t + 4) = m (tauI t) := by
     show (5 * t + 4) / 5 = t by omega]
 
 end Mom
-
-lemma sN_pos {ε : ℝ} (hε : 0 < ε) (m : ℝ) : 0 < NormNet.sN ε m :=
-  one_div_pos.2 (Real.sqrt_pos.2 (add_pos_of_nonneg_of_pos (le_max_right _ _) hε))
 
 /-! ### Shifting one G-var of an ideal row -/
 
@@ -423,7 +420,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         rw [piv_inp, phiRow_fI]
         unfold x1 aa
         rw [h1_zero, gm_zero, piv_row_first c T Fs Gs (k := 0) (by norm_num) (by unfold fI; omega)]
-        exact mul_ne_zero (mul_ne_zero hγ hx0) (sN_pos hc.εNorm _).ne'
+        exact mul_ne_zero (mul_ne_zero hγ hx0) (hc.scalePos _).ne'
     | succ t' =>
         have hj : bI t' < fI (t' + 1) := by unfold bI fI; omega
         have hBp : Piv c T Fs Gs (bI t') := (ih t' (Nat.lt_succ_self t') (by omega)).2 (by omega)
@@ -437,7 +434,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         set Z0 := idealZ c Fs Gs r0 mo
         set a0 := r0 (bI t')
         set s := sc c Z0 t'
-        have hs : s ≠ 0 := (sN_pos hc.εNorm _).ne'
+        have hs : s ≠ 0 := (hc.scalePos _).ne'
         set G0 := gm c r0 Z0 t'
         have hG0 : G0 ≠ 0 := by rw [hG0e]; exact hγ
         set C := aa c r0 Z0 t' * Z0 (5 * t' + 4) * s ^ 3
@@ -477,7 +474,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         unfold x1 aa sc
         rw [idealZ_mu, idealZ_mu, hgm yp, hgm ym]
         intro h
-        have hs1 : NormNet.sN c.εNorm (mo (muI (t' + 1))) ≠ 0 := (sN_pos hc.εNorm _).ne'
+        have hs1 : c.scale (mo (muI (t' + 1))) ≠ 0 := (hc.scalePos _).ne'
         have hG1 : gm c r0 Z0 (t' + 1) ≠ 0 := by rw [hG1e]; exact hγ
         have h2 := hinj (mul_left_cancel₀ hG1 (mul_right_cancel₀ hs1 h))
         rw [hrow yp, hrow ym] at h2

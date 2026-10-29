@@ -19,7 +19,7 @@ namespace TensorEngine.Programs.NormAdamExec
 
 open GenX Limits InProb
 
-variable (c : Cfg) {n : ℕ}
+variable (c : NormAdam.Cfg) {n : ℕ}
 
 section Replace
 

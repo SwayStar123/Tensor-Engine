@@ -17,15 +17,14 @@ namespace TensorEngine.Programs.NormAdamExec
 open GenX Limits
 
 /-- tanh with the logistic loss, gain initial value γ and learning rate ηG. -/
-def tanhCfg (η β₁ β₂ εA εN γ ηG : ℝ) : Cfg :=
+def tanhCfg (η β₁ β₂ εA εN γ ηG : ℝ) : NormAdam.Cfg :=
   ⟨Real.tanh, fun y => 1 - Real.tanh y ^ 2, dlogistic, η, β₁, β₂, εA, εN, γ, ηG⟩
 
 variable {η β₁ β₂ εA εN γ ηG : ℝ}
 
 lemma reg_tanhCfg (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hεA : 0 < εA) (hεN : 0 < εN) :
     Reg (tanhCfg η β₁ β₂ εA εN γ ηG) :=
-  have h := AdamMlp.reg_tanhCfg (η := η) (β₁ := β₁) hβ₂ hβ₂' hεA
-  ⟨h.act, h.dact, h.dl, h.actB, h.dactB, hβ₂, hβ₂', hεA, hεN⟩
+  reg_ofNet_iff.2 ⟨AdamMlp.reg_tanhCfg (η := η) (β₁ := β₁) hβ₂ hβ₂' hεA, hεN⟩
 
 variable (T : ℕ) (hη : η ≠ 0) (hγ : γ ≠ 0) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
   (hεA : 0 < εA) (hεN : 0 < εN)

@@ -4,8 +4,9 @@
    Layout (`K T = 5T + 5`): 0 = h1_0, 1 = v_0, then per step t: `muI t` (host of μ_t = ms(act(h1_t))), `fI t`
    (W forward on x1_t), `oI t` (host of f_t), and for t < T `bI t` (W transposed on δh2_t), `tauI t` (host of
    τ_t = ⟨g_t δx1_t, act(h1_t)⟩_n). Events: 5t = μ_t, 5t + 1 = forward outer term, 5t + 2 = f_t, 5t + 3 = transposed
-   outer term, 5t + 4 = τ_t. The norm scale is `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε), Lipschitz for ε > 0 and
-   equal to the executed 1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
+   outer term, 5t + 4 = τ_t. A program reads the norm through its scale s(μ_t) (`Cfg.scale`); the network's is
+   `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε) (`Cfg.ofNet`, the coercion), Lipschitz for ε > 0 and equal to the executed
+   1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.Run
 import TensorEngine.Proofs.NormLimit.Scale
@@ -18,7 +19,17 @@ namespace TensorEngine.Programs.NormAdamExec
 
 open GenX
 
-abbrev Cfg := TensorEngine.Programs.NormAdam.Cfg
+/-- A program: the network's configuration and the norm scale s(μ) of the RMS moment μ. -/
+structure Cfg extends TensorEngine.Programs.NormAdam.Cfg where
+  scale : ℝ → ℝ
+
+/-- The network's program: s = `NormNet.sN ε_norm`. -/
+@[coe] def Cfg.ofNet (c : NormAdam.Cfg) : Cfg := ⟨c, NormNet.sN c.εNorm⟩
+
+instance : Coe NormAdam.Cfg Cfg := ⟨Cfg.ofNet⟩
+
+@[simp] lemma Cfg.ofNet_toCfg (c : NormAdam.Cfg) : (c : Cfg).toCfg = c := rfl
+@[simp] lemma Cfg.ofNet_scale (c : NormAdam.Cfg) : (c : Cfg).scale = NormNet.sN c.εNorm := rfl
 
 variable (c : Cfg)
 
@@ -40,7 +51,7 @@ def aMat (T : ℕ) (k : ℕ) : Fin (K T + 1) := if IsW k then 0 else ⟨min (k +
 def aTr (k : ℕ) : Bool := decide (2 ≤ k ∧ (k - 2) % 5 = 3)
 
 /-- The norm scale s(μ_t) of step t (μ_t is event 5t). -/
-def sc (z : ℕ → ℝ) (t : ℕ) : ℝ := NormNet.sN c.εNorm (z (5 * t))
+def sc (z : ℕ → ℝ) (t : ℕ) : ℝ := c.scale (z (5 * t))
 
 /-- δx1_t (times n) = g^(bI t) − η yB_t. -/
 def dx (u z : ℕ → ℝ) (t : ℕ) : ℝ := u (bI t) - c.η * z (5 * t + 3)
@@ -141,6 +152,6 @@ abbrev aG (Ws : Idx (K T + 1) n → ℝ) : Fin n → Fin (K T) → ℝ := GenX.g
 abbrev aA (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i => eg (aG c T Ws i)
 abbrev aZ (Ws : Idx (K T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
 def init (Ws : Idx (K T + 1) n → ℝ) : Net n :=
-  NormAdam.netState c (fun i => ![aA c T Ws i 0, 0], blk Ws 0, fun i => aA c T Ws i 1)
+  NormAdam.netState c.toCfg (fun i => ![aA c T Ws i 0, 0], blk Ws 0, fun i => aA c T Ws i 1)
 
 end TensorEngine.Programs.NormAdamExec
