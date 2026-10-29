@@ -4,6 +4,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
+import TensorEngine.Proofs.Programs.NonSmooth.RankPWExample
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
@@ -26,7 +27,7 @@ theorem netsor_piecewise_master_theorem_identity_holds : netsor_piecewise_master
 
 open Programs.GenX.NonSmooth in
 theorem netsor_piecewise_rank_stable_identity_holds : netsor_piecewise_rank_stable_identity :=
-  fun _ _ _ _ _ hφ hψ _ hKO hMF => rankStableG_pw hφ hψ hKO hMF
+  ⟨fun _ _ _ _ _ hφ hψ _ hKO hMF => rankStableG_pw hφ hψ hKO hMF, rankStableG_pw_ae⟩
 
 open Programs.GenX.NonSmooth in
 theorem netsor_piecewise_master_frozen_identity_holds : netsor_piecewise_master_frozen_identity :=

@@ -11,7 +11,10 @@
   (`heads_step2_tokens`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
   inputs (signed dedup). Muon limits on the same frozen route: no pivot or input condition (ε0 > 0 or τ*_w > 0),
   batch and B = 1 trained averages (`muon_batch_limit`, `muon_mlp_trained_averages`). Attention Adam row averages
-  and iid network law (`attention_adam_avg_limit`, `attention_adam_network_law`). iid network laws for every MLP
+  and iid network law (`attention_adam_avg_limit`, `attention_adam_network_law`). Piecewise programs: rank stability
+  from `KinksOK` alone (`netsor_piecewise_rank_stable`), so batch ReLU SGD needs no `NonDegenerateG` and gets trained
+  averages (`batch_relu_mlp_t_steps`, `batch_relu_trained_averages`, and under the network law); witness of a zero
+  pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). iid network laws for every MLP
   program on one transport (`netLawD_tendsto`); Monte Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the

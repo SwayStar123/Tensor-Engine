@@ -11,6 +11,7 @@ from .core import Claim, claim_exports  # noqa: F401
 AREA = "NonSmooth"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
                                  "TensorEngine.Proofs.Programs.Degenerate.Frozen",
+                                 "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
                                  "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -122,6 +123,8 @@ NETSOR_PIECEWISE_MASTER_THEOREM = Claim(
 """,
 )
 
+_AE = f"{NS}.aeMat (fun _ => false) (fun _ => 1) ({NS}.pwFun {NS}.aePhiE) ({NS}.pwFun {NS}.mlpPsiE)"
+
 NETSOR_PIECEWISE_RANK_STABLE = Claim(
     name="netsor_piecewise_rank_stable",
     used_by=("removes the pivot hypothesis of `netsor_piecewise_master_theorem` for programs whose degenerate uses do "
@@ -137,14 +140,28 @@ NETSOR_PIECEWISE_RANK_STABLE = Claim(
                "nonzero slope on an event of probability -> 1, so the rows avoid Gaussian-null sets "
                "(`NonSmooth.colRow_null`; induction over uses, `NonSmooth.exactInProb_pw`). Inputs that read a moment "
                "use the empirical moment at finite width, where the limit relation need not hold: those programs go "
-               "through `netsor_piecewise_master_frozen`."),
+               "through `netsor_piecewise_master_frozen`. Witness (second conjunct, `NonSmooth.rankStableG_pw_ae`): "
+               "g0 = A 1, g1 = W 1[g0 > 0], g2 = W 1[g0 ≥ 0], g3 = W 1. The inputs of g1 and g2 are equal off "
+               "{g0 = 0} and differ on it, so the limit pivot of g2 is zero (Z0 = ξ0 has no atom) and "
+               "`NonDegenerateG` fails; the step inputs are not pseudo-Lipschitz, so `rankStableG_of_momentFree` "
+               "(JointPL) does not apply; it meets every hypothesis above."),
     terms=(),
     lean_identity=f"""
-∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → {NS}.PExpr (a + a)),
+(∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → {NS}.PExpr (a + a)),
   {NS}.PWF eφ → {NS}.PWF eψ → ∀ (K : ℕ),
   {NS}.KinksOK mat tr σ eφ eψ K →
   Programs.GenX.DegMomentFree mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K →
-  Programs.GenX.RankStableG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K
+  Programs.GenX.RankStableG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K) ∧
+((∀ u : Fin 2 → ℝ, {NS}.pwFun {NS}.aePhiE 2 0 u = {NS}.pwFun {NS}.aePhiE 1 0 (fun c => u (Fin.castLE one_le_two c))
+    ↔ u 0 ≠ 0) ∧
+  {NS}.PWF {NS}.aePhiE ∧ {NS}.PWF {NS}.mlpPsiE ∧
+  {NS}.KinksOK {NS}.aeMat (fun _ => false) (fun _ => 1) {NS}.aePhiE {NS}.mlpPsiE 4 ∧
+  Programs.GenX.DegMomentFree {_AE} 4 ∧
+  Programs.cholRec (Programs.cls {NS}.aeMat (fun _ => false))
+    (Programs.GenX.gramG {NS}.aeMat (fun _ => false) (fun _ => 1) ({NS}.pwFun {NS}.aePhiE) 2
+      (Programs.GenX.thetaStarG {_AE} 4 2)) 2 2 = 0 ∧
+  ¬ Programs.GenX.NonDegenerateG {_AE} 4 ∧
+  Programs.GenX.RankStableG {_AE} 4)
 """,
 )
 

@@ -823,7 +823,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   torch, steps nested in preactivations as in training), under `RankStableG` and `KinksOK` (no atom of each kink
   argument under the stage's limit law); averages (also of piecewise tests with no atom at their kinks) and moments
   converge. Direct proof by local regularity (`LocReg`) and an LLN with a random parameter; no smoothing of relu', no
-  operator-norm bound (`netsor_piecewise_master_theorem`). GIA programs have a diagonal limit (`netsor_gia_diagonal_limit`)
+  operator-norm bound (`netsor_piecewise_master_theorem`). Task 12: a moment-free piecewise program with
+  `KinksOK` is rank stable, no `NonDegenerateG` needed (`netsor_piecewise_rank_stable`: a zero-limit-pivot input is
+  an a.e. combination of the earlier ones, exact at finite width off the kinks), so the frozen route applies
+  (`netsor_piecewise_master_frozen`, degree-1 averages and moments). Witness: inputs 1[g0 > 0], 1[g0 ≥ 0] of one
+  matrix, equal off {g0 = 0}, zero pivot, `NonDegenerateG` false (`rankStableG_pw_ae`). GIA programs have a diagonal limit (`netsor_gia_diagonal_limit`)
 - [x] Deep relu MLP at init, forward and backward, every hypothesis discharged (s0, σw ≠ 0): kernels s0²(σw²/2)^l and
   (σw²/2)^(j+1), fraction of active units → ½ (`netsor_relu_mlp_init`)
 - [x] T μP SGD steps with relu (`netsor_relu_mlp_t_steps`): hypotheses only ℓ' Lipschitz and never 0, η ≠ 0;
@@ -946,8 +950,10 @@ network form is restated for every MLP instance, batch programs included (`*_net
   exact executed program with evaluation inputs that do not affect training (`batch_mlp_t_steps_executed`), limit with no
   pivot / rank / nondegeneracy hypothesis (act, act', ℓ' Lipschitz, act' bounded; `batch_mlp_t_steps_free`,
   `batch_mlp_t_steps_executed_free`, `batch_mlp_trained_averages`), tanh + logistic with no hypothesis, any batch incl.
-  repeated inputs and B > d (`batch_mlp_tanh_logistic`). Unequal multiplicities converge to the weighted distinct batch's limit (`batch_mlp_tanh_weighted`). relu (`batch_relu_mlp_t_steps`) assumes `NonDegenerateG` and
-  `KinksOK` (false for repeated inputs; checked numerically only; the step is torch's relu'(0) = 0 convention)
+  repeated inputs and B > d (`batch_mlp_tanh_logistic`). Unequal multiplicities converge to the weighted distinct batch's limit (`batch_mlp_tanh_weighted`). relu (`batch_relu_mlp_t_steps`, task 12)
+  assumes only `KinksOK` (no pivot condition: repeated inputs included; degree-1 tests; every degree under
+  `NonDegenerateG`) and gives trained averages (`batch_relu_trained_averages`). KinksOK has no Lean witness for B > 1;
+  tests check the limit kink mass shrinks like δ at a generic and a repeated batch. The step is torch's relu'(0) = 0
 - [x] RMSNorm / L2 norm (`claims/norm_limit.py`): pre-norm MLP x ↦ ⟨v, act(W x1/√n)⟩/n, x1 = γ a/sqrt(ms(a) + ε)
   (executed `Ops.rmsnormGain`, fixed scalar γ), T μP SGD steps: exact executed program and gradients through the norm
   (`norm_mlp_t_steps_executed`, `norm_mlp_gradient_is_derivative`), limit with no pivots (`norm_mlp_t_steps_limit`);
