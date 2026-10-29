@@ -94,7 +94,7 @@ def test_preflight_fails_when_the_disk_is_too_small(release, monkeypatch):
     monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * GIB))
     problems = _fails()
     assert len(problems) == 1
-    assert "10 GiB free" in problems[0] and "peak checkpoints on 8 nodes" in problems[0]
+    assert "10 GiB free" in problems[0] and "in-flight checkpoints on 8 nodes" in problems[0]
     assert "tokens" not in problems[0]    # the shards already exist
 
 
@@ -104,18 +104,19 @@ def test_preflight_counts_the_shards_while_the_data_is_missing(release, monkeypa
     assert any("GiB tokens" in p and p.startswith("not enough disk") for p in _fails())
 
 
-def test_storage_estimate_sums_what_train_save_writes(monkeypatch):
-    monkeypatch.setattr(check_env, "_shape", lambda stage, arch, variant: [(512, 8)])
-    monkeypatch.setattr(check_env, "_estimate_params", lambda arch, width, depth: 100)
+def test_storage_estimate_counts_only_the_checkpoints_of_runs_in_flight(monkeypatch):
+    shapes = {"llama": [(512, 8), (1024, 8)], "deepseek": [(512, 2)]}
+    params = {(512, 8): 100, (1024, 8): 300, (512, 2): 50}
+    nodes = {(512, 8): 2, (1024, 8): 4, (512, 2): 1}
+    monkeypatch.setattr(check_env, "STAGE_SHAPES", ("W",))
+    monkeypatch.setattr(check_env, "_shape", lambda stage, arch, variant: shapes[arch])
+    monkeypatch.setattr(check_env, "_estimate_params", lambda arch, width, depth: params[(width, depth)])
     monkeypatch.setattr(
-        check_env, "base_config", lambda *args: {"nodes": 2, "parallel": "ddp", "tokens": 10}
+        check_env, "base_config",
+        lambda variant, stage, arch, arm, width, depth, lr, seed: {"nodes": nodes[(width, depth)], "tokens": width},
     )
-    # fp32 weights 400 B and each of 8 ranks' Adam state 800 B, 3 live checkpoints, over 2 nodes, 8 nodes at once
-    assert check_env.storage_estimate("small") == (8 * 3 * (400 + 8 * 800) // 2, 20)
-    monkeypatch.setattr(
-        check_env, "base_config", lambda *args: {"nodes": 2, "parallel": "fsdp", "tokens": 10}
-    )
-    assert check_env.storage_estimate("small") == (8 * 3 * (400 + 800) // 2, 20)
+    # 12 B per parameter in each of 3 live checkpoints, MAX_NODES // nodes runs at once: 4 x 100, 2 x 300, 8 x 50 parameters
+    assert check_env.storage_estimate("small") == (36 * 600, 2 * 1024)
 
 
 def test_preflight_requires_everything_offline_work_reads(release):

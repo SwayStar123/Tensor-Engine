@@ -33,6 +33,7 @@ ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
 STAGE_SHAPES = ("W", "L", "D", "P", "T", "X")
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once
 LIVE_CHECKPOINTS = 3    # train._save writes a checkpoint before it deletes the one older than the previous
+CHECKPOINT_BYTES_PER_PARAM = 12    # fp32 weight + Adam exp_avg + exp_avg_sq, once (measured: DCP dedups DDP replicas)
 GIB = 2**30
 
 
@@ -170,19 +171,21 @@ def _gpu_problems():
 
 
 def storage_estimate(variant):
-    """Bytes of the heaviest concurrent checkpoint set (MAX_NODES nodes of the planned shape with the most state per node) and of the token shards."""
-    per_node = tokens = 0
+    """Bytes of the in-flight checkpoints at the heaviest moment and of the token shards.
+
+    A finished run keeps no checkpoint (train._finish), so only live runs count: MAX_NODES nodes of the planned shape with
+    the most state, each run with LIVE_CHECKPOINTS checkpoints of fp32 weights + Adam moments that DCP writes once under
+    DDP and sharded under FSDP. Logs and final.json are negligible.
+    """
+    in_flight = tokens = 0
     for arch in ("llama", "deepseek"):
         for stage in STAGE_SHAPES:
             for width, depth in _shape(stage, arch, variant):
                 config = base_config(variant, stage, arch, "engine", width, depth, -8, 1)
-                params = _estimate_params(arch, width, depth)
-                nodes = config["nodes"]
-                # fp32 weights, plus Adam moments: whole per rank under DDP, sharded under FSDP (train._save)
-                optimizer = 8 * params * (1 if config["parallel"] == "fsdp" else 4 * nodes)
-                per_node = max(per_node, LIVE_CHECKPOINTS * (4 * params + optimizer) / nodes)
+                runs = MAX_NODES // config["nodes"]
+                in_flight = max(in_flight, runs * LIVE_CHECKPOINTS * CHECKPOINT_BYTES_PER_PARAM * _estimate_params(arch, width, depth))
                 tokens = max(tokens, config["tokens"])
-    return int(MAX_NODES * per_node), 2 * tokens
+    return in_flight, 2 * tokens
 
 
 def _directory(name, problems):
@@ -209,7 +212,7 @@ def _storage_problems(root, variant, data_present):
     free = shutil.disk_usage(root).free
     message = (
         f"{root}: {free / GIB:.0f} GiB free, need about {needed / GIB:.0f} GiB for {variant} "
-        f"({checkpoints / GIB:.0f} GiB peak checkpoints on {MAX_NODES} nodes"
+        f"({checkpoints / GIB:.0f} GiB in-flight checkpoints on {MAX_NODES} nodes"
         f"{'' if data_present else f' + {shards / GIB:.0f} GiB tokens'})"
     )
     return message, ([] if free >= needed else [f"not enough disk: {message}"])

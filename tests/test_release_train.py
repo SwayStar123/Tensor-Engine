@@ -104,6 +104,27 @@ def _free_port():
         return sock.getsockname()[1]
 
 
+def _save_replicated(rank, port, directory):
+    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    torch.distributed.init_process_group("gloo", rank=rank, world_size=2)
+    torch.manual_seed(0)
+    model = torch.nn.parallel.DistributedDataParallel(torch.nn.Linear(256, 256))
+    optimizer = torch.optim.AdamW(model.parameters())
+    model(torch.randn(2, 256)).sum().backward()
+    optimizer.step()
+    _save(Path(directory), model, optimizer, 1, 0.0, 0, rank, 2)
+    torch.distributed.destroy_process_group()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
+def test_ddp_checkpoint_stores_the_replicated_state_once(tmp_path):
+    torch.multiprocessing.spawn(_save_replicated, args=(_free_port(), str(tmp_path)), nprocs=2)
+    parameters = 256 * 256 + 256
+    written = sum(file.stat().st_size for file in (tmp_path / "step_1").glob("*.distcp"))
+    # fp32 weight and both Adam moments, once (train.py's 12 bytes per parameter that check_env budgets), not once per rank
+    assert 12 * parameters <= written < 12 * parameters * 1.1
+
+
 def _train_two_processes(root, config):
     context = torch.multiprocessing.spawn(
         _distributed_train,
@@ -148,6 +169,7 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
     }
     initial.zero_grad(set_to_none=True)
 
+    monkeypatch.setattr(train, "_drop_checkpoints", lambda run: None)    # the trained weights are read back below
     assert train_main(path) == 0
     train = _records(tmp_path, cfg.name, "train")
     assert train and all(math.isfinite(row["loss"]) for row in train)
@@ -650,8 +672,6 @@ def test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint(tmp_pat
     finals = [json.loads((tmp_path / "runs" / name / "final.json").read_text()) for name in ("uninterrupted", "crashed")]
     assert [final["val_loss"] for final in finals] == [finals[0]["val_loss"]] * 2
     assert [final["test_loss"] for final in finals] == [finals[0]["test_loss"]] * 2
-    checkpoints = tmp_path / "runs" / "crashed" / "ckpt"
-    assert sorted(path.name for path in checkpoints.iterdir()) == ["manifest.json", "step_3", "step_4"]
 
 
 TRAINER = """
@@ -718,6 +738,45 @@ def test_checkpoint_manifest_keeps_the_newest_two_and_writes_no_latest_file(tmp_
         _save(tmp_path, model, optimizer, step, float(step), 0, 0, 1)
     assert json.loads((tmp_path / "manifest.json").read_text()) == {"checkpoints": ["step_3", "step_2"]}
     assert sorted(path.name for path in tmp_path.iterdir()) == ["manifest.json", "step_2", "step_3"]
+
+
+def test_finished_run_keeps_no_checkpoint_and_a_rerun_prunes_a_killed_pruning(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    run = tmp_path / "runs" / "pruned"
+    _, path = _tiny_config(tmp_path, "pruned", tokens=4 * 8 * 128, ckpt_minutes=1e-9)
+    assert train_main(path) == 0
+    assert (run / "final.json").exists()
+    assert not (run / "ckpt").exists()
+    assert not (run / "final.json.tmp").exists()
+    (run / "ckpt" / "step_4").mkdir(parents=True)    # what a kill between final.json and the pruning leaves
+    assert train_main(path) == 0
+    assert not (run / "ckpt").exists()
+
+
+def test_a_crash_before_final_json_keeps_a_loadable_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    run = tmp_path / "runs" / "unfinished"
+    _, path = _tiny_config(tmp_path, "unfinished", tokens=4 * 8 * 128)
+    original = os.replace
+
+    def replace_final(source, target):
+        if Path(target).name == "final.json":
+            raise _Crash("final.json")
+        return original(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", replace_final)
+        with pytest.raises(_Crash):
+            train_main(path)
+    assert not (run / "final.json").exists()
+    model, groups, _ = build(RunConfig.load(path))
+    assert _load(run / "ckpt", model, torch.optim.AdamW(groups), 0, 1)[0] == 4
+    assert train_main(path) == 0
+    assert _records(tmp_path, "unfinished", "start")[-1]["resumed_from"] == 4
+    assert (run / "final.json").exists()
+    assert not (run / "ckpt").exists()
 
 
 def test_throughput_counts_from_the_end_of_warmup():
