@@ -18,6 +18,9 @@ import numpy as np
 DATASET = "HuggingFaceFW/fineweb-edu"
 CONFIG = "sample-100BT"
 DATA_PREFIX = "sample/100BT/"
+GPT2 = "openai-community/gpt2"
+TOKENIZER = "tokenizer.json"
+REFERENCE = "model.safetensors"    # the checkpoint gpt2_reference.load_checkpoint reads, offline, from the download directory
 
 
 def _sha256(path: Path) -> str:
@@ -208,7 +211,7 @@ def tokenize(args) -> None:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir()
-    tokenizer_path = src / "tokenizer.json" if args.tokenizer == "gpt2" else None
+    tokenizer_path = src / TOKENIZER if args.tokenizer == "gpt2" else None
     eos, vocab = (256, 256) if args.tokenizer == "bytes" else (50256, 50257)
     writers = {
         s: _ShardWriter(staging, s, args.shard_tokens) for s in ("train", "val", "test")
@@ -259,33 +262,45 @@ def _select_data_files(paths, count: int) -> list[str]:
     return matches[:count]
 
 
-def download(args) -> None:
+def _fetch(repo: str, repo_type: str, files: list[str], out: Path) -> list[dict]:
+    """Download ``files`` into ``out``, keeping any already there with the remote size; LFS hashes are checked."""
     from huggingface_hub import HfApi, hf_hub_download
+
+    remote = {
+        info.path: info
+        for info in HfApi().get_paths_info(repo, files, repo_type=repo_type)
+    }
+    records = []
+    for name in files:
+        path = out / name
+        if not (path.is_file() and path.stat().st_size == remote[name].size):
+            hf_hub_download(repo, name, repo_type=repo_type, local_dir=out)
+        digest = _sha256(path)
+        lfs = remote[name].lfs
+        if lfs is not None and digest != lfs.sha256:
+            raise ValueError(f"{path} does not match {repo}'s hash; delete it and rerun")
+        records.append({"path": name, "sha256": digest})
+    return records
+
+
+def download(args) -> None:
+    from huggingface_hub import HfApi
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     paths = _select_data_files(
         HfApi().list_repo_files(DATASET, repo_type="dataset"), args.files
     )
-    records = []
-    for remote in paths:
-        path = Path(
-            hf_hub_download(DATASET, remote, repo_type="dataset", local_dir=out)
-        )
-        records.append({"path": str(path.relative_to(out)), "sha256": _sha256(path)})
-    tokenizer = Path(
-        hf_hub_download("openai-community/gpt2", "tokenizer.json", local_dir=out)
-    )
+    files = _fetch(DATASET, "dataset", paths, out)
+    tokenizer, reference = _fetch(GPT2, "model", [TOKENIZER, REFERENCE], out)
     (out / "sources.json").write_text(
         json.dumps(
             {
                 "dataset": DATASET,
                 "config": CONFIG,
-                "files": records,
-                "tokenizer": {
-                    "path": str(tokenizer.relative_to(out)),
-                    "sha256": _sha256(tokenizer),
-                },
+                "files": files,
+                "tokenizer": tokenizer,
+                "reference": reference,
             },
             indent=2,
         )

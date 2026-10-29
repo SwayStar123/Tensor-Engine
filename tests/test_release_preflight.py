@@ -1,0 +1,181 @@
+"""The login-node preflight, the node-topology probe and the install files it guards."""
+
+from __future__ import annotations
+
+import json
+import platform
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from experiments.release import check_env, preprocess
+
+SLURM = Path(__file__).parents[1] / "experiments" / "release" / "slurm"
+GIB = 2**30
+
+
+@pytest.fixture
+def release(tmp_path, monkeypatch):
+    """A complete offline release tree with plenty of free disk, outside $HOME."""
+    root, venv = tmp_path / "root", tmp_path / "venv"
+    (root / "source").mkdir(parents=True)
+    venv.mkdir()
+    for name in ("sources.json", preprocess.TOKENIZER, preprocess.REFERENCE):
+        (root / "source" / name).write_text("x")
+    manifest = preprocess.encode_documents(
+        [("0", "payload")], lambda text: list(text.encode()), root / "data",
+        tokenizer="bytes", vocab=256, eos=256, shard_tokens=20,
+    )
+    (root / "data" / "manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("RELEASE_ROOT", str(root))
+    monkeypatch.setenv("RELEASE_VENV", str(venv))
+    monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10**15))
+    return root
+
+
+def _fails(gpu=False):
+    return check_env.preflight("small", gpu=gpu)[1]
+
+
+def test_preflight_passes_on_a_complete_tree(release):
+    info, problems = check_env.preflight("small", gpu=False)
+    assert problems == []
+    assert info[0] == f"machine {platform.machine()}"
+    assert any(line.startswith(f"torch {torch.__version__.split('+')[0]}") for line in info)
+
+
+def test_preflight_flags_binaries_built_for_another_machine(release, monkeypatch):
+    other = "aarch64" if platform.machine() == "x86_64" else "x86_64"
+    monkeypatch.setattr(check_env.platform, "machine", lambda: other)
+    problems = _fails()
+    for name in check_env.COMPILED:
+        assert any(p.startswith(f"{name}: ") and f"this host is {other}" in p for p in problems), name
+
+
+def test_preflight_rejects_an_unknown_machine(release, monkeypatch):
+    monkeypatch.setattr(check_env.platform, "machine", lambda: "riscv64")
+    assert _fails() == ["unsupported machine riscv64"]
+
+
+def test_preflight_flags_a_pip_torch_shadowing_the_module(release, monkeypatch):
+    site_packages = Path(torch.__file__).parents[1]
+    monkeypatch.setenv("RELEASE_VENV", str(site_packages))
+    problems = _fails()
+    assert any(p.startswith("torch is a pip copy inside RELEASE_VENV") for p in problems)
+    assert any(p.startswith("numpy is a pip copy inside RELEASE_VENV") for p in problems)
+
+
+def test_preflight_requires_cuda_only_in_gpu_mode(release, monkeypatch):
+    monkeypatch.setattr(check_env.torch.version, "cuda", None)
+    assert _fails(gpu=False) == []
+    assert any("built without CUDA" in p for p in _fails(gpu=True))
+    monkeypatch.setattr(check_env.torch.version, "cuda", "12.8")
+    monkeypatch.setattr(check_env.torch.cuda, "is_available", lambda: False)
+    assert any("sees no GPU" in p for p in _fails(gpu=True))
+
+
+def test_preflight_checks_the_release_directories(release, monkeypatch, tmp_path):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path / "missing"))
+    assert any("RELEASE_ROOT" in p and "not an existing writable directory" in p for p in _fails())
+    monkeypatch.setenv("RELEASE_ROOT", "relative/root")
+    assert any("RELEASE_ROOT=relative/root is not absolute" in p for p in _fails())
+    monkeypatch.delenv("RELEASE_VENV")
+    assert "RELEASE_VENV is not set" in _fails()
+    home = tmp_path / "home"
+    (home / "scratch").mkdir(parents=True)
+    monkeypatch.setenv("RELEASE_VENV", str(home / "scratch"))
+    assert any("RELEASE_VENV" in p and "is under $HOME" in p for p in _fails())
+
+
+def test_preflight_fails_when_the_disk_is_too_small(release, monkeypatch):
+    monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * GIB))
+    problems = _fails()
+    assert len(problems) == 1
+    assert "10 GiB free" in problems[0] and "peak checkpoints on 8 nodes" in problems[0]
+    assert "tokens" not in problems[0]    # the shards already exist
+
+
+def test_preflight_counts_the_shards_while_the_data_is_missing(release, monkeypatch):
+    (release / "data" / "manifest.json").unlink()
+    monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * GIB))
+    assert any("GiB tokens" in p and p.startswith("not enough disk") for p in _fails())
+
+
+def test_storage_estimate_sums_what_train_save_writes(monkeypatch):
+    monkeypatch.setattr(check_env, "_shape", lambda stage, arch, variant: [(512, 8)])
+    monkeypatch.setattr(check_env, "_estimate_params", lambda arch, width, depth: 100)
+    monkeypatch.setattr(
+        check_env, "base_config", lambda *args: {"nodes": 2, "parallel": "ddp", "tokens": 10}
+    )
+    # fp32 weights 400 B and each of 8 ranks' Adam state 800 B, 3 live checkpoints, over 2 nodes, 8 nodes at once
+    assert check_env.storage_estimate("small") == (8 * 3 * (400 + 8 * 800) // 2, 20)
+    monkeypatch.setattr(
+        check_env, "base_config", lambda *args: {"nodes": 2, "parallel": "fsdp", "tokens": 10}
+    )
+    assert check_env.storage_estimate("small") == (8 * 3 * (400 + 800) // 2, 20)
+
+
+def test_preflight_requires_everything_offline_work_reads(release):
+    (release / "source" / preprocess.REFERENCE).unlink()
+    (release / "source" / preprocess.TOKENIZER).unlink()
+    problems = _fails()
+    assert len(problems) == 2
+    assert any(p.startswith("missing") and p.split(";")[0].endswith(preprocess.REFERENCE) for p in problems)
+    assert any(p.split(";")[0].endswith(preprocess.TOKENIZER) for p in problems)
+
+
+def test_preflight_verifies_the_data_hashes_except_on_compute_nodes(release, monkeypatch):
+    shard = next((release / "data").glob("*.bin"))
+    content = bytearray(shard.read_bytes())
+    content[-1] ^= 0x80
+    shard.write_bytes(content)
+    assert any(p.endswith("fails preprocess verify") for p in _fails())
+    monkeypatch.setattr(check_env.torch.version, "cuda", "12.8")
+    monkeypatch.setattr(check_env.torch.cuda, "is_available", lambda: True)
+    assert _fails(gpu=True) == []    # hashing the shards on every rank would only burn the allocation
+
+
+def test_preflight_command_exits_non_zero_with_one_line_per_problem(release, monkeypatch, capsys):
+    assert check_env.cli(["--preflight"]) == 0
+    (release / "source" / preprocess.TOKENIZER).unlink()
+    (release / "data" / "manifest.json").unlink()
+    assert check_env.cli(["--preflight"]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 2 and all(line.startswith("PREFLIGHT FAIL: ") for line in lines)
+
+
+def test_failed_preflight_stops_the_probe_and_clears_the_previous_artifact(release, monkeypatch):
+    (release / "check_env.json").write_text("{}")
+    monkeypatch.setattr(check_env, "preflight", lambda variant, *, gpu: ([], ["torch is a CPU build"]))
+    monkeypatch.setattr(check_env.dist, "init_process_group", lambda *args, **kw: pytest.fail("reached NCCL"))
+    with pytest.raises(RuntimeError, match="torch is a CPU build"):
+        check_env.main()
+    assert not (release / "check_env.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("allocated", "hosts", "ok"),
+    [("2", ("a", "b"), True), ("4", ("a", "b", "c", "d"), True), ("2", ("a",), False), ("1", ("a",), False), ("4", ("a", "b"), False)],
+)
+def test_probe_ranks_cover_the_allocated_nodes(monkeypatch, allocated, hosts, ok):
+    monkeypatch.setenv("SLURM_JOB_NUM_NODES", allocated)
+    versions = [{"host": host} for host in hosts for _ in range(4)]
+    if ok:
+        check_env._require_nodes(versions)
+    else:
+        with pytest.raises(RuntimeError, match="node topology probe failed"):
+            check_env._require_nodes(versions)
+
+
+def test_pip_installs_are_pinned_binary_only_and_cannot_replace_torch():
+    pins = (SLURM / "requirements.txt").read_text().split()
+    assert pins and all("==" in pin for pin in pins)
+    assert not any(pin.startswith(("torch", "numpy")) for pin in pins)    # the module provides them
+    setup = (SLURM / "setup_env.sh").read_text()
+    assert "PIP_CONSTRAINT=" in setup and "--only-binary :all:" in setup and "--no-deps" in setup
+    definition = (SLURM / "release.def").read_text()
+    assert "From: nvcr.io/nvidia/pytorch@sha256:" in definition
+    assert "PIP_CONSTRAINT=" in definition and "-r /opt/requirements.txt" in definition
