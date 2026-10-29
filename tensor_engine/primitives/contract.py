@@ -25,11 +25,10 @@ INDEPENDENT_ROWS = Stated(
 class Contract(Primitive):
     kind = "contract"
     assumes = (Stated("gradient independence",
-                      "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
-                      "the operands' common part (value_independence beta) is exact for repeated content only; keys "
-                      "and values read from one input of width D add T_eff / D to dq's mean square (T_eff = "
-                      "(1 - sum p^2)^2 / sum p^2), missed once T_eff > D: the training reading bounds it, but under "
-                      "gradient_scale=INIT the query's SGD lr is overstated (eps understated) by (T / D)^(1/2)"),)
+                      "a contraction's score gradient dS is independent of its operands' noise, and their common part "
+                      "is repeated content (the init reading's beta); keys and values from one width-D input add "
+                      "T_eff / D to dq's mean square (T_eff = (1 - sum p^2)^2 / sum p^2), which under "
+                      "gradient_scale=INIT overstates the query's SGD lr by (T_eff / D)^1/2 once T_eff > D"),)
     output_factor = True
     bilinear_score = True
 

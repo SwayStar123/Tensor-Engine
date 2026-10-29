@@ -46,11 +46,10 @@ class Norm(Primitive):
     constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
-                      "a norm's input gradient is read as the output gradient times the gain over the input's RMS: "
-                      "exact in exponent unless a consumer reads the output's magnitude at a higher order than its "
-                      "direction (e.g. a loss on the norm output), where it over-estimates (stable, not "
-                      "transfer-preserving); the final norm's tangential share is width-constant or a small exponent "
-                      "(open)"))
+                      "the output gradient's radial share stays below a constant c < 1, so the input gradient is the "
+                      "output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the "
+                      "output's magnitude at a higher order than its direction (a loss on it) breaks this: "
+                      "over-estimate, stable"))
 
     claims = ("RMS_NORM_OUTPUT", "L2_NORM_OUTPUT", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD", "GAIN_PARAM_GRADIENT")
 

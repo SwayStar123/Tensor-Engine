@@ -59,8 +59,9 @@ class Concat(Gather, Primitive):
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
 
     def stated(self, op, assumptions=None):
-        # the training backward's term (`backward`); an init reading has none
-        if assumptions is not None and assumptions.gradient_scale != GradientScale.TRAINING:
+        # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
+        if op.attrs["along"] != "features" or (assumptions is not None
+                                               and assumptions.gradient_scale != GradientScale.TRAINING):
             return ()
         return self.assumes
 

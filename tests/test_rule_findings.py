@@ -15,7 +15,7 @@
 5. Positions sum and batch noise: the engine's step averages a parameter's uses (the loss sums positions, the batch is
    a mean); SGD's lr holds for it (coherent gradients P^0, incoherent P^-1/2: its noise sigma / sqrt(P_noise), `sde`'s
    B^-1/2). A position-summed step is P times larger, which no rule carries. A positions axis grown with B counts the
-   noise twice (stated in `sde`).
+   noise twice (stated in `PER_TOKEN_POSITIONS`; an axis named batch or tokens is refused).
 6. Batch / token eps: sqrt(v) ~ B^-1/2 with no D factor; Complete(d)P's sqrt(D / B) holds eps * lr fixed
    while the noise moves along D.
 7. Concat part sizes: unequal parts conform; the backward's training term holds for SGD / Muon and over-estimates a
@@ -33,7 +33,7 @@ import torch
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, torch_ops, validate)
-from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, Assumptions, GradientScale
+from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA
 from tensor_engine.exponents import mono_max
@@ -786,7 +786,7 @@ def test_engine_eps_is_one_use_gradient_times_batch_noise():
     assert readout.mu.value({"width": 64, "positions": 4}) == 2 * readout.mu.value({"width": 64, "positions": 1})
     assert derivation.params["W_in"].grad == readout.mu
     assert rules["W_in"].eps == readout.mu + Mono.of(batch="-1/2")
-    assert _DOMINANCE in rules["W_out"].assumes
+    assert _DOMINANCE in rules["W_out"].assumes and PER_TOKEN_POSITIONS in rules["W_out"].assumes
 
 
 def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
@@ -805,7 +805,7 @@ _POS_RULES = parameterize(_POS_D, ADAM, training=TrainingScale.weak_force())
 
 
 def test_parameterize_composes_sign_coherence_and_sde_factors():
-    """Documents the unguarded composition the sde assumption forbids: parameterize's lr is the sign-coherence lr
+    """Documents the composition `PER_TOKEN_POSITIONS` forbids: parameterize's lr is the sign-coherence lr
     (positions) times the SDE factor, so on a ray with positions grown with B both carry B^1/2. Held positions
     (ratio 1) leave every coefficient of every group equal to the graph without the axis: the SDE's sqrt(B) / n alone."""
     width = parameterize(_POS_D, ADAM)
@@ -815,14 +815,25 @@ def test_parameterize_composes_sign_coherence_and_sde_factors():
         assert rule.lr == width[name].lr + sde_lr, name
     held_ray = {"batch": 1, "width": 2}
     assert _POS_RULES["W_out"].lr.at(held_ray) == (sde_lr + Mono.of(width=-1)).at(held_ray)
-    assert _DOMINANCE in _POS_RULES["W_out"].assumes
+    assert all(_DOMINANCE in r.assumes and PER_TOKEN_POSITIONS in r.assumes for r in _POS_RULES.values())
     plain = parameterize(derive_for(_positions_graph(Mono()), ADAM), ADAM, training=TrainingScale.weak_force())
+    assert all(_DOMINANCE in r.assumes and PER_TOKEN_POSITIONS not in r.assumes for r in plain.values())
+    assert all(PER_TOKEN_POSITIONS not in r.assumes for r in parameterize(_POS_D, ADAM).values())
     coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
     for p in (1 / 16, 4):
         for name, rule in _POS_RULES.items():
             for c in coefficients:
                 held = getattr(rule, c).value({"width": 1, "positions": 1, "batch": p, "tokens": 1})
                 assert held == getattr(plain[name], c).value({"width": 1, "batch": p, "tokens": 1}), (name, c)
+
+
+@pytest.mark.parametrize("axis", ["batch", "tokens"])
+def test_positions_grown_by_the_training_scale_are_refused(axis):
+    """A positions axis that is the training scale's own batch / tokens axis is the double count, visible in the IR."""
+    d = derive_for(_positions_graph(Mono.of(**{axis: 1})), ADAM)
+    with pytest.raises(ValueError, match="per token"):
+        parameterize(d, ADAM, training=TrainingScale.weak_force())
+    parameterize(d, ADAM)
 
 
 _POS_BASE = {"in": 8, "hidden": 32, "out": 4}
@@ -1107,13 +1118,20 @@ def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimi
 
 def test_concat_training_backward_states_the_input_proportional_update():
     """The training backward's term rests on `INPUT_PROPORTIONAL_UPDATE` (violated under Adam, above): a training
-    derivation states it, the init reading (which has no such term) does not."""
+    derivation of a feature concat states it; the init reading and a positions concat (no column normalisation over
+    the parts) do not."""
     graph = _concat_graph({}, None)
+    g = Graph(positions=Mono.of(positions=1))
+    x = g.input("x", g.dim("in"), encoding="dense")
+    n = g.dim("h", width=1)
+    parts = [g.act(g.linear(x, n, f"W_{i}"), "relu", name=f"h{i}") for i in range(2)]
+    g.loss(g.linear(g.concat(parts, (n,), "y", along="positions"), g.dim("out"), "W_out"))
     for optimizer in (SGD, ADAM):
         d = derive_for(graph, optimizer)
         assert INPUT_PROPORTIONAL_UPDATE in d.stated
         init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
         assert INPUT_PROPORTIONAL_UPDATE not in init.stated
+        assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated
 
 
 def test_concat_dim_must_carry_the_parts_leading_order():
