@@ -242,7 +242,7 @@ def init_suffix_bound(width: int, depth: int, moments: dict[str, float]) -> floa
     logs = [math.log((width - 1) * depth * (depth + 1) / 2) + exponent]
     if shrink < 1:
         logs.append(math.log(16 * factor) + exponent + 2 * depth * shrink / (1 - shrink))
-    return math.exp(min(logs)) if min(logs) < 700 else math.inf
+    return _capped_exp(min(logs))
 
 
 def operator_constant(width: int, depth: int, moments: dict[str, float]) -> float:
@@ -251,6 +251,27 @@ def operator_constant(width: int, depth: int, moments: dict[str, float]) -> floa
     cp = c / (1 - c)
     lam = 1 - _growth_shrink(width, cp, moments)[1]
     return operator_variance(width, cp, moments) / (c * lam) ** 2 if lam > 0 else math.inf
+
+
+def _capped_exp(log: float) -> float:
+    return math.exp(log) if log < 700 else math.inf
+
+
+def _start_block(width: int, cp: float, eps: float, moments: dict[str, float]):
+    """The first block at start radius r_0 >= 1 - sqrt(eps): its step ratio, widened moments, mu0 and lambda0."""
+    gp0, start = cp / (1 - math.sqrt(eps)), widened(moments, (1 - math.sqrt(eps)) ** -2)
+    growth0, shrink0 = _growth_shrink(width, gp0, start)
+    return gp0, start, 1 + max(0.0, growth0), 1 - shrink0
+
+
+def _psi_moments(step: float, flat: float, tilt: float, operator: float) -> tuple[float, float]:
+    """(N2, D2) from ||Psi|| <= (1 + step X)/norm (Minkowski) and ||d_r Psi|| <= alpha0 + alpha1 X, X^2 <=
+    ``operator`` in mean, norm = 1 - 2 step; ``flat`` and ``tilt`` are the radius derivative's two terms times norm."""
+    norm = 1 - 2 * step
+    flat, tilt = flat / norm, tilt / norm
+    alpha0 = flat * (1 + 6 / norm) + tilt * 1.5 / norm
+    alpha1 = flat * (1 + 6 * step / norm) + tilt * 1.5 * (1 + step / norm)
+    return (1 + step * math.sqrt(operator)) ** 2 / norm ** 2, (alpha0 + alpha1 * math.sqrt(operator)) ** 2
 
 
 def stream_eps_bounds(width: int, depth: int, eps: float, moments: dict[str, float]) -> dict[str, float]:
@@ -267,22 +288,14 @@ def stream_eps_bounds(width: int, depth: int, eps: float, moments: dict[str, flo
     c = depth ** -0.5
     cp = c / (1 - c)
     step = c / ((1 - c) * (1 - eta) + c)
-    gp, gp0 = cp / (1 - eta), cp / (1 - math.sqrt(eps))         # step/(1 - step) at r = 1 - eta and r_0
-    wide, start = widened(moments, (1 - eta) ** -2), widened(moments, (1 - math.sqrt(eps)) ** -2)
+    gp = cp / (1 - eta)                                          # step/(1 - step) at r = 1 - eta
+    wide = widened(moments, (1 - eta) ** -2)
     bounds = drift_bounds(n, gp, wide, eta)
     mu = 1 + max(0.0, _growth_shrink(n, gp, wide)[0])
-    growth0, shrink0 = _growth_shrink(n, gp0, start)
-    mu0, lam0 = 1 + max(0.0, growth0), 1 - shrink0
+    gp0, start, mu0, lam0 = _start_block(n, cp, eps, moments)
     lam = 1 - _growth_shrink(n, cp, moments)[1]
     drift = (gp - cp) * gp * bounds["slope"] + eta * gp ** 2 * bounds["scale"]
-    norm = 1 - 2 * step
-    operator = wide["operator"]
-    n2 = (1 + step * math.sqrt(operator)) ** 2 / norm ** 2                # Minkowski on ||Psi|| <= (1 + step X)/norm
-    flat = c / (1 - eta) ** 2 / norm
-    tilt = 2 / (1 - eta) * step / norm
-    alpha0 = flat * (1 + 6 / norm) + tilt * 1.5 / norm
-    alpha1 = flat * (1 + 6 * step / norm) + tilt * 1.5 * (1 + step / norm)
-    d2 = (alpha0 + alpha1 * math.sqrt(operator)) ** 2                    # ||d_r Psi|| <= alpha0 + alpha1 X
+    n2, d2 = _psi_moments(step, c / (1 - eta) ** 2, 2 / (1 - eta) * step, wide["operator"])
     factor = width_factor(n, operator_variance(n, gp0, start) / mu0
                           + (depth - 1) * operator_variance(n, gp, wide) / mu)
     if min(lam, lam0) <= 0:
@@ -292,7 +305,7 @@ def stream_eps_bounds(width: int, depth: int, eps: float, moments: dict[str, flo
                   + math.log(max(1 / lam, math.sqrt(mu0) / (lam * lam0))))
         log_c2 = (math.log(256 * (16 / 9) ** 2 * factor * mu0) + 2 * max(0.0, -math.log(lam0))
                   + (depth - 1) * (math.log(mu) + 2 * max(0.0, -math.log(lam))))
-        b0, c2 = (math.exp(value) if value < 700 else math.inf for value in (log_b0, log_c2))
+        b0, c2 = _capped_exp(log_b0), _capped_exp(log_c2)
     merge = ell * math.sqrt(n2)
     return {"mu": mu, "mu0": mu0, "lambda": lam, "lambda0": lam0, "drift": drift, "N2": n2, "D2": d2,
             "width": factor, "B0": b0, "merge": merge, "budget": depth * drift * b0, "C2": c2,
@@ -342,18 +355,10 @@ def stream_eps_tail(width: int, start: int, eps: float, moments: dict[str, float
     growth = max(0.0, _growth_shrink(n, gp, wide)[0]) / gp ** 2 / (1 - eta - c) ** 2         # >= L growth
     shrink = _growth_shrink(n, cp, moments)[1]
     lam = 1 - shrink
-    growth0, shrink0 = _growth_shrink(n, cp / (1 - math.sqrt(eps)), widened(moments, (1 - math.sqrt(eps)) ** -2))
-    lam0, mu0 = 1 - shrink0, 1 + max(0.0, growth0)
+    *_, mu0, lam0 = _start_block(n, cp, eps, moments)
     drift = (eta / ((1 - eta - c) ** 2 * (1 - c)) * bounds["slope"]
              + eta / (1 - eta - c) ** 2 * bounds["scale"])                                     # >= L drift
-    norm = 1 - 2 * step
-    operator = wide["operator"]
-    n2 = (1 + step * math.sqrt(operator)) ** 2 / norm ** 2
-    flat = 1 / (1 - eta) ** 2 / norm
-    tilt = 2 / (1 - eta) ** 2 / norm
-    alpha0 = flat * (1 + 6 / norm) + tilt * 1.5 / norm                                         # >= sqrt(L) alpha0
-    alpha1 = flat * (1 + 6 * step / norm) + tilt * 1.5 * (1 + step / norm)
-    d2 = (alpha0 + alpha1 * math.sqrt(operator)) ** 2                                         # >= L D2
+    n2, d2 = _psi_moments(step, 1 / (1 - eta) ** 2, 2 / (1 - eta) ** 2, wide["operator"])      # d2 >= L D2
     if min(lam, lam0) <= 0:
         return {"lambda": lam, "lambda0": lam0, "merge": math.inf, "budget": math.inf, "tail": math.inf,
                 "C2": math.inf}
@@ -361,7 +366,7 @@ def stream_eps_tail(width: int, start: int, eps: float, moments: dict[str, float
     log_b0 = 0.5 * math.log(n - 1) + growth / 2 + contraction + math.log(max(1.0, math.sqrt(mu0) / lam0) / lam)
     log_c2 = (math.log(256 * (16 / 9) ** 2 * (n - 1) * mu0) + 2 * max(0.0, -math.log(lam0)) + growth
               + 2 * contraction)
-    b0, c2 = (math.exp(value) if value < 700 else math.inf for value in (log_b0, log_c2))
+    b0, c2 = _capped_exp(log_b0), _capped_exp(log_c2)
     merge = ell * math.sqrt(n2)
     return {"lambda": lam, "lambda0": lam0, "merge": merge, "budget": drift * b0, "C2": c2,
             "tail": 4 * eta ** 2 * (1 + 2 * b0) ** 2 * d2 / (1 - merge) ** 2 if merge < 1 else math.inf}
@@ -382,10 +387,11 @@ def stream_eps_scan(width: int, moments: dict[str, float], eps: float = SHIPPED_
     """L_* = first L from which every condition holds at ``eps`` for all larger L, the sup P(G^c) and C2 bounds
     over L >= L_* and over each floor, and eps_0 over L >= L_* and each floor: the largest eps <= 1e-3 with every
     condition holding on that range (bisection in log eps; the conditions are monotone in eps)."""
-    if not _holds(stream_eps_tail(width, DENSE_STREAM + 1, eps, moments)):
+    beyond = stream_eps_tail(width, DENSE_STREAM + 1, eps, moments)
+    if not _holds(beyond):
         return {"L_star": math.inf}
-    holds = [_holds(stream_eps_bounds(width, depth, eps, moments)) for depth in range(16, DENSE_STREAM + 1)]
-    failing = [depth for depth, ok in zip(range(16, DENSE_STREAM + 1), holds, strict=True) if not ok]
+    dense = {depth: stream_eps_bounds(width, depth, eps, moments) for depth in range(16, DENSE_STREAM + 1)}
+    failing = [depth for depth, bounds in dense.items() if not _holds(bounds)]
     start = failing[-1] + 1 if failing else 16
     result = {"L_star": start}
     for floor in (start, *floors):
@@ -398,10 +404,8 @@ def stream_eps_scan(width: int, moments: dict[str, float], eps: float = SHIPPED_
             low, high = (middle, high) if _holds_from(width, floor, math.exp(middle), moments) else (low, middle)
         name = "star" if floor == start else floor
         result[f"eps0_{name}"] = math.exp(low)
-        beyond = stream_eps_tail(width, DENSE_STREAM + 1, eps, moments)
-        dense = [stream_eps_bounds(width, depth, eps, moments) for depth in range(floor, DENSE_STREAM + 1)]
         for key in ("tail", "C2"):
-            result[f"{key}_{name}"] = max(beyond[key], *(bounds[key] for bounds in dense))
+            result[f"{key}_{name}"] = max(beyond[key], *(dense[depth][key] for depth in range(floor, DENSE_STREAM + 1)))
     return result
 
 
