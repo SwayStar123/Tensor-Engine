@@ -1586,10 +1586,12 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
                "U and v (μP in this gauge), gradient of the mean batch loss; loss gradients `chiHatA`. (1) Exactly, at "
                "every width: after t steps U_i, v_i follow the per-row recursion `rsA` at the realised "
                "χ's, with rescaled moments m_exec = m/n, w_exec = N²/n² (N = n √w_exec, so the per-row update is "
-               "(m/(1-β₁^t))/(N/√(1-β₂^t) + ε), Θ(1)); χ_p is ℓ'_b of a row average. (2) |m| <= K_t N per coordinate "
-               "(`momK`: K_0 = 0, K_(t+1) = β₁ K_t/√β₂ + (1-β₁)/√(1-β₂)): this makes the update Lipschitz in the "
-               "loss gradients although √ is not. Throughout: 0 <= β₁ < 1 (β₁ = 1 would divide by 1 - β₁^t = 0: "
-               "Lean's x/0 = 0 against torch's NaN), 0 < β₂ < 1. (3) The limit gradients `thetaStarA` "
+               "(m/(1-β₁^t))/(N/√(1-β₂^t) + ε), Θ(1)); χ_p is ℓ'_b of a row average. (2) Unless β₂ = 0 < β₁, |m| <= K_t N per "
+               "coordinate (`momK`: K_0 = 0, K_(t+1) = β₁ K_t/√β₂ + (1-β₁)/√(1-β₂)), a gradient-free bound on the "
+               "step; the limit does not need it (|m/(N + ε)| <= |m|/ε, so the update is locally Lipschitz in the "
+               "loss gradients with polynomial growth although √ is not Lipschitz, `LPS.ratio`). Throughout: "
+               "0 <= β₁ < 1 (β₁ = 1 would divide by 1 - β₁^t = 0: Lean's x/0 = 0 against torch's NaN), "
+               "0 <= β₂ < 1 (β₂ = 0: the second moment is the current g²). (3) The limit gradients `thetaStarA` "
                "satisfy χ̊_p = ℓ'_b(E fRowA_p(χ̊)); χ_p → χ̊_p, the output after t steps on any x and ms(h^t(x) - "
                "h^0(x)) converge, under the hypotheses on φ' below and ε > 0 FIXED (ε → 0, pure sign, is "
                "discontinuous and excluded). Hypotheses: φ Lipschitz, ℓ'_b continuous; " + _JUMP + _ROW_PROGRAM +
@@ -1598,7 +1600,7 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
     lean_identity="""
 ∀ {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (Lφ η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ),
   (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → (∀ b, Continuous (dloss b)) →
-  0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+  0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < ε →
   (∀ {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ) (t : ℕ) (i : Fin n),
     (Programs.Training.trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U i
       = (Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t (Programs.Training.chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (E i)).u ∧
@@ -1616,7 +1618,7 @@ TRAINING_ADAM_MULTISTEP_LIMIT = Claim(
   (∀ p, Programs.Training.thetaStarA φ φ' dloss η ε β₁ β₂ B ξs p = dloss (p % B)
     (∫ r, Programs.Training.fRowA φ φ' η ε β₁ β₂ B ξs p (Programs.Training.thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r
       ∂(Programs.stdPi (d + 1)))) ∧
-  (∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
+  ((β₂ = 0 → β₁ = 0) → ∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
     |(Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t θ r).m j|
       ≤ Programs.Training.momK β₁ β₂ t * (Programs.Training.rsA φ φ' η ε β₁ β₂ B ξs t θ r).N j) ∧
   ((∃ L', ∀ x y, |φ' x - φ' y| ≤ L' * |x - y|) ∨

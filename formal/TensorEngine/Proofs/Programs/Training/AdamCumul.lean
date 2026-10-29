@@ -276,13 +276,14 @@ variable {d : ℕ}
 /-- As `R → ∞` the hidden second-moment root of coordinate `j` after `t` steps tends to `√nLim2` at
     `c_j = x_j/√d`. -/
 theorem rsA_one_large_second_moment {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
-    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 ≤ ε) (hη : 0 ≤ η)
+    (θ : ℕ → ℝ) (v₀ : ℝ)
     (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (hφ' : Tendsto φ' atTop (𝓝 1)) (t : ℕ) (j : Fin d) :
     Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ (farRow x R v₀)).N j) atTop
       (𝓝 (Real.sqrt (nLim2 η β₁ β₂ θ (x j * (1 / Real.sqrt d)) v₀ t))) := by
   have h := tendsto_finsetSum (range t) fun s _ =>
-    have hv := rsA_one_large_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ hφ s
-    have hZ := rsA_one_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hε hη θ v₀ s
+    have hv := rsA_one_large_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hφ s
+    have hZ := rsA_one_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ s
     ((((hv.const_mul (θ s)).mul (hφ'.comp hZ)).mul_const (x j * (1 / Real.sqrt d))).pow 2).const_mul
       ((1 - β₂) * β₂ ^ (t - 1 - s))
   simp only [mul_one] at h
@@ -291,15 +292,16 @@ theorem rsA_one_large_second_moment {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : 
 /-- As `R → ∞` the pre-activation displacement `Z_t − Z_0` of the row started at `farRow x R v₀` tends to `zLim`
     (coordinate weights `c_j = x_j/√d`). -/
 theorem rsA_one_large_displacement {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
-    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 < ε) (hη : 0 ≤ η)
+    (θ : ℕ → ℝ) (v₀ : ℝ)
     (hφ : Tendsto (fun z => φ z / z) atTop (𝓝 1)) (hφ' : Tendsto φ' atTop (𝓝 1)) (t : ℕ) :
     Tendsto (fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ (farRow x R v₀)).u x - R) atTop
       (𝓝 (zLim η ε β₁ β₂ θ (fun j => x j * (1 / Real.sqrt d)) v₀ t)) := by
   have h := tendsto_finsetSum (range t) fun s _ => tendsto_finsetSum univ fun j _ =>
     have hb : 0 < Real.sqrt (1 - β₂ ^ (s + 1)) :=
-      Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂.le hβ₂' s.succ_ne_zero))
-    (((((rsA_one_large_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hε.le hη θ v₀ hφ hφ' (s + 1) j).div_const
-      (1 - β₁ ^ (s + 1))).div (((rsA_one_large_second_moment hx hβ₁ hβ₁' hβ₂ hβ₂' hε.le hη θ v₀ hφ hφ' (s + 1)
+      Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂ hβ₂' s.succ_ne_zero))
+    (((((rsA_one_large_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε.le hη θ v₀ hφ hφ' (s + 1) j).div_const
+      (1 - β₁ ^ (s + 1))).div (((rsA_one_large_second_moment hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε.le hη θ v₀ hφ hφ' (s + 1)
         j).div_const _).add_const ε) (add_pos_of_nonneg_of_pos (div_nonneg (Real.sqrt_nonneg _) hb.le) hε).ne'
           ).const_mul η).neg.const_mul (x j * (1 / Real.sqrt d)))
   refine h.congr fun R => ?_

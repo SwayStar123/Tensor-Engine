@@ -375,7 +375,7 @@ theorem rsA_one_first_moment_coeff_nonneg {β₁ : ℝ} (hβ₁0 : 0 ≤ β₁)
 /-- With batch 1 and one repeated input, the squared square-root second-moment accumulator of coordinate `j` is the
 finite nonnegative-coefficient EMA of the squared realised hidden gradients. -/
 theorem rsA_one_second_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ)
-    (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d) :
+    (hβ₂0 : 0 ≤ β₂) (hβ₂1 : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d) :
     (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).N j ^ 2 =
       ∑ s ∈ Finset.range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
         (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).v *
@@ -383,7 +383,7 @@ theorem rsA_one_second_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (
   ema_unroll (y := fun s => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).N j ^ 2) (by simp [rsA])
     (fun s => by
       rw [((rsA_one_step φ φ' η ε β₁ β₂ x s θ r).1 j).2]
-      exact Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂0.le (sq_nonneg _))
+      exact Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂0 (sq_nonneg _))
         (mul_nonneg (sub_nonneg.mpr hβ₂1.le) (sq_nonneg _)))) t
 
 /-- The hidden second-moment accumulator is nonnegative. -/
@@ -395,7 +395,7 @@ theorem rsA_one_second_moment_nonneg (φ φ' : ℝ → ℝ) (η ε β₁ β₂ :
 /-- The hidden denominator accumulator of coordinate `j` is the nonnegative square root of its finite second-moment
 history. -/
 theorem rsA_one_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ)
-    (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d) :
+    (hβ₂0 : 0 ≤ β₂) (hβ₂1 : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d) :
     (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).N j = Real.sqrt
       (∑ s ∈ Finset.range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
         (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).v *
@@ -405,10 +405,10 @@ theorem rsA_one_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : �
 
 /-- The coefficients in `rsA_one_second_moment` are nonnegative on the
 executable Adam domain. -/
-theorem rsA_one_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 < β₂)
+theorem rsA_one_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 ≤ β₂)
     (hβ₂1 : β₂ < 1) (t s : ℕ) :
     0 ≤ (1 - β₂) * β₂ ^ (t - 1 - s) :=
-  mul_nonneg (sub_nonneg.2 hβ₂1.le) (pow_nonneg hβ₂0.le _)
+  mul_nonneg (sub_nonneg.2 hβ₂1.le) (pow_nonneg hβ₂0 _)
 
 /-- One readout step (batch 1, one repeated input): the moments and the readout increment. -/
 theorem rsA_one_readout_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (t : ℕ) (θ : ℕ → ℝ)
@@ -433,7 +433,7 @@ theorem rsA_one_readout_first_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ :
     (fun s => (rsA_one_readout_step φ φ' η ε β₁ β₂ x s θ r).1) t
 
 /-- The readout second moment is the square root of the EMA of the squared readout gradients. -/
-theorem rsA_one_readout_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (hβ₂ : 0 < β₂)
+theorem rsA_one_readout_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (hβ₂ : 0 ≤ β₂)
     (hβ₂' : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) :
     (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).Nv =
       Real.sqrt (∑ s ∈ range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
@@ -444,7 +444,7 @@ theorem rsA_one_readout_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ �
     ema_unroll (y := fun s => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).Nv ^ 2) (by simp [rsA])
       (fun s => by
         rw [(rsA_one_readout_step φ φ' η ε β₁ β₂ x s θ r).2.1]
-        exact Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂.le (sq_nonneg _))
+        exact Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂ (sq_nonneg _))
           (mul_nonneg (sub_nonneg.mpr hβ₂'.le) (sq_nonneg _)))) t
   rw [← hsq, Real.sqrt_sq (by cases t <;> simp [rsA, Real.sqrt_nonneg])]
 
@@ -452,7 +452,7 @@ theorem rsA_one_readout_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ �
 sum of bias-corrected coordinate directions written entirely in finite gradient histories; the bias corrections and
 the full denominators are positive. -/
 theorem rsA_one_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ)
-    (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1)
+    (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 ≤ β₂) (hβ₂1 : β₂ < 1)
     (hε : 0 < ε) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) :
     let S := fun s => rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r
     let g := fun s (j : Fin d) => θ s * (S s).v * φ' (hu (S s).u x) * (x j * (1 / Real.sqrt d))
@@ -480,7 +480,7 @@ theorem rsA_one_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (
     have hβ₁pow : β₁ ^ (q + 1) < 1 :=
       pow_lt_one₀ hβ₁0 hβ₁1 (Nat.succ_ne_zero q)
     have hβ₂pow : β₂ ^ (q + 1) < 1 :=
-      pow_lt_one₀ hβ₂0.le hβ₂1 (Nat.succ_ne_zero q)
+      pow_lt_one₀ hβ₂0 hβ₂1 (Nat.succ_ne_zero q)
     have hsqrt : 0 < Real.sqrt (1 - β₂ ^ (q + 1)) :=
       Real.sqrt_pos.2 (sub_pos.2 hβ₂pow)
     refine ⟨sub_pos.2 hβ₁pow, hsqrt, ?_⟩

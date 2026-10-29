@@ -1,6 +1,6 @@
 /- Bounded Adam drift of the row with batch 1 and one repeated input, used by `adam_moving_event_iff`: the
    bias-corrected step is at most `adamC` whatever the gradients, so the pre-activation and readout drift by at most
-   `η Σ adamC`. -/
+   `η Σ adamC` (0 ≤ β₂ < 1, and β₁ = 0 if β₂ = 0: with β₂ = 0 < β₁ the step m̂/(|g| + ε) has no gradient-free bound). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.Programs.Training.Adam
 import TensorEngine.Proofs.Programs.Training.AdamT
@@ -18,12 +18,12 @@ variable {d : ℕ}
 def adamC (β₁ β₂ : ℝ) (s : ℕ) : ℝ := momK β₁ β₂ s * Real.sqrt (1 - β₂ ^ s) / (1 - β₁ ^ s)
 
 /-- The bias-corrected Adam step is bounded by `adamC` whenever `|m| ≤ momK · N`. -/
-theorem adam_step_le_adamC {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1)
+theorem adam_step_le_adamC {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
     (hε : 0 ≤ ε) {s : ℕ} {m N : ℝ} (hN : 0 ≤ N) (hm : |m| ≤ momK β₁ β₂ s * N) (hs : 1 ≤ s) :
     |(m / (1 - β₁ ^ s)) / (N / Real.sqrt (1 - β₂ ^ s) + ε)| ≤ adamC β₁ β₂ s := by
   have ha : 0 < 1 - β₁ ^ s := sub_pos.2 (pow_lt_one₀ hβ₁ hβ₁' (by omega))
   have hb : 0 < Real.sqrt (1 - β₂ ^ s) :=
-    Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂.le hβ₂' (by omega)))
+    Real.sqrt_pos.2 (sub_pos.2 (pow_lt_one₀ hβ₂ hβ₂' (by omega)))
   have hK := momK_nonneg (β₂ := β₂) hβ₁ hβ₁'.le s
   have hD : 0 ≤ N / Real.sqrt (1 - β₂ ^ s) + ε := by positivity
   have hC : 0 ≤ adamC β₁ β₂ s := by unfold adamC; positivity
@@ -44,13 +44,14 @@ theorem adam_step_le_adamC {β₁ β₂ ε : ℝ} (hβ₁ : 0 ≤ β₁) (hβ₁
 /-- With batch 1 and one repeated input `x`, the pre-activation and readout of the row drift by at most
     `η Σ adamC` (the pre-activation times `Σ_j |x_j|/√d`). -/
 theorem rsA_one_drift (φ φ' : ℝ → ℝ) {η ε β₁ β₂ : ℝ} (x : Fin d → ℝ) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-    (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 ≤ ε) (hη : 0 ≤ η) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) :
+    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 ≤ ε) (hη : 0 ≤ η) (t : ℕ) (θ : ℕ → ℝ)
+    (r : Fin (d + 1) → ℝ) :
     let S := fun q => rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ r
     |hu (S t).u x - hu (S 0).u x| ≤
         η * (∑ j, |x j * (1 / Real.sqrt d)|) * ∑ q ∈ range t, adamC β₁ β₂ (q + 1) ∧
       |(S t).v - (S 0).v| ≤ η * ∑ q ∈ range t, adamC β₁ β₂ (q + 1) := by
   dsimp only
-  have hb := rsA_moment_bound φ φ' (η := η) (ε := ε) hβ₁ hβ₁'.le hβ₂ hβ₂' 1 (fun _ => x)
+  have hb := rsA_moment_bound φ φ' (η := η) (ε := ε) hβ₁ hβ₁'.le hβ₂ hβ₂' hβ₁₂ 1 (fun _ => x)
   have hη' : |-η| = η := by rw [abs_neg, abs_of_nonneg hη]
   constructor
   · rw [← Finset.sum_range_sub (fun q => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ r).u x), Finset.mul_sum]
