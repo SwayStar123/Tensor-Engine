@@ -306,8 +306,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           block model is swap-symmetric, and graph provenance for its covariances is still absent;
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
         - distinct-structure shared uses are diagnosed jointly but remain outside the population model;
-        - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
-          with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
         - see `docs/research/moment_calculus.md` (unverified: reuse statistics, tied-readout self channel);
    4. **Limits along axes other than width.** Every Lean limit is a width limit; round 6 (T1) added depth limits for the
       pre-norm stack (below).
@@ -1086,21 +1084,29 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - gamma (P1.7);
     - attention's effective number of keys K_eff = 1 / sum_k p_k^2: the softmax / attend rules assume spread
       attention (K_eff ~ keys, `assumptions.SPREAD_ATTENTION`); sharp heads and attention sinks at long
-      context have K_eff ~ O(1), where the rules under-estimate (findings 2026-10-02, spread attention).
+      context have K_eff ~ O(1), where per-entry and init readings under-estimate; the score lrs hold (findings
+      2026-10-29).
     These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
-13. **Parameter gradients summing over positions** (audit item 11): model it, and reconcile it with
-    the batch axis in `sde.py` (eps ~ B^-1/2). T3 (2026-10-03): in the Gaussian positions model w = P_eff γ² / S_qq
-    exactly, i.e. the summed gradient entry is √P_eff times the test use's own contribution (not averaged down); the
-    engine's eps growing like √P_eff is this identity, and it overlaps the SDE B^-1/2 only through the loss
-    normalisation.
-14. Rule findings to settle with evidence (formalization lead, workstream A):
-    - gain / lerp deltas' second-order terms;
-    - concat part sizes;
-    - softmax derivative's 1/T under sharp attention;
-    - contract backward with dependent values;
-    - norm backward's radial over-estimate.
-15. Validate the final-norm epsilon finding (large width; low priority) and the batch/token epsilon
-    disagreement with Complete(d)P (B and D grown together).
+13. **Positions and batch** (settled 2026-10-29, findings): open are
+    - positions grown with the batch on a ray (positions = seq, seq growing tokens per step) count the step noise
+      twice (Adam lr ~ B): stated (`PER_TOKEN_POSITIONS`), refused only when `positions` names `batch` / `tokens`;
+      the ray-level coupling needs a link between the graph's axes and `sde`'s;
+    - the TP calculator (`tp/program.py`) still sums positions over several loss inputs; the rules and `validate` /
+      `step_constants` step on the use mean (the mean loss);
+    - the noise count per token along width and depth (separate from the sign-coherence P_eff), assumed fixed.
+14. **Rule findings** (settled 2026-10-29, findings). Open, each narrowed:
+    - after #16 (rule language): `delta_rule`'s cross-slot second-order terms (dq dk, dk dv, dβ dk; bind only if two
+      inputs both change past their init scale);
+    - a pre-norm stream's final norm: its tangential share falls with width at CPU sizes (slope about -1/4): constant
+      or a small exponent (GPU sweep, width >= 4096);
+    - concat's training backward over-estimates a diluted part under column-normalised updates
+      (`INPUT_PROPORTIONAL_UPDATE`): route, an optimizer-derived input-proportional property per consumer read by
+      `Concat.backward` (beside `Assumptions.update_alignment`), plus Lean `BwdHyp.concatTraining`; a width part next to
+      a fixed part cannot be traced (a `Dim` that is a sum of power laws);
+    - `gradient_scale=INIT` overstates W_q's SGD lr (understates Adam / Muon eps) by (T / D)^1/2 once T_eff > D (keys
+      and values read from one input of width D); `damping` / `onset.orders` step-1 transients likewise. Route: the keys'
+      and values' common producer from `provenance`, its width setting the T_eff / D term in `Contract.backward`.
+15. Validate the final-norm epsilon finding (large width; low priority).
 16. **Weight-decay principle.** Theory done (2026-10-04: claim `weight_decay_equilibrium`, `parameterize(decay_radius=...)`;
     `docs/done.md`). The default reading "update" reproduces the old lr·wd invariant by arithmetic; only "init" carries
     the equilibrium-radius principle. Open: the **wd-transfer GPU experiment** (spec in findings 2026-10-04 "Noise-scale

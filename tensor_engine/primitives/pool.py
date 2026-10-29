@@ -215,14 +215,16 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        per_position = ("the engine's parameter gradients are per position (`rules.param_activation`); measured, they "
-                        "sum over positions: over the T / r pooled positions (W_out) or blocks (the biases: one term "
-                        "per block), which the compression axis shrinks, or over T positions whose logit gradients "
-                        "sum to zero within each block (W_z)")
+        before = ("the step is the mean loss's over the T / r pooled positions (`validate`): r times the mean over "
+                  "the T uses of a parameter before the pool, which its per-use gradient (`rules.param_activation`) "
+                  "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
+        pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
+                  "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
         return ConformanceCase(conformance_graph, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8)),
-                               expected=tuple(((("param", name), per_position)) for name in (
-                                   "W_out", "pooled_bias", "pooled_overlap_bias", "W_z", "W_z2")))
+                               expected=tuple((("compression", "param", name), reason) for name, reason in (
+                                   ("W_in", before), ("W_v", before), ("W_v2", before), ("W_z", before),
+                                   ("W_z2", before), ("pooled_bias", pooled), ("pooled_overlap_bias", pooled))))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

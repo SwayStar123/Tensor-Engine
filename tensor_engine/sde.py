@@ -208,9 +208,11 @@ class TrainingScale:
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
         relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
-        assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point is compared in log space "
-                            f"at corners of {ranges}, with boundary tolerance {LOG_RATIO_BOUNDARY_TOL:g}; "
-                            f"A scales as {self.mean_gradient} and sigma as {self.token_noise}.")
+        assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point stays on one side of 1 over "
+                            f"the corners of {ranges} (log-space tolerance {LOG_RATIO_BOUNDARY_TOL:g}), A scaling as "
+                            f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
+                            "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
+                            "scaled axes (not derived along width and depth).")
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
