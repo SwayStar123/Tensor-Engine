@@ -1,0 +1,132 @@
+import math
+from fractions import Fraction
+
+import numpy as np
+import pytest
+
+from tensor_engine import ADAM, SGD, Mono, derive_for
+from tensor_engine.calculus import Identity
+from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.onset import linearized_log_growth_factor
+from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.seeded import (coupling, escape_scaling, escape_steps, momentum_log_growth, reordered_sum_seed,
+                                  stochastic_rounding_seed, stored_seed)
+from experiments.seeded_escape import LR, S2, THRESHOLD, Arithmetic, run
+
+
+def _pair_escape(left_lr, right_lr, cross, seed, threshold, beta=0.0):
+    """First step at which GD (heavy ball) on the product pair, seeded on its unstable direction, reaches threshold."""
+    direction = np.array([math.sqrt(left_lr), math.sqrt(right_lr)])
+    state = seed * direction / np.linalg.norm(direction)
+    momentum = np.zeros(2)
+    for step in range(10_000):
+        if np.linalg.norm(state) >= threshold:
+            return step
+        grad = cross * state[::-1]
+        momentum = beta * momentum + grad
+        state = state - np.array([left_lr, right_lr]) * momentum
+    raise AssertionError("no escape")
+
+
+def test_escape_steps_is_the_executed_product_pair_crossing():
+    lam = linearized_log_growth_factor(0.5, 0.125, -0.75, -0.75)
+    for seed in (1e-3, 1e-7, 1e-12):
+        assert _pair_escape(0.5, 0.125, -0.75, seed, 1.0) == math.ceil(escape_steps(lam, seed))
+    with pytest.raises(ValueError, match="0 < seed < threshold"):
+        escape_steps(lam, 2.0)
+
+
+def test_reseeded_escape_matches_the_rms_of_fresh_seeds_every_step():
+    lam, seed, trials = 0.1, 1e-6, 20_000
+    target = escape_steps(lam, seed, reseeded=True)
+    rng = np.random.default_rng(0)
+    y = seed * rng.normal(size=trials)
+    for _ in range(math.floor(target)):
+        y = math.exp(lam) * y + seed * rng.normal(size=trials)
+    rms = math.sqrt(np.mean(y ** 2))
+    # sqrt(2 / N) relative error on the mean square: 1%; the -1 in the finite geometric sum is ~1e-11
+    assert rms == pytest.approx(math.exp(-lam * (target - math.floor(target))), rel=0.03)
+    assert escape_steps(lam, seed) - target == pytest.approx(-0.5 * math.log(-math.expm1(-2 * lam)) / lam)
+
+
+def test_momentum_growth_matches_executed_heavy_ball():
+    lam = linearized_log_growth_factor(0.2, 0.2, -0.5, -0.5)
+    assert momentum_log_growth(lam, 0.0) == pytest.approx(lam)
+    for beta in (0.5, 0.9):
+        grown = momentum_log_growth(lam, beta)
+        early, late = (_pair_escape(0.2, 0.2, -0.5, 1e-12, threshold, beta) for threshold in (1e-6, 1e-2))
+        assert (late - early) == pytest.approx(math.log(1e4) / grown, abs=1.5)
+
+
+def _ordered_sums(terms, rng):
+    order = np.argsort(rng.random(terms.shape), axis=1)
+    shuffled = np.take_along_axis(terms, order, axis=1)
+    total = np.zeros(terms.shape[0], np.float32)
+    for k in range(terms.shape[1]):
+        total = total + shuffled[:, k]
+    return total.astype(np.float64)
+
+
+@pytest.mark.parametrize("coherent", [True, False])
+def test_reordered_float32_sums_follow_the_seed_estimate(coherent):
+    rng = np.random.default_rng(1)
+    u, entries = 2.0 ** -24, 2000
+    measured = {}
+    for k in (64, 256, 1024):
+        terms = (rng.uniform(0.5, 1.5, (entries, k)) if coherent else rng.normal(size=(entries, k))).astype(np.float32)
+        diff = _ordered_sums(terms, rng) - _ordered_sums(terms, rng)
+        measured[k] = math.sqrt(np.mean(diff ** 2)) / (k if coherent else math.sqrt(k))
+        ratio = measured[k] / reordered_sum_seed(u, k, coherent)
+        assert 0.6 < ratio < 1.0, (k, ratio)        # an upper estimate, within an O(1) factor
+    assert math.log(measured[1024] / measured[64]) / math.log(16) == pytest.approx(0.5, abs=0.08)
+
+
+def test_stochastic_and_stored_seeds_match_executed_rounding():
+    rng = np.random.default_rng(2)
+    x = np.exp(rng.uniform(-5, 5, 200_000))
+
+    def rounded(values, bits, noise):
+        m, e = np.frexp(values)
+        return np.ldexp(np.floor(np.ldexp(m, bits) + noise), e - bits)
+
+    for bits in (8, 11):
+        u = 2.0 ** -bits
+        diff = (rounded(x, bits, rng.random(x.shape)) - rounded(x, bits, rng.random(x.shape))) / x
+        assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stochastic_rounding_seed(u), rel=0.02)
+        for seed in (1e-4, 1e-5):      # >= 500 differing entries each: a 2% standard error on the RMS
+            y = x * (1 + seed * rng.normal(size=x.shape))
+            diff = (rounded(x, bits, 0.5) - rounded(y, bits, 0.5)) / x
+            assert math.sqrt(np.mean(diff ** 2)) == pytest.approx(stored_seed(seed, u), rel=0.07)
+
+
+def test_copies_are_the_product_pair_and_need_a_seed():
+    lam = linearized_log_growth_factor(LR, LR, -S2, -S2)
+    for bits in (8, 24):
+        escaped, identical = run(16, 0, Arithmetic(bits, shuffled=True), 400)
+        assert escaped is not None and not identical
+        assert run(16, 0, Arithmetic(bits), 2 * escaped) == (None, True)   # the same arithmetic in a fixed order
+    times = {s: run(16, 0, Arithmetic(), 300, inject=s)[0] for s in (1e-3, 1e-6, 1e-9)}
+    for s, t in times.items():
+        assert t - escape_steps(lam, s, math.sqrt(THRESHOLD)) == pytest.approx(1.0, abs=1.0)
+    assert times[1e-9] - times[1e-3] == pytest.approx(math.log(1e6) / lam, abs=1.0)
+
+
+def test_coupling_exponents_follow_the_derivation():
+    d = derive_for(mlp(depth=3), SGD)
+    assert coupling(d, SGD, "W_h1", "W_h2") == Mono()
+    lr = schedule(Identity(), TrainingScale.weak_force()).lr
+    assert coupling(d, SGD, "W_h1", "W_h2", {"W_h1": lr, "W_h2": lr}) == lr
+    with pytest.raises(ValueError, match="undetermined"):
+        coupling(derive_for(mlp(depth=3), ADAM), ADAM, "W_h1", "W_h2")
+    half = derive_for(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), SGD)
+    assert coupling(half, SGD, "W_up", "W_down") == Mono.of(depth=Fraction(-1, 2))
+    complete = derive_for(deep_transformer(), SGD)
+    assert coupling(complete, SGD, "W_up", "W_down") == Mono()
+
+
+def test_escape_scaling():
+    scaling = escape_scaling(Mono.of(depth=Fraction(-1, 2)), Mono.of(width=Fraction(1, 2)))
+    assert scaling.steps == Mono.of(depth=Fraction(1, 2))
+    assert scaling.seed == Mono.of(width=Fraction(1, 2))
+    with pytest.raises(ValueError, match="grows along width"):
+        escape_scaling(Mono.of(width=1), Mono())
