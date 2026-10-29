@@ -42,7 +42,8 @@ theorem attention_adam_limit_identity_holds : attention_adam_limit_identity := b
   exact Programs.AttentionAdam.Prog.limits hc t ht
 
 theorem attention_adam_step1_output_sign_identity_holds : attention_adam_step1_output_sign_identity :=
-  fun _ _ hc hx hβ0 hβ1 hT h => Programs.AttentionAdam.Prog.out10_sign hc hx hβ0 hβ1 hT h
+  ⟨Programs.AttentionAdam.Prog.out10_witness,
+    fun _ _ hc hx hβ0 hβ1 hT h => Programs.AttentionAdam.Prog.out10_sign hc hx hβ0 hβ1 hT h⟩
 
 theorem attention_adam_step1_pivot_vanishes_identity_holds : attention_adam_step1_pivot_vanishes_identity := by
   intro S d c T hS hc

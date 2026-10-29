@@ -29,7 +29,7 @@ include hc
 /-- Every executed moment inside the program converges in probability to its limit. -/
 theorem mom_limit {s : Slot S d} (hs : IsMom s) (hK : idx s < K S d T) :
     ToConst (mE c T s) (momLim c T s) :=
-  ToConst.of_toZero (Y' := mI c T (Ostar c T) s) (by simpa [ToConst, mI, mStar_momLim hc hK] using toZero_zero)
+  ToConst.of_toZero (mStar_momLim hc hK ▸ toConst_mI s)
     ((good_all hc (outerPL_star T hc) (consistent_star c T)).mom s hs hK)
 
 /-- **The executed outputs converge in probability.** -/
@@ -66,7 +66,7 @@ theorem backP_limit {t : ℕ} (ht : t < T) (p q : Fin S) :
 theorem attn_limit {t : ℕ} (ht : t ≤ T) (p q : Fin S) :
     ToConst (fun _ Ws => nP (exRun c T Ws t).weights (Htok c T Ws) p q)
       (causalSoftmaxRow p (fun k => momLim c T (.sc t p k)) q) := by
-  have hs : InProb.ToZero (M := K S d T + 4) fun n Ws => ∑ k, |nSc (exRun c T Ws t).weights (Htok c T Ws) p k
+  have hs : ToZero (M := K S d T + 4) fun n Ws => ∑ k, |nSc (exRun c T Ws t).weights (Htok c T Ws) p k
       - momLim c T (.sc t p k)| :=
     toZero_sum _ fun k _ => toZero_of_le (fun _ _ => le_of_eq (abs_abs _)) (score_limit hc ht p k)
   refine toZero_of_le (fun _ Ws => ?_) (toZero_const_mul hs 2)

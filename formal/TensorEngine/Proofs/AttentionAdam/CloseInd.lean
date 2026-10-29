@@ -21,10 +21,10 @@ open Stab GenX Limits InProb
 variable {S d : ℕ} {c : Cfg S d} {T : ℕ} {Of : OuterFns S}
 
 /-- A row-constant pair of vectors is close when the constants converge together. -/
-lemma close_const_rows {α α' : RV (K S d T + 4)} (h : InProb.ToZero fun n Ws => α n Ws - α' n Ws) :
+lemma close_const_rows {α α' : RV (K S d T + 4)} (h : ToZero fun n Ws => α n Ws - α' n Ws) :
     Close (M := K S d T + 4) (fun n Ws _ => α n Ws) (fun n Ws _ => α' n Ws) := by
   rw [Close, msToZero_iff]
-  have h2 : InProb.ToZero (M := K S d T + 4) fun n Ws => (α n Ws - α' n Ws) * (α n Ws - α' n Ws) :=
+  have h2 : ToZero (M := K S d T + 4) fun n Ws => (α n Ws - α' n Ws) * (α n Ws - α' n Ws) :=
     toZero_of_le_mul h (InProb.bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
   refine toZero_of_le (fun n Ws => ?_) h2
   rw [abs_of_nonneg (ms_nonneg _)]
@@ -80,9 +80,9 @@ omit hcons in
     over the ideal rows, which converges to m* (`toConst_avgI`). -/
 lemma mom_close {s : Slot S d} (hs : idx s < K S d T) {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
     (he : ∀ u z, psiSlot c s u z = q u z * q' u z) (hq : CQ c T Of q) (hq' : CQ c T Of q') (hqPL : GenPL q)
-    (hqPL' : GenPL q') : InProb.ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
+    (hqPL' : GenPL q') : ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
   have h := avg_mul_close hq hq' (msBdd_iq hc hO q hqPL) (msBdd_iq hc hO q' hqPL')
-  have h1 : InProb.ToZero fun n Ws => mE c T s n Ws - avgI c T Of s n Ws :=
+  have h1 : ToZero fun n Ws => mE c T s n Ws - avgI c T Of s n Ws :=
     toZero_of_le (fun n Ws => le_of_eq (by simp only [mE, avgI, he])) h
   refine toZero_of_le (fun n Ws => le_of_eq (congrArg _ ?_)) (toZero_add h1 (toConst_avgI hc hO s hs))
   simp only [mI]
@@ -101,7 +101,7 @@ lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T
     hG.mono (hs ▸ base_le_idx s)
   -- the moment at B, if B is a moment slot
   have hmom : ∀ s : Slot S d, IsMom s → idx s = B →
-      InProb.ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
+      ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
     intro s hs hsB
     have hg := hGs s hsB
     cases s with
@@ -140,15 +140,15 @@ lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T
       | sc t p q =>
           refine close_of_eq ?_ ?_ (close_const_rows (hmom (.sc t p q) trivial rfl))
           · funext n Ws i; exact aZ_mom (s := Slot.sc t p q) trivial Ws i
-          · funext n Ws i; exact idZ_mom' (s := Slot.sc t p q) trivial Ws i
+          · funext n Ws i; exact idZ_mom c T Of Ws (s := Slot.sc t p q) trivial i
       | fm t p =>
           refine close_of_eq ?_ ?_ (close_const_rows (hmom (.fm t p) trivial rfl))
           · funext n Ws i; exact aZ_mom (s := Slot.fm t p) trivial Ws i
-          · funext n Ws i; exact idZ_mom' (s := Slot.fm t p) trivial Ws i
+          · funext n Ws i; exact idZ_mom c T Of Ws (s := Slot.fm t p) trivial i
       | dp t p q =>
           refine close_of_eq ?_ ?_ (close_const_rows (hmom (.dp t p q) trivial rfl))
           · funext n Ws i; exact aZ_mom (s := Slot.dp t p q) trivial Ws i
-          · funext n Ws i; exact idZ_mom' (s := Slot.dp t p q) trivial Ws i
+          · funext n Ws i; exact idZ_mom c T Of Ws (s := Slot.dp t p q) trivial i
       | _ =>
           refine hzero (fun n Ws i => ?_) (fun n Ws i => ?_)
           · rw [aZ_idx]

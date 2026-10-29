@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.AttentionAdam.Bridge
 import TensorEngine.Proofs.AttentionAdam.MomLim
 import TensorEngine.Proofs.AttentionAdam.PivotVanish
+import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 namespace TensorEngine
 
@@ -132,9 +133,12 @@ def attention_adam_limit_identity : Prop :=
       (t < T → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
           (Programs.AttentionAdam.Prog.exRun c T Ws t).weights (Programs.AttentionAdam.Prog.Htok c T Ws) p q) (Programs.AttentionAdam.Prog.momLim c T (.dp t p q)))
 
-/-- For every S ≥ 1, d, T ≥ 1 and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, 0 ≤ β₁ < 1 and η⟨x_0, k_0⟩ ≠ 0 (k_0 = Σ_q κ_0,q x_q, κ_0,q = Σ_p P_0,pq ℓ'_p(f_0p) at the limit moments `Prog.mStar`: `Prog.kTok`, `Prog.kapW`), the step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. f*_10 = E[v_1 Y_10] is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n through the step-0 transposed use of W_O, the step-1 W_O event at position 0 and the step-0 readout update (`Prog.out10_sign`). Checked on the shipped run in tests/test_claims_attention_adam.py.
+/-- For every S ≥ 1, d, T ≥ 1 and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, 0 ≤ β₁ < 1 and η⟨x_0, k_0⟩ ≠ 0 (k_0 = Σ_q κ_0,q x_q, κ_0,q = Σ_p P_0,pq ℓ'_p(f_0p) at the limit moments `Prog.mStar`: `Prog.kTok`, `Prog.kapW`), the step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. f*_10 = E[v_1 Y_10] is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n through the step-0 transposed use of W_O, the step-1 W_O event at position 0 and the step-0 readout update (`Prog.out10_sign`). Checked on the shipped run in tests/test_claims_attention_adam.py. First conjunct: the hypotheses hold at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss with label 1 at every position (then ⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³.
     Used by: a sign law of the limit of `attention_adam_limit` (the step-1 output at position 0). -/
 def attention_adam_step1_output_sign_identity : Prop :=
+  (∀ (S : ℕ) [NeZero S], ∃ c : Programs.AttentionAdam.Prog.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧ Programs.AttentionAdam.Prog.Reg c ∧
+    LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
+    ∀ T, c.adam.η * ∑ b, c.x 0 b * Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c T (Programs.AttentionAdam.Prog.Ostar c T)) 0) b ≠ 0) ∧
   ∀ {S d : ℕ} [NeZero S] (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
     c.adam.β₁ < 1 → 1 ≤ T →
     c.adam.η * ∑ b, c.x 0 b * Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c T (Programs.AttentionAdam.Prog.Ostar c T)) 0) b ≠ 0 →
@@ -142,7 +146,7 @@ def attention_adam_step1_output_sign_identity : Prop :=
       * Programs.AttentionAdam.Prog.momLim c T (.fm 1 0) < 0
 
 /-- For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and every T (for T ≥ 1 these uses are in the program), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero. The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
-    Used by: statement quality: why `attention_adam_limit` compares with the frozen ideal program for S ≥ 2 (a zero limit pivot is exact in the moment-free frozen program, but not known to stay zero at finite width in the program that reads its own moments). -/
+    Used by: statement quality: why `attention_adam_limit` uses the frozen ideal program for S ≥ 2. -/
 def attention_adam_step1_pivot_vanishes_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) (hS : 2 ≤ S), Programs.AttentionAdam.Prog.Reg c →
     ¬ (Programs.AttentionAdam.Prog.pPiv c T (Programs.AttentionAdam.Prog.idx (.fo 1 ⟨0, by omega⟩ : Programs.AttentionAdam.Prog.Slot S d)) ∧

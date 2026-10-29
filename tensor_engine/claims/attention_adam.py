@@ -6,7 +6,8 @@ from .core import Claim
 AREA = "AttentionAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge",
                 "TensorEngine.Proofs.AttentionAdam.MomLim",
-                "TensorEngine.Proofs.AttentionAdam.PivotVanish")
+                "TensorEngine.Proofs.AttentionAdam.PivotVanish",
+                "TensorEngine.Proofs.Programs.General.X.YLogistic")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ATTENTION_ADAM_RANK_S_OUTER = Claim(
@@ -228,9 +229,14 @@ ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
                "step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. "
                "f*_10 = E[v_1 Y_10] is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n "
                "through the step-0 transposed use of W_O, the step-1 W_O event at position 0 and the step-0 readout "
-               "update (`Prog.out10_sign`). Checked on the shipped run in tests/test_claims_attention_adam.py."),
+               "update (`Prog.out10_sign`). Checked on the shipped run in tests/test_claims_attention_adam.py. First "
+               "conjunct: the hypotheses hold at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss "
+               "with label 1 at every position (then ⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³."),
     terms=(),
     lean_identity=f"""
+(∀ (S : ℕ) [NeZero S], ∃ c : {_P}.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧ {_P}.Reg c ∧
+  LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
+  ∀ T, c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 0) b ≠ 0) ∧
 ∀ {{S d : ℕ}} [NeZero S] (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
   c.adam.β₁ < 1 → 1 ≤ T →
   c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 0) b ≠ 0 →
@@ -241,9 +247,7 @@ ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
 
 ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     name="attention_adam_step1_pivot_vanishes",
-    used_by=("statement quality: why `attention_adam_limit` compares with the frozen ideal program for S ≥ 2 (a "
-             "zero limit pivot is exact in the moment-free frozen program, but not known to stay zero at finite "
-             "width in the program that reads its own moments)"),
+    used_by="statement quality: why `attention_adam_limit` uses the frozen ideal program for S ≥ 2",
     statement=("For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and every T (for T ≥ 1 these "
                "uses are in the program), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are "
                "not both nonzero. The step-0 W_V gradient is "

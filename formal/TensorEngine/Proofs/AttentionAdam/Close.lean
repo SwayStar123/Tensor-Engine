@@ -3,7 +3,7 @@
    On the same matrices, a row functional q is evaluated on the executed rows (`eq`) and on the frozen ideal rows
    (`iq`); `CQ q` says they are close in mean square. The ideal side is controlled by the LLN for ideal rows
    (`msBdd_iq`, `bdd4_iq`, `toConst_avgI` for every `GenPL` q). An executed moment event is the average of its summand
-   (`mE`, `aZ_mom`), the ideal one is the limit moment m* (`mI`, `idZ_mom'`), and the scalars built from them
+   (`mE`, `aZ_mom`), the ideal one is the limit moment m* (`mI`, `idZ_mom`), and the scalars built from them
    (attention weights `PE`, score signals `dSE`, outputs) are close random scalars (`InProb.SCl`) once the executed
    moments converge to m*. -/
 import TensorEngine.Proofs.AttentionAdam.Cols
@@ -41,9 +41,9 @@ lemma aZ_mom {s : Slot S d} (hs : IsMom s) {n : ℕ} (Ws : Idx (K S d T + 4) n �
   rw [aZ_idx]
   cases s <;> first | rfl | exact absurd hs id
 
-lemma idZ_mom' {s : Slot S d} (hs : IsMom s) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) :
-    idZ c T Of Ws i (idx s) = mI c T Of s n Ws :=
-  idZ_mom c T Of Ws hs i
+/-- The ideal moment converges to m*: it is m*. -/
+lemma toConst_mI (s : Slot S d) : ToConst (mI c T Of s) (mStar c T Of (idx s)) := by
+  simpa [ToConst, mI] using toZero_zero
 
 lemma close_trans {X Y Z : RVec (K S d T + 4)} (h1 : Close X Y) (h2 : Close Y Z) : Close X Z :=
   AdamMlp.close_trans h1 h2
@@ -71,8 +71,6 @@ lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) 
 
 lemma genPL_psiSlot (s : Slot S d) : GenPL (psiSlot c s) := fun _ _ _ hU hZ =>
   plx_psiSlot hc hU (E := base S d s.major) (fun e _ => hZ e) s le_rfl
-lemma genPL_phiRow (k : ℕ) : GenPL (phiRow c k) := fun _ _ _ hU hZ =>
-  plx_phiRow hc hU (E := k) (fun e _ => hZ e) k le_rfl
 lemma genPL_oRow (o : Outer S) (t : ℕ) (k : Fin (t * S + t * S + 1)) :
     GenPL fun u z => oRow c o t u z k := fun _ _ _ hU hZ =>
   plx_oRow hc hU (E := base S d (oSlot o t : Slot S d).major) (fun e _ => hZ e) o t le_rfl k
@@ -86,13 +84,6 @@ lemma genPL_vR (t : ℕ) : GenPL fun u z => vR c u z t := fun _ _ _ hU hZ =>
   plx_vR hc hU (E := base S d (4 + 10 * t)) (fun e _ => hZ e) le_rfl
 lemma genPL_gAR (t : ℕ) (p : Fin S) : GenPL fun u z => gAR c u z t p := fun _ _ _ hU hZ =>
   plx_gAR hc hU (E := base S d (13 + 10 * t)) (fun e _ => hZ e) le_rfl p
-lemma genPL_lft (μ : Fin 4) (t : ℕ) (p : Fin S) : GenPL fun u z => lft c u z μ t p := fun _ _ _ hU hZ =>
-  plx_lft hc hU (E := base S d (14 + 10 * t)) (fun e _ => hZ e) le_rfl μ p
-omit hc in
-lemma genPL_rgt (μ : Fin 4) (t : ℕ) (p : Fin S) : GenPL fun u z => rgt c u z μ t p := fun _ _ _ hU hZ =>
-  plx_rgt hU (E := base S d (14 + 10 * t)) (fun e _ => hZ e) le_rfl μ p
-omit hc in
-lemma genPL_hR (p : Fin S) : GenPL fun u _ => hR c u p := fun _ _ _ hU _ => plx_hR hU p
 
 end GenPL
 
@@ -160,7 +151,7 @@ lemma pR_idZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ) 
   unfold pR scR PI
   congr 1
   funext k
-  exact idZ_mom' (s := Slot.sc t p k) trivial Ws i
+  exact idZ_mom c T Of Ws (s := Slot.sc t p k) trivial i
 
 lemma dSR_aZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ) (p q : Fin S) :
     dSR (d := d) (aZ c T Ws i) t p q = dSE c T t p q n Ws := by
@@ -172,9 +163,9 @@ lemma dSR_idZ {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (i : Fin n) (t : ℕ)
   unfold dSR scR dSI
   congr 1
   · funext k
-    exact idZ_mom' (s := Slot.sc t p k) trivial Ws i
+    exact idZ_mom c T Of Ws (s := Slot.sc t p k) trivial i
   · funext k
-    exact idZ_mom' (s := Slot.dp t p k) trivial Ws i
+    exact idZ_mom c T Of Ws (s := Slot.dp t p k) trivial i
 
 /-- Close moments make close attention weights and score signals. -/
 lemma SCl_P {t : ℕ} {p : Fin S} (h : ∀ k, SCl (mE c T (.sc t p k)) (mI c T Of (.sc t p k))) (q : Fin S) :

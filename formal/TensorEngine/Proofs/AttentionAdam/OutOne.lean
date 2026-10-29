@@ -2,6 +2,7 @@
 import TensorEngine.Proofs.AttentionAdam.MomLim
 import TensorEngine.Proofs.AttentionAdam.PivotVanish
 import TensorEngine.Proofs.Programs.Adam.Pivots
+import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset
 
@@ -784,5 +785,36 @@ theorem out10_sign [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hβ
   rw [key, neg_lt_zero]
   exact mul_pos (sq_pos_of_ne_zero h) (add_pos_of_nonneg_of_pos (div_nonneg (add_nonneg hE1 hE2) hN)
     (div_pos hE3 hQp))
+
+/-- The Adam constants of the witness: η = 1, β = (0.9, 0.999), ε = 10⁻³. -/
+def witAdam : AdamMlp.Cfg where
+  act := id
+  dact := fun _ => 1
+  dl := id
+  η := 1
+  β₁ := 9 / 10
+  β₂ := 999 / 1000
+  ε := 1 / 1000
+
+lemma ylogistic_one_neg (f : ℝ) : GenX.ylogistic 1 f < 0 := by
+  simp only [GenX.ylogistic, GenX.dlogistic, one_mul, neg_lt_zero, inv_pos]
+  positivity
+
+/-- **The hypotheses of `out10_sign` are satisfiable at every S ≥ 1 with loss at every position**: d = S, the
+    standard-basis tokens, the logistic loss with label 1 at every position, the constants `witAdam`. Then
+    ⟨x_0, k_0⟩ = κ_0,0 = Σ_p P_0,p0 ℓ'_p(f_0p) < 0: every term is ≤ 0, the p = 0 term < 0. -/
+theorem out10_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, (∀ p, c.dl p = GenX.ylogistic 1) ∧ Reg c ∧
+    LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
+    ∀ T, c.adam.η * ∑ b, c.x 0 b * kTok c (kapW c (mStar c T (Ostar c T)) 0) b ≠ 0 := by
+  refine ⟨{ adam := witAdam, dl := fun _ => GenX.ylogistic 1, x := Pi.basisFun ℝ (Fin S) }, fun _ => rfl,
+    ⟨fun _ => GenX.lip_ylogistic 1, by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam]⟩,
+    (Pi.basisFun ℝ (Fin S)).linearIndependent, by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam],
+    fun T => mul_ne_zero (by norm_num [witAdam]) ?_⟩
+  simp only [kTok, Pi.basisFun_apply, Pi.single_apply, mul_ite, mul_one, mul_zero, sum_ite_eq', mem_univ,
+    ↓reduceIte, ite_mul, one_mul, zero_mul, sum_ite_eq]
+  unfold kapW attnW
+  refine (sum_neg' (fun p _ => mul_nonpos_of_nonneg_of_nonpos (causalSoftmaxRow_nonneg _ _ _)
+    (ylogistic_one_neg _).le) ⟨0, mem_univ _, mul_neg_of_pos_of_neg ?_ (ylogistic_one_neg _)⟩).ne
+  exact softmax_diag_pos (0 : Fin S) _
 
 end TensorEngine.Programs.AttentionAdam.Prog

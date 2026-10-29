@@ -71,7 +71,7 @@ variable (c T Of) in
 structure Good (B : ℕ) : Prop where
   col : ∀ b < B, CQ c T Of fun u _ => u b
   ev : ∀ e < B, CQ c T Of fun _ z => z e
-  mom : ∀ s : Slot S d, IsMom s → idx s < B → InProb.ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws
+  mom : ∀ s : Slot S d, IsMom s → idx s < B → ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws
 
 lemma Good.mono {B B' : ℕ} (h : Good c T Of B) (hB : B' ≤ B) : Good c T Of B' :=
   ⟨fun b hb => h.col b (by omega), fun e he => h.ev e (by omega), fun s hs h' => h.mom s hs (by omega)⟩
@@ -96,7 +96,7 @@ omit hc hO in
 /-- A moment below B is a close scalar. -/
 lemma Good.scl {B : ℕ} (h : Good c T Of B) {s : Slot S d} (hs : IsMom s) (hsB : idx s < B) :
     SCl (mE c T s) (mI c T Of s) :=
-  SCl.of_toConst (h.mom s hs hsB) (a := mStar c T Of (idx s)) (by simpa [ToConst, mI] using toZero_zero)
+  SCl.of_toConst (h.mom s hs hsB) (toConst_mI s)
 
 omit hc hO in
 lemma CQ_hR {m : ℕ} (hG : Good c T Of (base S d m)) (hm : 1 ≤ m) (p : Fin S) : CQ c T Of fun u _ => hR c u p :=
@@ -130,7 +130,8 @@ lemma CQ_dl_mul {t : ℕ} (hG : Good c T Of (base S d (11 + 10 * t))) (p : Fin S
   CQ_mul_scl hq (msBdd_iq hc hO q hqPL) (hG.scl_dl hc p)
     (fun _ Ws i => by rw [fR, aZ_mom (s := Slot.fm t p) trivial])
     (fun n Ws i => by
-      rw [fR, idZ_mom' (s := Slot.fm t p) trivial])
+      rw [fR, idZ_mom c T Of Ws (s := Slot.fm t p) trivial i]
+      rfl)
 
 lemma CQ_gvR {r : ℕ} (hG : Good c T Of (base S d (11 + 10 * r))) : CQ c T Of fun u z => gvR c u z r :=
   CQ_sum fun p => CQ_dl_mul hc hO hG p (CQ_yR (hG.below (by omega)) p) (genPL_yR r p)
