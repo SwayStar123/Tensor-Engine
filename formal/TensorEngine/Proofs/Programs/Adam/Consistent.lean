@@ -8,10 +8,11 @@
    defined by recursion over the events (`AdamMlp.recF`, `recG`), each from the limit of the program whose earlier outer
    functions are already defined, using that the limit of the instructions an event reads depends only on the
    earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
-import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
+import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 

@@ -7,11 +7,11 @@
    Lipschitz outer functions exists (`exists_consistent`): Of o t is defined by recursion over the event index of
    its slot (`EventRec.star`), each from the limit of the program whose earlier outer functions are already defined
    (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Mirrors `AdamMlp.Consistent`. -/
-import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.AttentionAdam.OuterForms
-import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 import TensorEngine.Proofs.Programs.Adam.OuterRec
+import TensorEngine.Proofs.Programs.Adam.ThetaCongr
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
+import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 

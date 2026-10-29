@@ -7,7 +7,7 @@
    bounded and Lipschitz), so both are `Outer.Regular` (`regular_QF`, `regular_QG`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.IdealPL
-import TensorEngine.Proofs.Programs.Outer.Basic
+import TensorEngine.Proofs.Programs.Outer.Regular
 
 open MeasureTheory Finset
 
