@@ -13,8 +13,12 @@
    test_conformance.test_attention_sequence_gradients).
 3. rms_norm_backward (the rule reads the bound mean(u^2)/(ms + eps)): exact in exponent. The deficit is the
    radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
-   below 1 in training (docs: measured), never dominant in exponent, because the tangential part is the
-   gradient that trains everything before the norm.
+   below 1 in training, never dominant in exponent, because the tangential part is the gradient that trains
+   everything before the norm. Measured on trained zoo transformers (pre-norm and nGPT stream, width 64-256): flat
+   in width, largest at the final norm (~0.8, the readout's update is built from its inputs). It fails in exponent
+   only when a consumer reads the output's magnitude at a higher order than its direction (a loss on the norm
+   output itself): then the rule over-estimates the input gradient, which errs on the safe side (Adam eps too large,
+   SGD lr too small: under-maximal, never unstable).
 CPU, float64, fixed seeds.
 """
 from tensor_engine.primitives.softmax import causal_softmax
@@ -200,3 +204,117 @@ def test_radial_part_lowers_by_a_constant_only():
         t = t - (t * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x   # exactly tangential
         u = t + 1.0 * x
         assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
+
+
+def _radial_shares(model, tokens, loss) -> dict[str, float]:
+    """cos^2(u, x) of every norm (u = gain * output gradient), |u|^2-weighted over its statistic groups, on the shipped
+    GraphModel."""
+    from tensor_engine.primitives.norm import _statistic_axes
+    model.tape = []
+    model.zero_grad()
+    outs, _ = model(tokens)
+    norms = [(op, layer, xs[0].detach(), out) for op, layer, xs, out in model.tape if op.kind == "norm"]
+    model.tape = None
+    for *_, out in norms:
+        out.retain_grad()
+    loss(outs).backward()
+    shares = {}
+    for op, layer, x, out in norms:
+        u = out.grad if op.param is None else out.grad * model.used_parameter(op, layer).detach()
+        axes = _statistic_axes(op, x.shape)
+        radial = (u * x).sum(axes) ** 2 / x.pow(2).sum(axes)     # weighted by |u|^2: rows without gradient drop out
+        shares[f"{op.output.name}@{layer}"] = float(radial.sum() / u.pow(2).sum())
+    return shares
+
+
+def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int = 30) -> dict[int, dict[str, float]]:
+    """Radial share of every norm of the zoo transformer (qk-norm) after engine-Adam steps on a learnable task
+    (next token = token + 1)."""
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.model_zoo.models import deep_transformer
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    graph = deep_transformer(stream=stream, qk_norm=True)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    base = {"vocab": 16, "d_model": widths[0], "heads": widths[0] // 8, "head_dim": 8, "d_ff": 2 * widths[0]}
+    result = {}
+    for n in widths:
+        torch.manual_seed(0)
+        model = GraphModel(graph, d, rules, Shape(base, {"width": n / widths[0], "depth": 1.0}, {"stream": 2})).to(DT)
+        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
+        g = _gen(1)
+        for _ in range(steps):
+            tokens = torch.randint(0, 16, (4, 8), generator=g)
+            opt.zero_grad()
+            loss_fn(model(tokens)[0], (tokens + 1) % 16).backward()
+            opt.step()
+        probe = torch.randint(0, 16, (8, 8), generator=g)
+        result[n] = _radial_shares(model, probe, lambda outs: loss_fn(outs, (probe + 1) % 16))
+    return result
+
+
+def test_trained_tangential_share_is_flat_in_width():
+    """Shipped path: pre-norm and nGPT-stream zoo transformers (qk-norm) after engine-Adam training. Every norm's
+    tangential share 1 - cos^2 (= exact / bound) stays bounded below and flat in width, so the bound the rule reads is
+    exact in exponent. The final norm before the trained readout is the largest radial share (~0.75-0.9: the readout's
+    update is built from its own inputs), a constant over widths 128-512 (measured), not a rate. The slope fires on the
+    alternative (`test_radial_loss_head_makes_the_bound_over_estimate`: -1)."""
+    for stream in ("prenorm", "normalized"):
+        shares = _trained_transformer_shares(stream)
+        ws = sorted(shares)
+        for name in shares[ws[0]]:
+            tangential = [1 - shares[n][name] for n in ws]
+            assert min(tangential) > 0.1, (stream, name, tangential)
+            assert _slope(ws, tangential) > -0.25, (stream, name, tangential)
+
+
+def _radial_head_graph(radial: bool):
+    """input -> W_in (width) -> norm (gain) -> readout; with ``radial`` the norm output also feeds a loss itself."""
+    from tensor_engine import Graph
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    y = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "ln")
+    if radial:
+        g.loss(y)
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def _radial_head_sweep(radial: bool, widths=(64, 128, 256, 512, 1024)):
+    """Per width at init, under the loss sum of 1/2 |head|^2: (1 - cos^2, the norm's measured input-gradient RMS,
+    the rule's bound RMS(u) / RMS(x))."""
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = _radial_head_graph(radial)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    (norm,) = [op for op in graph.ops if op.kind == "norm"]
+    rows = []
+    for n in widths:
+        torch.manual_seed(0)
+        shape = Shape({"in": 16, "hidden": widths[0], "out": 8}, {"width": n / widths[0]}, {})
+        model = GraphModel(graph, d, rules, shape).to(DT)
+        x = torch.randn(32, 4, 16, generator=_gen(1), dtype=DT)
+        outs, rec = model(None, inputs={"x": x}, record=True, retain_grad=True)
+        sum(0.5 * o.pow(2).sum(-1).mean() for o in outs).backward()
+        (h,), (y,) = rec["W_in"], rec["ln"]
+        h, u = h.detach(), y.grad * model.used_parameter(norm, 0).detach()
+        cos2 = ((u * h).sum(-1) ** 2 / (u.pow(2).sum(-1) * h.pow(2).sum(-1))).mean()
+        rows.append((float(1 - cos2), float(rec["W_in"][0].grad.pow(2).mean().sqrt()),
+                     float(u.pow(2).mean().sqrt() / h.pow(2).mean().sqrt())))
+    return widths, rows
+
+
+def test_radial_loss_head_makes_the_bound_over_estimate():
+    """The alternative, from engine primitives: a loss read directly off a norm's output with O(1) per-entry
+    sensitivity (1/2 |y|^2, a function of |y| alone) adds a gradient along x that the norm annihilates exactly. The
+    tangential share 1 - cos^2 then falls with width and the measured input gradient falls below the rule's bound at
+    a rate: an over-estimate in exponent (`Norm.assumes`, 'bounded radial share'). Null: the same graph without that
+    head, where 1 - cos^2 -> 1 and the measured gradient tracks the bound."""
+    ws, null = _radial_head_sweep(False)
+    assert min(r[0] for r in null) > 0.8, null
+    assert abs(_slope(ws, [r[1] / r[2] for r in null])) < 0.1, null
+    ws, alt = _radial_head_sweep(True)
+    assert _slope(ws, [r[0] for r in alt]) < -0.6, alt
+    assert _slope(ws, [r[1] / r[2] for r in alt]) < -0.3, alt
