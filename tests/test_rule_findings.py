@@ -23,6 +23,7 @@
    they bind only at the learned logit scale (input n^-1/2, change 1); one engine Adam step pins it.
 - positions sum and batch noise: mean-loss step noise is one use's sigma / sqrt(P_eff); `sde.py`'s B^-1/2 is this
   when the noise count per token is fixed (stated).
+- positions vs batch: positions grown with B count the SDE's B^1/2 twice (stated per token); SGD's +1/2 is sum-loss noise.
 - batch/token eps vs Complete(d)P: sqrt(v) ~ B^-1/2 with no D factor; their sqrt(D / B) is an underived table entry.
 CPU, float64, fixed seeds.
 """
@@ -37,16 +38,15 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, EngineOptimizer, Graph, Mono, TrainingScale, derive_for, parameterize, rules as R,
-                           torch_ops)
-from tensor_engine import calculus
+from tensor_engine import (ADAM, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for, parameterize,
+                           rules as R, torch_ops)
 from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
-from tensor_engine.primitives.contract import Contract
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.gain import Gain
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
@@ -657,6 +657,119 @@ def test_engine_eps_is_one_use_gradient_times_batch_noise():
     assert derivation.params["W_in"].grad == readout.mu
     assert rules["W_in"].eps == readout.mu + Mono.of(batch="-1/2")
     assert any("noise count per token" in a.statement for a in rules["W_out"].assumes)
+
+
+def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
+    graph = Graph(positions=positions)
+    n = graph.dim("hidden", width=1)
+    h = graph.input("x", graph.dim("in"))
+    h = graph.act(graph.linear(h, n, "W_in"), "relu", name="h0")
+    h = graph.act(graph.linear(h, n, "W_h1"), "relu", name="h1")
+    graph.loss(graph.linear(h, graph.dim("out"), "W_out"))
+    return graph
+
+
+_POS = _positions_graph()
+_POS_D = derive_for(_POS, ADAM)
+_POS_RULES = parameterize(_POS_D, ADAM, training=TrainingScale.weak_force())
+
+
+def test_parameterize_composes_sign_coherence_and_sde_factors():
+    """Documents the unguarded composition the sde assumption forbids: parameterize's lr is the sign-coherence lr
+    (positions) times the SDE factor, so on a ray with positions grown with B both carry B^1/2. Held positions
+    (ratio 1) leave every coefficient of every group equal to the graph without the axis: the SDE's sqrt(B) / n alone."""
+    width = parameterize(_POS_D, ADAM)
+    sde_lr = schedule(Elementwise(), TrainingScale.weak_force()).lr
+    assert sde_lr == Mono.of(batch="1/2", tokens="-1/2")
+    for name, rule in _POS_RULES.items():
+        assert rule.lr == width[name].lr + sde_lr, name
+    held_ray = {"batch": 1, "width": 2}
+    assert _POS_RULES["W_out"].lr.at(held_ray) == (sde_lr + Mono.of(width=-1)).at(held_ray)
+    assert any("must be per token" in a.statement for a in _POS_RULES["W_out"].assumes)
+    plain = parameterize(derive_for(_positions_graph(Mono()), ADAM), ADAM, training=TrainingScale.weak_force())
+    coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+    for p in (1 / 16, 4):
+        for name, rule in _POS_RULES.items():
+            for c in coefficients:
+                held = getattr(rule, c).value({"width": 1, "positions": 1, "batch": p, "tokens": 1})
+                assert held == getattr(plain[name], c).value({"width": 1, "batch": p, "tokens": 1}), (name, c)
+
+
+_POS_BASE = {"in": 8, "hidden": 32, "out": 4}
+_POS_B0 = 256
+
+
+def _sde_displacement(T: int, positions_grow: bool, seed: int, base_steps: int = 8) -> float:
+    """Mean-square output change on fixed probes after D = base_steps * 256 tokens of EngineOptimizer Adam on
+    pure-noise targets (noise-dominated), one sequence of T positions per step, the engine's lr / betas at
+    batch = T / 256 and positions = batch (grown) or 1 (held, the per-token reading); T = 256 is both base points."""
+    p = T / _POS_B0
+    torch.manual_seed(0)
+    shape = Shape(_POS_BASE, {"width": 1, "positions": p if positions_grow else 1, "batch": p, "tokens": 1}, {})
+    model = GraphModel(_POS, _POS_D, _POS_RULES, shape).to(DT)
+    opt = EngineOptimizer(param_groups(model, 2e-3, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.98)), momentum=None)
+    gen = _gen(seed)
+    probe = torch.randn(1, 256, _POS_BASE["in"], generator=_gen(99), dtype=DT)
+    with torch.no_grad():
+        (before,), _ = model(None, inputs={"x": probe})
+    for _ in range(base_steps * _POS_B0 // T):
+        x = torch.randn(1, T, _POS_BASE["in"], generator=gen, dtype=DT)
+        t = 100 * torch.randn(1, T, _POS_BASE["out"], generator=gen, dtype=DT)
+        opt.zero_grad()
+        (y,), _ = model(None, inputs={"x": x})
+        ((y - t) ** 2).sum(-1).mean().backward()
+        opt.step()
+    with torch.no_grad():
+        (after,), _ = model(None, inputs={"x": probe})
+    return float((after - before).pow(2).mean())
+
+
+def test_sde_batch_factor_alone_keeps_the_trajectory():
+    """T = 16 vs 256 tokens per step at fixed D, lr / betas from the shipped rules, log2 RMS change over 8 seeds:
+    positions held (lr ~ sqrt(B)) predicts shift 0, positions grown with B (lr ~ B on W_h1, W_out: 1/4 at T = 16)
+    predicts ~ -2 bits. Bands from the null, an independent 8-seed base set against the first: held within it,
+    grown below -1 (midpoint of the predictions)."""
+    def bits(T, grow, seeds):
+        return 0.5 * math.log2(np.mean([_sde_displacement(T, grow, s) for s in seeds]))
+
+    seeds = range(1, 9)
+    base = bits(256, False, seeds)
+    null = bits(256, False, range(101, 109)) - base
+    held, grown = bits(16, False, seeds) - base, bits(16, True, seeds) - base
+    assert abs(null) < 0.5 and abs(held) < 0.5, (null, held)
+    assert grown < -1, grown
+
+
+_ATT = attention_block()
+_ATT_D = derive_for(_ATT, SGD)
+_ATT_RULES = parameterize(_ATT_D, SGD)
+
+
+def _sgd_attention_step(T: int, seed: int, reduction: str) -> float:
+    """RMS attention-output change (queries >= T/2) after one EngineOptimizer SGD step of W_q alone at its derived
+    lr on the executed `attention_block`, random targets (the step's gradient is all noise)."""
+    torch.manual_seed(seed)
+    base = {"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8}
+    model = GraphModel(_ATT, _ATT_D, _ATT_RULES, Shape(base, {"seq": T / 16, "width": 1}, {})).double()
+    opt = EngineOptimizer([g for g in param_groups(model, 1e-2, optimizer=SGD) if g["name"].startswith("W_q")])
+    tokens, targets = torch.randint(0, 64, (1, T)), torch.randint(0, 64, (1, T))
+    (y,), before = model(tokens, record=True)
+    torch.nn.functional.cross_entropy(y.reshape(-1, 64), targets.reshape(-1), reduction=reduction).backward()
+    opt.step()
+    with torch.no_grad():
+        _, after = model(tokens, record=True)
+    return float((after["attn"][0] - before["attn"][0])[:, T // 2:].pow(2).mean().sqrt())
+
+
+def test_sgd_first_step_position_sum_is_the_step_noise():
+    """Item 3's SGD +1/2 (output change vs T at the derived seq^0 lr) is its sum-reduced loss: under the engine's
+    mean-reduced convention the same step falls like T^-1/2, the step's noise sigma sqrt(fan_in / P) over P = T
+    incoherent positions (T > fan_in), which `sde.py` carries as B^-1/2; no SGD lr factor along positions is missing."""
+    Ts = [64, 256, 1024]
+    mean = [np.mean([_sgd_attention_step(T, T + s, "mean") for s in range(3)]) for T in Ts]
+    total = [np.mean([_sgd_attention_step(T, T + s, "sum") for s in range(3)]) for T in Ts]
+    assert abs(_slope(Ts, mean) + 0.5) < 0.1, _slope(Ts, mean)
+    assert abs(_slope(Ts, total) - 0.5) < 0.1, _slope(Ts, total)
 
 
 # ----- batch/token eps vs Complete(d)P -------------------------------------------------------------------------------

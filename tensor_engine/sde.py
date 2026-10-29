@@ -214,7 +214,10 @@ class TrainingScale:
                             "gradient noise; under a mean-reduced loss the step's is sigma / sqrt(P_noise) (P_noise: "
                             "the step's uses counted by the per-entry correlation of their noise), read as sigma "
                             "B^-1/2 (B tokens per step): the noise count per token P_noise / B is fixed along the "
-                            "scaled axes (it moves with sequence length; along width and depth it is not derived).")
+                            "scaled axes (it moves with sequence length; along width and depth it is not derived). "
+                            "In the noise-dominated branch the graph's `positions` (the sign-step P_eff, taken as this "
+                            "noise count) must be per token, not grown with B: grown with B it counts B^1/2 twice "
+                            "(lr ~ B, where sqrt(B) holds).")
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
