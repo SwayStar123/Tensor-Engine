@@ -106,7 +106,8 @@ def _program(H, W, v0, y, T, betas):
     Y = g^fo - eta zf_3, f = <v, Y>_n, gA_p = l'(f_p) (g^bo - eta za) with g^bo = W_O^T v/sqrt(n), <gA_p, V_q>_n, dS,
     gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and za_j = (1/n) sum_l Dsum_lj v_l with Dsum the summed base-eps Adam
     updates of the scaled gradient histories sum_p lft_p,i rgt_p,j (`qM`); v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp).
-    Returns per step (f, scores, P, Y, v, <gA, V>_n)."""
+    Returns per step (f, scores, P, Y, v, <gA, V>_n, Q, K, V, A) and, for t < T, the scaled backward signals
+    (gy, gA, gV, gQ, gK) (`fldR`: n times dL/dY, dL/dA, dL/dV, dL/dQ, dL/dK)."""
     n = H.shape[1]
     rs = 1 / math.sqrt(n)
     states = [{} for _ in range(5)]
@@ -122,12 +123,12 @@ def _program(H, W, v0, y, T, betas):
         f = Y @ v / n
         gA = (f - y)[:, None] * (v @ W[3] * rs - ETA * v @ Dsum[3] / n)[None, :]
         dP = gA @ V.T / n
-        out.append((f, sc, P, Y, v.clone(), dP))
-        if t == T:
-            break
         gy = (f - y)[:, None] * v[None, :]
         dS = P * (dP - (dP * P).sum(1, keepdim=True))
         gV, gQ, gK = P.T @ gA, dS @ K, dS.T @ Q
+        out.append((f, sc, P, Y, v.clone(), dP, Q, K, V, A) + ((gy, gA, gV, gQ, gK) if t < T else ()))
+        if t == T:
+            break
         for m, G in enumerate((gQ.T @ H, gK.T @ H, gV.T @ H, gy.T @ A)):
             Dsum[m] += Elementwise().execute(G, states[m], t + 1, betas, EPS0)
         v = v - ETA * Elementwise().execute((f - y) @ Y, states[4], t + 1, betas, EPS0)
@@ -135,7 +136,8 @@ def _program(H, W, v0, y, T, betas):
 
 
 def _torch_run(H, W, v0, y, T, gauge, rules, betas):
-    """torch autograd + `EngineOptimizer` Adam, per step (f, scores, P, Y, v, dL/dP) in the multiplier gauge.
+    """torch autograd + `EngineOptimizer` Adam, per step (f, scores, P, Y, v, dL/dP, Q, K, V, A) and, for t < T,
+    n times dL/dY, dL/dA, dL/dV, dL/dQ, dL/dK (`fldW`), in the multiplier gauge.
     gauge 'mult': the Lean network (multipliers 1/sqrt(n) and 1/n; lr eta/sqrt(n), eps eps0/(n sqrt(n)) on W_Q, W_K,
     W_V, W_O; lr eta, eps eps0/n on v: `lrv`, `epsv`). gauge 'engine': W~ = W/sqrt(n), v~ = v/n, no multipliers, lr
     and eps read from the engine's rules, so the two runs agreeing ties `lrv`, `epsv` to the engine."""
@@ -159,13 +161,16 @@ def _torch_run(H, W, v0, y, T, gauge, rules, betas):
         Q, K, V = (H @ params[m].T * wm for m in range(3))
         sc = torch_ops.contract(Q.unsqueeze(0), K.unsqueeze(0), 1, 1.0 / n)
         P = causal_softmax(sc)
-        P.retain_grad()
         A = attend(P, V.unsqueeze(0))[0]
         Y = A @ params[3].T * wm
         f = Y @ params[4] * vm
+        for z in (Q, K, V, P, A, Y):
+            z.retain_grad()
         opt.zero_grad()
         (0.5 * (f - y) ** 2).sum().backward()
-        out.append(tuple(z.detach().clone() for z in (f, sc[0], P[0], Y, params[4] * vscale, P.grad[0])))
+        bwd = tuple(n * z.grad for z in (Y, A, V, Q, K)) if t < T else ()
+        out.append(tuple(z.detach().clone() for z in (f, sc[0], P[0], Y, params[4] * vscale, P.grad[0], Q, K, V, A)
+                         + bwd))
         if t < T:
             opt.step()
     return out
@@ -174,7 +179,9 @@ def _torch_run(H, W, v0, y, T, gauge, rules, betas):
 @pytest.mark.parametrize("S,dim,betas", [(3, 2, (0.9, 0.99)), (2, 3, (0.9, 0.99)), (3, 4, (0.5, 0.9))])
 def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
     """`attention_adam_t_steps_executed` (transcribed): outputs, scores, attention weights, Y_tp, v_t and
-    <gA_tp, V_tq>_n (= dL/dP, autograd) equal the shipped run in both gauges; the engine's muP Adam rules are
+    <gA_tp, V_tq>_n (= dL/dP, autograd) equal the shipped run in both gauges, and so do the fields of
+    `attention_adam_avg_limit` (`fldW`: Q, K, V, A, and for t < T the rows gy, gA, gV, gQ, gK = n times the autograd
+    gradients of Y, A, V, Q, K); the engine's muP Adam rules are
     W_q/k/v/o init n^-1/2, lr and eps ~ 1/n, readout init 1/n, lr ~ 1/n, eps Theta(1)."""
     d = derive_for(_engine_graph(), ADAM)
     rules = parameterize(d, ADAM)
@@ -197,6 +204,7 @@ def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
     for gauge in ("mult", "engine"):
         ref = _torch_run(H, W, v0, y, T, gauge, rules, betas)
         for t in range(T + 1):
+            assert len(prog[t]) == len(ref[t]) == (15 if t < T else 10)
             for a, b in zip(prog[t], ref[t]):
                 torch.testing.assert_close(a, b, rtol=0, atol=1e-9)
     assert (prog[T][0] - prog[0][0]).abs().max() > 0.05           # the run moves the outputs by Theta(1)
@@ -371,7 +379,7 @@ def test_attention_program_spec_is_the_executed_program():
     H = torch.stack(ap.rows(g, m, torch, {}, 0)["H"])
     ref = _program(H, W, g[ap.idx(("rd",))], y, T, (0.9, 0.99))
     for t in range(T + 1):
-        f, sc, _, _, _, dP = ref[t]
+        f, sc, _, _, _, dP = ref[t][:6]
         for p in range(S):
             assert abs(m[ap.idx(("fm", t, p))] - float(f[p])) < 1e-10
             for q in range(S):

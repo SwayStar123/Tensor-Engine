@@ -566,11 +566,7 @@ ATTENTION_ADAM_NETWORK_LAW = Claim(
                "(`AttentionAdam.Prog.netRun`). Same hypothesis (`Prog.Reg c`; no pivot condition). Then the outputs, "
                "scores and attention weights (t ≤ T) and attendBackP (t < T) converge in probability to their limits, "
                "and every degree-1 pseudo-Lipschitz average of the fields (`Prog.fldW`: Q, K, V, A, Y, v, and n "
-               "times the backward signals for t < T) converges to its expectation over the limit rows. Proof: the "
-               "executed run of the program is the run from the network read off blocks 0-3 (W_Q, W_K, W_V, W_O), "
-               "4, ..., d + 3 (U's columns) and d + 4 (v) of the program's array (`Prog.exRun_eq`: the embedding and "
-               "readout G-vars are those blocks' Gaussian columns), whose law is `attnLawD` "
-               "(`GenX.matsLaw_map_stdAttnD`); the run is measurable (`Prog.measurable_run`)."),
+               "times the backward signals for t < T) converges to its expectation over the limit rows."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_AP}.Cfg S d) (T : ℕ), {_AP}.Reg c →

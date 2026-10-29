@@ -12,7 +12,8 @@
    backward signals for t < T) converges to its expectation over the limit rows (`fld_avg_limit`: close rows plus
    `ideal_rows_lln`), and so does that of the network's own fields (`net_avg_limit`, `netFld_eq`). No pivot is
    assumed: the ideal program with its own moments is degenerate for S ≥ 2 (`step1_pivot_vanishes`), the frozen one
-   needs none. -/
+   needs none. The network's outputs, signals, gradients and fields are measurable in its weights
+   (`measurable_grads`, `measurable_fldW`), for the iid network law (`NetLaw/AttentionAdam.lean`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
 import TensorEngine.Proofs.AttentionAdam.MomLim
@@ -244,5 +245,146 @@ theorem net_avg_limit {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : �
   ext Ws
   simp only [Set.mem_ofPred_eq]
   simp_rw [netFld_eq Ws (hsel _)]
+
+end TensorEngine.Programs.AttentionAdam.Prog
+
+namespace TensorEngine.Programs.AttentionAdam.Prog
+
+open AttnNet Ops
+
+variable {S d : ℕ}
+
+/-! ### Measurability of the network in its weights -/
+
+section Meas
+
+variable {α : Type*} [MeasurableSpace α] {n : ℕ} {W : α → NW n} {H : α → Fin S → Fin n → ℝ}
+  (hQ : Measurable fun a => (W a).WQ) (hK : Measurable fun a => (W a).WK) (hV : Measurable fun a => (W a).WV)
+  (hO : Measurable fun a => (W a).WO) (hv : Measurable fun a => (W a).v) (hH : Measurable H)
+include hQ hK hV hO hv hH
+
+omit hV hO hv in
+lemma measurable_nSc : Measurable fun a => nSc (W a) (H a) :=
+  measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun q => by
+    simp only [nSc_apply, nQ_apply, nK_apply]
+    fun_prop
+
+omit hV hO hv in
+lemma measurable_nP : Measurable fun a => nP (W a) (H a) :=
+  measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun q =>
+    (softmax_pl p q).continuous.measurable.comp ((measurable_pi_apply p).comp (measurable_nSc hQ hK hH))
+
+omit hO hv in
+lemma measurable_nA : Measurable fun a => nA (W a) (H a) := by
+  have hP := measurable_nP hQ hK hH
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  simp only [nA_apply, nV_apply]
+  fun_prop
+
+omit hv in
+lemma measurable_nY : Measurable fun a => nY (W a) (H a) := by
+  have hA := measurable_nA hQ hK hV hH
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  simp only [nY_apply]
+  fun_prop
+
+lemma measurable_nF : Measurable fun a => nF (W a) (H a) := by
+  have hY := measurable_nY hQ hK hV hO hH
+  refine measurable_pi_iff.2 fun p => ?_
+  simp only [nF_apply]
+  fun_prop
+
+variable {c : Cfg S d} (hdl : ∀ p, Measurable (c.dl p))
+include hdl
+
+lemma measurable_bY : Measurable fun a => bY c.dl (W a) (H a) := by
+  have hF := measurable_nF hQ hK hV hO hv hH
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  simp only [bY]
+  exact (((hdl p).comp ((measurable_pi_apply p).comp hF)).div_const _).mul ((measurable_pi_apply i).comp hv)
+
+lemma measurable_bA : Measurable fun a => bA c.dl (W a) (H a) := by
+  have hY := measurable_bY hQ hK hV hO hv hH hdl
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  simp only [bA_apply]
+  fun_prop
+
+lemma measurable_bV : Measurable fun a => bV c.dl (W a) (H a) := by
+  have hA := measurable_bA hQ hK hV hO hv hH hdl
+  have hP := measurable_nP hQ hK hH
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  simp only [bV_apply]
+  fun_prop
+
+lemma measurable_bPm : Measurable fun a => bPm c.dl (W a) (H a) := by
+  have hA := measurable_bA hQ hK hV hO hv hH hdl
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun q => ?_
+  simp only [bPm_apply, nV_apply]
+  fun_prop
+
+lemma measurable_bSc : Measurable fun a => bSc c.dl (W a) (H a) := by
+  have hP := measurable_nP hQ hK hH
+  have hD := measurable_bPm hQ hK hV hO hv hH hdl
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun q => ?_
+  have e : ∀ a, bSc c.dl (W a) (H a) p q = nP (W a) (H a) p q * (bPm c.dl (W a) (H a) p q
+      - ∑ j, bPm c.dl (W a) (H a) p j * nP (W a) (H a) p j) := fun a => by
+    rw [bSc_apply, causalSoftmaxBackRow_apply]
+    rfl
+  simp only [e]
+  fun_prop
+
+lemma measurable_bQ : Measurable fun a => bQ c.dl (W a) (H a) := by
+  have hS := measurable_bSc hQ hK hV hO hv hH hdl
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  simp only [bQ_apply, nK_apply]
+  fun_prop
+
+lemma measurable_bK : Measurable fun a => bK c.dl (W a) (H a) := by
+  have hS := measurable_bSc hQ hK hV hO hv hH hdl
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  simp only [bK_apply, nQ_apply]
+  fun_prop
+
+/-- The gradients are measurable. -/
+lemma measurable_grads : Measurable (fun a => gWQ c.dl (W a) (H a)) ∧ Measurable (fun a => gWK c.dl (W a) (H a)) ∧
+    Measurable (fun a => gWV c.dl (W a) (H a)) ∧ Measurable (fun a => gWO c.dl (W a) (H a)) ∧
+    Measurable (fun a => gv c.dl (W a) (H a)) := by
+  have hbQ := measurable_bQ hQ hK hV hO hv hH hdl
+  have hbK := measurable_bK hQ hK hV hO hv hH hdl
+  have hbV := measurable_bV hQ hK hV hO hv hH hdl
+  have hbY := measurable_bY hQ hK hV hO hv hH hdl
+  have hA := measurable_nA hQ hK hV hH
+  have hY := measurable_nY hQ hK hV hO hH
+  have hF := measurable_nF hQ hK hV hO hv hH
+  have hl : ∀ p, Measurable fun a => c.dl p (nF (W a) (H a) p) := fun p =>
+    (hdl p).comp ((measurable_pi_apply p).comp hF)
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;>
+    refine measurable_pi_iff.2 fun i => ?_ <;>
+    first
+    | (refine measurable_pi_iff.2 fun j => ?_; simp only [gWQ, gWK, gWV, gWO]; fun_prop)
+    | (simp only [gv]; fun_prop)
+
+lemma measurable_fldW (f : Fld) :
+    Measurable fun a => fldW c (W a) (H a) f := by
+  refine measurable_pi_iff.2 fun p => measurable_pi_iff.2 fun i => ?_
+  have ev : ∀ {G : α → Fin S → Fin n → ℝ}, Measurable G → Measurable fun a => G a p i := fun hG =>
+    (measurable_pi_apply i).comp ((measurable_pi_apply p).comp hG)
+  cases f <;> simp only [fldW]
+  · simp only [nQ_apply]
+    fun_prop
+  · simp only [nK_apply]
+    fun_prop
+  · simp only [nV_apply]
+    fun_prop
+  · exact ev (measurable_nA hQ hK hV hH)
+  · exact ev (measurable_nY hQ hK hV hO hH)
+  · exact (measurable_pi_apply i).comp hv
+  · exact (ev (measurable_bY hQ hK hV hO hv hH hdl)).const_mul _
+  · exact (ev (measurable_bA hQ hK hV hO hv hH hdl)).const_mul _
+  · exact (ev (measurable_bV hQ hK hV hO hv hH hdl)).const_mul _
+  · exact (ev (measurable_bQ hQ hK hV hO hv hH hdl)).const_mul _
+  · exact (ev (measurable_bK hQ hK hV hO hv hH hdl)).const_mul _
+
+end Meas
 
 end TensorEngine.Programs.AttentionAdam.Prog

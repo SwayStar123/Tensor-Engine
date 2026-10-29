@@ -229,12 +229,9 @@ ATTENTION_ADAM_AVG_LIMIT = Claim(
                "the backward signals ∂L/∂Y_tp, ∂L/∂A_tp, ∂L/∂V_tp, ∂L/∂Q_tp, ∂L/∂K_tp for t < T, `Prog.Fld.InRange`; "
                "same run as `attention_adam_t_steps_executed`) converges in probability (n → ∞, the program's arrays "
                "iid N(0, 1)) to its expectation over the limit rows (`Prog.fldR` at `Prog.uStar`, `Prog.zStar` of "
-               "`Prog.Ostar`, ξ ~ N(0, I_K)), e.g. the feature change ms(Q_tp − Q_0p). The network fields are the "
-               "program's rows (`Prog.netFld_eq`: the executed forward and backward pass of the entry form, "
-               "`Prog.ef_all`); each row is close in mean square to the frozen ideal row (`Prog.good_all`, as in "
-               "`attention_adam_limit`), whose averages obey the LLN (`Prog.ideal_rows_lln`), and the limit transfers "
-               "(`Stab.avg_limit_transfer`). No pivot or rank hypothesis. Not covered: test functions of degree > 1. "
-               "Under the network's own iid initialization: `attention_adam_network_law`."),
+               "`Prog.Ostar`, ξ ~ N(0, I_K)), e.g. the feature change ms(Q_tp − Q_0p). No pivot or rank hypothesis. "
+               "Not covered: test functions of degree > 1. Under the network's own iid initialization: "
+               "`attention_adam_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →

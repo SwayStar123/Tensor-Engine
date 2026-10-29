@@ -32,7 +32,7 @@ abbrev AttnIdx (d n : ℕ) : Type :=
   (Fin n × Fin n) ⊕ ((Fin n × Fin n) ⊕ ((Fin n × Fin n) ⊕ ((Fin n × Fin d) ⊕ ((Fin n × Fin n) ⊕ Fin n))))
 
 -- instance search gives up on the five nested sums
-instance : DecidableEq (AttnIdx d n) := instDecidableEqSum
+local instance : DecidableEq (AttnIdx d n) := instDecidableEqSum
 
 /-- The coordinates of the array that each attention weight sums. -/
 def selA : AttnIdx d n → Finset (Idx M n)
@@ -99,14 +99,10 @@ lemma selA_disjoint (k k' : AttnIdx d n) (hk : k ≠ k') : Disjoint (selA (M := 
 /-- **The standard read-off has the iid attention network law.** -/
 theorem matsLaw_map_stdAttnD : (matsLaw M n).map (stdAttnD (d := d) hM) = attnLawD d n := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
-  · have : IsProbabilityMeasure ((matsLaw M 0).map (stdAttnD (d := d) hM)) := inferInstance
-    have : IsProbabilityMeasure (attnLawD d 0) := by
+  · have : IsProbabilityMeasure (attnLawD d 0) := by
       unfold attnLawD netLawD Limits.weightLaw
       infer_instance
-    ext s -
-    rcases s.eq_empty_or_nonempty with rfl | hs
-    · simp
-    · rw [Subsingleton.eq_univ_of_nonempty hs, measure_univ, measure_univ]
+    exact probMeasure_eq_of_subsingleton _ _
   have hsum := Blocks.map_sel_sum_var (selA hM) (selA_card hn) selA_disjoint
   have e : stdAttnD (d := d) hM =
       shapeA ∘ fun (x : Idx M n → ℝ) k => (∑ a ∈ selA hM k, x a) / Real.sqrt (selA hM k).card := by
@@ -120,14 +116,9 @@ theorem matsLaw_map_stdAttnD : (matsLaw M n).map (stdAttnD (d := d) hM) = attnLa
 
 /-- **Transfer to the iid attention network law**: convergence in probability of a measurable observable of the
     network read off the program's array holds under `attnLawD`. -/
-theorem attnLawD_tendsto (F : ∀ n, AttnW d n → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+theorem attnLawD_tendsto (hM : d + 4 < M) (F : ∀ n, AttnW d n → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
     (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (stdAttnD hM Ws) - L|}) atTop (𝓝 0)) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) := by
-  intro ε hε
-  refine (h ε hε).congr' (Eventually.of_forall fun n => ?_)
-  dsimp only
-  rw [← matsLaw_map_stdAttnD (hM := hM), Measure.map_apply (measurable_stdAttnD hM)
-    (measurableSet_le measurable_const (((hF n).sub_const _).abs))]
-  rfl
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) :=
+  tendsto_of_map_eq (fun _ => measurable_stdAttnD hM) (fun _ => matsLaw_map_stdAttnD) F hF h
 
 end TensorEngine.Programs.GenX
