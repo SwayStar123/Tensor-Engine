@@ -64,7 +64,8 @@ class Grid:
 
 class Execution(Choice):
     """How a stored EMA x <- decay x + gain y is evaluated: each op rounded to the compute grid, the result to the
-    storage grid (torch's CPU kernels compute in fp32; tests check them bit for bit)."""
+    storage grid (torch's CPU kernels compute in fp32; tests check their vectorised body bit for bit: a bf16 ``add_``
+    rounds alpha y to bf16 first on its last numel mod 32 entries)."""
     TWO_STEP = "two-step"    # x.mul_(decay); x.add_ / addcmul_(gain y): Adam's v in torch's for-loop and foreach paths
     LERP = "lerp"            # x.lerp_(y, gain) = x + gain (y - x): Adam's m in torch's for-loop and foreach paths
     ONE_STEP = "one-step"    # decay x + gain y rounded once to storage (the compute grid is not applied)
