@@ -4,6 +4,7 @@ from experiments.normalized_stream_attention import (
     block_jacobian,
     block_tangent_jacobians,
     build,
+    interval_sup,
     residuals,
     segment,
     stream_states,
@@ -56,3 +57,19 @@ def test_block_jacobian_matches_autograd():
     matrices = block_tangent_jacobians(model, states)
     assert len(matrices) == len(states) - 1
     assert torch.equal(matrices[0], token_tangent(states[1]) @ first @ token_tangent(states[0]))
+
+
+def test_interval_sup_matches_svd():
+    generator = torch.Generator().manual_seed(0)
+    maps = [torch.eye(12, dtype=torch.float64) + 0.3 * torch.randn(12, 12, generator=generator, dtype=torch.float64)
+            for _ in range(5)]
+    expected, length = -1.0, 0
+    for start in range(5):
+        for stop in range(start, 5):
+            product = torch.linalg.multi_dot(maps[start:stop + 1][::-1]) if stop > start else maps[start]
+            norm = float(torch.linalg.matrix_norm(product, ord=2))
+            if norm > expected:
+                expected, length = norm, stop - start + 1
+    sup, sup_length = interval_sup(maps)
+    assert abs(sup - expected) <= 1e-12 * expected
+    assert sup_length == length

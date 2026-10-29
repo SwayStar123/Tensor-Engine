@@ -12,7 +12,9 @@ import math
 import numpy as np
 import torch
 
-from experiments.normalized_stream_transport import _transport_statistics, null_maps, suffix_norms
+from scipy.sparse.linalg import svds
+
+from experiments.normalized_stream_transport import null_maps, suffix_norms
 from experiments.prenorm_depth_alpha import _slope_with_se
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer
@@ -24,8 +26,8 @@ D = torch.float64
 BASE = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
 T = 4
 KNOWN_ISSUE = "degenerate: softmax probs"   # the derived L^-1/2 score read (hdepth_one_step.md, "is real")
-COLUMNS = ("sup", "med_full", "max_full", "growth", "suffix_max", "endpoint", "attn_branch", "mlp_branch",
-           "attn_pre", "mlp_pre")
+COLUMNS = ("sup", "sup_length", "suffix_median", "suffix_max", "endpoint", "attn_branch", "mlp_branch", "attn_pre",
+           "mlp_pre")
 
 
 def build(width: int, depth: int, seed: int, base_lr: float):
@@ -108,6 +110,24 @@ def block_tangent_jacobians(model, states):
     return matrices
 
 
+def spectral_norm(matrix: torch.Tensor) -> float:
+    """Largest singular value by Lanczos (ARPACK at machine-precision tolerance): ~10x cheaper than a full SVD here."""
+    return float(svds(matrix.numpy(), k=1, return_singular_vectors=False, tol=0)[0])
+
+
+def interval_sup(jacobians) -> tuple[float, int]:
+    """max over intervals l < m of ||A_(m-1) ... A_l||_op, and the attaining interval's length."""
+    best, length = -1.0, 0
+    for start in range(len(jacobians)):
+        product = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
+        for stop in range(start, len(jacobians)):
+            product = jacobians[stop] @ product
+            norm = spectral_norm(product)
+            if norm > best:
+                best, length = norm, stop - start + 1
+    return best, length
+
+
 def _token_rms(x: torch.Tensor) -> torch.Tensor:
     return x.detach().reshape(-1, x.shape[-1]).square().mean(1).sqrt()
 
@@ -136,8 +156,8 @@ def measure(model, inputs, intervals: bool):
         jacobians = block_tangent_jacobians(model, states)
         branch, pre = branch_and_pre_rms(model, states, recorded)
     suffixes = suffix_norms(jacobians)
-    all_pairs = _transport_statistics(jacobians) if intervals else (math.nan,) * 4
-    return (*all_pairs, max(suffixes), suffixes[0], *branch, *pre)
+    sup = interval_sup(jacobians) if intervals else (math.nan, math.nan)
+    return (*sup, float(np.median(suffixes)), max(suffixes), suffixes[0], *branch, *pre)
 
 
 def null_measure(width: int, depth: int, seed: int, kind: str, intervals: bool):
@@ -147,7 +167,7 @@ def null_measure(width: int, depth: int, seed: int, kind: str, intervals: bool):
     first, second = (null_maps(tangent, depth, 2 * seed + k, kind) for k in range(2))
     maps = [m for pair in zip(first, second, strict=True) for m in pair]
     suffixes = suffix_norms(maps)
-    return (_transport_statistics(maps)[0] if intervals else math.nan), max(suffixes), suffixes[0]
+    return (interval_sup(maps)[0] if intervals else math.nan), max(suffixes), suffixes[0]
 
 
 def run_case(width: int, depth: int, seed: int, base_lr: float, steps: int, intervals: bool):
