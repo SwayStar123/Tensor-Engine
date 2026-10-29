@@ -16,6 +16,16 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -m "not slow and not lean"               # the quick loop
 Lean tests need `lake` on PATH, otherwise they skip.
 """
+import os
+
+# An xdist worker gets its share of the cores: every worker running every core's worth of intra-op threads
+# oversubscribes the machine (measured under -n 4: a test taking 34 s on one thread did not finish in 18 min).
+# Set before torch / numpy load their thread pools; an explicit setting in the environment wins.
+WORKER_THREADS = max(1, (os.cpu_count() or 1) // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+if "PYTEST_XDIST_WORKER" in os.environ:
+    for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(variable, str(WORKER_THREADS))
+
 import pytest
 import torch
 
