@@ -311,7 +311,7 @@ conjecture, and the nonzero finite-width residual has no established rate ([log]
 For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t+1 on a positive-measure set iff θ_t ≠ 0
 ∨ (β₁ > 0 ∧ an earlier θ ≠ 0), and cumulatively (φ(Z_t) ≠ φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from
 far-tail events); the executed run's movements have positive limits exactly under these conditions on θ*, else limit 0
-(SiLU/GELU; ReLU under small lr and bounded ℓ'; tanh/sigmoid per step). The large-|v₀| route to cumulative movement
+(SiLU/GELU, tanh/sigmoid; ReLU under small lr and bounded ℓ'). The large-|v₀| route to cumulative movement
 fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. A generic batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any

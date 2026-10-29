@@ -1,8 +1,8 @@
 # Done
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
   per-step and cumulative moving-event iffs (`adam_moving_event_iff`, `adam_cumulative_moving_event_iff`), their
-  integral forms and executed-run limits (`*_adam_feature_moves`); bounded activations (`SlowTail`: tanh,
-  sigmoid) per step; executed Adam limits for `0 ≤ β₂ < 1`; L2, L3 (`tail_sum_ge`). Gain lr rests on attained
+  integral forms and executed-run limits (`*_adam_feature_moves`); bounded activations (tanh, sigmoid)
+  per step and cumulatively; executed Adam limits for `0 ≤ β₂ < 1`; L2, L3 (`tail_sum_ge`). Gain lr rests on attained
   step magnitude, stated for every damped update unless the transform's own assumption entails it (Muon's input
   capture); init and batch attainment proved on paper, Lemma S in Lean; per-basis
   conditions written out.
