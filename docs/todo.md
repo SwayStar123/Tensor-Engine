@@ -184,20 +184,22 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `parameterize`;
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
        no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
-       K >~ log r / (2 log a)); `UnitRMS(by="shape")` refuses it (executed polar below a^(2K));
-   - r^-1/2 fluctuation corrections after init: zero-LLN forward moments keep their CLT term for growing outputs too
-     (2026-10-25, `Layout.collapsed`). Open: a nonzero LLN moment's own relative correction (dropped); a sum reading a
-     derived source with its base (sum_i Y_i^2 through S x S@i) or a map renaming a derived source's axes raises (the
-     correlation is not carried); base sources are matched to axes by dim name, unchecked: after growing-heads
-     attention's `merge` every d_model source reads as varying along the merged coordinates (right for W_q/k/v only
-     because their input dim is d_model; upstream d_model-only sources could give a wrong zero), and its VJP drops them
-     along heads (a sampled mean); raising breaks every growing-heads transformer, the fix is per-node renaming of
-     sources through fixed maps; backward and update CLT terms still drop all parity (`{}`); zero means parity cannot
-     see are read as the LLN; for unequal growing sides W^T's Gaussian part and the forward Z-dot are checked at finite
-     width, W^T's Z-dot (2 skew) is not; attention with both heads and head_dim growing now raises in its backward pass
-     (dq = ds_h k_hd reads W_q and W_q@heads); copy_sum with a growing slot matches finite width at step 1 only under
-     the limit's relu mask (`test_growing_slot_step_one_relu_mask_is_pre_asymptotic`: r^-1/2 init part dominating an r^0
-     change, with no Taylor correction for a nonsmooth map; measured SGD 0.78, Adam ~0.86, SGD pinned);
+       K >~ log r / (2 log a)); `UnitRMS(by="shape")` refuses it (executed polar below a^(2K)); no executed-optimizer
+       check that its lr gives a Theta(1) output change on an injected sub-a^-K spectrum;
+   - r^-1/2 fluctuation corrections after init (zero-LLN forward moments keep their CLT term for growing outputs,
+     findings 2026-10-25). Open:
+     - a nonzero LLN moment's own relative correction (dropped);
+     - a sum reading a derived source with its base (sum_i Y_i^2 through S x S@i), or a map renaming a derived
+       source's axes, raises: the correlation is not carried;
+     - base sources are matched to axes by dim name: after growing-heads `merge` every d_model source reads as
+       varying along the merged coordinates (upstream d_model-only sources could give a wrong zero) and its VJP
+       drops them along heads; raising breaks every growing-heads transformer; fix: per-node renaming of sources;
+     - backward and update CLT terms drop all parity (`{}`); zero means parity cannot see are read as the LLN;
+     - unequal growing sides: W^T's Z-dot (2 skew) is not checked at finite width (its Gaussian part and the forward
+       Z-dot are);
+     - attention with heads and head_dim both growing raises in its backward (dq = ds_h k_hd reads W_q and W_q@heads);
+     - copy_sum with a growing slot matches finite width at step 1 only under the limit's relu mask
+       (`test_growing_slot_step_one_relu_mask_is_pre_asymptotic`: no Taylor correction for a nonsmooth map);
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
