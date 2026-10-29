@@ -13,7 +13,7 @@ namespace TensorEngine
 #print axioms StreamTransport.norm_insertion_part_le
 #print axioms StreamTransport.norm_seg_add_le_exp
 #print axioms StreamTransport.norm_seg_add_interval_le
-#print axioms StreamTransport.lintegral_runMax_sq_le
-#print axioms StreamTransport.lintegral_sup_interval_sq_le
+#print axioms StreamTransport.lintegral_runMax_rpow_le
+#print axioms StreamTransport.lintegral_sup_interval_rpow_le
 
 end TensorEngine

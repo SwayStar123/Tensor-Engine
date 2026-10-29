@@ -784,12 +784,12 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
 2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
    `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
    `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
-   `E sup_{l<m} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
-   Lean, `p = 2` (the case item 3 uses; empty intervals included):
-   `TensorEngine.StreamTransport.lintegral_sup_interval_sq_le_of_iIndep` (independent integrable factors, mean `λ 1`,
-   in a second-countable Banach algebra with its Borel σ-algebra, e.g. finite-dimensional operators, or matrices with
-   an operator norm and `borel`), via `lintegral_runMax_sq_le` (Doob's L² inequality, derived from Mathlib's weak
-   one) and `lintegral_sup_interval_sq_le`.
+   `E sup_{l<=m<=L} f(l,m)^p <= (p/(p-1))^{2p} E f(0,L)^p`, `p > 1`. Depth enters only through the endpoint.
+   Lean, every real `p > 1` (empty intervals included):
+   `TensorEngine.StreamTransport.lintegral_sup_interval_rpow_le_of_iIndep` (independent integrable factors, mean
+   `λ 1`, in a second-countable Banach algebra with its Borel σ-algebra, e.g. finite-dimensional operators, or matrices
+   with an operator norm and `borel`), via `lintegral_runMax_rpow_le` (Doob's Lᵖ inequality, derived from Mathlib's
+   weak one by the layer cake and Hölder) and `lintegral_sup_interval_rpow_le`.
 3. **Per-block moments (proof up to quadrature error, 2026-10-28; constants in
    `experiments/normalized_stream_constants.py`).** One block in its frame: `|h|^2 = n`, unit `e ⊥ h`, `c' = c/(1-c)`,
    branch output `b` (`|b|^2 = nβ^2 <= n`), `g = Db e`, `a = <e,g>`, `ρ = <h,b>/n`, `σ = <b,e>`, `τ = <h,g>`,
