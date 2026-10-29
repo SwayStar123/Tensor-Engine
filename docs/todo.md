@@ -897,10 +897,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          their exact per-step condition (a near-kink cone condition is sufficient, numerically exact when ε
          dominates), the executed-run corollary (HLimit's no-atom lemma at levels other than 0); sin (holds outside
          finitely many η via a near-root limit, not formalised);
-       - `β₂ = 0 < β₁` for linear tails (`TailAct`): the step m̂/(|g| + ε) has no R-uniform bound (readout gradient
-         ∝ R), so the far-row argument fails (bounded activations are covered); the cumulative TailAct iff at
-         `β₁ = β₂ = 0` (the limit second moment can vanish at v₀ = 0, so the analytic argument breaks) and the ReLU
-         no-atom bound also keep `β₂ > 0`; executed limits hold for `0 ≤ β₂ < 1`;
+       - `β₂ = 0 < β₁` for linear tails: for ReLU the per-step iff fails (Lean counterexample) and the cumulative iff
+         holds for every β₂ (row reflection); for SiLU/GELU a β₂-free near-root limit gives both iffs for η outside
+         a finite set (paper proof, not formalised); the SiLU/GELU cumulative iff at `β₂ = 0` and the ReLU no-atom
+         bound keep `β₂ > 0` in Lean; executed limits hold for `0 ≤ β₂ < 1`;
        - L4 is an open neighbourhood, not a box with a probability constant: the constant would be exponentially
          small, and every statement uses positivity only;
        - any uniform-in-t floor needs a coercivity or persistent-innovation condition (external, unverified

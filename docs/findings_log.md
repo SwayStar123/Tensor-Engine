@@ -20,7 +20,8 @@ activations fails: at η = 1000, ε = 1, β₁ = 0 and any β₂, θ = (3/1000, 
 width limit moves at step 3 (`relu6_adam_moving_event_counterexample`, Lean): saturation is absorbing and these θ push
 every in-window row out within two steps (hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found
 numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`), and
-the per-step one under a small-η window. The shipped hardsigmoid backward multiplies by float32(1/6), not 1/6.
+the per-step one under a small-η window. ReLU fails the same way at β₂ = 0 < β₁ (η ≥ 4ε; `..._beta2_zero`), so
+`adam_moving_event_iff`'s β₂ = 0 ⇒ β₁ = 0 restriction is necessary; ReLU's cumulative iff holds for every β₂. The shipped hardsigmoid backward multiplies by float32(1/6), not 1/6.
 
 ## 2026-10-28 — Gain lr rests on attained step magnitude, not cotangent alignment
 
