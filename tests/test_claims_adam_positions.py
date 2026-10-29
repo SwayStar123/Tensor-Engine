@@ -81,6 +81,7 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
     gen = torch.Generator().manual_seed(seed)
     At, gt = torch.tensor(A, dtype=D), torch.tensor(gs, dtype=D)
     out, ss_terms = [], []
+    chunk = min(chunk, max(16, 2 ** 24 // (n * A.shape[1]) // 16 * 16))   # at most 2^24 draws at once: a multiple of 16 trials
     for start in range(0, trials, chunk):
         c = min(chunk, trials - start)
         Z = torch.randn(c, n, A.shape[1], generator=gen, dtype=D)

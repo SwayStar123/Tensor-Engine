@@ -404,22 +404,28 @@ class GaussWitness:
         self.n = H * self.D
         g = torch.Generator().manual_seed(seed)
         n = self.n
-
-        def z(*shape):
-            return torch.randn(*shape, generator=g, dtype=D64)
-
-        self.Ze, self.Zq, self.Zk, self.Zv, self.Zo, self.Zu = (z(B, n, self.V), z(B, n, n), z(B, n, n), z(B, n, n),
-                                                                  z(B, n, n), z(B, self.V, n))
-        if value_seed is not None:
-            value_gen = torch.Generator().manual_seed(value_seed)
-            self.Zv = torch.randn(B, n, n, generator=value_gen, dtype=D64)
         sh = 1.0 / math.sqrt(N)
+
+        def project(gen_, spec, x):
+            """einsum(spec, W / sqrt(N), x) over the B draws W of torch.randn(B, n, n, generator=gen_), drawn 64 at a time
+            (a multiple of 16 values: the same draws as at once); also the first `keep` of the W."""
+            out, head = [], []
+            for b in range(0, B, 64):
+                w = torch.randn(min(64, B - b), n, n, generator=gen_, dtype=D64)
+                out.append(torch.einsum(spec, w * sh, x[b:b + len(w)]))
+                head.append(w[:max(0, keep - b)])
+            return torch.cat(out), torch.cat(head)
+
+        keep = 100                                                           # the draws kept for the operator-norm checks
+        self.Ze = torch.randn(B, n, self.V, generator=g, dtype=D64)
         self.h = self.Ze.transpose(1, 2).contiguous()                        # (B, T, n): token s at position s, ke = sE = 1
         ms = (self.h ** 2).mean(-1, keepdim=True)
         self.xh = self.h / torch.sqrt(ms + 1.0)                              # RMS norm, gain 1, eps 1
-        q = torch.einsum("bij,bj->bi", self.Zq * sh, self.xh[:, T - 1])      # the query row is the last position
-        k = torch.einsum("bij,bsj->bsi", self.Zk * sh, self.xh)
-        v = torch.einsum("bij,bsj->bsi", self.Zv * sh, self.xh)
+        q, self.Zq = project(g, "bij,bj->bi", self.xh[:, T - 1])             # the query row is the last position
+        k, self.Zk = project(g, "bij,bsj->bsi", self.xh)
+        v, self.Zv = project(g, "bij,bsj->bsi", self.xh)
+        if value_seed is not None:                                           # fresh values, the rest of the stream as is
+            v, self.Zv = project(torch.Generator().manual_seed(value_seed), "bij,bsj->bsi", self.xh)
         self.q, self.k, self.v = q, k, v
         kappa = 1.0 / self.D
         qh = q.view(B, H, self.D)
@@ -428,7 +434,8 @@ class GaussWitness:
         self.P = torch.softmax(self.S, dim=-1)                               # the query row (last) attends all T keys
         vh = v.view(B, T, H, self.D)
         self.Z = torch.einsum("bhs,bshd->bhd", self.P, vh).reshape(B, n)
-        self.o = torch.einsum("bij,bj->bi", self.Zo * sh, self.Z)
+        self.o, self.Zo = project(g, "bij,bj->bi", self.Z)
+        self.Zu = torch.randn(B, self.V, n, generator=g, dtype=D64)
         self.res = self.h[:, T - 1] + self.o
         self.y = self.res / torch.sqrt((self.res ** 2).mean(-1, keepdim=True) + 1.0)
         self.lg = torch.einsum("bvj,bj->bv", self.Zu / N, self.y)
