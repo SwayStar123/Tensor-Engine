@@ -877,7 +877,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        readout scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch
        (fixed B): alignment under the input-span spread $\psi_V$, step-1 attainment iff the aggregated cotangent is
        $\Theta(1)$ on a fixed energy share. Open: trained nonvanishing $P(Z^{g_T}\ne0)>0$ (M1; M2 reduces to the newest
-       readout update, missing lemma in the note); growing B; the gain-only GPU sweep (JUPITER Slurm bundle). The
+       readout update, missing lemma in the note); growing B; the gain-only sweep at a longer horizon and at width 64
+       (CPU, 200 steps: transfers within ~0.2 octave per doubling at 128-512; findings 2026-10-29). The
        per-basis conditions are written out (note §5); Muon's is entailed by its input capture.
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x

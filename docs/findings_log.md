@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Gain-only lr transfer across width (CPU, short horizon)
+
+`lr_transfer.py --scale-op norm` (norm-gain lr multiplier swept, other groups at engine base 2^-7, the 200-step
+optimum at width 64): 2-layer GPT, TinyStories bytes, 200 steps (410k tokens), 3 seeds. Widths 128/256/512: optimum
+log2 multiplier 4.39/4.94/4.95, slope +0.21 ± 0.08 per width doubling (shoulder at +0.1 nat: +0.07 ± 0.09). A 1/width
+gain lr (the same runs reindexed, so the calibration is algebraic) gives +1.2 [1.0, 1.3]: the constant gain lr
+transfers within ~0.2 octave from width 128 on. Width 64 differs (no gain from raising the gain lr; 256/512 gain
+0.16-0.19 nats), unexplained. The gain's constant sits ~2^5 above the shared base: a task constant, not an exponent.
+Open: longer horizon, width 64, base lr re-tuned per width. CPU runs are non-deterministic at ~0.005 nats.
+
 ## 2026-10-29 — Per-step Adam feature movement is not guaranteed for clamped activations
 
 Refines "Adam feature learning" (todo 11.6). For relu6 the per-step iff that holds for linear-tail and bounded smooth
