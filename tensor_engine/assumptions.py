@@ -277,7 +277,8 @@ LAYER_NORM_IID = Stated(
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
     "a batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "
-    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound")
+    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
+    "round-to-nearest stagnation size (`breaks`) is early there")
 
 
 # stated by `precision.accumulation`

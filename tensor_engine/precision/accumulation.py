@@ -38,8 +38,7 @@ class AccumulationError:
     worst: Quantity             # mean |error| relative to the result's rms, for any rounding: u_r K (u_r = 2u: SR)
     swamping: Quantity | None   # round to nearest: u |result| / |term|, exponent the gain R
     stated: tuple[Stated, ...]
-    undetermined: str | None = None     # why a supplied base length gives no swamping value
-    rho: Fraction | None = None         # round to nearest: the gain is K^rho (`gain_fraction`)
+    rho: Fraction | None = None         # round to nearest: the gain is K^rho (`_gain_fraction`)
     why: str | None = None              # round to nearest: why the gain is no power of K
 
     def breaks(self, tolerance: float, axis: str, base_size: float) -> float | None:
@@ -81,13 +80,12 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING,) if nearest else ())
     if not nearest:
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
-    rho, why = gain_fraction(gain, k)
+    rho, why = _gain_fraction(gain, k)
     swamping = Quantity(gain, None if base is None or rho is None else u * base ** float(rho))
-    return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, None if base is None else why,
-                             rho, why)
+    return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, rho, why)
 
 
-def gain_fraction(gain: Scale, k: Mono) -> tuple[Fraction | None, str | None]:
+def _gain_fraction(gain: Scale, k: Mono) -> tuple[Fraction | None, str | None]:
     """rho with gain = rho K, which gives |result| / |term| = K0^rho at the base; else None and why."""
     if not k.powers:
         return None, "a fixed-size sum: its gain's base value is not determined by exponents"

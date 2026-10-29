@@ -850,7 +850,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         a trainable lookup's scatter (`accumulation_errors` raises on them; `lint` reports each such op unchecked);
         measure the trained gains (contract, attend, softmax / norm / residual gradients, expand; a batch-statistics
         norm's sums over batch entries read the feature sums' coherence); the residual depth gain reaches slope ~0.65,
-        not its declared 1, in short training; cross-attention query count.
+        not its declared 1, in short training; cross-attention query count. LayerNorm's feature mean is read at the
+        iid gain sqrt(K) (`LAYER_NORM_IID`: latest swamping onset), the other sums at the trained aligned gain
+        (earliest): decide one reading or report both.
       - `lint` does not report `stagnation.schedule_tail` (the last T% of a schedule that stalls): it needs base values.
     - **Pathwise precision effects (cloud task 17).**
       - exact arithmetic is an unstated assumption of the exact-zero / deadlock / onset claims; rounding-seeded escape

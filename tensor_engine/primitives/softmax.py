@@ -103,7 +103,7 @@ class Softmax(Primitive):
         if d.grad.get(op.output.name) is None or d.grad.get(op.inputs[0].name) is None:
             return sums
         how, stated = backward_coherence(d)
-        return sums + (Accumulation("weighted gradient", keys, rules.aligned_gain(keys, how), stated, bool(stated)),)
+        return sums + (Accumulation("weighted gradient", keys, rules.aligned_gain(keys, how), stated),)
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates

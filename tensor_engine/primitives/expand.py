@@ -33,7 +33,7 @@ class Expand(Gather, Primitive):
         copies = op.output.size - x.size        # exponents: the output's size over the input's
         summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
         _, stated = backward_coherence(d)
-        return (Accumulation("copies gradient", copies, summed - g, stated, bool(stated)),)
+        return (Accumulation("copies gradient", copies, summed - g, stated),)
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

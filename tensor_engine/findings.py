@@ -7,6 +7,7 @@ from .assumptions import Stated
 
 KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined", "stagnation", "range", "accumulation",
          "rounding", "precision unchecked")      # by severity
+# "unchecked" may hide dead parameters, so first; "precision unchecked" notes analyses not run, not model defects: last
 
 
 @dataclass(frozen=True)

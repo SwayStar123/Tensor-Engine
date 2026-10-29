@@ -159,7 +159,7 @@ class Norm(Primitive):
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
         size, layer = op.attrs["over"].size, op.attrs.get("norm_kind", "rms") == "layer"
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
-        mean = (Accumulation("mean", size, aligned, (SHARED_BATCH_MEAN,), True) if couples_slots(op) else
+        mean = (Accumulation("mean", size, aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
                 Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_IID,)))
         sums = (mean,) if layer else ()
         sums += (Accumulation("mean square", size, aligned),)
@@ -167,7 +167,7 @@ class Norm(Primitive):
         if x.producer is not None and d.grad.get(x.name) is not None:     # a graph input's gradient is not formed
             how, stated = backward_coherence(d)
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
-            sums += tuple(Accumulation(what, size, rules.aligned_gain(size, how), stated, bool(stated))
+            sums += tuple(Accumulation(what, size, rules.aligned_gain(size, how), stated)
                           for what in gradient)
         if op.param is not None and op.param.trainable:
             gradient = weight_gradient(op, d, d.graph.positions)

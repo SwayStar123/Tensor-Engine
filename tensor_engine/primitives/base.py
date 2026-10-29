@@ -137,7 +137,6 @@ class Accumulation:
     length: Mono
     gain: Scale
     assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
-    gain_bound: bool = False                # the gain is an upper-bound (aligned) reading of a trained or shared sum
 
 
 class Sums(Enum):
@@ -651,7 +650,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono) -> Accumulation:
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else batch + effective
     trained = independent != count
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
-                        (TRAINED_GAIN_READING,) if trained else (), trained)
+                        (TRAINED_GAIN_READING,) if trained else ())
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:

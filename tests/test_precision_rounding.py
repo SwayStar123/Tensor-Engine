@@ -257,6 +257,14 @@ def test_open_inputs_keep_each_reason():
     assert opens == (Open(frozenset({"batch"}), step), Open(frozenset({"batch", "tokens"}), diffusion))
 
 
+def test_open_inputs_merge_one_reason():
+    """Step and diffusion open for the same reason along batch and tokens respectively: one `Open` with both axes."""
+    why = Undetermined("schedule: open")
+    record = RoundingNoise("W", BF16, Quantity(Mono.of(width=-1)),
+                           Quantity(Mono.of(width=-1), open=Open(frozenset({"batch"}), why)),
+                           Quantity(Mono.of(width=-2), open=Open(frozenset({"tokens"}), why)), Mono(), Mono(), ())
+    assert record.exponents[2] == (Open(frozenset({"batch", "tokens"}), why),)
+
 def test_missing_training_entry_is_named():
     with pytest.raises(ValueError, match="W_in: missing batch/duration assumptions"):
         rounding_noise(derive(mlp()), ADAM, {}, BF16)

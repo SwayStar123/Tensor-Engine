@@ -109,14 +109,14 @@ class Attend(Primitive):
         probs, v = op.inputs
         out, trained = op.output.name, (TRAINED_GAIN_READING,)
         sums = [Accumulation("values", op.attrs["keys"], d.trained(out) - d.trained(probs.name) - d.trained(v.name),
-                             trained, True)]
+                             trained)]
         g = d.grad.get(out)
         if g is not None and d.grad.get(v.name) is not None:
             sums.append(Accumulation("value gradient", d.graph.seq, d.grad[v.name] - d.trained(probs.name) - g,
-                                     trained, True))
+                                     trained))
         if g is not None and d.grad.get(probs.name) is not None:
             sums.append(Accumulation("probability gradient", v.size - probs.size,
-                                     d.grad[probs.name] - g - d.trained(v.name), trained, True))
+                                     d.grad[probs.name] - g - d.trained(v.name), trained))
         return tuple(sums)
 
     def carried(self, op):

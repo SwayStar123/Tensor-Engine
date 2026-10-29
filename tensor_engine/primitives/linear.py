@@ -273,12 +273,11 @@ class Linear(Primitive):
         entry = s.trained
         factor = derived_factor(op, d)
         trained = (TRAINED_GAIN_READING,)
-        sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained, True)]
+        sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if op.inputs[0].producer is not None and d.grad.get(x) is not None:    # a graph input's gradient is not formed
             p = d.params[op.param.name]
             contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
-            sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out, trained,
-                                      True))
+            sums.append(Accumulation("input gradient", fo, contribution - factor - entry - p.grad_out, trained))
         if op.param.trainable:
             sums.append(weight_gradient(op, d, _positions(op)))
         return tuple(sums)

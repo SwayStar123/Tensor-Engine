@@ -49,14 +49,13 @@ class Residual(Primitive):
         gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
                 - mono_max([scale for scale, _ in present]))
         mixed = len(present) > 1
-        sums = (Accumulation("depth", depth, gain, (TRAINED_GAIN_READING,) if mixed else (), mixed),)
+        sums = (Accumulation("depth", depth, gain, (TRAINED_GAIN_READING,) if mixed else ()),)
         if d.grad.get(op.output.name) is None:
             return sums
         how, stated = backward_coherence(d)
         if how == Coherence.INDEPENDENT:
             how = rules.depth_coherence(rules.Channel.PROP, tied)     # untied blocks' Jacobians are independent
-        return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated,
-                                    bool(stated)),)
+        return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
 
     def local_along(self, op, dim, index):
         return not _normalized(op)              # nGPT's normalisation mixes the features

@@ -16,7 +16,7 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, derive, parameterize
-from tensor_engine.assumptions import SHARED_BATCH_MEAN, TRAINED_GAIN_READING
+from tensor_engine.assumptions import TRAINED_GAIN_READING
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import MLP
@@ -339,14 +339,6 @@ def test_every_primitive_states_its_sums():
         Declaring().accumulations(None, None)
 
 
-def test_gain_bound_marks_the_upper_bound_readings():
-    """A gain is an upper-bound reading exactly when it rests on a trained or shared-mean alignment."""
-    bounds = {TRAINED_GAIN_READING, SHARED_BATCH_MEAN}
-    sums = [s for graph, d, *_ in SETUPS.values() for op in graph.ops for s in of(op).accumulations(op, d)]
-    assert any(s.gain_bound for s in sums) and not all(s.gain_bound for s in sums)
-    assert all(s.gain_bound == bool(bounds & set(s.assumes)) for s in sums)
-
-
 class _Positions(torch.nn.Module):
     """The model zoo's MLP, traced at two sequence lengths too, so its uses count each position."""
 
@@ -537,7 +529,7 @@ def test_records_exponents_assumptions_and_crossings():
     # value at the base is u K0^(1/2)
     gradient = nearest[("W_o", "weight gradient")]
     assert gradient.sum.length == Mono.of(batch=1, seq=1)
-    assert gradient.swamping.base == pytest.approx(2 ** -8 * 512 ** 0.5) and gradient.undetermined is None
+    assert gradient.swamping.base == pytest.approx(2 ** -8 * 512 ** 0.5) and gradient.why is None
     assert nearest[("W_o", "input gradient")].error.base is None           # no base length: nothing evaluated
     assert nearest[("W_o", "input gradient")].breaks(0.1, "width", 1.0) is None
 
@@ -545,7 +537,7 @@ def test_records_exponents_assumptions_and_crossings():
 def test_unevaluated_swamping_says_why():
     fixed = {e.sum.what: e for e in accumulation_errors(D, BF16, "nearest", {("unembed", "input gradient"): 64})
              if e.op == "unembed"}["input gradient"]
-    assert fixed.swamping.base is None and "fixed-size" in fixed.undetermined
+    assert fixed.swamping.base is None and "fixed-size" in fixed.why
 
 
 def test_stagnation_where_predicted():
