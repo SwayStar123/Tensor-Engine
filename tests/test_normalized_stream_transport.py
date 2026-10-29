@@ -35,6 +35,7 @@ from experiments.normalized_stream_transport import (
     flip_coupling,
     frame_samples,
     frame_scalars,
+    full_insertions,
     init_statistics,
     insertion_norms,
     insertion_nulls,
@@ -49,7 +50,9 @@ from experiments.normalized_stream_transport import (
     rotation_drift,
     run_case,
     run_insertion_case,
+    second_order_case,
     second_order_coefficients,
+    sign_cross_ratio,
     sphere_tangents,
     suffix_measurement,
     suffix_norms,
@@ -276,6 +279,36 @@ def test_rotation_drift_is_a_tangent_map_linear_in_a_small_lr():
         assert float((states[layer + 1].reshape(-1) @ matrix).abs().max()) < 1e-12
     ratios = [_norm(a) / _norm(b) for a, b in zip(small, smaller)]
     assert ratios == pytest.approx([10.0] * len(ratios), rel=0.05)
+
+
+def test_full_insertions_sum_to_the_degree_one_full_interval_term_and_split_its_square():
+    depth, size = 6, 3
+    generator = torch.Generator().manual_seed(1)
+    base = [torch.eye(size, dtype=torch.float64) + 0.3 * torch.randn(size, size, generator=generator,
+                                                                      dtype=torch.float64) for _ in range(depth)]
+    perturbations = [0.2 * torch.randn(size, size, generator=generator, dtype=torch.float64) for _ in range(depth)]
+    terms = full_insertions(base, perturbations)
+    signs = torch.tensor([1.0, -1.0, -1.0, 1.0, 1.0, -1.0], dtype=torch.float64)
+    signed = full_insertions(base, [sign * matrix for sign, matrix in zip(signs, perturbations, strict=True)])
+    _, full = insertion_norms(base, perturbations, order=1)
+    pairs = sum(float((terms[j] * terms[k]).sum()) * float(signs[j] * signs[k])
+                for j in range(depth) for k in range(depth) if j != k)
+
+    assert _norm(terms[2]) == pytest.approx(_norm(_product([*base[:2], perturbations[2], *base[3:]], size)))
+    assert _norm(terms.sum(0)) == pytest.approx(full[0], rel=1e-12)
+    assert sign_cross_ratio(terms, signs) == pytest.approx(pairs / float(terms.square().sum()), rel=1e-12)
+    assert sign_cross_ratio(terms, signs) == pytest.approx(
+        float(signed.sum(0).square().sum() / signed.square().sum()) - 1, rel=1e-12)
+
+
+def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
+    second, = second_order_case(4, 3, 0, 0.05, steps=1, draws=4)
+    trained = next(row for row in run_insertion_case(4, 3, 0, 0.05, steps=1, order=1, draws=1)
+                   if row[1] == "trained")
+
+    assert second[1] == pytest.approx(trained[4], rel=1e-12)
+    assert second[7:] == pytest.approx((trained[5], *trained[8:]), rel=1e-12)
+    assert second[3] > 0 and second[6] > 0
 
 
 def test_run_insertion_case_reports_every_variant_and_finite_diagnostics():
