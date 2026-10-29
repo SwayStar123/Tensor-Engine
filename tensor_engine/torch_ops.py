@@ -204,6 +204,14 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
     return ACTIVATIONS[fn](x)
 
 
+def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int], reduce) -> torch.Tensor:
+    """``reduce(grouped, axes)`` with the ``split`` axis (axis, groups) of ``x`` unflattened into (groups, rest) and
+    ``dims`` shifted to match, the result flattened back."""
+    axis, groups = split[0] % x.dim(), split[1]
+    grouped = x.unflatten(axis, (groups, -1))
+    return reduce(grouped, tuple(d + (d >= axis) for d in dims)).flatten(axis, axis + 1)
+
+
 def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
          kind: str = "rms", clamp: bool = False, channel_axis: int | None = None,
          split: tuple[int, int] | None = None) -> torch.Tensor:
@@ -224,8 +232,7 @@ def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = Non
         axis, groups = split[0] % x.dim(), split[1]
         if axis not in dims or x.shape[axis] % groups:
             raise ValueError(f"{groups} groups of axis {axis} (size {x.shape[axis]}) of a norm over {dims}")
-        out = norm(x.unflatten(axis, (groups, -1)), tuple(d + (d >= axis) for d in dims), eps=eps, kind=kind,
-                   clamp=clamp).flatten(axis, axis + 1)
+        out = per_group(x, dims, split, lambda grouped, axes: norm(grouped, axes, eps=eps, kind=kind, clamp=clamp))
         return out if gain is None else out * gain
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)

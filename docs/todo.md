@@ -734,8 +734,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
        extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
        DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
-       `F.normalize` of an integer input cast to float crashes in `materialize_layout` (ids have no tensor) instead of
-       rejecting.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
        rejects (Dynamo keeps the computation).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through

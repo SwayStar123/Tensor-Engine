@@ -308,6 +308,19 @@ def test_runtime_id_comparison_is_rejected():
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
 
+def test_normalised_integer_ids_are_rejected():
+    class NormalisedIds(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, ids):
+            return F.normalize(ids.float(), dim=-1)
+
+    with pytest.raises(FrontendError, match=r"normalize: integer ids have no tensor to lay out; they enter the "
+                                            r"network only through an embedding"):
+        trace(NormalisedIds, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
+
+
 @pytest.mark.parametrize("operation", ["le", "eq"])
 @pytest.mark.parametrize("operand", ["positions", "buffer"])
 @pytest.mark.parametrize("all_keywords", [False, True])

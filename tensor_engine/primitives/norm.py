@@ -23,9 +23,8 @@ def _per_statistic(op, t, reduce):
     axes, split = reduction.executed(t.dim()), reduction.split(t.dim())
     if split is None:
         return reduce(t, axes).expand(t.shape)
-    axis, groups = split
-    grouped = t.unflatten(axis, (groups, -1))
-    return reduce(grouped, tuple(a + (a >= axis) for a in axes)).expand(grouped.shape).flatten(axis, axis + 1)
+    from ..torch_ops import per_group
+    return per_group(t, axes, split, lambda grouped, shifted: reduce(grouped, shifted).expand(grouped.shape))
 
 
 def couples_slots(op) -> bool:

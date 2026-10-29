@@ -3789,6 +3789,9 @@ class _Builder:
 
     def materialize_layout(self, n, x: Value, source, *, force: bool = False, suffix: str = "") -> Value:
         """Materialize metadata-only axes and permutations."""
+        if x.tensor is None:
+            raise FrontendError(f"{n.name}: integer ids have no tensor to lay out; they enter the network only "
+                                "through an embedding")
         roles = [axis.role for axis in x.axes]
         if not force and (x.physical_axes is not None or len(x.axes) == len(x.tensor.dims) + 2
                 or roles == ["batch"] + ["feat"] * len(x.tensor.dims)):
