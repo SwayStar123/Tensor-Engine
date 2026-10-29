@@ -556,17 +556,42 @@ def test_partial_hyperp_shard_is_not_valid():
         p06._validate_shard("hyperp", task, [row(o) for o in OFFSETS[:-1]])
 
 
+def _release_env(monkeypatch, root):
+    monkeypatch.setenv("RELEASE_ROOT", str(root))
+    for name, path in p06.staged_inputs(root).items():
+        monkeypatch.setenv(name, str(path))
+
+
 def test_prefetch_downloads_only_what_is_missing_and_reports_bases(tmp_path, monkeypatch, capsys):
     from experiments import tinystories, xarch_common as xc
-    monkeypatch.setenv("TE_DATA", str(tmp_path / "data"))
+    _release_env(monkeypatch, tmp_path)
     monkeypatch.setattr(xc, "BASES", tmp_path / "bases")
     (tmp_path / "data/cifar-10-batches-py").mkdir(parents=True)
     monkeypatch.setattr(tinystories, "path", lambda: "present")
     monkeypatch.setattr(xc, "dataset", lambda name: None)
     monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: pytest.fail("cifar re-downloaded"))
     assert p06.prefetch() == 1
-    assert "--widths 256,512,1024 --depth 4" in capsys.readouterr().out
+    assert ("source experiments/release/slurm/env.sh && '/scratch/my venv/bin/python' -m experiments.xarch_pretrain "
+            "--widths 256,512,1024 --depth 4") in capsys.readouterr().out
     (tmp_path / "bases").mkdir()
     for width in (256, 512, 1024):
         (tmp_path / f"bases/gpt_w{width}_d4.pt").touch()
     assert p06.prefetch() == 0
+
+
+@pytest.mark.parametrize("name", ["HF_HOME", "TE_DATA", "TE_BASES"])
+def test_prefetch_refuses_caches_outside_the_release_environment(tmp_path, monkeypatch, name):
+    _release_env(monkeypatch, tmp_path)
+    monkeypatch.setenv(name, str(tmp_path / "elsewhere"))
+    monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: pytest.fail("downloaded into a stray cache"))
+    with pytest.raises(RuntimeError, match=f"source experiments/release/slurm/env.sh first: {name}="):
+        p06.prefetch()
+    monkeypatch.delenv(name)
+    with pytest.raises(RuntimeError, match=f"{name}=<unset>"):
+        p06.prefetch()
+
+
+def test_prefetch_hint_sources_the_release_environment(tmp_path, capsys):
+    p06.write_tasks(tmp_path, ("rank",))
+    assert capsys.readouterr().out.splitlines()[-1].endswith(
+        "source experiments/release/slurm/env.sh && '/scratch/my venv/bin/python' -m experiments.p06_jupiter prefetch")

@@ -41,13 +41,17 @@ finish() {
 main() {
     source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
     source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
-    local list=${1:?usage: run.sbatch LIST} config run pid code index
+    local list=${1:?usage: run.sbatch LIST} config run pid code index finished
     [[ -f $list ]] || { echo "task list not found: $list (stage1b.sh / advance.sh write it)" >&2; return 1; }
     index=${SLURM_ARRAY_TASK_ID:-0}
     config=$(sed -n "$((index + 1))p" "$list")
     [[ -n $config ]] || { echo "no config for array index $index in $list" >&2; return 1; }
     run=$RELEASE_ROOT/runs/$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$config")
-    [[ -f $run/final.json ]] && return 0
+    if [[ -f $run/final.json ]]; then    # a kill while the trainer pruned leaves ckpt/; diverged runs keep theirs
+        finished=$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["finished"])' "$run/final.json") || return 1
+        [[ $finished == True ]] && rm -rf "$run/ckpt"
+        return 0
+    fi
     mkdir -p "$run"
     rm -f "$run/REQUEUE"
     trap 'touch "$run/STOP"' USR1

@@ -7,4 +7,5 @@ From: nvcr.io/nvidia/pytorch@sha256:025d9b102b5436d4af8af58f12c6a46b7e5d16f19543
 
 %post
     python -c 'import numpy, torch; print(f"torch=={torch.__version__}\nnumpy=={numpy.__version__}")' > /tmp/constraints.txt
-    PIP_CONSTRAINT=/tmp/constraints.txt python -m pip install --only-binary :all: -r /opt/requirements.txt
+    # -c adds to any PIP_CONSTRAINT the base image sets instead of replacing it
+    python -m pip install --only-binary :all: -c /tmp/constraints.txt -r /opt/requirements.txt

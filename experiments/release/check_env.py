@@ -150,7 +150,13 @@ def _dependency_problems(machine, venv):
         except Exception as exc:
             problems.append(f"{name}: import failed ({type(exc).__name__}: {exc})")
             continue
-        info.append(f"{name} {metadata.version(name)} from {module.__file__}")
+        try:
+            version = metadata.version(name)
+        except metadata.PackageNotFoundError:    # a module build without dist metadata
+            version = getattr(module, "__version__", None)
+        if version is None:
+            problems.append(f"{name}: no distribution metadata and no __version__ in {module.__file__}")
+        info.append(f"{name} {version} from {module.__file__}")
         if name in SHADOWABLE and venv and venv.resolve() in Path(module.__file__).resolve().parents:
             problems.append(f"{name} is a pip copy inside RELEASE_VENV and shadows the module's build; recreate the venv")
         if name in COMPILED:

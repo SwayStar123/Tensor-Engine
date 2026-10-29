@@ -139,6 +139,25 @@ def test_preflight_verifies_the_data_hashes_except_on_compute_nodes(release, mon
     assert _fails(gpu=True) == []    # hashing the shards on every rank would only burn the allocation
 
 
+def test_preflight_versions_a_module_build_without_dist_metadata(release, monkeypatch, capsys):
+    real = check_env.metadata.version
+
+    def version(name):
+        if name in ("scipy", "highspy"):
+            raise check_env.metadata.PackageNotFoundError(name)
+        return real(name)
+
+    monkeypatch.setattr(check_env.metadata, "version", version)
+    import highspy
+    import scipy
+    monkeypatch.delattr(highspy, "__version__", raising=False)
+    info, problems = check_env.preflight("small", gpu=False)
+    assert any(line.startswith(f"scipy {scipy.__version__} from ") for line in info)
+    assert problems == [f"highspy: no distribution metadata and no __version__ in {highspy.__file__}"]
+    assert check_env.cli(["--preflight"]) == 1
+    assert capsys.readouterr().err.splitlines() == [f"PREFLIGHT FAIL: {problems[0]}"]
+
+
 def test_preflight_command_exits_non_zero_with_one_line_per_problem(release, monkeypatch, capsys):
     assert check_env.cli(["--preflight"]) == 0
     (release / "source" / preprocess.TOKENIZER).unlink()
@@ -176,7 +195,8 @@ def test_pip_installs_are_pinned_binary_only_and_cannot_replace_torch():
     assert pins and all("==" in pin for pin in pins)
     assert not any(pin.startswith(("torch", "numpy")) for pin in pins)    # the module provides them
     setup = (SLURM / "setup_env.sh").read_text()
-    assert "PIP_CONSTRAINT=" in setup and "--only-binary :all:" in setup and "--no-deps" in setup
+    assert "--only-binary :all: -c \"$constraints\" -r" in setup and "--no-deps" in setup
     definition = (SLURM / "release.def").read_text()
     assert "From: nvcr.io/nvidia/pytorch@sha256:" in definition
-    assert "PIP_CONSTRAINT=" in definition and "-r /opt/requirements.txt" in definition
+    assert "-c /tmp/constraints.txt -r /opt/requirements.txt" in definition
+    assert "PIP_CONSTRAINT=" not in setup + definition    # would replace a constraint the base image sets

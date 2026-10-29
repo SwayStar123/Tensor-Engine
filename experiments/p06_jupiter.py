@@ -27,8 +27,8 @@ RUN_HOURS = {("lora", 256): 0.4, ("lora", 512): 0.8, ("lora", 1024): 1.6,
              ("frontier", 600): 0.5, ("frontier", 2000): 1.5,
              ("mhc", 600): 0.6, ("mhc", 2000): 1.8}
 # pack.sbatch runs 4 tasks concurrently (one per GPU), so an array element lasts as long as its longest task.
-# Tasks have no checkpoint and ignore pack.sbatch's SIGUSR1 (10 min before the 12 h limit), which kills them;
-# the estimates must therefore stay far below the limit, and write_tasks refuses a task past this bound.
+# Tasks have no checkpoint and do not handle pack.sbatch's SIGUSR1 (10 min before the 12 h limit): it kills them,
+# so the estimates must stay far below the limit, and write_tasks refuses a task past this bound.
 MAX_TASK_HOURS = 11.0
 CIFAR_URL = "https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz"
 TINYSTORIES = ("roneneldan/TinyStories", "TinyStoriesV2-GPT4-valid.txt")
@@ -115,6 +115,15 @@ def release_root() -> Path:
     return Path(_require_env("RELEASE_ROOT"))
 
 
+def staged_inputs(root: Path) -> dict[str, Path]:
+    """The input caches env.sh exports under RELEASE_ROOT; prefetch must fill the ones the tasks will read."""
+    return {"HF_HOME": root / "cache" / "hf", "TE_DATA": root / "data", "TE_BASES": root / "bases"}
+
+
+def _in_release_env(command: str) -> str:
+    return f"source experiments/release/slurm/env.sh && {command}"
+
+
 def release_python() -> str:
     """The `release_python` array of env.sh as a shell command: tasks run on the host under pack.sbatch, so
     the interpreter is the release venv's (inside the container when `RELEASE_CONTAINER` is set), never the
@@ -142,7 +151,7 @@ def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
         total += len(lines)
     print(f"total: {total} tasks")
     print("before submitting, on the login node (compute nodes are offline): "
-          f"{python} -m experiments.p06_jupiter prefetch")
+          + _in_release_env(f"{python} -m experiments.p06_jupiter prefetch"))
 
 
 def _arg(task, name):
@@ -182,6 +191,11 @@ def run_task(name: str, identifier: str) -> int:
 
 def prefetch() -> int:
     """Fetch the datasets the tasks read (login node: compute nodes are offline) and check every input."""
+    stray = [f"{name}={os.environ.get(name, '<unset>')} (env.sh: {path})"
+             for name, path in staged_inputs(release_root()).items() if os.environ.get(name) != str(path)]
+    if stray:
+        raise RuntimeError("prefetch would fill caches the tasks never read; source "
+                           f"experiments/release/slurm/env.sh first: {'; '.join(stray)}")
     from experiments import tinystories
     from experiments import xarch_common as xc
     if not (xc.data_root() / "cifar-10-batches-py").is_dir():
@@ -200,8 +214,8 @@ def prefetch() -> int:
     missing = sorted(size for size in sizes if not xc.base_path(*size).exists())
     for depth in sorted({depth for _, depth in missing}):
         widths = ",".join(str(width) for width, d in missing if d == depth)
-        print(f"missing LoRA bases in {xc.BASES}; pretrain them on a GPU node: "
-              f"python -m experiments.xarch_pretrain --widths {widths} --depth {depth}")
+        print(f"missing LoRA bases in {xc.BASES}; pretrain them on a GPU node: " + _in_release_env(
+            f"{release_python()} -m experiments.xarch_pretrain --widths {widths} --depth {depth}"))
     if missing:
         return 1
     print("prefetch complete")

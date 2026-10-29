@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from experiments.p06_jupiter import staged_inputs
 from experiments.release import check_env
 from experiments.release.pack import commands, outcome
 from tests.test_release_train import _records, _tiny_config, _write_data
@@ -237,13 +238,24 @@ def test_requeue_cap_covers_the_longest_planned_run():
     assert cap + 1 >= jobs_at_a_third_of_the_assumed_mfu + 2    # two spare requeues for preemption and node failures
 
 
-def test_run_sbatch_skips_a_finished_run(cluster, tmp_path):
+@pytest.mark.parametrize("finished", [True, False])
+def test_run_sbatch_skips_a_completed_run_and_drops_only_a_finished_runs_checkpoint(cluster, tmp_path, finished):
     task_list, run = _run_list(tmp_path)
-    run.mkdir(parents=True)
+    (run / "ckpt" / "step_10").mkdir(parents=True)    # left by a kill between final.json and the pruning
+    (run / "final.json").write_text(json.dumps({"finished": finished}))
+    result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
+    assert result.returncode == 0, result.stderr
+    assert _calls(cluster) == []
+    assert (run / "ckpt").exists() is not finished    # a diverged run keeps its checkpoint for inspection
+
+
+def test_run_sbatch_fails_on_a_final_json_without_the_finished_field(cluster, tmp_path):
+    task_list, run = _run_list(tmp_path)
+    (run / "ckpt").mkdir(parents=True)
     (run / "final.json").write_text("{}")
     result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
-    assert result.returncode == 0
-    assert _calls(cluster) == []
+    assert result.returncode == 1 and "KeyError: 'finished'" in result.stderr
+    assert (run / "ckpt").exists() and _calls(cluster) == []
 
 
 @pytest.mark.slow
@@ -503,3 +515,12 @@ def test_compute_jobs_are_offline_and_the_login_node_is_not(cluster, tmp_path, m
     outside = _source_env(cluster, tmp_path, module_stub, "set -eu", report)
     assert inside.stdout.strip() == "1 1 1", inside.stderr
     assert outside.stdout.strip() == "unset unset unset", outside.stderr
+
+
+def test_env_stages_the_p06_inputs_where_prefetch_fills_them(cluster, tmp_path, module_stub):
+    report = 'echo "$HF_HOME|$TE_DATA|$TE_BASES"'
+    expected = "|".join(str(path) for path in staged_inputs(tmp_path / "root").values())
+    inside = _source_env(cluster, tmp_path, module_stub, "set -eu", report, SLURM_JOB_ID="5", SLURM_SUBMIT_DIR=str(ROOT),
+                         HF_HOME="/home/me/.cache/huggingface", TE_DATA="/home/me/data")
+    outside = _source_env(cluster, tmp_path, module_stub, "set -eu", report)
+    assert inside.stdout.strip() == outside.stdout.strip() == expected, inside.stderr + outside.stderr

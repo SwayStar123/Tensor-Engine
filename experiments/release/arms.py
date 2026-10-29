@@ -126,7 +126,8 @@ def make_groups(cfg, model, info):
 
 def _require_adamw_executes_rules(traced, rules, model, groups):
     """Fail where torch's AdamW would silently drop a rule: an engine transform, sphere or gradient-coupled L2, a norm
-    ball (max_norm), a parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter."""
+    ball (max_norm), a parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter.
+    Here, not in `param_groups`: descriptor-less groups also seed hand-built EngineOptimizer groups (calculus_transfer)."""
     not_plain = sorted(name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step)
     balls = sorted(name for name, param in traced.graph.params.items() if param.ball is not None)
     if not_plain or balls:

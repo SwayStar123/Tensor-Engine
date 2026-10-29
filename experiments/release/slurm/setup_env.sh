@@ -11,5 +11,6 @@ fi
 constraints=$(mktemp)
 trap 'rm -f "$constraints"' EXIT
 "${release_python[@]}" -c 'import numpy, torch; print(f"torch=={torch.__version__}\nnumpy=={numpy.__version__}")' > "$constraints"
-PIP_CONSTRAINT=$constraints "${release_python[@]}" -m pip install --only-binary :all: -r "$repo/experiments/release/slurm/requirements.txt"
+# -c adds to the image's PIP_CONSTRAINT, which inside the container would override one exported here
+"${release_python[@]}" -m pip install --only-binary :all: -c "$constraints" -r "$repo/experiments/release/slurm/requirements.txt"
 "${release_python[@]}" -m pip install -e "$repo" --no-deps
