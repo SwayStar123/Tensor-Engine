@@ -31,6 +31,7 @@ from experiments.normalized_stream_transport import (
     _minimal_rotation,
     _residual_factor,
     _tangent,
+    _trained_paths,
     _transport_statistics,
     block_tangent_jacobians,
     branch_eps,
@@ -38,6 +39,7 @@ from experiments.normalized_stream_transport import (
     flip_coupling,
     frame_samples,
     frame_scalars,
+    full_insertions,
     init_statistics,
     insertion_norms,
     insertion_nulls,
@@ -53,7 +55,9 @@ from experiments.normalized_stream_transport import (
     run_case,
     run_insertion_case,
     run_series_case,
+    second_order_case,
     second_order_coefficients,
+    sign_cross_ratio,
     sphere_tangents,
     suffix_measurement,
     suffix_norms,
@@ -282,6 +286,44 @@ def test_rotation_drift_is_a_tangent_map_linear_in_a_small_lr():
     assert ratios == pytest.approx([10.0] * len(ratios), rel=0.05)
 
 
+def test_full_insertions_sum_to_the_degree_one_full_interval_term_and_split_its_square():
+    depth, size = 6, 3
+    generator = torch.Generator().manual_seed(1)
+    base = [torch.eye(size, dtype=torch.float64) + 0.3 * torch.randn(size, size, generator=generator,
+                                                                      dtype=torch.float64) for _ in range(depth)]
+    perturbations = [0.2 * torch.randn(size, size, generator=generator, dtype=torch.float64) for _ in range(depth)]
+    terms = full_insertions(base, perturbations)
+    signs = torch.tensor([1.0, -1.0, -1.0, 1.0, 1.0, -1.0], dtype=torch.float64)
+    signed = full_insertions(base, [sign * matrix for sign, matrix in zip(signs, perturbations, strict=True)])
+    _, full = insertion_norms(base, perturbations, order=1)
+    pairs = sum(float((terms[j] * terms[k]).sum()) * float(signs[j] * signs[k])
+                for j in range(depth) for k in range(depth) if j != k)
+
+    for layer in range(depth):
+        expected = _product([*base[:layer], perturbations[layer], *base[layer + 1:]], size)
+        assert torch.allclose(terms[layer], expected, rtol=1e-12, atol=1e-14)
+    assert _norm(terms.sum(0)) == pytest.approx(full[0], rel=1e-12)
+    assert sign_cross_ratio(terms, signs) == pytest.approx(pairs / float(terms.square().sum()), rel=1e-12)
+    assert sign_cross_ratio(terms, signs) == pytest.approx(
+        float(signed.sum(0).square().sum() / signed.square().sum()) - 1, rel=1e-12)
+
+
+def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
+    second, = second_order_case(4, 3, 0, 0.05, steps=1, draws=4)
+    trained = next(row for row in run_insertion_case(4, 3, 0, 0.05, steps=1, order=1, draws=1)
+                   if row[1] == "trained")
+    *_, initial, _, _, perturbations = next(_trained_paths(4, 3, 0, 0.05, 1))
+    terms = full_insertions(initial, perturbations)
+    generator = torch.Generator().manual_seed(0)
+    nulls = [sign_cross_ratio(terms, torch.randint(0, 2, (3,), generator=generator) * 2.0 - 1) for _ in range(4)]
+
+    assert second[1] == pytest.approx(trained[4], rel=1e-12)
+    assert second[4] == pytest.approx(sign_cross_ratio(terms), rel=1e-12)
+    assert second[5] == pytest.approx(sum(nulls) / 4, rel=1e-12, abs=1e-15)
+    assert second[7:] == pytest.approx((trained[5], *trained[8:]), rel=1e-12)
+    assert second[3] > 0 and second[6] > 0
+
+
 def test_run_insertion_case_reports_every_variant_and_finite_diagnostics():
     rows = run_insertion_case(4, 3, 0, 0.05, steps=1, draws=2)
 
@@ -472,10 +514,11 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
 
 def test_flip_coupling_input_coupling_is_exactly_zero_without_training():
     # block 2's input is computed before W_b^2, so at init (zero steps) the two copies agree exactly
-    _, suffix_frob, _, cotangent, coupling, displacement, difference, _ = flip_coupling(6, 4, 0, 0.05, 2, steps=0)
+    _, suffix_frob, _, cotangent, coupling, displacement, difference, _, insertion, flip_set = flip_coupling(
+        6, 4, 0, 0.05, 2, steps=0)
     assert coupling == 0.0 and displacement == 0.0
     assert suffix_frob > 0 and cotangent > 0
-    assert math.isnan(difference)
+    assert math.isnan(difference) and math.isnan(insertion) and math.isnan(flip_set)
 
 
 def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
@@ -506,10 +549,12 @@ def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
 
 
 def test_flip_coupling_reports_flips_and_trained_coupling_at_an_interior_block():
-    *_, flips, cotangent, coupling, displacement, difference, fraction = flip_coupling(16, 8, 0, 0.05, 4)
+    *_, flips, cotangent, coupling, displacement, difference, fraction, insertion, flip_set = flip_coupling(
+        16, 8, 0, 0.05, 4)
     assert flips > 0
     assert cotangent > 0 and coupling > 0 and displacement > 0
     assert difference > 0 and 0 < fraction < 1
+    assert insertion > 0 and flip_set > 0
 
 
 def test_flip_coupling_suffix_change_matches_an_autograd_jacobian_of_the_suffix():

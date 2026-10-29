@@ -24,8 +24,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      for ε > 0 an expectation bound on G^c and ε of order one; the start block and drift bounds bind ε₀, Gordon's
      bound on H₂ binds κ (20–40× loose); item 1's moving-frame reduction in Lean.
    - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
-     refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step), so
-     the proof needs a second-order cancellation argument; no filtration exists for martingale tools. A Θ(1) linear
+     refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step);
+     fixed-n counting needs λ = O(n⁻¹L^-1/2) (moved-input flips ≈ nδ/π per block); the norm-based second-order bounds
+     do not close it, and no filtration exists for martingale tools. Open: cancellation of the mixed sign terms (a
+     noise-sensitivity statement) or robust transport over Adam's step box. Measured: full-interval B_1 and the cross
+     ratio flat to L = 4096 (n = 32). A Θ(1) linear
      response at Θ(1) lr also needs a second-order bound (B_2 > B_1 at lr .5) or the non-cancellation assumptions.
      Measured (not a bound): B_2/B_1 < 1 for lr below about .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16–64),
      the ratios falling with r through r = 4; convergence of ΣB_r is not established. Open: r > 4, more than four
