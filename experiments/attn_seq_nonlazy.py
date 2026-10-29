@@ -7,8 +7,8 @@ values attention averages have Var(mean) ~ seq^-1/2 (beta = 1/2). Run from a che
 Also measured: the W_v / W_o gradients' P_eff (`probes.linear_effective_positions`; the graph declares it fixed along
 seq), the sign law's tested-use ratio at that P_eff, and the two terms of the attention output's change: the
 probabilities' change on the values (dP v) and the attention average of W_v's own change (P own), the latter against a
-null whose keys' changes are made independent by random signs (the engine reads that average as a CLT sum: seq^-1/2
-of the change).
+null whose keys' changes are made independent by random signs (a CLT sum: seq^-1/2 of the change; the engine reads it
+with the values' common part, seq^-beta/2, `rules.value_change_gains`).
 
     python -m experiments.attn_seq_nonlazy --out results/attn_seq_new.json
 """
@@ -56,6 +56,8 @@ def stats(seq, seed, steps, lr, distinct, width=1):
            "own W_v": rms(own_v), "own W_o": rms(own_o),
            "dP v": rms(attend(v[1][("probs", 0)] - probs, v[0][("W_v", 0)])),
            "P own W_v": rms(attend(probs, own_v)), "P own W_v null": rms(attend(probs, own_v * flips[..., None, None]))}
+    for key in ("P own W_v", "P own W_v null"):
+        out[key + " / own"] = out[key] / out["own W_v"]
     for name, x, update in (("W_v", a, d_v.flatten(0, 1)), ("W_o", merge, d_o)):
         x = x.reshape(-1, x.shape[-1])
         p_eff = linear_effective_positions([[(x, grads[(name, 0)].reshape(len(x), -1))]]).forward.item()

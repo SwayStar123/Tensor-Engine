@@ -203,6 +203,13 @@ def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
     return gain
 
 
+def value_change_gains(size: Mono, a: Assumptions) -> list[Mono]:
+    """`sum_gains` over ``size`` averaged positions of a change of the values an average reads: as coherent as training
+    aligns it (activation_alignment) or as the values themselves are (value_independence), whichever is more: one
+    position-shared weight change acting on every position's input keeps the inputs' common part, as the values do."""
+    return _prune(sum_gains(size, a.activation_alignment) + sum_gains(size, a.value_independence))
+
+
 def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 

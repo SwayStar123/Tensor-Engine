@@ -79,10 +79,14 @@ class Attend(Primitive):
                                                             noise=xs[1]))
 
     def delta(self, op, xs, dxs, p, ctx):
-        # Learned changes of the weights (or of the values) are aligned with what is attended to, so they add
-        # coherently over keys.
+        # The weights' change sums to zero over the keys, so it reads the values' (and their change's) deviation, as
+        # aligned as training makes it (activation_alignment); the weights on the values' change average it keeping
+        # its common part (`rules.value_change_gains`)
         gain = rules.aligned_gain(op.attrs["keys"], ctx.assumptions.activation_alignment)
-        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+        values = [t for g in rules.value_change_gains(op.attrs["keys"], ctx.assumptions)
+                  for t in rules._product_delta(xs[0], None, xs[1], dxs[1], g)]
+        return (rules._product_delta(None, dxs[0], xs[1], None, gain) + values
+                + rules._product_delta(None, dxs[0], None, dxs[1], gain))
 
     def backward(self, op, xs, g, p, factor, a):
         probs, v = op.inputs

@@ -112,13 +112,17 @@ class Pool(Primitive):
             if change is not None:
                 rules._bounded(ctx, op, change, what)
         size = _size(op)
+        # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); as in
+        # attention, the weights' change reads the values' deviation (activation_alignment) and the weights average the
+        # values' change keeping its common part (`rules.value_change_gains`)
         (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
-        # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # weights' change and the values' change act over the block like attention's, coherently once aligned
         gain = rules.aligned_gain(size, ctx.assumptions.activation_alignment)
         moved = [t for change in (dz, db) if change is not None
                  for t in BLOCK_SOFTMAX_DERIVATIVE.exponent(v=change, size=size)]
-        return [t for dw in (moved or [None]) for t in rules._product_delta(weight, dw, x, dx, gain)]
+        values = [t for g in rules.value_change_gains(size, ctx.assumptions)
+                  for t in rules._product_delta(weight, None, x, dx, g)]
+        return ([t for dw in moved for t in rules._product_delta(None, dw, x, None, gain)] + values
+                + [t for dw in moved for t in rules._product_delta(None, dw, None, dx, gain)])
 
     def backward(self, op, xs, g, p, factor, a):
         size = _size(op)

@@ -569,7 +569,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):
         'upper_only: assumed alignment (activation_alignment aligned)',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'):
-        'upper_only: assumed alignment (activation_alignment aligned)',
+        "upper_only: assumed alignment (activation_alignment aligned) or the values' common part (value_independence)",
     ('attend', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
     ('attend', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+x1'): 'exact',
     ('attend', 'delta', 'equicorrelated_sum', 1, 'dx1+gain+x0'): 'exact',

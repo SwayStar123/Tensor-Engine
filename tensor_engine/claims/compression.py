@@ -241,7 +241,8 @@ ATTAINS_ENTRIES = {
     ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
         "upper_only: the bias gradient is the logits' " + _SPREAD,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
-    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'):
+        'upper_only: ' + _ALIGNED + ", or the values' common part (value_independence)",
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
     ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,
