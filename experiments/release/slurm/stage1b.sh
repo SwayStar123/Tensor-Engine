@@ -5,6 +5,7 @@ dry=false
 repo=$(git rev-parse --show-toplevel) || { echo "run stage1b.sh from the repository root" >&2; exit 1; }
 cd "$repo"    # the sbatch paths below are relative to the repository root
 source "$repo/experiments/release/slurm/env.sh"
+source "$repo/experiments/release/slurm/preflight.sh"
 for variant in small medium; do    # one submission calibrates the pilot's and MEDIUM's shapes
     "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage W --phase bench
 done

@@ -12,6 +12,9 @@ done
 [[ $variant == small || $variant == medium ]] || { echo "--variant must be small or medium" >&2; exit 2; }
 repo=$(git rev-parse --show-toplevel) || { echo "run advance.sh from the repository root" >&2; exit 1; }
 cd "$repo"    # the sbatch paths below are relative to the repository root
+source "$repo/experiments/release/slurm/env.sh"
+source "$repo/experiments/release/slurm/preflight.sh"
+[[ -f $RELEASE_ROOT/calibration/micro.json ]] || { echo "no $RELEASE_ROOT/calibration/micro.json: run bash experiments/release/slurm/stage1b.sh, then collect --stage 1b" >&2; exit 1; }
 if [[ $variant == medium ]]; then
     summary=$RELEASE_ROOT/collect/2/summary.md
     [[ -f $summary ]] || { echo "Stage 3 requires $summary" >&2; exit 1; }
@@ -21,7 +24,6 @@ if [[ $variant == medium ]]; then
     fi
     [[ -f $RELEASE_ROOT/GO_MEDIUM ]] || { echo "Stage 3 requires explicit approval: touch $RELEASE_ROOT/GO_MEDIUM" >&2; exit 1; }
 fi
-source "$repo/experiments/release/slurm/env.sh"
 mkdir -p "$RELEASE_ROOT/advance"
 active=()
 if [[ -f $RELEASE_ROOT/advance/log.jsonl ]] && command -v squeue >/dev/null; then

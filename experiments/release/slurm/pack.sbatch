@@ -21,7 +21,9 @@ wait_for_child() {
 }
 
 source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
-list=$1
+source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
+list=${1:?usage: pack.sbatch LIST [TASKS_PER_NODE]}
+[[ -f $list ]] || { echo "task list not found: $list" >&2; exit 1; }
 per_node=${2:-4}
 name=$(basename "$list")
 name=${name%.*}
@@ -80,5 +82,5 @@ if [[ $decision == requeue ]]; then
     else
         target=$SLURM_JOB_ID
     fi
-    scontrol requeue "$target"
+    request_requeue "$target" || exit 1
 fi

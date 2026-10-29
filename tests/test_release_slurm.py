@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from experiments.release import check_env
 from experiments.release.pack import commands, outcome
+from tests.test_release_train import _records, _tiny_config, _write_data
 
 ROOT = Path(__file__).parents[1]
 SLURM = ROOT / "experiments" / "release" / "slurm"
@@ -139,7 +142,7 @@ def _fake_env_sh(submit_dir, root):
     """What the JSC env.sh provides, without modules: the repository, the root and the interpreter."""
     slurm = submit_dir / "experiments" / "release" / "slurm"
     slurm.mkdir(parents=True)
-    for name in ("run.sbatch", "pack.sbatch"):
+    for name in ("run.sbatch", "pack.sbatch", "requeue.sh"):
         shutil.copy(SLURM / name, slurm / name)
     (slurm / "env.sh").write_text(
         f"REPO={ROOT.as_posix()}\nexport RELEASE_ROOT={root.as_posix()}\nexport PYTHONPATH={ROOT.as_posix()}\n"
@@ -194,6 +197,46 @@ def test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code(
     assert not (run / "REQUEUE").exists()
 
 
+@pytest.mark.parametrize(("restarts", "requeued"), [("0", True), ("4", True), ("5", False), ("9", False)])
+def test_run_sbatch_stops_requeueing_at_the_cap(cluster, tmp_path, restarts, requeued):
+    task_list, run = _run_list(tmp_path)
+    run.mkdir(parents=True)
+    result = _run_sbatch(
+        cluster, tmp_path, "run.sbatch", [task_list],
+        SRUN_STUB='touch "$RUN/REQUEUE"; exit 1', RUN=run.as_posix(), SLURM_RESTART_COUNT=restarts,
+    )
+    assert ("scontrol requeue 5" in _calls(cluster)) is requeued
+    assert result.returncode == (0 if requeued else 1)
+    assert ("already requeued" in result.stderr and "RELEASE_MAX_REQUEUES" in result.stderr) is not requeued
+
+
+@pytest.mark.parametrize(("restarts", "requeued"), [("4", True), ("5", False)])
+def test_pack_stops_requeueing_at_the_cap(cluster, tmp_path, restarts, requeued):
+    task_list = tmp_path / "tasks"
+    task_list.write_text("bash -c 'exit 3'\n")
+    result = _run_sbatch(cluster, tmp_path, "pack.sbatch", [task_list, 4], SLURM_RESTART_COUNT=restarts)
+    assert ("scontrol requeue 5" in _calls(cluster)) is requeued
+    assert result.returncode == (0 if requeued else 1)
+    assert ("already requeued" in result.stderr) is not requeued
+
+
+def test_requeue_cap_covers_the_longest_planned_run():
+    from experiments.release import sweep
+
+    arch, (width, depth) = "llama", sweep.PROTOCOL["variants"]["medium"]["targets"]["llama"]
+    config = sweep.base_config("medium", "T", arch, "engine", width, depth, -8, 1)
+    hours = (
+        sweep._flops_per_token(arch, width, depth, 1024, 50304, 0) * config["tokens"]
+        / (4 * config["nodes"] * sweep.PROTOCOL["peak_flops"] * sweep._assumed_mfu(arch, width)) / 3600
+    )
+    cap = int(subprocess.run(
+        [shutil.which("bash"), "-c", 'source "$1"; echo $RELEASE_MAX_REQUEUES', "test", SLURM / "requeue.sh"],
+        text=True, capture_output=True, check=True,
+    ).stdout)
+    jobs_at_a_third_of_the_assumed_mfu = 3 * hours / 11.8
+    assert cap + 1 >= jobs_at_a_third_of_the_assumed_mfu + 2    # two spare requeues for preemption and node failures
+
+
 def test_run_sbatch_skips_a_finished_run(cluster, tmp_path):
     task_list, run = _run_list(tmp_path)
     run.mkdir(parents=True)
@@ -201,6 +244,58 @@ def test_run_sbatch_skips_a_finished_run(cluster, tmp_path):
     result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
     assert result.returncode == 0
     assert _calls(cluster) == []
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")
+def test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes(cluster, tmp_path):
+    """The real trainer behind the stub srun, through torchrun on CPU (one process, as on a one-GPU node)."""
+    root = tmp_path / "root"
+    _write_data(root, windows=1600)
+    steps = 30
+    cfg, config = _tiny_config(root, "usr1", tokens=steps * 8 * 128, eval_every=0)
+    task_list = tmp_path / "configs.list"
+    task_list.write_text(f"{config.as_posix()}\n")
+    run = root / "runs" / cfg.name
+    stub = (
+        f'exec "{Path(sys.executable).as_posix()}" -m torch.distributed.run --nproc_per_node=1 --standalone '
+        f"-m experiments.release.train {config.as_posix()}"
+    )
+
+    def submit(restarts):
+        environment = {**cluster["env"], "SLURM_SUBMIT_DIR": str(tmp_path / "submit"), "SLURM_JOB_ID": "5",
+                       "SLURM_JOB_NUM_NODES": "1", "SLURM_RESTART_COUNT": restarts, "SRUN_STUB": stub,
+                       "PYTHONIOENCODING": "utf-8"}
+        slurm = _fake_env_sh(tmp_path / "submit", root) if restarts == "0" else tmp_path / "submit/experiments/release/slurm"
+        return subprocess.Popen(
+            [shutil.which("bash"), str(slurm / "run.sbatch"), str(task_list)],
+            env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp_path,
+        )
+
+    first = submit("0")
+    log = run / "log.jsonl"
+    deadline = time.monotonic() + 120
+    while not (log.exists() and '"kind": "train"' in log.read_text()):
+        if first.poll() is not None or time.monotonic() > deadline:
+            first.kill()
+            pytest.fail(f"the trainer never logged a step: {first.communicate()}")
+        time.sleep(0.05)
+    first.send_signal(signal.SIGUSR1)    # Slurm's B:USR1 reaches only the batch shell, which is in `wait`
+    _, stderr = first.communicate(timeout=120)
+    assert first.returncode == 0, stderr[-2000:]
+    stopped = _records(root, cfg.name, "ckpt")[-1]
+    assert stopped["reason"] == "stop" and 0 < stopped["step"] < steps
+    assert _calls(cluster) == ["scontrol requeue 5"]
+    assert not (run / "final.json").exists() and not (run / "REQUEUE").exists()
+
+    second = submit("1")
+    _, stderr = second.communicate(timeout=300)
+    assert second.returncode == 0, stderr[-2000:]
+    assert json.loads((run / "final.json").read_text())["steps"] == steps
+    assert _calls(cluster) == ["scontrol requeue 5"]    # the rerun resumed and finished: no second requeue
+    assert [(row["reason"], row["step"]) for row in _records(root, cfg.name, "ckpt")] == [
+        ("stop", stopped["step"]), ("final", steps),
+    ]
 
 
 def _pack(cluster, tmp_path, commands, index=0):
@@ -312,6 +407,8 @@ def cluster_with_venv(cluster, tmp_path):
     _script(venv / "bin" / "python", f"#!/bin/bash\n\"{python}\" \"$@\" > >(sed 's/\\r$//')\nstatus=$?\nwait\nexit $status\n")
     quiet = tmp_path / "quiet.sh"
     quiet.write_text("module() { :; }\n")
+    (tmp_path / "root" / "data").mkdir(parents=True)
+    (tmp_path / "root" / "data" / "manifest.json").write_text("{}")
     cluster["env"].update(
         BASH_ENV=str(quiet), RELEASE_ROOT=str(tmp_path / "root"), RELEASE_VENV=str(venv), ACCOUNT="proj",
         PYTHONIOENCODING="utf-8",
@@ -323,7 +420,16 @@ def cluster_with_venv(cluster, tmp_path):
     "script",
     [["stage1a.sh"], ["stage1b.sh"], pytest.param(["advance.sh", "--variant", "small"], marks=pytest.mark.slow)],
 )
-def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, script):
+def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, tmp_path, script):
+    if script[0] == "advance.sh":    # stage 2 needs Stage 1b's calibration of every shape it submits
+        from experiments.release import sweep
+
+        shapes = {
+            sweep.shape_key(c): c["micro_seqs"]
+            for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))
+        }
+        (tmp_path / "root" / "calibration").mkdir()
+        (tmp_path / "root" / "calibration" / "micro.json").write_text(json.dumps(shapes))
     result = subprocess.run(
         [shutil.which("bash"), str(SLURM / script[0]), *script[1:]],
         env=cluster_with_venv["env"], text=True, capture_output=True, cwd=ROOT / "experiments",
@@ -335,3 +441,65 @@ def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cl
 def test_shell_scripts_are_checked_out_with_unix_line_endings():
     attributes = (ROOT / ".gitattributes").read_text().split("\n")
     assert "*.sh text eol=lf" in attributes and "*.sbatch text eol=lf" in attributes
+
+
+def _login(cluster_with_venv, script, *, drop=(), remove=None):
+    """A stage script run on the login node (Slurm stubbed); returns its result and what it submitted."""
+    environment = {key: value for key, value in cluster_with_venv["env"].items() if key not in drop}
+    if remove is not None:
+        (Path(environment["RELEASE_ROOT"]) / remove).unlink()
+    result = subprocess.run(
+        [shutil.which("bash"), str(SLURM / script[0]), *script[1:]],
+        env=environment, text=True, capture_output=True, cwd=ROOT,
+    )
+    return result, [line for line in _calls(cluster_with_venv) if line.startswith("sbatch")]
+
+
+@pytest.mark.parametrize(
+    ("script", "changes", "message"),
+    [
+        (["stage1a.sh"], {"drop": ["ACCOUNT"]}, "ACCOUNT is not set: export ACCOUNT="),
+        (["stage1b.sh"], {"drop": ["ACCOUNT"]}, "ACCOUNT is not set: export ACCOUNT="),
+        (["advance.sh", "--variant", "small"], {"drop": ["ACCOUNT"]}, "ACCOUNT is not set: export ACCOUNT="),
+        (["stage1a.sh"], {"drop": ["RELEASE_ROOT"]}, "RELEASE_ROOT is not set: export RELEASE_ROOT="),
+        (["stage1b.sh"], {"drop": ["RELEASE_VENV"]}, "RELEASE_VENV is not set: export RELEASE_VENV="),
+        (["stage1a.sh"], {"remove": "data/manifest.json"}, "no tokenized data in"),
+        (["stage1b.sh"], {"remove": "data/manifest.json"}, "no tokenized data in"),
+        (["advance.sh", "--variant", "small"], {}, "calibration/micro.json: run bash experiments/release/slurm/stage1b.sh"),
+        (["advance.sh", "--variant", "medium"], {}, "calibration/micro.json"),
+    ],
+)
+def test_stage_scripts_fail_before_submitting_with_the_fix(cluster_with_venv, script, changes, message):
+    result, submitted = _login(cluster_with_venv, script, **changes)
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert submitted == []
+    assert not (Path(cluster_with_venv["env"]["RELEASE_ROOT"]) / "configs").exists()    # nothing was generated either
+
+
+def test_stage_scripts_need_a_python_in_the_venv(cluster_with_venv):
+    (Path(cluster_with_venv["env"]["RELEASE_VENV"]) / "bin" / "python").unlink()
+    result, submitted = _login(cluster_with_venv, ["stage1a.sh"])
+    assert result.returncode != 0 and "run bash experiments/release/slurm/setup_env.sh" in result.stderr
+    assert submitted == []
+
+
+def test_dry_runs_do_not_need_an_account(cluster_with_venv):
+    result, submitted = _login(cluster_with_venv, ["stage1a.sh", "--dry-run"], drop=["ACCOUNT"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert submitted == []
+
+
+@pytest.mark.parametrize("script", ["run.sbatch", "pack.sbatch"])
+def test_batch_jobs_name_a_missing_task_list(cluster, tmp_path, script):
+    result = _run_sbatch(cluster, tmp_path, script, [tmp_path / "missing.list"])
+    assert result.returncode == 1
+    assert "task list not found" in result.stderr and "missing.list" in result.stderr
+
+
+def test_compute_jobs_are_offline_and_the_login_node_is_not(cluster, tmp_path, module_stub):
+    report = 'echo "${HF_HUB_OFFLINE-unset} ${TRANSFORMERS_OFFLINE-unset} ${HF_DATASETS_OFFLINE-unset}"'
+    inside = _source_env(cluster, tmp_path, module_stub, "set -eu", report, SLURM_JOB_ID="5", SLURM_SUBMIT_DIR=str(ROOT))
+    outside = _source_env(cluster, tmp_path, module_stub, "set -eu", report)
+    assert inside.stdout.strip() == "1 1 1", inside.stderr
+    assert outside.stdout.strip() == "unset unset unset", outside.stderr
