@@ -9,7 +9,7 @@
    * `limit_grel_pw`: if so, the limit G-vars obey the same relation at almost every row (master theorem at the
      stage after u, `netsorPW_master_stage`, on the squared residual). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Degenerate.Rank
+import TensorEngine.Proofs.Programs.Degenerate.Exact
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 import TensorEngine.Proofs.Programs.NonSmooth.Thm
 

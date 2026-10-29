@@ -6,7 +6,6 @@
    the first c columns lie in a good set, has an absolutely continuous law on the event that every stage is good:
    P(good ∧ ξ(E) ∈ N) = 0 for every Gaussian-null N (`colRow_null`, Fubini column by column). -/
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
-import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory
 

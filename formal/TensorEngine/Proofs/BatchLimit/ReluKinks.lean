@@ -7,7 +7,6 @@
    Gaussian row (`atom_h1E_stage`, `atom_h2E_stage`: the row functions read only earlier coordinates, the limit row map is
    stage invariant), so the atoms at the instruction's stage give those at the horizon (`nk_h1E_top`, `nk_h2E_top`). -/
 import TensorEngine.Proofs.BatchLimit.Congr
-import TensorEngine.Proofs.BatchLimit.Idx
 import TensorEngine.Proofs.BatchLimit.ReluStab
 
 open MeasureTheory

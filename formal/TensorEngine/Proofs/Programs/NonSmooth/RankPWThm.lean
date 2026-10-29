@@ -15,6 +15,7 @@
    inputs. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.ExactPW
+import TensorEngine.Proofs.Programs.NonSmooth.RankPW
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

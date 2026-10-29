@@ -8,8 +8,6 @@
    opposite-class directions. Holds for any nonlinearities. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
-import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Finset
 

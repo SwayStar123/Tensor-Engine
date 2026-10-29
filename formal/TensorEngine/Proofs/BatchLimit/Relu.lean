@@ -4,7 +4,6 @@
    degree-1 pseudo-Lipschitz averages, every moment and the executed outputs on every batch and evaluation input
    converge, repeated or dependent inputs included. Under nondegenerate pivots (`NonDegenerateG`) averages of EVERY
    degree converge (`relu_limit_of_pivots`, the rank-stable piecewise master theorem). -/
-import TensorEngine.Proofs.BatchLimit.Limit
 import TensorEngine.Proofs.BatchLimit.ReluKinks
 import TensorEngine.Proofs.BatchLimit.Trained
 

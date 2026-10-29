@@ -7,7 +7,6 @@
    * the executed run from any weights (`Cfg.netRun`) is measurable and is the program's `tState` from its arrays. -/
 import TensorEngine.Proofs.BatchLimit.Dedup
 import TensorEngine.Proofs.BatchLimit.Relu
-import TensorEngine.Proofs.BatchLimit.Trained
 import TensorEngine.Proofs.NetLaw.Transport
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

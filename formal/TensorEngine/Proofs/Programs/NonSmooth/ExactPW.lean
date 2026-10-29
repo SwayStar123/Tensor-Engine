@@ -11,7 +11,7 @@
    continuous law on the good event (`colRow_null`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.ColAC
-import TensorEngine.Proofs.Programs.NonSmooth.RankPW
+import TensorEngine.Proofs.Programs.NonSmooth.Defs
 import TensorEngine.Proofs.Programs.NonSmooth.RowCol
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
