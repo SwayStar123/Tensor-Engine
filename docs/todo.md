@@ -371,7 +371,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
           (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
           sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
-          one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. Validation
+          one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The
+          residual's near-identity row bounds the action by the incoming stream change, which the LP holds only as an
+          upper bound: the row binds exactly in the evaluation pass, not in the LP. Validation
           only: the cross-layer coherence of grown-map propagation on a small trained pretrained-block or mHC replica.
           Cost: a derivation takes ~1.5x master's time (deepseek_v41 smoke 226 s vs 148 s, near
           `test_gpu_experiment_smoke`'s 240 s guard): the fourth channel and one more stream-lowering round in `_solve`.
@@ -432,6 +434,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
         (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
+      - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
+        reads both parts in its one propagated channel (decision B; closing it is P0.8.4 (A));
       - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
@@ -727,6 +731,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it. GroupNorm (a grouped
        `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or
        Lipschitz bound (its statistic couples positions).
+       `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their
+       batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
+       extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
+       DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
        rejects (Dynamo keeps the computation).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
