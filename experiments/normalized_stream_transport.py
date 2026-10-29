@@ -535,7 +535,9 @@ def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int,
     difference RMS(R^T u^- - u^+) / RMS(u^+) at the block's output (the cotangent through the suffix, carried by the
     minimal rotation there); the trained input coupling RMS(h'^+ - h'^-) at the block; its displacement RMS(h'^+ - h);
     the earlier blocks' W_a, W_b update difference ||dW^+ - dW^-||_F / ||dW^+||_F; the fraction of those update entries
-    whose sign differs). With ``steps=0`` the update ratio is 0 / 0 = NaN. ``control``: GELU and linear-response Adam,
+    whose sign differs; the earlier blocks' insertion change ||E^+ - E^-||_F / ||E^+||_F (E_j as in
+    ``transported_perturbations``) and flip-set change sum_j |S_j^+ xor S_j^-| / sum_j |S_j^+|, S_j the units whose
+    pattern differs between the initial and the trained path). With ``steps=0`` the three ratios are 0 / 0 = NaN. ``control``: GELU and linear-response Adam,
     smooth, so without the Hölder-½ loss of ReLU patterns and sign-like steps."""
     with smooth_activation() if control else contextlib.nullcontext():
         return _flip_coupling(width, depth, seed, base_lr, block, steps, control)
@@ -562,13 +564,21 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
             _, recorded = _forward(model, x, record=True)
         updates = torch.cat([(model.params[name] - initial.params[name]).detach().reshape(-1)
                              for layer in range(block) for name in (f"W_a__{layer}", f"W_b__{layer}")])
+        jacobians = [matrix.detach() for matrix in block_tangent_jacobians(initial, states)]
         product = torch.eye(width, dtype=D)
-        for matrix in block_tangent_jacobians(initial, states)[block + 1:]:
-            product = matrix.detach() @ product
+        for matrix in jacobians[block + 1:]:
+            product = matrix @ product
+        trained_states = [state.detach() for state in _states(recorded)[:block + 1]]
+        perturbations = torch.stack(transported_perturbations(
+            jacobians[:block], [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)],
+            state_rotations(states[:block + 1], trained_states)))
+        flip_sets = torch.stack([old != new for old, new in zip(
+            _patterns(initial, states)[:block], _patterns(model, trained_states), strict=True)])
         copies.append((states, _patterns(initial, states)[block + 1:], product, cotangent,
-                       _states(recorded)[block].detach(), updates))
-    (plus_states, plus_patterns, plus_suffix, plus_cotangent, plus_input, plus_updates), (
-        minus_states, minus_patterns, minus_suffix, minus_cotangent, minus_input, minus_updates) = copies
+                       trained_states[block], updates, perturbations, flip_sets))
+    (plus_states, plus_patterns, plus_suffix, plus_cotangent, plus_input, plus_updates, plus_insertions,
+     plus_flips), (minus_states, minus_patterns, minus_suffix, minus_cotangent, minus_input, minus_updates,
+                   minus_insertions, minus_flips) = copies
     rotations = state_rotations(plus_states, minus_states)
     change = rotations[-1].T @ minus_suffix @ rotations[block + 1] - plus_suffix
     flips = sum(int((left != right).sum()) for left, right in zip(plus_patterns, minus_patterns, strict=True))
@@ -577,7 +587,9 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
              / _ms(plus_cotangent)) ** 0.5,
             _ms(plus_input - minus_input) ** 0.5, _ms(plus_input - plus_states[block]) ** 0.5,
             float((plus_updates - minus_updates).norm() / plus_updates.norm()),
-            float((torch.sign(plus_updates) != torch.sign(minus_updates)).double().mean()))
+            float((torch.sign(plus_updates) != torch.sign(minus_updates)).double().mean()),
+            float((plus_insertions - minus_insertions).norm() / plus_insertions.norm()),
+            float((plus_flips ^ minus_flips).sum() / plus_flips.sum()))
 
 
 def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
@@ -712,7 +724,8 @@ def main():
         return
     if args.flip_coupling:
         print("width depth lr seed suffix_change_op suffix_change_frob_rms downstream_flips cotangent_difference "
-              "input_coupling_rms displacement_rms update_difference sign_differing_fraction")
+              "input_coupling_rms displacement_rms update_difference sign_differing_fraction "
+              "insertion_change flip_set_change")
         for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs,
                                                              range(args.seeds)):
             values = flip_coupling(width, depth, seed, base_lr, depth // 2, control=args.control)

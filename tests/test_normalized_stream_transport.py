@@ -489,10 +489,11 @@ def test_stream_eps_statistics_radius_defect_is_within_its_bound():
 
 def test_flip_coupling_input_coupling_is_exactly_zero_without_training():
     # block 2's input is computed before W_b^2, so at init (zero steps) the two copies agree exactly
-    _, suffix_frob, _, cotangent, coupling, displacement, difference, _ = flip_coupling(6, 4, 0, 0.05, 2, steps=0)
+    _, suffix_frob, _, cotangent, coupling, displacement, difference, _, insertion, flip_set = flip_coupling(
+        6, 4, 0, 0.05, 2, steps=0)
     assert coupling == 0.0 and displacement == 0.0
     assert suffix_frob > 0 and cotangent > 0
-    assert math.isnan(difference)
+    assert math.isnan(difference) and math.isnan(insertion) and math.isnan(flip_set)
 
 
 def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
@@ -523,10 +524,12 @@ def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
 
 
 def test_flip_coupling_reports_flips_and_trained_coupling_at_an_interior_block():
-    *_, flips, cotangent, coupling, displacement, difference, fraction = flip_coupling(16, 8, 0, 0.05, 4)
+    *_, flips, cotangent, coupling, displacement, difference, fraction, insertion, flip_set = flip_coupling(
+        16, 8, 0, 0.05, 4)
     assert flips > 0
     assert cotangent > 0 and coupling > 0 and displacement > 0
     assert difference > 0 and 0 < fraction < 1
+    assert insertion > 0 and flip_set > 0
 
 
 def test_flip_coupling_suffix_change_matches_an_autograd_jacobian_of_the_suffix():
