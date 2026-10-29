@@ -93,10 +93,12 @@ RMS_NORM_BACKWARD = Claim(
                "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
                "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
                "assumes the radial share stays below a constant c < 1; then it is exact in exponent, "
-               "two-sided within the factor 1 - c. Independent of x's direction (init) cos^2 ~ 1/n; measured "
-               "in a 2-layer qk-norm transformer trained with the engine's Adam lrs (d_model 32-256, up to "
-               "1000 steps) cos^2 <= 0.2 for every norm, flat or decreasing in width (docs/findings.md, round-2 "
-               "rule findings). A purely radial "
+               "two-sided within the factor 1 - c. Independent of x's direction (init) cos^2 ~ 1/n. A consumer "
+               "reading the output's magnitude at a higher order than its direction (a loss on the norm output) "
+               "gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). "
+               "In qk-norm transformers trained with the engine's Adam lrs (widths 64-512) every norm but the "
+               "final one before the readout has cos^2 <= 0.3, flat in width; the final norm's rises with width "
+               "(up to 0.76), so its tangential share is width-constant or a small exponent (open). A purely radial "
                "gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no "
                "gradient reaches the norm's input."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),

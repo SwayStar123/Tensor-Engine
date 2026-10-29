@@ -14,7 +14,7 @@
 6. Batch / token eps: sqrt(v) ~ B^-1/2 with no D factor; Complete(d)P's sqrt(D / B) holds eps * lr fixed
    while the noise moves along D.
 7. Concat part sizes: unequal parts conform; the backward's training term holds for SGD / Muon and over-estimates a
-   diluted part under Adam.
+   diluted part under Adam (stated in `INPUT_PROPORTIONAL_UPDATE`).
 CPU, float64, fixed seeds.
 """
 import math
@@ -27,7 +27,7 @@ import torch
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, torch_ops, validate)
-from tensor_engine.assumptions import Assumptions, GradientScale
+from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA
 from tensor_engine.exponents import mono_max
@@ -401,8 +401,6 @@ def test_radial_part_lowers_by_a_constant_only():
         assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
 
 
-
-
 def _radial_shares(model, tokens, loss) -> dict[str, float]:
     """cos^2(u, x) of every norm (u = gain * output gradient), |u|^2-weighted over its rows, on the shipped
     GraphModel."""
@@ -449,11 +447,12 @@ def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int =
 
 
 @pytest.mark.usefixtures("one_thread")
-def test_trained_tangential_share_is_flat_in_width():
+def test_trained_tangential_share_excludes_the_inverse_width_rate():
     """Pre-norm and normalised-stream (nGPT stream, not the Sphere optimizer) zoo transformers after engine-Adam
-    training: every norm's tangential share 1 - cos^2 (= exact / bound) has a seed-mean width slope above -1/2, half
-    the alternative's -1 (`test_radial_loss_head_makes_the_engine_over_estimate`), so the bound is exact in
-    exponent."""
+    training, widths 64-256: every norm's tangential share 1 - cos^2 (= exact / bound) has a seed-mean width slope
+    above -1/2, half the alternative's -1 (`test_radial_loss_head_makes_the_engine_over_estimate`). This excludes the
+    rate at which the bound over-estimates in exponent; a small exponent is not excluded (the final norm before the
+    readout measures about -1/4, the others within 0.08 of 0)."""
     for stream in ("prenorm", "normalized"):
         runs = [_trained_transformer_shares(stream, seed=seed) for seed in range(3)]
         ws = sorted(runs[0])
@@ -919,6 +918,17 @@ def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimi
     assert abs(measured - (gap if proportional else 0.0)) < 0.1, measured
     if frozen == "W_h" and not proportional:
         assert measured < gap - 0.3                          # the engine over-estimates the diluted part's slice
+
+
+def test_concat_training_backward_states_the_input_proportional_update():
+    """The training backward's term rests on `INPUT_PROPORTIONAL_UPDATE` (violated under Adam, above): a training
+    derivation states it, the init reading (which has no such term) does not."""
+    graph = _concat_graph({}, None)
+    for optimizer in (SGD, ADAM):
+        d = derive_for(graph, optimizer)
+        assert INPUT_PROPORTIONAL_UPDATE in d.stated
+        init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
+        assert INPUT_PROPORTIONAL_UPDATE not in init.stated
 
 
 def test_concat_dim_must_carry_the_parts_leading_order():

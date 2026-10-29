@@ -256,6 +256,15 @@ ALIGNED_HEAD_CHANGE = Stated(
     "horizon can depend on the O(1) step-size constant")
 
 
+# stated by the concat primitive (its training backward)
+INPUT_PROPORTIONAL_UPDATE = Stated(
+    "input-proportional consumer update",
+    "a concatenation's consumer has an update proportional to its input (SGD, Muon), so the trained part of each "
+    "part's gradient slice scales as the part's RMS over the concatenation's; a column-normalised update (Adam, sign, "
+    "Lion) makes the slices alike, so a part above the concatenation's RMS (diluted by a larger part) has its gradient "
+    "over-estimated by that ratio and its upstream eps inflated (lazy, not unstable)")
+
+
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
