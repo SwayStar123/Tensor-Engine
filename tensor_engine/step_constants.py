@@ -415,11 +415,12 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     """The mean over the targets of a parameter entry's gradient at init: the loss gradient's mean is p - pi, not 0
     (`_loss_stat`), and with the logits' dependence on the op's output y through a Jacobian J (entries of mean square
     sigma_J^2 per unit loss gradient, J^T J ~ V sigma_J^2 on the outputs) and the softmax linearised at its uniform point, the
-    mean of y's backward signal is sigma_J^2 y / B: the gradient of the expected loss is that of (sigma_J^2 / 2B) Sum_u |y_u|^2.
+    mean of y's backward signal is sigma_J^2 y / R (R: `StepContext.loss_rows`): the gradient of the expected loss is that
+    of (sigma_J^2 / 2R) Sum_u |y_u|^2.
     ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
     energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
-    sigma2 = g.rms ** 2 * sc.batch ** 2 / sc.loss_energy if sc.loss_energy else 0.0
-    return multiplier * sigma2 * energy_derivative / sc.batch
+    sigma2 = g.rms ** 2 * sc.loss_rows ** 2 / sc.loss_energy if sc.loss_energy else 0.0
+    return multiplier * sigma2 * energy_derivative / sc.loss_rows
 
 
 def folded_mean(mean: float, sd: float) -> float:
@@ -511,6 +512,7 @@ class StepContext:
     seq_len: int
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
+    loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
 
     def state(self, assumption: Stated) -> None:
@@ -892,8 +894,8 @@ class ParamStep:
 @dataclass
 class StepConstants:
     """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
-    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (loss summed over positions, averaged
-    over the batch), ``classes`` the logits V."""
+    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (the mean loss over the batch and
+    positions), ``classes`` the logits V."""
     params: dict[tuple[str, int], ParamStep]
     forward: dict[str, list[Stat]] = field(default_factory=dict)
     backward: dict[str, list[float]] = field(default_factory=dict)
@@ -959,8 +961,8 @@ class StepConstants:
         uses; a LOWER bound where the uses are correlated, which they are across positions and for repeated inputs: measured
         up to 3x low for matrices that feed attention or are fed by repeated tokens, 0.9 for the readout and the vector
         parameters). ``curvature``: the second-order term of the loss along the step, per unit lr squared, at vanishing logits
-        (p = 1/V, so the cross-entropy's Hessian on the logits is (1/B V) (I - 11'/V) per use) for an isotropic change:
-        K (1 - 1/V) rms^2 / B (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
+        (p = 1/V, so the mean cross-entropy's Hessian on the logits is (1/K V) (I - 11'/V) per use) for an isotropic change:
+        (1 - 1/V) rms^2 (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
         of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
@@ -985,7 +987,7 @@ class StepConstants:
                for p in params]
         total = coherent + sum(own)
         rms_sq = total / (k * v)
-        curvature = k * (1 - 1 / v) * rms_sq / self.batch if v > 1 else 0.0
+        curvature = (1 - 1 / v) * rms_sq if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
                     greedy=gain / curvature if curvature else math.inf)
 
@@ -1009,7 +1011,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                    input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
     primitives' and transforms' rules (module docstring). ``batch``, ``seq_len``: the sequences and positions of the
-    batch the gradient is summed over (loss summed over positions, averaged over the batch, as `validate.measure`);
+    batch the mean loss averages over (`torch_model.loss_fn`, as `validate.measure`'s step: the mean over a parameter's
+    uses, `rules.param_activation`);
     ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
     structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
     part sums coherently. ``probe``: measured covariance spectra of activations and backward signals
@@ -1082,10 +1085,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     (t,) = graph.loss_inputs
     classes = ctx.numel(t.dims)
     raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
-    loss_ms = raw / batch ** 2
-    # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
-    seed = _loss_stat(classes, loss_ms, batch, logits.positions, data.targets, classes * raw, logits, sc.uses_of(logits))
+    sc.loss_rows = batch * (seq_len if logits.positions is None else logits.positions)
+    loss_ms = raw / sc.loss_rows ** 2
+    # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
+    seed = _loss_stat(classes, loss_ms, sc.loss_rows, logits.positions, data.targets, classes * raw, logits, sc.uses_of(logits))
     sc.loss_energy = classes * raw
 
     def sweep(seed_stat: Stat) -> list[Stat]:
@@ -1106,7 +1110,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid = _loss_stat(classes, loss_ms, batch, logits.positions, None, classes * raw)
+    iid = _loss_stat(classes, loss_ms, sc.loss_rows, logits.positions, None, classes * raw)
     grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
@@ -1143,9 +1147,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                          init_law=model.ctx.init_law, rules_stated=tuple(sc.stated))
 
 
-def _loss_stat(classes: int, ms: float, batch: int, positions: int = 1, target_probs: Sequence[float] | None = None,
+def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,
                energy: float | None = None, logits: Stat | None = None, uses: Uses | None = None) -> Stat:
-    """The cross-entropy gradient's entries (p - onehot(y)) / batch (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
+    """The mean cross-entropy gradient's entries (p - onehot(y)) / rows (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
     `cross_entropy_uniform_gradient`; the kurtosis of that two-point law). Its mean over the targets is not zero: E l = p - pi,
     with pi the targets' law (uniform by default), a POPULATION gradient (the gradient of the expected loss) that each use
     has on top of its target noise e_y - pi (independent across uses). It has two parts: 1/V - pi, the same for every use (a
@@ -1153,7 +1157,7 @@ def _loss_stat(classes: int, ms: float, batch: int, positions: int = 1, target_p
     vanishing logits, the infinite-width limit of a muP readout, but not at a finite base width: logits of RMS 1 at init
     give (e - 1) / V of the energy of one use, which K correlated uses sum coherently). For logits Gaussian per class with
     variance s^2 and correlation r between two uses, the softmax deviations have correlation (e^(s^2 r) - 1) / (e^(s^2) - 1)
-    (log-normal). ``energy``: E |p - onehot|^2 of one use before the batch normalisation; ``logits``: the logits' statistics
+    (log-normal). ``energy``: E |p - onehot|^2 of one use before the mean's normalisation; ``logits``: the logits' statistics
     and ``uses`` their correlation structure (None: the population part's logit-following share is not included, as for an
     i.i.d. loss gradient)."""
     v = classes
@@ -1183,7 +1187,7 @@ def _loss_stat(classes: int, ms: float, batch: int, positions: int = 1, target_p
     w_across = (follow * across + skew) / energy
     rho = mean_offdiagonal(w_within)
     kernel = Uses(w_within, w_across)
-    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, float(np.asarray(w_across).mean()),
+    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / rows, m4 / m2 ** 2, float(np.asarray(w_across).mean()),
                 kernel, positions=positions, loss_kernel=kernel)
 
 
