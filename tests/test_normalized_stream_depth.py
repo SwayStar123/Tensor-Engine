@@ -399,7 +399,8 @@ def test_kink_coefficient_is_the_exact_derivative_and_has_its_depth_limit():
     depth = 8
     variance, c = experiment._first_step_variances(depth)
     gamma, noise = experiment._kink_terms(variance[:-1], c[:-1], depth ** -0.5)
-    shifted = [experiment._first_step_variances(depth, h * gamma, h * noise)[0][-1] for h in (-1, 0.3, 1)]
+    shifted = [experiment._first_step_variances(depth, lambda l, *_: (h * gamma[l], h * noise[l], 0.0))[0][-1]
+               for h in (-1, 0.3, 1)]
     # quadratic in the kink scale: the value at 0.3 is fixed by those at -1, 0, 1
     slope, curvature = (shifted[2] - shifted[0]) / 2, (shifted[2] + shifted[0]) / 2 - variance[-1]
     assert shifted[1] == pytest.approx(variance[-1] + 0.3 * slope + 0.09 * curvature, rel=1e-12)
@@ -411,16 +412,101 @@ def test_kink_coefficient_is_the_exact_derivative_and_has_its_depth_limit():
     assert limit == pytest.approx(experiment.movement_kink_depth_limit(), abs=2e-4)
 
 
+LRS = (0.0025, 0.005, 0.01, 0.02, 0.04)
+
+
+def _lr_coefficients(movement, slope, lrs):
+    """(k, j) of movement(lr) = lr slope (1 + k lr + j lr^2 + c lr^3) from three small rates."""
+    relative = [(movement(lr) / (lr * slope) - 1) / lr for lr in lrs]
+    return np.linalg.solve(np.vander(lrs, 3, increasing=True), relative)[:2]
+
+
+def _one_layer_flip_free_movement(lr):
+    """Width-limit first-step movement of h_1 at L = 1 with the init ReLU mask kept after the step (Z-dot rules, exact
+    in lr): b' = (Z - lr Y) / sqrt 2, Y = sqrt(2/pi) N' + (sqrt 2 / pi) G + sign(G) / sqrt(pi) (N' fresh: the W_a step
+    through W_b; G: its Stein term; sign G: the W_b step), u' = Norm b', v' = u' - lr sign((Z - H) G) (u' - H)."""
+    tilt = 1 / np.pi + 2 / np.pi ** 2              # E[Z sign(Z - H) sign(G) Y]
+    scale = np.sqrt(1 + lr * lr * (3 / np.pi + 6 / np.pi ** 2))      # RMS of Z - lr Y
+    overlap = (1 + lr * lr * tilt) / scale         # E[Z v']
+    square = 1 + 2 * lr * lr + 4 * lr * lr * tilt / scale ** 2 + 2 * lr * lr * tilt / scale    # E v'^2
+    return np.sqrt(2 - 2 * overlap / np.sqrt(square))
+
+
+def test_flip_curvature_is_the_one_layer_gap_between_the_exact_and_flip_free_steps():
+    """At L = 1 (N = 0, c = 0) the flips' lr^2 term is the kinks' square plus the mean-relu shift (+0.0326 of the
+    +0.0325); the flip-free j is the final normalisation's -(3/8) slope^2 = -2.1175 and -0.1961 more."""
+    slope = experiment.movement_slope_recursion(1)[-1]
+    lrs = np.array([1e-3, 2e-3, 3e-3])
+    k, j = _lr_coefficients(_one_layer_movement, slope, lrs)
+    k_free, j_free = _lr_coefficients(_one_layer_flip_free_movement, slope, lrs)
+    assert k == pytest.approx(experiment.movement_kink_coefficient(1)[-1], abs=1e-5)
+    assert k_free == pytest.approx(0, abs=1e-6)
+    assert j - j_free == pytest.approx(experiment.movement_flip_curvature(1), abs=1e-4)
+    assert j_free == pytest.approx(-3 / 8 * slope ** 2 - 0.1961, abs=1e-4)
+    assert experiment.movement_flip_curvature(16) == pytest.approx(experiment.movement_flip_curvature(16, 5e-4),
+                                                                    abs=1e-6)
+
+
+def test_flip_free_monte_carlo_matches_the_one_layer_closed_form():
+    """The instrument for the flip-free j at L >= 2: n = 256 networks with the init masks kept, +-lr averaged ratio of
+    mean squared movements at lr = 0.0025 (its lr^4 remainder is below 1e-4 of the signal). At 1000 seeds, n = 512 it
+    gives -2.3124 +- 0.0042 against the closed form's -2.3136; dropping the -0.196 beyond the chord is 15 SE here."""
+    slope = experiment.movement_slope_recursion(1)[-1]
+    _, j_free = _lr_coefficients(_one_layer_flip_free_movement, slope, np.array([1e-3, 2e-3, 3e-3]))
+    lr = 0.0025
+    samples = experiment.kink_samples(256, 1, range(200), [lr], flips=False)
+    ratio, error = experiment.ratio_of_means((samples[1] + samples[2]) / 2, samples[0])
+    assert abs((ratio - 1) / (2 * lr * lr) - j_free) < 3 * error / (2 * lr * lr)
+    assert error / (2 * lr * lr) < 0.015
+
+
+def test_sign_step_movements_is_the_shipped_first_step():
+    n, depth, seed = 32, 3, 1
+    params = experiment.parameters(experiment.build_case(n, depth, seed, "alpha_half")[0])
+    for lr in (0.05, 0.3):
+        assert experiment.sign_step_movements(params, depth, [lr])[0] == pytest.approx(
+            experiment.movement_profile(n, depth, seed, lr)[-1], rel=1e-9)
+    flipped = params | {"W_out__0": -params["W_out__0"]}
+    assert experiment.sign_step_movements(params, depth, [-0.3]) == pytest.approx(
+        experiment.sign_step_movements(flipped, depth, [0.3]), rel=1e-12)
+    tangent = experiment.linear_movement(params, depth)[-1]
+    assert experiment.sign_step_movements(params, depth, [1e-7], flips=False)[0] == pytest.approx(tangent, rel=1e-6)
+    masked, free = (experiment.sign_step_movements(params, depth, [0.3], flips) for flips in (False, True))
+    assert not np.allclose(masked, free, rtol=1e-3)
+
+
+def test_init_parameters_have_the_build_case_layout_and_law():
+    built = experiment.parameters(experiment.build_case(16, 2, 0, "alpha_half")[0])
+    drawn = experiment.init_parameters(16, 2, 0)
+    assert {name: value.shape for name, value in drawn.items()} == {name: value.shape for name, value in built.items()}
+    assert all(torch.equal(drawn[f"step__{l}"], built[f"step__{l}"]) for l in range(2))
+    weights = experiment.init_parameters(512, 1, 3)["W_a__0"]
+    assert float(weights.std()) * 512 ** 0.5 == pytest.approx(1, abs=0.01)   # sd of the estimate: 0.0014
+    assert not torch.equal(weights, experiment.init_parameters(512, 1, 4)["W_a__0"])
+
+
+@pytest.mark.parametrize("depth, seeds", [(2, 400), (3, 500), (4, 600)])
+def test_kink_coefficient_matches_a_finite_width_monte_carlo(depth, seeds):
+    """The recursion's k at N != 0, c != 0 against the exact first step of n = 256 networks (``sign_step_movements``,
+    shares no code with the recursion), +-lr averaged, fitted as a quadratic in lr. The bootstrap SE (0.04 to 0.05) is
+    calibrated: seed batches of 400 at L = 2, 3 have sd 0.042, 0.054 against mean SE 0.041, 0.054. At 4000 seeds
+    (SE 0.013 to 0.025) n = 256 agrees with the recursion at L = 2, 3, 4 (z +0.6, +0.3, -1.2). Dropping either kink
+    term moves k by 0.2 to 0.46, at least 4 SE."""
+    fit = experiment.symmetric_kink_fit(experiment.kink_samples(256, depth, range(seeds), LRS), LRS)
+    assert abs(fit["k"] - experiment.movement_kink_coefficient(depth)[-1]) < 3 * fit["k_se"]
+    assert fit["k_se"] < 0.055
+
+
 @pytest.mark.parametrize("n, depth, seed", [(64, 4, 0), (128, 16, 3)])
 def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, seed):
     """At lr = 1e-7 the shipped step's kink term is below 1e-7 relative."""
-    model = experiment.build_case(n, depth, seed, "alpha_half")[0]
+    params = experiment.parameters(experiment.build_case(n, depth, seed, "alpha_half")[0])
     shipped = experiment.movement_profile(n, depth, seed, 1e-7)
-    assert experiment.linear_movement(model, depth)[1:] == pytest.approx(shipped[1:], rel=1e-6)
-    replaced = experiment.linear_movement(model, depth, experiment.REPLACEMENTS)
+    assert experiment.linear_movement(params, depth)[1:] == pytest.approx(shipped[1:], rel=1e-6)
+    replaced = experiment.linear_movement(params, depth, experiment.REPLACEMENTS)
     assert not np.allclose(replaced[1:], shipped[1:], rtol=1e-3)
     with pytest.raises(ValueError, match="unknown replacements"):
-        experiment.linear_movement(model, depth, ("width",))
+        experiment.linear_movement(params, depth, ("width",))
 
 
 def test_kink_fit_recovers_the_kink_and_curvature_coefficients():
