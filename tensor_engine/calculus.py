@@ -13,7 +13,8 @@ A transform owns everything about its optimizer, so supporting an optimizer is o
 its exponents (above), ``assumes`` (the `Stated` assumptions its rules rest on, reported with every derivation
 that uses it, `solve.derive_for`), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
 (display only), and its execution: ``executable``, ``entrywise`` (each entry's update depends on its own gradient
-history only, so a torch optimizer's param groups run it: `parameterize.Rule.plain_step`, codegen), ``variants()``
+history only), ``plain_step`` (a stock torch optimizer given the group's lr / eps / betas / decay reproduces the step:
+`parameterize.Rule.plain_step`, codegen), ``variants()``
 (its executed instances: the by-name lookup, `transform_named`, the behaviour dump and the conformance tests read
 them), ``execute`` (the lazily imported torch implementation of the update direction), its execution settings as fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh
 interval), ``momentum_filter`` and
@@ -45,6 +46,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
@@ -193,12 +195,6 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
 
 # ----- transforms ------------------------------------------------------------------------------------------
 
-def _ema_filter(betas) -> tuple[float, float, float]:
-    """An EMA first moment: h_0 = h_k / beta1^k = 1 - beta1."""
-    b1 = betas[0]
-    return 1 - b1, 1 - b1, b1
-
-
 def _bias_correction(state: dict, moment: str, beta: float) -> float:
     """Return 1 minus the product of this moment's betas through the current step."""
     product_key = f"{moment}_beta_product"
@@ -271,7 +267,10 @@ class Transform:
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
-    entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
+    entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
+    # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
+    # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
+    plain_step = False
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     second_moment_normalised = False # denominator is a running root second moment
@@ -355,9 +354,8 @@ class Transform:
         the claims of area StepConstants. A transform without a rule says so."""
         raise NotImplementedError(f"first-step coefficients of transform {self}")
 
-    def momentum_filter(self, betas) -> tuple[float, float, float]:
-        """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1)
-        (`walk.py`)."""
+    def momentum_filter(self, betas) -> Filter:
+        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
@@ -409,6 +407,7 @@ class Identity(Transform):
     assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
+    plain_step = True
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
 
@@ -467,7 +466,7 @@ class Identity(Transform):
         return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
-        return 1.0, 1.0, betas[0]                          # heavy ball: m <- beta1 m + g
+        return Filter.geometric(1.0, 1.0, betas[0])         # heavy ball: m <- beta1 m + g
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
@@ -512,7 +511,7 @@ class Elementwise(Transform):
     eps tracks g^power, and the update is sign-like ("sign" structure): on a rank-one gradient G = delta x^T the
     factored step is sign(delta) sign(x)^T and the row-block step sign(delta) x^T / RMS(x); on a sum over P uses
     both are normalised sums whose coherent part is diluted by P (`FACTORED_SECOND_MOMENT`, `BLOCK_SECOND_MOMENT`).
-    Only Adam and Lion are entrywise (a plain torch step): per-entry statistics with eps on g^2 are not torch's Adam.
+    Only the per-entry estimator is entrywise, and only Adam and Lion are plain torch steps (eps on g^2 is not torch's).
     "block" executes only once resolved against a parameter (`resolved`)."""
     power: int = 1
     damped: bool = True
@@ -540,7 +539,7 @@ class Elementwise(Transform):
 
     @property
     def entrywise(self):
-        return self.moment is SecondMoment.ENTRY and self.power == 1
+        return self.moment is SecondMoment.ENTRY
 
     @property
     def null_from_start(self):
@@ -597,6 +596,10 @@ class Elementwise(Transform):
     @property
     def executable(self):
         return self.moment is not SecondMoment.BLOCK
+
+    @property
+    def plain_step(self):
+        return self.entrywise and self.power == 1     # torch's Adam (eps on sqrt(v)) or Lion
 
     @classmethod
     def variants(cls):
@@ -689,7 +692,7 @@ class Elementwise(Transform):
         return update
 
     def limit_rule(self):
-        if not (self.damped and self.entrywise):
+        if not (self.damped and self.plain_step):
             raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
@@ -744,8 +747,8 @@ class Elementwise(Transform):
 
     def momentum_filter(self, betas):
         if self.damped:
-            return _ema_filter(betas)
-        return 1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1]     # Lion's sign argument
+            return Filter.ema(betas[0])
+        return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
     def correlation_map(self, rows, cols):
         if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
@@ -926,7 +929,7 @@ class Orthogonal(Transform):
 
     def momentum_filter(self, betas):
         mu = self.momentum
-        return (1 + mu, mu, mu) if self.nesterov else (1.0, 1.0, mu)     # Nesterov / heavy ball
+        return Filter.geometric(1 + mu, mu, mu) if self.nesterov else Filter.geometric(1.0, 1.0, mu)  # Nesterov / heavy ball
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map
@@ -1099,7 +1102,7 @@ class Kronecker(Transform):
 
     def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas)
+        return Filter.ema(betas[0])
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -1267,7 +1270,7 @@ class Rotated(Transform):
 
     def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas)
+        return Filter.ema(betas[0])
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -1798,7 +1801,7 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import dual, relative, update_norms  # noqa: E402,F401
+from . import dual, relative, update_norms, filter_transforms  # noqa: E402,F401  (registration order: `executed_transforms`)
 
 # Adafactor (Shazeer & Stern 2018, Alg. 4) with its proposed d = 1. It differs from the paper's box: the group's
 # beta1 momentum runs before the normalisation (the box has none; the clip then acts on m_hat / sqrt(V), not on the

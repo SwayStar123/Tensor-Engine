@@ -7,6 +7,7 @@ import dataclasses
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
@@ -15,6 +16,7 @@ from tensor_engine.assumptions import USES_RANK, Assumptions
 from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
+from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON, POST_MOMENT_SHARED_DAMPING,
@@ -260,13 +262,14 @@ def test_executed_balanced_momentum_is_its_stated_filter():
     """The executed Nesterov EMA is the filter h_0 = 1 - b^2, h_k = b (1 - b) b^k (`Balanced.momentum_filter`): fed an
     impulse, the balanced argument is that filter (checked through a 1 x 1 matrix, where balancing is a sign)."""
     b = 0.8
-    a, c, r = Balanced(momentum=b).momentum_filter((0.9, 0.99))
+    filt = Balanced(momentum=b).momentum_filter((0.9, 0.99))
     state, out = {}, []
     for t in range(6):
         g = torch.tensor([[1.0 if t == 0 else 0.0]])
         Balanced(momentum=b, tau=0.0, iterations=1).execute(g, state, t + 1, (0.9, 0.99), 1e-8)
         out.append(b * state["m"].item() + (1 - b) * g.item())
-    assert out[0] == pytest.approx(a) and all(out[k] == pytest.approx(c * r ** k) for k in range(1, 6))
+    assert out == pytest.approx([1 - b * b] + [b * (1 - b) * b ** k for k in range(1, 6)])
+    assert out == pytest.approx(list(filt(np.arange(6))))
 
 
 def test_balanced_correlation_map_is_nearly_linear_and_measured_exactly_by_the_null():
@@ -471,7 +474,7 @@ def test_post_moment_rules_and_settings():
     assert PostSecondMoment(SignOrthogonal()).below_damping_degree() is None
     assert PostSecondMoment(Orthogonal()).below_damping_degree() == 1
     assert SignOrthogonal().damping_homogeneity == (0, 0) and not SignOrthogonal().spectral
-    assert Orthogonal(nesterov=False).momentum_filter(None) == (1.0, 1.0, 0.95)
+    assert Orthogonal(nesterov=False).momentum_filter(None) == Filter.geometric(1.0, 1.0, 0.95)
 
 
 def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():

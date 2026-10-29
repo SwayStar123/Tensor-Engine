@@ -10,6 +10,7 @@ import torch
 
 from tensor_engine import adam_noise, sampled_map, walk
 from tensor_engine.calculus import transform_named
+from tensor_engine.linear_filter import Filter
 from tensor_engine.torch_optim import EngineOptimizer
 
 BETAS = (0.9, 0.99)
@@ -73,7 +74,7 @@ def test_early_gram_matches_monte_carlo_and_the_stationary_rule_does_not():
     scale = np.sqrt(np.diag(second))
     sampled = second / np.outer(scale, scale)
     model = adam_noise.step_gram(BETAS, 0, count)
-    stationary = walk.filter_gram((0.1, 0.1, 0.9), 0, count)
+    stationary = walk.filter_gram(Filter.ema(0.9), 0, count)
     assert np.abs(model - sampled).max() < 3e-3
     assert model.sum() / sampled.sum() == pytest.approx(1.0, abs=5e-4)
     assert stationary.sum() / sampled.sum() > 1.007
@@ -84,7 +85,7 @@ def test_early_gram_blocks_and_the_stationary_limit():
     np.testing.assert_allclose(adam_noise.step_gram(BETAS, 5, 70), whole[5:, 5:], atol=1e-12)
     np.testing.assert_allclose(adam_noise.step_gram(BETAS, 33, 70), whole[33:, 33:], atol=1e-12)
     late = adam_noise.step_gram(BETAS, 3000, 3030)
-    np.testing.assert_allclose(late, walk.filter_gram((0.1, 0.1, 0.9), 3000, 3030), atol=3e-4)       # the stationary correction (v's own noise), ~2e-4
+    np.testing.assert_allclose(late, walk.filter_gram(Filter.ema(0.9), 3000, 3030), atol=3e-4)       # the stationary correction (v's own noise), ~2e-4
     assert adam_noise.remainder(BETAS) < 3e-4
     assert np.all(np.linalg.eigvalsh(whole) > -1e-6)                     # a correlation matrix
 
@@ -145,7 +146,7 @@ def test_sign_steps_follow_the_gaussian_spread_model(filt, eta0):
     steps, window, dim, reps = 160, 60, 512, 2000
     eta = eta0 * (1 + 0.5 * np.linspace(0, 1, steps))
     sign_map = transform_named("lion").correlation_map(64, 64)
-    mean, rel_var, _ = walk.window_null(filt, sign_map, eta, window, dim, dim)
+    mean, rel_var, _ = walk.window_null(Filter.geometric(*filt), sign_map, eta, window, dim, dim)
     theta2 = _simulate_filtered(filt, torch.sign, steps, window, dim, reps, eta)
     se = theta2.std().item() / math.sqrt(reps)
     assert theta2.mean().item() == pytest.approx(mean, abs=4 * se)
@@ -156,8 +157,7 @@ def test_lion_filter_is_the_executed_one():
     """The steps' filter for Lion (sign of b1 m + (1 - b1) g) is what the null uses; its early steps need no model."""
     lion = transform_named("lion")
     assert lion.null_from_start and lion.early_steps(BETAS) is None
-    a, c, r = lion.momentum_filter(BETAS)
-    assert (a, r) == pytest.approx((0.1, 0.99)) and c == pytest.approx(0.9 * 0.01 / 0.99)
+    assert lion.momentum_filter(BETAS) == Filter.geometric(1 - 0.9, 0.9 * (1 - 0.99) / 0.99, 0.99)
 
 
 def test_transforms_declare_whether_their_null_is_exact_from_the_start():
@@ -213,11 +213,11 @@ def test_the_walk_uses_the_per_shape_orthogonalisation_map():
 
     muon = transform_named("muon")
     group = dict(transform=muon, sphere=True, per="matrix", step="normalized", side="in")
-    kappa, r = walk.lag_correlation(*walk.momentum_filter(muon, (0.9, 0.99)))
+    rho = walk.momentum_filter(muon, (0.9, 0.99)).autocorrelation()
     lags = np.arange(1, 60)
 
     def table_walk(shape):
-        total = 60 + 2 * float(np.sum((60 - lags) * muon.correlation_map(*shape)(kappa * r ** lags)))
+        total = 60 + 2 * float(np.sum((60 - lags) * muon.correlation_map(*shape)(rho(lags))))
         return math.sqrt((1 - 1 / (shape[0] * shape[1])) * total)
 
     square, wide = (32, 32), (128, 344)

@@ -9,6 +9,7 @@ import tensor_engine.calculus as calculus
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold,
                                     Orthogonal, Rotated, Sphere, Transform)
 from tensor_engine.dual import Dual
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
@@ -52,7 +53,8 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
                   Elementwise(moment="rows"), Elementwise(power=2, moment="factored"),
                   Dual(kind="spectral"), Relative(Identity(memory_class="fixed")),
                   Relative(Identity(), normalised=False),
-                  PostSecondMoment(Orthogonal(), "in"), PostSecondMoment(SignOrthogonal(nesterov=False))]
+                  PostSecondMoment(Orthogonal(), "in"), PostSecondMoment(SignOrthogonal(nesterov=False)),
+                  AdEMAMix(), Corrected(), Corrected(Orthogonal())]
     calculus_classes = {
         cls for _, cls in inspect.getmembers(calculus, inspect.isclass)
         if cls.__module__ == calculus.__name__ and issubclass(cls, Transform) and cls is not Transform

@@ -106,15 +106,15 @@ def test_update_clipping_caps_the_step_rms():
 
 def test_only_adam_and_lion_are_plain_torch_steps():
     """Per-entry statistics with eps on g^2, a clip (an RMS over the matrix), factored and block estimators are not a
-    torch Adam step: not entrywise, so no rule of theirs is a plain step (codegen would emit AdamW for it)."""
+    torch Adam step (`Transform.plain_step`), so no rule of theirs is one (codegen would emit AdamW for it)."""
     plain = (Elementwise(), Elementwise(damped=False))
     engine_only = (Elementwise(power=2), Clipped(Elementwise()), FACTORED, Elementwise(moment="rows"),
                    Elementwise(moment="columns"), Elementwise(moment="block"))
-    assert all(t.entrywise for t in plain) and not any(t.entrywise for t in engine_only)
+    assert all(t.plain_step for t in plain) and not any(t.plain_step for t in engine_only)
     for transform in plain + engine_only:
         opt = Chain(transform)
         rules = parameterize(derive_for(mlp(), opt), opt)
-        assert all(rule.plain_step is transform.entrywise for rule in rules.values()), transform
+        assert all(rule.plain_step is transform.plain_step for rule in rules.values()), transform
     with pytest.raises(NotImplementedError):
         Elementwise(power=2).limit_rule()
     names = [t.name for t in executed_transforms()]

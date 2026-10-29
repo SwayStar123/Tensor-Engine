@@ -81,7 +81,7 @@ class Rule:
     gradient_coupled_l2: bool = field(default=False, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
-    # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
+    # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
 
@@ -154,7 +154,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
-                 and transform.executable and transform.entrywise)
+                 and transform.plain_step)
         stated = d.param_stated.get(name, ())
         scheduled = () if extra is None else extra.assumes
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,

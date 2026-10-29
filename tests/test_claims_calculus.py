@@ -590,9 +590,7 @@ def test_marchenko_pastur_knee_and_nesterov_effective_sample_range():
     assert below_status.effective_rank_fraction > above_status.effective_rank_fraction + 0.15
 
     mu, length, width = 0.95, 32, 64
-    a, c, r = Orthogonal(momentum=mu).momentum_filter(None)
-    token_weights = torch.cat([torch.tensor([a], dtype=torch.float64),
-                               c * r ** torch.arange(1, length, dtype=torch.float64)])
+    token_weights = torch.tensor(Orthogonal(momentum=mu).momentum_filter(None)(np.arange(length)), dtype=torch.float64)
     effective_per_batch = token_weights.square().sum().square() / token_weights.pow(4).sum()
     generator = torch.Generator().manual_seed(7)
 

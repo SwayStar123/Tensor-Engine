@@ -1,0 +1,296 @@
+"""Transforms that change the gradient sequence's linear filter (`filter_transforms`: AdEMAMix, MARS's correction) and
+the general filter form they need (`linear_filter.Filter`), checked against brute force and the executed steps."""
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import ADAM, ADEMAMIX, MARS, derive_for, parameterize, walk
+from tensor_engine.calculus import Elementwise, Identity
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
+from tensor_engine.linear_filter import Filter
+from tensor_engine.model_zoo.models import deep_transformer, mlp
+
+FILTERS = {
+    "ema": Filter.ema(0.9),
+    "nesterov": Filter.geometric(1.95, 0.95, 0.95),
+    "ademamix": AdEMAMix(memory=20.0).momentum_filter((0.9, 0.99)),
+    "mars_adam": Corrected().momentum_filter((0.95, 0.99)),
+    "mars_lion": Corrected(Elementwise(damped=False)).momentum_filter((0.9, 0.99)),      # two leading taps
+    "mixed": Filter((0.3, -0.2, 0.5), ((0.1, 0.9), (-0.05, 0.5))),
+}
+
+
+@pytest.mark.parametrize("name", FILTERS)
+def test_filter_statistics_are_the_brute_force_sums(name):
+    """Autocorrelation, the truncated filter's Gram (`walk.filter_gram`), the walk and power sums of every filter shape
+    the transforms state, against sums over its taps."""
+    filt = FILTERS[name]
+    h = filt(np.arange(200_000))
+    power = (h * h).sum()
+    rho = filt.autocorrelation()
+    for d in (0, 1, 2, 3, 7, 40):
+        assert rho(d) == pytest.approx((h[:len(h) - d] * h[d:]).sum() / power, rel=1e-9, abs=1e-14)
+    n = 40
+    coef = np.array([[h[k - i] if i <= k else 0.0 for i in range(n)] for k in range(n)])
+    cov = coef @ coef.T
+    expected = cov / np.sqrt(np.outer(np.diag(cov), np.diag(cov)))
+    np.testing.assert_allclose(walk.filter_gram(filt, 0, n), expected, atol=1e-12)
+    np.testing.assert_allclose(walk.filter_gram(filt, 25, n), expected[25:, 25:], atol=1e-12)
+    for t in (1, 2, 30, 300):
+        double = t + 2 * sum((t - d) * rho(d) for d in range(1, t))
+        assert walk.filter_walk(t, rho) == pytest.approx(math.sqrt(double), rel=1e-10)
+    for p in (2, 3):
+        assert filt.power_sum(p) == pytest.approx((np.abs(h) ** p).sum(), rel=1e-12)
+    prefilter = (1.3, -0.5, 0.2)
+    np.testing.assert_allclose(filt.convolved(prefilter)(np.arange(300)), np.convolve(prefilter, h[:300])[:300],
+                               atol=1e-15)
+
+
+def test_ademamix_filter_is_the_executed_numerator():
+    """An impulse through the executed recursion: the uncorrected fast EMA plus alpha times the slow one is the stated
+    filter, a sum of two geometric tails with beta3 = 1 - (1 - beta1) / memory."""
+    transform = AdEMAMix(alpha=4.0, memory=50.0)
+    betas = (0.8, 0.99)
+    filt = transform.momentum_filter(betas)
+    assert [r for _, r in filt.tails] == pytest.approx([0.8, 1 - 0.2 / 50])
+    state, numerators = {}, []
+    for t in range(1, 30):
+        g = torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64)
+        transform.execute(g, state, t, betas, 1e-8)
+        numerators.append((state["m"] + transform.alpha * state["slow"]).item())
+    np.testing.assert_allclose(numerators, filt(np.arange(29)), rtol=1e-12)
+
+
+def _paper_ademamix(grads, betas, alpha, beta3, warmup, eps):
+    """Algorithm 1 of Pagliardini et al. (references/papers/ademamix/main.tex:314-333), schedulers with beta_start = beta1."""
+    b1, b2 = betas
+    m1 = m2 = nu = torch.zeros_like(grads[0])
+    out = []
+    for t, g in enumerate(grads, start=1):
+        if warmup:
+            a = min(t * alpha / warmup, alpha)
+            mu = t / warmup
+            b3 = min(math.exp(math.log(b1) * math.log(beta3) / ((1 - mu) * math.log(beta3) + mu * math.log(b1))), beta3)
+        else:
+            a, b3 = alpha, beta3
+        m1 = b1 * m1 + (1 - b1) * g
+        m2 = b3 * m2 + (1 - b3) * g
+        nu = b2 * nu + (1 - b2) * g * g
+        out.append((m1 / (1 - b1 ** t) + a * m2) / ((nu / (1 - b2 ** t)).sqrt() + eps))
+    return out
+
+
+@pytest.mark.parametrize("warmup", [0, 12])
+def test_ademamix_executes_the_papers_algorithm(warmup):
+    torch.manual_seed(0)
+    grads = [torch.randn(3, 4, dtype=torch.float64) for _ in range(20)]
+    betas, transform = (0.9, 0.999), AdEMAMix(alpha=8.0, memory=1000.0, warmup=warmup)
+    expected = _paper_ademamix(grads, betas, 8.0, 0.9999, warmup, 1e-8)
+    state = {}
+    for t, (g, want) in enumerate(zip(grads, expected), start=1):
+        torch.testing.assert_close(transform.execute(g, state, t, betas, 1e-8), want, rtol=1e-12, atol=1e-14)
+
+
+def _paper_mars_adamw(grads, betas, gamma, eps):
+    """Algorithm 2 (MARS-AdamW, references/papers/mars/main.tex:455-473) in its approximate form (Remark
+    `exact-vs-approx`, :418-427) without the clip of line 5; g_0 = 0."""
+    b1, b2 = betas
+    m = v = previous = torch.zeros_like(grads[0])
+    out = []
+    for t, g in enumerate(grads, start=1):
+        c = g + gamma * b1 / (1 - b1) * (g - previous)
+        previous = g
+        m = b1 * m + (1 - b1) * c
+        v = b2 * v + (1 - b2) * c * c
+        out.append((m / (1 - b1 ** t)) / ((v / (1 - b2 ** t)).sqrt() + eps))
+    return out
+
+
+def test_mars_executes_the_papers_algorithm():
+    """MARS-AdamW-approx is Adam on c_t (its second moment too); MARS-Lion (Algorithm 3: sign of the EMA of c_t) is
+    the Lion transform on c_t at betas (beta1, beta1). ``gain`` = gamma beta1 / (1 - beta1)."""
+    torch.manual_seed(1)
+    grads = [torch.randn(3, 4, dtype=torch.float64) for _ in range(20)]
+    betas, gamma = (0.95, 0.99), 0.025
+    transform = Corrected(gain=gamma * 0.95 / 0.05)
+    state = {}
+    for t, (g, want) in enumerate(zip(grads, _paper_mars_adamw(grads, betas, gamma, 1e-8)), start=1):
+        torch.testing.assert_close(transform.execute(g, state, t, betas, 1e-8), want, rtol=1e-12, atol=1e-14)
+    lion, state, m, previous = Corrected(Elementwise(damped=False), gain=gamma * 0.9 / 0.1), {}, 0.0, 0.0
+    for t, g in enumerate(grads, start=1):
+        c = g + gamma * 0.9 / 0.1 * (g - previous)
+        previous, m = g, 0.9 * m + 0.1 * c
+        assert torch.equal(lion.execute(g, state, t, (0.9, 0.9), 0.0), torch.sign(m))
+
+
+def test_corrected_filter_is_the_executed_prefilter(monkeypatch):
+    """The inner's filter convolved with (1 + gain, -gain), against impulses through the executed steps: heavy ball
+    (linear; one tap) and Lion's sign argument (two taps: Lion's leading tap differs from its tail's)."""
+    gain = 0.6
+    heavy, state, out = Corrected(Identity(), gain), {}, []
+    for t in range(1, 25):
+        out.append(heavy.execute(torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64), state, t,
+                                 (0.9, 0.99), 0.0).item())
+    filt = heavy.momentum_filter((0.9, 0.99))
+    np.testing.assert_allclose(out, filt(np.arange(24)), rtol=1e-12, atol=1e-15)
+    monkeypatch.setattr(torch, "sign", lambda x: x)
+    lion, state, out = Corrected(Elementwise(damped=False), gain), {}, []
+    for t in range(1, 25):
+        out.append(lion.execute(torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64), state, t,
+                                (0.9, 0.99), 0.0).item())
+    filt = lion.momentum_filter((0.9, 0.99))
+    assert len(filt.taps) == 2
+    np.testing.assert_allclose(out, filt(np.arange(24)), rtol=1e-12, atol=1e-15)
+
+
+@pytest.mark.parametrize("transform", [AdEMAMix(memory=10.0), Corrected()], ids=str)
+def test_entries_are_order_one_at_every_width_and_gradient_scale(transform):
+    """Entry exponent 0 against the executed step: the update's RMS on Gaussian gradient noise of scale s (eps scaled
+    with it) does not move with s (degree 0) or the matrix size; a persistent gradient's step is AdEMAMix's 1 + alpha
+    (the numerator's two EMAs both converge to it) and Adam's 1 for MARS (the correction's taps sum to 1)."""
+    rms, persistent = [], []
+    for n in (16, 32, 64):
+        for scale in (1e-3, 1.0, 1e3):
+            gen = torch.Generator().manual_seed(n)
+            state, mean, last = {}, torch.randn(n, n, generator=gen, dtype=torch.float64), None
+            for t in range(1, 301):
+                last = transform.execute(scale * torch.randn(n, n, generator=gen, dtype=torch.float64), state, t,
+                                         (0.9, 0.999), 1e-8 * scale)
+            rms.append(last.pow(2).mean().sqrt().item())
+            state = {}
+            for t in range(1, 601):
+                last = transform.execute(scale * mean, state, t, (0.9, 0.999), 1e-8 * scale)
+            persistent.append(last.abs().median().item())
+    assert max(rms) / min(rms) < 1.1
+    # m2 is not bias-corrected: after 600 steps it holds 1 - beta3^600 of the gradient (beta3 = 0.99 here)
+    expected = 1 + transform.alpha * (1 - 0.99 ** 600) if isinstance(transform, AdEMAMix) else 1.0
+    assert persistent == pytest.approx([expected] * len(persistent), rel=1e-3)
+
+
+def _adam_bound(b1, b2, t):
+    return (1 - b1) / (1 - b1 ** t) * math.sqrt((1 - b2 ** t) / (1 - b2)) * sum((b1 / math.sqrt(b2)) ** k
+                                                                                  for k in range(t))
+
+
+def test_ademamix_slow_moment_bound_is_uniform_only_when_beta3_squared_is_below_beta2():
+    """`ADEMAMIX_SLOW_BOUND`: at each step |u_t| <= Adam's bound + alpha (1 - b3) sqrt((1 - b2^t)/(1 - b2))
+    sum_{k<t} (b3 / sqrt(b2))^k (eps = 0). A spike followed by silence: v forgets it within ~1/(1 - b2) steps, m2 within
+    ~1/(1 - b3); with the paper's b3^2 > b2 the step grows without bound, with b3^2 < b2 it stays below the bound's
+    t -> infinity value."""
+    b1, b2, alpha = 0.9, 0.999, 5.0
+    for memory, grows in ((1000.0, True), (10.0, False)):             # b3 = 0.9999 (the paper's), 0.99
+        transform = AdEMAMix(alpha=alpha, memory=memory)
+        b3 = 1 - (1 - b1) / memory
+        state, largest, slow_sum = {}, 0.0, 0.0
+        for t in range(1, 30_001):
+            g = torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64)
+            u = abs(transform.execute(g, state, t, (b1, b2), 0.0).item())
+            slow_sum += (b3 / math.sqrt(b2)) ** (t - 1)
+            if t % 500 == 1:
+                bound = (_adam_bound(b1, b2, t) if b1 ** 2 < b2 else math.inf) + alpha * (1 - b3) * math.sqrt(
+                    (1 - b2 ** t) / (1 - b2)) * slow_sum
+                assert u <= bound * (1 + 1e-9)
+            largest = max(largest, u)
+        uniform = ((1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
+                   + alpha * (1 - b3) / ((1 - b3 / math.sqrt(b2)) * math.sqrt(1 - b2)) if b3 ** 2 < b2 else math.inf)
+        assert (largest > 1e3) if grows else (largest <= uniform)
+
+
+@pytest.mark.parametrize("chain", [ADEMAMIX, MARS], ids=lambda c: c.name)
+@pytest.mark.parametrize("graph", [mlp(), deep_transformer(modern=True)], ids=["mlp", "transformer"])
+def test_rules_are_adams(chain, graph):
+    """Entry and eps follow Adam's (degree 0, eps on sqrt(v)), so every parameter's derived coefficients are Adam's,
+    with the transform's own assumptions reported."""
+    adam = parameterize(derive_for(graph, ADAM), ADAM)
+    rules = parameterize(derive_for(graph, chain), chain)
+    for name, rule in rules.items():
+        assert (rule.lr, rule.eps, rule.weight_decay, rule.init_std) == (
+            adam[name].lr, adam[name].eps, adam[name].weight_decay, adam[name].init_std), name
+        assert not rule.plain_step          # a stock torch optimizer would drop alpha / memory / gain: EngineOptimizer
+    assert any(chain.transform.assumes[-1] in rule.assumes for rule in rules.values())
+
+
+@pytest.mark.parametrize("chain,reference", [(ADEMAMIX, "ademamix"), (MARS, "mars")], ids=["ademamix", "mars"])
+@pytest.mark.parametrize("model", ["mlp", "transformer"])
+def test_derived_groups_execute_the_papers_step(chain, reference, model):
+    """Derive, build the engine's groups and train through `EngineOptimizer`; each parameter's change is the paper's
+    algorithm run on the gradients it saw, at its group's derived lr, eps and betas."""
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tests.test_calculus import _tiny_model
+
+    if model == "transformer":
+        net = _tiny_model(chain)[1].double()
+        tokens = [torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(s)) for s in range(4)]
+        loss = lambda step: loss_fn(net(tokens[step])[0], tokens[step])   # noqa: E731
+    else:
+        graph = mlp()
+        d = derive_for(graph, chain)
+        torch.manual_seed(0)
+        net = GraphModel(graph, d, parameterize(d, chain),
+                         Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 2.0}, {})).double()
+        xs = [torch.randint(0, 8, (5,), generator=torch.Generator().manual_seed(s)) for s in range(4)]
+        loss = lambda step: net(xs[step])[0][0].pow(2).mean()              # noqa: E731
+    groups = param_groups(net, 1e-2, 1e-8, optimizer=chain)
+    assert {type(g["transform"]) for g in groups} == {type(chain.transform)}
+    opt = EngineOptimizer(groups)
+    start = {k: p.detach().clone() for k, p in net.params.items()}
+    seen = {k: [] for k in net.params}
+    for step in range(4):
+        opt.zero_grad()
+        loss(step).backward()
+        for k, p in net.params.items():
+            seen[k].append(p.grad.detach().clone())
+        opt.step()
+    by_param = {id(p): g for g in groups for p in g["params"]}
+    for k, p in net.params.items():
+        group = by_param[id(p)]
+        if reference == "ademamix":
+            steps = _paper_ademamix(seen[k], group["betas"], chain.transform.alpha,
+                                    1 - (1 - group["betas"][0]) / chain.transform.memory, 0, group["eps"])
+        else:
+            b1 = group["betas"][0]
+            steps = _paper_mars_adamw(seen[k], group["betas"], chain.transform.gain * (1 - b1) / b1, group["eps"])
+        torch.testing.assert_close(p.detach() - start[k], -group["lr"] * sum(steps), rtol=1e-9, atol=1e-12, msg=k)
+
+
+@pytest.mark.parametrize("memory", ["slow", "hybrid", "fixed"])
+def test_slow_ema_runs_on_the_first_moment_clock(memory):
+    """`ADEMAMIX_CLOCK`: the duration rules are Adam's in every memory class, and the executed beta3 keeps
+    (1 - beta3) / (1 - beta1) = 1 / memory however the rules rescale beta1 (so 1 - beta3 has 1 - beta1's exponent)."""
+    from tensor_engine.sde import TrainingScale, schedule
+    scale = TrainingScale.weak_force()
+    for transform in (AdEMAMix(memory_class=memory), Corrected(Elementwise(memory_class=memory))):
+        got, adam = schedule(transform, scale), schedule(Elementwise(memory_class=memory), scale)
+        fields = ("steps", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+        assert [getattr(got, f) for f in fields] == [getattr(adam, f) for f in fields]
+    for beta1 in (0.5, 0.9, 0.99, 0.999):
+        _, beta3 = AdEMAMix(memory=400.0).mixture(10, beta1)
+        assert (1 - beta3) / (1 - beta1) == pytest.approx(1 / 400.0, rel=1e-9)
+
+
+def test_momentum_ledger_is_certified_for_nesterov_filters_only():
+    """`LEDGER_BOUND` is proved for Nesterov's filter (Muon, the balanced update): the ledger mu^2 / (1 - mu) applies;
+    a prefiltered or mixed filter gets no Lean-backed constant and its persistence obligation is undetermined."""
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.capture import Law, Outcome, _persistence
+    from tensor_engine.claims.capture import ledger
+    from tensor_engine.update_norms import Balanced
+    for transform in (Orthogonal(), Balanced()):
+        obligation = _persistence(Law.MEAN, "order-one", False, transform.momentum_filter(None))
+        assert obligation.outcome is Outcome.CONDITIONAL and f"{ledger(0.95):.4g}" in obligation.reason
+    for transform in (Corrected(Orthogonal()), AdEMAMix()):
+        obligation = _persistence(Law.MEAN, "order-one", False, transform.momentum_filter((0.9, 0.99)))
+        assert obligation.outcome is Outcome.UNDETERMINED and "Nesterov" in obligation.reason
+    assert _persistence(Law.MEAN, "order-one", False, Orthogonal(momentum=0.0).momentum_filter(None)).outcome \
+        is Outcome.DERIVED
+
+
+def test_corrected_null_is_exact_from_the_start_only_without_an_inner_early_model():
+    """The prefilter is linear, so a stateless inner keeps its exact-from-step-0 null; Adam's early-step model is of
+    its state on raw gradients and does not carry over to c_t."""
+    from tensor_engine.calculus import Orthogonal
+    assert Corrected(Identity()).null_from_start and Corrected(Orthogonal()).null_from_start
+    assert Elementwise().null_from_start and not Corrected().null_from_start
