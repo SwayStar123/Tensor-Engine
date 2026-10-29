@@ -38,6 +38,18 @@ def exact_axes(graph: Graph) -> dict[str, frozenset[str]]:
     return exact
 
 
+def computed(graph: Graph) -> dict[str, frozenset[str]]:
+    """The exact copy axes of each tensor an op computed from copies, not created (an expand's new axes are a broadcast:
+    bitwise identical whatever the arithmetic, `assumptions.EXACT_COPIES`)."""
+    exact = exact_axes(graph)
+    out = {}
+    for op in graph.ops:
+        axes = exact[op.output.name] - {op.output.dims[j].name for j in of(op).copy_axes(op)}
+        if axes:
+            out[op.output.name] = axes
+    return out
+
+
 def flows(graph: Graph) -> tuple[Flow, ...]:
     """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))

@@ -68,8 +68,8 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import attains_table, forward_upper_only
-from .assumptions import (STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
-                          attained_divisors)
+from .assumptions import (EXACT_CANCELLATION, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated,
+                          Structure, attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
@@ -1447,11 +1447,12 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
-    from .onset import onset
+    from .onset import cancelled, onset
     zero = {name for name, p in graph.params.items()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
-    updates = onset(graph, zero).update
+    updates, cancels = onset(graph, zero).update, cancelled(graph)
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
+                + ((EXACT_CANCELLATION,) if name in cancels else ())
                 for name, p in graph.params.items() if p.trainable}
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
@@ -1657,7 +1658,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
-    from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
+    from .onset import exact_arithmetic, onset   # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"] = {}, {}
@@ -1706,6 +1707,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                        "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
+            derivation.stated += exact_arithmetic(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = dict(derivation.forward)

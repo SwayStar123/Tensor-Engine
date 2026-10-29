@@ -11,7 +11,7 @@ a constants rule is taken to vary everywhere: conservative, it can only call liv
 makes dead. Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry. A
 parameter is also dead when the loss is invariant to it (`onset.invariant_params`), a cancellation rather than an index
-structure.
+structure. Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`).
 """
 from __future__ import annotations
 
