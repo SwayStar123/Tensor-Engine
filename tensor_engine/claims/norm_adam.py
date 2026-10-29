@@ -13,7 +13,8 @@ from .core import Claim, claim_exports
 AREA = "NormAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Moments",
                 "TensorEngine.Proofs.NormAdam.Observables",
-                "TensorEngine.Proofs.NormAdam.Eps0")
+                "TensorEngine.Proofs.NormAdam.Eps0",
+                "TensorEngine.Proofs.NormAdam.Sigmoid")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 P = "Programs.NormAdamExec"
@@ -79,8 +80,9 @@ _EPS0 = f"""{EPS0_FLOOR}
     {{Ws | ∃ t : ℕ, t ≤ T ∧ Ops.meanSquare n (Programs.NormAdam.actN c {_S}) < δ}}) Filter.atTop (nhds 0) ∧
   {_limits(_CLIP)}"""
 
-_TANH = """∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA →"""
+_CFG_HYPS = """∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA →"""
 _TANH_C = f"let c := {P}.tanhCfg η β₁ β₂ εA εN γ ηG"
+_SIGMOID_C = f"let c := {P}.sigmoidCfg η β₁ β₂ εA εN γ ηG"
 
 _NET = ("Network (`Programs.NormAdam`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε_Adam, ε_norm, γ, η_G)): "
         "x ↦ f = ⟨v, act(W x1/√n)⟩_n with x1 = `Ops.rmsnormGain ε_norm g` of act(U x) (`NormAdam.x1N`, `h2N`, "
@@ -212,19 +214,17 @@ NORM_MLP_ADAM_PIVOTS = Claim(
     name="norm_mlp_adam_pivots",
     used_by="discharges the pivot hypothesis of `norm_mlp_adam_t_steps_limit` (with `norm_mlp_adam_tanh_logistic`)",
     statement=("`NormAdamExec.AllPivots` holds for the consistent pair of `norm_mlp_adam_outer_consistent` under "
-               + _HYP + ", η ≠ 0, γ ≠ 0, η_G = 0 or act has a zero (a sufficient proof device, see below), act "
-               "injective, act' never 0 and not constant, ℓ' never 0, 0 ≤ β₁ < 1 (`NormAdamExec.allPivots_star`); "
-               "any T and any η_G. Proof as `adam_transposed_pivots`: fI 0, bI 0 are first uses (x1_0 ≠ 0 somewhere "
+               + _HYP + ", η ≠ 0, γ ≠ 0, act injective, act' never 0 and not constant, ℓ' never 0, "
+               "0 ≤ β₁ < 1 (`NormAdamExec.allPivots_star`); any T and any η_G; act need not have a zero (e.g. "
+               "sigmoid). Proof as `adam_transposed_pivots`: fI 0, bI 0 are first uses (x1_0 ≠ 0 somewhere "
                "since γ ≠ 0, s > 0); later x1_t depends on the coordinate of bI (t − 1) through Adam's newest "
                "U-gradient entry, affine with slope act'(h1) g_(t-1) s ≠ 0, and δh2_t on that of fI t through "
-               "act'(h2_t). The forward pivots are taken at a row where the gain is still γ at steps t − 1 and t "
-               "(`piv_base`): each earlier coordinate bI r is moved so that δx1_r = 0 (`zeroRow`, affine in the "
-               "coordinate with its nonzero pivot slope), so every earlier gain update is Adam's of a zero history; "
-               "and the newest one is frozen by η_G = 0 or by act(h1_(t-1)) = 0, reached by the intermediate value "
-               "theorem in h1_0."),
+               "act'(h2_t). With η_G = 0 the gain stays γ and Adam's newest U-entry takes opposite values at two row "
+               "values. With η_G ≠ 0, at a `zeroRow` row (earlier gain gradients 0) with h1 in a window where act is near "
+               "its nonzero limit (`window_of_inj`), the newest gain update separates two row values (`sep_aux`)."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm → c.η ≠ 0 → c.γ ≠ 0 → (c.ηG = 0 ∨ ∃ z, c.act z = 0) →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm → c.η ≠ 0 → c.γ ≠ 0 →
   Function.Injective c.act →
   (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ f, c.dl f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
   {_PIVOTS}
@@ -242,8 +242,27 @@ NORM_MLP_ADAM_TANH_LOGISTIC = Claim(
                "`norm_mlp_adam_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
-{_TANH} 0 < εN →
+{_CFG_HYPS} 0 < εN →
   {_TANH_C}
+  Programs.AdamMlp.Reg c.adam ∧ {_PIVOTS} ∧
+  {_LIMITS}
+""",
+)
+
+NORM_MLP_ADAM_SIGMOID_LOGISTIC = Claim(
+    name="norm_mlp_adam_sigmoid_logistic",
+    used_by=("non-vacuity of `norm_mlp_adam_pivots` for an act without a zero: for sigmoid with the logistic loss "
+             "the conclusions of `norm_mlp_adam_t_steps_limit` hold under hyperparameter ranges only, every gain "
+             "learning rate included"),
+    statement=("For c = `NormAdamExec.sigmoidCfg` (σ = `Real.sigmoid` > 0, σ (1 − σ), `GenX.dlogistic`, η, β₁, β₂, "
+               "ε_Adam, ε_norm, γ, η_G) with η ≠ 0, γ ≠ 0, any η_G (frozen included), 0 ≤ β₁ < 1, 0 < β₂ < 1, "
+               "ε_Adam > 0, ε_norm > 0, every T: `AdamMlp.Reg c.adam`, `AllPivots` and both conclusions of "
+               "`norm_mlp_adam_t_steps_limit` hold (`sigmoid_hyps`: σ and σ (1 − σ) Lipschitz and bounded, "
+               "σ (1 − σ) never 0 and not constant; σ injective)."),
+    terms=(),
+    lean_identity=f"""
+{_CFG_HYPS} 0 < εN →
+  {_SIGMOID_C}
   Programs.AdamMlp.Reg c.adam ∧ {_PIVOTS} ∧
   {_LIMITS}
 """,
@@ -277,13 +296,13 @@ NORM_MLP_ADAM_EPS0_PIVOTS = Claim(
     name="norm_mlp_adam_eps0_pivots",
     used_by="discharges the pivot hypothesis of `norm_mlp_adam_eps0_limit` (with `norm_mlp_adam_tanh_eps0`)",
     statement=("Under `AdamMlp.Reg` of the Adam part, ε_norm ≥ 0 and the conditions of `norm_mlp_adam_pivots` "
-               "(η ≠ 0, γ ≠ 0, η_G = 0 or act has a zero, act injective, act' never 0 and not constant, ℓ' never 0, "
+               "(η ≠ 0, γ ≠ 0, act injective, act' never 0 and not constant, ℓ' never 0, "
                "0 ≤ β₁ < 1), every clipped program `clip c δ`, δ > 0, has `AllPivots`: it is regular (`reg_clip`) "
                "and the pivot proof `allPivots_star` holds for every regular program (`allPivots_clip`)."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 ≤ c.εNorm → c.η ≠ 0 → c.γ ≠ 0 →
-  (c.ηG = 0 ∨ ∃ z, c.act z = 0) → Function.Injective c.act →
+  Function.Injective c.act →
   (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ f, c.dl f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
   {_CLIP_PIVOTS}
 """,
@@ -296,10 +315,10 @@ NORM_MLP_ADAM_TANH_EPS0 = Claim(
     statement=("For c = `NormAdamExec.tanhCfg` with η ≠ 0, γ ≠ 0, any gain learning rate η_G, 0 ≤ β₁ < 1, "
                "0 < β₂ < 1, ε_Adam > 0, ε_norm ≥ 0 (ε_norm = 0 included), every T: the conclusion of "
                "`norm_mlp_adam_eps0_limit` (`tanh_eps0_hyps`: |tanh y| ≥ 1/2 for y ≥ 1, `ActLower.half_le_abs_tanh`; "
-               "the pivots by `norm_mlp_adam_eps0_pivots`, tanh having the zero 0)."),
+               "the pivots by `norm_mlp_adam_eps0_pivots`)."),
     terms=(),
     lean_identity=f"""
-{_TANH} 0 ≤ εN →
+{_CFG_HYPS} 0 ≤ εN →
   {_TANH_C}
   {_EPS0}
 """,
@@ -393,6 +412,7 @@ CLAIMS: tuple[Claim, ...] = (
     NORM_MLP_ADAM_T_STEPS_LIMIT,
     NORM_MLP_ADAM_PIVOTS,
     NORM_MLP_ADAM_TANH_LOGISTIC,
+    NORM_MLP_ADAM_SIGMOID_LOGISTIC,
     NORM_MLP_ADAM_EPS0_LIMIT,
     NORM_MLP_ADAM_EPS0_PIVOTS,
     NORM_MLP_ADAM_TANH_EPS0,

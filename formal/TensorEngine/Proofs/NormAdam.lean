@@ -5,8 +5,8 @@
    normalised network with a trained gain; its gradients are `NormNet`'s), `Construction` (the executed and ideal
    programs), `Congr` (causality), `Backward` / `Exec` (the run IS the executed program), `IdealPL` /
    `Outer` / `Consistent` (the limit outer functions), `IdealProg` / `CloseBase` / `CloseInd` (executed vs ideal),
-   `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from nonzero pivots, discharged), `Tanh` (tanh with
-   the logistic loss), `Eps0` (ε_norm ≥ 0 through clipped programs). -/
+   `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from nonzero pivots, discharged), `Tanh` /
+   `Sigmoid` (tanh, sigmoid with the logistic loss), `Eps0` (ε_norm ≥ 0 through clipped programs). -/
 import TensorEngine.Generated.NormAdam
 
 namespace TensorEngine
@@ -34,8 +34,8 @@ theorem norm_mlp_adam_t_steps_limit_identity_holds : norm_mlp_adam_t_steps_limit
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_pivots_identity_holds : norm_mlp_adam_pivots_identity := by
-  intro c T ha hε hη hγ hzero hinj hd hd2 hdl hb0 hb1
-  exact allPivots_star (reg_ofNet_iff.2 ⟨ha, hε⟩) T hη hγ hzero hinj hd hd2 hdl hb0 hb1
+  intro c T ha hε hη hγ hinj hd hd2 hdl hb0 hb1
+  exact allPivots_star (reg_ofNet_iff.2 ⟨ha, hε⟩) T hη hγ hinj hd hd2 hdl hb0 hb1
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic_identity := by
@@ -43,6 +43,15 @@ theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic
   have hc : Reg c := reg_tanhCfg hb2 hb2' hεA hεN
   have hRS := rankStable_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
   exact ⟨hc.adam, allPivots_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
+    fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
+    fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
+
+open Programs.NormAdamExec in
+theorem norm_mlp_adam_sigmoid_logistic_identity_holds : norm_mlp_adam_sigmoid_logistic_identity := by
+  intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
+  have hc : Reg c := reg_sigmoidCfg hb2 hb2' hεA hεN
+  have hRS := rankStable_sigmoidCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact ⟨hc.adam, allPivots_sigmoidCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
     fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
     fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
 
@@ -55,8 +64,8 @@ theorem norm_mlp_adam_eps0_limit_identity_holds : norm_mlp_adam_eps0_limit_ident
   exact ⟨hμ, hbad, fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩
 
 theorem norm_mlp_adam_eps0_pivots_identity_holds : norm_mlp_adam_eps0_pivots_identity := by
-  intro c T hc hε hη hγ hzero hinj hd hd2 hdl hb0 hb1
-  exact Programs.NormAdamExec.allPivots_clip hc hε T hη hγ hzero hinj hd hd2 hdl hb0 hb1
+  intro c T hc hε hη hγ hinj hd hd2 hdl hb0 hb1
+  exact Programs.NormAdamExec.allPivots_clip hc hε T hη hγ hinj hd hd2 hdl hb0 hb1
 
 theorem norm_mlp_adam_tanh_eps0_identity_holds : norm_mlp_adam_tanh_eps0_identity := by
   intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c

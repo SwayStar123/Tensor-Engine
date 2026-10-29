@@ -742,7 +742,7 @@ theorem tanh_logistic_T_hyps :
     Function.Injective Real.tanh ∧ (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧
     (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧ (∀ f, dlogistic f ≠ 0) ∧
     (∃ B, ∀ x, |Real.tanh x| ≤ B) := by
-  refine ⟨Real.tanh_injective, fun x => ?_, ⟨0, 1, ?_⟩, fun f => ?_, ⟨1, fun x => (Real.abs_tanh_lt_one x).le⟩⟩
+  refine ⟨Real.tanh_injective, fun x => ?_, ⟨0, 1, ?_⟩, dlogistic_ne_zero, ⟨1, fun x => (Real.abs_tanh_lt_one x).le⟩⟩
   · have := Real.abs_tanh_lt_one x
     have h2 : Real.tanh x ^ 2 < 1 := by nlinarith [abs_nonneg (Real.tanh x), sq_abs (Real.tanh x)]
     linarith
@@ -752,8 +752,5 @@ theorem tanh_logistic_T_hyps :
     have h1 : Real.tanh 1 ≠ 0 := fun h0 => one_ne_zero (Real.tanh_injective (h0.trans Real.tanh_zero.symm))
     have : Real.tanh 1 ^ 2 = 0 := by linarith
     exact h1 (pow_eq_zero_iff (two_ne_zero) |>.1 this)
-  · unfold dlogistic
-    have : 0 < 1 + Real.exp f := by positivity
-    exact neg_ne_zero.2 (inv_ne_zero this.ne')
 
 end TensorEngine.Programs.GenX
