@@ -51,9 +51,10 @@ def test_fully_correlated_values_need_no_correction():
 
 
 def test_attention_sequence_exponents_hold_on_the_shipped_path():
-    """GraphModel + EngineOptimizer under the beta = 1/2 coefficients: W_v / W_o init, attention output and its
-    one-step change follow the derived seq powers (finite-size slack 0.1; the pre-split coefficients give -1/4 for the
-    attention output)."""
+    """GraphModel + EngineOptimizer under the beta = 1/2 coefficients: W_v / W_o init and the attention output follow the
+    derived seq powers (finite-size slack 0.1; the pre-split coefficients give -1/4 for the attention output), and W_v's
+    and W_o's own sign updates act as the sign law predicts at the data's measured P_eff (tested-use ratio flat in seq).
+    The one-step attention change is not asserted: its measured slope is a crossover of two terms (findings_log)."""
     from experiments.attn_seq_nonlazy import slope, stats
     seqs = [16, 256]
     previous = torch.get_default_dtype()
@@ -62,6 +63,8 @@ def test_attention_sequence_exponents_hold_on_the_shipped_path():
         runs = [[stats(s, seed, 1, 1e-3, 0.5) for seed in range(2)] for s in seqs]
     finally:
         torch.set_default_dtype(previous)
-    for key, want in {"W_v init std": -1 / 4, "W_o init std": 1 / 2, "rms attn": -1 / 2, "d attn": -1 / 2}.items():
+    want = {"W_v init std": (-1 / 4, 0.1), "W_o init std": (1 / 2, 0.1), "rms attn": (-1 / 2, 0.1),
+            "tested W_v": (0, 0.05), "tested W_o": (0, 0.05)}
+    for key, (exponent, slack) in want.items():
         got, _ = slope(seqs, [[r[key] for r in rs] for rs in runs])
-        assert got == pytest.approx(want, abs=0.1), key
+        assert got == pytest.approx(exponent, abs=slack), key

@@ -105,11 +105,19 @@ unit-gain point on the α = ½ normalised and pre-norm transformers, and `attn_p
 changes. Where the term row is `Frozen` the split holds at the previous solve's divisor scales, so a conflict resting on
 one is qualified.
 Measured on the shipped path (`experiments/attn_seq_nonlazy`, Adam, d_model 64, seq 16-1024, 5 seeds, tokens over seq^½
-distinct embeddings so β = ½): log-seq slopes, derived new / old coefficients against measured new / old: W_v init -¼ / 0 vs
--0.250 / 0.000; W_o init ½ / ¼ vs 0.500 / 0.250; attn output -½ / -¼ vs -0.468±0.009 / -0.218±0.009; Δattn -½ / -½ vs
--0.534±0.006 / -0.368±0.006; Δattn/attn 0 / -¼ vs -0.066±0.010 / -0.150±0.013. Init exponents are exact and the new rule removes
-more than half of the old relative decay (-0.15 to -0.07), but the one-step relative change still falls (-0.07) and W_v's and W_o's own
-contributions fall as seq^-0.19 and seq^-0.08 against derived 0, identically under both coefficient sets (sign updates; also -0.16 and -0.18 with all tokens distinct), an open disagreement with the aligned-update reading.
+distinct embeddings so β = ½), log-seq slopes, derived new / old against measured new / old: W_v init -¼ / 0 vs -0.250 /
+0.000; W_o init ½ / ¼ vs 0.500 / 0.250; attn output -½ / -¼ vs -0.468±0.009 / -0.218±0.009. The one-step change departs
+from the derivation for two reasons, neither specific to this change. (1) `attention_block` declares P_eff fixed along seq,
+but on token data β = ½ forces it to grow: W_v's gradient is a sum over the distinct tokens, so P_eff = 1/Σf² = seq^β for
+independent backward signals and at least seq^(β/2) in general (sketch). Measured P_eff: W_v seq^0.42±0.01, W_o
+seq^0.21±0.03; at that P_eff the sign law's tested-use ratio is flat (slopes -0.012, -0.010), so W_v's own change falls as
+√(1/n + 1/P_eff): -0.16 / -0.19 / -0.24 at d_model 32 / 64 / 256 (→ -β/2), the reported seq^-0.19. (2) `attend.delta` reads
+P·Δv as a CLT sum over keys (seq^-½ of Δv), but Δv = ΔW_v a with one ΔW_v for all keys keeps a's key-common part, the
+part β is read from: the attention average of W_v's own change falls only 0.13 / 0.09 faster than the change at d_model 64
+/ 256 (null with independent key signs: 0.36 / 0.32 faster). Δattn (-0.534±0.006) is a crossover of ΔP·v (-0.63, derived
+-¾) and P·Δv (-0.32); P·Δv overtakes at seq ≈ 1024, after which Δattn/attn (now -0.066±0.010) is predicted to grow
+(untested: seq 2048 exceeds memory), i.e. read with the key-common part the W_v lr is too large along seq. Both open;
+engine unchanged.
 `completep_transformer` now reports a width conflict instead of a failed enforcement: its literal 1/N score factor caps
 Δscores at N^-1 while ALiBi keeps `scores_alibi` Θ(1), so non-lazy `scores_alibi` / `probs` is unattainable.
 
