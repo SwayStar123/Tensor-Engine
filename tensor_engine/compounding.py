@@ -127,6 +127,8 @@ def ratchet_drift(x: float, variance: float, gain: float, grid: Grid) -> float:
     grid point x (GAUSSIAN_GRADIENT). Each grid point above x is reached when x + gain g^2 passes the midpoint below
     it."""
     scale = gain * variance
+    if scale == 0:
+        return 0.0
     u, tiny = float(grid.u), float(grid.tiny)
     normal = tiny / (2 * u)
     total, point = 0.0, x

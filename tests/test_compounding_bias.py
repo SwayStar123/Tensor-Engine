@@ -93,7 +93,8 @@ def test_optimizer_states_follow_the_model(dtype, shipped):
         p.grad = grad.clone()
         opt.step()
         m = [ema_step(a, b, f32(0.9), m_gain, store, FP32, m_execution) for a, b in zip(m, exact(grad))]
-        v = [ema_step(a, b * b, f32(0.999), f32(0.001), store, FP32, Execution.TWO_STEP) for a, b in zip(v, exact(grad))]
+        v = [ema_step(a, b * b, f32(0.999), f32(0.001), store, FP32, Execution.TWO_STEP)
+             for a, b in zip(v, exact(grad))]
     got_m, got_v = adam_states(opt, p)
     assert exact(got_m.reshape(-1)) == m
     assert exact(got_v.reshape(-1)) == v
@@ -149,7 +150,7 @@ def test_constant_gradient_stalls_v_low_in_torch_adam(foreach):
 
 
 def test_ratchet_path_matches_torch_on_noise():
-    """Pure Gaussian gradients of variance 1 into torch Adam's bf16 v; the fp32 EMA of the same gradients is the null."""
+    """Gaussian gradients of variance 1 into torch Adam's bf16 v; the fp64 EMA of the same gradients is the null."""
     steps, n = 2000, 16384
     gen = torch.Generator().manual_seed(4)
     p = torch.zeros(n, dtype=torch.bfloat16, requires_grad=True)

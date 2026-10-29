@@ -71,7 +71,8 @@ def kernels():
                     opt.step()
                 measured = float(v_of(opt, p)[0]) / (1 - beta2 ** steps)
                 state = opt.state[p]
-                m = float((state["exp_avg"] if "exp_avg" in state else state["m"]).reshape(-1)[0]) / (1 - BETAS[0] ** steps)
+                m = float((state["exp_avg"] if "exp_avg" in state else state["m"]).reshape(-1)[0])
+                m /= 1 - BETAS[0] ** steps
                 execution = Execution.ONE_STEP if path == "fused" else Execution.TWO_STEP
                 decay = Fraction(float(torch.tensor(beta2, dtype=dtype))) if path == "foreach" else f32(beta2)
                 level, stop = constant_level(1, decay, f32(1 - beta2), grid(dtype), FP32, execution, steps)
@@ -245,7 +246,7 @@ def accumulate():
                 rows.append(row)
             rows = np.array(rows)
             print(f"  K {k:5d} {'identical' if repeat else 'independent':11s} |S - S_exact| / |S_exact| "
-                  f"{rows[:, 0].mean():.4f}  signed shrink <S - S_exact, S_exact> / |S_exact|^2 {rows[:, 1].mean():+.4f}"
+                  f"{rows[:, 0].mean():.4f}  shrink <S - S_exact, S_exact> / |S_exact|^2 {rows[:, 1].mean():+.4f}"
                   + (f"  entries matching constant_level {rows[:, 2].mean():.3f}" if repeat else ""))
 
 
