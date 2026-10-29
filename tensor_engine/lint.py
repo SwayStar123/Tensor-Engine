@@ -94,8 +94,12 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
         cuts = sorted(reasons[name], key=str)
         fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
+        scaling = ("zero in exact arithmetic only (a cancellation): executed, a rounding residue that a scale-invariant "
+                   "update makes a full-size step (stated `exact cancellation`)"
+                   if any(cut.kind == "invariant" for cut in cuts) else
+                   "an exact zero gradient by structure at the executed sizes")
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
-                             "an exact zero gradient by structure at the executed sizes", fix))
+                             scaling, fix))
     return found
 
 

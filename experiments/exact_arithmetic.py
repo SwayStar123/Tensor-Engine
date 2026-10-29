@@ -1,0 +1,148 @@
+"""What floating point does to the engine's exact-arithmetic results (`onset.exact_arithmetic`), measured on CPU.
+
+    python -m experiments.exact_arithmetic
+
+* kernels: does torch's CPU matmul keep identical copies bitwise identical? Identical rows of X in X @ W (copies along a
+  batch-like axis, the engine's `copies.computed`), identical columns of W (identical neurons), and the weight gradient
+  dY^T X with identical columns of dY, over a grid of shapes, fp32 and bf16;
+* breaking: copies through one linear map under a per-copy random summation order (GPU atomics, emulated) in fp32 and
+  with fp32 accumulation rounded to bf16, and under stochastic rounding to bf16: the fraction of entries that differ from
+  the first copy and the largest difference in units of u sum_k |x_k w_k|;
+* cancellation: gpt's key bias (softmax shift invariance) and mHC's first-block gates, their gradient relative to a live
+  parameter's in fp32 / fp64, and the key bias's first Adam / Lion step relative to a live bias's (three seeds).
+"""
+from __future__ import annotations
+
+import itertools
+
+import torch
+
+U = {torch.float32: 2.0 ** -24, torch.float64: 2.0 ** -53, torch.bfloat16: 2.0 ** -8}   # unit roundoff (round to nearest)
+
+
+def sr_bf16(x: torch.Tensor, generator: torch.Generator) -> torch.Tensor:
+    """Stochastic rounding of fp32 to the bf16 grid: uniform random bits added below bf16's mantissa, then truncated."""
+    bits = x.float().contiguous().view(torch.int32)
+    noise = torch.randint(0, 1 << 16, bits.shape, generator=generator, dtype=torch.int32)
+    return ((bits + noise) & -65536).view(torch.float32)
+
+
+def shuffled_matmul(x: torch.Tensor, w: torch.Tensor, generator: torch.Generator) -> torch.Tensor:
+    """x @ w accumulated in fp32, every output row summed in its own random order (a nondeterministic reduction)."""
+    m, k = x.shape
+    order = torch.argsort(torch.rand(m, k, generator=generator), dim=1)
+    rows = torch.arange(m)
+    acc = torch.zeros(m, w.shape[1])
+    for j in range(k):
+        idx = order[:, j]
+        acc = acc + x[rows, idx, None].float() * w[idx].float()
+    return acc.to(x.dtype)
+
+
+def _kernel_case(dtype, m, k, n, mode) -> tuple[bool, float]:
+    g = torch.Generator().manual_seed(m * 1000003 + k * 101 + n)
+    if mode == "rows":
+        y = torch.randn(1, k, generator=g).expand(m, k).to(dtype) @ torch.randn(k, n, generator=g).to(dtype)
+        ref = y[:1]
+    elif mode == "cols":
+        y = torch.randn(m, k, generator=g).to(dtype) @ torch.randn(k, 1, generator=g).expand(k, n).to(dtype)
+        ref = y[:, :1]
+    else:
+        x = torch.randn(m, k, generator=g).to(dtype)
+        y = torch.randn(m, 1, generator=g).expand(m, n).contiguous().to(dtype).t() @ x
+        ref = y[:1]
+    differ = y != ref
+    rel = ((y.float() - ref.float()).abs() / y.float().abs().clamp_min(1e-30)).max().item() / U[dtype]
+    return bool(differ.any()), rel
+
+
+def kernels():
+    sizes = list(itertools.product([2, 3, 17, 64, 129, 1000], [1, 7, 64, 255, 1025, 4097], [2, 3, 17, 64, 129, 1000]))
+    for dtype, mode in itertools.product((torch.float32, torch.bfloat16), ("rows", "cols", "grad")):
+        broken = [(m, k, n, rel) for m, k, n in sizes for differ, rel in [_kernel_case(dtype, m, k, n, mode)] if differ]
+        worst = max((rel for *_, rel in broken), default=0.0)
+        print(f"kernel {mode:4s} {str(dtype):14s} broken {len(broken):3d}/{len(sizes)} worst |dy|/(u|y|) {worst:.2f} "
+              f"shapes {[(m, k, n) for m, k, n, _ in broken][:6]}")
+
+
+def breaking(seeds=(0, 1, 2), m=64, k=256, n=48):
+    for seed in seeds:
+        g = torch.Generator().manual_seed(seed)
+        x = torch.randn(1, k, generator=g).expand(m, k)
+        w = torch.randn(k, n, generator=g)
+        y = x @ w
+        terms = x.abs() @ w.abs()           # sum_k |x_k w_k|: what a summation's rounding error scales with
+        cases = {"shuffled fp32": (shuffled_matmul(x, w, g), torch.float32),
+                 "shuffled fp32 -> bf16": (shuffled_matmul(x, w, g).bfloat16().float(), torch.bfloat16),
+                 "stochastic rounding bf16": (sr_bf16(y, g), torch.bfloat16)}
+        for name, (value, dtype) in cases.items():
+            spread = (value - value[:1]).abs()
+            print(f"breaking seed {seed} {name:24s} differ {(spread > 0).float().mean().item():.3f} "
+                  f"max |dy|/(u sum|xw|) {(spread / terms).max().item() / U[dtype]:.2f}")
+
+
+def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float]:
+    """One step of gpt(2) under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``): the key bias's (a
+    cancelled gradient) largest gradient and step entry relative to the live query bias's."""
+    from tensor_engine import derive_for
+    from tensor_engine.model_zoo.models import gpt
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_ops import ENCODINGS
+    from tensor_engine.torch_optim import EngineOptimizer
+    graph = gpt(2)
+    d = derive_for(graph, optimizer)
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
+        {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {})).to(dtype)
+    executor = EngineOptimizer(param_groups(model, 1e-2, eps, optimizer=optimizer))
+    ids = torch.randint(0, 16, (3, 8))
+    inputs = {"tokens": ENCODINGS["one_hot"].build(ids, 16).to(dtype),
+              "positions": ENCODINGS["position_index"].build(torch.zeros(3, 8, dtype=torch.long), 8).to(dtype)}
+    before = {k: p.detach().clone() for k, p in model.params.items()}
+    (logits,), _ = model(None, inputs=inputs)
+    torch.nn.functional.cross_entropy(logits.reshape(-1, 16), torch.randint(0, 16, (24,))).backward()
+    grad = [model.params[k].grad.abs().max().item() for k in ("b_k0__0", "b_q0__0")]
+    executor.step()
+    step = [(model.params[k].detach() - before[k]).abs().max().item() for k in ("b_k0__0", "b_q0__0")]
+    return grad[0] / grad[1], step[0] / step[1]
+
+
+def first_block_ratios(dtype, seed: int) -> dict[str, float]:
+    """mHC's first-block gates (cancelled at identical copies, exact column sums): their largest gradient entry relative
+    to the live write gate's."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = conformance_graph(eps=0.0)
+    d = derive_for(graph, ADAM)
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
+                                                              {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
+    (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=dtype)})
+    torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
+    live = model.params["W_post__0"].grad.abs().max().item()
+    return {name: model.params[f"{name}__0"].grad.abs().max().item() / live for name in ("W_pre", "W_res")}
+
+
+def cancellation(seeds=(0, 1, 2)):
+    from tensor_engine import ADAM, LION
+    for seed in seeds:
+        for label, optimizer, dtype, eps in (("adam", ADAM, torch.float32, 1e-30), ("adam", ADAM, torch.float32, 1e-8),
+                                             ("adam", ADAM, torch.float32, 1e-3), ("lion", LION, torch.float32, 1e-30),
+                                             ("adam", ADAM, torch.float64, 1e-30)):
+            grad, step = key_bias_step(dtype, seed, eps, optimizer)
+            print(f"key bias seed {seed} {str(dtype):13s} {label} base eps {eps:g}: |g_bk|/|g_bq| = {grad:.3g} "
+                  f"({grad / U[dtype]:.3g} u), step ratio {step:.3g}")
+        for dtype in (torch.float32, torch.float64):
+            ratios = first_block_ratios(dtype, seed)
+            print(f"mHC first block seed {seed} {str(dtype):13s} " +
+                  ", ".join(f"|g_{name}|/|g_W_post| = {r:.3g} ({r / U[dtype]:.3g} u)" for name, r in ratios.items()))
+
+
+if __name__ == "__main__":
+    torch.set_num_threads(2)
+    kernels()
+    breaking()
+    cancellation()
