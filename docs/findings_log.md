@@ -57,7 +57,7 @@ fixed K it is a finite-range premise. The default stays polar; `Orthogonal(branc
 a frame caps the gradient's rank, and a shared mean gives a direction with a Theta(1) share of ||G||_F^2, which the
 quintic lifts and an lr r^1/2 larger would blow up. Every grown matrix of the shipped MLP and transformer reads a
 frame or a mean, so the branch is refused there (a generic `Transform.input_law`, checked by
-`capture.certificates`). On a dense tanh MLP (diffuse) it derives, and against the
+`capture.require_input_laws`). On a dense tanh MLP (diffuse) it derives, and against the
 finite-rank TP limit the next layer's input grows like r^1/2.
 
 In the TP limit (B P <= 16) every first-step Muon gradient of the MLP and the MoE is polar, as the engine states. In the

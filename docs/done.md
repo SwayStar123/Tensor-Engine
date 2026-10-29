@@ -4,6 +4,9 @@
   fixed-rank checks read the cap, slow memory is refused for every counted rank, `Transform.input_law` replaces
   capture's identity check, the linear branch refuses shape-matched RMS; tagged Gaussian parts with a finite check of
   unequal growing sides; derived-source dims carried in the key (no side effect).
+- **PR #40 review round 2 (2026-10-29).** `UnitRMS(by="shape")` without a shape-fixed RMS (`Transform.rms_by_shape`)
+  is refused at derivation; a fixed Muon rank, given or resolved, is polar; `capture.require_input_laws` checks input
+  laws outside the certificates; the noise test's boundary row carries the shipped cross term.
 - **Tied-head `k_norm` first step explained (2026-10-25).** Pre-asymptotic: an r^0 per-head Stein term through ln_f
   (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
   fix is open.
