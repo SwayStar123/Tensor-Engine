@@ -8,7 +8,8 @@ primitive (`primitives.of(op)`), never the op's kind:
 
 * theory (`rules.forward` / `delta` / `backward` / `param_activation` dispatch here): scale exponents of the
   output at init, of its change per step, of the gradients, and of a parameter's gradient activation, each
-  computed from the claims the primitive declares in ``claims`` (claim names in `tensor_engine.claims`), under
+  computed from the claims the primitive declares in ``claims`` (claim names in `tensor_engine.claims`), written
+  either as methods or once as a ``rule_set`` in the rule language (`rulelang`, also generated into Lean), under
   the fixed assumptions it states in ``assumes`` (reported with every derivation of a graph using it,
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
@@ -25,9 +26,10 @@ primitive (`primitives.of(op)`), never the op's kind:
 * the infinite-width limit (`tp.program.LimitModel`): which series operation it is (`limit`) and whether it
   carries an init fluctuation (`limit_fluctuation`).
 
-Methods without a default must be defined by every primitive; the defaults are the ones that hold for any op
-(e.g. a parameter-free op has no parameter gradient). Rules must read claims and the shared helpers through
-module globals (``from ..claims import X``; ``rules.helper(...)``) so tests can patch them in every module.
+Methods without a default must be defined by every primitive (the theory methods by a method or the rule set); the
+defaults are the ones that hold for any op (e.g. a parameter-free op has no parameter gradient). Rule methods must
+read claims and the shared helpers through module globals (``from ..claims import X``; ``rules.helper(...)``), rule
+sets name claims and read them from the claims package at call time, so tests can patch them in every module.
 """
 from __future__ import annotations
 
@@ -60,6 +62,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from ..rulelang import semantics
 from ..assumptions import Stated
 from ..capture import Law
 from ..exponents import ONE, Mono
@@ -134,6 +137,7 @@ class Primitive:
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
     built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
+    rule_set = None                         # its theory rules written in the rule language (`rulelang.RuleSet`), if any
     layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
     elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
@@ -153,9 +157,16 @@ class Primitive:
         determined."""
         return True if self.elementwise else None
 
-    def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Operand reads declared by this primitive variant."""
+    def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
+        """Operand reads of a hand-written forward, which `rules.forward` applies before it. A rule set declares
+        its reads as `Regime` effects instead (applied when it is evaluated), never here as well."""
         return ()
+
+    def regime_reads(self, op) -> tuple[RegimeRead, ...]:
+        """Every operand read of this variant, declared or the rule set's (for introspection; `rules.forward` applies
+        only the declared ones)."""
+        return self.declared_regime_reads(op) + (
+            () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
@@ -223,22 +234,36 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        raise NotImplementedError(self.kind)
+        return semantics.forward(self._rules(), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
         scales and changes (``dxs[i]`` None: no change in this channel)."""
-        raise NotImplementedError(self.kind)
+        return semantics.delta(self._rules(), op, xs, dxs, p, ctx)
 
     def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
-        raise NotImplementedError(self.kind)
+        return semantics.backward(self._rules(), op, xs, g, p, factor, a)
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
         ops with a parameter define it."""
-        raise NotImplementedError(f"{self.kind} has no parameter")
+        return semantics.param_activation(self._rules(), op, xs, a, factor)
+
+    def _rules(self):
+        if self.rule_set is None:
+            raise NotImplementedError(self.kind)
+        return self.rule_set
+
+    def runs_rule_set(self, direction: str) -> bool:
+        """Whether its rule for ``direction`` (one of `rulelang.DIRECTIONS`) is its rule set's (not a method of its own)."""
+        return (getattr(type(self), direction) is getattr(Primitive, direction) and self.rule_set is not None
+                and (direction != "param_activation" or self.rule_set.param_activation is not None))
+
+    def defines(self, direction: str) -> bool:
+        """Whether it has a rule for ``direction``: a method of its own or its rule set's."""
+        return getattr(type(self), direction) is not getattr(Primitive, direction) or self.runs_rule_set(direction)
 
     # ----- structure ---------------------------------------------------------------------------------------------
     # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).
@@ -287,7 +312,7 @@ class Primitive:
 
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
-        tied head): `Graph.fans`, the stream sides of weights (`roles`)."""
+        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`)."""
         return False
 
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:

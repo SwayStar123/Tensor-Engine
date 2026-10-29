@@ -5,14 +5,15 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import rules
+from .. import rulelang, rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
-from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, feature_axes, no_rule, normaliser, trailing
-from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
+from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
+                        Sum, Term, Var, broadcast_pick, claim, str_eq)
+from .base import SCALE, Primitive, mapped_parameter, passes
 
 
 def _statistic_axes(op, shape) -> tuple[int, ...]:
@@ -30,6 +31,15 @@ def _centred_single(op, shape) -> bool:
     """A layer norm over one entry: x - mean(x) is the constant 0."""
     import math
     return op.attrs.get("norm_kind") == "layer" and math.prod(shape[a] for a in _statistic_axes(op, shape)) == 1
+
+HAS_GAIN, L2 = Flag("has_param"), str_eq(Str("norm_kind"), "l2")
+GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
+# a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
+L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
+# the length of a unit-L2 norm's output vector: size / 2 (unit-RMS: 1)
+L2_LENGTH = Sub(ONE_, L2_SHIFT)
+# its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
+OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 
 
 def _eps(op, ctx):
@@ -49,9 +59,48 @@ class Norm(Primitive):
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
                       "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"))
 
-    claims = ("RMS_NORM_OUTPUT", "L2_NORM_OUTPUT", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD", "GAIN_PARAM_GRADIENT")
+    rule_set = rulelang.RuleSet(
+        "norm",
+        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), OUTPUT),
+        # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
+        # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
+        # output bounds any change of it): the relative change where it is below that on every axis, else the
+        # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
+        # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
+        # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
+        delta=Let("gain", OUTPUT, Cat(
+            If(Absent(DX), NOTHING, Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain"))),
+            If(HAS_GAIN, Var("mu"), NOTHING))),
+        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
+        # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
+        backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
+                     claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))),),
+        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
+                                              x=L2_SHIFT, mean=ONE_, noise=ONE_)))
+    claims = rule_set.claims()
 
     builders = ("norm",)
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                # RMS normalization is degree zero, hence its Jacobian is degree -1 and dJ/J = dx/x.
+                terms.append(grads[0] + dev - xs[0])
+            gain_dev = sym.param_relative.get(axis)
+            if gain_dev is not None:
+                terms.append(grads[0] + gain_dev)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def stated(self, op, assumptions=None):
         return self.assumes + ((LAYER_NORM_IID,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
@@ -78,55 +127,6 @@ class Norm(Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def regime_reads(self, op):
-        length = op.attrs["over"].size / 2 if op.attrs.get("norm_kind") == "l2" else ONE
-        return (RegimeRead(0, "input", False, length, divisor=True),)
-
-    def forward(self, op, xs, p, ctx):
-        # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates
-        return [_output(op, p)]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        # A norm divides by its input's scale, so it passes on the *relative* change; its output lies on a sphere, so
-        # the change saturates at a full rotation (the gain also bounds any change, claims.RMS_NORM_OUTPUT). The input
-        # is read negatively: the LP takes its exact scale where it has one (`_LPContext.saturate`).
-        gain = _output(op, p)
-        change = None if dxs[0] is None else ctx.saturate(op, gain + dxs[0] - xs[0], gain)
-        return rules._keep(change, p.mu if p else None)
-
-    def backward(self, op, xs, g, p, factor, a):
-        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
-        # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
-        gain = p.sigma if p else ONE
-        if op.attrs.get("norm_kind") == "l2":
-            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=op.attrs["over"].size, x=xs[0])
-        return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            terms = []
-            part = sym.centered.get(axis)
-            if part is not None:
-                terms.extend(rules.backward(op, xs, part, p, factor, a))
-            dev = sym.devs[0].get(axis)
-            if dev is not None:
-                # RMS normalization is degree zero, hence its Jacobian is degree -1 and dJ/J = dx/x.
-                terms.append(grads[0] + dev - xs[0])
-            gain_dev = sym.param_relative.get(axis)
-            if gain_dev is not None:
-                terms.append(grads[0] + gain_dev)
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
-
-    def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
-                                                        noise=ONE), a, op)
 
     def capture_law(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
@@ -358,23 +358,8 @@ def _normalise(op, x, w, ctx, eps=None):
                           channel_axis=op.attrs.get("channel_axis")) * op.attrs.get("constant_gain", 1.0)
 
 
-def l2_shift(op) -> Mono:
-    """A unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). (Also read as `rules._l2_shift`.)"""
-    if op.attrs.get("norm_kind") == "l2":       # claims.L2_NORM_OUTPUT
-        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=op.attrs["over"].size)
-        return shift
-    return ONE
-
-
 def reduction_count(op, ctx) -> int:
     """The number of entries the op's statistic sums over at ``ctx``'s shape (exact position counts)."""
     extents = op.attrs["over"].extents
     return ctx.numel([e for e in extents if isinstance(e, Dim)]) \
         * math.prod(ctx.position_count(e.expr) for e in extents if not isinstance(e, Dim))
-
-
-def _output(op, p):
-    """Output scale of a norm: its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion for
-    an "l2" norm."""
-    (out,) = RMS_NORM_OUTPUT.exponent(gain=p.sigma if p else ONE)
-    return out + l2_shift(op)

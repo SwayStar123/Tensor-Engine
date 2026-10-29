@@ -107,6 +107,7 @@ paper's rule from memory.
 
 - `tensor_engine/`: `graph` / `exponents` (IR), `primitives/` (one rule per op), `calculus` (optimizer transforms),
   `solve` (exact-rational LP, desiderata, envelopes), `parameterize` (gauges, `Rule`), `sde` (batch / duration),
+  `rulelang` (the rule language the ported primitives' rules are written in, generated into `Rules/Gen.lean`),
   `frontend` (fx trace with a graph-equals-model check) and `codegen` / `torch_bridge` (init, groups, multipliers),
   `rules_data` (JSON export), `validate` (conformance on `GraphModel` and on the user's module), `torch_optim`
   (`EngineOptimizer`, incl. `lr_free` / `anytime`), `tp/` (Tensor Programs limit calculator), `claims/` (single-source
@@ -123,7 +124,7 @@ paper's rule from memory.
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
-  --write`, `python -m tests.gen_rulecheck_claims`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
+  --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
 - Tests: `python -m pytest -n 8 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
 - Docs: `docs/todo.md` (prioritised, keep current), `docs/done.md`, `docs/findings.md` (current beliefs and open

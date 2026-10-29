@@ -25,8 +25,8 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
-from tensor_engine.primitives.norm import l2_shift as _l2_shift
 from tests.patching import patch_claim
+from tests.rule_quantities import l2_shift as _l2_shift
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
 
 F = Fraction
@@ -36,6 +36,11 @@ DX, DY = Mono.of(width=F(-1, 2), depth=F(1, 7)), Mono.of(width=F(1, 5))
 G = Mono.of(width=F(-1, 2), depth=F(1, 5))
 SIGMA, MU = Mono.of(width=F(-1, 4)), Mono.of(width=F(-1, 3), depth=F(-1, 6))
 TRAINING, INIT = rules.Assumptions(), rules.Assumptions(gradient_scale="init")
+
+
+def _copies(op):
+    """The dims a vector parameter of ``op`` is shared across, read off the graph (not the rule's `COPIES`)."""
+    return op.output.size - op.param.fan_out
 
 
 def broadcast_mean(a, op, exponent=ONE):
@@ -277,24 +282,24 @@ def test_claim_exponent_equals_rule_backward():
 
 def test_claim_exponent_equals_rule_param_activation():
     for assumptions in (TRAINING, INIT):
-        copies = rules._broadcast(BIAS_OP)
+        copies = _copies(BIAS_OP)
         assert copies != ONE and copies == Mono.of(width=1)
         assert rules.param_activation(BIAS_OP, [X], broadcast_mean(assumptions, BIAS_OP, ONE)) == copies
         assert rules.param_activation(BIAS_OP, [X], broadcast_mean(
             assumptions, BIAS_OP, Mono.of(width=-1))) == copies / 2
         zero = replace(assumptions, broadcast_means=((BIAS_OP.output.name, BroadcastMean(None)),))
         assert rules.param_activation(BIAS_OP, [X], zero) == copies / 2
-        copies = rules._broadcast(GAIN_OP)
+        copies = _copies(GAIN_OP)
         gain = GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)
         assert rules.param_activation(GAIN_OP, [X], broadcast_mean(assumptions, GAIN_OP)) == gain[0].max(gain[1])
         for op in (LERP_OP, NORMALIZED_OP):
-            expected = GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=X.max(Y), mean=ONE, noise=ONE)[0]
+            expected = GAIN_PARAM_GRADIENT.exponent(copies=_copies(op), x=X.max(Y), mean=ONE, noise=ONE)[0]
             assert rules.param_activation(op, [X, Y], broadcast_mean(assumptions, op)) == expected
     # a norm's gain: the normalised input's entry scale (1 for an RMSNorm)
     norm = next(op for op in deep_transformer().ops if op.kind == "norm" and op.param is not None
-                and rules._broadcast(op) != ONE)
+                and _copies(op) != ONE)
     assert rules.param_activation(norm, [X], broadcast_mean(TRAINING, norm)) == GAIN_PARAM_GRADIENT.exponent(
-        copies=rules._broadcast(norm), x=_l2_shift(norm), mean=ONE, noise=ONE)[0]
+        copies=_copies(norm), x=_l2_shift(norm), mean=ONE, noise=ONE)[0]
 
 
 # ----- (b) the rule computes from the claim (fail until the rule reads rules.<CLAIM>) --------------------------------------
@@ -391,7 +396,7 @@ def test_gain_delta_claim_drives_the_rule(monkeypatch):
 def test_broadcast_backward_sum_claim_drives_the_rule(monkeypatch):
     changed = _scaled(BROADCAST_BACKWARD_SUM, 1, "copies", 2)
     patch_claim(monkeypatch, rules, "BROADCAST_BACKWARD_SUM", changed)
-    copies = rules._broadcast(BIAS_OP)
+    copies = _copies(BIAS_OP)
     assert rules.param_activation(BIAS_OP, [X], broadcast_mean(TRAINING, BIAS_OP)) == \
         changed.exponent(copies=copies, mean=ONE, noise=ONE)[1]
     big = EXPAND_OP.output.size - EXPAND_OP.inputs[0].size
@@ -403,7 +408,7 @@ def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
     changed = _scaled(GAIN_PARAM_GRADIENT, 1, "copies", 2)
     patch_claim(monkeypatch, rules, "GAIN_PARAM_GRADIENT", changed)
     assert rules.param_activation(GAIN_OP, [X], broadcast_mean(TRAINING, GAIN_OP)) == changed.exponent(
-        copies=rules._broadcast(GAIN_OP), x=X, mean=ONE, noise=ONE)[1]
+        copies=_copies(GAIN_OP), x=X, mean=ONE, noise=ONE)[1]
 
 
 # needs rule integration

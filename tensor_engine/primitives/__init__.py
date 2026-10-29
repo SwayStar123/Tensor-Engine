@@ -56,8 +56,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     FeatureReduce(), Zero())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
-PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()
-                        if type(p).param_activation is not Primitive.param_activation)
+PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items() if p.defines("param_activation"))
 # the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)
 CLAIMS_USED = frozenset(rules.HELPER_CLAIMS).union(*(p.claims for p in PRIMITIVES.values()))
 rules.bind_claims(CLAIMS_USED)      # each readable from rules by name (tests patch claims there)
@@ -71,9 +70,16 @@ def of(op) -> Primitive:
         raise NotImplementedError(f"no primitive for op kind {op.kind!r}") from None
 
 
+def _declared_homogeneity(primitive) -> str | None:
+    """The theorem attached to a primitive's forward: its rule set's, or the decorator on its own method."""
+    if primitive.runs_rule_set("forward"):
+        return primitive.rule_set.forward_homogeneity
+    return getattr(primitive.forward, "forward_homogeneity_theorem", None)
+
+
 FORWARD_HOMOGENEITY_CERTIFICATES = tuple(
     (kind, theorem) for kind, primitive in PRIMITIVES.items()
-    if (theorem := getattr(primitive.forward, "forward_homogeneity_theorem", None)) is not None)
+    if (theorem := _declared_homogeneity(primitive)) is not None)
 
 
 def forward_homogeneity_certificates() -> tuple[tuple[str, str], ...]:
@@ -85,7 +91,7 @@ def forward_homogeneity_theorem(op) -> str | None:
     certificates = dict(forward_homogeneity_certificates())
     if op.kind not in certificates:
         return None
-    declared = getattr(PRIMITIVES[op.kind].forward, "forward_homogeneity_theorem", None)
+    declared = _declared_homogeneity(PRIMITIVES[op.kind])
     if declared != certificates[op.kind]:
         raise RuntimeError(
             f"{op.kind} {op.output.name}: forward homogeneity linkage is stale; "

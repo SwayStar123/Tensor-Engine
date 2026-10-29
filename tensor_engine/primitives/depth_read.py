@@ -68,10 +68,6 @@ def _partial(op) -> bool:
     return len(op.inputs) == 2
 
 
-def _structure(op, a):
-    return dict(a.structures).get(op.param.name, a.update_alignment)
-
-
 class DepthRead(Primitive):
     kind = "depth_read"
     first_step_excluded = (
@@ -86,7 +82,7 @@ class DepthRead(Primitive):
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = ((TESTED_USE_NONCANCELLATION,)
-                  if assumptions is not None and _structure(op, assumptions) == Structure.SIGN else ())
+                  if assumptions is not None and rules.param_structure(op, assumptions) == Structure.SIGN else ())
         return self.assumes + update
 
     def eps_moment(self, op, ins):
@@ -292,7 +288,7 @@ def _logit_change(op, dxs, p, ctx) -> list:
     in which a source changes). Both act as a readout's update on its input (`QUERY_UPDATE`)."""
     a = ctx.assumptions
     # A pseudo-query is a readout: its scalar output makes every flat update rank one regardless of its use count.
-    gains = rules.update_gains(op.output.size, ONE, _structure(op, a), op.attrs.get("positions", ONE))
+    gains = rules.update_gains(op.output.size, ONE, rules.param_structure(op, a), op.attrs.get("positions", ONE))
     out = []
     if p is not None and p.mu is not None:
         out += [p.mu + gain for gain in gains]

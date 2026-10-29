@@ -1,18 +1,61 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
+import functools
 from fractions import Fraction
 
-from .. import claims as all_claims
-from .. import provenance, rules
+from .. import provenance, rulelang, rules
 from ..activations import ACTIVATIONS
 from ..capture import Law
-from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
-from .base import Primitive, RegimeRead
+from ..rulelang import Case, Input, Str, Var, claim, present
+from .base import Primitive
 from .dependence import pointwise
+
+FN = Str("fn")
+
+
+def _by_fn(table: tuple, read, body) -> Case:
+    """One case per claim the activations name (``read(activation)``), each listing the activations that name it."""
+    groups: dict = {}
+    for fn, activation in table:
+        groups.setdefault(read(activation), []).append(fn)
+    return Case(FN, tuple((tuple(fns), body(name)) for name, fns in groups.items()))
+
+
+@functools.cache
+def _rule_set(table: tuple) -> rulelang.RuleSet:
+    """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
+    (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
+    is_bounded = rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input"))
+    regime = rulelang.If(is_bounded, rulelang.Regime(0, "input"), rulelang.NOTHING)
+    bounded = rulelang.If(is_bounded, rulelang.If(rulelang.Absent(rulelang.DX), rulelang.NOTHING,
+                                                  rulelang.Require(rulelang.DX, rulelang.BOUNDED_CHANGE)),
+                          rulelang.NOTHING)
+    return rulelang.RuleSet(
+        "act",
+        # no forward claim: output ~ input (identity; sin at an O(1) input)
+        forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
+                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)))),
+        delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
+                                        lambda c: present(c, dx=rulelang.DX))),
+        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad"))),))
+
+
+class _Registry:
+    """The activation registry as last read and its rules (rebuilt only when the registry changed)."""
+    snapshot: dict = {}
+    rules: rulelang.RuleSet | None = None
+
+
+def _registered() -> rulelang.RuleSet:
+    """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
+    Lean rule cover the registry at import and generation time)."""
+    if _Registry.rules is None or _Registry.snapshot != ACTIVATIONS:
+        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), _rule_set(tuple(sorted(ACTIVATIONS.items())))
+    return _Registry.rules
 
 
 class Act(Primitive):
@@ -21,13 +64,31 @@ class Act(Primitive):
     equivariant = True
     unit_constant = True
 
-    # and the activations' own claims (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``), read from
-    # the claims package by name
-    claims = ("ACT_LIPSCHITZ", "ACT_BACKWARD") + tuple(sorted({
-        name for a in ACTIVATIONS.values() for name in (a.forward_claim, a.lipschitz_claim, a.backward_claim)
-        if name is not None}))
+    @property
+    def rule_set(self):
+        return _registered()
+
+    claims = _registered().claims()
 
     builders = ("act",)
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            activation = ACTIVATIONS[op.attrs["fn"]]
+            if dev is not None and not activation.preserves_values:
+                # Smooth phi' varies linearly in dx/x.  At a kink, a fraction dx/x of entries cross it, so the
+                # RMS derivative difference is its square root (the input law has bounded density there).
+                power = Fraction(1, 2) if activation.breakpoints else Fraction(1)
+                terms.append(g + (dev - xs[0]) * power)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:
@@ -51,49 +112,6 @@ class Act(Primitive):
         if a.scale != "homogeneous" and scales[op.inputs[0].name] != ONE:
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    def regime_reads(self, op):
-        return (RegimeRead(0, "input"),) if ACTIVATIONS[op.attrs["fn"]].scale == "bounded_input" else ()
-
-    def forward(self, op, xs, p, ctx):
-        activation = ACTIVATIONS[op.attrs["fn"]]
-        if activation.forward_claim is None:        # output ~ input (identity; sin at an O(1) input)
-            return [xs[0]]
-        # read at call time from the claims package, so a patched claim is seen
-        return getattr(all_claims, activation.forward_claim).exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        dx = dxs[0]
-        if dx is not None and ACTIVATIONS[op.attrs["fn"]].scale == "bounded_input":
-            rules._bounded(ctx, op, dx, "input change")
-        own = ACTIVATIONS[op.attrs["fn"]].lipschitz_claim
-        return rules._present(ACT_LIPSCHITZ if own is None else getattr(all_claims, own), dx=dx)
-
-    def backward(self, op, xs, g, p, factor, a):
-        own = ACTIVATIONS[op.attrs["fn"]].backward_claim
-        return (ACT_BACKWARD if own is None else getattr(all_claims, own)).exponent(g=g)
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """First-order centering of ``phi'(x) g``: ``phi'(x) dg + phi''(x) dx g``."""
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            terms = []
-            part = sym.centered.get(axis)
-            if part is not None:
-                terms.extend(rules.backward(op, xs, part, p, factor, a))
-            dev = sym.devs[0].get(axis)
-            activation = ACTIVATIONS[op.attrs["fn"]]
-            if dev is not None and not activation.preserves_values:
-                # Smooth phi' varies linearly in dx/x.  At a kink, a fraction dx/x of entries cross it, so the
-                # RMS derivative difference is its square root (the input law has bounded density there).
-                relative = dev - xs[0]
-                power = Fraction(1, 2) if activation.breakpoints else Fraction(1)
-                terms.append(g + relative * power)
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
 
     def variant(self, op):
         return op.attrs["fn"]

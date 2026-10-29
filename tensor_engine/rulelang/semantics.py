@@ -1,0 +1,383 @@
+"""Evaluation of the rule language (the Python side of `Rules/Lang.lean`'s `eval`), generic over `Mono`, the solver's
+`Affine` and `Envelope` exponents. Claims are read by name at call time from the claims package (what tests patch)."""
+from __future__ import annotations
+
+import contextlib
+import functools
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .. import claims as claims_package
+from .. import rules
+from ..exponents import ONE
+from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
+               Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
+               Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
+from .vocabulary import FLAGS, STRS, VARS
+
+_recording: list[set] = []
+
+
+@contextlib.contextmanager
+def record_branches():
+    """Collect the branch arms taken by the rule sets evaluated inside: (rule set, direction, id of the `If` or `Case`,
+    arm), an arm being "true" / "false" or the values a `Case`'s alternative lists (labelled by `lean.arms`)."""
+    taken: set = set()
+    _recording.append(taken)
+    try:
+        yield taken
+    finally:
+        _recording.pop()
+
+
+@dataclass
+class _Env:
+    rule_set: RuleSet | None
+    direction: str
+    op: Any
+    xs: list
+    dxs: list
+    g: Any
+    p: Any
+    ctx: Any
+    assumptions: Callable       # read only by the rules that need them (as is the factor)
+    factor: Callable
+    bound: dict = field(default_factory=dict)
+
+    @property
+    def a(self):
+        return self.assumptions()
+
+
+def _record(node, env, arm: str) -> None:
+    if env.rule_set is not None:
+        for found in _recording:
+            found.add((env.rule_set.name, env.direction, id(node), arm))
+
+
+def _one(terms: list, what: str):
+    if len(terms) != 1:
+        raise ValueError(f"{what}: expected one term, got {len(terms)}")
+    return terms[0]
+
+
+def _opt(terms: list, what: str):
+    return None if not terms else _one(terms, what)
+
+
+def _str(s, env) -> str | None:
+    return STRS[s.name](env) if isinstance(s, Str) else s
+
+
+def _combinations(args: list[tuple[str, list]]) -> list[dict]:
+    out = [{}]
+    for name, terms in args:
+        if terms:
+            out = [{**combo, name: t} for combo in out for t in terms]
+    return out
+
+
+def _claim(node: Claim, env) -> list:
+    c = getattr(claims_package, node.name)
+    args = [(name, evaluate(e, env)) for name, e in node.args]
+    for name, terms in args:
+        if len(terms) > 1 and any(c.coef(i, name) < 0 for i in range(len(c.terms))):
+            raise ValueError(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
+    out = []
+    for combo in _combinations(args):
+        out += rules._present(c, **combo) if node.present else c.exponent(**combo)
+    return out
+
+
+def holds(cond: Cond, env) -> bool:
+    if isinstance(cond, Absent):
+        return not evaluate(cond.e, env)
+    if isinstance(cond, Flag):
+        return FLAGS[cond.name](env)
+    if isinstance(cond, StrIn):
+        return _str(cond.s, env) in cond.values
+    if isinstance(cond, Le):
+        return _one(evaluate(cond.a, env), "le").le(_one(evaluate(cond.b, env), "le"))
+    if isinstance(cond, Not):
+        return not holds(cond.c, env)
+    if isinstance(cond, And):
+        return holds(cond.a, env) and holds(cond.b, env)
+    if isinstance(cond, Or):
+        return holds(cond.a, env) or holds(cond.b, env)
+    raise TypeError(cond)
+
+
+def _terms(value) -> list:
+    return [] if value is None else [value]
+
+
+def _eval_Input(node, env) -> list:
+    return [env.xs[node.index]]
+
+
+def _eval_Change(node, env) -> list:
+    return _terms(env.dxs[node.index])
+
+
+def _eval_Var(node, env) -> list:
+    return _terms(VARS[node.name](env))
+
+
+def _eval_Attr(node, env) -> list:
+    return _terms(env.op.attrs.get(node.name))
+
+
+def _eval_Unit(node, env) -> list:
+    return [ONE]
+
+
+def _eval_Sum(node, env) -> list:
+    out = evaluate(node.parts[0], env)
+    for part in node.parts[1:]:
+        terms = evaluate(part, env)
+        out = [t + u for t in out for u in terms]
+    return out
+
+
+def _eval_Sub(node, env) -> list:
+    terms = evaluate(node.a, env)
+    b = _one(evaluate(node.b, env), "subtrahend")
+    return [t - b for t in terms]
+
+
+def _eval_Scale(node, env) -> list:
+    terms = evaluate(node.e, env)
+    k = getattr(claims_package, node.claim).value(node.constant)
+    if k < 0 and len(terms) > 1:
+        raise ValueError(f"a negative scale of {len(terms)} terms")
+    return [t * k for t in terms]
+
+
+def _eval_Cat(node, env) -> list:
+    return [t for part in node.parts for t in evaluate(part, env)]
+
+
+def _max(terms: list):
+    """The max of the terms (None for none): the scale's own `max`, as a hand-written rule took it."""
+    return functools.reduce(lambda a, b: a.max(b), terms) if terms else None
+
+
+def _eval_MaxOf(node, env) -> list:
+    return _terms(_max(evaluate(node.e, env)))
+
+
+def _eval_Saturate(node, env) -> list:
+    a = _one(evaluate(node.a, env), "saturate")
+    b = _one(evaluate(node.b, env), "saturate")
+    return [env.ctx.saturate(env.op, a, b)]
+
+
+def _eval_Else(node, env) -> list:
+    return evaluate(node.a, env) or evaluate(node.b, env)
+
+
+def _eval_Claim(node, env) -> list:
+    return _claim(node, env)
+
+
+def _eval_Term(node, env) -> list:
+    terms = evaluate(node.e, env)
+    if len(terms) <= node.index or (node.count is not None and len(terms) != node.count):
+        raise ValueError(f"term {node.index} of {len(terms)} (expected {node.count})")
+    return [terms[node.index]]
+
+
+def _eval_If(node, env) -> list:
+    taken = holds(node.cond, env)
+    _record(node, env, "true" if taken else "false")
+    return evaluate(node.then if taken else node.orelse, env)
+
+
+def _eval_Case(node, env) -> list:
+    value = _str(node.s, env)
+    arm = next((i for i, (values, _) in enumerate(node.cases) if value in values), None)
+    if arm is None:
+        raise NotImplementedError(f"{env.op.kind} {env.op.output.name}: no rule for {value!r}")
+    _record(node, env, node.arms()[arm])
+    return evaluate(node.cases[arm][1], env)
+
+
+def _eval_Need(node, env) -> list:
+    terms = evaluate(node.e, env)
+    if not terms:
+        raise KeyError(node.what)
+    return terms
+
+
+def _eval_Let(node, env) -> list:
+    outer = env.bound
+    env.bound = {**outer, node.name: evaluate(node.value, env)}
+    try:
+        return evaluate(node.body, env)
+    finally:
+        env.bound = outer
+
+
+def _eval_Ref(node, env) -> list:
+    return env.bound[node.name]
+
+
+def _eval_Require(node, env) -> list:
+    why = node.why.format(kind=env.op.kind, name=env.op.output.name)
+    for t in evaluate(node.e, env):
+        env.ctx.require_le(t, ONE, why)
+    return []
+
+
+def _eval_Fail(node, env) -> list:
+    raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name))
+
+
+def _eval_Regime(node, env) -> list:
+    gain = _one(evaluate(node.gain, env), "regime gain")
+    if node.input_index is None and env.p is None:
+        raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter regime operand")
+    operand = env.p.grown if node.input_index is None and env.p.sigma is None else (
+        env.p.sigma if node.input_index is None else env.xs[node.input_index])
+    rules._regime(env.ctx, env.op, operand, node.input_index, node.what, node.saturates, gain)
+    return []
+
+
+def _eval_Emit(node, env) -> list:
+    for t in evaluate(node.e, env):
+        env.ctx.emit(rules.Channel(node.channel), t)
+    return []
+
+
+def _eval_Do(node, env) -> list:
+    evaluate(node.effect, env)
+    return evaluate(node.then, env)
+
+
+def _eval_UpdateGains(node, env) -> list:
+    fan_in, fan_out = _one(evaluate(node.fan_in, env), "fan_in"), _one(evaluate(node.fan_out, env), "fan_out")
+    return rules.update_gains(fan_in, fan_out, _str(node.how, env), _one(evaluate(node.positions, env), "positions"),
+                              _opt(evaluate(node.rank, env), "rank"))
+
+
+def _eval_SumGains(node, env) -> list:
+    return rules.sum_gains(_one(evaluate(node.size, env), "size"), _str(node.how, env))
+
+
+def _eval_PropagationGain(node, env) -> list:
+    return [rules.propagation_gain(_one(evaluate(node.fan_in, env), "fan_in"),
+                                   _one(evaluate(node.fan_out, env), "fan_out"),
+                                   _opt(evaluate(node.share, env), "share"))]
+
+
+_EVALUATORS = {
+    Input: _eval_Input,
+    Change: _eval_Change,
+    Var: _eval_Var,
+    Attr: _eval_Attr,
+    Unit: _eval_Unit,
+    Sum: _eval_Sum,
+    Sub: _eval_Sub,
+    Scale: _eval_Scale,
+    Cat: _eval_Cat,
+    MaxOf: _eval_MaxOf,
+    Saturate: _eval_Saturate,
+    Else: _eval_Else,
+    Claim: _eval_Claim,
+    Term: _eval_Term,
+    If: _eval_If,
+    Case: _eval_Case,
+    Need: _eval_Need,
+    Let: _eval_Let,
+    Ref: _eval_Ref,
+    Require: _eval_Require,
+    Fail: _eval_Fail,
+    Regime: _eval_Regime,
+    Emit: _eval_Emit,
+    Do: _eval_Do,
+    UpdateGains: _eval_UpdateGains,
+    SumGains: _eval_SumGains,
+    PropagationGain: _eval_PropagationGain,
+}
+
+
+def evaluate(node: Expr, env) -> list:
+    """The terms of ``node`` (their max is its value)."""
+    try:
+        handler = _EVALUATORS[type(node)]
+    except KeyError:
+        raise TypeError(node) from None
+    return handler(node, env)
+
+
+# ----- the four rules (`Primitive.forward` / `delta` / `backward` / `param_activation`) ----------------------------
+
+def quantity(e: Expr, op):
+    """The one term of an expression of the op alone (its sizes and attributes), outside any rule."""
+    return _one(evaluate(e, _Env(None, "", op, [], [], None, None, None, lambda: None, lambda: None)), "quantity")
+
+
+class _Recorder:
+    """A context that only records the regime reads of a rule's effects (its other effects are discarded)."""
+
+    def __init__(self):
+        self.reads: list = []
+
+    @property
+    def assumptions(self):
+        raise ValueError("a Regime declaration cannot depend on the assumptions")
+
+    @property
+    def channel(self):
+        raise ValueError("a Regime declaration cannot depend on the channel")
+
+    def regime(self, input_index, what, saturates, gain):
+        self.reads.append((input_index, what, saturates, gain))
+
+    def require_le(self, *_):
+        pass
+
+    def emit(self, *_):
+        pass
+
+    def factor(self, op):
+        return ONE
+
+
+@functools.cache
+def _has_regime(rs: RuleSet) -> bool:
+    return any(isinstance(n, Regime) for n in walk(rs.forward))
+
+
+def regime_reads(rs: RuleSet, op) -> tuple:
+    """The operand reads (`RegimeRead`) ``op``'s forward rule declares, by evaluating it on unit scales with a
+    recording context (the declared reads depend on the op alone)."""
+    from ..primitives.base import RegimeRead
+    if not _has_regime(rs):
+        return ()
+    recorder = _Recorder()
+    forward(rs, op, [ONE] * len(op.inputs), None if op.param is None else rules.ParamScales(ONE, ONE, ONE), recorder)
+    divisors = {(n.input_index, n.what) for n in walk(rs.forward) if isinstance(n, Regime) and n.divisor}
+    return tuple(RegimeRead(*read, divisor=read[:2] in divisors) for read in recorder.reads)
+
+
+def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:
+    env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
+    return evaluate(rs.forward, env)
+
+
+def delta(rs: RuleSet, op, xs: list, dxs: list, p, ctx) -> list:
+    env = _Env(rs, "delta", op, xs, dxs, None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
+    return evaluate(rs.delta, env)
+
+
+def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
+    env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
+    return [_max(evaluate(e, env)) for e in rs.backward]
+
+
+def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
+    if rs.param_activation is None:
+        raise NotImplementedError(f"{op.kind} has no parameter")
+    env = _Env(rs, "param_activation", op, xs, [], None, None, None, lambda: a, lambda: factor)
+    return _one(evaluate(rs.param_activation, env), "param_activation")

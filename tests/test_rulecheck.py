@@ -47,13 +47,13 @@ def test_backward_linear_soundness_tracks_model_positions_and_routing():
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
-                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual"}
+                  "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
+                  "spatial_pool", "spatial_transform", "position_reduce"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"feature_reduce", "position_reduce", "spatial_pool", "spatial_transform", "unfold",
-                          "zero"}
+NOT_YET_MODELLED_KINDS = {"feature_reduce", "unfold", "zero"}
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
@@ -211,12 +211,12 @@ _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read,
 _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
+_REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test_rulelang.py::"
+                   "test_an_activation_registered_at_run_time_has_its_own_rules does")
+
 UNEXERCISED_BRANCHES = {
-    ("tensor_engine/primitives/linear.py", "_positions", "if", '"action_positions" in op.attrs', "true"):
-        ("a declared override no builder sets; the attribute-witness pairs check the Python and Lean answers for it "
-         "(rulecheck_differential_shared, `action_positions`)"),
-    ("tensor_engine/primitives/reshape.py", "Reshape.backward", "if",
-     "any(out.get(axis) > inp.get(axis) for axis in out.axes | inp.axes)", "true"): _ERROR,
+    ("tensor_engine/primitives/act.py", "_registered", "if",
+     "_Registry.rules is None or _Registry.snapshot != ACTIVATIONS", "true"): _REGISTRY_CACHE,
     ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
         _MIX_FIXED_SUM,
@@ -230,12 +230,20 @@ UNEXERCISED_BRANCHES = {
         _MIX_FIXED_SUM,
     ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
     ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
-    ("tensor_engine/rules.py", "_pick", "if", "op.output.name not in means", "true"): _UNRESOLVED,
+    ("tensor_engine/rules.py", "broadcast_mean", "if", "op.output.name not in means", "true"): _UNRESOLVED,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
     ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
+}
+
+# The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
+# (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
+UNEXERCISED_RULE_ARMS: dict = {
+    ("reshape", "backward", "(.le (.var .outputSize) (.var .inputSize))", "false"):
+        "an error path (the rule fails: the output outgrows its input); failing calls are not recorded as queries, and "
+        "the model's `fail` throws the same way",
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model

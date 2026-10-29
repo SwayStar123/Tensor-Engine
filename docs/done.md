@@ -6,6 +6,17 @@
   `Stiefel` / `SpectralBall` compose with DUAL (tested). First-step signals keep their position variances through an
   activation's and a dropout's backward (both had reset them to 1), checked against executed signals behind a
   position selection.
+- **P0.8.2 one source for the rules, first fragment (2026-10-23).** 22 of 40 kinds write their exponent rules once in a
+  rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
+  `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
+  and spatial_pool / spatial_transform enter the Lean model. `Saturate` calls the context's saturate in
+  Python (the piecewise minimum, an Envelope for unordered monomials) and is the ordered choice in Lean: equal on
+  ordered inputs, an upper bound otherwise; the symbolic affine branch (`_LPContext.minimum`), including the LP rows and
+  disjunction, remains Python-only and outside `LangSound`. A negative `Scale` of a multi-term argument raises in
+  Python only.
+  Soundness once for the language (`LangSound.lean`, including a `minimum` case no derivation uses yet), with
+  `GenFwdHyp` for every activation and every identity rule.
+  Remaining: todo P0.8.2.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
