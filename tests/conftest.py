@@ -48,6 +48,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half",
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
     "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
+    "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
+    "test_normalized_stream_depth.py::test_finite_width_offsets_match_the_tangent_rms_replacements",
+    "test_normalized_stream_depth.py::test_kink_coefficient_matches_a_finite_width_monte_carlo",
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
 ))

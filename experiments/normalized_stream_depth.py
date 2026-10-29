@@ -26,7 +26,8 @@ from fractions import Fraction
 
 import numpy as np
 import torch
-from scipy.special import erf
+from scipy.special import erf, gammaln
+from scipy.stats import binom
 
 from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, _ms, _slope_with_se
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
@@ -169,71 +170,172 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
     return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
 
 
-REPLACEMENTS = ("branch", "stream", "overlaps")
+REPLACEMENTS = ("branch_rms", "branch_projection", "stream_rms", "stream_projection", "overlaps")
 
 
-def linear_movement(model, depth: int, replace: Iterable[str] = ()) -> np.ndarray:
-    """First-order (lr -> 0) RMS change of h_0..h_L per unit base lr for a ``build_case`` alpha-half model, by hand:
-    forward, gradient signs, tangent of the sign step. ``replace`` swaps finite-n quantities for their width limits:
-    "branch" the branch RMS (1/sqrt 2) and its projection, "stream" the stream RMS (rho) and its projection, each in the
-    tangent and the gradient; "overlaps" the step overlaps <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
-    replace = set(replace)
-    if replace - set(REPLACEMENTS):
-        raise ValueError(f"unknown replacements {sorted(replace - set(REPLACEMENTS))}")
-    params = {name.removeprefix("params."): value.detach() for name, value in model.named_parameters()}
-    n = params["W_a__0"].shape[0]
+def parameters(model) -> dict[str, torch.Tensor]:
+    """A ``build_case`` model's parameters by name (``W_a__0``, ...), detached."""
+    return {name.removeprefix("params."): value.detach() for name, value in model.named_parameters()}
+
+
+def init_parameters(n: int, depth: int, seed: int) -> dict[str, torch.Tensor]:
+    """Parameters with a ``build_case`` alpha-half model's layout and init law (W_a, W_b ~ N(0, 1/n), steps 1), from a
+    generator seeded by (n, depth, seed). The first sign step depends on W_e and W_out only through their directions."""
+    generator = torch.Generator().manual_seed(int(np.random.SeedSequence([n, depth, seed]).generate_state(1)[0]))
+
+    def normal(*shape, std=1.0):
+        return std * torch.randn(*shape, generator=generator, dtype=D)
+    params = {"W_e__0": normal(n, 1), "W_out__0": normal(1, n)}
+    for l in range(depth):
+        params |= {f"W_a__{l}": normal(n, n, std=n ** -0.5), f"W_b__{l}": normal(n, n, std=n ** -0.5),
+                   f"step__{l}": torch.ones(n, dtype=D)}
+    return params
+
+
+def _rms(x):
+    return x.pow(2).mean(0).sqrt()
+
+
+def _project(x, unit, keep: bool):
+    """x without its component along the unit-RMS vector ``unit``, or x itself if ``keep``."""
+    return x if keep else x - unit * (unit @ x) / len(x)
+
+
+def _sign_step_record(params, depth: int, replace=frozenset()):
+    """Forward of an alpha-half model (parameters by name) and the signs of its first sign step, with the gradient's
+    finite-n RMS and projections replaced as named in ``replace`` (``linear_movement``): per-layer records and h_L."""
     s = depth ** -0.5
     rho = ((1 - s) ** 2 + s ** 2) ** 0.5
-
-    def rms(x):
-        return x.pow(2).mean().sqrt()
-
-    def project(x, unit, name):
-        return x if name in replace else x - unit * (unit @ x) / n
-
-    h = params["W_e__0"][:, 0] / rms(params["W_e__0"][:, 0])
+    h = params["W_e__0"][:, 0] / _rms(params["W_e__0"][:, 0])
     layers = []
     for l in range(depth):
         a = params[f"W_a__{l}"] @ h
         b = params[f"W_b__{l}"] @ torch.relu(a)
-        u = b / rms(b)
+        u = b / _rms(b)
         v = h + s * params[f"step__{l}"] * (u - h)
-        layers.append({"h": h, "a": a, "u": u, "branch": 2 ** -0.5 if "branch" in replace else rms(b),
-                       "stream": rho if "stream" in replace else rms(v)})
-        h = v / rms(v)
+        layers.append({"h": h, "a": a, "u": u, "b": b, "v": v})
+        h = v / _rms(v)
     g = -params["W_out__0"][0]                          # gradient of the objective -W_out h_L
     for l in reversed(range(depth)):
         layer, after = layers[l], layers[l + 1]["h"] if l + 1 < depth else h
-        g_v = project(g, after, "stream") / layer["stream"]
-        g_b = project(s * params[f"step__{l}"] * g_v, layer["u"], "branch") / layer["branch"]
+        g_v = _project(g, after, "stream_projection" in replace) / (
+            rho if "stream_rms" in replace else _rms(layer["v"]))
+        g_b = _project(s * params[f"step__{l}"] * g_v, layer["u"], "branch_projection" in replace) / (
+            2 ** -0.5 if "branch_rms" in replace else _rms(layer["b"]))
         g_a = (layer["a"] > 0) * (params[f"W_b__{l}"].T @ g_b)
         layer |= {"sign_b": torch.sign(g_b), "sign_a": torch.sign(g_a),
                   "sign_step": torch.sign((layer["u"] - layer["h"]) * g_v)}
         g = (1 - s * params[f"step__{l}"]) * g_v + params[f"W_a__{l}"].T @ g_a
+    return layers, h
+
+
+def linear_movement(params, depth: int, replace: Iterable[str] = (),
+                    where: Iterable[str] = ("tangent", "gradient")) -> np.ndarray:
+    """First-order (lr -> 0) RMS change of h_0..h_L per unit base lr of an alpha-half model (``parameters`` of a
+    ``build_case`` model, or ``init_parameters``), by hand: forward, gradient signs, tangent of the sign step.
+    ``replace`` swaps finite-n quantities for their width limits: the branch RMS (1/sqrt 2), the stream RMS (rho) and
+    their projections, in the tangent and/or the gradient (``where``); "overlaps" the tangent's step overlaps
+    <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
+    replace, where = set(replace), set(where)
+    if replace - set(REPLACEMENTS) or where - {"tangent", "gradient"}:
+        raise ValueError(f"unknown replacements {sorted(replace - set(REPLACEMENTS))} or places {sorted(where)}")
+    layers, h = _sign_step_record(params, depth, replace if "gradient" in where else set())
+    if "tangent" not in where:
+        replace &= {"overlaps"}
+    n = h.shape[0]
+    s = depth ** -0.5
+    rho = ((1 - s) ** 2 + s ** 2) ** 0.5
+
     dh, profile = torch.zeros(n, dtype=D), [0.0]
     for l, layer in enumerate(layers):
         overlap = (2 / np.pi) ** 0.5 if "overlaps" in replace else layer["h"].abs().mean()
         mean_relu = (2 * np.pi) ** -0.5 if "overlaps" in replace else torch.relu(layer["a"]).mean()
         da = params[f"W_a__{l}"] @ dh - s * overlap * layer["sign_a"]           # dW_a = -(s/n) sign_a sign(h)^T
         db = params[f"W_b__{l}"] @ ((layer["a"] > 0) * da) - s * mean_relu * layer["sign_b"]
-        du = project(db, layer["u"], "branch") / layer["branch"]
+        du = _project(db, layer["u"], "branch_projection" in replace) / (
+            2 ** -0.5 if "branch_rms" in replace else _rms(layer["b"]))
         step = params[f"step__{l}"]
         dv = dh + s * step * (du - dh) - s * s * layer["sign_step"] * (layer["u"] - layer["h"])
         after = layers[l + 1]["h"] if l + 1 < depth else h
-        dh = project(dv, after, "stream") / layer["stream"]
-        profile.append(float(rms(dh)))
+        dh = _project(dv, after, "stream_projection" in replace) / (
+            rho if "stream_rms" in replace else _rms(layer["v"]))
+        profile.append(float(_rms(dh)))
     return np.array(profile)
 
 
-def linear_movements(n: int, depth: int, seeds: Iterable[int], replacements: Sequence[Sequence[str]]) -> np.ndarray:
-    """``linear_movement`` of h_L, shape (replacements, seeds), on one ``build_case`` model per seed."""
+def linear_movements(n: int, depth: int, seeds: Iterable[int], cases: Sequence[dict]) -> np.ndarray:
+    """``linear_movement`` of h_L, shape (cases, seeds), on one ``build_case`` model per seed; each case holds
+    ``linear_movement``'s keyword arguments (``replace``, ``where``)."""
     seeds = list(seeds)
-    moves = np.zeros((len(replacements), len(seeds)))
+    moves = np.zeros((len(cases), len(seeds)))
     for column, seed in enumerate(seeds):
-        model = build_case(n, depth, seed, "alpha_half")[0]
-        for row, replace in enumerate(replacements):
-            moves[row, column] = linear_movement(model, depth, replace)[-1]
+        params = parameters(build_case(n, depth, seed, "alpha_half")[0])
+        for row, case in enumerate(cases):
+            moves[row, column] = linear_movement(params, depth, **case)[-1]
     return moves
+
+
+def sign_step_movements(params, depth: int, lrs: Sequence[float], flips: bool = True) -> np.ndarray:
+    """RMS change of h_L per unit |lr| after the first sign step, exactly, at each base lr of either sign (a negative lr
+    is the step of the model with W_out flipped). ``flips=False`` keeps the init ReLU masks after the step."""
+    layers, h_last = _sign_step_record(params, depth)
+    n = h_last.shape[0]
+    s = depth ** -0.5
+    lrs = torch.as_tensor(lrs, dtype=D)
+    h = layers[0]["h"][:, None].expand(n, len(lrs))
+    for l, layer in enumerate(layers):
+        a = params[f"W_a__{l}"] @ h - (s / n) * lrs * layer["sign_a"][:, None] * (torch.sign(layer["h"]) @ h)
+        active = (layer["a"] > 0).to(D)
+        r = torch.relu(a) if flips else active[:, None] * a
+        b = params[f"W_b__{l}"] @ r - (s / n) * lrs * layer["sign_b"][:, None] * (active @ r)
+        u = b / _rms(b)
+        v = h + s * (params[f"step__{l}"][:, None] - s * lrs * layer["sign_step"][:, None]) * (u - h)
+        h = v / _rms(v)
+    return (_rms(h - h_last[:, None]) / lrs.abs()).numpy()
+
+
+def kink_samples(n: int, depth: int, seeds: Iterable[int], lrs: Sequence[float], flips: bool = True) -> np.ndarray:
+    """Squared final-stream movements per unit lr on ``init_parameters`` models, shape (1 + 2 len(lrs), seeds): the
+    lr -> 0 limit (``linear_movement``), then each lr, then each -lr."""
+    lrs = list(lrs)
+    columns = []
+    for seed in seeds:
+        params = init_parameters(n, depth, seed)
+        moved = sign_step_movements(params, depth, lrs + [-lr for lr in lrs], flips)
+        columns.append(np.r_[linear_movement(params, depth)[-1], moved] ** 2)
+    return np.array(columns).T
+
+
+def symmetric_kink_fit(samples: np.ndarray, lrs: Sequence[float], resamples: int = 1000, seed: int = 0) -> dict:
+    """Fit y(lr) = (E[m^2(lr) + m^2(-lr)] / (2 E m0^2) - 1) / (2 lr) = k + (k^2/2 + j) lr + O(lr^2), for
+    m = |lr| slope (1 + k |lr| + j lr^2 + ...), as a quadratic in lr by GLS on the seed-bootstrap covariance of the y
+    (``kink_samples`` rows). Averaging +-lr cancels the odd terms in expectation (flipping W_out flips lr). j_se is the
+    SE of the lr coefficient; k's uncertainty in k^2/2 is neglected (about 0.5% of it)."""
+    lrs = np.asarray(lrs, dtype=float)
+    count = len(lrs)
+
+    def slopes(sample):
+        means = sample.mean(axis=1)
+        return ((means[1:count + 1] + means[count + 1:]) / (2 * means[0]) - 1) / (2 * lrs)
+
+    rng = np.random.default_rng(seed)
+    y = slopes(samples)
+    boot = np.array([slopes(samples[:, rng.integers(0, samples.shape[1], samples.shape[1])])
+                     for _ in range(resamples)])
+    design = np.vander(lrs, 3, increasing=True)
+    weight = np.linalg.inv(np.cov(boot, rowvar=False))
+    covariance = np.linalg.inv(design.T @ weight @ design)
+    (k, slope, _), (k_se, slope_se, _) = covariance @ design.T @ weight @ y, np.sqrt(np.diag(covariance))
+    return {"k": float(k), "k_se": float(k_se), "j": float(slope - k * k / 2), "j_se": float(slope_se)}
+
+
+def flip_free_remainder(samples: np.ndarray, lr: float, depth: int) -> tuple[float, float]:
+    """j_x and its delta-method SE from ``kink_samples(n, depth, seeds, [lr], flips=False)``: the lr^2 coefficient of
+    E m^2 / E m0^2 over the +-lr average, (R - 1) / (2 lr^2), plus (3/8) slope^2 with the width-limit slope
+    (``movement_slope_recursion``); at finite n it carries that width's O(1/n) shift."""
+    ratio, error = ratio_of_means((samples[1] + samples[2]) / 2, samples[0])
+    slope = movement_slope_recursion(depth)[-1]
+    return float((ratio - 1) / (2 * lr * lr) + 3 / 8 * slope ** 2), float(error / (2 * lr * lr))
 
 
 def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequence[float]) -> np.ndarray:
@@ -311,35 +413,57 @@ def _half_normal_rule(nodes: int = 96):
 _HALF_NODES, _HALF_WEIGHTS = _half_normal_rule()
 
 
-def _first_step_variances(depth: int, gamma_shift=None, noise_shift=None):
-    """E dH_k^2 / lr^2 (k = 0..L) and the Z-dot coefficients c_k / lr of the first-order width-limit recursion, with
-    `gamma_shift` added to each layer's coefficient on G_{l+1} and `noise_shift` to its fresh noise variance (default 0)."""
-    gamma_shift = np.zeros(depth) if gamma_shift is None else gamma_shift
-    noise_shift = np.zeros(depth) if noise_shift is None else noise_shift
+SCALES = ("branch", "stream", "step", "backward")
+
+
+def _first_step_variances(depth: int, shifts=None, scales=None):
+    """E dH_k^2 / lr^2 (k = 0..L) and the Z-dot coefficients c_k / lr of the first-order width-limit recursion.
+
+    `shifts(l, variance_l, c_l)` returns layer l's additions given its input moments: to its coefficient on G_{l+1},
+    to its fresh noise variance, and the relative change of its W_b sign-step amplitude (mean relu); default none.
+    `scales` maps names in SCALES to per-layer factors (default 1) on the tangent's branch amplitude (1/RMS b), stream
+    amplitude (1/RMS v) and step term (RMS of u - h), and on the gradient's branch amplitude,
+    G_l ~ A G_{l+1} + backward_l B X_l."""
+    scales = scales or {}
+    if set(scales) - set(SCALES):
+        raise ValueError(f"unknown scales {sorted(set(scales) - set(SCALES))}")
+    branch, stream, step, backward = (np.asarray(scales.get(name, np.ones(depth)), dtype=float) for name in SCALES)
     s = depth ** -0.5
     rho = np.sqrt((1 - s) ** 2 + s ** 2)
     a, b = (1 - s) / rho, s / rho
+    mix = np.hypot(a, backward * b)
+    a_back, b_back = a / mix, backward * b / mix               # G_l = a_back_l G_{l+1} + b_back_l X_l, unit variance
+    b_above = np.r_[b_back[1:], b]              # X_{l+1}'s weight in G_{l+1} (c_L: as for a unit layer above)
+    prefix = np.r_[1.0, np.cumprod(a_back)]
     sign_amp = s ** 2 / rho
+    stein = np.sqrt(2) / np.pi                  # E[G sign G'] / (E[G G'] sqrt(pi)); E|Z - H| = 2 / sqrt(pi)
     k = np.arange(depth)
-    beta = np.zeros(depth)
+    g, p, q, reach = (np.zeros(depth) for _ in range(4))   # per layer: G, W_b-sign, step-sign coefficients; transport
     c = np.zeros(depth + 1)
     variance = np.zeros(depth + 1)
     coherent = fresh = 0.0
     for i in range(depth):
-        gamma = c[i] - np.sqrt(2) * s / np.pi + gamma_shift[i]
-        beta[i] = b * gamma
-        noise = (variance[i] + 2 * c[i] ** 2 - 4 * np.sqrt(2) / np.pi * c[i] * s + 2 / np.pi * s ** 2
-                 + noise_shift[i])
-        fresh = a * a * fresh + b * b * noise
+        gamma_shift, noise_shift, sign_shift = shifts(i, variance[i], c[i]) if shifts else (0.0, 0.0, 0.0)
+        gamma = c[i] - stein * s + gamma_shift
+        sign_branch = branch[i] * (1 + sign_shift)
+        g[i] = stream[i] * branch[i] * b * gamma
+        p[i], q[i] = stream[i] * sign_branch * sign_amp, stream[i] * step[i] * sign_amp
+        noise = variance[i] + 2 * c[i] ** 2 - 4 * stein * c[i] * s + 2 / np.pi * s ** 2 + noise_shift
+        fresh = (stream[i] * a) ** 2 * fresh + (stream[i] * branch[i] * b) ** 2 * noise
         lag = i - k[:i]
-        r = a ** lag
-        abs_dz = 2 * _abs_product_moment((r - a ** (lag - 1) * b) / 2)
-        cross = (beta[:i] * beta[i] * r - (beta[:i] + beta[i]) * sign_amp * _SIGN_SOURCE * r
-                 + sign_amp ** 2 * (5 / np.pi + abs_dz) * (2 / np.pi) * np.arcsin(r))
-        own = beta[i] ** 2 - 2 * beta[i] * sign_amp * _SIGN_SOURCE + sign_amp ** 2 * (5 / np.pi + 2)
-        coherent = a * a * coherent + 2 * a * (a ** (lag - 1)) @ cross + own
+        r = prefix[i + 1] / prefix[k[:i] + 1]                  # E[G_{k+1} G_{i+1}]
+        abs_dz = 2 * _abs_product_moment((a ** lag - a ** (lag - 1) * b) / 2)
+        cross = (g[:i] * g[i] * r - (g[:i] * (p[i] + 2 * q[i]) + g[i] * (p[:i] + 2 * q[:i])) * stein * r
+                 + (p[:i] * p[i] / np.pi + 2 * (p[:i] * q[i] + q[:i] * p[i]) / np.pi + q[:i] * q[i] * abs_dz)
+                 * (2 / np.pi) * np.arcsin(r))
+        own = (g[i] ** 2 - 2 * g[i] * (p[i] + 2 * q[i]) * stein + p[i] ** 2 / np.pi + 4 * p[i] * q[i] / np.pi
+               + 2 * q[i] ** 2)
+        coherent = (stream[i] * a) ** 2 * coherent + 2 * stream[i] * a * reach[:i] @ cross + own
+        reach[:i] *= stream[i] * a
+        reach[i] = 1.0
         variance[i + 1] = fresh + coherent
-        c[i + 1] = a * a * c[i] + b * b * (gamma - 3 * np.sqrt(2) * s / np.pi)
+        c[i + 1] = stream[i] * (a * a_back[i] * b_above[i] / b_back[i] * c[i]
+                                + b * b_above[i] * (branch[i] * gamma - stein * s * (sign_branch + 2 * step[i])))
     return variance, c
 
 
@@ -404,9 +528,99 @@ def movement_kink_coefficient(depth: int) -> np.ndarray:
     """
     variance, c = _first_step_variances(depth)
     gamma, noise = _kink_terms(variance[:-1], c[:-1], depth ** -0.5)
-    up = _first_step_variances(depth, gamma, noise)[0]
-    down = _first_step_variances(depth, -gamma, -noise)[0]
+    up, down = (_first_step_variances(depth, lambda l, *_: (sign * gamma[l], sign * noise[l], 0.0))[0]
+                for sign in (1, -1))
     return (up - down)[1:] / (4 * variance[1:])
+
+
+def movement_flip_curvature(depth: int, step: float = 1e-3) -> float:
+    """The ReLU-flip part of j in m_L(lr) = |lr| slope_L (1 + k_L |lr| + j_L lr^2 + ...), width limit (heuristic Z-dot,
+    batch 1): (P - k^2) / 2, P the lr^2 coefficient of m_L^2 / (lr slope_L)^2 with every layer's kink shifts
+    (`_kink_terms`) taken at its kinked input moments and the active units' flips raising the W_b step's mean relu by
+    lr^2 E D^2 / 4 (relative; E relu(U + w) - E[U + w; U > 0] = phi(0) w^2 / 2 for w < 0). The rest of j is the final
+    normalisation's -(3/8) slope_L^2 and the flip-free remainder (docs/research/hdepth_one_step.md). Central
+    differences in lr with `step`; their error is O(step^2)."""
+    s = depth ** -0.5
+    e = s * _STEP_OVERLAP
+
+    def kinked(lr):
+        def shifts(_, variance, c):
+            gamma, noise = _kink_terms(np.array([variance]), np.array([c]), s)
+            move = variance + 2 * c * c + e * e - 4 * c * e / np.sqrt(np.pi)          # E D^2
+            return lr * gamma[0], lr * noise[0], lr * lr * move / 4
+        return _first_step_variances(depth, shifts)[0][-1]
+
+    base, up, down = kinked(0.0), kinked(step), kinked(-step)
+    k = (up - down) / (4 * step * base)
+    return float(((up + down - 2 * base) / (2 * step * step * base) - k * k) / 2)
+
+
+def _branch_factor_moments(width: int | None) -> tuple[float, float]:
+    """n E[a - 1] and n E[(a - 1)^2] for a = 1/(sqrt 2 RMS b) = (X Y)^-1/2: X = 2 chi2_K / n with K ~ Bin(n, 1/2) active
+    units, Y = chi2_n / n; exact at `width` (K >= 3, the rest has probability below 2^-n n^2), leading order if None."""
+    if width is None:
+        return 21 / 8, 7 / 4
+    active = np.arange(3, width + 1)
+    weights = binom.pmf(active, width, 0.5)
+
+    def inverse(dof, power):          # E[chi2_dof^-power]
+        return np.exp(gammaln(dof / 2 - power) - gammaln(dof / 2)) / 2 ** power
+
+    first = weights @ inverse(active, 0.5) * inverse(width, 0.5) * width / np.sqrt(2) / weights.sum()
+    second = weights @ inverse(active, 1.0) * inverse(width, 1.0) * width ** 2 / 2 / weights.sum()
+    return width * (first - 1), width * (second - 2 * first + 1)
+
+
+def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-3) -> dict[str, float]:
+    """Layer-local delta method (heuristic Z-dot, batch 1) for the O(1/n) offset of E m_L^2 at lr -> 0: n times the
+    drop of E m_L^2 / m_inf^2 when ``linear_movement`` replaces one finite-n RMS by its width limit: the branch RMS in
+    the tangent ("branch_tangent") or the gradient ("branch_gradient"), the stream RMS in the tangent ("stream_tangent";
+    in the gradient it rescales every lower gradient and drops nothing).
+
+    Per layer, 1/(sqrt 2 RMS b) = (X Y)^-1/2, X = 2 |relu a|^2 / n (variance 5/n), Y = |b|^2 / (n RMS(relu a)^2)
+    (2/n): mean 1 + 21/(8n), variance 7/(4n), one variable in the tangent and the gradient. Through the mask, X
+    covaries with every mask-weighted average E[M f], relatively 1/n for f free of U and 3/n for the mean relu, so the
+    variable covaries with the log amplitudes of the fresh noise, the G coefficient, the W_b sign step and the
+    gradient's |M Q| by -1/4, -1/2, -3/2, -1/4 over n. rho / RMS v = (1 + 2 s (1 - s) cos(h, u) / rho^2)^-1/2 with
+    E cos^2 = 1/n covaries with the step term's RMS sqrt(1 - cos). `width`: the branch factor's moments exact at that
+    width (`_branch_factor_moments`), the rest at leading order. Central differences with `step`."""
+    s = depth ** -0.5
+    rho2 = (1 - s) ** 2 + s ** 2
+    tilt = 4 * s * s * (1 - s) ** 2 / rho2 ** 2           # n E x^2, rho / RMS v = (1 + x)^-1/2
+    stein = np.sqrt(2) / np.pi
+
+    def variance(layer, **moves):
+        def shifts(l, variance_l, c_l):
+            if l != layer:
+                return 0.0, 0.0, 0.0
+            noise = variance_l + 2 * c_l ** 2 - 4 * stein * c_l * s + 2 / np.pi * s ** 2
+            return (moves.get("gamma", 0.0) * (c_l - stein * s), ((1 + moves.get("noise", 0.0)) ** 2 - 1) * noise,
+                    moves.get("sign", 0.0))
+        scales = {name: 1 + moves.get(name, 0.0) * (np.arange(depth) == layer) for name in SCALES}
+        return _first_step_variances(depth, shifts, scales)[0][-1]
+
+    def derivative(layer, x, y=None):
+        if y is None:
+            return (variance(layer, **{x: step}) - variance(layer, **{x: -step})) / (2 * step)
+        if x == y:
+            return (variance(layer, **{x: step}) + variance(layer, **{x: -step}) - 2 * variance(layer)) / step ** 2
+        return sum(i * j * variance(layer, **{x: i * step, y: j * step}) for i in (1, -1) for j in (1, -1)) / (
+            4 * step * step)
+
+    mean, second = _branch_factor_moments(width)
+    covariances = {"noise": -1 / 4, "gamma": -1 / 2, "sign": -3 / 2}
+    drops = dict.fromkeys(("branch_tangent", "branch_gradient", "stream_tangent"), 0.0)
+    for layer in range(depth):
+        both = derivative(layer, "branch", "backward")
+        for name, own in (("branch_tangent", "branch"), ("branch_gradient", "backward")):
+            drops[name] += (mean * derivative(layer, own) + second * (derivative(layer, own, own) / 2 + both)
+                            + sum(c * derivative(layer, own, x) for x, c in covariances.items())
+                            - (derivative(layer, own, "backward") + (own == "backward") * derivative(layer, own)) / 4)
+        drops["stream_tangent"] += (3 / 8 * tilt * derivative(layer, "stream")
+                                    + tilt / 8 * derivative(layer, "stream", "stream")
+                                    + s * (1 - s) / (2 * rho2) * derivative(layer, "stream", "step"))
+    base = _first_step_variances(depth)[0][-1]
+    return {name: float(value / base) for name, value in drops.items()}
 
 
 DEPTH_CORRECTIONS = ("amplitude", "zdot", "fresh", "overlap", "abs_correlation")
