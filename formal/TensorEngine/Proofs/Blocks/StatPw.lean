@@ -98,7 +98,7 @@ theorem block_master_stat_pw (P : BlockPW S) (K N : ℕ)
   -- the parameter and its limit
   have hθ := thetaHatPW_cvp (eMat S) (eTr S) (eσ S) hφ hψ
     (pivotsOK_of_rankStable (eMat S) (eTr S) (eσ S) (by rw [he, heψ]; exact hRS) K') (kinksOK_of_block P hKO)
-    K' le_rfl
+    K' le_rfl le_rfl
   rw [he, heψ] at hθ
   have hK := kinkAt_star (eMat S) (eTr S) (eσ S) hφ (kinksOK_of_block P hKO) (le_refl K')
   have hst : ∀ (s : Fin K') (q : Fin 2), LocReg (fun θ e => stG (eMat S) (eTr S) (eσ S) (eφ S) K' θ e s q)
