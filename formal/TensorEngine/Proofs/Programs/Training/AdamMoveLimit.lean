@@ -73,7 +73,7 @@ theorem thetaStarA_zero {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x
     `φ(h^t(x)) − φ(h^a(x))` over the width converges to its row-program limit at `thetaStarA`. -/
 theorem adamT_featureMove_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ : ℝ}
     (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hℓ : ∀ b, Continuous (dloss b)) {η ε β₁ β₂ : ℝ}
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ)
     (H : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
     (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) → P F →
       LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs))
@@ -97,14 +97,14 @@ theorem adamT_featureMove_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ �
   rw [Ops.meanSquare_eq]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
-  rw [hid_eq_hu, hid_eq_hu, (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂.le hβ₂'.le ξs E t i).1,
-    (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂.le hβ₂'.le ξs E a i).1]
+  rw [hid_eq_hu, hid_eq_hu, (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E t i).1,
+    (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E a i).1]
 
 /-- The mean square of `φ(Z_a) − φ(Z_b)` is positive iff they differ on a set of positive measure (the integrand is
     bounded by the drift bound `rsA_one_drift`). -/
 private lemma integral_sq_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : Continuous φ)
     (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ') (hη : 0 ≤ η) (hε : 0 ≤ ε) (hβ₁ : 0 ≤ β₁)
-    (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (a b : ℕ) :
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (a b : ℕ) :
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔
       0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x) ≠
@@ -117,8 +117,8 @@ private lemma integral_sq_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β₂ 
   have hstep : ∀ r, |Z a r - Z b r| ≤ D a + D b := fun r =>
     (abs_sub_le _ (Z 0 r) _).trans (by
       rw [abs_sub_comm (Z 0 r)]
-      exact add_le_add (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hε hη a θ r).1
-        (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hε hη b θ r).1)
+      exact add_le_add (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη a θ r).1
+        (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη b θ r).1)
   have hint : Integrable (fun r => (φ (Z a r) - φ (Z b r)) ^ 2) (stdPi (d + 1)) := by
     refine Integrable.of_bound (((hZm _).sub (hZm _)).pow_const 2).aestronglyMeasurable
       ((Lφ * (D a + D b)) ^ 2) (Eventually.of_forall fun r => ?_)
@@ -131,15 +131,15 @@ private lemma integral_sq_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β₂ 
   simp [Function.support, sub_eq_zero, Z]
 
 /-- The limit mean-square movement of the hidden feature at step `t+1` (batch 1, one repeated input `x ≠ 0`, any
-    `d`) is positive exactly when `θ t ≠ 0` or (`β₁ > 0` and an earlier `θ q ≠ 0`). -/
+    `d`, β₁ = 0 if β₂ = 0) is positive exactly when `θ t ≠ 0` or (`β₁ > 0` and an earlier `θ q ≠ 0`). -/
 theorem adam_moving_meanSquare_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : TailAct φ φ')
     (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ') (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (t : ℕ) :
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔
       (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) :=
-  (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂ hβ₂' θ (t + 1) t).trans
-    (adam_moving_event_iff hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
+  (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ (t + 1) t).trans
+    (adam_moving_event_iff hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t)
 
 /-- The limit mean-square cumulative movement `φ(Z_t) − φ(Z_0)` of the hidden feature (batch 1, one repeated input
     `x ≠ 0`, any `d`) is positive exactly when some `θ q ≠ 0`, `q < t`. -/
@@ -148,7 +148,7 @@ theorem adam_cumulative_meanSquare_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β�
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔ ∃ q < t, θ q ≠ 0 :=
-  (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂ hβ₂' θ t 0).trans
+  (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂.le hβ₂' (fun h => absurd h hβ₂.ne') θ t 0).trans
     (adam_cumulative_moving_event_iff hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
 
 /-- **The executed Adam run's hidden features move exactly when the limit loss derivatives allow it** (batch 1, one
@@ -177,11 +177,11 @@ theorem adam_feature_moves_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ �
           - φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c ∧
       (0 < c ↔ ∃ q ≤ t, thetaStarA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) q ≠ 0) :=
   ⟨⟨_, integral_nonneg fun _ => sq_nonneg _,
-    adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
+    adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂.le hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
       (fun s _ _ hs => hP s (by omega)) t.le_succ x le_rfl,
-    adam_moving_meanSquare_pos_iff hφ hlip hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ t⟩,
+    adam_moving_meanSquare_pos_iff hφ hlip hφ' hx hη hε hβ₁ hβ₁' hβ₂.le hβ₂' (fun h => absurd h hβ₂.ne') _ t⟩,
    ⟨_, integral_nonneg fun _ => sq_nonneg _,
-    adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
+    adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂.le hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
       (fun s _ _ hs => hP s (by omega)) (Nat.zero_le _) x le_rfl,
     (adam_cumulative_meanSquare_pos_iff hφ hlip hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ (t + 1)).trans
       (by simp only [Nat.lt_succ_iff])⟩⟩
@@ -223,6 +223,20 @@ theorem adam_feature_moves_pos_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → �
   moves_pos_of_iff (by rwa [thetaStarA_zero hlip])
     (adam_feature_moves_of_rule hφ hlip hφ' hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t P hrule hP)
 
+/-- SiLU is 5/4-Lipschitz. -/
+private lemma silu_lip : ∀ a b : ℝ, |Ops.silu a - Ops.silu b| ≤ 5 / 4 * |a - b| :=
+  abs_sub_le_of_deriv Coefficients.silu_sups.1 Coefficients.silu_sups.2.1
+
+/-- ReLU and its shipped derivative are the two-slope pair `(1, 0)`. -/
+private lemma relu_eq : (Ops.relu : ℝ → ℝ) = TrainNoAtom.twoSlope 1 0 := funext fun z => by
+  unfold Ops.relu TrainNoAtom.twoSlope TrainNoAtom.slope
+  split_ifs with h
+  · simp [max_eq_left h.le]
+  · simp [max_eq_right (not_lt.1 h)]
+
+private lemma reluVjp_eq : (Ops.reluVjp 1 : ℝ → ℝ) = TrainNoAtom.slope 1 0 := funext fun z => by
+  simp [Ops.reluVjp, TrainNoAtom.slope]
+
 /-- SiLU: the executed Adam run's hidden-feature movement at step `t+1` converges to `c ≥ 0`, positive exactly under
     the `thetaStarA` condition (batch 1, one repeated input, any `d`); the movement from initialisation after `t+1`
     steps converges to `c ≥ 0`, positive iff some `θ*_q ≠ 0`, `q ≤ t`. No bound uniform in `t`. -/
@@ -241,8 +255,7 @@ theorem silu_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂
           - Ops.silu (hid (trajA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c ∧
       (0 < c ↔ ∃ q ≤ t, thetaStarA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) q ≠ 0) := by
   have hm : Measurable fun z : ℝ => Ops.siluVjp 1 z := by simp only [ActLower.siluVjp_one]; fun_prop
-  exact adam_feature_moves_of_rule tailAct_silu
-    (abs_sub_le_of_deriv Coefficients.silu_sups.1 Coefficients.silu_sups.2.1) hm hℓ hx hη hε hβ₁ hβ₁' hβ₂
+  exact adam_feature_moves_of_rule tailAct_silu silu_lip hm hℓ hx hη hε hβ₁ hβ₁' hβ₂
     hβ₂' t (fun _ => True) (fun _ _ hF _ => hF.comp Coefficients.silu_sups.2.2) (fun _ _ => trivial)
 
 /-- Exact GELU: the executed Adam run's hidden-feature movement at step `t+1` converges to `c ≥ 0`, positive exactly
@@ -287,18 +300,11 @@ theorem relu_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {M η ε β₁ β�
         Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
           - Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c ∧
       (0 < c ↔ ∃ q ≤ t, thetaStarA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) q ≠ 0) := by
-  have e1 : (Ops.relu : ℝ → ℝ) = TrainNoAtom.twoSlope 1 0 := funext fun z => by
-    unfold Ops.relu TrainNoAtom.twoSlope TrainNoAtom.slope
-    split_ifs with h
-    · simp [max_eq_left h.le]
-    · simp [max_eq_right (not_lt.1 h)]
-  have e2 : (Ops.reluVjp 1 : ℝ → ℝ) = TrainNoAtom.slope 1 0 := funext fun z => by
-    simp [Ops.reluVjp, TrainNoAtom.slope]
-  rw [e1, e2]
+  rw [relu_eq, reluVjp_eq]
   have hatom := (TrainNoAtom.adamT_limit_twoSlope_le 1 0 η ε β₁ β₂ M dloss 1 (fun _ => x) (t + 1) one_pos hℓ
     ((abs_nonneg _).trans (hM 0 0)) (fun p _ => TrainNoAtom.thetaStarA_bound hM p)
     (fun _ _ => hx) hβ₁ hβ₁' hβ₂ hβ₂' hε hlip).1
-  exact adam_feature_moves_of_rule (e1 ▸ e2 ▸ tailAct_relu) (TrainNoAtom.twoSlope_lipschitz 1 0)
+  exact adam_feature_moves_of_rule (relu_eq ▸ reluVjp_eq ▸ tailAct_relu) (TrainNoAtom.twoSlope_lipschitz 1 0)
     (TrainNoAtom.slope_measurable 1 0) hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t
     (fun F => stdPi (d + 1) {r | F (thetaStarA (TrainNoAtom.twoSlope 1 0) (TrainNoAtom.slope 1 0) dloss η ε β₁ β₂ 1
       fun _ => x) r = 0} = 0)
@@ -321,7 +327,7 @@ theorem silu_adam_feature_moves_pos {dloss : ℕ → ℝ → ℝ} {η ε β₁ �
       (fun n E => Ops.meanSquare n (fun i =>
         Ops.silu (hid (trajA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
           - Ops.silu (hid (trajA Ops.silu (Ops.siluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E t).U x i))) c) :=
-  moves_pos_of_iff (by rwa [thetaStarA_zero (abs_sub_le_of_deriv Coefficients.silu_sups.1 Coefficients.silu_sups.2.1)])
+  moves_pos_of_iff (by rwa [thetaStarA_zero silu_lip])
     (silu_adam_feature_moves hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t)
 
 /-- Exact GELU: the executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`: the mean square of
@@ -357,8 +363,7 @@ theorem relu_adam_feature_moves_pos {dloss : ℕ → ℝ → ℝ} {M η ε β₁
       (fun n E => Ops.meanSquare n (fun i =>
         Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
           - Ops.relu (hid (trajA Ops.relu (Ops.reluVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E t).U x i))) c) :=
-  moves_pos_of_iff (by rwa [thetaStarA_zero (Lφ := 1) fun a b => by
-      simpa only [Ops.relu_real, one_mul] using abs_max_sub_max_le_abs a b 0])
+  moves_pos_of_iff (by rwa [thetaStarA_zero (relu_eq ▸ TrainNoAtom.twoSlope_lipschitz 1 0)])
     (relu_adam_feature_moves hℓ hM hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t hlip)
 
 end TensorEngine.Programs.Training
