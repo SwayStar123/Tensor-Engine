@@ -36,6 +36,15 @@ lemma eg_momStar {K k b : ℕ} (hk : k ≤ K) (hb : b < k) :
 
 variable {φ ψ}
 
+/-- The coordinates of the limit row map of a jointly pseudo-Lipschitz program are pseudo-Lipschitz. -/
+lemma plx_eg_zG (hφ : JointPL φ) {K : ℕ} (θ : ParG K) (b : ℕ) : Plx fun ξ => eg (zG mat tr σ φ K θ ξ) b := by
+  by_cases hK : b < K
+  · simp only [eg, dif_pos hK]
+    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM mat tr σ φ hφ θ (Programs.pseudoLipschitz_coord ⟨b, hK⟩))
+    exact LocPL.of_pl hpl
+  · simp only [eg, dif_neg hK]
+    exact plx_const 0
+
 /-- **LLN for row functionals of a frozen program's rows**: if the events Z are pseudo-Lipschitz in the row, then for
     `GenPL` functionals q_e and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i, Z(row i))) → E f(q(limit row, Z(limit row))),
     with no rank hypothesis (the frozen program is moment-free). -/

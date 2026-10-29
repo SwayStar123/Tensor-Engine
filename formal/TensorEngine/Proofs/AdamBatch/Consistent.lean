@@ -9,6 +9,7 @@
    the limit of the program whose earlier outer functions are already defined, using that the limit of the
    instructions an event reads depends only on the earlier outer functions (`star_agree`, from
    `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.AdamBatch.OuterDefs
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 import TensorEngine.Proofs.Programs.Adam.OuterRec
@@ -261,15 +262,8 @@ section Reg
 variable {c : Cfg d} (hc : Reg c) (T : ℕ) {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs)
 include hc hF hG
 
-lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b := by
-  unfold uStar eg
-  by_cases hK : b < K c.B d T
-  · simp only [dif_pos hK]
-    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
-      (jointPL_idealPhi hc hF hG) (thStar c T Fs Gs) (Programs.pseudoLipschitz_coord ⟨b, hK⟩))
-    exact LocPL.of_pl hpl
-  · simp only [dif_neg hK]
-    exact plx_const 0
+lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b :=
+  plx_eg_zG (aMat c.B d T) (aTr d) (fun _ => 1) (jointPL_idealPhi hc hF hG) _ b
 
 lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
   plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)

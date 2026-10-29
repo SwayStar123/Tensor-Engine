@@ -7,6 +7,7 @@
    Lipschitz outer functions exists (`exists_consistent`): Of o t is defined by recursion over the event index of
    its slot (`EventRec.star`), each from the limit of the program whose earlier outer functions are already defined
    (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Mirrors `AdamMlp.Consistent`. -/
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.AttentionAdam.OuterForms
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
@@ -175,15 +176,8 @@ section Reg
 variable {c : Cfg S d} (hc : Reg c) (T : ℕ) {Of : OuterFns S} (hO : OuterPL Of)
 include hc hO
 
-lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Of ξ b := by
-  unfold uStar eg
-  by_cases hK : b < K S d T
-  · simp only [hK, ↓reduceDIte]
-    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c Of)
-      (jointPL_idealPhi hc hO) (thStar c T Of) (Programs.pseudoLipschitz_coord ⟨b, hK⟩))
-    exact LocPL.of_pl hpl
-  · simp only [hK, ↓reduceDIte]
-    exact plx_const 0
+lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Of ξ b :=
+  plx_eg_zG (aMat S d T) (aTr S d) (fun _ => 1) (jointPL_idealPhi hc hO) _ b
 
 lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Of ξ e :=
   plx_idealZ hc hO (U := uStar c T Of) (M := fun _ => mStar c T Of) (plx_uStar hc T hO) (fun _ => plx_const _) e
