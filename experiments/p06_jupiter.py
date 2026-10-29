@@ -5,8 +5,11 @@ import argparse
 import json
 import math
 import os
+import shlex
 import subprocess
 import sys
+import tarfile
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +26,12 @@ RUN_HOURS = {("lora", 256): 0.4, ("lora", 512): 0.8, ("lora", 1024): 1.6,
              ("rank", "width"): 0.7, ("rank", "depth"): 0.7,
              ("frontier", 600): 0.5, ("frontier", 2000): 1.5,
              ("mhc", 600): 0.6, ("mhc", 2000): 1.8}
+# pack.sbatch runs 4 tasks concurrently (one per GPU), so an array element lasts as long as its longest task.
+# Tasks have no checkpoint and ignore pack.sbatch's SIGUSR1 (10 min before the 12 h limit), which kills them;
+# the estimates must therefore stay far below the limit, and write_tasks refuses a task past this bound.
+MAX_TASK_HOURS = 11.0
+CIFAR_URL = "https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz"
+TINYSTORIES = ("roneneldan/TinyStories", "TinyStoriesV2-GPT4-valid.txt")
 
 
 @dataclass(frozen=True)
@@ -94,26 +103,46 @@ def selected(value: str) -> tuple[str, ...]:
     return names
 
 
-def release_root() -> Path:
+def _require_env(name: str) -> str:
     try:
-        return Path(os.environ["RELEASE_ROOT"])
+        return os.environ[name]
     except KeyError as error:
-        raise RuntimeError("RELEASE_ROOT is required") from error
+        raise RuntimeError(f"{name} is required: export it as for the other release stages "
+                           "(experiments/release/slurm/env.sh)") from error
+
+
+def release_root() -> Path:
+    return Path(_require_env("RELEASE_ROOT"))
+
+
+def release_python() -> str:
+    """The `release_python` array of env.sh as a shell command: tasks run on the host under pack.sbatch, so
+    the interpreter is the release venv's (inside the container when `RELEASE_CONTAINER` is set), never the
+    generating shell's `python`."""
+    python = f"{_require_env('RELEASE_VENV')}/bin/python"
+    container = os.environ.get("RELEASE_CONTAINER")
+    return shlex.join(["apptainer", "exec", "--nv", container, python] if container else [python])
 
 
 def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+    python = release_python()
     total = 0
     for name in names:
         path = out_dir / f"p06_{name}.txt"
-        lines = [f"python -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
+        lines = [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         nodes = math.ceil(len(lines) / 4)
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
+        longest = max(_run_hours(name, task) for task in MATRIX[name])
+        if longest > MAX_TASK_HOURS:
+            raise ValueError(f"{name}: a task estimated at {longest} h exceeds {MAX_TASK_HOURS} h")
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
         print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1} experiments/release/slurm/pack.sbatch {path} 4")
         total += len(lines)
     print(f"total: {total} tasks")
+    print("before submitting, on the login node (compute nodes are offline): "
+          f"{python} -m experiments.p06_jupiter prefetch")
 
 
 def _arg(task, name):
@@ -141,12 +170,42 @@ def run_task(name: str, identifier: str) -> int:
     if done.exists() and _validate_shard(name, task, _load(root / f"{identifier}.jsonl")):
         return 0
     shard = root / f"{identifier}.jsonl"
+    # A killed task leaves a partial shard: the scripts append cell by cell and skip cells already in --out, so
+    # the rerun resumes it, and only a clean exit plus a full validation writes the done marker.
     command = [sys.executable, "-m", f"experiments.{task.script}", *task.args, "--out", str(shard)]
     result = subprocess.run(command, check=False)
     if result.returncode == 0:
         _validate_shard(name, task, _load(shard))
         done.touch()
     return result.returncode
+
+
+def prefetch() -> int:
+    """Fetch the datasets the tasks read (login node: compute nodes are offline) and check every input."""
+    from experiments import tinystories
+    from experiments import xarch_common as xc
+    if not (xc.data_root() / "cifar-10-batches-py").is_dir():
+        xc.data_root().mkdir(parents=True, exist_ok=True)
+        archive, _ = urllib.request.urlretrieve(CIFAR_URL)
+        with tarfile.open(archive) as tar:
+            tar.extractall(xc.data_root(), filter="data")
+    try:
+        tinystories.path()
+    except FileNotFoundError:
+        from huggingface_hub import hf_hub_download
+        hf_hub_download(TINYSTORIES[0], TINYSTORIES[1], repo_type="dataset")
+    xc.dataset("cifar")
+    xc.dataset("stories")
+    sizes = {(int(_arg(task, "--width")), int(_arg(task, "--depth"))) for task in MATRIX["lora"]}
+    missing = sorted(size for size in sizes if not xc.base_path(*size).exists())
+    for depth in sorted({depth for _, depth in missing}):
+        widths = ",".join(str(width) for width, d in missing if d == depth)
+        print(f"missing LoRA bases in {xc.BASES}; pretrain them on a GPU node: "
+              f"python -m experiments.xarch_pretrain --widths {widths} --depth {depth}")
+    if missing:
+        return 1
+    print("prefetch complete")
+    return 0
 
 
 def _load(path: Path) -> list[dict]:
@@ -205,7 +264,7 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
             high = [max(expected) + spacing * i for i in range(1, 4)]
             extra = actual - expected
             valid_extra = any(extra == set(side[:n]) for side in (low, high) for n in range(4))
-            valid = valid and valid_extra and len(actual) == len(rows)
+            valid = valid and valid_extra and expected <= actual and len(actual) == len(rows)
             expected_batch = TASKS[task_name].batch_size
             valid = valid and all(row.get("batch_size") == expected_batch and row.get("wd") == 0.0
                                   for row in rows)
@@ -706,6 +765,7 @@ def main(argv=None) -> int:
     run = sub.add_parser("run")
     run.add_argument("experiment", choices=EXPERIMENTS)
     run.add_argument("task_id")
+    sub.add_parser("prefetch")
     gather = sub.add_parser("collect")
     gather.add_argument("--experiments", default=",".join(EXPERIMENTS))
     args = parser.parse_args(argv)
@@ -714,6 +774,8 @@ def main(argv=None) -> int:
         return 0
     if args.command == "run":
         return run_task(args.experiment, args.task_id)
+    if args.command == "prefetch":
+        return prefetch()
     collect(selected(args.experiments))
     return 0
 

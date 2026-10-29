@@ -1,9 +1,16 @@
 import json
 import math
+import shlex
 from pathlib import Path
 import pytest
 
 from experiments import p06_jupiter as p06
+
+
+@pytest.fixture(autouse=True)
+def release_env(monkeypatch):
+    monkeypatch.setenv("RELEASE_VENV", "/scratch/my venv")
+    monkeypatch.delenv("RELEASE_CONTAINER", raising=False)
 
 
 def test_task_lists_are_deterministic_and_unique(tmp_path):
@@ -15,7 +22,7 @@ def test_task_lists_are_deterministic_and_unique(tmp_path):
         b = (second / f"p06_{name}.txt").read_text().splitlines()
         assert a == b
         assert len(a) == len(set(a)) == len(p06.MATRIX[name])
-        assert a[0].endswith(f"run {name} 0000")
+        assert a[0] == f"'/scratch/my venv/bin/python' -m experiments.p06_jupiter run {name} 0000"
 
     for name in ("hyperp", "rank"):
         for task in p06.MATRIX[name]:
@@ -506,3 +513,60 @@ def test_environment_data_roots(monkeypatch, tmp_path):
     shard.parent.mkdir(parents=True)
     shard.write_bytes(b"x")
     assert Path(tinystories.path()) == shard
+
+
+def test_task_lines_use_the_release_interpreter(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_CONTAINER", "/scratch/release.sif")
+    p06.write_tasks(tmp_path, ("rank",))
+    line = (tmp_path / "p06_rank.txt").read_text().splitlines()[0]
+    assert shlex.split(line)[:5] == ["apptainer", "exec", "--nv", "/scratch/release.sif",
+                                     "/scratch/my venv/bin/python"]
+    monkeypatch.delenv("RELEASE_VENV")
+    with pytest.raises(RuntimeError, match="RELEASE_VENV is required"):
+        p06.write_tasks(tmp_path, ("rank",))
+
+
+def test_write_tasks_refuses_a_task_that_cannot_finish_in_the_job(tmp_path, monkeypatch):
+    monkeypatch.setitem(p06.RUN_HOURS, ("rank", "width"), 12.0)
+    with pytest.raises(ValueError, match="exceeds"):
+        p06.write_tasks(tmp_path, ("rank",))
+
+
+def test_missing_release_root_names_the_variable(monkeypatch):
+    monkeypatch.delenv("RELEASE_ROOT", raising=False)
+    with pytest.raises(RuntimeError, match="RELEASE_ROOT is required"):
+        p06.release_root()
+
+
+def test_partial_hyperp_shard_is_not_valid():
+    task = p06.MATRIX["hyperp"][0]
+    spacing = float(p06._arg(task, "--spacing"))
+    from experiments.xarch_common import TASKS
+    from experiments.xarch_transfer import OFFSETS
+    axis = task.args[task.args.index("--axis") + 1]
+    fixed = "depth" if axis == "width" else "width"
+    def row(offset):
+        return {"task": p06._arg(task, "--task"), "method": p06._arg(task, "--methods"),
+                axis: int(p06._arg(task, "--values")), fixed: int(p06._arg(task, f"--{fixed}")),
+                "seed": int(p06._arg(task, "--seeds")), "steps": int(p06._arg(task, "--steps")),
+                "lr": 2.0 ** (TASKS[p06._arg(task, "--task")].centre[p06._arg(task, "--methods")] + offset * spacing),
+                "batch_size": TASKS[p06._arg(task, "--task")].batch_size, "wd": 0.0}
+    assert p06._validate_shard("hyperp", task, [row(o) for o in OFFSETS])
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("hyperp", task, [row(o) for o in OFFSETS[:-1]])
+
+
+def test_prefetch_downloads_only_what_is_missing_and_reports_bases(tmp_path, monkeypatch, capsys):
+    from experiments import tinystories, xarch_common as xc
+    monkeypatch.setenv("TE_DATA", str(tmp_path / "data"))
+    monkeypatch.setattr(xc, "BASES", tmp_path / "bases")
+    (tmp_path / "data/cifar-10-batches-py").mkdir(parents=True)
+    monkeypatch.setattr(tinystories, "path", lambda: "present")
+    monkeypatch.setattr(xc, "dataset", lambda name: None)
+    monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: pytest.fail("cifar re-downloaded"))
+    assert p06.prefetch() == 1
+    assert "--widths 256,512,1024 --depth 4" in capsys.readouterr().out
+    (tmp_path / "bases").mkdir()
+    for width in (256, 512, 1024):
+        (tmp_path / f"bases/gpt_w{width}_d4.pt").touch()
+    assert p06.prefetch() == 0
