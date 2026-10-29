@@ -132,10 +132,7 @@ class Infeasible(DerivationError):
 
     @property
     def reason(self) -> str:
-        conflict = self.conflict
-        if conflict is not None:
-            return f"{self._reason}; {conflict}"
-        return self._reason if self._unnamed is None else f"{self._reason}; no conflict is named: {self._unnamed}"
+        return _infeasible_reason(self._reason, self.conflict, self._unnamed)
 
     def _text(self) -> str:
         try:
@@ -150,6 +147,26 @@ class Infeasible(DerivationError):
         self._text()
         return type(self), (self._reason, self._axis), {"_conflict": self._conflict, "_failure": self._failure,
                                                         "_unnamed": self._unnamed}
+
+
+def _infeasible_reason(message: str, conflict: Conflict | None, unnamed: str | None) -> str:
+    if conflict is not None:
+        return f"{message}; {conflict}"
+    return message if unnamed is None else f"{message}; no conflict is named: {unnamed}"
+
+
+@dataclass(frozen=True)
+class DesiderataConflict:
+    """A ray where stability proves the stated desiderata infeasible: the infeasibility's message, its `Conflict` (or
+    why none is named, ``unnamed``) and the note on `Frozen` splits (`_frozen_note`)."""
+    message: str
+    conflict: Conflict | None
+    unnamed: str | None = None
+    frozen: str = ""
+
+    def __str__(self) -> str:
+        reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
+        return f"the stated desiderata conflict with stability ({reason}){self.frozen}"
 
 
 class Unbounded(DerivationError):
@@ -196,11 +213,15 @@ class Build:
     forward_attainment: dict
     imposed: tuple[tuple[frozenset[str], Desideratum], ...]
     pruning: Pruning
-    context: _LPContext | None = field(compare=False)   # what `splits` are made from, on first use (None: no terms)
+    # what `splits` are made from, on first use (`_LPContext`): the bound variables' terms, those on `Frozen` rows, and
+    # the exact minimums' pieces
+    terms: dict = field(compare=False)
+    frozen_terms: frozenset = field(compare=False)
+    pieces: dict = field(compare=False)
 
     @cached_property
     def _splits(self) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
-        return ((), ()) if self.context is None else _term_splits(self.desiderata, self.context)
+        return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces)
 
     @property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -285,7 +306,7 @@ class Derivation(DesiderataReport):
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
-    desiderata_conflicts: dict[str, str] = field(default_factory=dict)  # rays where stability proves them infeasible
+    desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
@@ -559,10 +580,16 @@ def _bound(v: Var) -> bool:
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
 
-def _nonpositive(expr: Affine) -> bool:
-    """Whether ``expr`` <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound variables (each
-    <= 1) plus a constant <= 1."""
-    return all(c > 0 and _bound(v) for v, c in expr.coeffs) and expr.const.le(ONE)
+def _nonpositive(expr: Affine, minus: Affine | None = None) -> bool:
+    """Whether ``expr`` (minus ``minus``) <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound
+    variables (each <= 1) plus a constant <= 1. Read off the coefficients, without building the difference."""
+    rest = dict(minus.coeffs) if minus is not None else {}
+    for v, c in expr.coeffs:
+        difference = c - rest.pop(v, 0)
+        if difference < 0 or (difference > 0 and not _bound(v)):
+            return False
+    const = expr.const if minus is None else expr.const + -minus.const
+    return all(c < 0 and _bound(v) for v, c in rest.items()) and const.le(ONE)
 
 
 def _pruned(desiderata: list[Desideratum]) -> Pruning:
@@ -571,13 +598,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
     def implies(a: Affine, b: Affine) -> bool:
-        """`_nonpositive` of b - a, read off the coefficients without building it."""
-        rest = dict(a.coeffs)
-        for v, c in b.coeffs:
-            difference = c - rest.pop(v, 0)
-            if difference < 0 or (difference > 0 and not _bound(v)):
-                return False
-        return all(c < 0 and _bound(v) for v, c in rest.items()) and (b.const + -a.const).le(ONE)
+        return _nonpositive(b, a)
 
     current = list(desiderata)
     steps = []
@@ -638,6 +659,8 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     if not terms:
         return None
     v = Affine.var(var)
+    if var in ctx.terms:      # a second term list would leave the first's rows unsplit
+        raise DerivationError(f"{var} is bound twice")
     ctx.terms[var] = terms
     if ctx.frozen:
         ctx.frozen_terms.add(var)
@@ -970,11 +993,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
-                 context=ctx)
+                 terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces))
 
 
-def _term_splits(desiderata: tuple[Desideratum, ...],
-                 ctx: _LPContext) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
+def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
+                 pieces: dict[Var, tuple]) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms
     (otherwise only rows below it bound it, and a loose one meets the alternative), and so on through those terms and
     the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are (`_pruned`). Every point of the
@@ -992,16 +1015,16 @@ def _term_splits(desiderata: tuple[Desideratum, ...],
         if v in seen:
             continue
         seen.add(v)
-        if v in ctx.terms:
-            alternatives = tuple(Affine.var(v) - term for term in ctx.terms[v])
+        if v in terms:
+            alternatives = tuple(Affine.var(v) - term for term in terms[v])
             found.append(Desideratum("stability", alternatives, f"{v} attains one of its terms"))
-            if v in ctx.frozen_terms:
+            if v in frozen_terms:
                 frozen.add(found[-1].why)
         else:
-            alternatives = ctx.pieces.get(v, ())
+            alternatives = pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
     kept = _pruned(found).after
-    late = tuple(d for d in kept if d.why in frozen)
+    late = tuple(d for d in kept if d.why in frozen)      # a split's why names its variable: unique, kept by pruning
     return tuple(d for d in kept if d.why not in frozen) + late, late
 
 
@@ -1143,8 +1166,8 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     multi-axis diagnostics) returns that solution or raises its failure: the key is the exact content of every input
     (rows, variables, order, axis, pins, desiderata: frozen dataclasses of Fractions) but the rows' reasons, so a hit
     is the same LP (its certificates carry the first call's reasons), and a copy is returned (callers add entries to
-    the solution). The memo lives for the one `derive` call (`_solve_memo`);
-    outside `derive`, nothing is remembered.
+    the solution). An infeasible solve is keyed by the reasons too: its conflict names the rows. The memo lives for the
+    one `derive` call (`_solve_memo`); outside `derive`, nothing is remembered.
     """
     def run() -> dict[Var, Fraction]:
         certificates = _solve_certificates.get()
@@ -1199,27 +1222,33 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     if memo is None:
         return run()
     key = _memo_key(rows, variables, order, axis, pinned, desiderata)
+    named = (key, tuple(str(why) for _, why in rows))      # an infeasibility's conflict names its rows: kept by reason
     certificates, requests = _solve_certificates.get(), _branch_requests.get()
     failure = None
-    if key not in memo:
+    hit = key if key in memo else named if named in memo else None
+    if hit is None:
         before = len(certificates) if certificates is not None else 0
         asked = len(requests) if requests is not None else 0
+        hit = key
         try:
             outcome = run()
-        except (CaseSplitLimitError, Infeasible, Unbounded) as error:
+        except (CaseSplitLimitError, Unbounded) as error:
             outcome = failure = error
-        memo[key] = (outcome, [] if certificates is None else certificates[before:],
+        except Infeasible as error:
+            outcome = failure = error
+            hit = named
+        memo[hit] = (outcome, [] if certificates is None else certificates[before:],
                      [] if requests is None else requests[asked:])
     else:                                        # the reused solve's certificates and searches certify this one too
         if certificates is not None:
-            certificates.extend(memo[key][1])
+            certificates.extend(memo[hit][1])
         if requests is not None:
-            requests.extend(memo[key][2])
-        if isinstance(memo[key][0], Exception):     # a failed solve fails again on the same LP
-            raise memo[key][0].with_traceback(None)
+            requests.extend(memo[hit][2])
+        if isinstance(memo[hit][0], Exception):     # a failed solve fails again on the same LP
+            raise memo[hit][0].with_traceback(None)
     if failure is not None:
         raise failure
-    return dict(memo[key][0])
+    return dict(memo[hit][0])
 
 
 def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
@@ -2163,12 +2192,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         """The desiderata with the case splits that make them exact (`_term_splits`): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
 
-    def conflict(error: Infeasible, axis) -> str:
+    def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
         return _conflict(error, _frozen_note(error, requested, desiderata_build().frozen_splits))
 
     abandoned: dict[str, str] = {}
-    conflicts: dict[str, str] = {}
+    conflicts: dict[str, DesiderataConflict] = {}
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -2299,8 +2328,9 @@ FROZEN_CONFLICT = _FROZEN_NOTE.format("rests")
 FROZEN_MAYBE_CONFLICT = _FROZEN_NOTE.format("may rest")
 
 
-def _conflict(error: Infeasible, frozen: str) -> str:
-    return f"the stated desiderata conflict with stability ({_reason(error)}){frozen}"
+def _conflict(error: Infeasible, frozen: str) -> DesiderataConflict:
+    conflict = error.conflict       # sets ``_unnamed`` when none is named
+    return DesiderataConflict(error._reason, conflict, error._unnamed, frozen)
 
 
 def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: tuple[Desideratum, ...]) -> str:

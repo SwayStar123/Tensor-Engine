@@ -54,8 +54,8 @@ _SOURCES = Registry(mark=lambda name: name.endswith(OWN))      # marked: the own
 class Parity(Mapping):
     """An immutable parity: source -> -1 (odd) or 0 (mixed), even where absent, held as two bit masks over the source
     names (`bitmask.Registry`). A deep network's tensors carry O(depth) sources each, so the algebra below is word
-    arithmetic rather than a walk over them. Built from any such mapping by `of`; equal only to a `Parity` (compare
-    ``dict(p)`` with a dict); pickled by its entries."""
+    arithmetic rather than a walk over them. Built from any such mapping by `of`; equal to any mapping of the same entries
+    (safe for hashing: a dict is unhashable); pickled by its entries."""
     __slots__ = ("odd", "mixed")
 
     def __init__(self, odd: int = 0, mixed: int = 0):
@@ -83,9 +83,9 @@ class Parity(Mapping):
         return (self.odd | self.mixed).bit_count()
 
     def __eq__(self, other) -> bool:
-        if not isinstance(other, Parity):
-            return NotImplemented
-        return self.odd == other.odd and self.mixed == other.mixed
+        if isinstance(other, Parity):
+            return self.odd == other.odd and self.mixed == other.mixed
+        return dict(self) == dict(other) if isinstance(other, Mapping) else NotImplemented
 
     def __hash__(self) -> int:
         return hash((self.odd, self.mixed))

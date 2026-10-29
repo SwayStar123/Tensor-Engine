@@ -2,7 +2,7 @@
 
 Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
-stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
+stability makes infeasible (`Derivation.desiderata_conflicts`), reads that vanish along a ray (`Derivation.regimes`: the
 degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
 coefficients the theory leaves undetermined (`parameterize`).
 """
@@ -101,8 +101,8 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
 
 def _conflicts(derivation) -> list[Finding]:
     rays: dict[str, list[str]] = {}
-    for ray, reason in derivation.unmet().get("conflict", {}).items():
-        rays.setdefault(reason, []).append(ray)
+    for ray, conflict in derivation.desiderata_conflicts.items():
+        rays.setdefault(str(conflict), []).append(ray)
     return [Finding("conflict", (), reason, f"on the rays {'; '.join(found)}",
                     "change the structure (a multiplier, a norm or the depth scaling) so that stability and the stated "
                     "desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")
