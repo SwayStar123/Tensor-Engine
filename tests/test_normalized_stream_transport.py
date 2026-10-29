@@ -384,6 +384,20 @@ def test_minimal_rotation_is_the_plane_rotation_between_two_directions():
         _minimal_rotation(left, -2 * left)
 
 
+def test_minimal_rotation_is_orthogonally_equivariant_and_maps_the_state():
+    """The Lean frame model's hypotheses on R (`stream_transport_moving_frame`): R(Uh, Uh') = U R(h, h') U^T for
+    every orthogonal U (reflections included), and R(h, h') h = h' when |h| = |h'|."""
+    generator = torch.Generator().manual_seed(2)
+    left, right = torch.randn(2, 5, generator=generator, dtype=torch.float64)
+    right = right * left.norm() / right.norm()
+    orthogonal, _ = torch.linalg.qr(torch.randn(5, 5, generator=generator, dtype=torch.float64))
+    reflection = torch.eye(5, dtype=torch.float64) - 2 * torch.outer(left, left) / left.square().sum()
+
+    for u in (orthogonal, reflection):
+        assert torch.allclose(_minimal_rotation(u @ left, u @ right), u @ _minimal_rotation(left, right) @ u.T,
+                              atol=1e-12)
+    assert torch.allclose(_minimal_rotation(left, right) @ left, right, atol=1e-12)
+
 def _init_maps(model, x):
     _, recorded = _forward(model, x, record=True)
     states = _states(recorded)
