@@ -789,9 +789,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Every later Adam step, `B = 1`, any `d`: the row moves on a positive-measure set iff the gradient history allows it
   (`adam_moving_event_iff`) and the executed run's per-step movement has a positive limit iff the same holds for θ*
   (`*_adam_feature_moves`, `Training/AdamMove*.lean`), and cumulatively iff some earlier gradient is nonzero
-  (`adam_cumulative_moving_event_iff`); bounded activations per step (`adam_moving_event_iff_slow`); the executed
-  Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix
-  over T steps: the sections below
+  (`adam_cumulative_moving_event_iff`); bounded activations per step (`adam_moving_event_iff_slow`); the executed Adam
+  limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden
+  matrix over T steps: the sections below
 
 ## L4 — stability (`claims/stability.py`)
 - [x] Gaussian operator norm: an n×n iid N(0, 1) matrix has ‖W/√n‖ ≤ 8 except with probability ≤ (81e^−8)^n at every n

@@ -871,14 +871,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     `init_std`; `COMPLETE_D_P_TRANSFORMER` `q_norm0` lr and eps; the two MSSP router multipliers;
     `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
     `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`.
-    3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated
-       (`attained step magnitude`, every damped update), not on cotangent alignment
-       (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any readout
-       scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch
+    3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated (`attained
+       step magnitude`, every damped update its transform's own assumptions do not entail), not on cotangent alignment
+       (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any
+       readout scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch
        (fixed B): alignment under the input-span spread $\psi_V$, step-1 attainment iff the aggregated cotangent is
        $\Theta(1)$ on a fixed energy share. Open: trained nonvanishing $P(Z^{g_T}\ne0)>0$ (M1; M2 reduces to the newest
        readout update, missing lemma in the note); growing B; the gain-only GPU sweep (JUPITER Slurm bundle). The
-       spectral cases are derived (note §5): Muon's attainment is entailed by its input capture.
+       per-basis conditions are written out (note §5); Muon's is entailed by its input capture.
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
       measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22). A held-out

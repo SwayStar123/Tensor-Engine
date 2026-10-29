@@ -142,8 +142,9 @@ USES_RANK = "uses"
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
     that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
-    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank). ``entails``: assumptions
-    it includes (its statement says so), which a rule stating it need not state again; not part of its identity."""
+    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank). ``entails``:
+    assumptions it includes (its statement says so); not part of its identity. Read for `attained step magnitude`
+    by `calculus.Transform.needs_attained_step`."""
     name: str
     statement: str
     entails: tuple = field(default=(), compare=False, repr=False)
