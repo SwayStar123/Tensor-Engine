@@ -1753,7 +1753,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Training.silu_adam_feature_limit_pos", "Programs.Training.gelu_adam_feature_limit_pos",
     "Programs.Training.adam_moving_event_iff_slow", "Programs.Training.slowTail_tanh",
     "Programs.Training.slowTail_sigmoid", "Programs.Training.tanh_adam_moving_event_iff",
-    "Programs.Training.sigmoid_adam_moving_event_iff", "Programs.Training.adam_cumulative_moving_event_of_slope",
+    "Programs.Training.sigmoid_adam_moving_event_iff",
     "Programs.Training.adam_moving_meanSquare_pos_iff_slow", "Programs.Training.adam_feature_moves_of_rule_slow",
     "Programs.Training.tanh_adam_feature_moves", "Programs.Training.sigmoid_adam_feature_moves",
     "Programs.Training.exists_theta_ne_of_cumulative_event", "Programs.Training.rsA_one_exp_limit",

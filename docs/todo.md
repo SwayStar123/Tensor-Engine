@@ -889,8 +889,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        - `B > 1`: no common gradient direction, so no iff in θ alone; the six-input batch counterexample's
          population cancellation as an exact every-step width-limit invariant (the finite-width regression reports
          only fitted slopes);
-       - bounded activations without an exponential tail (`SlowTail`, `φ'(R+a)/φ'(R) → 1`): cumulative only
-         sufficient (slope `S_t ≠ 0`); the scaled limit is feedback-free Adam and can vanish (β₁ = 0, θ = (1, −1)).
+       - `SlowTail` activations without an exponential tail (λ = 0: `φ'(R+a)/φ'(R) → 1`; none shipped): no
+         cumulative statement; the scaled limit is feedback-free Adam and can vanish (β₁ = 0, θ = (1, −1)).
          tanh and sigmoid (exponential tails) have every iff. Not covered: relu6, hardsigmoid (flat tails; events at
          the kink scale ≪ ε/η), sin (no tail limit);
        - `β₂ = 0 < β₁` for linear tails (`TailAct`): the step m̂/(|g| + ε) has no R-uniform bound (readout gradient

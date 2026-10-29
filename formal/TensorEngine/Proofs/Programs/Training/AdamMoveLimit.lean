@@ -3,8 +3,7 @@
    `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)` (θ* = `thetaStarA`, `θ*_0 = ℓ'_0(0)`) and otherwise 0; its movement from
    initialisation after `t` steps converges to `c ≥ 0`, positive exactly when some `θ*_q ≠ 0`, `q < t` (ReLU also:
    bounded ℓ' and the small-lr no-atom condition). For bounded activations (`SlowTail`) the per-step iff holds as
-   stated; the cumulative iff needs an exponential tail of φ' (`ExpTail`, tanh and sigmoid), and without one the
-   cumulative limit is positive when the slope of `adam_cumulative_moving_event_of_slope` at θ* is nonzero. A
+   stated; the cumulative iff needs an exponential tail of φ' (`ExpTail`, tanh and sigmoid). A
    nondegeneracy witness for the `non-lazy tensors` desideratum on a hidden layer under Adam; no lower bound uniform in
    the step. -/
 import TensorEngine.Proofs.Programs.Training.ExpTail
@@ -266,14 +265,12 @@ theorem adam_feature_moves_pos_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → �
   moves_pos_of_iff (by rwa [thetaStarA_zero hlip])
     (adam_feature_moves_of_rule hφ hlip hφ' hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t P hrule hP)
 
-/-- **Bounded activations: the executed Adam run's hidden features move exactly when the limit loss derivatives allow
-    it** (`SlowTail`, e.g. tanh, sigmoid; batch 1, one repeated input `x ≠ 0`, any `d`, 0 ≤ β₂ < 1, a rule for φ'
-    along the first `t+1` steps). Per step: the mean square of `φ(h^(t+1)(x)) − φ(h^t(x))` over the width converges in
-    probability to some `c ≥ 0`, and `c > 0` iff `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)` (θ* = `thetaStarA`).
-    Cumulatively: the mean square of `φ(h^(t+1)(x)) − φ(h^0(x))` converges to some `c ≥ 0`, positive when the slope
-    `Σ_(s≤t) tailP β₁ θ* s/(1 − β₁^(s+1))` is nonzero (sufficient only; the iff under an exponential tail is
-    `adam_feature_moves_of_rule_exp`). Verifies the `non-lazy tensors` desideratum's nondegeneracy witness on the
-    executed run for bounded activations; no lower bound uniform in `t`. -/
+/-- **Bounded activations: the executed Adam run's hidden features move per step exactly when the limit loss
+    derivatives allow it** (`SlowTail`; batch 1, one repeated input `x ≠ 0`, any `d`, 0 ≤ β₂ < 1, a rule for φ' along
+    the first `t+1` steps). The mean square of `φ(h^(t+1)(x)) − φ(h^t(x))` over the width converges in probability to
+    some `c ≥ 0`, and `c > 0` iff `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)` (θ* = `thetaStarA`). No cumulative
+    statement without an exponential tail (`adam_feature_moves_of_rule_exp`). Verifies the `non-lazy tensors`
+    desideratum's nondegeneracy witness on the executed run for bounded activations; no lower bound uniform in `t`. -/
 theorem adam_feature_moves_of_rule_slow {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hφ : SlowTail φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ')
     (hℓ : ∀ b, Continuous (dloss b)) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
@@ -281,27 +278,16 @@ theorem adam_feature_moves_of_rule_slow {φ φ' : ℝ → ℝ} {dloss : ℕ → 
     (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
       LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
     (hP : ∀ s ≤ t, P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x)) :
-    (∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
+    ∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>
         φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
           - φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E t).U x i))) c ∧
       (0 < c ↔ (thetaStarA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) t ≠ 0 ∨
-        (0 < β₁ ∧ ∃ q < t, thetaStarA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) q ≠ 0)))) ∧
-    ∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
-      (fun n E => Ops.meanSquare n (fun i =>
-        φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
-          - φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c ∧
-      (∑ s ∈ range (t + 1), tailP β₁ (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) s / (1 - β₁ ^ (s + 1)) ≠ 0 →
-        0 < c) :=
-  ⟨⟨_, integral_nonneg fun _ => sq_nonneg _,
+        (0 < β₁ ∧ ∃ q < t, thetaStarA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) q ≠ 0))) :=
+  ⟨_, integral_nonneg fun _ => sq_nonneg _,
     adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
       (fun s _ _ hs => hP s (by omega)) t.le_succ x le_rfl,
-    adam_moving_meanSquare_pos_iff_slow hφ hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ t⟩,
-   ⟨_, integral_nonneg fun _ => sq_nonneg _,
-    adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
-      (fun s _ _ hs => hP s (by omega)) (Nat.zero_le _) x le_rfl,
-    fun hS => (integral_sq_pos_iff hφ.cont hφ' _ (t + 1) 0 (feature_diff_le_of_slow hφ _ (t + 1) 0)).2
-      (adam_cumulative_moving_event_of_slope hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ hS)⟩⟩
+    adam_moving_meanSquare_pos_iff_slow hφ hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ t⟩
 
 /-- **Bounded activations with an exponential tail: the executed Adam run's hidden features move exactly when the
     limit loss derivatives allow it** (`SlowTail`, `ExpTail φ' ν`, ν ≠ 0, e.g. tanh, sigmoid; batch 1, one repeated
@@ -328,7 +314,7 @@ theorem adam_feature_moves_of_rule_exp {φ φ' : ℝ → ℝ} {dloss : ℕ → �
         φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
           - φ (hid (trajA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) E 0).U x i))) c ∧
       (0 < c ↔ ∃ q ≤ t, thetaStarA φ φ' dloss η ε β₁ β₂ 1 (fun _ => x) q ≠ 0) :=
-  ⟨(adam_feature_moves_of_rule_slow hφ hlip hφ' hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t P hrule hP).1,
+  ⟨adam_feature_moves_of_rule_slow hφ hlip hφ' hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t P hrule hP,
    ⟨_, integral_nonneg fun _ => sq_nonneg _,
     adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
       (fun s _ _ hs => hP s (by omega)) (Nat.zero_le _) x le_rfl,

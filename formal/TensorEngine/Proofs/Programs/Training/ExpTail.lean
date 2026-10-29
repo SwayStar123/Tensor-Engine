@@ -3,7 +3,7 @@
    `x ≠ 0` repeated, after `t` steps the hidden feature differs from its initial value on a set of initial rows of
    positive Gaussian measure exactly when some `θ q ≠ 0`, `q < t` (`adam_cumulative_moving_event_iff_exp`, any
    0 ≤ β₂ < 1; positivity only, no bound uniform in `t`). The witness rows are `farRow x R (κ/φ'(R))`: the readout
-   `κ/φ'(R)` offsets the vanishing `φ'(R)`, so the hidden gradient stays Θ(1), and as `R → ∞` the displacement
+   `κ/φ'(R)` offsets `φ'(R) → 0`, so the hidden gradient stays Θ(1), and as `R → ∞` the displacement
    `Z_t − R` tends to `κ y_t` (`ldState` at `ℓ = νκ`, `μ = |κ|`). If `y_t(0, 0) ≠ 0` a small `κ > 0` works;
    otherwise `κ ↦ y_t(νκ, κ) − y_t(−νκ, κ)` has derivative `2ν y'_t ≠ 0` at 0 (`ldTan_pos`), so one of `±κ` works. -/
 import TensorEngine.Proofs.Programs.Training.SlowTail

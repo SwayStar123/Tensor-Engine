@@ -281,7 +281,6 @@ namespace TensorEngine
 #print axioms Programs.Training.slowTail_sigmoid
 #print axioms Programs.Training.tanh_adam_moving_event_iff
 #print axioms Programs.Training.sigmoid_adam_moving_event_iff
-#print axioms Programs.Training.adam_cumulative_moving_event_of_slope
 #print axioms Programs.Training.adam_moving_meanSquare_pos_iff_slow
 #print axioms Programs.Training.adam_feature_moves_of_rule_slow
 #print axioms Programs.Training.tanh_adam_feature_moves
