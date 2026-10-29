@@ -34,10 +34,10 @@ The null is a resolved term, theta >= w / N (a smaller theta is not told from a 
 independent seed pairs at N and N / lam, L = (lam + 1) q(N) - 2 q(N / lam) has E L = (lam - 1)(theta - w / N); the row
 is particle error when L's one-sided Student t falls below the t_(K-1) quantile at ALPHA / (rows tested). The level is
 approximate: it assumes independent seeds, L near Gaussian and the O(1 / N^2) term negligible (at lam = 4 a positive
-u / N^2 adds -27 u / N^2 to E L: anti-conservative). At a boundary row of the shipped path (`test_tp_limit`, dropout
-residue plus theta = w / N) u / N^2 is under 1% of w / N and the rate is 4 of 60 at nominal 0.05, but t is wider
-than Student's (sd 1.35, not 1.07, mostly its upper tail); the level at the per-row quantile ALPHA / (rows tested) is
-not measured.
+u / N^2 adds -27 u / N^2 to E L: anti-conservative). At a boundary row of the shipped path (`test_tp_limit`: per
+entry, a fixed term of mean square theta = w / N, from held-out seeds, plus the dropout logits' residue) u / N^2 is
+under 2% of w / N and the rate is 2 of 60 at nominal 0.05 (t sd 0.83 against Student's 1.07; 3 of 60, sd 1.11, for a
+constant term); the level at the per-row quantile ALPHA / (rows tested) is not measured.
 """
 from __future__ import annotations
 

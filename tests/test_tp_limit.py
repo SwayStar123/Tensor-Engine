@@ -633,8 +633,7 @@ def _dropout_case(seed: int):
 
 def _dropout_compare(robust: int, seed: int = 0):
     case, inputs = _dropout_case(seed)
-    return compare(*case, base_lr=0.02, virtual=64, sample=256, noise=True, robust=robust, inputs=inputs,
-                   seed=2 * robust * seed)
+    return compare(*case, base_lr=0.02, virtual=64, sample=256, noise=True, robust=robust, inputs=inputs, seed=seed)
 
 
 def test_dropout_noise_orders_agree_with_the_engine():
@@ -655,8 +654,9 @@ def test_dropout_noise_orders_agree_with_the_engine():
 def test_the_particle_noise_test_flags_the_dropout_residue():
     """The particle-noise test (`compare(robust=...)`, `nulltest.particle_dominated`) can fire: at 16 seed pairs it
     flags the logits' known residue (above) at the family-wise level, and nothing else of any run. Its power on this
-    weak residue is 27 of 60 held-out draws (inputs and seeds 100-159; nothing else flagged): fewer than 3 of 16
-    independent draws fire with probability 0.007 at that power, 3 or more with 0.04 for a dead detector at level 0.05."""
+    weak residue is 27 of 60 held-out draws (inputs and seeds 100-159, under the earlier replica-seed layout: other
+    independent draws of the same law; nothing else flagged): fewer than 3 of 16 independent draws fire with
+    probability 0.007 at that power, 3 or more with 0.04 for a dead detector at level 0.05."""
     fired = 0
     for seed in range(16):
         rows = _dropout_compare(16, seed)
@@ -669,28 +669,41 @@ def test_the_particle_noise_test_flags_the_dropout_residue():
 @pytest.mark.slow
 def test_the_particle_noise_test_holds_its_level_at_a_boundary_row_of_the_shipped_path():
     """The level of `nulltest.particle_t` at the null's boundary (theta = w / N) on the shipped path at the dropout
-    test's operating point (64 particles per unit, a 256-coordinate sample, 16 seed pairs, `FEWER` = 4): a row of two
-    layers, the logits' fresh-mask residue (`limit_rows`, theta = 0, w / N + u / N^2 at N) and a term theta of the
-    limit set to the residue's own w / N (Richardson from the pooled means at N and N / 4). Its O(1 / N^2) term and
-    non-Gaussian law are the shipped ones. Over 60 trials of disjoint seeds, 8 or more calls at nominal level 0.05 fail:
-    probability 0.010 at the nominal level, 0.70 at a level of 0.15."""
+    test's operating point (64 particles per unit, a 256-coordinate sample, 16 seed pairs, `FEWER` = 4). The row is the
+    logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`) plus a fixed
+    limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q = theta + w / N
+    + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on held-out seeds, the
+    term along a fixed random direction. Measured: 2 of 60 trials called at nominal 0.05 (t sd 0.83). The bound, 8 or
+    more calls fail, has probability 0.010 at the nominal level and 0.70 at a level of 0.15."""
     from scipy.stats import t as student
-    from tensor_engine.tp.compare import FEWER, limit_rows
+    from tensor_engine.tp.compare import FEWER, by_tensor
     from tensor_engine.tp.nulltest import particle_t
     case, inputs = _dropout_case(0)
-    pairs, trials = 16, 60
+    graph, d, rules, opt, base, tokens, targets, steps = case
+    pairs, trials, held = 16, 60, 320
+    n = pairs * trials
 
-    def residue(seed: int, fewer: int) -> float:
-        _, rows = limit_rows(*case[:5], None, None, *case[5:], inputs, True, base_lr=0.02, virtual=64 // fewer,
-                             sample=256 // fewer, seed=seed)
-        (c,) = [row[4] for row in rows if row[:2] == ("noise", "W_out")]
-        return c * c
-    full = [residue(2 * k, 1) for k in range(pairs * trials)]
-    fewer = [residue(2 * k + 1, FEWER) for k in range(pairs * trials)]
-    w = (FEWER ** 2 * sum(full) - sum(fewer)) / (FEWER ** 2 - FEWER) / len(full)
+    def residues(seeds, fewer: int) -> torch.Tensor:
+        out = []
+        for seed in seeds:
+            limit = LimitModel(graph, d, rules, opt, base, None, None, base_lr=0.02, virtual=64 // fewer,
+                               sample=256 // fewer, seed=seed)
+            limit.train(tokens, targets, steps, inputs)
+            (layer,) = by_tensor(limit.noise(tokens, inputs, step=steps))["W_out"]
+            out.append(layer.terms[0].coef.double().flatten())
+        return torch.stack(out)
+    full, fewer = residues(range(n), 1), residues(range(n, 2 * n), FEWER)
+    held_full = residues(range(2 * n, 2 * n + held), 1)
+    held_fewer = residues(range(2 * n + held, 2 * n + 2 * held), FEWER)
+    w = (FEWER ** 2 * held_full.square().mean() - held_fewer.square().mean()) / (FEWER ** 2 - FEWER)
     assert w > 0, w
-    t = [particle_t([math.sqrt(w + q) for q in full[i:i + pairs]], [math.sqrt(w + q) for q in fewer[i:i + pairs]],
-                    FEWER) for i in range(0, pairs * trials, pairs)]
+    term = torch.randn(full.shape[1], generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    term *= (w / term.square().mean()).sqrt()
+
+    def coefficients(residue: torch.Tensor) -> list:
+        return (term + residue).square().mean(dim=1).sqrt().tolist()
+    t = [particle_t(coefficients(full[i:i + pairs]), coefficients(fewer[i:i + pairs]), FEWER)
+         for i in range(0, n, pairs)]
     calls = sum(x < -student.ppf(0.95, pairs - 1) for x in t)
     assert calls <= 7, calls
 
@@ -712,7 +725,7 @@ def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
     pairs = 16
     for run in range(3):
         rows = compare(g, d, parameterize(d, opt), opt, case.base, tokens, targets, 3, base_depth=case.base_depth,
-                       robust=pairs, base_lr=LR["sgd"], virtual=128, sample=512, seed=2 * pairs * run)
+                       robust=pairs, base_lr=LR["sgd"], virtual=128, sample=512, seed=run)
         (summary,) = [r for r in rows if r.name == "particle noise"]
         assert summary.tested >= 50, summary.tested          # not vacuous: the family covers the run's rows
         assert not [str(r) for r in rows if r.verdict.startswith("noise")], run
@@ -810,9 +823,9 @@ def test_growing_output_fluctuation_matches_finite_width_at_init():
 def test_unequal_growing_sides_match_finite_width_at_step_one():
     """W_down reads two growing dims and writes one, W_up the reverse (`GrownMatrix.act`'s shifts): the init gradients
     check W^T's Gaussian part; step 1 checks W_down's forward Z-dot, r^((p_in - p_out) / 2) above its Gaussian's
-    scale. Without that shift it is a lower order: W_down and h2 then do not converge (W_down 0.37 against the finite 0.72
-    at r = 32). lr 5 makes the update part (r^0) dominate the init part (r^-1/2). The transposed Z-dot vanishes at
-    init here (W_out is independent of h2) and its later rows do not converge at these widths."""
+    scale. Without that shift it is a lower order: W_down and h2 then do not converge (W_down 0.37 against the finite
+    0.72 at r = 32). lr 5 makes the update part (r^0) dominate the init part (r^-1/2). The transposed Z-dot vanishes
+    at init here (W_out is independent of h2) and its later rows do not converge at these widths."""
     cmp = limit_vs_finite(mlp_unequal_sides(), SGD, {"in": 8, "hidden": 8, "a": 2, "b": 2, "out": 8}, TOKENS, TARGETS,
                           1, ratios=(8, 32), virtual=8, lr=5.0, limit_seeds=3, finite_seeds=4, gradients=True)
     checked = {r: {(key[0], key[1][0]) for key, *_ in cmp.errors(r)} for r in (8, 32)}

@@ -28,6 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
+import numpy
+
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
 from ..onset import orders
@@ -214,15 +216,23 @@ def engine_orders(d, ratios: dict | None = None) -> dict[tuple[str, str], Fracti
     return out
 
 
+def replica_seed(seed: int, k: int) -> int:
+    """The ``k``-th replica seed of a run at ``seed``: a 64-bit hash of the pair, so runs at different seeds share no
+    replica (up to a hash collision)."""
+    return int(numpy.random.SeedSequence([seed, k]).generate_state(1, numpy.uint64)[0])
+
+
 def particle_noise(rows, run, seed: int, pairs: int) -> tuple[set, int]:
     """The keys of the ``rows`` (`tp_orders` of the run at ``seed``) whose term the particle error dominates
     (`nulltest.particle_dominated`) over ``pairs`` seed pairs: ``run(s, fewer)`` the rows at seed s and 1 / ``fewer`` of
-    the particles; seeds seed + 1 .. seed + pairs - 1 at the full count and the next ``pairs`` at 1 / `FEWER`. A seed's
-    coefficient at the row's order is 0 where its leading order is smaller; a row is not tested where a seed leads at a
-    larger order or lacks it (a saturated run). The tested rows are one family; also returns their count."""
+    the particles; replicas `replica_seed` (seed, 1 .. pairs - 1) at the full count and (seed, pairs .. 2 pairs - 1) at
+    1 / `FEWER`. A seed's coefficient at the row's order is 0 where its leading order is smaller; a row is not tested
+    where a seed leads at a larger order or lacks it (a saturated run). The tested rows are one family; also returns
+    their count."""
     if pairs < 2:
         raise ValueError(f"{pairs} seed pairs: the particle-noise test needs at least two")
-    runs = [{row[:3]: row[3:] for row in run(seed + k, 1 if k < pairs else FEWER)} for k in range(1, 2 * pairs)]
+    runs = [{row[:3]: row[3:] for row in run(replica_seed(seed, k), 1 if k < pairs else FEWER)}
+            for k in range(1, 2 * pairs)]
 
     def at(other: dict, key, e):
         if key not in other:
@@ -310,7 +320,7 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
     return rows
 
 
-def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, tokens, targets, steps, inputs, noise,
+def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *, tokens, targets, steps, inputs, noise,
                **limit_kwargs) -> tuple[Trace, list]:
     """The mean-field limit's trace and its `tp_orders` rows, with the fresh-mask `noise_rows` of a second, mask-drawing
     limit if ``noise`` (and the run did not saturate)."""
@@ -338,8 +348,9 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     scale its rules use (a normalisation after a mixer whose output is small at init amplifies the init gradient); the
     step-0 gradient rows are judged against it, every other row against ``derivation``. ``robust``: the seed pairs of
     the particle-noise test (`particle_noise`, this run's seed the first)."""
-    limit = (graph, derivation, rules, optimizer, base, base_depth, ratios, tokens, targets, steps, inputs, noise)
-    trace, rows = limit_rows(*limit, **limit_kwargs)
+    limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
+    data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}
+    trace, rows = limit_rows(*limit, **data, **limit_kwargs)
     flagged = None
     if robust:
         counts = {"virtual": limit_kwargs.get("virtual", LimitModel.VIRTUAL),
@@ -348,7 +359,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
             raise ValueError(f"robust: the particle counts {counts} are not multiples of {FEWER}")
 
         def run(seed: int, fewer: int) -> list:
-            return limit_rows(*limit, **{**limit_kwargs, "seed": seed, **{k: n // fewer for k, n in counts.items()}})[1]
+            sizes = {k: n // fewer for k, n in counts.items()}
+            return limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})[1]
         flagged, tested = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust)
     at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
     ahead = orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None)
