@@ -23,9 +23,9 @@ theorem degree_upgrade_identity_holds : degree_upgrade_identity :=
    fun q G hb => Programs.StableDeg.weakTailUI_of_bdd_moment hb⟩
 
 theorem stable_master_degree_identity_holds : stable_master_degree_identity :=
-  ⟨fun mat tr σ φ ψ hψ _K hφS hψS p => Programs.StableDeg.stable_master_degree mat tr σ φ ψ hψ hφS hψS p,
+  ⟨fun mat tr σ φ ψ _K hφS hψS p => Programs.StableDeg.stable_master_degree mat tr σ φ ψ hφS hψS p,
    fun mat tr σ φ ψ hφ hψ K hRS p => Programs.StableDeg.tailUI_of_rankStable mat tr σ φ ψ hφ hψ K hRS p,
-   fun mat tr σ φ ψ hψ _K hφS hψS _p hp => Programs.StableDeg.tailUI_of_stable_le_one mat tr σ φ ψ hψ hφS hψS hp⟩
+   fun mat tr σ φ ψ _K hφS hψS _p hp => Programs.StableDeg.tailUI_of_stable_le_one mat tr σ φ ψ hφS hψS hp⟩
 
 theorem mlp_t_steps_degree_identity_holds : mlp_t_steps_degree_identity :=
   fun act dact dl η T p ha hd hl ⟨B, hB⟩ => Programs.StableDeg.mlpT_degree ha hd hB hl η T p

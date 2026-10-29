@@ -4,12 +4,14 @@ matrices, round 3.
 Lean: statements generated into `formal/TensorEngine/Generated/MuonLimit.lean`; proofs in
 `formal/TensorEngine/Proofs/MuonLimit.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Muon/`: `Core`
 (Newton-Schulz on A R Bᵀ), `Defs` (the program and the executed training), `Rows`, `Exec` (the program IS the
-executed training), `PL` (joint pseudo-Lipschitz regularity), `Limit` (the limit)).
+executed training), `Cont` / `Stab` (continuity of the core; mean-square stability), `FrozenLimit` (the limit and the
+trained averages), `PL` / `Limit` / `Pivots` / `Final` / `TauPos` (the pivot structure)).
 
 With batch size 1 the gradient of the hidden matrix is rank one, δ xᵀ, so Muon's momentum after t steps is A C Bᵀ
 with A = [δ_0..δ_t], B = [x_0..x_t]; the Frobenius normalisation and every Newton-Schulz step keep the form A R Bᵀ,
 with the small core R a function of the Gram matrices of A and B, i.e. of scalar moments. So T executed Muon steps
-are a NETSOR⊤+ program and their infinite-width limit follows from the NETSOR⊤+ master theorem. No rule computes
+are a NETSOR⊤+ program and their infinite-width limit follows from the NETSOR⊤+ master theorem for stable programs
+(the frozen route: no pivot condition). No rule computes
 from these claims (they validate the engine's Muon rules on a concrete network).
 """
 from __future__ import annotations
@@ -17,7 +19,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "MuonLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.Defs",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.FrozenLimit",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NETWORK = ("Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_executed`): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n "
@@ -86,7 +88,7 @@ MUON_MLP_T_STEPS_EXECUTED = Claim(
                "program's G-vars (`muRw`) and moments (`muMo`). The proof's invariant (`Programs.GenX.Muon.muInv`) "
                "also gives the buffer M_t = Σ_(s<t) μ^(t−1−s) G_s and W_t x/√n = W_0 x/√n − λ Σ_(w<t) A_w R_w "
                "B_wᵀ x/n (by `muon_orthogonalise_core` with the Gram matrices equal to the program's moments). The iid "
-               "N(0, 1) network initialization (output only): `muon_mlp_t_steps_network_law`. Division by 0 reads as 0 in the "
+               "N(0, 1) network initialization: `muon_mlp_t_steps_network_law`. Division by 0 reads as 0 in the "
                "Lean op: at ε0 = 0 and a zero momentum "
                "input torch's orthogonalise returns NaN (0/0) where `Ops.orthogonalise` returns 0 (a null event "
                "under the Gaussian law)."),
@@ -115,6 +117,33 @@ MUON_MLP_T_STEPS_EXECUTED = Claim(
 """,
 )
 
+_MS = "Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
+_PHI = "Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
+_PSI = "Programs.GenX.Muon.muPsi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
+_ZROW = ("Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (" + _PHI + ") (Programs.GenX.tK T) "
+         "(Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (" + _PHI + ") (" + _PSI
+         + ") (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ")
+
+# The frozen-route hypotheses: regularity, and the executed normalisation continuous at the limit Frobenius moments.
+_HYPS = """Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →
+  (0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (""" + _MS + """) w) →"""
+
+_HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded; ε0 ≥ 0; and ε0 > 0 or τ*_w > 0 for every w < T, "
+              "where τ*_w = `tauM T μ muMomStar w` = tr(C_wᵀ P*_w C_w Q*_w) is the limit of n ‖N_w‖_F² for the Nesterov "
+              "input N_w, computed from the executed program's limit moments (`Programs.GenX.Muon.muMomStar` with nz = "
+              "`nzExec ε0`): the executed normalisation τ ↦ 1/(√τ + ε0) is then continuous at every τ*_w the program reads "
+              "(`continuousAt_nzExec`). For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under "
+              "`muon_mlp_t_steps_pivots`. NO pivot, injectivity or nondegeneracy condition, any μ and η.")
+
+_FROZEN_PROOF = ("Proof: Muon's core R_w is continuous in the moments wherever nz is continuous at τ_w "
+                 "(`continuousAt_coreIter`: Newton–Schulz is a polynomial), so the program's inputs are mean-square "
+                 "stable and its moments have stable averages at its limit moments (`Programs.GenX.Muon.msStab_muPhi`, "
+                 "`avgStab_muPsi`: Lipschitz compositions, coefficients continuous in the moments, products with the "
+                 "bounded act'), and the NETSOR⊤+ master theorem for stable programs applies "
+                 "(`GenX.netsorGenM_master_frozen_lt`: the executed program stays close in mean square to the FROZEN "
+                 "program, whose inputs read the limit moments and which is moment-free, hence rank stable; the moment "
+                 "map at the horizon tK is read by no instruction and is cut, `psiCut`).")
+
 MUON_MLP_T_STEPS_LIMIT = Claim(
     name="muon_mlp_t_steps_limit",
     used_by=("validation (tests/test_claims_muon_limit.py): T executed Muon steps on the hidden matrix of an MLP at "
@@ -122,70 +151,119 @@ MUON_MLP_T_STEPS_LIMIT = Claim(
              "width-independent limit; that Muon's change of h2 in that limit is nonzero, i.e. Θ(1) per coordinate, "
              "is checked numerically, not proved), checked against torch training and the Monte Carlo "
              "limit row map"),
-    statement=("Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`), for every T, ks, λ. "
-               + _NETWORK + " " + _PROGRAM + " Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act injective and "
-               "bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0 (round 2's hypotheses of "
-               "`netsor_mlp_t_steps`; tanh with the logistic loss satisfies them, `tanh_logistic_T_hyps`); ε0 ≥ 0; "
-               "μ ≠ −1. No hypothesis on the limit. Conclusions: (1) τ*_w > 0 for every w < T, where τ*_w = "
-               "`tauM T μ muMomStar w` = tr(C_wᵀ P*_w C_w Q*_w) is the limit of n ‖N_w‖_F² for the Nesterov input N_w, "
-               "computed from the EXECUTED program's limit moments (`Programs.GenX.Muon.muMomStar` with nz = nzExec "
-               "ε0) (`Programs.GenX.Muon.tau_exec_pos`): P*_w = (E δ_r δ_s), Q*_w = (E x_r x_s) are the limit Gram "
-               "matrices of the inputs of the transposed and forward uses of W_0 (`mom_q_gram`, `mom_p_gram`); at the "
-               "nonzero pivots they are ℓ ℓᵀ and m mᵀ with ℓ, m the lower-triangular limit Cholesky factors "
-               "(`chol_identity`), so τ*_w = Σ_(t,t') (Σ_s c_s ℓ_st m_st')² ≥ (c_w ℓ_ww m_ww)² > 0 (c_w = 1 + μ); "
-               "for the executed program by induction on w (τ*_w reads only the cores of steps w' < w, so a clip "
-               "below τ*_(<w) is inactive there). (2) Every moment b < tK T and every pseudo-Lipschitz average of the "
-               "G-vars of the EXECUTED program, and the executed network's output after t ≤ T Muon steps "
-               "(`muon_mlp_t_steps_executed`), converge in probability to the executed program's limit row map "
-               "values. Proof: the executed normalisation τ ↦ 1/(√τ + ε0) is not Lipschitz at τ = 0, so the "
-               "NETSOR⊤+ master theorem is applied to a clipped program (normalisation 1/(√max(τ, κ) + ε0), κ > 0 "
-               "below every τ*_w; a proof device, `nzClip`). The clipped program is jointly pseudo-Lipschitz and "
-               "NONDEGENERATE (`Programs.GenX.Muon.muon_nonDegenerate`, round 2's later-use pivot argument: Muon's "
-               "terms in h1 and h2 involve only earlier G-vars and the moments), so it converges; it has the same "
-               "limit as the executed program (the two agree at the limit moments, `thetaStarG_congr`), and the same "
-               "G-vars and moments on the event {τ̂_w ≥ κ for all w < T} (`gvarsT_moment_congr`), whose probability "
-               "→ 1. The limit is not GIA: Muon's update enters through the moments and the cores, and W_0 is reused "
-               "forward and transposed. Caveat on the engine's unit singular values (`calculus.Orthogonal`): the "
-               "limit update A R_w Bᵀ/n has rank w + 1 with the Newton-Schulz image of the normalised singular values "
-               "of the Nesterov input; the proved band [0.68, 1.21] after 5 steps (`newton_schulz_band`) needs each "
-               "normalised singular value ≥ 7/2500 = 0.0028, and at step 1 of the test configuration the second one "
-               "is only 0.0084 (lifted to 0.71); with more aligned gradients or longer horizons a direction can stay "
-               "below the band. From iid N(0, 1) network weights instead of the program's arrays: "
-               "`muon_mlp_t_steps_network_law` (the output; the G-var averages are not transferred)."),
+    statement=("Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`), for every T, ks, λ, μ, η. "
+               + _NETWORK + " " + _PROGRAM + " " + _HYPS_TEXT + " Conclusions: every moment b < tK T of the EXECUTED "
+               "program (nz = `nzExec ε0`), every pseudo-Lipschitz average of DEGREE 1 (|f(u) − f(u')| ≤ L (1 + ‖u‖ + "
+               "‖u'‖) ‖u − u'‖) of its G-vars, and the executed network's output after t ≤ T Muon steps "
+               "(`muon_mlp_t_steps_executed`) converge in probability to the executed program's limit row map values. "
+               + _FROZEN_PROOF + " The limit is not GIA: Muon's update enters through the moments and the cores, and "
+               "W_0 is reused forward and transposed. Not covered: test functions of degree > 1 (covered under the pivot "
+               "conditions, `muon_mlp_t_steps_pivots`). Caveat on the engine's unit singular values "
+               "(`calculus.Orthogonal`): the limit update A R_w Bᵀ/n has rank w + 1 with the Newton-Schulz image of the "
+               "normalised singular values of the Nesterov input; the proved band [0.68, 1.21] after 5 steps "
+               "(`newton_schulz_band`) needs each normalised singular value ≥ 7/2500 = 0.0028, and at step 1 of the test "
+               "configuration the second one is only 0.0084 (lifted to 0.71); with more aligned gradients or longer "
+               "horizons a direction can stay below the band. From iid N(0, 1) network weights instead of the program's "
+               "arrays: `muon_mlp_t_steps_network_law`."),
     terms=(),
     lean_identity="""
 ∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
-  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
-  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  (∀ w < T, 0 < Programs.GenX.Muon.tauM T μ
-      (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) w) ∧
+  """ + _HYPS + """
     (∀ b < Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
-          |Programs.GenX.Muon.muMo T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b
-            - Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam b|})
+          |Programs.GenX.Muon.muMo T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
         Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
           (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
-        - ∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
-            (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.tK T)
-            (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
-              (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
-              (Programs.GenX.Muon.muPsi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
-              (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ) ∂(Programs.stdPi (Programs.GenX.tK T))|})
+        - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi (Programs.GenX.tK T))|})
         Filter.atTop (nhds 0)) ∧
     (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
           |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
               (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
               (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
-            - Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam
-                (Programs.GenX.outIdx T t)|})
+            - """ + _MS + """ (Programs.GenX.outIdx T t)|})
         Filter.atTop (nhds 0))
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT)
+MUON_MLP_TRAINED_AVERAGES = Claim(
+    name="muon_mlp_trained_averages",
+    used_by=("the empirical distribution of the trained first layer, second layer and readout weights of the executed "
+             "batch-size-1 Muon network converges at infinite width (the Muon analogue of `adam_mlp_t_steps_limit` (2) "
+             "and of `muon_batch_trained_averages`)"),
+    statement=("The executed network of `muon_mlp_t_steps_executed` (`Programs.GenX.Muon.muState`), under the hypotheses "
+               "of `muon_mlp_t_steps_limit`. For every t ≤ T, Lipschitz φ and k ∈ {h1 = netH1, h2 = netH2, readout "
+               "weights v} (`Programs.GenX.Muon.trainQ`), the average over the n coordinates of φ(k-th quantity after t "
+               "steps) converges in probability to E φ(trainM) with `Programs.GenX.Muon.trainM` the program's row "
+               "functions h1M / h2M / vM at the limit row (`GenX.zG … thetaStarG`, ξ ~ N(0, I_K)) and the limit moments "
+               "(`muMomStar`). Proof: the quantities are `trainM` of the executed rows and moments (`muState_out`); "
+               "`trainM` is mean-square stable at the limit moments (`msStab_h1M`, `msStab_h2M`, `msStab_vM`), so φ ∘ "
+               "trainM has stable averages and the frozen theorem for nonlinearities of the moments and the row applies "
+               "(`GenX.master_frozen_avg_lt`). These quantities read the (random) moments, so they are not degree-1 tests "
+               "of the G-vars. The three quantities are treated one at a time. From iid N(0, 1) weights: "
+               "`muon_mlp_t_steps_network_law`."),
+    terms=(),
+    lean_identity="""
+∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
+  """ + _HYPS + """
+  ∀ t ≤ T, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
+        |(∑ i, φ (Programs.GenX.Muon.trainQ T μ ks act dact dl η lam ε0 Ws k t i)) / n
+          - ∫ ξ, φ (Programs.GenX.Muon.trainM T μ ks act dact dl η lam (Programs.GenX.Muon.nzExec ε0) k t
+              (Programs.eg (""" + _ZROW + """)) (""" + _MS + """)) ∂(Programs.stdPi (Programs.GenX.tK T))|})
+      Filter.atTop (nhds 0)
+""",
+)
+
+MUON_MLP_T_STEPS_PIVOTS = Claim(
+    name="muon_mlp_t_steps_pivots",
+    used_by=("the pivot structure of the Muon program (no limit needs it): τ*_w > 0, which `muon_mlp_t_steps_limit` "
+             "takes for ε0 = 0, and test functions of every degree"),
+    statement=("For the program of `muon_mlp_t_steps_limit`, under: act, act', ℓ' Lipschitz; act injective and bounded; "
+               "act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1 (round 2's hypotheses of "
+               "`netsor_mlp_t_steps`; tanh with the logistic loss satisfies them, `tanh_logistic_T_hyps`). (1) τ*_w > 0 "
+               "for every w < T (`Programs.GenX.Muon.tau_exec_pos`): P*_w = (E δ_r δ_s), Q*_w = (E x_r x_s) are the limit "
+               "Gram matrices of the inputs of the transposed and forward uses of W_0 (`mom_q_gram`, `mom_p_gram`); at the "
+               "nonzero pivots they are ℓ ℓᵀ and m mᵀ with ℓ, m the lower-triangular limit Cholesky factors "
+               "(`chol_identity`), so τ*_w = Σ_(t,t') (Σ_s c_s ℓ_st m_st')² ≥ (c_w ℓ_ww m_ww)² > 0 (c_w = 1 + μ); for the "
+               "executed program by induction on w. (2) Every moment, every pseudo-Lipschitz average of ANY degree p of the "
+               "executed program's G-vars and the executed output converge in probability to the limit row map values (the "
+               "conclusions of `muon_mlp_t_steps_limit`, all degrees). Proof: the NETSOR⊤+ master theorem "
+               "with all degrees for a CLIPPED program (normalisation 1/(√max(τ, κ) + ε0), κ > 0 below every τ*_w; a "
+               "proof device, `nzClip`), which is jointly pseudo-Lipschitz and NONDEGENERATE "
+               "(`Programs.GenX.Muon.muon_nonDegenerate`, round 2's later-use pivot argument: Muon's terms in h1 and h2 "
+               "involve only earlier G-vars and the moments); it has the same limit as the executed program (the two agree "
+               "at the limit moments, `thetaStarG_congr`) and the same G-vars on the event {τ̂_w ≥ κ for all w < T}, whose "
+               "probability → 1."),
+    terms=(),
+    lean_identity="""
+∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
+  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
+  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
+  (∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (""" + _MS + """) w) ∧
+    (∀ b < Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
+          |Programs.GenX.Muon.muMo T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + _MS + """ b|})
+        Filter.atTop (nhds 0)) ∧
+    (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
+          (Programs.GenX.Muon.muG T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
+        - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi (Programs.GenX.tK T))|})
+        Filter.atTop (nhds 0)) ∧
+    (∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
+          |Programs.GenX.netOut act (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.1
+              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).1
+              (Programs.GenX.Muon.muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 ![1, 0]
+            - """ + _MS + """ (Programs.GenX.outIdx T t)|})
+        Filter.atTop (nhds 0))
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT,
+                             MUON_MLP_TRAINED_AVERAGES, MUON_MLP_T_STEPS_PIVOTS)
 
 __all__ = claim_exports(globals())

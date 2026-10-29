@@ -7,7 +7,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Limit
 import TensorEngine.Proofs.MuonBatch.Pivots
-import TensorEngine.Proofs.Programs.Muon.LimCongr
 
 set_option linter.deprecated false
 

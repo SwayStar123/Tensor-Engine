@@ -129,18 +129,16 @@ theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity 
     fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc sel hsel hselB hf⟩
 
 theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
-  intro C μ ks act dact dl η lam ε0 hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb
-  exact ⟨Programs.GenX.MuonBatch.muon_batch_out_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb,
-    fun k φ hφ => Programs.GenX.MuonBatch.muon_batch_avg_netLaw ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb
-      k hφ⟩
+  intro C μ ks act dact dl η lam ε0 hB ha hd hl ⟨Bd, hdB⟩ hε hτ t ht b hb
+  exact ⟨Programs.GenX.MuonBatch.muon_batch_out_netLaw ha hd hdB hl hε hτ hB ht hb,
+    fun k φ hφ => Programs.GenX.MuonBatch.muon_batch_avg_netLaw ha hd hdB hl hε hτ hB ht hb k hφ⟩
 
 theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_law_identity := by
   refine ⟨?_, ?_⟩
   swap
-  · obtain ⟨hinj, hd, hd2, hdl, hbd⟩ := Programs.GenX.tanh_logistic_T_hyps
-    exact ⟨Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, hinj, hd, hd2, hdl, hbd⟩
-  intro T μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ t ht
-  exact Programs.GenX.Muon.muon_out_limit_netLaw μ ks act dact dl η lam ε0 ha hd hl hε hη hinj hdact hdact2 hdl hbd
-    hμ ht
+  · exact ⟨Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, 1, BatchLimit.dtanh_bdd⟩
+  intro T μ ks act dact dl η lam ε0 ha hd hl ⟨Bd, hdB⟩ hε hτ t ht
+  exact ⟨Programs.GenX.Muon.muon_out_limit_netLaw ha hd hdB hl hε hτ ht,
+    fun k φ hφ => Programs.GenX.Muon.muon_avg_netLaw ha hd hdB hl hε hτ ht k hφ⟩
 
 end TensorEngine

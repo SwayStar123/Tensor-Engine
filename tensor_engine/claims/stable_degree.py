@@ -130,7 +130,7 @@ DEGREE_UPGRADE = Claim(
 """,
 )
 
-_STABLE = ("Programs.GenX.JointPL ψ → ∀ (K : ℕ), "
+_STABLE = ("∀ (K : ℕ), "
            "(∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) → "
            "(∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c))")
 
@@ -139,7 +139,7 @@ STABLE_MASTER_DEGREE = Claim(
     used_by=("the NETSOR⊤+ master theorem for test functions of degree p > 1 without rank stability: the products "
              "and powers of G-vars of growth |u|^(p+1) (fourth moments, cubic tests); `mlp_t_steps_degree`"),
     statement=(_DEFS + " Program and hypotheses of `netsor_moment_master_stable` (NETSOR⊤+ program with input maps "
-               "φ_k and moment nonlinearities ψ_b: ψ jointly pseudo-Lipschitz; every φ_k (k < K) mean-square stable "
+               "φ_k and moment nonlinearities ψ_b: every φ_k (k < K) mean-square stable "
                "at the limit moments `momStar`; every ψ_b (b <= K) with stable averages; no rank or "
                "nondegeneracy hypothesis; Gaussian square n x n matrices; the executed program's G-vars "
                "`Programs.GenX.gvarsT`, the limit row map `Programs.GenX.zG` at the limit parameters). (1) For every "

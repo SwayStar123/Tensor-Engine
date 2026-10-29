@@ -36,7 +36,7 @@ theorem mlp_step_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x|
               (thetaStarG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η) 7 b) ξ)
           ∂(stdPi b)|}) atTop (𝓝 0)) := by
   have h := netsorGenM_master_frozen mlpMat mlpTr (fun _ => 1)
-    (jointPL_mlpPsi (ρ := ρ) (s := s) (η := η) ha hd hl) (K := 7)
+    (K := 7)
     (fun k _ => msStab_mlpPhi ha hd hB hl.continuous ρ s η _)
     (fun b _ => avgStab_mlpPsi ha hd hB hl.continuous ρ s η _)
   exact ⟨h.1, fun b hb ε hε => h.2 b hb ε hε⟩
@@ -58,7 +58,7 @@ theorem mlpT_limit_free (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤
               (thetaStarG (tMat T) (tTr T) (fun _ => 1) (tPhi act dact dl η T) (tPsi act dact dl η T) (tK T) b) ξ)
           ∂(stdPi b)|}) atTop (𝓝 0)) := by
   have h := netsorGenM_master_frozen (tMat T) (tTr T) (fun _ => 1)
-    (jointPL_tPsi (act := act) (dact := dact) (dl := dl) (η := η) (T := T) ha hd hl) (K := tK T)
+    (K := tK T)
     (fun k _ => msStab_tPhi ha hd hB hl.continuous η T _)
     (fun b _ => avgStab_tPsi ha hd hB hl.continuous η T _)
   exact ⟨h.1, fun b hb ε hε => h.2 b hb ε hε⟩

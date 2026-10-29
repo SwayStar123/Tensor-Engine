@@ -8,6 +8,7 @@
    the clipped program's limit (`muon_exec_limit`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Muon.Exec
+import TensorEngine.Proofs.Programs.Muon.LimCongr
 import TensorEngine.Proofs.Programs.Muon.PL
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology Matrix
@@ -17,78 +18,6 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.Muon
 
 open Limits (PseudoLipschitz)
-
-/-! ### Two NETSOR⊤+ programs that agree at the realised moments -/
-
-section Congr
-
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-  (φ ψ φ' ψ' : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {n : ℕ} (K : ℕ) (Ws : Idx M n → ℝ)
-
-/-- If the input and moment maps of a second program agree with the first's at the first program's realised
-    moments (for every row), the two programs have the same G-vars and moments. -/
-theorem gvarsT_moment_congr
-    (h : ∀ k < K, ∀ u : Fin k → ℝ,
-      φ k (fun b : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b) u
-          = φ' k (fun b : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b) u ∧
-        ψ k (fun b : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b) u
-          = ψ' k (fun b : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b) u) :
-    gvarsT mat tr (xM σ φ' ψ') n K Ws = gvarsT mat tr (xM σ φ ψ) n K Ws ∧
-      ∀ b < K, momF ψ' (gvarsT mat tr (xM σ φ' ψ') n K Ws) b = momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b := by
-  set G := gvarsT mat tr (xM σ φ ψ) n K Ws with hG
-  have hmom : ∀ b < K, momF ψ' G b = momF ψ G b := by
-    intro b
-    induction b using Nat.strong_induction_on with
-    | _ b ih =>
-    intro hb
-    rw [momF_eq, momF_eq, dif_pos hb.le, dif_pos hb.le]
-    congr 1
-    refine Finset.sum_congr rfl fun i _ => ?_
-    have h1 : (fun c : Fin b => momF ψ' G c) = fun c : Fin b => momF ψ G c :=
-      funext fun c => ih c c.isLt (c.isLt.trans hb)
-    rw [h1]
-    exact ((h b hb _).2).symm
-  have hg : ∀ k ≤ K, gvarsT mat tr (xM σ φ' ψ') n k Ws = gvarsT mat tr (xM σ φ ψ) n k Ws := by
-    intro k
-    induction k with
-    | zero => intro _; rfl
-    | succ k ih =>
-        intro hk
-        have hk' : k < K := hk
-        have ih' := ih hk'.le
-        have hx : xin (xM σ φ' ψ') (gvarsT mat tr (xM σ φ' ψ') n k Ws) k
-            = xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k := by
-          rw [ih']
-          funext j
-          rw [xin_xM σ φ' ψ' _ le_rfl j, xin_xM σ φ ψ _ le_rfl j]
-          have hres := gvarsT_restrict mat tr (xM σ φ ψ) Ws hk'.le
-          have hm' : (fun b : Fin k => momF ψ' (gvarsT mat tr (xM σ φ ψ) n k Ws) b)
-              = fun b : Fin k => momF ψ G b := by
-            funext b
-            rw [← hres, momF_restrict ψ' G hk'.le b b.isLt.le, hmom b (b.isLt.trans hk')]
-          have hm : (fun b : Fin k => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) b)
-              = fun b : Fin k => momF ψ G b := by
-            funext b
-            rw [← hres, momF_restrict ψ G hk'.le b b.isLt.le]
-          rw [hm', hm, (h k hk' _).1]
-        show (fun Ws i => Fin.snoc (α := fun _ => ℝ) (gvarsT mat tr (xM σ φ' ψ') n k Ws i)
-            ((if tr k then Ops.linearT (1 / Real.sqrt n) (blk Ws (mat k))
-                (xin (xM σ φ' ψ') (gvarsT mat tr (xM σ φ' ψ') n k Ws) k)
-              else Ops.linear (1 / Real.sqrt n) (blk Ws (mat k))
-                (xin (xM σ φ' ψ') (gvarsT mat tr (xM σ φ' ψ') n k Ws) k)) i)) Ws
-          = (fun Ws i => Fin.snoc (α := fun _ => ℝ) (gvarsT mat tr (xM σ φ ψ) n k Ws i)
-            ((if tr k then Ops.linearT (1 / Real.sqrt n) (blk Ws (mat k))
-                (xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k)
-              else Ops.linear (1 / Real.sqrt n) (blk Ws (mat k))
-                (xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k)) i)) Ws
-        simp only
-        rw [hx, ih']
-  have hK := hg K le_rfl
-  refine ⟨hK, fun b hb => ?_⟩
-  rw [hK]
-  exact hmom b hb
-
-end Congr
 
 /-! ### The normalisation enters the row functions only through the cores -/
 

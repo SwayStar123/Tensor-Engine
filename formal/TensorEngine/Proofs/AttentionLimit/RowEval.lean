@@ -20,7 +20,7 @@ namespace TensorEngine.Programs.AttnNet.RE
 
 open GenX Heads.Fz
 open AttnNet (Spec WellOrdered Regular Numbering lev mt nIns pMat pTr pPhi pPsi pPhi_at pPsi_at msStab_phi
-  avgStab_psi jointPL_psi)
+  avgStab_psi)
 
 variable {Tag : Type} [Fintype Tag] (N : Numbering Tag) {W : ℕ} (sp : Spec Tag W)
 

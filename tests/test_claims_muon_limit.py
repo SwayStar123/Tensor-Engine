@@ -12,8 +12,8 @@ float64 on CPU:
     up to rounding;
   * `muon_mlp_t_steps_limit`: the outputs f_t, the update inner products, the Frobenius moments τ_w of the Nesterov
     inputs and Muon's change of the hidden pre-activation approach the Monte Carlo limit row map, errors shrinking like
-    n^-1/2 (program runs up to n = 2048, and the shipped optimizer up to n = 1024); the pivots (proved nonzero in
-    Lean) and τ*_w (proved positive in Lean) are positive; the limit update's singular values lie in the
+    n^-1/2 (program runs up to n = 2048, and the shipped optimizer up to n = 1024); the pivots and τ*_w (proved
+    nonzero and positive in Lean, `muon_mlp_t_steps_pivots`) are positive; the limit update's singular values lie in the
     Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v. What the limit says about the
@@ -30,7 +30,8 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import SGD, Assignment, Chain, Orthogonal
 from tensor_engine.param_geometry import both_fans_grow
-from tensor_engine.claims import MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_ORTHOGONALISE_CORE
+from tensor_engine.claims import (MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT, MUON_MLP_T_STEPS_PIVOTS,
+                                  MUON_MLP_TRAINED_AVERAGES, MUON_ORTHOGONALISE_CORE)
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 
@@ -194,17 +195,22 @@ def _stats(T, g, m, h2fn, lib):
 
 
 def test_claims_statements():
-    for claim in (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT):
+    for claim in (MUON_ORTHOGONALISE_CORE, MUON_MLP_T_STEPS_EXECUTED, MUON_MLP_T_STEPS_LIMIT,
+                  MUON_MLP_TRAINED_AVERAGES, MUON_MLP_T_STEPS_PIVOTS):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     assert "Ops.orthogonalise steps (ε0 / Real.sqrt n)" in MUON_ORTHOGONALISE_CORE.lean_identity
     assert "Programs.GenX.Muon.muState" in MUON_MLP_T_STEPS_EXECUTED.lean_identity
     ident = MUON_MLP_T_STEPS_LIMIT.lean_identity
-    # nondegeneracy and τ*_w > 0 are proved (conclusions), the clip is internal; the executed output converges
-    assert "NonDegenerateG" not in ident and "nzClip" not in ident
-    hyps, concl = ident.split("μ ≠ -1 →")
-    assert "tauM" not in hyps and "(∀ w < T, 0 < Programs.GenX.Muon.tauM" in concl
+    # the limit: no pivot or injectivity condition, τ*_w > 0 only as the ε0 = 0 alternative, degree-1 tests
+    assert "NonDegenerateG" not in ident and "nzClip" not in ident and "Injective" not in ident
+    assert "(0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM" in ident and "Limits.PseudoLipschitz f L 1" in ident
     assert "Programs.GenX.Muon.nzExec ε0" in ident and "Programs.GenX.netOut act" in ident
     assert "0.0084" in MUON_MLP_T_STEPS_LIMIT.statement                    # the unit-singular-value caveat
+    assert "Programs.GenX.Muon.trainQ" in MUON_MLP_TRAINED_AVERAGES.lean_identity
+    # the pivot structure: τ*_w > 0 and tests of every degree under the round-2 hypotheses
+    hyps, concl = MUON_MLP_T_STEPS_PIVOTS.lean_identity.split("μ ≠ -1 →", 1)
+    assert "Function.Injective act" in hyps and "tauM" not in hyps
+    assert "(∀ w < T, 0 < Programs.GenX.Muon.tauM" in concl and "Limits.PseudoLipschitz f L p" in concl
 
 
 # The regime trained here, as data: Muon with rank-one updates (`Orthogonal(rank="one")`, the batch-size-1 Tensor Programs

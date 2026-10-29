@@ -122,8 +122,8 @@ theorem netsor_moment_master_theorem_identity_holds : netsor_moment_master_theor
     fun b hb ε hε => Programs.GenX.netsorGenM_moments_deg mat tr σ hφ hψ K hOK hb ε hε⟩
 
 theorem netsor_moment_master_stable_identity_holds : netsor_moment_master_stable_identity := by
-  intro M mat tr σ φ ψ hψ K hφS hψS
-  exact Programs.GenX.netsorGenM_master_frozen mat tr σ hψ hφS hψS
+  intro M mat tr σ φ ψ K hφS hψS
+  exact Programs.GenX.netsorGenM_master_frozen mat tr σ hφS hψS
 
 theorem netsor_mlp_sgd_step_limit_free_identity_holds : netsor_mlp_sgd_step_limit_free_identity := by
   refine ⟨fun act dact dl ρ s η ha hd hl ⟨B, hB⟩ => Programs.GenX.mlp_step_limit_free ha hd hB hl ρ s η,
