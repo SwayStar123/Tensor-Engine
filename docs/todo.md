@@ -380,9 +380,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules: restricted visibility and sink attention need the joint per-key attention-mass moments
-         `E[(sum_q p_qk)(sum_q' p_q'l)]` for every shared-value and values-gradient term (top-k additionally needs its
-         selector-covariance law; sink needs its parameter-gradient law). Feature concat needs size-weighted forward
+      5. first-step rules: fixed masks are covered by the visible-key matrix (independent rows); top-k needs its
+         selector-covariance law, sink attention its sink slot in the rows' moments and its parameter-gradient law. Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).
@@ -694,11 +693,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, sliding-window and
-       appended key/value attention reject (`require_square_first_step`): they need the cross-position between-sequence
-       covariance of the k/v projections' gradients and the source-axis Jacobian transport, followed by executed
-       calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
-       position-varying query. Square attention (findings 2026-10-24): the query side on correlated operands needs the
+       (P0.10.3; `docs/done.md`). Open: first-step constants of appended key/value attention reject (the constant
+       token's scores are not exchangeable with the projected keys': the rows need per-key score laws); top-k selector
+       covariance, and a static key axis of unknown size against a position-varying query. Fixed masks (rectangular
+       causal, unequal-length, windows; findings 2026-10-29) share the square law below, and its gaps. Square attention
+       (findings 2026-10-24): the query side on correlated operands needs the
        law of the realised position correlations the keys share with the score gradient (E[R o (Pi R Pi)]; lookups and
        sharp attention repeat positions); W_q's between-sequence part at a skewed law is a 1/width term not modelled;
        W_v is 11-18% off on correlated operands and 8% at T = 4 (hypothesis, from an independent review, not re-measured
@@ -706,7 +705,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but which also
        changes every forward attention moment; ~5 points unexplained); W_q's RMS is low at every T (0.85 / 0.80 /
        0.77 at T = 4 / 8 / 16; trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79; the T = 8
-       values are pinned); T = 16 at a skewed law is not in the test suite (degrades); the key
+       values are pinned, as are T = 16's, with W_v's between-sequence kernel there 22% off at a skewed law); the key
        side's same-row term beta Pi V Pi is exact only at uniform weights or exchangeable values (16% at score RMS 3);
        `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
        of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,

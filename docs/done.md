@@ -1,4 +1,9 @@
 # Done
+- **Mask-aware attention first-step statistics (2026-10-29).** Softmax / attend / contract first-step rules read the
+  visible-key matrix of any fixed mask (rectangular causal, unequal-length, sliding window) on each operand's own
+  position extent, checked on the executed path (3 seed blocks, nulls); `require_square_first_step` is gone; appended
+  keys reject on a structural exchangeability check.
+
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and

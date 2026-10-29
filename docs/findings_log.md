@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Attention's first-step statistics hold for any fixed mask
+
+The score-row law (`softmax.ScoreRows`) and the value transport (`attend`) already read each query row's visible keys
+(square causal: row 0 sees one key, so its score gradient has zero variance; entry 2026-10-23). They now take the
+visible-key matrix (queries x keys) of any fixed mask (`keymask.Visibility`, one source for declared and keymask masks),
+with each operand on its own position extent; a key no query sees gets exactly zero. Executed (width 8, batch 4, Adam,
+i.i.d. and skewed target laws, three disjoint blocks of 1800 seeds, each passing alone; `tests/test_attention_mask_signals.py`),
+rectangular causal (4 x 6, 6 x 4), unequal-length unmasked (4 x 6) and sliding windows (3 over T = 8, 4 x 6, 6 x 4)
+meet the square cases' budgets: W_q / W_k / W_v covariances (within 10% plus 3 SE; W_q's between-sequence part at the
+skewed law excluded, the known 1/width term), loss kernels, per-entry RMS (20% plus 3 SE) and step coherence. Nulls: the
+same graph with the mask's structure ignored, and the identity covariance, fail the same comparison (the identity is no
+null for unmasked W_q at the i.i.d. law, where the executed covariance is the identity). The executed signal at keys no
+query sees is exactly zero. Appended keys (bias_k, add_zero_attn) now reject: the constant token's scores are not
+exchangeable with the projected keys' (the engine reads its energy as zero at init, so before this it would have been
+read as an i.i.d. key). Square causal T = 16 degrades as recorded and is now pinned: W_q / W_v RMS 0.76 / 0.78 of the
+executed, W_v's between-sequence kernel at the skewed law 22% off (engine 1.22x in norm). Task premise corrected: W_q's
+covariance was no longer the identity (fixed by the 2026-10-23 entries); what was open was every non-square mask.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

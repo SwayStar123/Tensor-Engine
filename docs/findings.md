@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Attention's first-step statistics hold for any fixed mask](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-any-fixed-mask)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
@@ -216,14 +217,15 @@ Direct operand reads are classified from attained forward and change alternative
 `eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
-A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
-fixed masks without a derivable visibility law reject. First-step constants of unequal-length and windowed attention
-reject. In square attention (checked executed at width 8, T = 4 and 8, causal and unmasked, Adam) the query and key
-gradients' position covariances are the softmax score rows' second moments (stated row law), not the query-axis loss
-kernel. Open: correlated operands (lookups, a second layer: the query side and W_v); W_q's between-sequence part at a
-skewed law, a 1/width term (0.10 at width 8); T = 16 at a skewed law degrades (W_q within 20%, W_v within 14% and
-between-sequence 1.3x its budget; not in the test suite); W_q's RMS is low at every T (0.85 / 0.80 / 0.77 at
-T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79).
+A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
+masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of
+any fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square attention
+does (findings 2026-10-29); appended keys, top-k and sinks reject. In square attention (checked executed at width 8, T =
+4 and 8, causal and unmasked, Adam) the query and key gradients' position covariances are the softmax score rows' second
+moments (stated row law), not the query-axis loss kernel. Open: correlated operands (lookups, a second layer: the query
+side and W_v); W_q's between-sequence part at a skewed law, a 1/width term (0.10 at width 8); T = 16 degrades (pinned:
+W_q / W_v RMS 0.76 / 0.78; W_v's between-sequence kernel 22% off at a skewed law); W_q's RMS is low at every T (0.85 /
+0.80 / 0.77 at T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79).
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths.
 
