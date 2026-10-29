@@ -203,8 +203,7 @@ def run(root):
     started = time.monotonic()
     report = {"data": prepare(root)}
     with offline():
-        # the local smoke phase reuses tiny-landscape names (d128, lr 2^-10), so it is generated, not written
-        smoke = sweep.generate("small", "smoke", "smoke", root / "runs")
+        smoke = _generated(root, "smoke")
         tiny = _generated(root, "tiny")
         resume = _generated(root, "gpuresume")
         exits = {}

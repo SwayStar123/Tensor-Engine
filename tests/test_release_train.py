@@ -273,6 +273,26 @@ def test_mup_matches_sp_only_at_base_width(tmp_path, monkeypatch):
     assert losses[128, "mup"] != losses[128, "sp"]
 
 
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_mup_init_std_scales_by_parameter_kind(tmp_path, arch):
+    # TP5 Table 3 in base-width form: hidden std / sqrt(ntilde), output std / ntilde, input std unchanged
+    expected = {"hidden": 0.5, "output": 0.25, "input": 1.0}
+    stds = {}
+    for width in (64, 256):
+        cfg, _ = _tiny_config(tmp_path, f"std-{width}", arch=arch, arm="mup", width=width)
+        model, _, info = build(cfg)
+        parameters = dict(model.named_parameters())
+        stds[width] = {
+            kind: [float(parameters[name].detach().std()) for name, k in info["mup_shapes"].items() if k == kind]
+            for kind in expected
+        }
+    for kind, ratio in expected.items():
+        assert stds[64][kind], kind
+        for small, large in zip(stds[64][kind], stds[256][kind]):
+            # >= 64 * 64 draws per tensor: the sample std is within ~2% (> 5 sigma) of its scale
+            assert large / small == pytest.approx(ratio, rel=0.05), kind
+
+
 def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)

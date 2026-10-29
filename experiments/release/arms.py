@@ -62,8 +62,10 @@ def initialize(cfg, model):
                     continue
                 std = cfg.sp_init_std
                 kind = shapes.get(name)
-                if cfg.arm == "mup" and kind == "output":
+                if kind == "hidden":    # TP5 Table 3: variance 1/fan_in
                     std /= math.sqrt(ntilde)
+                elif kind == "output":    # TP5 Table 3: variance 1/fan_in^2
+                    std /= ntilde
                 parameter.normal_(0, std)
         info["mup_shapes"] = shapes
         return info
