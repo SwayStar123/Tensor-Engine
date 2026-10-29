@@ -77,8 +77,8 @@ def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(opti
     a fresh Gaussian per copy: r^-1/2, the same size as at step 0). So the trained case's RMS is r^0 plus an r^-1/2
     correction (not flat to 1% between ratios 16 and 64: 0.055 / 0.050 SGD, 0.029 / 0.023 Adam; finite width
     0.043 / 0.043 and 0.023 / 0.020), the frozen one exactly r^-1/2. Step 0 is CLT in both."""
-    trained, tests = _series(True, optimizer, lr, virtual)
-    frozen, _ = _series(False, optimizer, lr, virtual)
+    trained, tests = _series(True, optimizer, lr, virtual, 0, False)       # the cache key of the parity test's call
+    frozen, _ = _series(False, optimizer, lr, virtual, 0, False)
     assert trained.lead == 0 and _rms(trained, 0) > 0.01
     assert frozen.lead == Fraction(-1, 2) and _rms(frozen, 0) == 0.0
     # the copies' common part is a sum of identical terms and their Gaussian parts an exact CLT sum (`GaussianMatrix.parts`):
