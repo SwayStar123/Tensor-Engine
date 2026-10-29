@@ -108,6 +108,11 @@ class UnitRMS(Transform):
         return self.by == "actual" or self.inner.normalises_after_filter
 
     @property
+    def weight_relative(self):
+        # a shape constant keeps a weight-relative step's scale; the measured RMS divides it out
+        return self.by == "shape" and self.inner.weight_relative
+
+    @property
     def structure(self):
         return self.inner.structure
 

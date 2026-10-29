@@ -1,4 +1,4 @@
-"""Weight-relative steps (`relative.Relative`: LAMB, LARS, Adafactor's relative step size): the executed step is a
+"""Weight-relative steps (`relative.Relative`: LAMB, LARS, Adafactor-style relative step sizes): the executed step is a
 multiple of the weight's RMS, and its lr is the stored update's scale over the weight's."""
 import dataclasses
 from fractions import Fraction
@@ -7,10 +7,11 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Identity
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, weight_scale
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.exponents import Mono
-from tensor_engine.relative import Relative, weight_scale
+from tensor_engine.relative import Relative
+from tensor_engine.update_norms import UnitRMS
 
 BETAS = (0.9, 0.99)
 ADAM_RELATIVE = Chain(Relative(Elementwise(), normalised=False), "adam_relative")
@@ -36,7 +37,8 @@ def test_trust_ratio_step_rms_is_the_weight_rms_whatever_the_gradient(transform,
 
 
 def test_relative_step_size_is_the_inner_step_times_the_weight_rms():
-    """Adafactor's relative step size (1804.04235 Algorithm 4, alpha_t = RMS(X) rho_t): the inner update times RMS(W)."""
+    """Adam with an Adafactor-style relative step size (1804.04235 Algorithm 4, alpha_t = RMS(X) rho_t): Adam's update
+    times RMS(W)."""
     gen = torch.Generator().manual_seed(1)
     weight = torch.randn(16, 8, generator=gen, dtype=torch.double) * 0.05
     a, b = {}, {}
@@ -69,13 +71,15 @@ def test_execution_needs_a_nonzero_weight():
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)
 def test_lr_is_the_stored_update_over_the_stored_weight_scale(optimizer):
     """lr = (mu - alpha) - (sigma - alpha) - entry: a degree-0 inner step (trust ratio, Adam) leaves mu - sigma in
-    every gauge, whatever the multiplier; decay follows the relative lr (claim `weight_decay_equilibrium`)."""
+    every gauge, whatever the multiplier; decay takes the init reading of claim `weight_decay_equilibrium` whatever the
+    radius asked (lr wd = lr^2: no radius holds at the step's own scale)."""
     d = derive_for(mlp(zero_bias=False), optimizer)
     for gauge in (MultiplierFree(), UnitInit()):
         rules = parameterize(d, optimizer, gauge)
         for name, r in d.params.items():
             assert rules[name].lr == r.mu - r.sigma, (gauge.name, name)
-            assert rules[name].weight_decay == -rules[name].lr
+            assert rules[name].weight_decay == rules[name].lr
+            assert parameterize(d, optimizer, gauge, decay_radius="init")[name].weight_decay == rules[name].lr
             # the inner damping still tracks the stored gradient it is added to
             assert rules[name].eps == optimizer.transform.inner.eps(gauge.multiplier(r) + r.grad, None, None)
     assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
@@ -157,3 +161,28 @@ def test_derived_trust_ratio_groups_step_by_their_lr_relative_to_each_weight(cas
     assert len(ratios) >= 3 * len(groups)
     for ratio, name in ratios:
         assert ratio == pytest.approx(1.0, rel=1e-4), name
+
+
+TRUST = Relative(Elementwise(memory_class="fixed"))
+
+
+@pytest.mark.parametrize(("wrapped", "relative"), [
+    (Grafted(TRUST, Elementwise(memory_class="fixed")), True),     # the norm's scale: still a multiple of RMS(W)
+    (Grafted(Elementwise(memory_class="fixed"), TRUST), False),    # the direction's scale is replaced by Adam's
+    (UnitRMS(TRUST, by="shape"), True),                            # a shape constant keeps the scale
+    (UnitRMS(TRUST, by="actual"), False),                          # the measured RMS divides it out
+], ids=str)
+def test_wrappers_keep_a_weight_relative_step_only_where_its_scale_survives(wrapped, relative):
+    """The lr rule of every shipped wrapper around a trust ratio: mu - sigma where the step stays a multiple of RMS(W),
+    Adam's mu where the wrapper replaces its scale; the executed step's RMS says the same."""
+    optimizer = Chain(wrapped)
+    d = derive_for(mlp(zero_bias=False), optimizer)
+    rules = parameterize(d, optimizer)
+    r = d.params["W_h1"]
+    assert wrapped.weight_relative is relative
+    assert rules["W_h1"].lr == (r.mu - r.sigma if relative else r.mu)
+    gen = torch.Generator().manual_seed(2)
+    g = torch.randn(16, 8, generator=gen, dtype=torch.double)
+    rms = [_rms(wrapped.execute(g, {}, 1, BETAS, 1e-12, weight=scale * torch.ones(16, 8, dtype=torch.double)))
+           for scale in (1.0, 100.0)]
+    assert rms[1] / rms[0] == pytest.approx(100.0 if relative else 1.0, rel=1e-9)

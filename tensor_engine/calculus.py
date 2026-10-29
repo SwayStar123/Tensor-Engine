@@ -1307,6 +1307,19 @@ def group_transform(group: dict) -> Transform:
 
 # ----- descriptors -----------------------------------------------------------------------------------------
 
+def weight_scale(r, alpha):
+    """The stored weight's trained scale a weight-relative step (`Transform.weight_relative`) is a multiple of: its
+    init's (``r.sigma - alpha``), or `Undetermined` where it has none the step can start from."""
+    from .sde import Undetermined
+    if r.sigma is None:
+        # its first steps are lr x floor: only their product is fixed, and the floor is executed relative to the init
+        return Undetermined("weight-relative step from a zero init: only lr x floor is fixed")
+    if not r.mu.le(r.sigma):
+        # the step grows the weight geometrically, so it reaches its trained scale in a width-dependent number of steps
+        return Undetermined(f"weight-relative step on a weight outgrowing its init (update {r.mu} > init {r.sigma})")
+    return r.sigma - alpha
+
+
 class Chain(Optimizer):
     """An engine optimizer descriptor from a transform: lr = (stored update size) - entry(stored grad),
     eps from the transform, update structure per parameter. Vectors (biases, gains) run the transform's
@@ -1383,13 +1396,19 @@ class Chain(Optimizer):
         lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
         if not transform.weight_relative:
             return lr
-        from .relative import weight_scale
         from .sde import Undetermined
         scale = weight_scale(r, alpha)
         return scale if isinstance(scale, Undetermined) else lr - scale
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
+
+    def weight_decay(self, r, lr, radius: str = "update"):
+        """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
+        init reading, whose lr wd = lr^2 matches decay to the step's own growth of ||W||^2
+        (`relative.RELATIVE_WEIGHT_SCALE`), whatever ``radius`` asks."""
+        relative = self._for(r.param, r.geometry).weight_relative
+        return super().weight_decay(r, lr, DecayRadius.INIT.value if relative else radius)
 
 
 SGD = Chain(Identity(), "sgd")
