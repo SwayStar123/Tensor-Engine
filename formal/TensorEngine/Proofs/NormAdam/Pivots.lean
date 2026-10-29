@@ -2,8 +2,8 @@
    forward use fI 0 and the first transposed use bI 0 are first-of-class pivots (`GenX.pivot_first_ne`); from then
    on they are later-use pivots (`GenX.pivot_ne_of_dep`). The norm adds requirements: the forward input
    x1_t = g_t act(h1_t) s(μ_t) must depend on the coordinate of bI (t − 1), which moves both act(h1_t) and, for a
-   trained gain, g_t. A frozen gain (γ ≠ 0) leaves act(h1_t), moved by Adam's newest U-gradient entry. A trained gain
-   is taken at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 lies where the bounded injective
+   trained gain, g_t. A frozen gain (η_G = 0, value γ ≠ 0) leaves act(h1_t), moved by Adam's newest U-gradient
+   entry. A trained gain is taken at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 lies where the bounded injective
    act is nearly a nonzero constant (`window_of_inj`): there the newest gain update separates two row values. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.NormAdam.Consistent
@@ -69,6 +69,8 @@ end Cls
 
 section Real
 
+/-- A strictly monotone bounded function is within ε of a nonzero constant (its sup or its inf) on a window of any
+    half-width. -/
 lemma window_of_strictMono {f : ℝ → ℝ} (hf : StrictMono f) {B : ℝ} (hB : ∀ x, |f x| ≤ B) :
     ∃ A ≠ 0, ∀ ε > 0, ∀ M, ∃ l, ∀ x, |x - l| ≤ M → |f x - A| < ε := by
   have ha : BddAbove (Set.range f) := ⟨B, fun _ ⟨x, hx⟩ => hx ▸ (abs_le.1 (hB x)).2⟩
@@ -84,8 +86,8 @@ lemma window_of_strictMono {f : ℝ → ℝ} (hf : StrictMono f) {B : ℝ} (hB :
     refine ⟨N + M, fun x hx => abs_lt.2 ⟨?_, by linarith [le_ciSup ha x]⟩⟩
     linarith [hf.monotone (show N ≤ x by linarith [(abs_le.1 hx).1])]
 
-/-- A continuous, injective, bounded function is within ε of a nonzero constant on a window of any width (near its
-    nonzero limit at +∞ or −∞). -/
+/-- A continuous, injective, bounded function is within ε of a nonzero constant on a window of any half-width
+    (near its nonzero limit at +∞ or −∞). -/
 lemma window_of_inj {f : ℝ → ℝ} (hc : Continuous f) (hi : Function.Injective f) {B : ℝ} (hB : ∀ x, |f x| ≤ B) :
     ∃ A ≠ 0, ∀ ε > 0, ∀ M, ∃ l, ∀ x, |x - l| ≤ M → |f x - A| < ε := by
   rcases hc.strictMono_of_inj hi with h | h
@@ -329,12 +331,6 @@ lemma mvRow_zero {u t : ℕ} (hj : bI t < u) (ξ : Fin u → ℝ) (y : ℝ) (h0 
     mvRow c T Fs Gs t hj ξ y ⟨0, h0⟩ = ξ ⟨0, h0⟩ :=
   Function.update_of_ne (by simp [Fin.ext_iff]; unfold bI; omega) _ _
 
-lemma mvRow_idem {u t : ℕ} (hj : bI t < u) (ξ : Fin u → ℝ) (y y' : ℝ) :
-    Function.update (mvRow c T Fs Gs t hj ξ y) ⟨bI t, hj⟩
-      (ξ ⟨bI t, hj⟩ + (y' - pRow c T Fs Gs u ξ (bI t)) / GenX.pg (pTh c T Fs Gs u) 0 (bI t) (bI t))
-      = mvRow c T Fs Gs t hj ξ y' :=
-  Function.update_idem _ _ _
-
 /-- h1_t stays within |η| sup |Uf_t| of h1_0. -/
 lemma h1_near {u z : ℕ → ℝ} {t : ℕ} {B : ℝ} (hB : ∀ p : Fin t → ℝ, |AdamMlp.Uf c.adam t p| ≤ B) :
     |h1 c u z t - u 0| ≤ |c.η| * B := by
@@ -454,7 +450,8 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
               unfold fI bI at *; omega)
             ⟨mvRow c T Fs Gs t' hj ξ y1, ξ ⟨bI t', hj⟩ + (y2 - pRow c T Fs Gs u ξ (bI t'))
               / GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t'), ?_⟩
-          rw [mvRow_idem, piv_inp, piv_inp, phiRow_fI, phiRow_fI]
+          rw [show Function.update (mvRow c T Fs Gs t' hj ξ y1) _ _ = mvRow c T Fs Gs t' hj ξ y2 from
+            Function.update_idem _ _ _, piv_inp, piv_inp, phiRow_fI, phiRow_fI]
           unfold x1 sc
           rw [idealZ_mu, idealZ_mu]
           exact fun h => hne (mul_right_cancel₀ (hc.scalePos _).ne' h).symm
@@ -504,7 +501,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           obtain ⟨B1, hB10, hB1⟩ := AdamMlp.Uf_bound hc.adam t'
           obtain ⟨B2, hB20, hB2⟩ := AdamMlp.Uf_bound hc.adam (t' + 1)
           set ε := |gp - gq| * |A| / (|gp - gq| + 2 * |gp| + 1)
-          have hεA : ε < |A| := by
+          have hεlt : ε < |A| := by
             rw [div_lt_iff₀ (by positivity)]
             nlinarith [abs_pos.2 hA, abs_nonneg gp]
           obtain ⟨l, hl⟩ := hwin ε (by positivity) (|c.η| * B1 + |c.η| * B2)

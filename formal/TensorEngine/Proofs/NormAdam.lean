@@ -5,8 +5,8 @@
    normalised network with a trained gain; its gradients are `NormNet`'s), `Construction` (the executed and ideal
    programs), `Congr` (causality), `Backward` / `Exec` (the run IS the executed program), `IdealPL` /
    `Outer` / `Consistent` (the limit outer functions), `IdealProg` / `CloseBase` / `CloseInd` (executed vs ideal),
-   `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from nonzero pivots, discharged), `Tanh` (tanh with
-   the logistic loss), `Eps0` (ε_norm ≥ 0 through clipped programs). -/
+   `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from nonzero pivots, discharged), `Tanh` /
+   `Sigmoid` (tanh, sigmoid with the logistic loss), `Eps0` (ε_norm ≥ 0 through clipped programs). -/
 import TensorEngine.Generated.NormAdam
 
 namespace TensorEngine
@@ -43,6 +43,15 @@ theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic
   have hc : Reg c := reg_tanhCfg hb2 hb2' hεA hεN
   have hRS := rankStable_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
   exact ⟨hc.adam, allPivots_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
+    fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
+    fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
+
+open Programs.NormAdamExec in
+theorem norm_mlp_adam_sigmoid_logistic_identity_holds : norm_mlp_adam_sigmoid_logistic_identity := by
+  intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
+  have hc : Reg c := reg_sigmoidCfg hb2 hb2' hεA hεN
+  have hRS := rankStable_sigmoidCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact ⟨hc.adam, allPivots_sigmoidCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
     fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
     fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
 

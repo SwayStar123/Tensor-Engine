@@ -13,7 +13,8 @@ from .core import Claim, claim_exports
 AREA = "NormAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Moments",
                 "TensorEngine.Proofs.NormAdam.Observables",
-                "TensorEngine.Proofs.NormAdam.Eps0")
+                "TensorEngine.Proofs.NormAdam.Eps0",
+                "TensorEngine.Proofs.NormAdam.Sigmoid")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 P = "Programs.NormAdamExec"
@@ -79,8 +80,9 @@ _EPS0 = f"""{EPS0_FLOOR}
     {{Ws | ∃ t : ℕ, t ≤ T ∧ Ops.meanSquare n (Programs.NormAdam.actN c {_S}) < δ}}) Filter.atTop (nhds 0) ∧
   {_limits(_CLIP)}"""
 
-_TANH = """∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA →"""
+_CFG_HYPS = """∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA →"""
 _TANH_C = f"let c := {P}.tanhCfg η β₁ β₂ εA εN γ ηG"
+_SIGMOID_C = f"let c := {P}.sigmoidCfg η β₁ β₂ εA εN γ ηG"
 
 _NET = ("Network (`Programs.NormAdam`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε_Adam, ε_norm, γ, η_G)): "
         "x ↦ f = ⟨v, act(W x1/√n)⟩_n with x1 = `Ops.rmsnormGain ε_norm g` of act(U x) (`NormAdam.x1N`, `h2N`, "
@@ -218,12 +220,8 @@ NORM_MLP_ADAM_PIVOTS = Claim(
                "since γ ≠ 0, s > 0); later x1_t depends on the coordinate of bI (t − 1) through Adam's newest "
                "U-gradient entry, affine with slope act'(h1) g_(t-1) s ≠ 0, and δh2_t on that of fI t through "
                "act'(h2_t). With η_G = 0 the gain stays γ and Adam's newest U-entry takes opposite values at two row "
-               "values. With η_G ≠ 0 the row is chosen (`zeroRow`) so that every earlier gain gradient δx1_r act(h1_r) "
-               "s(μ_r) vanishes (each earlier coordinate bI r moved so that δx1_r = 0, affine in it with its nonzero "
-               "pivot slope) and h1_0 = l, with l where the continuous, injective, bounded act is within ε of its "
-               "nonzero limit A at +∞ or −∞ on a window of width |η| (sup|Uf_(t-1)| + sup|Uf_t|) (`window_of_inj`); "
-               "at the two row values whose newest gain gradient is ±1 the gains differ (`AdamMlp.piv_adS_flip`) "
-               "while act(h1_t) is within ε of A at both, so g_t act(h1_t) differs for ε small (`sep_aux`)."),
+               "values. With η_G ≠ 0, at a `zeroRow` row (earlier gain gradients 0) with h1 in a window where act is near "
+               "its nonzero limit (`window_of_inj`), the newest gain update separates two row values (`sep_aux`)."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm → c.η ≠ 0 → c.γ ≠ 0 →
@@ -244,8 +242,27 @@ NORM_MLP_ADAM_TANH_LOGISTIC = Claim(
                "`norm_mlp_adam_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
-{_TANH} 0 < εN →
+{_CFG_HYPS} 0 < εN →
   {_TANH_C}
+  Programs.AdamMlp.Reg c.adam ∧ {_PIVOTS} ∧
+  {_LIMITS}
+""",
+)
+
+NORM_MLP_ADAM_SIGMOID_LOGISTIC = Claim(
+    name="norm_mlp_adam_sigmoid_logistic",
+    used_by=("non-vacuity of `norm_mlp_adam_pivots` for an act without a zero: for sigmoid with the logistic loss "
+             "the conclusions of `norm_mlp_adam_t_steps_limit` hold under hyperparameter ranges only, every gain "
+             "learning rate included"),
+    statement=("For c = `NormAdamExec.sigmoidCfg` (σ = `Real.sigmoid` > 0, σ (1 − σ), `GenX.dlogistic`, η, β₁, β₂, "
+               "ε_Adam, ε_norm, γ, η_G) with η ≠ 0, γ ≠ 0, any η_G (frozen included), 0 ≤ β₁ < 1, 0 < β₂ < 1, "
+               "ε_Adam > 0, ε_norm > 0, every T: `AdamMlp.Reg c.adam`, `AllPivots` and both conclusions of "
+               "`norm_mlp_adam_t_steps_limit` hold (`sigmoid_hyps`: σ and σ (1 − σ) Lipschitz and bounded, "
+               "σ (1 − σ) never 0 and not constant; σ injective)."),
+    terms=(),
+    lean_identity=f"""
+{_CFG_HYPS} 0 < εN →
+  {_SIGMOID_C}
   Programs.AdamMlp.Reg c.adam ∧ {_PIVOTS} ∧
   {_LIMITS}
 """,
@@ -301,7 +318,7 @@ NORM_MLP_ADAM_TANH_EPS0 = Claim(
                "the pivots by `norm_mlp_adam_eps0_pivots`)."),
     terms=(),
     lean_identity=f"""
-{_TANH} 0 ≤ εN →
+{_CFG_HYPS} 0 ≤ εN →
   {_TANH_C}
   {_EPS0}
 """,
@@ -395,6 +412,7 @@ CLAIMS: tuple[Claim, ...] = (
     NORM_MLP_ADAM_T_STEPS_LIMIT,
     NORM_MLP_ADAM_PIVOTS,
     NORM_MLP_ADAM_TANH_LOGISTIC,
+    NORM_MLP_ADAM_SIGMOID_LOGISTIC,
     NORM_MLP_ADAM_EPS0_LIMIT,
     NORM_MLP_ADAM_EPS0_PIVOTS,
     NORM_MLP_ADAM_TANH_EPS0,
