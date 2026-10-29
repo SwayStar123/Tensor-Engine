@@ -105,14 +105,14 @@ CENTRED_SUM_NONCANCEL = Claim(
 FRESH_WEIGHT_CONDITIONING = Claim(
     name="fresh_weight_conditioning",
     used_by="coefficient certificate fresh-weight backward sums (`_combine_uses`, with `centred_sum_noncancel`)",
-    statement=("Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1) "
-               "entries, the executed init law with the std in the factor), let A, the multiplier k, a downstream "
-               "linear readout c and the upstream gradient g be functions of omega only, and B = c . linearT k W g "
-               "(the executed backward W^T g, then any map linear in it). If A and every k c_j g_i are in L^2, then "
-               "B is in L^2, E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`, from the "
-               "measure-preserving W -> -W, under which B is odd and A fixed), E B^2 = E[k^2 |c|^2 |g|^2], and "
-               "E(A+B)^2 = E A^2 + E B^2, E|A+B| >= E|A|. The independence of W from (A, k, c, g) is the product "
-               "structure itself. `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1."),
+    statement=("Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1), "
+               "the Gaussian init law with the std in the factor), let A, the multiplier k, a linear readout c and "
+               "the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed W^T g, "
+               "then any linear readout fixed given omega). If A and every k c_j g_i are in L^2: B is in L^2, "
+               "E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`), E B^2 = "
+               "E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts follow by "
+               "iterating with A' = A + B_1 (Omega enlarged by W_1). `fresh_weight_conditioning_witness`: "
+               "nonconstant A, E B^2 = 1."),
     terms=(),
     lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
   (m n : ℕ) (A k : Ω → ℝ) (c : Ω → Fin n → ℝ) (g : Ω → Fin m → ℝ),

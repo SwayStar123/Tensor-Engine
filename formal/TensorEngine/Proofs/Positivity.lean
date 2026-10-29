@@ -106,6 +106,7 @@ theorem fresh_weight_conditioning_identity_holds : fresh_weight_conditioning_ide
   have hB : MemLp B 2 P := Positivity.fresh_memLp μ k c g hF
   have hA' : MemLp (fun z : Ω × (Fin m → Fin n → ℝ) => A z.1) 2 P := hA.comp_fst _
   obtain ⟨hcross, hsymm⟩ := Positivity.fresh_centred μ A k c g
+  -- `centred_sum_noncancel` is stated on `volume`: make P the volume of the product space
   let _ : MeasureSpace (Ω × (Fin m → Fin n → ℝ)) := ⟨P⟩
   have : IsProbabilityMeasure (volume : Measure (Ω × (Fin m → Fin n → ℝ))) := inferInstanceAs (IsProbabilityMeasure P)
   obtain ⟨hsq, habs⟩ := centred_sum_noncancel_identity_holds (fun z => A z.1) B hA' hB hcross hsymm

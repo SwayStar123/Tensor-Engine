@@ -42,7 +42,8 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
   by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
   to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part, and then
-  mean squares add and E|.| keeps the anchor's (`fresh_weight_conditioning`, `centred_sum_noncancel`);
+  mean squares add and E|.| keeps the anchor's (`fresh_weight_conditioning`, `centred_sum_noncancel`; the weight's
+  independence from the rest is `gradient_independence`);
   relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
   RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
   (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
@@ -1216,7 +1217,8 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
     between terms there is one case: a term whose mean square is of a strictly larger exponent than every other's UPPER
     bound dominates in the limit (ms(a + b) is within (sqrt ms(a) +- sqrt ms(b))^2 and E|a + b| >= E|a| - sqrt ms(b), so
     depth-only dominated terms are retained at their supremum from an explicit L0, while width-only dominated terms vanish.
-    Else no reading."""
+    Else no reading. Fresh parts first: mean squares add (`fresh_weight_conditioning`); several fresh parts by iterating
+    it with A' = A + B_1 (Omega enlarged by W_1), which the sole-occurrence check licenses."""
     n = len(parts)
     if n == 1:
         return parts[0]
@@ -1241,8 +1243,8 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
             continue
         cites, assumptions = _merge(*parts)
         exact = all(o.exact for o in parts) and ms == ms_hi
-        # each fresh part is odd in an independent Gaussian weight (`fresh_weight_conditioning`); that independence
-        # is the reading `gradient_independence`, which every fresh part carries from `linear_backward_random`
+        # each fresh part is odd in its weight, independent of the rest under `gradient_independence` (carried from
+        # `linear_backward_random`): `fresh_weight_conditioning`
         result = Reading(ms, ms if exact else ms_hi, anchor.abs, anchor.law,
                          cites + ("fresh_weight_conditioning", "centred_sum_noncancel"),
                          assumptions, anchor.nz, anchor.abs_cites)
@@ -1567,8 +1569,12 @@ ASSUMPTION_TEXT = {
     "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
-    "gradient_independence": "backward weights independent of the forward ones (exact at init); for a fresh weight, "
-                             "the product space of `fresh_weight_conditioning`",
+    "gradient_independence": "the backward use of a weight W (iid Gaussian init law) is independent of the gradient it "
+                             "multiplies and of every quantity whose dependence on W is not recorded in "
+                             "`Reading.occurrences`; for a fresh weight this is the product space of "
+                             "`fresh_weight_conditioning` (W independent of the other contributions, the multiplier "
+                             "and the downstream map). The backward W is the forward W, so in a real network this is "
+                             "the Tensor Programs gradient-independence assumption, not exact",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",

@@ -813,7 +813,11 @@ def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_
     assert combined.cites[-2:] == ("fresh_weight_conditioning", "centred_sum_noncancel")
     assert "gradient_independence" in contributions[0].assumptions
     assert set(combined.assumptions) == set(contributions[0].assumptions) | set(contributions[1].assumptions)
-    assert "fresh_weight_conditioning" in cc.ASSUMPTION_TEXT["gradient_independence"]
+    from tensor_engine.claims import CLAIMS
+    assert all(name in CLAIMS for name in ("fresh_weight_conditioning", "centred_sum_noncancel"))
+    assert "conditional_weight_independence" not in cc.ASSUMPTION_TEXT
+    readings = [r for r in backward.values() if isinstance(r, cc.Reading)]
+    assert all("conditional_weight_independence" not in r.assumptions for r in readings)
 
     _, _, reused_backward, reused_hidden, _, _ = traverse(True)
     reused = reused_backward[reused_hidden.name]
