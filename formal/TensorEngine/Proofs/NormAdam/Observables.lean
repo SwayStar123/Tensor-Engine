@@ -43,9 +43,9 @@ theorem gradient_factorization (S : Net n) :
     (∀ i, gradV c S i = (1 / (n : ℝ)) * scaledGradV c S i) ∧
     (∀ i, gradG c S i = (1 / (n : ℝ)) * scaledGradG c S i) := by
   refine ⟨fun i j => rfl, fun i j => rfl, fun i => ?_, fun i => ?_⟩
-  · unfold gradV scaledGradV
+  · unfold gradV NormNet.netGradVN scaledGradV
     ring
-  · unfold gradG scaledGradG
+  · unfold gradG NormNet.netGradGN scaledGradG
     ring
 
 end TensorEngine.Programs.NormAdam

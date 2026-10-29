@@ -2,13 +2,13 @@
    `tensor_engine/claims/norm_adam.py`). One `<claim>_identity_holds` per claim.
 
    The lemmas (`Proofs/NormAdam/`): `Defs` / `Run` / `Moments` / `Observables` (the executed Adam run of the
-   normalised network with a trained gain), `Grad` (its gradients are the derivatives), `Construction` (the executed
-   and ideal programs), `Congr` (causality), `Backward` / `Exec` (the run IS the executed program), `IdealPL` /
+   normalised network with a trained gain; its gradients are `NormNet`'s), `Construction` (the executed and ideal
+   programs), `Congr` (causality), `Backward` / `Exec` (the run IS the executed program), `IdealPL` /
    `Outer` / `Consistent` (the limit outer functions), `IdealProg` / `CloseBase` / `CloseInd` (executed vs ideal),
    `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from nonzero pivots, discharged), `Tanh` (tanh with
    the logistic loss), `Eps0` (ε_norm ≥ 0 through clipped programs). -/
 import TensorEngine.Generated.NormAdam
-import TensorEngine.Proofs.NormAdam.Grad
+import TensorEngine.Proofs.NormLimit.NetGradU
 
 namespace TensorEngine
 
@@ -79,7 +79,9 @@ theorem norm_mlp_adam_gradient_factorization_identity_holds :
 
 theorem norm_mlp_adam_gradient_is_derivative_identity_holds : norm_mlp_adam_gradient_is_derivative_identity := by
   intro c ℓ hact hℓ n S
-  exact ⟨Programs.NormAdam.gradV_hasDerivAt S hℓ, Programs.NormAdam.gradW_hasDerivAt S hact hℓ,
-    Programs.NormAdam.gradG_hasDerivAt S hact hℓ, fun hn hpos => Programs.NormAdam.gradU_hasDerivAt S hact hℓ hn hpos⟩
+  exact ⟨Programs.NormNet.netGradVN_hasDerivAt hℓ S.W S.U S.v _,
+    Programs.NormNet.netGradWN_hasDerivAt hact hℓ S.W S.U S.v _,
+    Programs.NormNet.netGradGN_hasDerivAt hact hℓ S.W S.U S.v _,
+    fun hn hpos => Programs.NormNet.netGradUN_hasDerivAt hact hℓ hn S.W S.U S.v _ hpos⟩
 
 end TensorEngine

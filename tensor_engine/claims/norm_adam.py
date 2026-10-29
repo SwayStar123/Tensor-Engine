@@ -84,7 +84,7 @@ _TANH_C = f"let c := {P}.tanhCfg η β₁ β₂ εA εN γ ηG"
 
 _NET = ("Network (`Programs.NormAdam`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε_Adam, ε_norm, γ, η_G)): "
         "x ↦ f = ⟨v, act(W x1/√n)⟩_n with x1 = `Ops.rmsnormGain ε_norm g` of act(U x) (`NormAdam.x1N`, `h2N`, "
-        "`outN`: readout multiplier 1/n, the engine's pre-norm placement), U : n × 2, W : n × n, v : n and the "
+        "`outN`: `NormNet`'s network at the state's gain, readout multiplier 1/n, the engine's pre-norm placement), U : n × 2, W : n × n, v : n and the "
         "per-coordinate gain g : n (initial value γ) trained on x0 = (1, 0) by T steps of the shipped Adam with the "
         "μP learning rates and epsilons of `adam_mlp_t_steps_limit` (lr η, eps ε_Adam/n on U and v; lr η/√n, eps "
         "ε_Adam/(n√n) on W) and lr η_G, eps ε_Adam/n on g (`NormAdam.step`, `NormAdam.run`; η_G = 0 is a frozen gain), "
@@ -396,8 +396,8 @@ NORM_MLP_ADAM_GRADIENT_IS_DERIVATIVE = Claim(
                "at 0 of t ↦ ℓ(f(x0)) with one coordinate of a parameter shifted by t is the formula: ∂/∂v_i = "
                "ℓ'(f) act(h2_i)/n (`gradV`), ∂/∂W_ij = δh2_i x1_j/(n√n) (`gradW`), ∂/∂g_j = δx1_j rms(a)_j/n "
                "(`gradG`) and, for n > 0 and ms(a) + ε_norm > 0, ∂/∂U_ij = act'(h1_i) dA_i x0_j/n (`gradU`). Proof: "
-               "x1 = g ⊙ rms(a), so the network is `norm_mlp_gradient_is_derivative`'s with gain 1 and matrix "
-               "W diag g (`NormAdam.outN_eq_net`); the gain's shift is differentiated directly. Deterministic."),
+               "the network and its gradients are `NormNet`'s at the state's gain g, so these are "
+               "`norm_mlp_gradient_is_derivative` at gain g and `NormNet.netGradGN_hasDerivAt`. Deterministic."),
     terms=(),
     lean_identity="""
 ∀ (c : Programs.NormAdam.Cfg) (ℓ : ℝ → ℝ), (∀ x, HasDerivAt c.act (c.dact x) x) → (∀ f, HasDerivAt ℓ (c.dl f) f) →

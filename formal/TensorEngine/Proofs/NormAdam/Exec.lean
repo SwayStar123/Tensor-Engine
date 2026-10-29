@@ -262,31 +262,32 @@ lemma inv_x1 {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) (j : Fin n) :
     NormAdam.x1N c.toCfg (Sx t) j = x1 c (Aa j) (Zz j) t := by
   have h := inv_rms hs ht hI j
   rw [Ops.rmsnorm_apply] at h
-  rw [NormAdam.x1N_apply, h, hI.2.2.1 j]
+  rw [NormAdam.x1N, NormNet.netX1, Ops.rmsnormGain_apply, h, hI.2.2.1 j]
   unfold x1
   ring
 
 lemma inv_h2 {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) (i : Fin n) :
     NormAdam.h2N c.toCfg (Sx t) i = h2 c (Aa i) (Zz i) t := by
-  rw [NormAdam.h2N_apply]
+  rw [NormAdam.h2N, NormNet.netH2N_apply]
   simp_rw [inv_x1 hs ht hI]
   rw [hI.2.2.2.1 _ i, h2, aZ_fwd c T Ws i t, aA_fI c T Ws ht i]
 
 lemma inv_out {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) :
     NormAdam.outN c.toCfg (Sx t) = (∑ l, vv c (Aa l) (Zz l) t * c.act (h2 c (Aa l) (Zz l) t)) / n := by
-  rw [NormAdam.outN_apply, mul_one_div]
+  rw [NormAdam.outN, NormNet.netOutN_apply, mul_one_div]
   congr 1
   refine Finset.sum_congr rfl fun i _ => ?_
-  rw [hI.2.1 i, inv_h2 hs ht hI i]
+  simp only [hI.2.1 i, inv_h2 hs ht hI i]
 
 lemma inv_delta2 {t : ℕ} (ht : t ≤ T) (hI : Inv c T Ws t) (i : Fin n) :
     NormAdam.delta2N c.toCfg (Sx t) i = dd c (Aa i) (Zz i) t := by
-  unfold NormAdam.delta2N dd
-  rw [inv_out hs ht hI, hI.2.1 i, inv_h2 hs ht hI i, ← aZ_out c T Ws i t]
+  unfold NormAdam.delta2N NormNet.netDelta2N dd
+  simp only [inv_out hs ht hI, hI.2.1 i, inv_h2 hs ht hI i]
+  rw [← aZ_out c T Ws i t]
 
 lemma inv_dx1 {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) (j : Fin n) :
     NormAdam.dx1N c.toCfg (Sx t) j = dx c (Aa j) (Zz j) t := by
-  rw [NormAdam.dx1N_apply]
+  rw [NormAdam.dx1N, NormNet.netDx1N_apply]
   simp_rw [inv_delta2 hs ht.le hI]
   rw [hI.2.2.2.2.1 _ j, ← aA_bI c T Ws ht j, dx, aZ_bwd c T Ws j t]
 
@@ -301,21 +302,21 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   have hI : Inv c T Ws t := ⟨hU, hv, hg, hF, hB, hmU, hmW, hmv, hmg⟩
   have hgU : ∀ i, NormAdam.gradU c.toCfg (Sx t) i 0 = gUh c T Ws i t / n := by
     intro i
-    simp only [NormAdam.gradU, inv_dA hs ht hI i, inv_h1 hI i]
+    simp only [NormAdam.gradU, NormNet.netGradUN, inv_dA hs ht hI i, inv_h1 hI i]
     simp
     ring
   have hgV : ∀ i, NormAdam.gradV c.toCfg (Sx t) i = gVh c T Ws i t / n := by
     intro i
-    simp only [NormAdam.gradV, inv_out hs ht.le hI, inv_h2 hs ht.le hI i, gVh, gV]
+    simp only [NormAdam.gradV, NormNet.netGradVN, inv_out hs ht.le hI, inv_h2 hs ht.le hI i, gVh, gV]
     rw [← aZ_out c T Ws i t]
     ring
   have hgW : ∀ i j, NormAdam.gradW c.toCfg (Sx t) i j = pWh c T Ws i j t / (n * Real.sqrt n) := by
     intro i j
-    simp only [NormAdam.gradW, inv_delta2 hs ht.le hI i, inv_x1 hs ht.le hI j, pWh]
+    simp only [NormAdam.gradW, NormNet.netGradWN, inv_delta2 hs ht.le hI i, inv_x1 hs ht.le hI j, pWh]
     field_simp
   have hgG : ∀ i, NormAdam.gradG c.toCfg (Sx t) i = gGh c T Ws i t / n := by
     intro i
-    simp only [NormAdam.gradG, inv_dx1 hs ht hI i, inv_rms hs ht.le hI i, gGh, gG]
+    simp only [NormAdam.gradG, NormNet.netGradGN, inv_dx1 hs ht hI i, inv_rms hs ht.le hI i, gGh, gG]
     ring
   have mU1 : ∀ i, c.β₁ * (Sx t).mU i 0 + (1 - c.β₁) * NormAdam.gradU c.toCfg (Sx t) i 0
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gUh c T Ws i r) / n := by

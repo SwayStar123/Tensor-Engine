@@ -21,57 +21,24 @@ open GenX Limits InProb
 
 variable (c : NormAdam.Cfg) {n : ℕ}
 
-section Replace
-
-variable (S : Net n) (z : Fin n → ℝ)
-
-lemma actN_replace_second : NormAdam.actN c { S with U := replaceSecond S.U z } = NormAdam.actN c S :=
-  NormNet.netAN_replace_second _ _ _
-
-lemma x1N_replace_second : NormAdam.x1N c { S with U := replaceSecond S.U z } = NormAdam.x1N c S := by
-  unfold NormAdam.x1N
-  rw [actN_replace_second]
-
-lemma h2N_replace_second : NormAdam.h2N c { S with U := replaceSecond S.U z } = NormAdam.h2N c S := by
-  unfold NormAdam.h2N
-  rw [x1N_replace_second]
-
-lemma outN_replace_second : NormAdam.outN c { S with U := replaceSecond S.U z } = NormAdam.outN c S := by
-  unfold NormAdam.outN
-  rw [h2N_replace_second]
-
-lemma delta2N_replace_second : NormAdam.delta2N c { S with U := replaceSecond S.U z } = NormAdam.delta2N c S := by
-  unfold NormAdam.delta2N
-  rw [outN_replace_second, h2N_replace_second]
-
-lemma dx1N_replace_second : NormAdam.dx1N c { S with U := replaceSecond S.U z } = NormAdam.dx1N c S := by
-  unfold NormAdam.dx1N
-  rw [delta2N_replace_second]
-
-lemma dAN_replace_second : NormAdam.dAN c { S with U := replaceSecond S.U z } = NormAdam.dAN c S := by
-  unfold NormAdam.dAN
-  rw [dx1N_replace_second, actN_replace_second]
-
-end Replace
-
 /-- One step from a state whose U-moments vanish in column 1 commutes with filling that column. -/
 lemma step_replace_second (S : Net n) (z : Fin n → ℝ) (t : ℕ) (hm : ∀ i, S.mU i 1 = 0) (hw : ∀ i, S.wU i 1 = 0) :
     NormAdam.step c { S with U := replaceSecond S.U z } t =
       { NormAdam.step c S t with U := replaceSecond (NormAdam.step c S t).U z } := by
   have hgu : NormAdam.gradU c { S with U := replaceSecond S.U z } = NormAdam.gradU c S := by
     funext i j
-    simp only [NormAdam.gradU, netH1_replace_second, dAN_replace_second]
+    simp only [NormAdam.gradU, NormNet.netGradUN, netH1_replace_second, NormNet.netDAN_replace_second]
   have hgw : NormAdam.gradW c { S with U := replaceSecond S.U z } = NormAdam.gradW c S := by
     funext i j
-    simp only [NormAdam.gradW, delta2N_replace_second, x1N_replace_second]
+    simp only [NormAdam.gradW, NormNet.netGradWN, NormNet.netDelta2N_replace_second, NormNet.netX1_replace_second]
   have hgv : NormAdam.gradV c { S with U := replaceSecond S.U z } = NormAdam.gradV c S := by
     funext i
-    simp only [NormAdam.gradV, outN_replace_second, h2N_replace_second]
+    simp only [NormAdam.gradV, NormNet.netGradVN, NormNet.netOutN_replace_second, NormNet.netH2N_replace_second]
   have hgg : NormAdam.gradG c { S with U := replaceSecond S.U z } = NormAdam.gradG c S := by
     funext i
-    simp only [NormAdam.gradG, dx1N_replace_second, actN_replace_second]
+    simp only [NormAdam.gradG, NormNet.netGradGN, NormNet.netDx1N_replace_second, NormNet.netAN_replace_second]
   have hgu1 (i : Fin n) : NormAdam.gradU c S i 1 = 0 := by
-    simp [NormAdam.gradU]
+    simp [NormAdam.gradU, NormNet.netGradUN]
   unfold NormAdam.step
   rw [hgu, hgw, hgv, hgg]
   dsimp only
@@ -94,8 +61,8 @@ lemma run_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n →
     refine ⟨?_, fun i => ?_, fun i => ?_⟩
     · simp only [run, NormAdam.run] at h hs ⊢
       rw [h, hs]
-    · simp [run, NormAdam.run, NormAdam.step, NormAdam.gradU, hm i]
-    · simp [run, NormAdam.run, NormAdam.step, NormAdam.gradU, hw i]
+    · simp [run, NormAdam.run, NormAdam.step, NormAdam.gradU, NormNet.netGradUN, hm i]
+    · simp [run, NormAdam.run, NormAdam.step, NormAdam.gradU, NormNet.netGradUN, hw i]
 
 /-- The fields of the run are measurable functions of the initial weights. -/
 lemma measurable_run (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measurable c.dl) (t : ℕ) :
@@ -112,10 +79,10 @@ lemma measurable_run (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Meas
   | succ t ih =>
     obtain ⟨hU, hW, hv, hg, hmU, hwU, hmW, hwW, hmv, hwv, hmg, hwg⟩ := ih
     simp only [R, run, NormAdam.run, NormAdam.step, NormAdam.gradU, NormAdam.gradW, NormAdam.gradV,
-      NormAdam.gradG, NormAdam.dAN, NormAdam.dx1N, NormAdam.delta2N, NormAdam.outN, NormAdam.h2N, NormAdam.x1N,
-      NormAdam.actN, NormNet.netAN, netH1, Ops.rmsnormGainVjp, Ops.rmsnormVjp, Ops.rmsnormGain, Ops.rmsnorm,
-      Ops.meanSquare, Training.adamUpd, Ops.linear, Ops.linearT, Ops.dot, Ops.sumFin_eq_sum, Ops.sqrt_real,
-      Ops.ofNat_real] at *
+      NormAdam.gradG, NormNet.netGradUN, NormNet.netGradWN, NormNet.netGradVN, NormNet.netGradGN, NormNet.netDAN,
+      NormNet.netDx1N, NormNet.netDelta2N, NormNet.netOutN, NormNet.netH2N, NormNet.netX1, NormNet.netAN, netH1,
+      Ops.rmsnormGainVjp, Ops.rmsnormVjp, Ops.rmsnormGain, Ops.rmsnorm, Ops.meanSquare, Training.adamUpd, Ops.linear,
+      Ops.linearT, Ops.dot, Ops.sumFin_eq_sum, Ops.sqrt_real, Ops.ofNat_real] at *
     have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> fun_prop
 
@@ -126,7 +93,7 @@ lemma measurable_stateQ (ha : Measurable c.act) (hd : Measurable c.dact) (hl : M
   obtain ⟨hU, hW, hv, hg, -⟩ := measurable_run c ha hd hl (n := n) t
   have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
   fin_cases k <;>
-    simp only [stateQ, NormAdam.delta2N, NormAdam.outN, NormAdam.h2N, NormAdam.x1N, NormAdam.actN,
+    simp only [stateQ, NormNet.netDelta2N, NormNet.netOutN, NormNet.netH2N, NormNet.netX1,
       NormNet.netAN, netH1, Ops.rmsnormGain, Ops.rmsnorm, Ops.meanSquare, Ops.linear, Ops.dot, Ops.sumFin_eq_sum,
       Ops.sqrt_real, Ops.ofNat_real] at * <;> fun_prop
 
@@ -135,14 +102,14 @@ lemma stateQ_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n 
     stateQ c (run c (NormAdam.netState c (replaceSecond θ.1 z, θ.2)) t) k i =
       stateQ c (run c (NormAdam.netState c θ) t) k i := by
   rw [(run_replace_second c θ z t).1]
-  fin_cases k <;> simp [stateQ, netH1_replace_second, x1N_replace_second, h2N_replace_second,
-    delta2N_replace_second]
+  simp only [stateQ, NormAdam.x1N, NormAdam.h2N, NormAdam.delta2N, netH1_replace_second,
+    NormNet.netX1_replace_second, NormNet.netH2N_replace_second, NormNet.netDelta2N_replace_second]
 
 lemma out_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ) (t : ℕ) :
     NormAdam.outN c (run c (NormAdam.netState c (replaceSecond θ.1 z, θ.2)) t) =
       NormAdam.outN c (run c (NormAdam.netState c θ) t) := by
   rw [(run_replace_second c θ z t).1]
-  exact outN_replace_second _ _ _
+  exact NormNet.netOutN_replace_second _ _ _ _ _ _ _
 
 /-! ### `init` is the network read from blocks 0, 1, 2 -/
 
@@ -180,7 +147,7 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
     (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 1) (by omega)) h
   obtain ⟨hU, hW, hv, hg, -⟩ := measurable_run c (n := n) ha hd hl t
   have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
-  simp only [NormAdam.outN, NormAdam.h2N, NormAdam.x1N, NormAdam.actN, NormNet.netAN, netH1, Ops.rmsnormGain,
+  simp only [NormNet.netOutN, NormNet.netH2N, NormNet.netX1, NormNet.netAN, netH1, Ops.rmsnormGain,
     Ops.rmsnorm, Ops.meanSquare, Ops.linear, Ops.dot, Ops.sumFin_eq_sum, Ops.sqrt_real, Ops.ofNat_real] at *
   fun_prop
 

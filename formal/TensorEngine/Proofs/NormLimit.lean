@@ -26,7 +26,7 @@ theorem norm_mlp_t_steps_executed_identity_holds : norm_mlp_t_steps_executed_ide
   exact Programs.NormNet.stateN_identity (Programs.NormNet.scaleOK_sN act dact dl ε η γ T Ws) htT
 
 theorem norm_mlp_gradient_is_derivative_identity_holds : norm_mlp_gradient_is_derivative_identity := by
-  intro act dact ℓ dl ε γ n hact hℓ W U v x
+  intro act dact ℓ dl ε n hact hℓ g W U v x
   exact ⟨fun i => Programs.NormNet.netGradVN_hasDerivAt hℓ W U v x i,
     fun i j => Programs.NormNet.netGradWN_hasDerivAt hact hℓ W U v x i j,
     fun hn hpos i j => Programs.NormNet.netGradUN_hasDerivAt hact hℓ hn W U v x hpos i j⟩
@@ -73,7 +73,7 @@ theorem norm_mlp_init_backward_attained_identity_holds : norm_mlp_init_backward_
 theorem norm_l2_gauge_identity_holds : norm_l2_gauge_identity := by
   refine ⟨fun hn eps g x i => Programs.NormNet.l2normGain_eq_rms hn eps g x i,
     fun hn eps u x i => Programs.NormNet.l2normVjp_eq_rms hn eps u x i, ?_⟩
-  intro act dact dl ε γ n hn W U v x i
-  exact ⟨Programs.NormNet.netH2L_eq act ε γ hn W U x i, Programs.NormNet.netDAL_eq act dact dl ε γ hn W U v x i⟩
+  intro act dact dl ε n hn g W U v x i
+  exact ⟨Programs.NormNet.netH2L_eq act ε g hn W U x i, Programs.NormNet.netDAL_eq act dact dl ε g hn W U v x i⟩
 
 end TensorEngine
