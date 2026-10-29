@@ -237,8 +237,9 @@ def linear_movement(params, depth: int, replace: Iterable[str] = (),
     their projections, in the tangent and/or the gradient (``where``); "overlaps" the tangent's step overlaps
     <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
     replace, where = set(replace), set(where)
-    if replace - set(REPLACEMENTS) or where - {"tangent", "gradient"}:
-        raise ValueError(f"unknown replacements {sorted(replace - set(REPLACEMENTS))} or places {sorted(where)}")
+    unknown, places = replace - set(REPLACEMENTS), where - {"tangent", "gradient"}
+    if unknown or places:
+        raise ValueError(f"unknown replacements {sorted(unknown)} or places {sorted(places)}")
     layers, h = _sign_step_record(params, depth, replace if "gradient" in where else set())
     if "tangent" not in where:
         replace &= {"overlaps"}
