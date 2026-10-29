@@ -459,13 +459,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Open, from the map:
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
-      - **(c)** regenerate the map after a complete Lean build.
       - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
         `docs/formalization.md`.
    5. **P0.8.5 completed; see `done.md`.**
-
-      Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not
-      finish in the available run, so `docs/formalization_map.md` retains the honest pre-change baseline.
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
    - Lean layout, now with the rules lead (P0.8 import layout; T13 / T14 are done):
