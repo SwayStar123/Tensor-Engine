@@ -1,4 +1,3 @@
-import copy
 import json
 import math
 import os
@@ -952,7 +951,7 @@ def test_engine_arm_lint_has_no_unexpected_findings(tmp_path, arch):
     assert derivation.issues == []
 
 
-@pytest.mark.parametrize("tamper", ["not_plain", "ungrouped", "ball"])
+@pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])
 def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
     cfg, _ = _tiny_config(tmp_path, f"drop-{tamper}", "llama")
     model = construct(cfg)
@@ -961,17 +960,8 @@ def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
     if tamper == "not_plain":
         info["rules"] = {**info["rules"], name: replace(info["rules"][name], plain_step=False)}
         expected = "cannot execute"
-    elif tamper == "ungrouped":
+    else:
         info["rules"] = {**info["rules"], name: replace(info["rules"][name], lr=None)}
         expected = "never be updated"
-    else:
-        shared = info["traced"].graph    # lru_cached and shared with later tests: tamper with copies only
-        graph = copy.copy(shared)
-        graph.params = dict(shared.params)
-        graph.params[name] = copy.copy(shared.params[name])
-        graph.params[name].ball = object()
-        info["traced"] = replace(info["traced"], graph=graph)
-        assert getattr(shared.params[name], "ball", None) is None
-        expected = "norm balls"
     with pytest.raises(ValueError, match=expected):
         arms.make_groups(cfg, model, info)

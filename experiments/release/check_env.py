@@ -179,9 +179,10 @@ def _gpu_problems():
 def storage_estimate(variant):
     """Bytes of the in-flight checkpoints at the heaviest moment and of the token shards.
 
-    A finished run keeps no checkpoint (train._finish), so only live runs count: MAX_NODES nodes of the planned shape with
-    the most state, each run with LIVE_CHECKPOINTS checkpoints of fp32 weights + Adam moments that DCP writes once under
-    DDP and sharded under FSDP. Logs and final.json are negligible.
+    A finished run keeps no checkpoint (train._finish; a diverged one keeps its last, rare and not counted), so only
+    live runs count: MAX_NODES nodes of the planned shape with the most state, each run with LIVE_CHECKPOINTS
+    checkpoints of fp32 weights + Adam moments that DCP writes once under DDP and sharded under FSDP. Logs and
+    final.json are negligible.
     """
     in_flight = tokens = 0
     for arch in ("llama", "deepseek"):

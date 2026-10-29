@@ -105,7 +105,7 @@ def make_groups(cfg, model, info):
         base_weight_decay=cfg.weight_decay,
         base_betas=tuple(cfg.betas),
     )
-    _require_adamw_executes_rules(traced, rules, model, groups)
+    _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced, rules)
     unknown = set(cfg.role_lr) - set(ROLES)
     if unknown:
@@ -124,15 +124,15 @@ def make_groups(cfg, model, info):
     return groups
 
 
-def _require_adamw_executes_rules(traced, rules, model, groups):
-    """Fail where torch's AdamW would silently drop a rule: an engine transform, sphere or gradient-coupled L2, a norm
-    ball (max_norm), a parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter.
-    Here, not in `param_groups`: descriptor-less groups also seed hand-built EngineOptimizer groups (calculus_transfer)."""
+def _require_adamw_executes_rules(rules, model, groups):
+    """Fail where torch's AdamW would silently drop a rule: an engine transform, sphere or gradient-coupled L2, a
+    parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter. A norm ball (max_norm)
+    is executed by the module's forward, not the optimizer. Here, not in `param_groups`: descriptor-less groups also
+    seed hand-built EngineOptimizer groups (calculus_transfer)."""
     not_plain = sorted(name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step)
-    balls = sorted(name for name, param in traced.graph.params.items() if param.ball is not None)
-    if not_plain or balls:
-        raise ValueError(f"AdamW cannot execute the engine rules of {not_plain} (transform, sphere or coupled L2) "
-                         f"or the norm balls of {balls}: use EngineOptimizer")
+    if not_plain:
+        raise ValueError(f"AdamW cannot execute the engine rules of {not_plain} (transform, sphere or coupled L2): "
+                         "use EngineOptimizer")
     ungrouped = sorted({original_parameter_name(name) for name, p in model.named_parameters() if p.requires_grad}
                        - {group["name"] for group in groups})
     if ungrouped:
