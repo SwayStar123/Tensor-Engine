@@ -1124,7 +1124,8 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     assert rows.visible.shape == (3, keys)
     _, key_grad = of(contract_op).first_step(contract_op, [queries, source], None, sc).backward(
         Stat(1.0, score_rows=rows))
-    assert key_grad.uses.within.shape == (keys, keys)        # on the source axis, not the queries
+    source_cov = rows.source(np.eye(3))                     # on the source axis, not the queries
+    np.testing.assert_allclose(key_grad.uses.within, source_cov / np.diag(source_cov).mean(), rtol=1e-12, atol=0.0)
     kernel = Uses(np.eye(3), 0.0)
     _, value_grad = of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), source], None, sc).backward(
         Stat(1.0, positions=3, loss_kernel=kernel))
