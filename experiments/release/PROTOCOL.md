@@ -106,18 +106,17 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   s ≥ (z₁₋α/₂ + z₁₋β)² r²h²(1 + 12d²/h²)/Δ²; at 5 % / 80 %, h = ½, d = 0: s ≥ 1.96 r²/Δ².
 - **The protocol's estimator** (seeds 2, 3 run at seed 1's best ± 1; the fit takes best ± 1 of the seed-averaged
   curve, whose other points carry seed 1 only) is outside the small-noise regime at realistic r. Monte Carlo SE
-  (octaves, per-seed shift 1σ): r = 0.25 / 0.5 / 1 → 0.075 / 0.17 / 0.32 at s = 3; 0.042 / 0.12–0.16 / 0.31 at s = 16. Extra seeds at best ± 1 buy
-  little once r ≳ 0.5, because the fit mixes in seed-1-only points. At s = 3, Δ resolvable at 5 % / 80 % is
-  2.8·√2·SE ≈ 1.2 r octaves.
+  (octaves, per-seed shift 1σ): r = 0.25 / 0.5 / 1 → 0.075 / 0.17 / 0.32 at s = 3; 0.042 / 0.12–0.16 / 0.31 at
+  s = 16. Extra seeds at best ± 1 buy little once r ≳ 0.5, because the fit mixes in seed-1-only points. At s = 3,
+  the Δ resolvable at 5 % / 80 % is 2.8·√2·SE ≈ 1.2 r octaves.
 - **Gate 2.1 under its null** (optimum truly fixed, σ of the narrowest width at all four), per architecture, at
   r = 0.25 / 0.5 / 0.75 / 1: P(range > 0.75) = 0 / 1–4 % / 14–19 % / 33–36 %, P(|slope| > 0.25) =
-  0 / 0.3 % / 3 % / 8 %.
-  **At r ≳ 0.75 the 3 pre-registered seeds make gate 2.1 fail by noise alone** in about 1 of 3 pilots (two
-  architectures); the decision is the user's.
+  0 / 0.3 % / 3 % / 8 %. **At r ≳ 0.75 the 3 pre-registered seeds make gate 2.1 fail by noise alone** in about
+  1 of 3 pilots (two architectures); the decision is the user's.
 - **Claim rule** (gate 2.3 is its one-sided form): "match" iff |mean gap| ≤ larger 3-seed range, E[range₃] = 1.69σ.
   P(match) at a true gap δ = 0 / 1 / 2 / 3 / 4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3);
-  1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10). The rule cannot resolve δ ≲ 3σ, and **more seeds make it more lenient** (E[range_s] grows with s), so no
-  seed count fixes it; a standard-error rule would. Decision for the user.
+  1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10). The rule cannot resolve δ ≲ 3σ, and **more seeds make it more
+  lenient** (E[range_s] grows with s), so no seed count fixes it; a standard-error rule would. Decision for the user.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
