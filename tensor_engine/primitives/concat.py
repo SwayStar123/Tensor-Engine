@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import GradientScale
+from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
@@ -26,6 +26,7 @@ class Concat(Gather, Primitive):
     )
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
+    assumes = (INPUT_PROPORTIONAL_UPDATE,)
 
     builders = ("concat",)
 
@@ -57,6 +58,12 @@ class Concat(Gather, Primitive):
                              f"({', '.join(map(str, parts))}) as {lead}")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
 
+    def stated(self, op, assumptions=None):
+        # the training backward's term (`backward`); an init reading has none
+        if assumptions is not None and assumptions.gradient_scale != GradientScale.TRAINING:
+            return ()
+        return self.assumes
+
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
 
@@ -83,7 +90,7 @@ class Concat(Gather, Primitive):
         # the parts (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) /
         # total fixes only the slices' weighted mean. In training a downstream grown weight adds a part of g
         # proportional to the forward activation cat(xs), whose slice i has relative scale x_i - x_cat
-        # (claims.CONCAT_FORWARD).
+        # (claims.CONCAT_FORWARD), if the consumer's update is proportional to its input (stated).
         slices = [mono_max(RESHAPE_FORWARD.exponent(x=g)) for _ in op.inputs]
         if a.gradient_scale != GradientScale.TRAINING:
             return slices
@@ -243,8 +250,7 @@ def _pairwise(op, x) -> bool:
 
 
 def total(op) -> Mono:
-    """Leading order of a concatenation's size, sum_i N^size_i (`leading`). The builder has already checked that the
-    parts are comparable; the check here mirrors Lean's `concatTotal`."""
+    """Leading order of a concatenation's size (`leading`)."""
     return leading([x.size for x in op.inputs], op.output.name)
 
 
