@@ -110,6 +110,11 @@ class UnitRMS(Transform):
         return self.by == "actual" or self.inner.normalises_after_filter
 
     @property
+    def weight_relative(self):
+        # a shape constant keeps a weight-relative step's scale; the measured RMS divides it out
+        return self.by == "shape" and self.inner.weight_relative
+
+    @property
     def structure(self):
         return self.inner.structure
 
@@ -140,9 +145,9 @@ class UnitRMS(Transform):
     def resolved(self, geometry):
         return dataclasses.replace(self, inner=self.inner.resolved(geometry))
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
-        u = self.inner.execute(g, state, t, betas, eps)
+        u = self.inner.execute(g, state, t, betas, eps, weight=weight)
         if self.by == "shape":
             rho = self.inner.full_rank_rms(*g.shape)
         else:
@@ -197,6 +202,8 @@ class Clipped(Transform):
     def __post_init__(self):
         if self.d <= 0:
             raise ValueError(f"Clipped d={self.d}: a positive threshold")
+        if self.inner.weight_relative:      # an absolute threshold on a step sized by the weight: clip, then rescale
+            raise ValueError(f"Clipped({self.inner.name}): clip the inner update, then wrap it in Relative")
 
     @property
     def name(self):
@@ -243,8 +250,8 @@ class Clipped(Transform):
     def resolved(self, geometry):
         return dataclasses.replace(self, inner=self.inner.resolved(geometry))
 
-    def execute(self, g, state, t, betas, eps):
-        u = self.inner.execute(g, state, t, betas, eps)
+    def execute(self, g, state, t, betas, eps, *, weight=None):
+        u = self.inner.execute(g, state, t, betas, eps, weight=weight)
         return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
 
     def first_step(self, law):
@@ -374,7 +381,7 @@ class Balanced(Transform):
             update = update / update.norm(dim=1 - k % 2, keepdim=True).clamp_min(1e-30)
         return update * update.shape[1] ** 0.5
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
         if "m" not in state:

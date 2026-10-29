@@ -125,7 +125,7 @@ class Dual(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 

@@ -1,0 +1,188 @@
+"""Weight-relative steps (`relative.Relative`: LAMB, LARS, Adafactor-style relative step sizes): the executed step is a
+multiple of the weight's RMS, and its lr is the stored update's scale over the weight's."""
+import dataclasses
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, weight_scale
+from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.exponents import Mono
+from tensor_engine.relative import Relative
+from tensor_engine.update_norms import UnitRMS
+
+BETAS = (0.9, 0.99)
+ADAM_RELATIVE = Chain(Relative(Elementwise(), normalised=False), "adam_relative")
+SGD_RELATIVE = Chain(Relative(Identity(), normalised=False), "sgd_relative")
+
+
+def _rms(x):
+    return x.double().pow(2).mean().sqrt().item()
+
+
+@pytest.mark.parametrize("shape", [(8, 8), (32, 16), (128, 64)])
+@pytest.mark.parametrize("transform", [LAMB.transform, LARS.transform], ids=str)
+def test_trust_ratio_step_rms_is_the_weight_rms_whatever_the_gradient(transform, shape):
+    """||u ||W||_F / ||u||_F||_F = ||W||_F: per unit lr the step's RMS is RMS(W) at every gradient scale, shape and step."""
+    gen = torch.Generator().manual_seed(0)
+    weight = torch.randn(*shape, generator=gen, dtype=torch.double) * 0.3
+    for scale in (1e-4, 1.0, 1e4):
+        state = {}
+        for t in range(1, 4):
+            g = scale * torch.randn(*shape, generator=gen, dtype=torch.double)
+            u = transform.execute(g, state, t, BETAS, 1e-12 * scale, weight=weight)
+            assert _rms(u) == pytest.approx(_rms(weight), rel=1e-12)
+
+
+def test_relative_step_size_is_the_inner_step_times_the_weight_rms():
+    """Adam with an Adafactor-style relative step size (1804.04235 Algorithm 4, alpha_t = RMS(X) rho_t): Adam's update
+    times RMS(W)."""
+    gen = torch.Generator().manual_seed(1)
+    weight = torch.randn(16, 8, generator=gen, dtype=torch.double) * 0.05
+    a, b = {}, {}
+    for t in range(1, 4):
+        g = torch.randn(16, 8, generator=gen, dtype=torch.double)
+        u = ADAM_RELATIVE.transform.execute(g, a, t, BETAS, 1e-8, weight=weight)
+        torch.testing.assert_close(u, _rms(weight) * Elementwise().execute(g, b, t, BETAS, 1e-8))
+
+
+def test_clamp_is_in_units_of_the_first_steps_weight_rms():
+    weight = torch.full((4, 6), 2.0, dtype=torch.double)
+    transform = Relative(Identity(memory_class="fixed"), floor=0.5, ceiling=3.0)
+    state = {}
+    g = torch.randn(4, 6, dtype=torch.double)
+    assert _rms(transform.execute(g, state, 1, BETAS, 0.0, weight=weight)) == pytest.approx(2.0)
+    assert _rms(transform.execute(g, state, 2, BETAS, 0.0, weight=weight / 100)) == pytest.approx(1.0)   # floor 0.5 x 2
+    assert _rms(transform.execute(g, state, 3, BETAS, 0.0, weight=weight * 100)) == pytest.approx(6.0)   # ceiling 3 x 2
+
+
+def test_execution_needs_a_nonzero_weight():
+    g = torch.randn(3, 3)
+    with pytest.raises(ValueError, match="needs the weight"):
+        LAMB.transform.execute(g, {}, 1, BETAS, 1e-8)
+    with pytest.raises(ValueError, match="zero weight"):
+        LAMB.transform.execute(g, {}, 1, BETAS, 1e-8, weight=torch.zeros(3, 3))
+    with pytest.raises(ValueError, match="incompatible memory classes"):
+        Relative(Elementwise())         # a trust ratio normalises after Adam's filter: its memory must be declared fixed
+
+
+@pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)
+def test_lr_is_the_stored_update_over_the_stored_weight_scale(optimizer):
+    """lr = (mu - alpha) - (sigma - alpha) - entry: a degree-0 inner step (trust ratio, Adam) leaves mu - sigma in
+    every gauge, whatever the multiplier; decay takes the init reading of claim `weight_decay_equilibrium` whatever the
+    radius asked (lr wd = lr^2: no radius holds at the step's own scale)."""
+    d = derive_for(mlp(zero_bias=False), optimizer)
+    for gauge in (MultiplierFree(), UnitInit()):
+        rules = parameterize(d, optimizer, gauge)
+        for name, r in d.params.items():
+            assert rules[name].lr == r.mu - r.sigma, (gauge.name, name)
+            assert rules[name].weight_decay == rules[name].lr
+            assert parameterize(d, optimizer, gauge, decay_radius="init")[name].weight_decay == rules[name].lr
+            # the inner damping still tracks the stored gradient it is added to
+            assert rules[name].eps == optimizer.transform.inner.eps(gauge.multiplier(r) + r.grad, None, None)
+    assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
+
+
+def test_a_relative_sgd_step_keeps_sgds_gradient_degree():
+    """Unnormalised over SGD the step is lr RMS(W) G: lr = mu - sigma - (alpha + grad), so the multiplier enters."""
+    d = derive_for(mlp(zero_bias=False), SGD_RELATIVE)
+    r = d.params["W_h1"]
+    for gauge in (MultiplierFree(), UnitInit()):
+        alpha = gauge.multiplier(r)
+        assert parameterize(d, SGD_RELATIVE, gauge)["W_h1"].lr == r.mu - r.sigma - (alpha + r.grad_peak)
+
+
+@pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)
+def test_a_zero_init_or_a_weight_outgrowing_its_init_is_undetermined(optimizer):
+    from tensor_engine.torch_bridge import param_groups
+
+    d = derive_for(mlp(), optimizer)
+    rules = parameterize(d, optimizer)
+    for name in ("b_in", "b_h1", "b_out"):
+        assert isinstance(rules[name].lr, Undetermined) and rules[name].weight_decay == rules[name].lr
+        assert "zero init" in rules[name].lr.reason
+    assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
+    params = {name: torch.nn.Parameter(torch.zeros(2)) for name in ("b_in",)}
+    with pytest.raises(ValueError, match="b_in: lr is undetermined"):
+        param_groups(params, rules, {"width": 1.0}, 1e-2)
+    r = d.params["W_h1"]
+    assert isinstance(weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
+                      Undetermined)
+
+
+def _relative_changes(model, opt, inputs, loss):
+    """Per stepped (rows, cols) member: RMS of its step over lr x RMS of the weight it stepped from."""
+    ratios = []
+    for _ in range(3):
+        opt.zero_grad()
+        loss(model, inputs).backward()
+        before = [p.detach().clone() for group in opt.param_groups for p in group["params"]]
+        opt.step()
+        for group, p0 in zip(opt.param_groups, before):
+            p = group["params"][0]
+            members, rows = opt._members(group, p)
+            for w0, w1 in zip(p0.reshape(members, rows, -1), p.detach().reshape(members, rows, -1)):
+                ratios.append((_rms(w1 - w0) / (group["lr"] * _rms(w0)), group["name"]))
+    return ratios
+
+
+@pytest.mark.parametrize("case", ["mlp", "transformer"])
+def test_derived_trust_ratio_groups_step_by_their_lr_relative_to_each_weight(case):
+    """Derive, parameterize, build `EngineOptimizer` groups and train: every member of every group (matrices and vectors)
+    moves by exactly lr x RMS(W) per step, at the lr the rule derives (mu - sigma, scaled to this width)."""
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    torch.manual_seed(0)
+    if case == "mlp":
+        graph = mlp(zero_bias=False)
+        d = derive_for(graph, LAMB)
+        model = GraphModel(graph, d, parameterize(d, LAMB), Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 2.0}, {}))
+        inputs = torch.randint(0, 8, (5,))
+
+        def loss(m, x):
+            return m(x)[0][0].square().mean()
+    else:
+        graph = deep_transformer(modern=True)
+        d = derive_for(graph, LAMB, init_independent_of=("depth",))
+        base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+        model = GraphModel(graph, d, parameterize(d, LAMB), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+        inputs = torch.randint(0, 32, (4, 16))
+
+        def loss(m, tokens):
+            return loss_fn(m(tokens)[0], tokens)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=LAMB)
+    for group in groups:
+        r = d.params[group["name"].rsplit("__", 1)[0]]
+        assert group["lr"] == pytest.approx(1e-2 * (r.mu - r.sigma).value(model.shape.ratios))
+    ratios = _relative_changes(model, EngineOptimizer(groups), inputs, loss)
+    assert len(ratios) >= 3 * len(groups)
+    for ratio, name in ratios:
+        assert ratio == pytest.approx(1.0, rel=1e-4), name
+
+
+TRUST = Relative(Elementwise(memory_class="fixed"))
+
+
+@pytest.mark.parametrize(("wrapped", "relative"), [
+    (Grafted(TRUST, Elementwise(memory_class="fixed")), True),     # the norm's scale: still a multiple of RMS(W)
+    (Grafted(Elementwise(memory_class="fixed"), TRUST), False),    # the direction's scale is replaced by Adam's
+    (UnitRMS(TRUST, by="shape"), True),                            # a shape constant keeps the scale
+    (UnitRMS(TRUST, by="actual"), False),                          # the measured RMS divides it out
+], ids=str)
+def test_wrappers_keep_a_weight_relative_step_only_where_its_scale_survives(wrapped, relative):
+    """The lr rule of every shipped wrapper around a trust ratio: mu - sigma where the step stays a multiple of RMS(W),
+    Adam's mu where the wrapper replaces its scale; the executed step's RMS says the same."""
+    optimizer = Chain(wrapped)
+    d = derive_for(mlp(zero_bias=False), optimizer)
+    rules = parameterize(d, optimizer)
+    r = d.params["W_h1"]
+    assert wrapped.weight_relative is relative
+    assert rules["W_h1"].lr == (r.mu - r.sigma if relative else r.mu)
+    gen = torch.Generator().manual_seed(2)
+    g = torch.randn(16, 8, generator=gen, dtype=torch.double)
+    rms = [_rms(wrapped.execute(g, {}, 1, BETAS, 1e-12, weight=scale * torch.ones(16, 8, dtype=torch.double)))
+           for scale in (1.0, 100.0)]
+    assert rms[1] / rms[0] == pytest.approx(100.0 if relative else 1.0, rel=1e-9)

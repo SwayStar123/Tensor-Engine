@@ -119,10 +119,12 @@ def test_mlp_width(opt, init_law):
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
     noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). Orthogonal init changes no exponent
-    (`init_law`)."""
-    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+    (`init_law`). A weight-relative step has no rule from a zero init (`relative.weight_scale`; tests/test_relative.py
+    checks it is undetermined), so its biases start at unit scale."""
+    graph = mlp(zero_bias=not opt.transform.weight_relative)
+    checks = conformance(graph, opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, init_law=init_law)
-    assert measured(checks) == expected_quantities(mlp())
+    assert measured(checks) == expected_quantities(graph)
     assert off(checks, 0.15) == []
 
 

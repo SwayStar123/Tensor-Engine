@@ -526,8 +526,8 @@ def test_executed_transforms_come_from_the_transform_classes():
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, executed_transforms
     from tensor_engine.torch_precond import KINDS
     assert KINDS == tuple(t.name for t in executed_transforms()) == (
-        "sgd", "adam", "lion", "adafactor", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap", "muon_rms",
-        "adafactor_clipped", "balanced")
+        "sgd", "adam", "lion", "adafactor", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap", "adam_trust",
+        "sgd_trust", "adafactor_clipped_relative", "muon_rms", "adafactor_clipped", "balanced")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
