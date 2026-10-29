@@ -14,10 +14,10 @@ from .assumptions import (Assumptions, Beta, BroadcastMean, Coherence, GradientS
 from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
 from .init_law import InitLaw
-from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
+from .calculus import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep,
                        MemoryClass, MemoryClocks, Optimizer,
-                       Orthogonal, Rotated,
+                       Orthogonal, Rotated, SecondMoment,
                        SpectralBall, Sphere, Stiefel, Transform)
 from .dual import DUAL, Dual
 from .geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
@@ -31,13 +31,13 @@ from .damping import Damping, damping
 
 __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
-    "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
+    "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise", "SecondMoment",
     "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "Stiefel", "SpectralBall", "ManifoldPer",
     "ManifoldStep", "DecayRadius",
     "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Exposure", "MemoryClass", "MemoryClocks",
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
     "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
-    "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP", "DUAL", "Dual",
+    "SGD", "ADAM", "LION", "ADAFACTOR", "ADAM_MINI", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP", "DUAL", "Dual",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "BLOCK_UNIT_RMS", "DEEPSEEK_V41",
     "Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",

@@ -70,7 +70,10 @@ def test_identity_and_elementwise_entries(g):
     assert Elementwise().entry(g, N, N) == _scalar(ADAM_STEP_BOUND, grad=g) == ONE
     assert Elementwise(damped=False).entry(g, N, N) == _scalar(SIGN_STEP, grad=g) == ONE
     assert Elementwise().eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) == g
-    assert Elementwise(power=2).eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2     # Adafactor: eps1 added to v
+    assert Elementwise(power=2).eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2     # eps1 added to g^2
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g) * 2   # Adafactor
+    assert Elementwise(moment="block").eps(g, N, N) == _scalar(ADAM_DAMPING, grad=g)                   # Adam-mini
+    assert Elementwise(moment="factored").entry(g, N, N) == _scalar(ADAM_STEP_BOUND, grad=g) == ONE
     assert Elementwise(damped=False).eps(g, N, N) is None
 
 
@@ -311,13 +314,14 @@ def test_identity_and_elementwise_entries_come_from_their_claims(monkeypatch):
     _patch(monkeypatch, "SGD_MOMENTUM", SGD_MOMENTUM, grad=2)
     assert Identity().entry(g, N, N) == g * 2
     _patch(monkeypatch, "ADAM_STEP_BOUND", ADAM_STEP_BOUND, grad=1)
-    assert Elementwise().entry(g, N, N) == g
+    assert Elementwise().entry(g, N, N) == g == Elementwise(power=2, moment="factored").entry(g, N, N)
     assert Elementwise(damped=False).entry(g, N, N) == ONE          # the sign claim is separate
     _patch(monkeypatch, "SIGN_STEP", SIGN_STEP, grad=1)
     assert Elementwise(damped=False).entry(g, N, N) == g
     _patch(monkeypatch, "ADAM_DAMPING", ADAM_DAMPING, grad=3)
     assert Elementwise().eps(g, N, N) == g * 3
     assert Elementwise(power=2).eps(g, N, N) == g * 6
+    assert Elementwise(power=2, moment="factored").eps(g, N, N) == g * 6
 
 
 def test_dual_comes_from_its_claim(monkeypatch):

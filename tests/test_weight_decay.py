@@ -242,9 +242,9 @@ def test_adam_ema_correlation_closed_form():
     (calculus.ADAM, (True, True, True, True)),
     (calculus.SGD, (True, True, True, True)),
     (calculus.LION, (True, True, True, True)),
-    # The calculus models Adafactor's factored transform but does not execute it; torch groups would run different
-    # (entrywise) semantics, so none are plain executable steps.
+    # Factored and block second moments read row / column statistics: not entrywise, so EngineOptimizer runs them.
     (calculus.ADAFACTOR, (False, False, False, False)),
+    (calculus.ADAM_MINI, (False, False, False, False)),
     (calculus.MUON, (False, False, True, False)),
     (calculus.SHAMPOO, (False, False, True, False)),
     (calculus.SHAMPOO2, (False, False, True, False)),

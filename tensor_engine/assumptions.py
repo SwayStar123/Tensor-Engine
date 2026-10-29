@@ -31,7 +31,7 @@ class Structure(Choice):
     (`rules.update_gains`). It belongs to the optimizer (`calculus`, `solve.derive_for`)."""
     ALIGNED = "aligned"           # (close to) rank one, built from past inputs: acts coherently (LLN); muP
     FLAT = "flat"                 # flat spectrum over min(fan_in, fan_out) directions (Muon, MuonH)
-    SIGN = "sign"                 # entrywise sign of a sum over positions (Adam, sign descent): diluted by them
+    SIGN = "sign"                 # a normalised sum over positions (Adam, Lion, Adafactor, Adam-mini): diluted by them
     INDEPENDENT = "independent"   # like a random matrix (CLT)
 
 

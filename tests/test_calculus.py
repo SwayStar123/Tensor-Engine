@@ -7,7 +7,8 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                        SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT)
-from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
+from tensor_engine.calculus import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain,
+                                   Orthogonal, Rotated)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import param_geometry
 
@@ -43,6 +44,8 @@ def test_every_damped_transform_states_its_below_damping_degree():
     damped = (
         (Elementwise(), 1),
         (Elementwise(power=2), 1),
+        (ADAFACTOR.transform, 1),
+        (ADAM_MINI.transform, 1),
         (Orthogonal(), 1),
         (Kronecker(), 1),
         (Rotated(), 1),
@@ -110,9 +113,11 @@ TABLE = {
     "soap": table(lambda i, o: (o - i) / 2, lambda i, o: (i - o) / 2),
     "soap_left": table(lambda i, o: o / 2 - i, lambda i, o: -o / 2),       # sqrt(b_out)/d_in, sqrt(b_out)/d_out
     "adafactor": table(lambda i, o: -i, lambda i, o: -o * 2),              # eps1 added to g^2
+    "adam_mini": table(lambda i, o: -i, lambda i, o: -o),                  # eps added to the block's root mean square
 }
 CHAINS = {"sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
-          "soap": SOAP, "soap_left": Chain(Rotated(True, False), "soap_left"), "adafactor": ADAFACTOR}
+          "soap": SOAP, "soap_left": Chain(Rotated(True, False), "soap_left"), "adafactor": ADAFACTOR,
+          "adam_mini": ADAM_MINI}
 
 
 @pytest.mark.parametrize("name", sorted(TABLE))
@@ -137,7 +142,7 @@ def test_depth_rules_match_qiu_et_al_appendix_c():
 
 def test_normalising_is_derived_from_the_transform():
     assert not SGD.normalises_gradient and not SHAMPOO2.normalises_gradient
-    assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR))
+    assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
 
 
 def test_blocked_preconditioners_match_qiu_et_al():
@@ -327,17 +332,19 @@ def test_execution_reads_the_transform_from_the_descriptor():
     assert update_config(ADAM, b, geometry["b_h1"])["transform"] == Elementwise()
     assert update_config(SGD, b, geometry["b_h1"])["transform"] == Identity()
     assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise(memory_class="fixed")
+    assert update_config(ADAFACTOR, w, geometry["W_h1"])["transform"] == ADAFACTOR.transform
+    assert update_config(ADAM_MINI, w, geometry["W_h1"])["transform"] == Elementwise(moment="rows")
     with pytest.raises(ValueError, match="no torch execution"):
-        update_config(ADAFACTOR, w, geometry["W_h1"])
+        update_config(Chain(Kronecker(block=(Mono(), Mono()))), w, geometry["W_h1"])
 
 
 def test_every_transform_states_its_vector_rule():
     """Each transform says what its vectors run (no default): SGD -> SGD, the elementwise family -> itself
-    (Adafactor keeps its damping on v, power 2), Muon / Shampoo / SOAP -> Adam, a graft -> its norm's."""
+    (Adafactor keeps its eps1 on g^2, power 2), Muon / Shampoo / SOAP -> Adam, a graft -> its norm's."""
     from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
     adam = Elementwise()
     assert SGD.vectors == Identity() and ADAM.vectors == adam and LION.vectors == Elementwise(damped=False)
-    assert ADAFACTOR.vectors == Elementwise(power=2)
+    assert ADAFACTOR.vectors == ADAFACTOR.transform and ADAM_MINI.vectors == ADAM_MINI.transform
     assert MUON.vectors == Elementwise(memory_class="fixed")
     assert SHAMPOO.vectors == SOAP.vectors == adam
     assert Grafted(Identity(), Kronecker()).vectors() == Identity()
@@ -365,11 +372,10 @@ def test_sphere_vectors_follow_the_inner_optimizers_vector_rule():
 def test_executability_is_the_transforms_own_answer():
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Rotated
     one = Mono()
-    assert not Elementwise(power=2).executable and not Kronecker(block=(one, one)).executable
+    assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
     assert not Rotated(True, False).executable and Grafted(Elementwise(), Kronecker()).executable
-    for t in (Elementwise(power=2), Kronecker(block=(one, one))):
-        with pytest.raises(NotImplementedError, match="no torch execution"):
-            t.momentum_filter((0.9, 0.99))
+    with pytest.raises(NotImplementedError, match="no torch execution"):
+        Kronecker(block=(one, one)).momentum_filter((0.9, 0.99))
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
 
 
@@ -517,8 +523,8 @@ def test_executed_transforms_come_from_the_transform_classes():
     and transposes both parts."""
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, executed_transforms
     from tensor_engine.torch_precond import KINDS
-    assert KINDS == tuple(t.name for t in executed_transforms()) == ("sgd", "adam", "lion", "muon", "shampoo", "soap",
-                                                                                   "muon_rms", "balanced")
+    assert KINDS == tuple(t.name for t in executed_transforms()) == (
+        "sgd", "adam", "lion", "adafactor", "adam_mini", "muon", "shampoo", "soap", "muon_rms", "balanced")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))

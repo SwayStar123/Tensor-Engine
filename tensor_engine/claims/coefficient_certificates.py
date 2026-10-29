@@ -1364,7 +1364,7 @@ def _op_of(graph: Graph, param: str) -> Op:
 def _transform(optimizer, op: Op, graph: Graph) -> str | Unavailable:
     """The first-step coefficient family of the transform the parameter's updates run (the optimizer's own
     `transform_for`, so e.g. Muon's vectors run its vector rule, Adam): SGD (Identity), Adam (damped Elementwise,
-    power 1) or Muon (Orthogonal). Other transforms and constrained (manifold) parameters have none."""
+    power 1, per entry) or Muon (Orthogonal). Other transforms and constrained (manifold) parameters have none."""
     from ..calculus import Elementwise, Identity, Orthogonal     # lazy: the calculus imports the claims
     from ..param_geometry import param_geometry
     param = op.param
@@ -1373,7 +1373,7 @@ def _transform(optimizer, op: Op, graph: Graph) -> str | Unavailable:
     if optimizer.manifold_for(param, geometry) is None:
         if isinstance(transform, Identity):
             return "sgd"
-        if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
+        if isinstance(transform, Elementwise) and transform.damped and transform.power == 1 and transform.entrywise:
             return "adam"
         if isinstance(transform, Orthogonal):
             return "muon"
