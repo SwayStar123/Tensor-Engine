@@ -150,8 +150,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
      ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route); open: `KinksOK` for B > 1
-     (missing: a no-atom proof for the second and later forward uses of a step; one input: `relu_t_kinksOK`), and a
-     Lean witness of a zero pivot under `KinksOK` (e.g. W·heav(g0), W·heav(−g0), W·1);
+     (missing: a no-atom proof for the second and later forward uses of a step; one input: `relu_t_kinksOK`);
    - Adam + ReLU (`adam_relu_*`, one input): `NonDegenerateG` and the no-atom conditions are proved
      (`adam_relu_t_steps_limit_momentum`); its ℓ' ≠ 0, η ≠ 0 are what the `KinksOK` proof needs, so the piecewise
      frozen route would remove no hypothesis. Open: a batch Adam + ReLU program (`KinksOK` as for batch SGD);
@@ -167,9 +166,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `gvarsT ... (AdamMlp.Xexec c)`.
    - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 done): ε_norm = 0 needs act bounded away from 0 on a
      half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`); batch > 1;
-   - iid-network-law corollaries: done for every MLP program (SGD, Adam, Muon, ReLU SGD, Adam+ReLU momentum, NormAdam,
-     batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_cols`). Open: batch ReLU SGD
-     transfers the output only (`batch_relu_trained_averages` is stated for the program's arrays);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

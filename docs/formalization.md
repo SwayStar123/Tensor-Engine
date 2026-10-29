@@ -826,7 +826,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   operator-norm bound (`netsor_piecewise_master_theorem`). Task 12: a moment-free piecewise program with
   `KinksOK` is rank stable, no `NonDegenerateG` needed (`netsor_piecewise_rank_stable`: a zero-limit-pivot input is
   an a.e. combination of the earlier ones, exact at finite width off the kinks), so the frozen route applies
-  (`netsor_piecewise_master_frozen`, degree-1 averages and moments). GIA programs have a diagonal limit (`netsor_gia_diagonal_limit`)
+  (`netsor_piecewise_master_frozen`, degree-1 averages and moments). Witness: inputs 1[g0 > 0], 1[g0 ≥ 0] of one
+  matrix, equal off {g0 = 0}, zero pivot, `NonDegenerateG` false (`rankStableG_pw_ae`). GIA programs have a diagonal limit (`netsor_gia_diagonal_limit`)
 - [x] Deep relu MLP at init, forward and backward, every hypothesis discharged (s0, σw ≠ 0): kernels s0²(σw²/2)^l and
   (σw²/2)^(j+1), fraction of active units → ½ (`netsor_relu_mlp_init`)
 - [x] T μP SGD steps with relu (`netsor_relu_mlp_t_steps`): hypotheses only ℓ' Lipschitz and never 0, η ≠ 0;
