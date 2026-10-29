@@ -402,12 +402,11 @@ def test_stop_gradient_blocks_the_gradient_only():
 
 # ----- predictions (unit scaling) --------------------------------------------------------------------------------------
 
-def test_visibility_moments_reduce_to_the_plain_masks():
-    S0, M0 = attend_moments(6, 1.0, "causal")
-    S1, M1 = Visibility("causal").moments(6, 1.0)
-    assert abs(S0 - S1).max() < 1e-12 and abs(M0 - M1).max() < 1e-12
-    S, M = Visibility("window", count=2).moments(6, 0.0)
-    assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12                    # 1 then 2 equal keys
+def test_visibility_moments_read_each_rows_visible_keys():
+    S, M = attend_moments(6, 6, 0.0, Visibility("causal"))
+    assert all(abs(S[t] - 1 / (t + 1)) < 1e-12 for t in range(6)) and M[1, 4] == 1 / 5     # rows 1, 4 share 2 of 2 x 5
+    S, M = attend_moments(6, 6, 0.0, Visibility("window", count=2))
+    assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12 and M[0, 3] == 0      # 1 then 2 equal keys; disjoint windows
     joint = Visibility.join([Visibility("window", count=2), Visibility("blocks", block=2)])
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
 

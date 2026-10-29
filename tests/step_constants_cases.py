@@ -19,6 +19,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives import softmax as softmax_module
+from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.softmax import ScoreRows, build_score_rows
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -217,7 +218,8 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
-def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
+def _keymasked_attention(mode, **keymask):
+    """Attention whose scores a keymask restricts (``mode`` and its ``keymask`` keywords) before a plain softmax."""
     g = Graph()
     positions = g.dim("positions")
     width = g.dim("width", width=1)
@@ -227,34 +229,104 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
-    selector = g.contract(h, h, over=width, name="selector")
-    masked = g.keymask(score, "masked", "topk", count=2, selector=selector)
+    if mode == "topk":
+        keymask["selector"] = g.contract(h, h, over=width, name="selector")
+    if mode == "blocks":
+        keymask["block"] = g.dim("block")
+    masked = g.keymask(score, "masked", mode, **keymask)
     probs = g.softmax(masked, "probs", mask="none")
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
     g.loss(g.linear(attended, classes, "W_out"))
+    return g
 
+
+KEYMASK_BASE = {"positions": 4, "width": 8, "head_dim": 4, "classes": 3}
+
+
+def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
+    """A random top-k selection needs the selector-covariance law; a fixed window is one visibility matrix of the score-row
+    law: its W_k gradient's covariance is the rows' (key 0, seen by the first two rows only, differs from the others)."""
     with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
-        predict(g, ADAM,
-                {"positions": 4, "width": 8, "head_dim": 4, "classes": 3},
-                {"width": 1}, 2, 4)
+        predict(_keymasked_attention("topk", count=2), ADAM, KEYMASK_BASE, {"width": 1}, 2, 4)
+    from tensor_engine.primitives.softmax import SCORE_ROWS
+    window = predict(_keymasked_attention("window", count=2), ADAM, KEYMASK_BASE, {"width": 1}, 2, 4)
+    assert SCORE_ROWS in window.stated
+    within = window.params[("W_k", 0)].law.delta.uses.within
+    assert within.shape == (4, 4) and np.isfinite(within).all() and within[0, 0] != pytest.approx(within[1, 1])
 
 
-@pytest.mark.parametrize("mask", ["causal", "none"])
-def test_attention_transports_a_query_covariance_as_p_t_lambda_p(mask):
+def test_a_query_row_without_a_visible_key_is_rejected():
+    """Block causality leaves the first block's queries without a key: their softmax row is undefined, so no first step."""
+    g = _keymasked_attention("blocks")
+    with pytest.raises(NotImplementedError, match=r"query row 0 sees no key"):
+        predict(g, ADAM, {**KEYMASK_BASE, "block": 2}, {"width": 1}, 2, 4)
+
+
+def test_scores_joined_along_keys_are_rejected():
+    """Two windowed score parts concatenated along the keys (the second part's keys and values zero at init, so the concat
+    itself passes): one softmax over parts of different score laws is not the score-row law."""
+    g = Graph()
+    positions, width, head, classes = g.dim("positions"), g.dim("width", width=1), g.dim("head"), g.dim("classes")
+    h = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    q = g.linear(h, head, "W_q")
+    parts = [g.keymask(g.contract(q, g.linear(h, head, f"W_k{i}", zero_init=i == 1), over=head, name=f"s{i}"),
+                       f"near{i}", "window", count=2) for i in range(2)]
+    probs = g.softmax(g.concat(parts, (), "scores", along="positions"), "probs", mask="none")
+    values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
+                      along="positions")
+    g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
+    with pytest.raises(NotImplementedError, match=r"scores joined along keys from several parts"):
+        predict(g, ADAM, {"positions": 4, "width": 8, "head": 4, "classes": 3}, {"width": 1}, 2, 4)
+
+
+def test_sink_attention_has_no_first_step():
+    from tensor_engine.primitives.sink_softmax import conformance_graph
+    with pytest.raises(NotImplementedError, match=r"sink attention needs the joint per-key attention-mass moments"):
+        predict(conformance_graph(), ADAM, {"feats": 8, "d": 8, "heads": 2, "head_dim": 4, "classes": 3}, {"width": 1},
+                2, 4)
+
+
+def _block_local(queries, keys, size):
+    """Block-local visibility: query t sees the keys of its own block of ``size`` (blocks aligned at the start)."""
+    return np.arange(queries)[:, None] // size == np.arange(keys)[None, :] // size
+
+
+# name -> (queries, keys) visible-key matrix: square and rectangular causal (both orientations; with more keys than queries
+# the last keys are seen by no row), unequal unmasked, a sliding window, and block-local
+VISIBILITIES = {
+    "causal": Visibility("causal").mask(4, 4),
+    "none": Visibility("none").mask(4, 4),
+    "causal_3x5": Visibility("causal").mask(3, 5),
+    "causal_5x3": Visibility("causal").mask(5, 3),
+    "none_3x5": Visibility("none").mask(3, 5),
+    "window": Visibility("window", count=2).mask(5, 5),
+    "blocks": _block_local(4, 4, 2),
+}
+
+
+def _covariance(rng, n):
+    a = rng.standard_normal((n, n))
+    return a @ a.T / n + np.eye(n)
+
+
+@pytest.mark.parametrize("name", VISIBILITIES)
+def test_attention_transports_a_query_covariance_as_p_t_lambda_p(name):
     """Dense reference: with uniform weights P (score RMS 0) the source-key covariance of dV = P^T g is P^T Lambda P, within a
-    sequence and between two; the transported kernel is it over the mean source variance."""
+    sequence and between two; the transported kernel is it over the mean source variance. A key no row sees gets none."""
     from tensor_engine.primitives.attend import _transport_uses
     from tensor_engine.use_kernels import Uses
 
-    t = 4
-    visible = np.tril(np.ones((t, t))) if mask == "causal" else np.ones((t, t))
+    visible = VISIBILITIES[name]
+    t = len(visible)
     p = visible / visible.sum(axis=1, keepdims=True)
-    within = np.array([[1.0, 0.5, 0.2, 0.0], [0.5, 1.0, 0.1, 0.3], [0.2, 0.1, 1.0, 0.4], [0.0, 0.3, 0.4, 1.0]])
-    across = np.array([[0.3, 0.1, 0.0, 0.2], [0.1, 0.2, 0.1, 0.0], [0.0, 0.1, 0.4, 0.1], [0.2, 0.0, 0.1, 0.1]])
+    rng = np.random.default_rng(0)
+    within, across = _covariance(rng, t), 0.3 * _covariance(rng, t)
     scale = np.diag(p.T @ within @ p).mean()
-    kernel = _transport_uses(Uses(within, across), t, 0.0, mask, scale)
+    kernel = _transport_uses(Uses(within, across), visible, 0.0, scale)
     np.testing.assert_allclose(kernel.within, p.T @ within @ p / scale, rtol=0.0, atol=1e-12)
     np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
+    unseen = ~visible.any(axis=0)
+    assert (kernel.within[unseen] == 0).all() and (kernel.within[:, unseen] == 0).all()
 
 
 def _centring(visible):
@@ -263,85 +335,94 @@ def _centring(visible):
     return np.stack([np.diag(r) - np.outer(r, r) / r.sum() for r in m])
 
 
-def test_score_rows_are_the_centring_projectors_of_the_visible_keys():
+@pytest.mark.parametrize("name", VISIBILITIES)
+def test_score_rows_are_the_centring_projectors_of_the_visible_keys(name):
     """The algebra of `ScoreRows.query` / `source` given its beta, gamma and values' covariance V, against a dense reference:
     D_tt = beta_t Pi_t V Pi_t, D_tt' = gamma_t gamma_t' Pi_t V Pi_t' (explicit projectors; the query side at V = K = I) for
-    a random row correlation, values' and queries' covariance, causal and unmasked; at uniform weights a row of n keys gives
-    the sum-zero block (n - 1) / n^3 (I - (11^T - I) / (n - 1)) (claim SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and
-    gamma = 1 / n."""
+    a random row correlation (queries x queries), values' covariance (keys x keys) and queries' covariance; at uniform
+    weights a row of n keys gives the sum-zero block (n - 1) / n^3 (I - (11^T - I) / (n - 1)) on its keys (claim
+    SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and gamma = 1 / n."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from tensor_engine.primitives.softmax import build_score_rows
 
-    t = 5
+    visible = VISIBILITIES[name]
+    queries, keys = visible.shape
     rng = np.random.default_rng(0)
-
-    def covariance():
-        a = rng.standard_normal((t, t))
-        return a @ a.T / t + np.eye(t)
-    weights, values, queries = covariance(), covariance(), covariance()
+    weights, values, query_cov = _covariance(rng, queries), _covariance(rng, keys), _covariance(rng, queries)
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
-    for mask in ("causal", "none"):
-        rows = build_score_rows(t, 1.5, formula, mask)
-        pi = _centring(rows.visible)
+    rows = build_score_rows(visible, 1.5, formula)
+    pi = _centring(rows.visible)
 
-        def pairs(v):
-            pair = np.einsum("t,u,tab,bc,ucd->tuad", rows.gamma, rows.gamma, pi, v, pi)
-            pair[np.arange(t), np.arange(t)] = rows.beta[:, None, None] * np.einsum("tab,bc,tcd->tad", pi, v, pi)
-            return pair
-        np.testing.assert_allclose(rows.query(weights), weights * np.einsum("tuaa->tu", pairs(np.eye(t))), atol=1e-12)
-        with_values = dataclasses.replace(rows, values=values)
-        np.testing.assert_allclose(with_values.source(weights * queries),
-                                   np.einsum("tu,tuac->ac", weights * queries, pairs(values)), atol=1e-12)
-    uniform = build_score_rows(t, 0.0, formula, "causal")
-    n = np.arange(1, t + 1)
-    np.testing.assert_allclose(uniform.gamma[1:], 1 / n[1:], atol=1e-12)
-    expected = sum((k - 1) / k ** 3 * np.pad(np.eye(k) - (np.ones((k, k)) - np.eye(k)) / (k - 1), (0, t - k))
-                   for k in range(2, t + 1))
-    np.testing.assert_allclose(uniform.source(np.eye(t)), expected, atol=1e-12)
-    np.testing.assert_allclose(np.diag(uniform.query(np.eye(t))), (n - 1) / n ** 2, atol=1e-12)
-    assert build_score_rows(1, 0.0, formula, "causal") is None        # one key per row: nothing flows back
+    def pairs(v):
+        pair = np.einsum("t,u,tab,bc,ucd->tuad", rows.gamma, rows.gamma, pi, v, pi)
+        pair[np.arange(queries), np.arange(queries)] = rows.beta[:, None, None] * np.einsum("tab,bc,tcd->tad", pi, v, pi)
+        return pair
+    np.testing.assert_allclose(rows.query(weights), weights * np.einsum("tuaa->tu", pairs(np.eye(keys))), atol=1e-12)
+    with_values = dataclasses.replace(rows, values=values)
+    np.testing.assert_allclose(with_values.source(weights * query_cov),
+                               np.einsum("tu,tuac->ac", weights * query_cov, pairs(values)), atol=1e-12)
+    np.testing.assert_allclose(rows.source(weights), np.einsum("tu,tuac->ac", weights, pairs(np.eye(keys))), atol=1e-12)
+    uniform = build_score_rows(visible, 0.0, formula)
+    n = visible.sum(axis=1)
+    many = n > 1
+    np.testing.assert_allclose(uniform.gamma[many], 1 / n[many], atol=1e-12)
+    expected = sum((k - 1) / k ** 3 * (np.diag(r) - (np.outer(r, r) - np.diag(r)) / (k - 1))
+                   for r, k in zip(visible.astype(float), n) if k > 1)
+    np.testing.assert_allclose(uniform.source(np.eye(queries)), expected, atol=1e-12)
+    np.testing.assert_allclose(np.diag(uniform.query(np.eye(queries))), (n - 1) / n ** 2, atol=1e-12)
+    assert build_score_rows(np.ones((1, 1), dtype=bool), 0.0, formula) is None     # one key per row: nothing flows back
 
 
-def test_score_rows_match_the_softmax_backward_under_their_law():
-    """Monte Carlo of the shipped softmax's backward (autograd through `softmax.softmax`) under the stated law: Gaussian
-    scores independent across query rows, weight gradients dP_ts = dO_t . v_s with dO's rows correlated by a
-    non-equicorrelated Lambda. The query gradient Sum_s dS_ts k_s (independent keys and values, score RMS 2) has
-    `ScoreRows.query`'s covariance; the key gradient Sum_t dS_ts q_t (correlated queries) has `ScoreRows.source`'s where its
-    same-row term beta Pi V Pi is exact: values with a common part (exchangeable V) at score RMS 2, and a non-exchangeable V
-    at uniform weights (at score RMS 3 its off-diagonal part is 16% off: findings 2026-10-24). Diagonal and off-diagonal
-    parts within 3% of their own norms. This checks the algebra under the stated law, not executed attention, and guards
+def _correlated_rows(a):
+    """A non-equicorrelated covariance with strong correlations: (I + a a^T) / 2."""
+    return (np.eye(len(a)) + np.outer(a, a)) / 2
+
+
+@pytest.mark.parametrize("name", VISIBILITIES)
+def test_score_rows_match_the_softmax_backward_under_their_law(name):
+    """Monte Carlo of the shipped softmax's backward (autograd through `softmax.softmax` of the scores with the invisible
+    keys at -inf, as a keymask leaves them) under the stated law: Gaussian scores independent across query rows, weight
+    gradients dP_ts = dO_t . v_s with dO's rows correlated by a non-equicorrelated Lambda. The query gradient
+    Sum_s dS_ts k_s (independent keys and values, score RMS 2) has `ScoreRows.query`'s covariance; the key gradient
+    Sum_t dS_ts q_t (correlated queries) has `ScoreRows.source`'s where its same-row term beta Pi V Pi is exact: values
+    with a common part (exchangeable V) at score RMS 2, and a non-exchangeable V at uniform weights (at score RMS 3 its
+    off-diagonal part is 16% off: findings 2026-10-24). Diagonal and off-diagonal parts within 3% of their own norms; a
+    key no row sees gets exactly zero. This checks the algebra under the stated law, not executed attention, and guards
     the cross-row term gamma."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from tensor_engine.primitives.softmax import build_score_rows, softmax
+    from tensor_engine.primitives.softmax import softmax
     from tensor_engine.use_kernels import equicorrelated
 
-    t, n, d, c = 4, 200000, 8, 4
+    visible = VISIBILITIES[name]
+    queries, keys = visible.shape
+    n, d, c = 200000, 8, 4
     gen = torch.Generator().manual_seed(0)
-    weights = np.array([[1.0, 0.6, 0.3, 0.5], [0.6, 1.2, 0.4, 0.2], [0.3, 0.4, 0.9, 0.6], [0.5, 0.2, 0.6, 1.1]])
-    skewed_values = np.array([[1.4, 0.7, 0.4, 0.2], [0.7, 1.0, 0.5, 0.3], [0.4, 0.5, 0.9, 0.4], [0.2, 0.3, 0.4, 0.7]])
-    queries = 0.7 * np.eye(t) + 0.3
+    weights = _correlated_rows(np.linspace(1.1, 0.7, queries))
+    skewed_values = _correlated_rows(np.linspace(1.4, 0.4, keys))
+    query_cov = 0.7 * np.eye(queries) + 0.3
 
     def correlated(cov, *shape):
-        z = torch.randn(n, t, *shape, generator=gen, dtype=torch.float64)
+        z = torch.randn(n, len(cov), *shape, generator=gen, dtype=torch.float64)
         return torch.einsum("tu,nu...->nt...", torch.tensor(np.linalg.cholesky(cov)), z)
 
     def score_gradient(score_rms, value_cov):
-        scores = (score_rms * torch.randn(n, t, t, generator=gen, dtype=torch.float64)).requires_grad_()
+        scores = (score_rms * torch.randn(n, queries, keys, generator=gen, dtype=torch.float64)).requires_grad_()
+        masked = scores.masked_fill(~torch.tensor(visible), float("-inf"))
         d_probs = torch.einsum("ntd,nsd->nts", correlated(weights, d), correlated(value_cov, d)) / d ** 0.5
-        (softmax(scores.unsqueeze(-1), "causal").squeeze(-1) * d_probs).sum().backward()
+        (softmax(masked.unsqueeze(-1), "none").squeeze(-1) * d_probs).sum().backward()
         return scores.grad
 
     def rows(score_rms, values=None):
-        return dataclasses.replace(build_score_rows(t, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, "causal"),
+        return dataclasses.replace(build_score_rows(visible, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula),
                                    values=values)
-    checks = [(torch.einsum("nts,nsc->ntc", score_gradient(2.0, np.eye(t)),
-                            torch.randn(n, t, c, generator=gen, dtype=torch.float64)), rows(2.0).query(weights))]
-    for score_rms, values in ((2.0, equicorrelated(t, 0.36)), (0.0, skewed_values)):
-        dk = torch.einsum("nts,ntc->nsc", score_gradient(score_rms, values), correlated(queries, c))
-        checks.append((dk, rows(score_rms, values).source(weights * queries)))
-    off = ~np.eye(t, dtype=bool)
+    checks = [(torch.einsum("nts,nsc->ntc", score_gradient(2.0, np.eye(keys)),
+                            torch.randn(n, keys, c, generator=gen, dtype=torch.float64)), rows(2.0).query(weights))]
+    for score_rms, values in ((2.0, equicorrelated(keys, 0.36)), (0.0, skewed_values)):
+        dk = torch.einsum("nts,ntc->nsc", score_gradient(score_rms, values), correlated(query_cov, c))
+        assert (dk[:, ~visible.any(axis=0)] == 0).all()
+        checks.append((dk, rows(score_rms, values).source(weights * query_cov)))
     for executed, predicted in checks:
         measured = (torch.einsum("ntc,nuc->tu", executed, executed) / (n * c)).numpy()
+        off = ~np.eye(len(measured), dtype=bool)
         for part in (~off, off):
             assert np.linalg.norm(predicted[part] - measured[part]) <= 0.03 * np.linalg.norm(measured[part]), (
                 predicted, measured)
@@ -650,9 +731,9 @@ def _without_cross_rows(*args):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name,module,function,mutant,data,case", [
-    ("W_v", "attend", "attend_value_covariance", lambda t, rms, corr, mask="causal": np.array(corr), SKEWED_TARGETS, "T4"),
-    ("W_v", "attend", "attend_value_covariance", lambda t, rms, corr, mask="causal": np.array(corr), None, "T4"),
-    ("W_v", "attend", "attend_between_sequence_covariance", lambda t, corr, mask="causal": np.zeros((t, t)),
+    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr: np.array(corr), SKEWED_TARGETS, "T4"),
+    ("W_v", "attend", "attend_value_covariance", lambda visible, rms, corr: np.array(corr), None, "T4"),
+    ("W_v", "attend", "attend_between_sequence_covariance", lambda visible, corr: np.zeros(visible.shape[1:] * 2),
      SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), SKEWED_TARGETS, "T4"),
     ("W_k", "softmax", "ScoreRows.source", lambda rows, weights: _plain_sum_zero(len(weights)), None, "T4"),

@@ -237,14 +237,13 @@ def sink_softmax(scores, sink, causal: bool = False):
 
 
 @lru_cache(maxsize=None)
-def mean_visible_weight_energy(keys: int, score_rms: float, sink: float | None,
-                               samples: int = 20000) -> float:
+def mean_visible_weight_energy(keys: int, score_rms: float, sink: float, samples: int = 20000) -> float:
     """Expected squared energy of visible weights when a sink logit is in the denominator."""
     import numpy as np
     if keys == 0:
         return 0.0
     s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
-    top = s.max(axis=1, keepdims=True) if sink is None else np.maximum(s.max(axis=1, keepdims=True), sink)
+    top = np.maximum(s.max(axis=1, keepdims=True), sink)
     e = np.exp(s - top)
-    total = e.sum(axis=1, keepdims=True) + (0.0 if sink is None else np.exp(sink - top))
+    total = e.sum(axis=1, keepdims=True) + np.exp(sink - top)
     return float(((e / total) ** 2).sum(axis=1).mean())

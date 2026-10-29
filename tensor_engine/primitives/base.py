@@ -623,12 +623,14 @@ def finite_keys(op, ctx) -> int:
     return ctx.position_count(op.attrs.get("position_count"))
 
 
-def require_square_first_step(op, keys: int, seq_len: int) -> None:
-    """Reject attention whose source axis has a different extent than its queries (unequal extents, windows, appended keys):
-    no source-axis covariance is derived for it."""
-    if keys != seq_len:
-        raise UnsupportedFirstStepError(
-            op.kind, op, f"unequal query/source extents ({seq_len} queries, {keys} keys) have no derived first-step constants")
+def first_step_keys(op, sc, source) -> int:
+    """An attention op's key count (`finite_keys`), checked against its key-side operand's position extent (``source``, a
+    `step_constants.Stat`)."""
+    keys = finite_keys(op, sc.ctx)
+    if sc.extent(source) != keys:
+        raise ValueError(f"{op.output.name}: its key-side operand has {sc.extent(source)} positions but the op counts "
+                         f"{keys} keys")
+    return keys
 
 
 def mix(a: Moments, b: Moments) -> Moments:

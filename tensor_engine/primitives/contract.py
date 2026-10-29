@@ -12,7 +12,8 @@ from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
-from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
+from .base import (KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
+                   passes)
 
 
 INDEPENDENT_ROWS = Stated(
@@ -191,8 +192,8 @@ class Contract(Primitive):
         # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
         # _QUERIES, independent keys); the position average of the row sums is that of the column sums
         a, b = xs
-        queries = sc.seq_len
-        keys = finite_keys(op, sc.ctx)
+        queries = sc.extent(a)
+        keys = first_step_keys(op, sc, b)
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
 
@@ -225,6 +226,13 @@ class Contract(Primitive):
                         replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
             # side against the queries' position covariance Q); no between-sequence part
+            for x in xs:        # i.i.d. scores at one RMS: every position of each operand has the same variance
+                variance = np.diag(sc.uses_of(x).within)
+                if not np.allclose(variance, variance.mean(), rtol=1e-9, atol=0.0):
+                    raise UnsupportedFirstStepError(
+                        op.kind, op, "the score rows' law needs exchangeable positions: an operand's per-position variance "
+                                     f"differs across positions ({variance.round(3).tolist()}: a part with another law, "
+                                     "such as a constant token)")
             sc.state(rows.stated)
             q = sc.uses_of(a).within
             return (through_rows(g, b, rows.query, sizes[0]), through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))

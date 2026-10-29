@@ -12,8 +12,8 @@ from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import (KEYS, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, passes,
-                   require_square_first_step, visible_keys)
+from .base import KEYS, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, passes, visible_keys
+from .keymask import Visibility
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -21,8 +21,9 @@ MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 SCORE_ROWS = Stated(
     "independent score rows",
     "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
-    "Gaussian at the predicted score RMS, rows independent across queries and sequences (the self-attended score q_t . k_t "
-    "is not exchangeable with the others); the output gradient dO independent of the values and the weights (a random "
+    "Gaussian at the predicted score RMS over its visible keys (any fixed mask; queries and keys exchangeable across "
+    "positions), rows independent across queries and sequences (the self-attended score q_t . k_t is not exchangeable "
+    "with the others); the output gradient dO independent of the values and the weights (a random "
     "readout at the first step); the score gradient independent of the queries and keys it multiplies; no between-sequence "
     "part. The key side reads the values' position covariance V (its same-row term beta Pi V Pi is exact at uniform weights "
     "or exchangeable values; 16% off at score RMS 3 for a tested non-exchangeable V); the query side takes keys and values "
@@ -130,10 +131,10 @@ class Softmax(Primitive):
         return softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
-        # the score RMS and the mask (or the key restriction its input's producer noted), for the attend that reads
-        # these probabilities
+        # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the
+        # attend that reads these probabilities
         restricted = ctx.notes.get(op.inputs[0])
-        ctx.notes[op.output] = (xs[0][0], restricted if hasattr(restricted, "moments") else _mask(op))
+        ctx.notes[op.output] = (xs[0][0], restricted if isinstance(restricted, Visibility) else Visibility(_mask(op)))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -143,12 +144,8 @@ class Softmax(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        keys = finite_keys(op, sc.ctx)
-        require_square_first_step(op, keys, sc.seq_len)
-        if not isinstance(mask, str):           # a key restriction upstream (`Primitive.visible_keys`), not a declared mask
-            raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
-                                                         "moments of its source-axis covariance")
-        rows = build_score_rows(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
+        visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx))
+        rows = build_score_rows(visible, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
@@ -268,19 +265,19 @@ class ScoreRows:
 
     def source(self, weights: np.ndarray) -> np.ndarray:
         """Sum_tt' weights_tt' D_tt': the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
-        position covariance)."""
+        position covariance); a key no row sees gets exactly zero."""
         m = self.visible.astype(float)
-        v = np.eye(len(m)) if self.values is None else self.values
+        v = np.eye(m.shape[1]) if self.values is None else self.values
         mean = m / m.sum(axis=1)[:, None]
         w = weights * self._coefficients
         mixed = ((m.T @ w) * (v @ mean.T)) @ m                  # Sum w_tt' 1_{A_t}(s) (V 1_{B_t'})_s 1_{B_t'}(s') / n_t'
         return v * (m.T @ w @ m) - mixed - mixed.T + mean.T @ (w * (m @ v @ m.T)) @ mean
 
 
-def build_score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") -> ScoreRows | None:
-    """The `ScoreRows` of Gaussian-score softmax rows over ``mask``'s visible keys; None if no row has two visible keys."""
+def build_score_rows(visible: np.ndarray, score_rms: float, row_energy) -> ScoreRows | None:
+    """The `ScoreRows` of Gaussian-score softmax rows over the (queries, keys) ``visible`` keys; None if no row has two
+    visible keys."""
     score_rms = round(score_rms, 3)
-    visible = visibility(seq_len, mask)
     counts = visible.sum(axis=1)
     if not (counts > 1).any():
         return None
@@ -290,13 +287,17 @@ def build_score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") 
     return ScoreRows(visible, beta, gamma)
 
 
-def visibility(seq_len: int, mask: str) -> np.ndarray:
-    """Which keys each query row sees under a declared mask: (queries, keys) booleans."""
-    if mask == "none":
-        return np.ones((seq_len, seq_len), dtype=bool)
-    if mask != "causal":
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    return np.arange(seq_len)[None, :] <= np.arange(seq_len)[:, None]
+def first_step_visibility(op, mask: Visibility, queries: int, keys: int) -> np.ndarray:
+    """The (queries, keys) visible-key matrix of a fixed mask the score-row law (`SCORE_ROWS`) covers: one key set
+    whose every row sees a key."""
+    if mask.mode == "joint":
+        raise UnsupportedFirstStepError(op.kind, op, "scores joined along keys from several parts need each part's score "
+                                                     "law (their keys are not exchangeable)")
+    visible = mask.mask(queries, keys)
+    empty = np.flatnonzero(~visible.any(axis=1))
+    if empty.size:
+        raise UnsupportedFirstStepError(op.kind, op, f"query row {empty[0]} sees no key: its softmax row is undefined")
+    return visible
 
 
 def readable(mask: str, constants):

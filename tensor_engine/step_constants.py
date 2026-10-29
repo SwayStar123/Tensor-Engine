@@ -517,13 +517,17 @@ class StepContext:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
 
+    def extent(self, x: Stat) -> int:
+        """A tensor's position extent: its own, else the sequence length."""
+        return self.seq_len if x.positions is None else x.positions
+
     def uses(self, op, x: Stat | None = None) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
-        return float(self.batch * (self.seq_len if x is None or x.positions is None else x.positions))
+        return float(self.batch * (self.seq_len if x is None else self.extent(x)))
 
     def uses_of(self, x: Stat, positions: int | None = None) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
-        positions = (self.seq_len if x.positions is None else x.positions) if positions is None else positions
+        positions = self.extent(x) if positions is None else positions
         if x.uses is not None:
             if x.uses.within.shape != (positions, positions):
                 raise ValueError(f"use correlation has shape {x.uses.within.shape}; expected "
