@@ -1578,7 +1578,7 @@ Two arms, each with 3 seeds (`sup` for L <= 64, suffix max at 256), step 1 / ste
 |64|256|1.45 ± 0.14 / 1.54 ± 0.20|2.95 ± 0.21 / 2.54 ± 0.02|
 
 Their suffix-max slopes for L >= 16 lie in [−.025, +.064], with SE .03–.10. The large sd at n = 64, L = 64, lr .1,
-step 2 is one seed returning to its init value (3.69 against 3.14).
+step 2 is one seed rising to 3.69, above its init 3.14.
 
 **Conclusion (observations, three seeds, T = 4, two steps).** With attention, the transport supremum is flat in L
 from 16 to 256 at both widths, in both Q/K corners and at both learning rates. It sits at or below the ginibre null,

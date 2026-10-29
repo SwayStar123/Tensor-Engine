@@ -1,8 +1,8 @@
 """Pathwise tangent transport in the shipped alpha = 1/2 normalised-stream transformer (attention and MLP residuals).
 
 The stream state is a (T, d) sequence normalised per token, so it lives on a product of T spheres and each residual
-(attention or MLP) is one block whose Jacobian is restricted to the per-token tangent spaces. Statistics and nulls are
-the MLP probe's (``experiments.normalized_stream_transport``), applied to the 2L residual blocks."""
+(attention or MLP) is one block whose Jacobian is restricted to the per-token tangent spaces. Suffix norms and nulls
+are the MLP probe's (``experiments.normalized_stream_transport``), applied to the 2L residual blocks."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,6 @@ import math
 
 import numpy as np
 import torch
-
 from scipy.sparse.linalg import svds
 
 from experiments.half_depth_scores import gain_ops
@@ -148,10 +147,11 @@ def branch_and_pre_rms(model, states, recorded):
         assert norm.kind == "norm", norm.kind
         raw, normed = recorded[norm.inputs[0].name], recorded[op.inputs[1].name]
         branch.append(min(float(_token_rms(value).min()) for value in raw))
-        pre.append(min(float(_token_rms(states[layer * count + index] + model.factor(op)
-                                        * model.used_parameter(op, layer) * (normed[layer] - states[layer * count
-                                                                                                     + index])).min())
-                       for layer in range(len(raw))))
+        sums = []
+        for layer in range(len(raw)):
+            x = states[layer * count + index]
+            sums.append(x + model.factor(op) * model.used_parameter(op, layer) * (normed[layer] - x))
+        pre.append(min(float(_token_rms(value).min()) for value in sums))
     return branch, pre
 
 
@@ -229,7 +229,7 @@ def main():
     parser.add_argument("--corner", choices=CORNERS, default="derived")
     parser.add_argument("--steps", type=int, default=2)
     parser.add_argument("--max-interval-depth", type=int, default=64,
-                        help="all-interval sup only up to this L (O(L^2) SVDs); suffixes at every L")
+                        help="all-interval sup only up to this L (O(L^2) norms); suffixes at every L")
     parser.add_argument("--nulls", action="store_true", help="the ginibre and fixed_step nulls instead")
     parser.add_argument("--summarise", nargs="+", metavar="FILE", help="tables and slopes of printed runs")
     args = parser.parse_args()
