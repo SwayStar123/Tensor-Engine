@@ -571,13 +571,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
     def implies(a: Affine, b: Affine) -> bool:
-        """`_nonpositive` of b - a, read off the coefficients without building it."""
-        rest = dict(a.coeffs)
-        for v, c in b.coeffs:
-            difference = c - rest.pop(v, 0)
-            if difference < 0 or (difference > 0 and not _bound(v)):
-                return False
-        return all(c < 0 and _bound(v) for v, c in rest.items()) and (b.const + -a.const).le(ONE)
+        return _nonpositive(b - a)
 
     current = list(desiderata)
     steps = []
