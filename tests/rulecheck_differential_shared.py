@@ -40,6 +40,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import functools
+import gc
 import importlib
 import pickle
 import random
@@ -1862,24 +1863,42 @@ def _build_attribute_corpus():
     return queries, failed, arms, tuple(calls.values())
 
 
+@contextlib.contextmanager
+def _gc_paused():
+    """Millions of long-lived objects are created here: collection passes over them cost more than they free."""
+    enabled = gc.isenabled()
+    gc.collect()                                          # the graphs are cyclic: drop earlier copies before a new one
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
 @functools.cache
 def _attribute_corpus_payload():
-    return pickle.dumps(_build_attribute_corpus())
+    with _gc_paused():
+        return pickle.dumps(_build_attribute_corpus())
 
 
 def _attribute_corpus():
-    return pickle.loads(_attribute_corpus_payload())
+    payload = _attribute_corpus_payload()                   # a first build's garbage is collected before the load
+    with _gc_paused():
+        return pickle.loads(payload)
 
 
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls = _attribute_corpus()
-    assert collected()[0] == queries
     assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
+    channels = {args[10] for args, _ in calls if args[1] == "delta"}
+    del calls                                               # one corpus copy alive at a time
+    assert collected()[0] == queries
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert {args[10] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
+    assert channels == set(rules.Channel)
 
 
 @pytest.mark.slow
@@ -2002,11 +2021,14 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
 
 @functools.cache
 def _attribute_witness_payload():
-    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+    with _gc_paused():
+        return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
 def _attribute_encoding_witnesses():
-    return pickle.loads(_attribute_witness_payload())
+    payload = _attribute_witness_payload()
+    with _gc_paused():
+        return pickle.loads(payload)
 
 
 def _attribute_witness_calls(witnesses):
@@ -2126,14 +2148,17 @@ def test_attribute_mutation_corpora_leave_shared_cache_untouched():
     first = _attribute_corpus()
     args, reads = first[3][0]
     reads.setdefault(args[2], set()).add("cache_probe")
+    del first, args, reads                                  # one corpus copy alive at a time
     second = _attribute_corpus()
     assert all("cache_probe" not in attrs for _, owner_reads in second[3]
                for attrs in owner_reads.values())
+    del second
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
         isolated = _attribute_corpus()
         args, reads = isolated[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
+    del isolated, args, reads
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
         fresh = _attribute_corpus()
