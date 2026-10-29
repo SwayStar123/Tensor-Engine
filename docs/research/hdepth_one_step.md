@@ -1535,13 +1535,14 @@ c = L^-1/2. The stream is (T, d) normalised per token, so it lies on a product o
 (one batched JVP, checked against autograd) is restricted by the per-token projection `I - blockdiag_t(u_t u_tᵀ)`.
 The MLP probe's flattened `_tangent` would keep T - 1 radial directions (test
 `tests/test_normalized_stream_attention.py`). `sup` is the exact maximum over all intervals (Lanczos norm, checked
-against SVD); `suffix max` is max_l ||T_(2L<-l)||. In every L <= 64 cell `sup` is within 4% of `suffix max`. Branch
+against SVD); `suffix max` is max_l ||T_(2L<-l)|| (a lower bound on `sup`; per run `sup` / `suffix max` <= 1.14 at
+lr .01, <= 1.28 at lr .1, <= 1.21 in the unit corner, <= 1.04 / 1.16 in the ginibre / fixed-step nulls). Branch
 and pre-normalisation RMS are minima over blocks and tokens.
 
 Nulls: the MLP probe's `null_maps` on R^(T(d-1)), 2L i.i.d. blocks ((1-c+cξ)I + cG)/√(1-2c+2c²). This is the
 generic matched-moment product: it ignores the token structure, so it is a calibration scale, not a model of
 attention. `ginibre` uses c = L^-1/2. `fixed_step` uses c = 1/4 and is the positive control; at L = 4 its c is the
-smaller one. At L = 256 the nulls are the suffix max. Seeds 0–2, mean ± sd. The derived corner at base lr .01
+smaller one. At L = 256 the nulls are the suffix max (all-interval null at L = 256 not run). Seeds 0–2, mean ± sd. The derived corner at base lr .01
 (derivation issue: the known degenerate score read, section "The L^-1/2 score read at α = ½ is real"):
 
 | n | L | sup init / step 1 / 2 | suffix max init / 2 | null ginibre | null fixed_step | min branch RMS attn / mlp (init) | min pre-norm RMS (init) |
