@@ -134,6 +134,27 @@ def test_memo_returns_copies():
         solve._solve_memo.reset(token)
 
 
+@pytest.mark.parametrize("with_desideratum", [False, True])
+def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
+    """Two infeasible solves of the same expressions under different reasons, in one memo: each conflict names the
+    rows of its own call, not those of the first."""
+    from tensor_engine.desiderata import Desideratum
+    desiderata = (Desideratum("non_lazy", (Affine(Mono.of(width=-5), ((B, F(1)),)), Affine(Mono.of(width=-6), ((B, F(1)),))),
+                              "b <= 5 or b <= 6"),) if with_desideratum else ()
+    token = solve._solve_memo.set({})
+    try:
+        conflicts = []
+        for names in (("first a <= -1", "first a >= 1"), ("second a <= -1", "second a >= 1")):
+            rows = [(expr, name) for (expr, _), name in zip(_rows([({A: 1}, -1), ({A: -1}, -1), ({B: -1}, 0)]),
+                                                            (*names, "b >= 0"))]
+            with pytest.raises(solve.Infeasible) as raised:
+                solve._solve_axis(rows, [A, B], [A, B], "width", {}, desiderata)
+            conflicts.append(set(raised.value.conflict.rows))
+        assert conflicts == [{"first a <= -1", "first a >= 1"}, {"second a <= -1", "second a >= 1"}]
+    finally:
+        solve._solve_memo.reset(token)
+
+
 @pytest.mark.parametrize("rows, expected", [([], "kUnbounded"), ([([1.0, 0.0], -1.0), ([-1.0, 0.0], -1.0)], "kInfeasible")])
 def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expected):
     """HiGHS may answer "unbounded or infeasible"; `_run` settles it (feasible rows: unbounded) and leaves the objective."""
