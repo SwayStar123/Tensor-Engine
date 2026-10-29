@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit, derive_for,
-                           parameterize, sde)
+from tensor_engine import (ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit,
+                           derive_for, parameterize, sde)
 from tensor_engine import calculus
 from tensor_engine import Envelope, solve
 from tensor_engine.exponents import mono_max, mono_min
@@ -266,6 +266,8 @@ def test_adam_ema_correlation_closed_form():
      (False, False, True, False)),
     (calculus.Chain(calculus.Grafted(calculus.Orthogonal(), calculus.Orthogonal())),
      (False, False, True, False)),
+    (ADEMAMIX, (False, False, False, False)),
+    (MARS, (False, False, False, False)),
 ], ids=lambda value: value.name if isinstance(value, calculus.Optimizer) else None)
 def test_plain_step_matches_each_optimizer_geometry(opt, expected):
     from tensor_engine import Graph
@@ -283,7 +285,7 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
         assert rules[name].plain_step is plain, name
         transform = opt.transform_for(r.param, r.geometry)
         assert (opt.manifold_for(r.param, r.geometry) is None
-                and transform.executable and transform.entrywise) is plain, name
+                and transform.plain_step) is plain, name
 
 
 def test_rule_requires_plain_step_and_frozen_rules_have_no_step():

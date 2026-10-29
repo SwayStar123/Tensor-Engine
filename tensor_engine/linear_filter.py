@@ -12,6 +12,7 @@ closed form (`Filter.truncated_cross`). `walk.py` consumes both.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -127,8 +128,18 @@ class Filter:
             out += cq * np.power(rq, d) * pairs
         return out
 
-    def power_sum(self, p: float) -> float:
-        """sum_k |h_k|^p, summed until the tails fall below float resolution."""
+    def power_sum(self, p: int) -> float:
+        """sum_k |h_k|^p. Past the taps, tails of one sign with positive ratios keep h_k of one sign, so the sum is
+        closed form: sum over p-tuples of tails of prod |c| (prod r)^L / (1 - prod r), L = len(taps). Otherwise it is
+        summed until the tails fall below float resolution."""
+        start = len(self.taps)
+        if self.tails and all(r > 0 for _, r in self.tails) and len({c > 0 for c, _ in self.tails}) == 1:
+            head = sum(abs(self(k)) ** p for k in range(start))
+            tail = 0.0
+            for combo in itertools.product(self.tails, repeat=p):
+                ratio = math.prod(r for _, r in combo)
+                tail += math.prod(abs(c) for c, _ in combo) * ratio ** start / (1 - ratio)
+            return head + tail
         r = self.slowest
         n = len(self.taps) + (0 if r == 0 else math.ceil(math.log(np.finfo(float).eps) / (p * math.log(r))))
         return float(np.sum(np.abs(self(np.arange(n + 1))) ** p))

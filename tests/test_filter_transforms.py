@@ -208,7 +208,7 @@ def test_rules_are_adams(chain, graph):
     for name, rule in rules.items():
         assert (rule.lr, rule.eps, rule.weight_decay, rule.init_std) == (
             adam[name].lr, adam[name].eps, adam[name].weight_decay, adam[name].init_std), name
-        assert rule.plain_step
+        assert not rule.plain_step          # a stock torch optimizer would drop alpha / memory / gain: EngineOptimizer
     assert any(chain.transform.assumes[-1] in rule.assumes for rule in rules.values())
 
 
@@ -269,3 +269,28 @@ def test_slow_ema_runs_on_the_first_moment_clock(memory):
     for beta1 in (0.5, 0.9, 0.99, 0.999):
         _, beta3 = AdEMAMix(memory=400.0).mixture(10, beta1)
         assert (1 - beta3) / (1 - beta1) == pytest.approx(1 / 400.0, rel=1e-9)
+
+
+def test_momentum_ledger_is_certified_for_nesterov_filters_only():
+    """`LEDGER_BOUND` is proved for Nesterov's filter (Muon, the balanced update): the ledger mu^2 / (1 - mu) applies;
+    a prefiltered or mixed filter gets no Lean-backed constant and its persistence obligation is undetermined."""
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.capture import Law, Outcome, _persistence
+    from tensor_engine.claims.capture import ledger
+    from tensor_engine.update_norms import Balanced
+    for transform in (Orthogonal(), Balanced()):
+        obligation = _persistence(Law.MEAN, "order-one", False, transform.momentum_filter(None))
+        assert obligation.outcome is Outcome.CONDITIONAL and f"{ledger(0.95):.4g}" in obligation.reason
+    for transform in (Corrected(Orthogonal()), AdEMAMix()):
+        obligation = _persistence(Law.MEAN, "order-one", False, transform.momentum_filter((0.9, 0.99)))
+        assert obligation.outcome is Outcome.UNDETERMINED and "Nesterov" in obligation.reason
+    assert _persistence(Law.MEAN, "order-one", False, Orthogonal(momentum=0.0).momentum_filter(None)).outcome \
+        is Outcome.DERIVED
+
+
+def test_corrected_null_is_exact_from_the_start_only_without_an_inner_early_model():
+    """The prefilter is linear, so a stateless inner keeps its exact-from-step-0 null; Adam's early-step model is of
+    its state on raw gradients and does not carry over to c_t."""
+    from tensor_engine.calculus import Orthogonal
+    assert Corrected(Identity()).null_from_start and Corrected(Orthogonal()).null_from_start
+    assert Elementwise().null_from_start and not Corrected().null_from_start

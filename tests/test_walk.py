@@ -26,7 +26,7 @@ def group(direction, per="matrix", side="in"):
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
-def test_lag_correlation_is_the_filters_autocorrelation(filt):
+def test_geometric_filter_autocorrelation_is_kappa_r_to_the_lag(filt):
     a, c, r = filt
     h = np.array([a] + [c * r ** k for k in range(1, 5000)])
     rho = Filter.geometric(a, c, r).autocorrelation()

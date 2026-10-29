@@ -29,7 +29,8 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "provided the slow part alpha |m2| / sqrt(v_hat) stays O(1). At step t it is at most alpha (1 - beta3) "
     "sqrt((1 - beta2^t) / (1 - beta2)) sum_{k<t} (beta3 / sqrt(beta2))^k, a bound uniform in t only if "
     "beta3^2 < beta2; the paper's (beta2, beta3) = (0.999, 0.9999) is not, so a gradient v has forgotten and m2 has "
-    "not can make a step arbitrarily large.")
+    "not leaves the step unbounded uniformly in the gradients at eps = 0 (with eps > 0 it is at most alpha |m2| / eps "
+    "above Adam's).")
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
     "The executed correction is MARS-approx's, c_t = g_t + gain (g_t - g_{t-1}) (g_0 = 0): a two-tap prefilter with "
@@ -156,48 +157,10 @@ class Corrected(Transform):
         return (cls(),)
 
     @property
-    def executable(self):
-        return self.inner.executable
-
-    @property
-    def entrywise(self):
-        return self.inner.entrywise
-
-    @property
-    def memory_class(self):
-        return self.inner.memory_class
-
-    @property
-    def normalises_after_filter(self):
-        return self.inner.normalises_after_filter
-
-    @property
-    def second_moment_normalised(self):
-        return self.inner.second_moment_normalised
-
-    @property
-    def output_homogeneity(self):
-        return self.inner.output_homogeneity
-
-    @property
-    def damping_homogeneity(self):
-        return self.inner.damping_homogeneity
-
-    @property
-    def stationary_response_degree(self):
-        return self.inner.stationary_response_degree
-
-    @property
-    def structure(self):
-        return self.inner.structure
-
-    @property
-    def cap(self):
-        return self.inner.cap
-
-    @property
-    def spectral(self):
-        return self.inner.spectral
+    def null_from_start(self):
+        # the prefilter is linear: exact from step 0 when the inner's null is, unless that rests on an early-step model
+        # of the inner's own state on raw gradients (Adam's `early_steps`), which does not hold on c_t
+        return self.inner.null_from_start and type(self.inner).early_steps is Transform.early_steps
 
     @property
     def assumes(self):
@@ -205,15 +168,6 @@ class Corrected(Transform):
 
     def assumptions_for(self, first_update):
         return self.inner.assumptions_for(first_update) + (MARS_APPROXIMATE,)
-
-    def entry(self, g, fi, fo):
-        return self.inner.entry(g, fi, fo)      # c_t's entries have the gradient's exponent: O(1) taps
-
-    def eps(self, g, fi, fo):
-        return self.inner.eps(g, fi, fo)
-
-    def below_damping_degree(self):
-        return self.inner.below_damping_degree()
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -223,9 +177,6 @@ class Corrected(Transform):
 
     def resolved(self, geometry):
         return dataclasses.replace(self, inner=self.inner.resolved(geometry))
-
-    def action_ratio(self, law):
-        return self.inner.action_ratio(law)
 
     def execute(self, g, state, t, betas, eps):
         self._executed()
@@ -237,12 +188,13 @@ class Corrected(Transform):
     def momentum_filter(self, betas):
         return self.inner.momentum_filter(betas).convolved((1 + self.gain, -self.gain))
 
-    def correlation_map(self, rows, cols):
-        return self.inner.correlation_map(rows, cols)
 
-    def null_map_sampler(self):
-        return self.inner.null_map_sampler()
-
+# c_t's entries have the gradient's exponent (O(1) taps), so every rule and the direction's map are the inner's
+for _name in ("executable", "entrywise", "memory_class", "normalises_after_filter", "second_moment_normalised",
+              "output_homogeneity", "damping_homogeneity", "stationary_response_degree", "structure", "cap", "spectral"):
+    setattr(Corrected, _name, property(lambda self, _name=_name: getattr(self.inner, _name)))
+for _name in ("entry", "eps", "below_damping_degree", "action_ratio", "correlation_map", "null_map_sampler"):
+    setattr(Corrected, _name, lambda self, *args, _name=_name: getattr(self.inner, _name)(*args))
 
 ADEMAMIX = Chain(AdEMAMix(), "ademamix")
 MARS = Chain(Corrected(), "mars")

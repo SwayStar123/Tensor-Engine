@@ -13,7 +13,8 @@ A transform owns everything about its optimizer, so supporting an optimizer is o
 its exponents (above), ``assumes`` (the `Stated` assumptions its rules rest on, reported with every derivation
 that uses it, `solve.derive_for`), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
 (display only), and its execution: ``executable``, ``entrywise`` (each entry's update depends on its own gradient
-history only, so a torch optimizer's param groups run it: `parameterize.Rule.plain_step`, codegen), ``variants()``
+history only), ``plain_step`` (a stock torch optimizer given the group's lr / eps / betas / decay reproduces the step:
+`parameterize.Rule.plain_step`, codegen), ``variants()``
 (its executed instances: the by-name lookup, `transform_named`, the behaviour dump and the conformance tests read
 them), ``execute`` (the lazily imported torch implementation of the update direction), its execution settings as fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh
 interval), ``momentum_filter`` and
@@ -263,7 +264,10 @@ class Transform:
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
-    entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
+    entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
+    # a stock torch optimizer given the param group's lr, eps, betas and weight decay reproduces the step (SGD, Adam,
+    # Lion: `Rule.plain_step`, codegen); not one with settings or state of its own (AdEMAMix, MARS, Muon, ...)
+    plain_step = False
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
@@ -398,6 +402,7 @@ class Identity(Transform):
     assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
+    plain_step = True
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
 
@@ -525,6 +530,10 @@ class Elementwise(Transform):
     @property
     def executable(self):
         return self.power == 1
+
+    @property
+    def plain_step(self):
+        return self.executable
 
     @classmethod
     def variants(cls):
