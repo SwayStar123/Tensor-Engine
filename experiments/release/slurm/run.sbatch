@@ -32,15 +32,17 @@ finish() {
     local run=$1 code=$2
     if [[ -f $run/REQUEUE ]]; then
         rm -f "$run/REQUEUE"
-        scontrol requeue "$(requeue_target)"
-        return 0
+        request_requeue "$(requeue_target)"
+        return
     fi
     return "$code"
 }
 
 main() {
     source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
-    local list=$1 config run pid code index
+    source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
+    local list=${1:?usage: run.sbatch LIST} config run pid code index
+    [[ -f $list ]] || { echo "task list not found: $list (stage1b.sh / advance.sh write it)" >&2; return 1; }
     index=${SLURM_ARRAY_TASK_ID:-0}
     config=$(sed -n "$((index + 1))p" "$list")
     [[ -n $config ]] || { echo "no config for array index $index in $list" >&2; return 1; }

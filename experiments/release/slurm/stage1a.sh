@@ -5,6 +5,7 @@ dry=false
 repo=$(git rev-parse --show-toplevel) || { echo "run stage1a.sh from the repository root" >&2; exit 1; }
 cd "$repo"    # the sbatch paths below are relative to the repository root
 source "$repo/experiments/release/slurm/env.sh"
+source "$repo/experiments/release/slurm/preflight.sh"
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase tiny
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase gpuresume
 list=$RELEASE_ROOT/configs/small/stage1a.tasks
