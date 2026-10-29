@@ -201,52 +201,71 @@ _NS = "Programs.GenX.NonSmooth"
 BATCH_RELU_MLP_T_STEPS = Claim(
     name="batch_relu_mlp_t_steps",
     used_by=("T batch SGD steps of a RELU MLP at the infinite-width limit (round 3's `netsor_relu_mlp_t_steps` for "
-             "B = 1), under the two program-level hypotheses of the piecewise master theorem; "
-             "tests/test_claims_batch_limit.py checks them numerically for generic inputs and shows the pivot that "
-             "vanishes for a repeated input"),
-    statement=("CONDITIONAL theorem. The program of `batch_mlp_t_steps_executed` with act = relu (`Ops.relu`) and act' = "
-               "relu' = 1[· > 0] (`NonSmooth.heav`, relu'(0) = 0 as torch's backward), written as piecewise "
-               "expressions (`Cfg.tPhiE`, `Cfg.tPsiE`, `Cfg.h1E`, ...: the steps are relu'(h1_s) and relu'(h2_r); "
-               "`NonSmooth.pwFun` of them IS `c.tPhi`, `c.tPsi`, proved: first two conjuncts). Hypotheses: every ℓ'_b "
-               "Lipschitz; and ASSUMED, not proved, the two hypotheses of the piecewise master theorem "
-               "`netsor_piecewise_master_theorem` for this program: (ND) `Programs.GenX.NonDegenerateG` (every use of W "
-               "that is followed by a later use of W has a nonzero limit pivot: its limit input is not in the L² span of "
-               "the earlier uses' inputs) and (KO) `NonSmooth.KinksOK` (no atom at 0 of any kink argument h1_s, h2_r in the "
-               "limit). Then every pseudo-Lipschitz average of the K G-vars (EVERY degree p, unlike the pivot-free "
-               "tanh theorem `batch_mlp_t_steps_free`), every moment, and the executed network's output on every batch "
-               "and evaluation input after t ≤ T steps converge in probability to their limits. Proof: the "
-               "expressions evaluate to the row functions (`eval_h1E`, ... by induction over the sub-steps), are well "
-               "formed (`tPhiE_wf`), ND gives rank stability (`rankStable_of_nonDegenerate`), and "
-               "`netsor_piecewise_master_theorem` applies; the executed output is the moment (`Cfg.tState_out`). "
-               "NOT proved here (what remains for an unconditional relu theorem with B > 1): ND and KO. NO Lean witness "
-               "that ND and KO hold for any batch: checked numerically only (tests/test_claims_batch_limit.py). Evaluation "
-               "inputs have no transposed use of W, so dl b for b ≥ B (never read) is irrelevant to ND and KO (dl b = 0 "
-               "there is fine); dl b for b < B enters ND through δh2 = ℓ'(f) v relu'(h2), so ND fails e.g. when ℓ'_b ≡ 0. "
-               "The executed relu step is torch's convention relu'(0) = 0, not a derivative (see `batch_mlp_gradient`). Round 3 proves "
-               "them for ONE input (`relu_t_nonDegenerate`, `relu_t_kinksOK`) by the later-use pivot lemma, whose "
-               "mechanism (the forward input at step t reads the Gaussian coordinate of the transposed use at step "
-               "t − 1, which comes after all earlier forward uses) does not apply to the second and later forward uses "
-               "of the same step, whose inputs are different functions of the SAME coordinates: their pivots are "
-               "positive only if the relu(h1_(t,b)) are L²-independent, which needs hypotheses on the inputs "
-               "(a repeated input, or an input that is a positive multiple of another, gives a ZERO pivot, so ND "
-               "fails; tests/test_claims_batch_limit.py shows both the positive pivots for generic inputs and the "
-               "zero pivot), plus the analogous no-atom argument for h1_(t,b), h2_(t,b); removing ND altogether would "
-               "need a pivot-free (stable) piecewise master theorem, which does not exist yet (the stable theorem "
-               "`netsor_moment_master_stable` needs act' Lipschitz). " + _INIT),
+             "B = 1), under the no-atom hypothesis of the piecewise master theorem, repeated or dependent inputs "
+             "included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated "
+             "input whose pivot vanishes"),
+    statement=("CONDITIONAL theorem (no atom at the kinks). The program of `batch_mlp_t_steps_executed` with act = relu "
+               "(`Ops.relu`) and act' = 1[· > 0] (`NonSmooth.heav`, torch's relu'(0) = 0), written as piecewise "
+               "expressions (`Cfg.tPhiE`, `Cfg.tPsiE`; `NonSmooth.pwFun` of them IS `c.tPhi`, `c.tPsi`: first two "
+               "conjuncts). Hypotheses: every ℓ'_b Lipschitz, and (KO) `NonSmooth.KinksOK`, ASSUMED, not proved: no "
+               "atom at 0 of any kink argument h1_s, h2_r in the limit. Then, with NO pivot hypothesis (repeated inputs "
+               "and positive multiples, whose pivots vanish, included), every degree-1 pseudo-Lipschitz average of the "
+               "G-vars, every moment and the executed output on every batch and evaluation input after t ≤ T steps "
+               "converge in probability (`Cfg.relu_limit`, via `netsor_piecewise_master_frozen` and "
+               "`netsor_piecewise_rank_stable`). Under (ND) `Programs.GenX.NonDegenerateG` too, averages of every "
+               "degree converge (`Cfg.relu_limit_of_pivots`). NOT proved here: KO for B > 1 (round 3 proves it for one "
+               "input, `relu_t_kinksOK`); tests/test_claims_batch_limit.py checks it numerically at its two runs "
+               "(generic and repeated input: the limit mass of h1_s, h2_s within δ of 0 shrinks like δ). " + _INIT),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
   {_NS}.pwFun c.tPhiE = c.tPhi ∧ {_NS}.pwFun c.tPsiE = c.tPsi ∧
-  (Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
-    {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
-    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+  ({_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
+    (∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|}})
         Filter.atTop (nhds 0)) ∧
     (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
       {{Ws | ε ≤ |Programs.GenX.momF c.tPsi (c.tG Ws) b - c.momLim b|}}) Filter.atTop (nhds 0)) ∧
     (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n
       {{Ws | ε ≤ |BatchLimit.netOut c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
-        - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)))
+        - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)) ∧
+    (Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
+      ∀ (f : (Fin c.K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ ε : ℝ, 0 < ε →
+        Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |c.avgEmp Ws f - c.avgLim f|}})
+          Filter.atTop (nhds 0)))
+""",
+)
+
+BATCH_RELU_TRAINED_AVERAGES = Claim(
+    name="batch_relu_trained_averages",
+    used_by=("the empirical distribution of the trained first layer, second layer and readout weights of the executed "
+             "RELU network converges at infinite width under no atom at the kinks, with no pivot hypothesis "
+             "(`batch_mlp_trained_averages` for relu)"),
+    statement=("The executed relu network of `batch_relu_mlp_t_steps` (act = relu, act' = relu' = 1[· > 0], every ℓ'_b "
+               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, not proved, as there; no pivot "
+               "hypothesis. Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of "
+               "φ(h1_i), φ(h2_i), φ(v_i) (the executed first layer `BatchLimit.netH1`, second layer `netH2` and readout "
+               "weights after t steps) converge in probability to E φ(h1F(Z; m*)), E φ(h2F(Z; m*)), E φ(vF(Z; m*)) "
+               "at the sub-step tP + b (Z = `Cfg.zRow ξ`, m* = `Cfg.mStar`, as in `batch_mlp_trained_averages`). "
+               "Proof (`Cfg.relu_trained_avg`): φ(Q(m; u)) for Q = h1F, h2F, vF has stable averages along the frozen "
+               "program (`ReluStab.lean`), so the frozen route gives the limit (`NonSmooth.netsorPW_avg_frozen`); "
+               "the kinks of Q read at the horizon are the steps of earlier h1_r, h2_r, whose zero sets at the horizon "
+               "are preimages of their zero sets at the instruction relu(h1_s) (the moment v_s relu(h2_s)) under the "
+               "restriction of the Gaussian row (`Cfg.atom_h1E_stage`, `atom_h2E_stage`), so KinksOK at those "
+               "instructions covers them. " + _INIT),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
+  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+        (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
 """,
 )
 
@@ -323,4 +342,5 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
 
 CLAIMS: tuple[Claim, ...] = (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                              BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES,
-                             BATCH_RELU_MLP_T_STEPS, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED)
+                             BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES, BATCH_MLP_TANH_LOGISTIC,
+                             BATCH_MLP_TANH_WEIGHTED)

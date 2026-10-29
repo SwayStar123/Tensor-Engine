@@ -5,12 +5,13 @@
    hence rank stable (`rankStableG_of_momentFree`), so its master theorem holds at every stage (`good_frozen`); and
    F has the SAME limit as the original program P (`thetaStar_frozen`: the limit parameters coincide, since P's
    limit row map reads the moments from the limit parameters, which are m*). P and F run on the same matrices; if
-   the inputs are mean-square stable (`MsStab`) and the moments have stable averages (`AvgStab`), the program
-   stability theorem (`Stab.gvars_msClose'`, operator-norm bound discharged) keeps every G-var of P within o(1) of
-   F's in mean square, by induction over instructions with the moments (`moments_close`); test averages of degree 1
-   transfer (`Stab.avg_limit_transfer`). The moment maps need no joint regularity: F's G-vars read ψ only through
-   inputs that ignore it, so F is also the frozen program of ψ frozen at m* (`psiFrozen`), which is jointly
-   pseudo-Lipschitz when each ψ_b(m*; ·) is (`good_frozen`). -/
+   the inputs are stable along F's arrays (`StabAlong`), the moments have stable averages (`AvgStabAlong`) and F's
+   moment averages converge, the program stability theorem (`Stab.gvars_msClose'`, operator-norm bound discharged)
+   keeps every G-var of P within o(1) of F's in mean square, by induction over instructions with the moments
+   (`frozen_close`); test averages of degree 1 transfer (`Stab.avg_limit_transfer`). `MsStab` / `AvgStab` give the
+   stability along every good array, and F's arrays are good (`frozen_close_stab`). The moment maps need no joint
+   regularity: F's G-vars read ψ only through inputs that ignore it, so F is also the frozen program of ψ frozen at m*
+   (`psiFrozen`), which is jointly pseudo-Lipschitz when each ψ_b(m*; ·) is (`good_frozen`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Degenerate.Rank
@@ -257,18 +258,22 @@ theorem good_frozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k =>
   rw [phiFrozen_psiFrozen, thetaStar_psiFrozen mat tr σ φ ψ hk] at h
   exact h
 
-/-! ### The main theorem -/
+/-! ### Closeness to the frozen program -/
 
-/-- The executed program stays close to the frozen one: every G-var in mean square, and every moment converges. -/
+/-- **The program stays close to its frozen program** when, along the frozen program's arrays, the inputs are stable
+    and the moments have stable averages, and the frozen moment averages converge to the limit moments: every G-var
+    column is close in mean square, and every moment converges. -/
 theorem frozen_close {K : ℕ}
-    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
-    (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
+    (hψL : ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+      (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b))
+    (hφS : ∀ k < K, StabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) (φ k)
+      (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b ≤ K, AvgStabAlong (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws) (ψ b)
+      (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
     (∀ c : Fin K, Stab.MsToZero (fun n Ws i =>
       gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c - gvarsT mat tr (xM σ φ ψ) n K Ws i c)) ∧
     ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
       (momStar mat tr σ φ ψ K b) := by
-  have hGood : ∀ k ≤ K, Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
-      (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) := fun k hk => good_frozen mat tr σ hφS hψS hk
   -- the moments of P converge when its G-vars stay close to F's
   have hmom : ∀ k ≤ K, (∀ c : Fin k, Stab.MsToZero (fun n Ws i =>
         gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws i c - gvarsT mat tr (xM σ φ ψ) n k Ws i c)) →
@@ -293,21 +298,9 @@ theorem frozen_close {K : ℕ}
       exact hcols _
     have hm : ∀ c : Fin b, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c)
         (momStar mat tr σ φ ψ K c) := fun c => ih c c.isLt (c.isLt.le.trans hb)
-    have hA := (hψS b (hb.trans hk)).2 (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n b Ws)
-      _ (fun n Ws (c : Fin b) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) (hGood b (hb.trans hk)) colsb hm
-    have hL := (hGood b (hb.trans hk)).cvp (LocPL.of_pl (hψS b (hb.trans hk)).1.choose_spec.choose_spec)
-    have hsum := hA.add hL
-    have hlim : (0 : ℝ) + ∫ ξ, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
-        (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b) ξ) ∂(stdPi b) = momStar mat tr σ φ ψ K b := by
-      rw [zero_add]
-      show _ = ∫ ξ, ψ b (fun c : Fin b => pg (thetaStarG mat tr σ φ ψ K b) 4 c c)
-        (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b) ξ) ∂(stdPi b)
-      congr 1
-      funext ξ
-      congr 2
-      funext c
-      exact (pg_star4_eq mat tr σ φ ψ c.isLt).symm
-    refine CvP.congr_lim hlim (CvP.congr (fun n Ws => ?_) hsum)
+    have hA := hψS b (hb.trans hk) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n b Ws)
+      (fun n Ws (c : Fin b) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) colsb hm
+    refine CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => ?_) (hA.add (hψL b (hb.trans hk))))
     rw [sub_add_cancel, momF_eq, dif_pos hb]
     congr 1
     refine sum_congr rfl fun i _ => ?_
@@ -316,9 +309,8 @@ theorem frozen_close {K : ℕ}
   have hcl := Stab.gvars_msClose' mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) K (fun k hk hs => by
     have cols := Stab.cols_restrict mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (xM σ φ ψ) hk.le hs
     have hm := hmom k hk.le cols
-    have h := (hφS k hk).2 (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n k Ws) _
-      (fun n Ws (c : Fin k) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) (hGood k hk.le) cols
-      (fun c => hm c c.isLt.le)
+    have h := hφS k hk (fun n Ws => gvarsT mat tr (xM σ φ ψ) n k Ws)
+      (fun n Ws (c : Fin k) => momF ψ (gvarsT mat tr (xM σ φ ψ) n k Ws) c) cols (fun c => hm c c.isLt.le)
     refine Stab.msToZero_of_le (c := σ k ^ 2) (fun n Ws => le_of_eq ?_) h
     unfold Stab.ms
     rw [mul_div_assoc', mul_sum]
@@ -336,7 +328,40 @@ theorem frozen_close {K : ℕ}
     show (GenX.xin (xM σ (phiFrozen mat tr σ φ ψ K) ψ) (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k - GenX.xin (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n k Ws) k) j ^ 2 = _
     rw [Pi.sub_apply, e1, e2]
     ring)
-  exact ⟨hcl, hmom K le_rfl hcl⟩
+  exact ⟨hcl, fun b hb => hmom K le_rfl hcl b hb⟩
+
+/-- The frozen moment averages converge to the limit moments when the frozen arrays are good and the moment
+    integrands are pseudo-Lipschitz at the limit moments. -/
+lemma frozen_mom_lln {K b : ℕ}
+    (hG : Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws)
+      (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b)))
+    (hψ : Plx (ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c))) :
+    CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+      (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n b Ws i)) / n) (momStar mat tr σ φ ψ K b) := by
+  refine CvP.congr_lim ?_ (hG.cvp hψ)
+  show _ = ∫ ξ, ψ b (fun c : Fin b => pg (thetaStarG mat tr σ φ ψ K b) 4 c c)
+    (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b) ξ) ∂(stdPi b)
+  congr 1
+  funext ξ
+  congr 2
+  funext c
+  exact (pg_star4_eq mat tr σ φ ψ c.isLt).symm
+
+/-- `frozen_close` for stable nonlinearities: the frozen arrays are good, so the stability along them holds. -/
+lemma frozen_close_stab {K : ℕ}
+    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
+    (∀ c : Fin K, Stab.MsToZero (fun n Ws i =>
+      gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c - gvarsT mat tr (xM σ φ ψ) n K Ws i c)) ∧
+    ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
+      (momStar mat tr σ φ ψ K b) :=
+  frozen_close mat tr σ
+    (fun b hb => frozen_mom_lln mat tr σ (good_frozen mat tr σ hφS hψS hb)
+      (LocPL.of_pl (hψS b hb).1.choose_spec.choose_spec))
+    (fun k hk => (hφS k hk).2 _ _ (good_frozen mat tr σ hφS hψS hk.le))
+    fun b hb => (hψS b hb).2 _ _ (good_frozen mat tr σ hφS hψS hb)
+
+/-! ### The main theorem -/
 
 /-- **Master theorem for NETSOR⊤+ with mean-square stable nonlinearities, no rank hypothesis.** Test functions of
     degree 1 (pseudo-Lipschitz with p = 1) and every moment. -/
@@ -349,7 +374,7 @@ theorem netsorGenM_master_frozen {K : ℕ}
     (∀ b ≤ K, ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
           - momStar mat tr σ φ ψ K b|}) atTop (𝓝 0)) := by
-  obtain ⟨hcl, hm⟩ := frozen_close mat tr σ hφS hψS
+  obtain ⟨hcl, hm⟩ := frozen_close_stab mat tr σ hφS hψS
   have hG := good_frozen mat tr σ hφS hψS (le_refl K)
   refine ⟨fun f L hf ε hε => ?_, fun b hb ε hε => hm b hb ε hε⟩
   exact Stab.avg_limit_transfer (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n K Ws) hcl
@@ -365,10 +390,10 @@ theorem master_frozen_avg {K : ℕ}
         (fun c : Fin K => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
       - ∫ ξ, F (fun c : Fin K => momStar mat tr σ φ ψ K c)
           (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
-  obtain ⟨hcl, hm⟩ := frozen_close mat tr σ hφS hψS
+  obtain ⟨hcl, hm⟩ := frozen_close_stab mat tr σ hφS hψS
   have hG := good_frozen mat tr σ hφS hψS (le_refl K)
-  have hA := hF.2 (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n K Ws) _ (fun n Ws (c : Fin K) => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) hG hcl
-    (fun c => hm c c.isLt.le)
+  have hA := hF.2 _ _ hG (fun n Ws => gvarsT mat tr (xM σ φ ψ) n K Ws)
+    (fun n Ws (c : Fin K) => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) hcl fun c => hm c c.isLt.le
   exact CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => sub_add_cancel _ _)
     (hA.add (hG.cvp (LocPL.of_pl hF.1.choose_spec.choose_spec))))
 

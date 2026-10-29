@@ -3,6 +3,7 @@
    `Proofs/Programs/NonSmooth/*.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
+import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
@@ -22,6 +23,14 @@ theorem netsor_piecewise_master_theorem_identity_holds : netsor_piecewise_master
   refine ⟨fun f hf hfk ε hε => netsorPW_master_pw mat tr σ hφ hψ K hRS hKO f hf hfk ε hε,
     fun f L p hf ε hε => netsorPW_master mat tr σ hφ hψ K hRS hKO f L p hf ε hε,
     fun b hb ε hε => netsorPW_moments mat tr σ hφ hψ K hRS hKO hb ε hε⟩
+
+open Programs.GenX.NonSmooth in
+theorem netsor_piecewise_rank_stable_identity_holds : netsor_piecewise_rank_stable_identity :=
+  fun _ _ _ _ _ hφ hψ _ hKO hMF => rankStableG_pw hφ hψ hKO hMF
+
+open Programs.GenX.NonSmooth in
+theorem netsor_piecewise_master_frozen_identity_holds : netsor_piecewise_master_frozen_identity :=
+  fun _ _ _ _ _ _ hφ hψ hKO hφS hψS => netsorPW_master_frozen hφ hψ hKO hφS hψS
 
 open Programs.GenX.NonSmooth in
 theorem netsor_gia_diagonal_limit_identity_holds : netsor_gia_diagonal_limit_identity := by
