@@ -36,6 +36,50 @@ ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
 """,
 )
 
+ATTENTION_VALUE_WEIGHT_GRADIENT = Claim(
+    name="attention_value_weight_gradient",
+    used_by="coefficient_certificates: attend's value backward, W_v update",
+    statement=(
+        "One causal-softmax query row p (K=q+1 visible keys), output cotangent u, inputs a_j, x_bar=sum_j p_j a_j: "
+        "the executed weight gradient of the value projection is k u x_bar^T; linear k D x_bar is the attend of the "
+        "per-key outputs linear k D a_j (the attend output's change at fixed p); <G, D>_F = <u, linear k D x_bar>; "
+        "the bias gradient is u. Exact, any K>=1, one head (H heads: H such terms)."
+    ),
+    terms=(),
+    lean_identity="""
+∀ (T n d : ℕ) (q : Fin T) (z : Fin T → ℝ) (u : Fin d → ℝ) (a : Fin T → Fin n → ℝ)
+    (k : ℝ) (D : Fin d → Fin n → ℝ),
+  let p := Ops.causalSoftmaxRow q z
+  let δ := Ops.attendBackV (fun _ : Fin 1 => p) (fun _ : Fin 1 => u)
+  let xbar : Fin n → ℝ := fun i => Ops.attend p fun j => a j i
+  (∀ r i, Ops.linearWeightVjp k δ a r i = k * u r * xbar i) ∧
+  (∀ r, Ops.linear k D xbar r = Ops.attend p fun j => Ops.linear k D (a j) r) ∧
+  (∑ r, ∑ i, Ops.linearWeightVjp k δ a r i * D r i = ∑ r, u r * Ops.linear k D xbar r) ∧
+  (∀ r, ∑ j, δ j r = u r)
+""",
+)
+
+ATTENTION_AVERAGE_ENERGY = Claim(
+    name="attention_average_energy",
+    used_by="coefficient_certificates `_attended_input`",
+    statement=(
+        "Causal-softmax row p (any scores, K=q+1 visible keys), vectors y_j, x_bar=sum_j p_j y_j: if visible "
+        "||y_j||^2>=m>=0 and <y_j,y_l> >= -c, c>=0 (j!=l visible), then ||x_bar||^2 >= (m+c)/K - c; if visible "
+        "||y_j||^2<=M then ||x_bar||^2<=M (Jensen). Deterministic, any probabilities. With y_j the value "
+        "projection's inputs (m = n ms(x), c = o(n)): ms(x_bar) >= ms(x)/K; with y_j = k D a_j: the change at fixed "
+        "p is at most the largest per-key change. Sharp: `attention_average_energy_sharp`."
+    ),
+    terms=(),
+    lean_identity="""
+∀ (T n : ℕ) (q : Fin T) (z : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (m c M : ℝ),
+  let xbar : Fin n → ℝ := fun i => Ops.attend (Ops.causalSoftmaxRow q z) fun j => y j i
+  ((0 ≤ m → 0 ≤ c → (∀ j, j ≤ q → m ≤ ∑ i, y j i ^ 2) →
+      (∀ j l, j ≤ q → l ≤ q → j ≠ l → -c ≤ ∑ i, y j i * y l i) →
+      (m + c) / (((q : ℕ) : ℝ) + 1) - c ≤ ∑ i, xbar i ^ 2) ∧
+   ((∀ j, j ≤ q → ∑ i, y j i ^ 2 ≤ M) → ∑ i, xbar i ^ 2 ≤ M))
+""",
+)
+
 ATTENTION_SINGLE_KEY_ZERO = Claim(
     name="attention_single_key_zero",
     used_by="P0.3 necessity witness for K >= 2",
@@ -408,7 +452,8 @@ CONDITIONAL_EVENT_SMALL_BALL = Claim(
 """,
 )
 
-CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, ATTENTION_AVERAGE_ENERGY,
+          ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
           ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE,
           ATTENTION_SCALAR_GAIN_NORM_VJP,
           GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, PALEY_ZYGMUND,
@@ -417,5 +462,5 @@ CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_
           ATTENTION_QUERY_CONDITIONAL_TRACE, ATTENTION_QUERY_SPREAD,
           GAUSSIAN_RMS_DIRECTION_MOMENT,
           ATTENTION_REVERSE_MARKOV, ATTENTION_SPREAD_RADIUS_EVENT, CONDITIONAL_EVENT_SMALL_BALL)
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("attention_average_energy_sharp",)
 __all__ = claim_exports(globals())
