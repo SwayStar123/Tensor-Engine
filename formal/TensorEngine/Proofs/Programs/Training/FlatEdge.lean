@@ -2,10 +2,13 @@
    in the width-limit row `rsA` (batch 1, one input `x ≠ 0` repeated at every step, any `d`). Cumulative: after `t`
    steps `φ(Z_t)` differs from `φ(Z_0)` on a set of initial rows of positive Gaussian measure exactly when some
    `θ q ≠ 0`, `q < t`, for all η, ε > 0, 0 ≤ β₁ < 1, 0 ≤ β₂ < 1 (`adam_cumulative_moving_event_iff_flat`): a row just
-   below the edge is carried past it by the first nonzero θ and stays there. Per step this fails: saturation is
-   absorbing, and an explicit relu6 run (η = 1000, ε = 1, β₁ = 0) has `θ 2 ≠ 0` yet an empty third-step moving event
-   (`relu6_adam_moving_event_counterexample`). Per-step movement holds when a learning-rate window keeps the row on
-   one linear piece (`adam_moving_event_of_window`). -/
+   below the edge is carried past it by the first nonzero θ and stays there. Mirroring the input weights carries a
+   flat edge on the left (ReLU's dead region) to this case (`adam_cumulative_moving_event_iff_flat_left`), so the ReLU
+   cumulative iff holds at β₂ = 0 too. Per step this fails: saturation is absorbing, and explicit runs have a nonzero
+   current or earlier θ yet an empty moving event: relu6 (η = 1000, ε = 1, β₁ = 0;
+   `relu6_adam_moving_event_counterexample`) and ReLU at β₂ = 0 < β₁ (β₁ = 1/2, η ≥ 4ε;
+   `relu_adam_moving_event_counterexample_beta2_zero`). Per-step movement holds when a learning-rate window keeps the
+   row on one linear piece (`adam_moving_event_of_window`). -/
 import TensorEngine.Proofs.Programs.Training.AdamMove
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -228,6 +231,93 @@ theorem hardSigmoid_adam_cumulative_moving_event_iff {η ε β₁ β₂ : ℝ} {
       ∃ q < t, θ q ≠ 0 :=
   adam_cumulative_moving_event_iff_flat flatEdge_hardSigmoid hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
 
+/-! ### Flat edge on the left (ReLU) -/
+
+/-- Negating the input-weight part of a row (the readout coordinate is kept). -/
+def rowFlip (d : ℕ) : (Fin (d + 1) → ℝ) ≃ᵐ (Fin (d + 1) → ℝ) :=
+  MeasurableEquiv.piCongrRight fun i => if i = Fin.last d then MeasurableEquiv.refl ℝ else MeasurableEquiv.neg ℝ
+
+lemma rowFlip_init (r : Fin (d + 1) → ℝ) : Fin.init (rowFlip d r) = -Fin.init r := by
+  funext j
+  simp [rowFlip, Fin.init, MeasurableEquiv.piCongrRight, Fin.castSucc_ne_last]
+
+lemma rowFlip_last (r : Fin (d + 1) → ℝ) : rowFlip d r (Fin.last d) = r (Fin.last d) := by
+  simp [rowFlip, MeasurableEquiv.piCongrRight]
+
+/-- `rowFlip` preserves the standard Gaussian law of a row. -/
+lemma measurePreserving_rowFlip (d : ℕ) : MeasurePreserving (rowFlip d) (stdPi (d + 1)) (stdPi (d + 1)) :=
+  measurePreserving_pi _ _ fun i => by
+    by_cases h : i = Fin.last d
+    · simpa [h] using MeasurePreserving.id (gaussianReal 0 1)
+    · simp only [h, ite_false]
+      exact ⟨measurable_neg, by simpa using gaussianReal_map_neg (μ := 0) (v := 1)⟩
+
+lemma hu_neg (u x : Fin d → ℝ) : hu (-u) x = -hu u x := by
+  simp only [hu, Pi.neg_apply, neg_mul, sum_neg_distrib]
+
+/-- Mirror equivariance of the Adam row (any batch and inputs): the row of the mirrored activation `z ↦ φ(−z)`
+    (VJP `z ↦ −φ'(−z)`) started from the flipped row is the original row with input weights and their first moments
+    negated; second moments and the readout state are unchanged. -/
+theorem rsA_flip (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) :
+    ∀ t, rsA (fun z => φ (-z)) (fun z => -φ' (-z)) η ε β₁ β₂ B ξs t θ (rowFlip d r) =
+      ⟨-(rsA φ φ' η ε β₁ β₂ B ξs t θ r).u, -(rsA φ φ' η ε β₁ β₂ B ξs t θ r).m, (rsA φ φ' η ε β₁ β₂ B ξs t θ r).N,
+        (rsA φ φ' η ε β₁ β₂ B ξs t θ r).v, (rsA φ φ' η ε β₁ β₂ B ξs t θ r).mv, (rsA φ φ' η ε β₁ β₂ B ξs t θ r).Nv⟩
+  | 0 => by
+    simp only [rsA, rowFlip_init, vrow, rowFlip_last]
+    congr 1
+    funext j
+    simp
+  | t + 1 => by
+    rw [rsA, rsA, rsA_flip φ φ' η ε β₁ β₂ B ξs θ r t]
+    simp only [hu_neg, neg_neg]
+    congr 1 <;> funext <;> simp [Pi.neg_apply, sum_neg_distrib, neg_div] <;> ring
+
+/-- **Cumulative movement, flat edge on the left**: if the mirror `z ↦ φ(−z)` (VJP `z ↦ −φ'(−z)`) has a flat edge
+    (ReLU: φ = 0 and φ' = 0 below 0), after `t` Adam steps the hidden feature differs from its initial value on a set
+    of initial rows of positive Gaussian measure exactly when some `θ q ≠ 0`, `q < t`, for all η, ε > 0, 0 ≤ β₁ < 1,
+    0 ≤ β₂ < 1 (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step; positive measure only, no
+    bound uniform in `t`). Verifies the `non-lazy tensors` nondegeneracy witness under Adam for such activations,
+    β₂ = 0 included: `rowFlip` preserves the row law and carries the trajectory to the mirror's (`rsA_flip`), where
+    `adam_cumulative_moving_event_iff_flat` applies. -/
+theorem adam_cumulative_moving_event_iff_flat_left {φ φ' : ℝ → ℝ} {e w η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hφ : FlatEdge (fun z => φ (-z)) (fun z => -φ' (-z)) e w) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
+    0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x) ≠
+      φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)} ↔ ∃ q < t, θ q ≠ 0 := by
+  refine Iff.trans ?_ (adam_cumulative_moving_event_iff_flat hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
+  conv_rhs => rw [← (measurePreserving_rowFlip d).measure_preimage_equiv]
+  congr! 3
+  ext r
+  simp only [Set.mem_preimage, Set.mem_ofPred_eq, rsA_flip, hu_neg, neg_neg]
+
+/-- The mirror `z ↦ relu(−z)` of ReLU, with VJP `z ↦ −reluVjp 1 (−z)` (the shipped VJP, zero at the kink), has a
+    flat edge at 0 of width 1. -/
+theorem flatEdge_relu_flip : FlatEdge (fun z => Ops.relu (-z)) (fun z => -Ops.reluVjp 1 (-z)) 0 1 where
+  cont := by
+    simp only [Ops.relu_real]
+    fun_prop
+  width := one_pos
+  flat z hz := by
+    rw [Ops.reluVjp_real, ite_eq_right (by linarith)]
+    simp [hz.le]
+  contOn := (continuousOn_const (c := (-1 : ℝ))).congr fun z hz => by
+    rw [Ops.reluVjp_real, ite_eq_left (by linarith [hz.2])]
+  slope z hz := by
+    rw [Ops.reluVjp_real, ite_eq_left (by linarith [hz.2])]
+    simp only [Ops.relu_real, neg_zero, max_self]
+    refine ⟨by norm_num, ?_⟩
+    rw [max_eq_left (by linarith [hz.2])]
+    linarith [hz.2]
+
+/-- ReLU: after `t` Adam steps the hidden feature differs from its initial value on a positive-measure set exactly
+    when some `θ q ≠ 0`, `q < t` (all η, ε > 0, 0 ≤ β₁ < 1, 0 ≤ β₂ < 1; one hidden layer, any `d`, batch 1, the same
+    input `x ≠ 0` at every step; possibly exponentially small, no bound uniform in `t`). -/
+theorem relu_adam_cumulative_moving_event_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hη : 0 < η)
+    (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
+    0 < stdPi (d + 1) {r | Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε β₁ β₂ 1 (fun _ => x) t θ r).u x) ≠
+      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)} ↔ ∃ q < t, θ q ≠ 0 :=
+  adam_cumulative_moving_event_iff_flat_left flatEdge_relu_flip hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
+
 /-! ### Per step -/
 
 /-- **Per-step movement under a learning-rate window**: if φ is continuous, φ' = k ≠ 0 and φ is injective on
@@ -346,33 +436,43 @@ theorem hardSigmoid_adam_moving_event_iff_of_window {η ε β₂ : ℝ} {x : Fin
       linarith)
     hx hη hε hβ₂ hβ₂' θ t (by linarith)
 
-/-- Momentum-free Adam with `d = 1`, `x = 1`: one hidden step, its second moment, one readout step and its second
-    moment. -/
-private lemma rsA_unit_step (φ φ' : ℝ → ℝ) (η ε β₂ : ℝ) (θ : ℕ → ℝ) (r : Fin (1 + 1) → ℝ) (s : ℕ) :
-    hu (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).u (fun _ => 1) =
-        hu (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1) -
-          η * (θ s * (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).v *
-            φ' (hu (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) /
-          ((rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).N 0 / Real.sqrt (1 - β₂ ^ (s + 1)) + ε) ∧
-      (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).N 0 =
-        Real.sqrt (β₂ * (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).N 0 ^ 2 +
-          (1 - β₂) * (θ s * (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).v *
-            φ' (hu (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) ^ 2) ∧
-      (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).v =
-        (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).v -
-          η * (θ s * φ (hu (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) /
-          ((rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).Nv / Real.sqrt (1 - β₂ ^ (s + 1)) + ε) ∧
-      (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).Nv =
-        Real.sqrt (β₂ * (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).Nv ^ 2 +
-          (1 - β₂) * (θ s * φ (hu (rsA φ φ' η ε 0 β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) ^ 2) := by
-  obtain ⟨hmN, hZ⟩ := rsA_one_step φ φ' η ε 0 β₂ (fun _ : Fin 1 => (1 : ℝ)) s θ r
-  obtain ⟨hmv, hNv, hv⟩ := rsA_one_readout_step φ φ' η ε 0 β₂ (fun _ : Fin 1 => (1 : ℝ)) s θ r
+/-- Adam with `d = 1`, `x = 1`: one hidden step with its moments, one readout step with its moments. -/
+private lemma rsA_unit_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (θ : ℕ → ℝ) (r : Fin (1 + 1) → ℝ) (s : ℕ) :
+    hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).u (fun _ => 1) =
+        hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1) -
+          η * ((β₁ * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).m 0 +
+            (1 - β₁) * (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).v *
+              φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1)))) / (1 - β₁ ^ (s + 1))) /
+          ((rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).N 0 / Real.sqrt (1 - β₂ ^ (s + 1)) + ε) ∧
+      (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).m 0 =
+        β₁ * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).m 0 +
+          (1 - β₁) * (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).v *
+            φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) ∧
+      (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).N 0 =
+        Real.sqrt (β₂ * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).N 0 ^ 2 +
+          (1 - β₂) * (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).v *
+            φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) ^ 2) ∧
+      (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).v =
+        (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).v -
+          η * ((β₁ * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).mv +
+            (1 - β₁) * (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1)))) /
+              (1 - β₁ ^ (s + 1))) /
+          ((rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).Nv / Real.sqrt (1 - β₂ ^ (s + 1)) + ε) ∧
+      (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).mv =
+        β₁ * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).mv +
+          (1 - β₁) * (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) ∧
+      (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + 1) θ r).Nv =
+        Real.sqrt (β₂ * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).Nv ^ 2 +
+          (1 - β₂) * (θ s * φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1))) ^ 2) := by
+  obtain ⟨hmN, hZ⟩ := rsA_one_step φ φ' η ε β₁ β₂ (fun _ : Fin 1 => (1 : ℝ)) s θ r
+  obtain ⟨hmv, hNv, hv⟩ := rsA_one_readout_step φ φ' η ε β₁ β₂ (fun _ : Fin 1 => (1 : ℝ)) s θ r
   rw [Fin.sum_univ_one, (hmN 0).1] at hZ
   rw [hmv] at hv
+  have hm := (hmN 0).1
   have hN := (hmN 0).2
-  simp only [Nat.cast_one, Real.sqrt_one, div_one, mul_one, zero_mul, zero_add, sub_zero, one_mul, ne_eq,
-    Nat.add_eq_zero_iff, one_ne_zero, and_false, not_false_eq_true, zero_pow] at hZ hv hN
-  exact ⟨by linear_combination hZ, hN, by linear_combination hv, hNv⟩
+  simp only [Nat.cast_one, Real.sqrt_one, div_one, mul_one] at hZ hm hN
+  exact ⟨by linear_combination hZ, hm, hN, by linear_combination hv, hmv, hNv⟩
+
 
 /-- A root `n ≥ 0` of `n² (1 + β) = β A² + h²` (β, A ≥ 0) lies between `A` and `|h|`. -/
 private lemma abs_sub_le_of_ema {n A h β : ℝ} (hn : 0 ≤ n) (hA : 0 ≤ A) (hβ : 0 ≤ β)
@@ -407,9 +507,11 @@ theorem relu6_adam_moving_event_counterexample {β₂ : ℝ} (hβ₂ : 0 ≤ β�
       Ops.relu6 (hu (rsA Ops.relu6 (Ops.relu6Vjp 1) 1000 1 0 β₂ 1 (fun _ => fun _ => 1) 2 θ r).u (fun _ => 1))} =
       ∅ := by
   refine Set.eq_empty_of_forall_notMem fun r hr => ?_
-  obtain ⟨hZ1, hN1, hv1, hNv1⟩ := rsA_unit_step Ops.relu6 (Ops.relu6Vjp 1) 1000 1 β₂ θ r 0
-  obtain ⟨hZ2, hN2, -, -⟩ := rsA_unit_step Ops.relu6 (Ops.relu6Vjp 1) 1000 1 β₂ θ r 1
-  obtain ⟨hZ3, -, -, -⟩ := rsA_unit_step Ops.relu6 (Ops.relu6Vjp 1) 1000 1 β₂ θ r 2
+  obtain ⟨hZ1, -, hN1, hv1, -, hNv1⟩ := rsA_unit_step Ops.relu6 (Ops.relu6Vjp 1) 1000 1 0 β₂ θ r 0
+  obtain ⟨hZ2, -, hN2, -, -, -⟩ := rsA_unit_step Ops.relu6 (Ops.relu6Vjp 1) 1000 1 0 β₂ θ r 1
+  obtain ⟨hZ3, -, -, -, -, -⟩ := rsA_unit_step Ops.relu6 (Ops.relu6Vjp 1) 1000 1 0 β₂ θ r 2
+  simp only [zero_mul, zero_add, sub_zero, one_mul, ne_eq, Nat.add_eq_zero_iff, one_ne_zero, and_false,
+    not_false_eq_true, zero_pow, div_one] at hZ1 hv1 hZ2 hZ3
   have hN0 : (rsA Ops.relu6 (Ops.relu6Vjp 1) 1000 1 0 β₂ 1 (fun _ => fun _ => 1) 0 θ r).N 0 = 0 := rfl
   have hNv0 : (rsA Ops.relu6 (Ops.relu6Vjp 1) 1000 1 0 β₂ 1 (fun _ => fun _ => 1) 0 θ r).Nv = 0 := rfl
   simp only [Nat.reduceAdd, pow_one, h0, h1, hN0, hNv0] at hZ1 hN1 hv1 hNv1 hZ2 hN2 hZ3
@@ -537,6 +639,173 @@ theorem relu6_adam_moving_event_iff_fails {β₂ : ℝ} (hβ₂ : 0 ≤ β₂) (
   have hθ := (h (fun s => if s = 0 then 3 / 1000 else if s = 1 then -(3 / 1000) else 1) 2).2 (by simp)
   simp only [Nat.reduceAdd] at hθ
   rw [relu6_adam_moving_event_counterexample hβ₂ hβ₂' (by simp) (by simp), measure_empty] at hθ
+  exact lt_irrefl _ hθ
+
+/-- A dead region is absorbing (`d = 1`, `x = 1`): if φ' vanishes on `(−∞, e]` and a row has `Z_s ≤ e` with a
+    nonnegative first moment, the hidden gradient vanishes from then on, the momentum only decays and keeps pushing
+    the row down, so `Z_s' ≤ e` and the moment stays nonnegative for all `s' ≥ s`. -/
+private lemma rsA_unit_absorb {φ φ' : ℝ → ℝ} {e η ε β₁ β₂ : ℝ} (hφ' : ∀ z ≤ e, φ' z = 0) (hη : 0 ≤ η) (hε : 0 < ε)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (θ : ℕ → ℝ) (r : Fin (1 + 1) → ℝ) {s : ℕ}
+    (hZ : hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1) ≤ e)
+    (hm : 0 ≤ (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) s θ r).m 0) :
+    ∀ k, hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + k) θ r).u (fun _ => 1) ≤ e ∧
+      0 ≤ (rsA φ φ' η ε β₁ β₂ 1 (fun _ => fun _ => 1) (s + k) θ r).m 0
+  | 0 => ⟨hZ, hm⟩
+  | k + 1 => by
+    obtain ⟨hZk, hmk⟩ := rsA_unit_absorb hφ' hη hε hβ₁ hβ₁' θ r hZ hm k
+    obtain ⟨hZ', hm', -⟩ := rsA_unit_step φ φ' η ε β₁ β₂ θ r (s + k)
+    rw [hφ' _ hZk, mul_zero, mul_zero, add_zero] at hZ' hm'
+    have hD := add_pos_of_nonneg_of_pos (div_nonneg (rsA_one_second_moment_nonneg φ φ' η ε β₁ β₂
+      (fun _ : Fin 1 => (1 : ℝ)) (s + k + 1) θ r 0) (Real.sqrt_nonneg (1 - β₂ ^ (s + k + 1)))) hε
+    have hb : 0 < 1 - β₁ ^ (s + k + 1) := sub_pos.2 (pow_lt_one₀ hβ₁ hβ₁' (s + k).succ_ne_zero)
+    refine ⟨?_, hm' ▸ mul_nonneg hβ₁ hmk⟩
+    rw [← add_assoc, hZ']
+    linarith [div_nonneg (mul_nonneg hη (div_nonneg (mul_nonneg hβ₁ hmk) hb.le)) hD.le]
+
+/-- The ReLU run of `relu_adam_moving_event_counterexample_beta2_zero` reaches the dead region with a nonnegative
+    first moment by step 4. -/
+private lemma relu_dead_by_four {η ε : ℝ} (hε : 0 < ε) (hη : 4 * ε ≤ η) {θ : ℕ → ℝ}
+    (h0 : θ 0 = 1) (h1 : θ 1 = 0) (h2 : θ 2 = -6) (h3 : θ 3 = 0) (r : Fin (1 + 1) → ℝ) :
+    ∃ s ≤ 4, hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) s θ r).u (fun _ => 1) ≤ 0 ∧
+      0 ≤ (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) s θ r).m 0 := by
+  obtain ⟨hZ1, hm1, hN1, hv1, hmv1, hNv1⟩ := rsA_unit_step Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 θ r 0
+  obtain ⟨hZ2, hm2, hN2, hv2, -, hNv2⟩ := rsA_unit_step Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 θ r 1
+  obtain ⟨hZ3, hm3, hN3, -, -, -⟩ := rsA_unit_step Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 θ r 2
+  obtain ⟨hZ4, hm4, hN4, -, -, -⟩ := rsA_unit_step Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 θ r 3
+  have hm0 : (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 0 θ r).m 0 = 0 := rfl
+  have hN0 : (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 0 θ r).N 0 = 0 := rfl
+  have hmv0 : (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 0 θ r).mv = 0 := rfl
+  have hNv0 : (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 0 θ r).Nv = 0 := rfl
+  simp only [Nat.reduceAdd, h0, hm0, hN0, hmv0, hNv0] at hZ1 hm1 hN1 hv1 hmv1 hNv1
+  simp only [Nat.reduceAdd, h1] at hZ2 hm2 hN2 hv2 hNv2
+  simp only [Nat.reduceAdd, h2, h3] at hZ3 hm3 hN3 hZ4 hm4 hN4
+  set Z0 := hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 0 θ r).u (fun _ => 1)
+  set Z1 := hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 1 θ r).u (fun _ => 1)
+  set Z2 := hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 2 θ r).u (fun _ => 1)
+  set Z3 := hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 3 θ r).u (fun _ => 1)
+  set Z4 := hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 4 θ r).u (fun _ => 1)
+  set v0 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 0 θ r).v
+  set v1 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 1 θ r).v
+  set v2 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 2 θ r).v
+  set m1 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 1 θ r).m 0
+  set m2 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 2 θ r).m 0
+  set m3 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 3 θ r).m 0
+  set m4 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 4 θ r).m 0
+  set N1 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 1 θ r).N 0
+  set N2 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 2 θ r).N 0
+  set N3 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 3 θ r).N 0
+  set N4 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 4 θ r).N 0
+  set mv1 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 1 θ r).mv
+  set Nv1 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 1 θ r).Nv
+  set Nv2 := (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) 2 θ r).Nv
+  suffices key : Z0 ≤ 0 ∨ (Z2 ≤ 0 ∧ 0 ≤ m2) ∨ (Z4 ≤ 0 ∧ 0 ≤ m4) by
+    rcases key with h | h | h
+    exacts [⟨0, by norm_num, h, hm0.ge⟩, ⟨2, by norm_num, h⟩, ⟨4, le_rfl, h⟩]
+  clear_value Z0 Z1 Z2 Z3 Z4 v0 v1 v2 m1 m2 m3 m4 N1 N2 N3 N4 mv1 Nv1 Nv2
+  clear hm0 hN0 hmv0 hNv0
+  norm_num at hZ1 hm1 hN1 hv1 hmv1 hNv1 hZ2 hm2 hN2 hv2 hNv2 hZ3 hm3 hN3 hZ4 hm4 hN4
+  rcases le_or_gt Z0 0 with hz | hz
+  · exact Or.inl hz
+  right
+  rw [Ops.reluVjp_real, ite_eq_left hz, mul_one] at hZ1 hm1 hN1
+  rw [max_eq_left hz.le] at hv1 hmv1 hNv1
+  rw [hN1, Real.sqrt_sq_eq_abs] at hZ1
+  rw [hNv1] at hv1
+  rw [hN2, hm1] at hZ2
+  rw [hNv2, hmv1] at hv2
+  rw [hm1] at hm2
+  -- λ = η/ε ≥ 4; A, C: the first-step moves of Z and v
+  set L := η / ε with hLdef
+  have hηL : η = L * ε := by rw [hLdef, div_mul_cancel₀ _ hε.ne']
+  have hL : 4 ≤ L := by rw [hLdef, le_div_iff₀ hε]; exact hη
+  have hLL : 16 ≤ L * L := by nlinarith
+  set A := η * v0 / (|v0| + ε) with hAdef
+  have hD : 0 < |v0| + ε := by positivity
+  have hA : A * (|v0| + ε) = L * ε * v0 := by rw [hAdef, div_mul_cancel₀ _ hD.ne', hηL]
+  set C := η * Z0 / (Z0 + ε) with hCdef
+  have hC : 0 ≤ C := div_nonneg (mul_nonneg (by linarith) hz.le) (by linarith)
+  have hZ2' : Z2 = Z0 - A - L * v0 / 3 := by
+    rw [hZ2, hZ1, hηL]
+    field_simp
+    ring
+  have hv2' : v2 = v0 - C - L * Z0 / 3 := by
+    rw [hv2, hv1, hηL]
+    field_simp
+    ring
+  rcases le_or_gt Z2 0 with hz2 | hz2
+  · -- Z₂ ≤ 0 forces v₀ ≥ 0: a negative readout pushes Z up at steps 1 and 2
+    refine Or.inl ⟨hz2, ?_⟩
+    rw [hm2]
+    by_contra hneg
+    have hv : v0 < 0 := by linarith
+    have hA0 : A < 0 := div_neg_of_neg_of_pos (mul_neg_of_pos_of_neg (by linarith) hv) hD
+    linarith [mul_neg_of_pos_of_neg (by linarith : (0 : ℝ) < L) hv]
+  -- Z₂ > 0: the step-2 gradient −6 v₂ drives the momentum K/8 > 0 that pushes Z₄ below 0
+  right
+  rw [Ops.reluVjp_real, ite_eq_left hz2, mul_one] at hZ3 hm3 hN3
+  set K := v0 - 24 * v2 with hKdef
+  have hLK : L * K = -23 * (L * v0) + 24 * (L * C) + 8 * (L * L * Z0) := by rw [hKdef, hv2']; ring
+  have hLC : 0 ≤ L * C := mul_nonneg (by linarith) hC
+  have hLLZ : 16 * Z0 ≤ L * L * Z0 := mul_le_mul_of_nonneg_right hLL hz.le
+  have hKL : 0 < L * K ∧ 15 * Z2 - L * K < 0 := by
+    rcases le_or_gt 0 v0 with hv | hv
+    · have hA0 : 0 ≤ A := div_nonneg (mul_nonneg (by linarith) hv) hD.le
+      have h3 : L * v0 < 3 * Z0 := by linarith
+      constructor <;> linarith
+    · have hA0 : A < 0 := div_neg_of_neg_of_pos (mul_neg_of_pos_of_neg (by linarith) hv) hD
+      have hAv : 0 ≤ A - L * v0 := by
+        rw [abs_of_neg hv] at hA
+        refine (mul_nonneg_iff_of_pos_right hε).1 ?_
+        rw [show (A - L * v0) * ε = A * v0 by linear_combination hA]
+        exact mul_nonneg_of_nonpos_of_nonpos hA0.le hv.le
+      have hLv : L * v0 < 0 := mul_neg_of_pos_of_neg (by linarith) hv
+      constructor <;> linarith
+  have hK : 0 < K := pos_of_mul_pos_right hKL.1 (by linarith)
+  have hm3' : m3 = K / 8 := by rw [hm3, hm2, hKdef]; ring
+  have hstep3 : 0 ≤ η * ((1 / 2 * m2 + -(1 / 2 * (6 * v2))) / (7 / 8)) / (N3 + ε) := by
+    refine div_nonneg (mul_nonneg (by linarith) (div_nonneg ?_ (by norm_num))) (by rw [hN3]; positivity)
+    rw [hm2]
+    linarith
+  have hZ4' : Z4 ≤ Z2 - L * K / 15 := by
+    have h4 : η * (1 / 2 * m3 / (15 / 16)) / (N4 + ε) = L * K / 15 := by
+      rw [hN4, hm3', hηL]
+      field_simp
+      ring
+    linarith
+  exact ⟨by linarith, by rw [hm4, hm3']; positivity⟩
+
+/-- **Per-step movement fails for ReLU at β₂ = 0 < β₁**: Adam with β₁ = 1/2, β₂ = 0, any ε > 0 and η ≥ 4ε, `d = 1`,
+    `x = 1` and loss derivatives `θ 0 = 1`, `θ 1 = 0`, `θ 2 = −6`, `θ 3 = 0` (later ones arbitrary): for every
+    `t ≥ 4` no initial row changes its hidden feature at step `t + 1`. Every row is in the dead region `Z ≤ 0` with a
+    nonnegative first moment by step 4 (a row with `Z₂ > 0` gets the step-2 gradient `−6 v₂`, whose momentum drives
+    `Z₄ < 0`), and that region is absorbing. With `θ 4 ≠ 0` the right side of `adam_moving_event_iff` holds, so its
+    restriction β₂ = 0 ⇒ β₁ = 0 is necessary for ReLU (`relu_adam_moving_event_iff_fails_beta2_zero`); the cumulative
+    iff holds at β₂ = 0 (`relu_adam_cumulative_moving_event_iff`). -/
+theorem relu_adam_moving_event_counterexample_beta2_zero {η ε : ℝ} (hε : 0 < ε) (hη : 4 * ε ≤ η) {θ : ℕ → ℝ}
+    (h0 : θ 0 = 1) (h1 : θ 1 = 0) (h2 : θ 2 = -6) (h3 : θ 3 = 0) {t : ℕ} (ht : 4 ≤ t) :
+    {r : Fin (1 + 1) → ℝ | Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) (t + 1) θ r).u (fun _ => 1)) ≠
+      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) t θ r).u (fun _ => 1))} = ∅ := by
+  refine Set.eq_empty_of_forall_notMem fun r hr => hr ?_
+  obtain ⟨s, hs, hZ, hm⟩ := relu_dead_by_four hε hη h0 h1 h2 h3 r
+  have habs := rsA_unit_absorb (fun z hz => by rw [Ops.reluVjp_real, ite_eq_right (by linarith)]) (by linarith) hε
+    (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num) θ r hZ hm
+  have ht1 := (habs (t + 1 - s)).1
+  have ht0 := (habs (t - s)).1
+  rw [show s + (t + 1 - s) = t + 1 by omega] at ht1
+  rw [show s + (t - s) = t by omega] at ht0
+  rw [Ops.relu_real, Ops.relu_real, max_eq_right ht1, max_eq_right ht0]
+
+/-- The per-step iff of `adam_moving_event_iff` fails for ReLU at β₂ = 0 < β₁: with β₁ = 1/2, β₂ = 0, ε > 0,
+    η ≥ 4ε, `d = 1`, `x = 1`, it is not true that for every θ and t the `(t+1)`-th step moves the hidden feature on a
+    positive-measure set iff `θ t ≠ 0` or an earlier `θ q ≠ 0` (`relu_adam_moving_event_counterexample_beta2_zero`
+    with θ = (1, 0, −6, 0, 1, 1, ...), t = 4). -/
+theorem relu_adam_moving_event_iff_fails_beta2_zero {η ε : ℝ} (hε : 0 < ε) (hη : 4 * ε ≤ η) :
+    ¬∀ (θ : ℕ → ℝ) (t : ℕ), 0 < stdPi (1 + 1) {r | Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) (t + 1) θ r).u (fun _ => 1)) ≠
+      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) t θ r).u (fun _ => 1))} ↔ (θ t ≠ 0 ∨ (0 < (1 / 2 : ℝ) ∧ ∃ q < t, θ q ≠ 0)) := by
+  intro h
+  have hθ := (h (fun s => if s = 2 then -6 else if s = 1 ∨ s = 3 then 0 else 1) 4).2 (Or.inl (by simp))
+  rw [relu_adam_moving_event_counterexample_beta2_zero hε hη (by simp) (by simp) (by simp) (by simp) le_rfl,
+    measure_empty] at hθ
   exact lt_irrefl _ hθ
 
 end TensorEngine.Programs.Training
