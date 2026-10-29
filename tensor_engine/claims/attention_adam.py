@@ -228,7 +228,8 @@ def _converge(T: str) -> str:
 
 ATTENTION_ADAM_LIMIT = Claim(
     name="attention_adam_limit",
-    used_by="`attention_adam_pos0_limit` and `attention_adam_step1_limit`, which discharge its W_O hypothesis",
+    used_by=("`attention_adam_pos0_limit`, `attention_adam_step1_limit` and `attention_adam_step2_limit`, which "
+             "discharge its W_O hypothesis"),
     statement=("Probabilistic. Under `Prog.Reg` (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0) and linearly independent "
                "tokens x_p, if every W_O use of a step t' ≥ 1 inside the program satisfies: forward at (t', p), its "
                "limit pivot (`Prog.pPiv`) is nonzero OR `Prog.StructRel c t' p m` holds for every moment vector m "
@@ -302,6 +303,91 @@ ATTENTION_ADAM_STEP1_LIMIT = Claim(
 """,
 )
 
+ATTENTION_ADAM_STEP2_PIVOTS = Claim(
+    name="attention_adam_step2_pivots",
+    used_by="the step-1 transposed and step-2 forward W_O pivots of `attention_adam_step2_limit`",
+    statement=("Two nonzero-pivot results for every loss, under `Prog.Reg`, η ≠ 0 and β₁ < 1. (1) Transposed at t + 1: "
+               "if 0 ≤ β₁, ℓ'_p(f_tp) ≠ 0 at the limit outputs for some p and = 0 at every later position, and the "
+               "forward pivot at (t, p) is nonzero, the transposed pivot at step t + 1 is nonzero (moving Ŷ_tp moves "
+               "the newest readout gradient by ℓ'_p(f_tp) and nothing else v_(t+1) reads). (2) Forward at step 2: if "
+               "0 < β₁, k_1 ≠ 0 at the limit moments, the step-1 transposed pivot is nonzero and `Prog.StructRel c 2 p` "
+               "fails at the limit moments, the pivot of A_2p is nonzero. Proof of (2): a zero pivot makes A_2p a "
+               "fixed combination of the earlier inputs of its class at every Gaussian row; moving v̂_0, v̂_1 sets the "
+               "W_V history to (y_0 κ_0, y_1 κ_1) while A_0·, A_1· stay fixed, so y_1 ↦ E[adS(y_0 c_0, y_1 c_1) w·ξ] "
+               "(c_r = k_r·ξ, w = w_p − Σ_(p'<p) γ_p' w_p') would be constant for every y_0; it is not when w is not "
+               "orthogonal to both k_0, k_1 (`Prog.newDir`: at y_0 = 0 if ⟨w, k_1⟩ ≠ 0; otherwise via the growth of "
+               "Adam's second moment in the second entry (needs β₁ > 0) or, when ⟨k_0, k_1⟩ ≠ 0, in the first entry "
+               "after the reflection fixing k_1·ξ (needs β₂ > 0))."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T t : ℕ) (p : Fin S), {_P}.Reg c → c.adam.η ≠ 0 → 0 ≤ c.adam.β₁ →
+  c.adam.β₁ < 1 → c.dl p ({_P}.momLim c T (.fm t p)) ≠ 0 →
+  (∀ p', p < p' → c.dl p' ({_P}.momLim c T (.fm t p')) = 0) →
+  {_P}.idx (.bo (t + 1) : {_P}.Slot S d) < {_P}.K S d T → {_P}.pPiv c T ({_P}.idx (.fo t p : {_P}.Slot S d)) →
+  {_P}.pPiv c T ({_P}.idx (.bo (t + 1) : {_P}.Slot S d))) ∧
+∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ) (p : Fin S), {_P}.Reg c → c.adam.η ≠ 0 → 0 < c.adam.β₁ →
+  c.adam.β₁ < 1 → {_P}.idx (.fo 2 p : {_P}.Slot S d) < {_P}.K S d T →
+  {_P}.pPiv c T ({_P}.idx (.bo 1 : {_P}.Slot S d)) →
+  {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 1) ≠ 0 →
+  ¬ {_P}.StructRel c 2 p ({_P}.mStar c T ({_P}.Ostar c T)) →
+  {_P}.pPiv c T ({_P}.idx (.fo 2 p : {_P}.Slot S d))
+""",
+)
+
+ATTENTION_ADAM_STEP2_LIMIT = Claim(
+    name="attention_adam_step2_limit",
+    used_by="instance of `attention_adam_limit` (T = 2, every S, every loss); satisfiability witness",
+    statement=("Probabilistic. After two Adam steps, for every S ≥ 1, d and every Lipschitz loss, under `Prog.Reg`, "
+               "linearly independent tokens, η ≠ 0, 0 < β₁ < 1, ⟨x_0, k_0⟩ ≠ 0 and k_1 ≠ 0 at the limit moments "
+               "`Prog.mStar`, and for each position p ≠ 0: `Prog.StructRel c 2 p` false at the limit moments or true "
+               "at every moment vector near them, " + _converge("2") + ". This reduces `attention_adam_limit`'s "
+               "per-use hypothesis at T = 2 to finite-dimensional conditions on limit moments "
+               "(`attention_adam_step2_pivots`); it leaves open the configurations where `StructRel` holds at the "
+               "limit moments but not near them. First conjunct, a satisfiability witness only: the hypotheses hold at "
+               "every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss with label 1 at position 0 and no "
+               "loss elsewhere (every k_r ∝ x_0, so `StructRel` holds at every p ≠ 0 and every m), η = 1, "
+               "β = (0.9, 0.999), ε = 10⁻³. A witness with loss at every position is "
+               "`attention_adam_step2_generic`'s open item."),
+    terms=(),
+    lean_identity=f"""
+(∀ (S : ℕ) [NeZero S], ∃ c : {_P}.Cfg S S, {_P}.Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧
+  0 < c.adam.β₁ ∧ c.adam.β₁ < 1 ∧
+  ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c 2 ({_P}.Ostar c 2)) 0) b ≠ 0 ∧
+  {_P}.kTok c ({_P}.kapW c ({_P}.mStar c 2 ({_P}.Ostar c 2)) 1) ≠ 0 ∧
+  ∀ p : Fin S, p ≠ 0 → ¬ {_P}.StructRel c 2 p ({_P}.mStar c 2 ({_P}.Ostar c 2)) ∨
+    ∀ᶠ m in nhds ({_P}.mStar c 2 ({_P}.Ostar c 2)), {_P}.StructRel c 2 p m) ∧
+∀ {{S d : ℕ}} [NeZero S] (c : {_P}.Cfg S d), {_P}.Reg c → LinearIndependent ℝ c.x → c.adam.η ≠ 0 →
+  0 < c.adam.β₁ → c.adam.β₁ < 1 →
+  ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c 2 ({_P}.Ostar c 2)) 0) b ≠ 0 →
+  {_P}.kTok c ({_P}.kapW c ({_P}.mStar c 2 ({_P}.Ostar c 2)) 1) ≠ 0 →
+  (∀ p : Fin S, p ≠ 0 → ¬ {_P}.StructRel c 2 p ({_P}.mStar c 2 ({_P}.Ostar c 2)) ∨
+    ∀ᶠ m in nhds ({_P}.mStar c 2 ({_P}.Ostar c 2)), {_P}.StructRel c 2 p m) →
+  ∀ t ≤ 2,{_limits("2")}
+""",
+)
+
+ATTENTION_ADAM_STEP2_GENERIC = Claim(
+    name="attention_adam_step2_generic",
+    used_by="corollary of `attention_adam_step2_limit` (generic configurations, S ≥ 2)",
+    statement=("Probabilistic, conditional: satisfiability is not proved. For S ≥ 2 and every Lipschitz loss, under "
+               "`Prog.Reg`, linearly independent tokens, η ≠ 0, 0 < β₁ < 1, ⟨x_0, k_0⟩ ≠ 0 and a nonzero step-2 "
+               "determinant ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩ at the limit moments (`Prog.detTwo`, "
+               "w_1 = Σ_q P_2,1q x_q), " + _converge("2") + ". The determinant makes `StructRel` fail at p = 1 and "
+               "hold near the limit at every p ≥ 2 (Cramer's rule), and forces k_1 ≠ 0. Open: a witness with loss at "
+               "every position; it needs a step-1 limit moment computation (k_1 ∦ k_0 needs ℓ'_p(f_1p) to differ "
+               "from ℓ'_p(f_0p) at some p, e.g. f_11 ≠ 0). Finite-width evidence only: the shipped run at S = 3, "
+               "labels (1, −1, 1), has σ_min of the normalised (⟨w_p, k_r⟩) > 0.2 "
+               "(tests/test_claims_attention_adam.py, `test_wo_pivots_follow_struct_rel`)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S d : ℕ}} [NeZero S] (c : {_P}.Cfg S d) (p₁ : Fin S), (p₁ : ℕ) = 1 → {_P}.Reg c →
+  LinearIndependent ℝ c.x → c.adam.η ≠ 0 → 0 < c.adam.β₁ → c.adam.β₁ < 1 →
+  ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c 2 ({_P}.Ostar c 2)) 0) b ≠ 0 →
+  {_P}.detTwo c p₁ ({_P}.mStar c 2 ({_P}.Ostar c 2)) ≠ 0 →
+  ∀ t ≤ 2,{_limits("2")}
+""",
+)
+
 ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     name="attention_adam_step1_pivot_vanishes",
     used_by="statement quality: why `attention_adam_limit` needs the StructRel branch for S ≥ 2",
@@ -328,4 +414,5 @@ CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
           ATTENTION_ADAM_OUTER_CONSISTENT,
           ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_POS0_LIMIT,
-          ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES)
+          ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP2_PIVOTS, ATTENTION_ADAM_STEP2_LIMIT,
+          ATTENTION_ADAM_STEP2_GENERIC, ATTENTION_ADAM_STEP1_PIVOT_VANISHES)

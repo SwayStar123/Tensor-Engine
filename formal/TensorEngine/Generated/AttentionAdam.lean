@@ -132,7 +132,7 @@ def attention_adam_init_pivots_identity : Prop :=
         (Programs.AttentionAdam.Prog.idx (.bo 0 : Programs.AttentionAdam.Prog.Slot S d)))
 
 /-- Probabilistic. Under `Prog.Reg` (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0) and linearly independent tokens x_p, if every W_O use of a step t' ≥ 1 inside the program satisfies: forward at (t', p), its limit pivot (`Prog.pPiv`) is nonzero OR `Prog.StructRel c t' p m` holds for every moment vector m near the limit moments (`Prog.mStar`); transposed at t', its limit pivot is nonzero, then the executed outputs, scores and attention weights after t ≤ T steps and attendBackP for t < T of `attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) to `Prog.momLim` (the attention weights to the causal softmax of the limit scores). `StructRel c t p m`: with w_p = Σ_q P_tpq x_q and k_r = Σ_q κ_r,q x_q (κ_r,q = Σ_p P_rpq ℓ'_p(f_rp), `Prog.kapW`), some combination w_p − Σ_(p'<p) γ_p' w_p' is orthogonal to every k_r, r < t. It makes the limit input A_tp an exact combination of the earlier inputs of its class at every row (`Prog.fo_rel`: the W_V history reads the tokens only through the k_r, a Gaussian orthogonality), so in the ideal program at width n its pivot is 0 with probability → 1 (`GenX.rankStableG_of_localRel`; the executed run's pivot is only small). The other pivots are nonzero: W_Q, W_K, W_V and step 0 (`attention_adam_init_pivots`); every other matrix is used once. With S ≥ 2 the StructRel branch is needed (`attention_adam_step1_pivot_vanishes`).
-    Used by: `attention_adam_pos0_limit` and `attention_adam_step1_limit`, which discharge its W_O hypothesis. -/
+    Used by: `attention_adam_pos0_limit`, `attention_adam_step1_limit` and `attention_adam_step2_limit`, which discharge its W_O hypothesis. -/
 def attention_adam_limit_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c → LinearIndependent ℝ c.x →
     (∀ t', 1 ≤ t' →
@@ -191,6 +191,65 @@ def attention_adam_step1_limit_identity : Prop :=
         (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 1 (.sc t p k)) q)) ∧
       (t < 1 → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
           (Programs.AttentionAdam.Prog.exRun c 1 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 1 Ws) p q) (Programs.AttentionAdam.Prog.momLim c 1 (.dp t p q)))
+
+/-- Two nonzero-pivot results for every loss, under `Prog.Reg`, η ≠ 0 and β₁ < 1. (1) Transposed at t + 1: if 0 ≤ β₁, ℓ'_p(f_tp) ≠ 0 at the limit outputs for some p and = 0 at every later position, and the forward pivot at (t, p) is nonzero, the transposed pivot at step t + 1 is nonzero (moving Ŷ_tp moves the newest readout gradient by ℓ'_p(f_tp) and nothing else v_(t+1) reads). (2) Forward at step 2: if 0 < β₁, k_1 ≠ 0 at the limit moments, the step-1 transposed pivot is nonzero and `Prog.StructRel c 2 p` fails at the limit moments, the pivot of A_2p is nonzero. Proof of (2): a zero pivot makes A_2p a fixed combination of the earlier inputs of its class at every Gaussian row; moving v̂_0, v̂_1 sets the W_V history to (y_0 κ_0, y_1 κ_1) while A_0·, A_1· stay fixed, so y_1 ↦ E[adS(y_0 c_0, y_1 c_1) w·ξ] (c_r = k_r·ξ, w = w_p − Σ_(p'<p) γ_p' w_p') would be constant for every y_0; it is not when w is not orthogonal to both k_0, k_1 (`Prog.newDir`: at y_0 = 0 if ⟨w, k_1⟩ ≠ 0; otherwise via the growth of Adam's second moment in the second entry (needs β₁ > 0) or, when ⟨k_0, k_1⟩ ≠ 0, in the first entry after the reflection fixing k_1·ξ (needs β₂ > 0)).
+    Used by: the step-1 transposed and step-2 forward W_O pivots of `attention_adam_step2_limit`. -/
+def attention_adam_step2_pivots_identity : Prop :=
+  (∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T t : ℕ) (p : Fin S), Programs.AttentionAdam.Prog.Reg c → c.adam.η ≠ 0 → 0 ≤ c.adam.β₁ →
+    c.adam.β₁ < 1 → c.dl p (Programs.AttentionAdam.Prog.momLim c T (.fm t p)) ≠ 0 →
+    (∀ p', p < p' → c.dl p' (Programs.AttentionAdam.Prog.momLim c T (.fm t p')) = 0) →
+    Programs.AttentionAdam.Prog.idx (.bo (t + 1) : Programs.AttentionAdam.Prog.Slot S d) < Programs.AttentionAdam.Prog.K S d T → Programs.AttentionAdam.Prog.pPiv c T (Programs.AttentionAdam.Prog.idx (.fo t p : Programs.AttentionAdam.Prog.Slot S d)) →
+    Programs.AttentionAdam.Prog.pPiv c T (Programs.AttentionAdam.Prog.idx (.bo (t + 1) : Programs.AttentionAdam.Prog.Slot S d))) ∧
+  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) (p : Fin S), Programs.AttentionAdam.Prog.Reg c → c.adam.η ≠ 0 → 0 < c.adam.β₁ →
+    c.adam.β₁ < 1 → Programs.AttentionAdam.Prog.idx (.fo 2 p : Programs.AttentionAdam.Prog.Slot S d) < Programs.AttentionAdam.Prog.K S d T →
+    Programs.AttentionAdam.Prog.pPiv c T (Programs.AttentionAdam.Prog.idx (.bo 1 : Programs.AttentionAdam.Prog.Slot S d)) →
+    Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c T (Programs.AttentionAdam.Prog.Ostar c T)) 1) ≠ 0 →
+    ¬ Programs.AttentionAdam.Prog.StructRel c 2 p (Programs.AttentionAdam.Prog.mStar c T (Programs.AttentionAdam.Prog.Ostar c T)) →
+    Programs.AttentionAdam.Prog.pPiv c T (Programs.AttentionAdam.Prog.idx (.fo 2 p : Programs.AttentionAdam.Prog.Slot S d))
+
+/-- Probabilistic. After two Adam steps, for every S ≥ 1, d and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, η ≠ 0, 0 < β₁ < 1, ⟨x_0, k_0⟩ ≠ 0 and k_1 ≠ 0 at the limit moments `Prog.mStar`, and for each position p ≠ 0: `Prog.StructRel c 2 p` false at the limit moments or true at every moment vector near them, the executed outputs, scores and attention weights after t ≤ 2 steps and attendBackP for t < 2 of `attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) to `Prog.momLim` (the attention weights to the causal softmax of the limit scores). This reduces `attention_adam_limit`'s per-use hypothesis at T = 2 to finite-dimensional conditions on limit moments (`attention_adam_step2_pivots`); it leaves open the configurations where `StructRel` holds at the limit moments but not near them. First conjunct, a satisfiability witness only: the hypotheses hold at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss with label 1 at position 0 and no loss elsewhere (every k_r ∝ x_0, so `StructRel` holds at every p ≠ 0 and every m), η = 1, β = (0.9, 0.999), ε = 10⁻³. A witness with loss at every position is `attention_adam_step2_generic`'s open item.
+    Used by: instance of `attention_adam_limit` (T = 2, every S, every loss); satisfiability witness. -/
+def attention_adam_step2_limit_identity : Prop :=
+  (∀ (S : ℕ) [NeZero S], ∃ c : Programs.AttentionAdam.Prog.Cfg S S, Programs.AttentionAdam.Prog.Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧
+    0 < c.adam.β₁ ∧ c.adam.β₁ < 1 ∧
+    ∑ b, c.x 0 b * Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) 0) b ≠ 0 ∧
+    Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) 1) ≠ 0 ∧
+    ∀ p : Fin S, p ≠ 0 → ¬ Programs.AttentionAdam.Prog.StructRel c 2 p (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) ∨
+      ∀ᶠ m in nhds (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)), Programs.AttentionAdam.Prog.StructRel c 2 p m) ∧
+  ∀ {S d : ℕ} [NeZero S] (c : Programs.AttentionAdam.Prog.Cfg S d), Programs.AttentionAdam.Prog.Reg c → LinearIndependent ℝ c.x → c.adam.η ≠ 0 →
+    0 < c.adam.β₁ → c.adam.β₁ < 1 →
+    ∑ b, c.x 0 b * Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) 0) b ≠ 0 →
+    Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) 1) ≠ 0 →
+    (∀ p : Fin S, p ≠ 0 → ¬ Programs.AttentionAdam.Prog.StructRel c 2 p (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) ∨
+      ∀ᶠ m in nhds (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)), Programs.AttentionAdam.Prog.StructRel c 2 p m) →
+    ∀ t ≤ 2,
+      (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p) (Programs.AttentionAdam.Prog.momLim c 2 (.fm t p))) ∧
+      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q) (Programs.AttentionAdam.Prog.momLim c 2 (.sc t p q))) ∧
+      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q)
+        (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 2 (.sc t p k)) q)) ∧
+      (t < 2 → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q) (Programs.AttentionAdam.Prog.momLim c 2 (.dp t p q)))
+
+/-- Probabilistic, conditional: satisfiability is not proved. For S ≥ 2 and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, η ≠ 0, 0 < β₁ < 1, ⟨x_0, k_0⟩ ≠ 0 and a nonzero step-2 determinant ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩ at the limit moments (`Prog.detTwo`, w_1 = Σ_q P_2,1q x_q), the executed outputs, scores and attention weights after t ≤ 2 steps and attendBackP for t < 2 of `attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) to `Prog.momLim` (the attention weights to the causal softmax of the limit scores). The determinant makes `StructRel` fail at p = 1 and hold near the limit at every p ≥ 2 (Cramer's rule), and forces k_1 ≠ 0. Open: a witness with loss at every position; it needs a step-1 limit moment computation (k_1 ∦ k_0 needs ℓ'_p(f_1p) to differ from ℓ'_p(f_0p) at some p, e.g. f_11 ≠ 0). Finite-width evidence only: the shipped run at S = 3, labels (1, −1, 1), has σ_min of the normalised (⟨w_p, k_r⟩) > 0.2 (tests/test_claims_attention_adam.py, `test_wo_pivots_follow_struct_rel`).
+    Used by: corollary of `attention_adam_step2_limit` (generic configurations, S ≥ 2). -/
+def attention_adam_step2_generic_identity : Prop :=
+  ∀ {S d : ℕ} [NeZero S] (c : Programs.AttentionAdam.Prog.Cfg S d) (p₁ : Fin S), (p₁ : ℕ) = 1 → Programs.AttentionAdam.Prog.Reg c →
+    LinearIndependent ℝ c.x → c.adam.η ≠ 0 → 0 < c.adam.β₁ → c.adam.β₁ < 1 →
+    ∑ b, c.x 0 b * Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) 0) b ≠ 0 →
+    Programs.AttentionAdam.Prog.detTwo c p₁ (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) ≠ 0 →
+    ∀ t ≤ 2,
+      (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p) (Programs.AttentionAdam.Prog.momLim c 2 (.fm t p))) ∧
+      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q) (Programs.AttentionAdam.Prog.momLim c 2 (.sc t p q))) ∧
+      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q)
+        (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 2 (.sc t p k)) q)) ∧
+      (t < 2 → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q) (Programs.AttentionAdam.Prog.momLim c 2 (.dp t p q)))
 
 /-- For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and every T (for T ≥ 1 these uses are in the program), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are not both nonzero. The step-0 W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run in tests/test_claims_attention_adam.py.
     Used by: statement quality: why `attention_adam_limit` needs the StructRel branch for S ≥ 2. -/

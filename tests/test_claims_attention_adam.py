@@ -21,6 +21,7 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_A
                                   ATTENTION_ADAM_POS0_LIMIT, ATTENTION_ADAM_RANK_S_OUTER,
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR, ATTENTION_ADAM_RUN_EXECUTED,
                                   ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
+                                  ATTENTION_ADAM_STEP2_GENERIC, ATTENTION_ADAM_STEP2_LIMIT, ATTENTION_ADAM_STEP2_PIVOTS,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED, ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -38,7 +39,8 @@ def test_attention_adam_claims_are_registered():
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
                   ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_LIMIT,
-                  ATTENTION_ADAM_POS0_LIMIT, ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES):
+                  ATTENTION_ADAM_POS0_LIMIT, ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
+                  ATTENTION_ADAM_STEP2_PIVOTS, ATTENTION_ADAM_STEP2_LIMIT, ATTENTION_ADAM_STEP2_GENERIC):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 
@@ -122,8 +124,9 @@ def test_wo_pivots_follow_struct_rel():
     """`attention_adam_limit`'s StructRel branch at S = 3, T = 2, loss at every position. With k_r = sum_q kappa_rq
     x_q, kappa_rq = sum_p P_rpq l'_p(f_rp) and w_p = sum_q P_tpq x_q (the shipped run's finite-width moments),
     StructRel holds at (t, p) for every p >= t when M_t = (<w_p', k_r>)_(r, p' < t) is nonsingular: the uses (1, 1),
-    (1, 2), (2, 2) are predicted degenerate; (1, 0) is proved nonzero (`Prog.pivot_fo1_pos0`), (2, 0), (2, 1) are a
-    contrast (not proved). The configuration keeps (2, 0), (2, 1) detectable. Labels (1, -1, 1): with all labels 1,
+    (1, 2), (2, 2) are predicted degenerate; (1, 0) is proved nonzero (`Prog.pivot_fo1_pos0`), (2, 0), (2, 1) are
+    nonzero when StructRel fails at the limit moments (`Prog.pivot_fo2`; that limit-moment condition is not proved
+    here, the finite-width M_2 below is its evidence). The configuration keeps (2, 0), (2, 1) detectable. Labels (1, -1, 1): with all labels 1,
     k_0, k_1 are nearly parallel (cos >= 0.99), M_2 is near singular (smallest singular value of the normalised M_2
     <= 0.05), so (2, 1) is near StructRel. Base eps 0.03: at eps 0.3, (2, 1) is undetectable (relative pivot <= 2e-6
     although sigma_min(M_2) is 0.12-0.21; heuristically Adam is then near linear, the rank-one W_V gradient

@@ -56,42 +56,54 @@ lemma gVR_ideal (r : ℕ) (q : Fin S) :
   simp only [gVR, gAR, fR, pR, scR, z_sc, z_fm, kapW, attnW, sum_mul]
   exact sum_congr rfl fun p _ => by ring
 
+/-- **The W_V events read the tokens through the k_r**: for the history κ_r,q' y_r,
+    Σ_q a_q G_q,t = E[Σ_(s<t) adS(y_r (k_r·ξ))_(r ≤ s) (Σ_q a_q x_q)·ξ]. -/
+lemma sum_Ostar_fwd (hc : Reg c) (t : ℕ) (κ : ℕ → Fin S → ℝ) (y : ℕ → ℝ) (a : Fin S → ℝ) :
+    ∑ q, a q * Ostar c T (.fwd 2 q) t (fun k => κ (unflat k).1 (unflat k).2 * y (unflat k).1)
+      = ∫ ξ, (∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) => y r * cTok c T (κ r) ξ) * cTok c T a ξ
+        ∂(stdPi (K S d T)) := by
+  set x : Fin (t * S) → ℝ := fun k => κ (unflat k).1 (unflat k).2 * y (unflat k).1
+  set F : (Fin (K S d T) → ℝ) → ℝ := fun ξ => Uf c t (fun k => x k * hTok c T (unflat k).2 ξ)
+  have hFG : ∀ ξ, F ξ = ∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) => y r * cTok c T (κ r) ξ :=
+    fun ξ => by
+      simp only [F, Uf, rankSMap, blockOf]
+      refine sum_congr rfl fun s _ => congrArg _ (funext fun r => ?_)
+      simp only [x, unflat_pair]
+      exact sum_hTok c T _ _ ξ
+  obtain ⟨L, -, hL⟩ := Uf_lip hc t
+  have hF : Plx F := LocPL.comp_pl (ψ := Uf c t) (Lψ := L) (pψ := 0) (fun x x' => by simpa using hL x x')
+    (F := fun k _ ξ => x k * hTok c T (unflat k).2 ξ) fun k => (plx_const _).mul (plx_hTok c T _)
+  have hsum : ∀ ξ, ∑ q, a q * hTok c T q ξ = cTok c T a ξ := fun ξ => by simpa using sum_hTok c T a 1 ξ
+  simp only [Ostar_fwd_t, ← integral_const_mul]
+  rw [← integral_finsetSum _ fun q _ => (integrable_mul_plx hF (plx_hTok c T q)).const_mul (a q)]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  change ∑ q, a q * (F ξ * hTok c T q ξ) = (∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) =>
+    y r * cTok c T (κ r) ξ) * cTok c T a ξ
+  rw [← hFG, ← hsum, mul_sum]
+  exact sum_congr rfl fun q _ => by ring
+
 /-- **The W_V events average out along directions orthogonal to every k_r**: Σ_q a_q N_tq = 0 when
     Σ_q a_q x_q ⊥ k_r for all r < t. -/
 lemma sum_zf2_perp (hc : Reg c) {t : ℕ} (a : Fin S → ℝ)
     (ha : ∀ r < t, ∑ b, kTok c a b * kTok c (kapW c m r) b = 0) :
     ∑ q, a q * idealZ c (Ostar c T) U m (idx (.zf 2 t q : Slot S d)) = 0 := by
   set Y : ℕ → ℝ := fun r => U (idx (.bo r : Slot S d)) - c.adam.η * idealZ c (Ostar c T) U m (idx (.za r : Slot S d))
-  set x : Fin (t * S) → ℝ := fun k => lft c U (idealZ c (Ostar c T) U m) 2 (unflat k).1 (unflat k).2 with hx
-  set F : (Fin (K S d T) → ℝ) → ℝ := fun ξ => Uf c t (fun k => x k * hTok c T (unflat k).2 ξ)
   set G : (Fin t → ℝ) → ℝ := fun y => ∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) =>
     Y r * y ⟨r, lt_of_lt_of_le r.isLt s.isLt⟩
-  -- the history does not depend on q and is read through the directions k_r only
   have hN : ∀ q, idealZ c (Ostar c T) U m (idx (.zf 2 t q : Slot S d))
-      = ∫ ξ, F ξ * hTok c T q ξ ∂(stdPi (K S d T)) := fun q => by
-    rw [z_zf, Ostar_fwd_t]
-    rfl
-  have hFG : ∀ ξ, F ξ = G fun r => cTok c T (kapW c m r) ξ := fun ξ => by
-    simp only [F, G, Uf, rankSMap, blockOf]
-    refine sum_congr rfl fun s _ => congrArg _ (funext fun r => ?_)
-    simp only [hx, unflat_pair, lft_two, gVR_ideal]
-    exact sum_hTok c T _ _ ξ
-  obtain ⟨L, -, hL⟩ := Uf_lip hc t
-  have hF : Plx F := LocPL.comp_pl (ψ := Uf c t) (Lψ := L) (pψ := 0) (fun x x' => by simpa using hL x x')
-    (F := fun k _ ξ => x k * hTok c T (unflat k).2 ξ) fun k => (plx_const _).mul (plx_hTok c T _)
+      = Ostar c T (.fwd 2 q) t (fun k => kapW c m (unflat k).1 (unflat k).2 * Y (unflat k).1) := fun q => by
+    rw [z_zf]
+    congr 1
+    funext k
+    simp only [oHist, lft_two, gVR_ideal, Y]
   have hG : Measurable G := by
     refine (continuous_finsetSum _ fun s _ => ?_).measurable
     obtain ⟨L', hL'⟩ := adS_pl hc (s + 1)
     exact hL'.continuous.comp (continuous_pi fun r => continuous_const.mul (continuous_apply _))
-  have hsum : ∀ ξ, ∑ q, a q * hTok c T q ξ = cTok c T a ξ := fun ξ => by simpa using sum_hTok c T a 1 ξ
-  simp only [hN, ← integral_const_mul]
-  rw [← integral_finsetSum _ fun q _ => (integrable_mul_plx hF (plx_hTok c T q)).const_mul (a q)]
-  have h0 := Blocks.integral_mul_perp _ (emb_inj (S := S) T) (fun r => kTok c (kapW c m r)) (kTok c a)
+  simp only [hN]
+  rw [sum_Ostar_fwd T hc t (kapW c m) Y a]
+  exact Blocks.integral_mul_perp _ (emb_inj (S := S) T) (fun r => kTok c (kapW c m r)) (kTok c a)
     (fun r => by simpa only [mul_comm] using ha r r.isLt) G hG
-  refine Eq.trans (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)) h0
-  change ∑ q, a q * (F ξ * hTok c T q ξ) = (G fun r => cTok c T (kapW c m r) ξ) * cTok c T a ξ
-  rw [← hFG, ← hsum, mul_sum]
-  exact sum_congr rfl fun q _ => by ring
 
 /-- **The step-t relation**: under the orthogonality of `StructRel`, A_tp = Σ_p' γ_p' A_tp' + Σ_q a_q V_0q. -/
 lemma aR_rel (hc : Reg c) {t : ℕ} (p : Fin S) (γ : Fin S → ℝ)
@@ -271,5 +283,70 @@ theorem structRel_loss0 {p₀ : Fin S} (h₀ : (p₀ : ℕ) = 0) (hdl : ∀ p �
     simp [hx]
   · simp only [sub_mul, sum_sub_distrib, mul_assoc, ← mul_sum]
     rw [div_mul_cancel₀ _ h0, sub_self, mul_zero]
+
+/-! ### Step 2 -/
+
+section StepTwo
+
+variable [NeZero S]
+
+/-- `StructRel` fails at position 0 when ⟨x_0, k_0⟩ ≠ 0 (w_0 = x_0 and no earlier position). -/
+lemma not_structRel_zero {t : ℕ} (ht : 1 ≤ t) {m : ℕ → ℝ} (hk : ∑ b, c.x 0 b * kTok c (kapW c m 0) b ≠ 0) :
+    ¬ StructRel c t 0 m := by
+  rintro ⟨γ, hγ0, hγ⟩
+  have hz : ∀ p', γ p' = 0 := fun p' => hγ0 p' (Fin.zero_le _)
+  have h := hγ 0 ht
+  simp only [hz, zero_mul, sum_const_zero, sub_zero, kTok_attnW_zero c (Fin.val_zero S)] at h
+  exact hk h
+
+/-- The step-2 determinant ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩, w_1 = Σ_q P_2,p₁q x_q. -/
+def detTwo (p₁ : Fin S) (m : ℕ → ℝ) : ℝ :=
+  (∑ b, c.x 0 b * kTok c (kapW c m 0) b) * (∑ b, kTok c (attnW (d := d) m 2 p₁) b * kTok c (kapW c m 1) b)
+    - (∑ b, c.x 0 b * kTok c (kapW c m 1) b) * (∑ b, kTok c (attnW (d := d) m 2 p₁) b * kTok c (kapW c m 0) b)
+
+variable {c} {p₁ : Fin S} {m : ℕ → ℝ}
+
+lemma kTok_one_ne (h : detTwo c p₁ m ≠ 0) : kTok c (kapW c m 1) ≠ 0 := fun h0 => h (by simp [detTwo, h0])
+
+/-- `StructRel` fails at (2, p₁) when the step-2 determinant is nonzero. -/
+lemma not_structRel_det (h₁ : (p₁ : ℕ) = 1) (h : detTwo c p₁ m ≠ 0) : ¬ StructRel c 2 p₁ m := by
+  rintro ⟨γ, hγ0, hγ⟩
+  have hs : ∀ b, ∑ p', γ p' * kTok c (attnW (d := d) m 2 p') b = γ 0 * c.x 0 b := fun b => by
+    rw [Fintype.sum_eq_single 0 fun p' hp' => by
+      rw [hγ0 p' (Fin.le_def.2 (by rw [h₁]; exact Nat.one_le_iff_ne_zero.2 fun e => hp' (Fin.ext e))), zero_mul],
+      kTok_attnW_zero c (Fin.val_zero S)]
+  have h0 := hγ 0 (by omega)
+  have h1 := hγ 1 (by omega)
+  simp only [hs, sub_mul, sum_sub_distrib, mul_assoc, ← mul_sum, sub_eq_zero] at h0 h1
+  exact h (by rw [detTwo, h0, h1]; ring)
+
+/-- `StructRel` holds at (2, p), p ≥ 2, when the step-2 determinant is nonzero: w_p is a combination of x_0 and
+    w_1 modulo the orthogonal complement of k_0, k_1 (Cramer's rule). -/
+lemma structRel_det (h₁ : (p₁ : ℕ) = 1) {p : Fin S} (hp : 2 ≤ (p : ℕ)) (h : detTwo c p₁ m ≠ 0) :
+    StructRel c 2 p m := by
+  set X : ℕ → ℝ := fun r => ∑ b, c.x 0 b * kTok c (kapW c m r) b
+  set W : ℕ → ℝ := fun r => ∑ b, kTok c (attnW (d := d) m 2 p₁) b * kTok c (kapW c m r) b
+  set A : ℕ → ℝ := fun r => ∑ b, kTok c (attnW (d := d) m 2 p) b * kTok c (kapW c m r) b
+  have hD : X 0 * W 1 - X 1 * W 0 ≠ 0 := h
+  set g0 := (A 0 * W 1 - A 1 * W 0) / (X 0 * W 1 - X 1 * W 0)
+  set g1 := (X 0 * A 1 - X 1 * A 0) / (X 0 * W 1 - X 1 * W 0)
+  have h01 : (0 : Fin S) ≠ p₁ := fun e => by simp [← e] at h₁
+  refine ⟨fun p' => if p' = 0 then g0 else if p' = p₁ then g1 else 0, fun p' hp' => ?_, fun r hr => ?_⟩
+  · have hp'' := Fin.le_def.1 hp'
+    have n0 : p' ≠ 0 := fun e => by
+      rw [e, Fin.val_zero] at hp''
+      omega
+    have n1 : p' ≠ p₁ := fun e => by rw [e, h₁] at hp''; omega
+    simp [n0, n1]
+  have hs : ∀ b, ∑ p', (if p' = 0 then g0 else if p' = p₁ then g1 else 0) * kTok c (attnW (d := d) m 2 p') b
+      = g0 * c.x 0 b + g1 * kTok c (attnW (d := d) m 2 p₁) b := fun b => by
+    rw [Fintype.sum_eq_add 0 p₁ h01 fun p' ⟨n0, n1⟩ => by simp [n0, n1], kTok_attnW_zero c (Fin.val_zero S)]
+    simp [h01.symm]
+  simp only [hs, sub_mul, add_mul, sum_sub_distrib, sum_add_distrib, mul_assoc, ← mul_sum]
+  change A r - (g0 * X r + g1 * W r) = 0
+  rw [sub_eq_zero, div_mul_eq_mul_div, div_mul_eq_mul_div, ← add_div, eq_div_iff hD]
+  interval_cases r <;> ring
+
+end StepTwo
 
 end TensorEngine.Programs.AttentionAdam.Prog
