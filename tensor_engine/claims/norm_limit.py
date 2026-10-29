@@ -29,7 +29,8 @@ _NET = ("Network (`Programs.NormNet`, single input x0 = (1, 0), |x0| = 1): f = �
         "trained by T SGD steps with learning rate η n on U, W and v (`NormNet.stateN`; one step `netStepUN`, `netStepWN`, "
         "`netStepVN`). The backward pass is δh2 = ℓ'(f) v act'(h2), δx1 = `Ops.linearT (1/√n) W δh2`, and through the norm "
         "dA = `Ops.rmsnormGainVjp ε g δx1 a` (the executed norm backward: u/r − a ⟨u, a⟩_n/r³, u = g ⊙ δx1, r = sqrt(ms(a) + ε)); "
-        "∂L/∂v_i = ℓ'(f) act(h2_i)/n, ∂L/∂W_ij = δh2_i x1_j/(n√n), ∂L/∂U_ij = act'(h1_i) dA_i x_j/n are the coordinate "
+        "∂L/∂v_i = ℓ'(f) act(h2_i)/n, ∂L/∂W_ij = δh2_i x1_j/(n√n), ∂L/∂U_ij = act'(h1_i) dA_i x_j/n and "
+        "∂L/∂g_j = δx1_j rms(a)_j/n (`netGradGN`) are the coordinate "
         "derivatives of ℓ(f) (`norm_mlp_gradient_is_derivative`). The trained network's gain is frozen at the "
         "constant g = (γ, ..., γ) (`stateN`).")
 
@@ -127,13 +128,14 @@ NORM_MLP_T_STEPS_EXECUTED = Claim(
 
 NORM_MLP_GRADIENT_IS_DERIVATIVE = Claim(
     name="norm_mlp_gradient_is_derivative",
-    used_by=("`norm_mlp_t_steps_executed`: the SGD step uses the backward formulas `NormNet.netGradVN`, `netGradWN`, "
-             "`netGradUN` (δh2, δx1 = `Ops.linearT`, dA = `Ops.rmsnormGainVjp`); this is that they are the gradient of ℓ ∘ f"),
+    used_by=("`norm_mlp_t_steps_executed` and `norm_mlp_adam_t_steps_executed`: the SGD and Adam steps use the "
+             "backward formulas `NormNet.netGradVN`, `netGradWN`, `netGradUN` and (Adam, trained gain) `netGradGN` (δh2, "
+             "δx1 = `Ops.linearT`, dA = `Ops.rmsnormGainVjp`); this is that they are the gradient of ℓ ∘ f"),
     statement=(_NET + " For act differentiable with derivative act' and ℓ differentiable with derivative ℓ' (every point), "
                "every width n, gain g, weights W, U, v and input x: the derivative at 0 of t ↦ ℓ(f) with one coordinate of the weight "
                "shifted by t is the formula: ∂/∂v_i = ℓ'(f) act(h2_i)/n (`netGradVN`), ∂/∂W_ij = δh2_i x1_j/(n√n) "
-               "(`netGradWN`) and, for n > 0 and ms(a) + ε > 0 (the square root of the norm is differentiable there: "
-               "automatic for ε > 0), ∂/∂U_ij = act'(h1_i) dA_i x_j/n (`netGradUN`) with dA = `Ops.rmsnormGainVjp ε g δx1 a`: "
+               "(`netGradWN`), ∂/∂g_j = δx1_j rms(a)_j/n (`netGradGN`) and, for n > 0 and ms(a) + ε > 0 (the "
+               "square root of the norm is differentiable there: automatic for ε > 0), ∂/∂U_ij = act'(h1_i) dA_i x_j/n (`netGradUN`) with dA = `Ops.rmsnormGainVjp ε g δx1 a`: "
                "the perturbation of U_ij moves a_i only, and the norm couples it to every coordinate of x1 "
                "(`NormNet.hasDerivAt_rmsGain_path`: the Jacobian of the executed norm along a path is "
                "g_k (w_k/r − a_k ⟨a, w⟩/(n r³)), the same expression `rms_norm_backward_adjoint` proves as an adjoint). "
@@ -147,6 +149,8 @@ NORM_MLP_GRADIENT_IS_DERIVATIVE = Claim(
   (∀ i j, HasDerivAt (fun t => ℓ (Programs.NormNet.netOutN act ε g
       (fun k l => W k l + if k = i ∧ l = j then t else 0) U v x))
       (Programs.NormNet.netGradWN act dact dl ε g W U v x i j) 0) ∧
+  (∀ j, HasDerivAt (fun t => ℓ (Programs.NormNet.netOutN act ε (fun k => g k + if k = j then t else 0) W U v x))
+      (Programs.NormNet.netGradGN act dact dl ε g W U v x j) 0) ∧
   (0 < n → 0 < Ops.meanSquare n (Programs.NormNet.netAN act U x) + ε → ∀ (i : Fin n) (j : Fin 2),
     HasDerivAt (fun t => ℓ (Programs.NormNet.netOutN act ε g W
       (fun k l => U k l + if k = i ∧ l = j then t else 0) v x))

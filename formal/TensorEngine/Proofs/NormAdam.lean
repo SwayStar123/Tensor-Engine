@@ -8,7 +8,6 @@
    `Limit` (the limit theorems), `Rank` / `Pivots` (RankStableG from nonzero pivots, discharged), `Tanh` (tanh with
    the logistic loss), `Eps0` (ε_norm ≥ 0 through clipped programs). -/
 import TensorEngine.Generated.NormAdam
-import TensorEngine.Proofs.NormLimit.NetGradU
 
 namespace TensorEngine
 
@@ -76,12 +75,5 @@ theorem norm_mlp_adam_gradient_factorization_identity_holds :
     norm_mlp_adam_gradient_factorization_identity := by
   intro c n S
   exact ⟨Programs.NormAdam.meanSquare_activation c S, Programs.NormAdam.gradient_factorization c S⟩
-
-theorem norm_mlp_adam_gradient_is_derivative_identity_holds : norm_mlp_adam_gradient_is_derivative_identity := by
-  intro c ℓ hact hℓ n S
-  exact ⟨Programs.NormNet.netGradVN_hasDerivAt hℓ S.W S.U S.v _,
-    Programs.NormNet.netGradWN_hasDerivAt hact hℓ S.W S.U S.v _,
-    Programs.NormNet.netGradGN_hasDerivAt hact hℓ S.W S.U S.v _,
-    fun hn hpos => Programs.NormNet.netGradUN_hasDerivAt hact hℓ hn S.W S.U S.v _ hpos⟩
 
 end TensorEngine

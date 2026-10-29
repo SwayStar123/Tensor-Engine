@@ -29,6 +29,7 @@ theorem norm_mlp_gradient_is_derivative_identity_holds : norm_mlp_gradient_is_de
   intro act dact ℓ dl ε n hact hℓ g W U v x
   exact ⟨fun i => Programs.NormNet.netGradVN_hasDerivAt hℓ W U v x i,
     fun i j => Programs.NormNet.netGradWN_hasDerivAt hact hℓ W U v x i j,
+    fun j => Programs.NormNet.netGradGN_hasDerivAt hact hℓ W U v x j,
     fun hn hpos i j => Programs.NormNet.netGradUN_hasDerivAt hact hℓ hn W U v x hpos i j⟩
 
 theorem norm_mlp_init_scale_identity_holds : norm_mlp_init_scale_identity := by

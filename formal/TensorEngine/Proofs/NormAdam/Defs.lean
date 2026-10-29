@@ -45,7 +45,8 @@ variable (c : Cfg) {n : ℕ}
 
 abbrev x0 : Fin 2 → ℝ := ![1, 0]
 
-/-- The network quantities at the state: `NormNet`'s with gain g. -/
+/-! The network quantities at the state: `NormNet`'s with gain g. -/
+
 abbrev actN (S : Net n) : Fin n → ℝ := NormNet.netAN c.act S.U x0
 abbrev x1N (S : Net n) : Fin n → ℝ := NormNet.netX1 c.act c.εNorm S.g S.U x0
 abbrev h2N (S : Net n) : Fin n → ℝ := NormNet.netH2N c.act c.εNorm S.g S.W S.U x0

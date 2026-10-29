@@ -17,6 +17,5 @@ namespace TensorEngine
 #print axioms norm_mlp_adam_moments_executed_identity_holds
 #print axioms norm_mlp_adam_parameters_executed_identity_holds
 #print axioms norm_mlp_adam_gradient_factorization_identity_holds
-#print axioms norm_mlp_adam_gradient_is_derivative_identity_holds
 
 end TensorEngine
