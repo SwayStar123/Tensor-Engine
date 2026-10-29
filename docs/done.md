@@ -3,7 +3,8 @@
   attention, contract with dependent values, the norm's radial share and concat's training backward narrowed with the
   conditions stated (`SPREAD_ATTENTION`, `Contract.assumes`, `Norm.assumes`, `INPUT_PROPORTIONAL_UPDATE`); the concat
   builder refuses a joined dim off the parts' leading order; the position sum reconciled with `sde`'s batch (a
-  positions axis grown with the batch double counts, stated); Complete(d)P's ε √(D/B) explained. Evidence:
+  positions axis grown with the batch double counts, stated as `PER_TOKEN_POSITIONS`); `validate` / `step_constants`
+  step on the use mean the rules assume; Complete(d)P's ε √(D/B) a paper error. Evidence:
   `tests/test_rule_findings.py`.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once

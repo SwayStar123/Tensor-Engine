@@ -31,8 +31,10 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
   positions, so tensor gradients are O(1) per entry; the batch is a mean). SGD's derived lr holds for that step:
   coherent gradients P^0 (measured +0.05), incoherent P^-1/2, its noise sigma / sqrt(P_noise) (-0.58; noise ratio
   0.99-1.02 for iid and repeated positions); `sde`'s B^-1/2 is that noise with P_noise / B fixed. A position-summed
-  step is P times larger (attention's SGD +1/2 along T was that). `validate` and `step_constants` step on the summed
-  loss, so their SGD steps along a positions-growing axis are P times the engine's (open).
+  step is P times larger (attention's SGD +1/2 along T was that). `validate` and `step_constants` stepped on it; they
+  now step on the mean loss (recurrence's fixed-memory param offset +1/2 -> -1/2, measured -0.52), reading tensor
+  gradients per position's loss and `base_eps` per position. Across a growing pool the mean loss's step is r times the
+  use mean before it (count lineage, measured +0.8 to +1.3 vs +1).
 - **Positions vs batch: a double count.** A graph `positions` axis grown with tokens per step (positions = seq with seq
   growing the batch) multiplies the sign step's sqrt(P_eff) by `sde`'s sqrt(B): Adam lr ~ B where sqrt(B) holds
   (measured -1.4 to -1.6 bits vs -2 at T 16 vs 256; held positions within the null). Stated

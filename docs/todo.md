@@ -1091,8 +1091,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - positions grown with the batch on a ray (positions = seq, seq growing tokens per step) count the step noise
       twice (Adam lr ~ B): stated (`PER_TOKEN_POSITIONS`), refused only when `positions` names `batch` / `tokens`;
       the ray-level coupling needs a link between the graph's axes and `sde`'s;
-    - the engine's step averages a parameter's uses, but `validate` / `step_constants` step on the position-summed
-      loss (P times larger along a positions-growing axis): state the convention or step on the use mean;
+    - the TP calculator (`tp/program.py`) still sums positions over several loss inputs; the rules and `validate` /
+      `step_constants` step on the use mean (the mean loss);
     - the noise count per token along width and depth (separate from the sign-coherence P_eff), assumed fixed.
 14. **Rule findings** (settled 2026-10-29, findings). Open, each narrowed:
     - after #16 (rule language): `delta_rule`'s cross-slot second-order terms (dq dk, dk dv, dβ dk; bind only if two
