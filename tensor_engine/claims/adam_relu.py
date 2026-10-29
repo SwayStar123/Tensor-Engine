@@ -138,7 +138,7 @@ _PROOF = ("Proof: the executed program and the FROZEN ideal program (its inputs 
           "`AdamRelu.close_heav` (ms(heav X − heav X') ≤ avg tent_δ(X') + ms(X − X')/δ²: the tent average of the "
           "ideal rows converges to E tent_δ(limit) which is small for small δ because the limit has no atom at 0); "
           "products of an unbounded factor with a step use the fourth moment of the ideal factor; the output event "
-          "is an average of a product of two unbounded factors (`avg_close_ms`); each outer average is close to "
+          "is an average of a product of two unbounded factors (`InProb.avg_mul_close`); each outer average is close to "
           "the same average over the ideal rows (mean squares only) which is close to its limit F_t / G_t of the "
           "row (`Outer.outer_lln`); the random scalars ℓ'(f_t) converge to ℓ'(m*) (`AdamMlp.mStar_psi_of`); every ideal-side law of large "
           "numbers is the piecewise master theorem (`netsorPW_master_mom`, `netsorPW_master_pw` of "

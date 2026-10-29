@@ -4,7 +4,7 @@
    (`GenPW`: a row functional is piecewise-expressible at the top-stage limit point) and the law of large
    numbers for ideal rows by `ideal_lln_pw`. New here: closeness through the unit step
    (`CQ_heav`, from the tent averages of the ideal rows and the no-atom hypothesis), products with the bounded
-   step, averages of products of two unbounded factors (`avg_close_ms`: act is unbounded for relu), and the
+   step, averages of products of two unbounded factors (`InProb.avg_mul_close`: act is unbounded for relu), and the
    outer events with piecewise limit rows (their finite second moments from `PB`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.Heav

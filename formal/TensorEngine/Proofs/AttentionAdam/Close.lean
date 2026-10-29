@@ -8,7 +8,7 @@
    moments converge to m*. -/
 import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.AttentionAdam.IdealExec
-import TensorEngine.Proofs.AttentionAdam.ScalarClose
+import TensorEngine.Proofs.Programs.InProb.Scalar
 import TensorEngine.Proofs.Programs.Adam.CloseBase
 
 open MeasureTheory Finset

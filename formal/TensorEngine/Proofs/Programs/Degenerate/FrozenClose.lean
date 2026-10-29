@@ -1,0 +1,247 @@
+/- An executed program against its frozen program, row functional by row functional (the Adam limits `AdamMlp`,
+   `AdamBatch`, `NormAdamExec`, `AttentionAdam.Prog`).
+
+   Two width-indexed programs on the same matrices have rows A, A' and events Z, Z' (the frozen program's events read
+   the limit moments). A row functional q is close (`RowClose`) when q(A_i, Z_i) − q(A'_i, Z'_i) → 0 in mean square.
+   Closeness is closed under sums, constants and Lipschitz maps. When the second rows obey the LLN for row functionals
+   with a pseudo-Lipschitz limit row (`RowsLLN`, as a frozen program's rows do: `frozen_rows_lln`), it is also closed
+   under products with a bounded close factor and with close random scalars (`rowClose_mul_bdd`, `rowClose_mul_scl`);
+   averages of close products are close scalars converging to the limit moment (`RowsLLN.scl_avg`); an outer event,
+   whose frozen value is its limit, is close once the row it reads is (`RowsLLN.outer_close`); and degree-1 averages
+   of close row functionals converge to the limit (`RowsLLN.avg_transfer`).
+
+   **`rows_close`**: if both programs' inputs are one row functional φ_k of the rows and events, and φ_k is close
+   whenever the columns below k are (the inputs are stable along the frozen program), every column is close. -/
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
+import TensorEngine.Proofs.Programs.InProb.Outer
+import TensorEngine.Proofs.Programs.InProb.Scalar
+import TensorEngine.Proofs.Programs.Outer.Basic
+import TensorEngine.Proofs.Programs.Stability.Program
+import TensorEngine.Proofs.Programs.Stability.Transfer
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.GenX
+
+open Stab InProb
+open Limits (PseudoLipschitz)
+
+/-- A row functional: a function of a row's G-vars and events. -/
+abbrev RowFn : Type := (ℕ → ℝ) → (ℕ → ℝ) → ℝ
+
+/-- Width-indexed rows (or events) of a program. -/
+abbrev Rows (M : ℕ) : Type := (n : ℕ) → (Idx M n → ℝ) → Fin n → ℕ → ℝ
+
+variable {M : ℕ}
+
+/-- q on the rows A with events Z. -/
+abbrev rowVal (A Z : Rows M) (q : RowFn) : RVec M := fun n Ws i => q (A n Ws i) (Z n Ws i)
+
+/-- The average of q over the rows. -/
+abbrev rowAvg (A Z : Rows M) (q : RowFn) : RV M := fun n Ws => (∑ i, q (A n Ws i) (Z n Ws i)) / n
+
+/-- q is close in mean square on the rows (A, Z) and (A', Z'). -/
+def RowClose (A Z A' Z' : Rows M) (q : RowFn) : Prop := Close (rowVal A Z q) (rowVal A' Z' q)
+
+/-- The rows A with events Z obey the LLN for row functionals, with the limit row (U, Zs) under N(0, I_K)
+    pseudo-Lipschitz in ξ. -/
+structure RowsLLN (A Z : Rows M) {K : ℕ} (U Zs : (Fin K → ℝ) → ℕ → ℝ) : Prop where
+  lln : ∀ {D : ℕ} (q : Fin D → RowFn), (∀ d, GenPL (q d)) → ∀ (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ},
+    PseudoLipschitz f Lf pf → ToConst (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
+      (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K))
+  plU : ∀ b, Plx fun ξ => U ξ b
+  plZ : ∀ e, Plx fun ξ => Zs ξ e
+
+variable {A Z A' Z' : Rows M}
+
+/-! ### The calculus -/
+
+section Calc
+
+variable {q q' : RowFn}
+
+lemma rowClose_add (hq : RowClose A Z A' Z' q) (hq' : RowClose A Z A' Z' q') :
+    RowClose A Z A' Z' fun u z => q u z + q' u z :=
+  close_add (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z q') (Y' := rowVal A' Z' q') hq hq'
+
+lemma rowClose_sub (hq : RowClose A Z A' Z' q) (hq' : RowClose A Z A' Z' q') :
+    RowClose A Z A' Z' fun u z => q u z - q' u z :=
+  close_sub (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z q') (Y' := rowVal A' Z' q') hq hq'
+
+lemma rowClose_const_mul (hq : RowClose A Z A' Z' q) (a : ℝ) : RowClose A Z A' Z' fun u z => a * q u z :=
+  close_const_mul (X := rowVal A Z q) (X' := rowVal A' Z' q) hq a
+
+lemma rowClose_mul_const (hq : RowClose A Z A' Z' q) (a : ℝ) : RowClose A Z A' Z' fun u z => q u z * a := by
+  simpa only [mul_comm _ a] using rowClose_const_mul hq a
+
+lemma rowClose_div_const (hq : RowClose A Z A' Z' q) (a : ℝ) : RowClose A Z A' Z' fun u z => q u z / a := by
+  simpa only [div_eq_mul_inv] using rowClose_mul_const hq a⁻¹
+
+lemma rowClose_comp (hq : RowClose A Z A' Z' q) {g : ℝ → ℝ} (hg : Lip g) : RowClose A Z A' Z' fun u z => g (q u z) := by
+  obtain ⟨L, -, hL⟩ := hg
+  exact close_lip (X := rowVal A Z q) (X' := rowVal A' Z' q) hq hL
+
+lemma rowClose_vec {t : ℕ} {Q : Fin t → RowFn} (h : ∀ r, RowClose A Z A' Z' (Q r)) {g : (Fin t → ℝ) → ℝ} {L : ℝ}
+    (hg : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) : RowClose A Z A' Z' fun u z => g fun r => Q r u z :=
+  close_vec_lip (X := fun r => rowVal A Z (Q r)) (X' := fun r => rowVal A' Z' (Q r)) h hg
+
+lemma rowClose_const (a : ℝ) : RowClose A Z A' Z' fun _ _ => a := close_refl _
+
+lemma rowClose_fsum {ι : Type*} (s : Finset ι) {Q : ι → RowFn} (h : ∀ r ∈ s, RowClose A Z A' Z' (Q r)) :
+    RowClose A Z A' Z' fun u z => ∑ r ∈ s, Q r u z := by
+  classical
+  induction s using Finset.induction_on with
+  | empty =>
+      simp only [Finset.sum_empty]
+      exact rowClose_const 0
+  | insert j s hj ih =>
+      simp_rw [Finset.sum_insert hj]
+      exact rowClose_add (h j (mem_insert_self j s)) (ih fun r hr => h r (mem_insert_of_mem hr))
+
+lemma rowClose_sum {ι : Type*} [Fintype ι] {Q : ι → RowFn} (h : ∀ r, RowClose A Z A' Z' (Q r)) :
+    RowClose A Z A' Z' fun u z => ∑ r, Q r u z :=
+  rowClose_fsum _ fun r _ => h r
+
+/-- An event equal on every row to a random scalar, the scalars converging together. -/
+lemma rowClose_ev {e : ℕ} {α α' : RV M} (h : ToZero fun n Ws => α n Ws - α' n Ws)
+    (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = α' n Ws) :
+    RowClose A Z A' Z' fun _ z => z e := by
+  rw [RowClose, Close, msToZero_iff]
+  have h2 : ToZero (M := M) fun n Ws => (α n Ws - α' n Ws) * (α n Ws - α' n Ws) :=
+    toZero_of_le_mul h (bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
+  refine toZero_of_le (fun n Ws => ?_) h2
+  rw [abs_of_nonneg (ms_nonneg _)]
+  refine (ms_le_sq_of_abs_le (B := |α n Ws - α' n Ws|) fun i => by
+    show |Z n Ws i e - Z' n Ws i e| ≤ _
+    rw [he, hi]).trans ?_
+  rw [sq_abs, ← sq]
+  exact le_abs_self _
+
+end Calc
+
+/-! ### With the LLN on the second rows -/
+
+namespace RowsLLN
+
+variable {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ} (h : RowsLLN A' Z' U Zs)
+include h
+
+@[elab_without_expected_type]
+lemma avg {q : RowFn} (hq : GenPL q) {f : ℝ → ℝ} (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
+    ToConst (fun n Ws => (∑ i, f (q (A' n Ws i) (Z' n Ws i))) / n) (∫ ξ, f (q (U ξ) (Zs ξ)) ∂(stdPi K)) := by
+  obtain ⟨L, p, hpl⟩ := hf.pl
+  exact h.lln (fun _ : Fin 1 => q) (fun _ => hq) (fun v => f (v 0)) hpl
+
+@[elab_without_expected_type]
+lemma toConst_avg {q : RowFn} (hq : GenPL q) : ToConst (rowAvg A' Z' q) (∫ ξ, q (U ξ) (Zs ξ) ∂(stdPi K)) :=
+  h.avg hq (f := id) (plx_coord 0)
+
+@[elab_without_expected_type]
+lemma msBdd {q : RowFn} (hq : GenPL q) : MsBdd (rowVal A' Z' q) :=
+  (h.avg hq (f := fun x => x ^ 2) (by simpa [sq] using (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))).bdd
+
+@[elab_without_expected_type]
+lemma bdd4 {q : RowFn} (hq : GenPL q) : Bdd4 (rowVal A' Z' q) :=
+  (h.avg hq (f := fun x => x ^ 4) (by
+    have h2 := (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1))
+    exact LocPL.congr (fun _ v => by ring) (h2.mul h2))).bdd
+
+/-- A close row times a bounded close factor. -/
+lemma rowClose_mul_bdd {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqPL : GenPL q)
+    {B : ℝ} (hB : 0 ≤ B) (hrB : ∀ u z, |r u z| ≤ B) : RowClose A Z A' Z' fun u z => q u z * r u z :=
+  close_mul_bdd (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r) hq hr hB
+    (fun _ _ _ => hrB _ _) (fun _ _ _ => hrB _ _) (h.bdd4 hqPL)
+
+/-- A close row times a close random scalar σ read from the events. -/
+lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : GenPL q) {σ : (ℕ → ℝ) → ℝ} {α α' : RV M}
+    (hα : SCl α α') (he : ∀ n Ws i, σ (Z n Ws i) = α n Ws) (hi : ∀ n Ws i, σ (Z' n Ws i) = α' n Ws) :
+    RowClose A Z A' Z' fun u z => σ z * q u z := by
+  have hc := close_scl (X := rowVal A Z q) (X' := rowVal A' Z' q) hα hq (h.msBdd hqPL)
+  unfold RowClose
+  refine close_of_eq (Y := fun n Ws i => α n Ws * rowVal A Z q n Ws i)
+    (Y' := fun n Ws i => α' n Ws * rowVal A' Z' q n Ws i) ?_ ?_ hc
+  · funext n Ws i
+    exact congrArg (· * _) (he n Ws i)
+  · funext n Ws i
+    exact congrArg (· * _) (hi n Ws i)
+
+/-- The average of a product of close rows is a close scalar converging to the limit moment. -/
+lemma scl_avg {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqPL : GenPL q)
+    (hrPL : GenPL r) : SCl (rowAvg A Z fun u z => q u z * r u z)
+      fun _ _ => ∫ ξ, q (U ξ) (Zs ξ) * r (U ξ) (Zs ξ) ∂(stdPi K) := by
+  have hd : ToZero fun n Ws => rowAvg A Z (fun u z => q u z * r u z) n Ws
+      - rowAvg A' Z' (fun u z => q u z * r u z) n Ws :=
+    avg_mul_close (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r)
+      hq hr (h.msBdd hqPL) (h.msBdd hrPL)
+  have hm : ToConst (rowAvg A Z fun u z => q u z * r u z) (∫ ξ, q (U ξ) (Zs ξ) * r (U ξ) (Zs ξ) ∂(stdPi K)) :=
+    ToConst.of_toZero (Y' := rowAvg A' Z' fun u z => q u z * r u z) (h.toConst_avg (genPL_mul hqPL hrPL)) hd
+  exact ⟨hm, bddInProb_const _⟩
+
+/-- An outer event, the executed average (1/n) Σ_j Q(R_i, R_j) and the frozen value its limit E Q(R_i, R*), is close
+    once the row R it reads is. -/
+theorem outer_close {D : ℕ} {R : Fin D → RowFn} (hRPL : ∀ d, GenPL (R d)) (hR : ∀ d, RowClose A Z A' Z' (R d))
+    {Q : (Fin D → ℝ) → (Fin D → ℝ) → ℝ} (hQ : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT Q L B)
+    (hreg : ∃ B L, 0 ≤ L ∧ Outer.Regular Q B L) {e : ℕ}
+    (hE : ∀ n Ws i, Z n Ws i e = (∑ j, Q (fun d => R d (A n Ws i) (Z n Ws i)) (fun d => R d (A n Ws j) (Z n Ws j))) / n)
+    (hI : ∀ n Ws i, Z' n Ws i e = Outer.outerLim (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) Q
+      (fun d => R d (A' n Ws i) (Z' n Ws i))) :
+    RowClose A Z A' Z' fun _ z => z e := by
+  obtain ⟨L, B, hL, hB, hQ⟩ := hQ
+  obtain ⟨B', L', -, hreg⟩ := hreg
+  have h1 := close_outer (R := fun n Ws i d => R d (A n Ws i) (Z n Ws i))
+    (R' := fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) hL hB hQ hR fun d => h.msBdd (hRPL d)
+  have h2 : Close (fun n Ws i => (∑ j, Q (fun d => R d (A' n Ws i) (Z' n Ws i))
+        (fun d => R d (A' n Ws j) (Z' n Ws j))) / n)
+      (fun n Ws i => Outer.outerLim (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) Q
+        (fun d => R d (A' n Ws i) (Z' n Ws i))) :=
+    Outer.outer_lln_gauss_pl (fun ξ d => R d (U ξ) (Zs ξ)) (fun d => (hRPL d _ _ _ h.plU h.plZ).pl)
+      (fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) (fun f Lf hf ε hε => h.lln R hRPL f hf ε hε) Q hreg
+  unfold RowClose
+  refine close_of_eq ?_ ?_ (h1.trans h2)
+  · funext n Ws i
+    exact hE n Ws i
+  · funext n Ws i
+    exact hI n Ws i
+
+/-- **Degree-1 averages of close row functionals converge to the limit.** -/
+theorem avg_transfer {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, GenPL (q d)) (hc : ∀ d, RowClose A Z A' Z' (q d))
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
+      (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=
+  avg_limit_transfer (fun n Ws i d => q d (A' n Ws i) (Z' n Ws i)) (fun n Ws i d => q d (A n Ws i) (Z n Ws i))
+    (fun d => msToZero_comm.1 (hc d)) _ (h.lln q hq (fun v => ‖v‖ ^ 2) pseudoLipschitz_normSq) hf _
+    (h.lln q hq f hf)
+
+end RowsLLN
+
+/-! ### The columns -/
+
+variable (mat : ℕ → Fin M) (tr : ℕ → Bool)
+
+/-- The rows of a program's G-vars at horizon K. -/
+abbrev gRows (X : InMap) (K : ℕ) : Rows M := fun n Ws i => eg (gvarsT mat tr X n K Ws i)
+
+/-- **An executed program stays close to its frozen program**: if both programs' inputs are the row functional φ_k
+    of their rows and events, and φ_k is close whenever the columns below k are, every column is close. -/
+theorem rows_close {X X' : InMap} {K : ℕ} {Z Z' : Rows M} (φ : ℕ → RowFn)
+    (hX : ∀ {n : ℕ} (Ws : Idx M n → ℝ) {k : ℕ}, k < K → ∀ j,
+      xin X (gvarsT mat tr X n k Ws) k j = φ k (eg (gvarsT mat tr X n K Ws j)) (Z n Ws j))
+    (hX' : ∀ {n : ℕ} (Ws : Idx M n → ℝ) {k : ℕ}, k < K → ∀ j,
+      xin X' (gvarsT mat tr X' n k Ws) k j = φ k (eg (gvarsT mat tr X' n K Ws j)) (Z' n Ws j))
+    (hφ : ∀ k < K, (∀ s < k, RowClose (gRows mat tr X K) Z (gRows mat tr X' K) Z' fun u _ => u s) →
+      RowClose (gRows mat tr X K) Z (gRows mat tr X' K) Z' (φ k)) :
+    ∀ s < K, RowClose (gRows mat tr X K) Z (gRows mat tr X' K) Z' fun u _ => u s := by
+  have hcol : ∀ s (hs : s < K), RowClose (gRows mat tr X K) Z (gRows mat tr X' K) Z' (fun u _ => u s) ↔
+      MsToZero fun n Ws i => gvarsT mat tr X n K Ws i ⟨s, hs⟩ - gvarsT mat tr X' n K Ws i ⟨s, hs⟩ := fun s hs => by
+    simp only [RowClose, Close, rowVal, gRows, eg, hs, ↓reduceDIte]
+  have h := gvars_msClose' mat tr X X' K fun k hk hprev => by
+    refine close_of_eq ?_ ?_ (hφ k hk fun s hs => (hcol s (by omega)).2 (hprev ⟨s, by omega⟩ hs))
+    · funext n Ws j
+      exact hX Ws hk j
+    · funext n Ws j
+      exact hX' Ws hk j
+  exact fun s hs => (hcol s hs).2 (h ⟨s, hs⟩)
+
+end TensorEngine.Programs.GenX
