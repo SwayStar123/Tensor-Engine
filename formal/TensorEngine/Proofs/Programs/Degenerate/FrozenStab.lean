@@ -1,6 +1,6 @@
 /- Mean-square stable nonlinearities (`MsStab`, `AvgStab`, `Good` in `FrozenDefs.lean`): the calculus.
 
-   * scalars "→ 0 in probability" (`ToZero`) and "bounded in probability" (`Stab.BddInProb`): sums, domination,
+   * scalars "→ 0 in probability" (`ToZeroAbove`) and "bounded in probability" (`Stab.BddInProb`): sums, domination,
      products bounded × vanishing; a continuous function of moments converging in probability converges;
    * a good array (`Good G Z`): averages converge, mean squares are bounded in probability, and the values of a
      pseudo-Lipschitz function of the rows are empirically uniformly integrable (`Stab.EmpUI`, via cutoffs);
@@ -28,11 +28,11 @@ variable {M : ℕ}
 /-! ### Scalars in probability -/
 
 /-- A width-indexed random scalar tends to 0 in probability (read from above: P(ε ≤ Y) → 0). -/
-def ToZero (Y : (n : ℕ) → (Idx M n → ℝ) → ℝ) : Prop :=
+def ToZeroAbove (Y : (n : ℕ) → (Idx M n → ℝ) → ℝ) : Prop :=
   ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ Y n Ws}) atTop (𝓝 0)
 
-lemma toZero_add {Y1 Y2 : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h1 : ToZero Y1) (h2 : ToZero Y2) :
-    ToZero (fun n Ws => Y1 n Ws + Y2 n Ws) := by
+lemma toZero_add {Y1 Y2 : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h1 : ToZeroAbove Y1) (h2 : ToZeroAbove Y2) :
+    ToZeroAbove (fun n Ws => Y1 n Ws + Y2 n Ws) := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset (fun n Ws (hw : ε ≤ Y1 n Ws + Y2 n Ws) => ?_)
     (h1 (ε / 2) (by linarith)) (h2 (ε / 2) (by linarith))
@@ -40,13 +40,13 @@ lemma toZero_add {Y1 Y2 : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h1 : ToZero 
   simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hc
   linarith [hc.1, hc.2]
 
-lemma toZero_of_le {Y Y' : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero Y) (hY : ∀ n Ws, 0 ≤ Y n Ws) (c : ℝ)
-    (hle : ∀ n Ws, Y' n Ws ≤ c * Y n Ws) : ToZero Y' := by
+lemma toZero_of_le {Y Y' : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZeroAbove Y) (hY : ∀ n Ws, 0 ≤ Y n Ws) (c : ℝ)
+    (hle : ∀ n Ws, Y' n Ws ≤ c * Y n Ws) : ToZeroAbove Y' := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ Y' n Ws) => ?_) (h (ε / (|c| + 1)) (by positivity))
   exact Stab.le_of_le_mul_abs (hY n Ws) (hw.trans (hle n Ws))
 
-lemma bdd_of_toZero {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero Y) : Stab.BddInProb Y := by
+lemma bdd_of_toZero {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZeroAbove Y) : Stab.BddInProb Y := by
   intro δ hδ
   refine ⟨1, ?_⟩
   have := ENNReal.tendsto_nhds_zero.1 (h 1 one_pos) δ hδ
@@ -54,8 +54,8 @@ lemma bdd_of_toZero {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero Y)
   exact (measure_mono fun Ws (hw : 1 < Y n Ws) => hw.le).trans hn
 
 /-- Vanishing times bounded in probability vanishes. -/
-lemma toZero_mul_bdd {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : ToZero X) (hX0 : ∀ n Ws, 0 ≤ X n Ws)
-    (hY : Stab.BddInProb Y) : ToZero (fun n Ws => X n Ws * Y n Ws) := by
+lemma toZero_mul_bdd {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : ToZeroAbove X) (hX0 : ∀ n Ws, 0 ≤ X n Ws)
+    (hY : Stab.BddInProb Y) : ToZeroAbove (fun n Ws => X n Ws * Y n Ws) := by
   intro ε hε
   rw [ENNReal.tendsto_nhds_zero]
   intro δ hδ
@@ -75,14 +75,14 @@ lemma toZero_mul_bdd {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : ToZer
   have h4 : X n Ws * B' < ε := by rwa [lt_div_iff₀ hB'0] at hXs
   linarith
 
-lemma toZero_bdd_mul {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : Stab.BddInProb X) (hY : ToZero Y)
-    (hY0 : ∀ n Ws, 0 ≤ Y n Ws) : ToZero (fun n Ws => X n Ws * Y n Ws) := by
+lemma toZero_bdd_mul {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (hX : Stab.BddInProb X) (hY : ToZeroAbove Y)
+    (hY0 : ∀ n Ws, 0 ≤ Y n Ws) : ToZeroAbove (fun n Ws => X n Ws * Y n Ws) := by
   have h := toZero_mul_bdd hY hY0 hX
   intro ε hε
   simpa only [mul_comm] using h ε hε
 
 lemma toZero_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h : CvP (fun n => matsLaw M n) X c) :
-    ToZero (fun n Ws => (X n Ws - c) ^ 2) := by
+    ToZeroAbove (fun n Ws => (X n Ws - c) ^ 2) := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ (X n Ws - c) ^ 2) => ?_)
     (h (Real.sqrt ε) (Real.sqrt_pos.2 hε))
@@ -90,7 +90,7 @@ lemma toZero_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (
   rw [← Real.sqrt_sq_eq_abs]
   exact Real.sqrt_le_sqrt hw
 
-lemma cvp_zero_of_toZero_sq {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZero (fun n Ws => X n Ws ^ 2)) :
+lemma cvp_zero_of_toZero_sq {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} (h : ToZeroAbove (fun n Ws => X n Ws ^ 2)) :
     CvP (fun n => matsLaw M n) X 0 := by
   intro ε hε
   refine Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |X n Ws - 0|) => ?_) (h (ε ^ 2) (by positivity))
@@ -104,7 +104,7 @@ lemma bdd_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h :
   Stab.bddInProb_of_tendsto (c ^ 2) (h.comp (fun x => x ^ 2) (continuous_pow 2).continuousAt)
 
 lemma msToZero_of_toZero {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ}
-    (h : ToZero Y) (hle : ∀ n Ws, Stab.ms (V n Ws) ≤ Y n Ws) : Stab.MsToZero V := fun ε hε =>
+    (h : ToZeroAbove Y) (hle : ∀ n Ws, Stab.ms (V n Ws) ≤ Y n Ws) : Stab.MsToZero V := fun ε hε =>
   Stab.tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ Stab.ms (V n Ws)) => hw.trans (hle n Ws)) (h ε hε)
 
 /-- A function continuous at m0 of moments converging in probability to m0 converges in probability. -/
@@ -274,9 +274,9 @@ lemma msStab_smul {c : (Fin a → ℝ) → ℝ} (hc : ContinuousAt c m0) {h : (F
   refine ⟨((plx_const (c m0)).mul s.plx).pl, fun G G' Z m hG hd hm => ?_⟩
   have hcv := cvp_comp_vec hm hc
   have hΔ := s.2 G G' Z m hG hd hm
-  have t1 : ToZero (fun n Ws => (c (m n Ws)) ^ 2 * Stab.ms (fun i => h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))) :=
+  have t1 : ToZeroAbove (fun n Ws => (c (m n Ws)) ^ 2 * Stab.ms (fun i => h (m n Ws) (G' n Ws i) - h m0 (G n Ws i))) :=
     toZero_bdd_mul (bdd_sq_of_cvp hcv) (fun ε hε => hΔ ε hε) (fun _ _ => Stab.ms_nonneg _)
-  have t2 : ToZero (fun n Ws => (c (m n Ws) - c m0) ^ 2 * Stab.ms (fun i => h m0 (G n Ws i))) :=
+  have t2 : ToZeroAbove (fun n Ws => (c (m n Ws) - c m0) ^ 2 * Stab.ms (fun i => h m0 (G n Ws i))) :=
     toZero_mul_bdd (toZero_sq_of_cvp hcv) (fun _ _ => sq_nonneg _) (hG.bdd_ms s.plx)
   refine msToZero_of_toZero (toZero_add
     (toZero_of_le t1 (fun _ _ => mul_nonneg (sq_nonneg _) (Stab.ms_nonneg _)) 2 fun _ _ => le_rfl)
@@ -383,13 +383,13 @@ theorem avgStab_mul {F H : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (sF : Ms
   set dH := fun n Ws => Stab.ms (fun i => H (m n Ws) (G' n Ws i) - H m0 (G n Ws i))
   set F0 := fun n Ws => Stab.ms (fun i => F m0 (G n Ws i))
   set H0 := fun n Ws => Stab.ms (fun i => H m0 (G n Ws i))
-  have tF : ToZero dF := fun ε hε => hF ε hε
-  have tH : ToZero dH := fun ε hε => hH ε hε
-  have t1 : ToZero (fun n Ws => dF n Ws * H0 n Ws) := toZero_mul_bdd tF (fun _ _ => Stab.ms_nonneg _)
+  have tF : ToZeroAbove dF := fun ε hε => hF ε hε
+  have tH : ToZeroAbove dH := fun ε hε => hH ε hε
+  have t1 : ToZeroAbove (fun n Ws => dF n Ws * H0 n Ws) := toZero_mul_bdd tF (fun _ _ => Stab.ms_nonneg _)
     (hG.bdd_ms sH.plx)
-  have t2 : ToZero (fun n Ws => dF n Ws * dH n Ws) := toZero_mul_bdd tF (fun _ _ => Stab.ms_nonneg _)
+  have t2 : ToZeroAbove (fun n Ws => dF n Ws * dH n Ws) := toZero_mul_bdd tF (fun _ _ => Stab.ms_nonneg _)
     (bdd_of_toZero tH)
-  have t3 : ToZero (fun n Ws => F0 n Ws * dH n Ws) := toZero_bdd_mul (hG.bdd_ms sF.plx) tH
+  have t3 : ToZeroAbove (fun n Ws => F0 n Ws * dH n Ws) := toZero_bdd_mul (hG.bdd_ms sF.plx) tH
     (fun _ _ => Stab.ms_nonneg _)
   have tsum := toZero_add (toZero_add t1 t2) t3
   refine toZero_of_le tsum (fun n Ws => ?_) 4 fun n Ws => ?_

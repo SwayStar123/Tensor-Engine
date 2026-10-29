@@ -1,10 +1,9 @@
-/- Signed expanded batches, tanh with the logistic loss: B' distinct samples with nonzero inputs, pairwise distinct up
-   to sign (`SignDistinct`; any rank, B' > d allowed), and B samples with inputs s_b x_(σ b) (copies, antipodal copies,
-   zero inputs) whose signed labels s_b y_b agree on each class (κ_u), class u with m_u ≥ 1 samples of nonzero sign.
-   The expanded batch trains exactly like the distinct batch with labels κ_u and loss derivatives weighted by B' m_u / B
-   (`tanh_weighted_run_eq`); that weighted configuration is regular, its loss derivatives never vanish, so `sep_pivots`
-   gives all its pivots, and its limit transfers to the expanded batch: the output of sample b is s_b times its class's
-   (`weighted_out_limit`), its other quantities are fixed multiples of its class's (`weighted_avg_limit`). -/
+/- Signed expanded batches, tanh with the logistic loss: B' distinct samples and B samples with inputs s_b x_(σ b)
+   (copies, antipodal copies, zero inputs) whose signed labels s_b y_b agree on each class (κ_u), class u with m_u ≥ 1
+   samples of nonzero sign. The expanded batch trains exactly like the distinct batch with labels κ_u and loss
+   derivatives weighted by B' m_u / B (`tanh_weighted_run_eq`); that weighted configuration is regular, so its limit
+   (`adam_net_avg_limit`) transfers to the expanded batch: the quantities of sample b are fixed multiples of its
+   class's (`weighted_avg_limit`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.DedupThm
 
@@ -40,33 +39,6 @@ lemma reg_weightedTanhCfg (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < 
   β₂pos := hβ₂
   β₂lt := hβ₂'
   εpos := hε
-
-variable (T : ℕ) (hys : ∀ b < B, ys b ≠ 0) (hw : ∀ b < B, w b ≠ 0) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
-  (hη : η ≠ 0) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-  (hx : SignDistinct B xs)
-include hys hw hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
-
-/-- **Nonzero weights, sign-distinct nonzero inputs: all pivots of the weighted tanh / logistic configuration are
-    nonzero.** -/
-lemma sep_pivots_weightedTanhCfg : ∀ t ≤ T, ∀ b < B,
-    pPiv (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)
-      (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T) (fI B d t b) ∧
-    pPiv (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)
-      (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T) (bI B d t b) := by
-  obtain ⟨-, hd, hd2, -, -⟩ := tanh_logistic_T_hyps
-  have hreg := reg_weightedTanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (w := w) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  exact sep_pivots hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη
-    hd hd2
-    (fun _ _ b hb => mul_ne_zero (hw b hb) (ylogistic_ne_zero (hys b hb) _)) hβ₁ hβ₁'
-
-lemma rankStable_weightedTanhCfg : RankStableG (aMat B d T) (aTr d) (fun _ => 1)
-    (idealPhi (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)
-      (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T))
-    (idealPsi (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) (Fstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)
-      (Gstar (weightedTanhCfg B hB ys xs w η β₁ β₂ ε) T)) (K B d T) := by
-  have hreg := reg_weightedTanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (w := w) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  exact rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
-    (fun t ht b hb => (sep_pivots_weightedTanhCfg T hys hw hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx t ht b hb).2)
 
 end Cfg
 
@@ -122,44 +94,8 @@ variable {σ mult : ℕ → ℕ} {s ys κ : ℕ → ℝ} {xs : ℕ → Fin d →
   (T : ℕ) (hmap : ∀ b < B, σ b < B') (hsgn : ∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0)
   (hκ : ∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b))
   (hfiber : ∀ u < B', ((range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) (hmult : ∀ u < B', 0 < mult u)
-  (hκ0 : ∀ u < B', κ u ≠ 0) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (hη : η ≠ 0)
-  (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-  (hx : SignDistinct B' xs)
-include hmap hsgn hκ hfiber hmult hκ0 hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
-
-lemma rankStable_wCfg : RankStableG (aMat B' d T) (aTr d) (fun _ => 1)
-    (idealPhi (wCfg B hB' mult κ xs η β₁ β₂ ε) (Fstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)
-      (Gstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T))
-    (idealPsi (wCfg B hB' mult κ xs η β₁ β₂ ε) (Fstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)
-      (Gstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)) (K B' d T) :=
-  rankStable_weightedTanhCfg T hκ0 (fun u hu => weight_ne_zero hB hB' (hmult u hu)) hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
-
-/-- **Signed expanded batches: the executed output converges to s_b times the weighted limit.** On sample b (input
-    s_b x_(σ b)) after t ≤ T μP Adam steps it converges in probability to s_b E[v*_t tanh(h2*_(t,σ b))] of the weighted
-    distinct batch. -/
-theorem weighted_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
-    ToConst (M := K B d T + 1)
-      (fun n Ws => BatchLimit.netOut Real.tanh
-        (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).W
-        (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).U
-        (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).v
-        (fun j => s b * xs (σ b) j))
-      (s b * ∫ ξ, vv (wCfg B hB' mult κ xs η β₁ β₂ ε)
-          (uStar (wCfg B hB' mult κ xs η β₁ β₂ ε) T (Fstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)
-            (Gstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T) ξ)
-          (zStar (wCfg B hB' mult κ xs η β₁ β₂ ε) T (Fstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)
-            (Gstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T) ξ) t
-        * Real.tanh (h2 (wCfg B hB' mult κ xs η β₁ β₂ ε)
-          (uStar (wCfg B hB' mult κ xs η β₁ β₂ ε) T (Fstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)
-            (Gstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T) ξ)
-          (zStar (wCfg B hB' mult κ xs η β₁ β₂ ε) T (Fstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T)
-            (Gstar (wCfg B hB' mult κ xs η β₁ β₂ ε) T) ξ) t (σ b))
-        ∂(stdPi (K B' d T))) := by
-  have hreg := reg_weightedTanhCfg (B := B') (hB := hB') (ys := κ) (xs := xs)
-    (w := fun u => (B' : ℝ) * mult u / B) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hRS := rankStable_wCfg hB hB' T hmap hsgn hκ hfiber hmult hκ0 hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
-  have hD := dedup_tanh_weighted hB hB' σ mult s ys κ xs η β₁ β₂ ε hmap hsgn hκ hfiber
-  exact hD.toConst (le_of_fibers hfiber hmult) T t hb (adam_out_limit hreg hRS ht (hmap b hb))
+  (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
+include hmap hsgn hκ hfiber hmult hβ₂ hβ₂' hε
 
 /-- **Signed expanded batches: every degree-one pseudo-Lipschitz average of the executed quantities converges** to the
     weighted distinct batch's limit expectation: the quantity k of sample b is `sCoef` times the quantity `qIdx (s b) k`
@@ -180,7 +116,6 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   let sc : Fin D → ℝ := fun e => sCoef B B' σ mult s ys (sel e).2.2 (sel e).1
   have hreg := reg_weightedTanhCfg (B := B') (hB := hB') (ys := κ) (xs := xs)
     (w := fun u => (B' : ℝ) * mult u / B) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hRS := rankStable_wCfg hB hB' T hmap hsgn hκ hfiber hmult hκ0 hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
   have hD : Dedup c c' σ s := dedup_tanh_weighted hB hB' σ mult s ys κ xs η β₁ β₂ ε hmap hsgn hκ hfiber
   obtain ⟨L', hf'⟩ := pl_scale hf sc
   let sel' : Fin D → Fin 5 × ℕ × ℕ := fun e => (qIdx (s (sel e).2.2) (sel e).1, (sel e).2.1, σ (sel e).2.2)
@@ -189,7 +124,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   have hlim : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (fun t => run c' (init c' T Ws) t))
       (∫ ξ, f (fun e => sc e * trainQ c' (qIdx (s (sel e).2.2) (sel e).1) (sel e).2.1 (σ (sel e).2.2)
         (uStar c' T (Fstar c' T) (Gstar c' T) ξ) (zStar c' T (Fstar c' T) (Gstar c' T) ξ)) ∂(stdPi (K c'.B d T))) := by
-    simpa [F, netQ, sel'] using adam_net_avg_limit hreg hRS sel' (fun e => hsel e)
+    simpa [F, netQ, sel'] using adam_net_avg_limit hreg sel' (fun e => hsel e)
       (fun e => hmap _ (hselB e)) hf'
   have htransfer := hD.trajectory_toConst (le_of_fibers hfiber hmult) T F hlim
   refine fun δ hδ => (htransfer δ hδ).congr' (Eventually.of_forall fun n => ?_)

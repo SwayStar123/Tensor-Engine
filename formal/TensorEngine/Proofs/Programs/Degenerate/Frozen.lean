@@ -110,11 +110,13 @@ end SameLimit
 
 variable {φ ψ}
 
-lemma jointPL_phiFrozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c)) :
+/-- A program pseudo-Lipschitz in the row at the limit moments freezes to a jointly pseudo-Lipschitz program. -/
+lemma jointPL_phiFrozen_of_pl {K : ℕ}
+    (h : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p) :
     JointPL (phiFrozen mat tr σ φ ψ K) := by
   intro a
   by_cases ha : a < K
-  · obtain ⟨L, p, h⟩ := (hφS a ha).1
+  · obtain ⟨L, p, h⟩ := h a ha
     have : Plx fun v : Fin (a + a) → ℝ => φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)
         (fun c => v (Fin.natAdd a c)) :=
       LocPL.comp_pl h (F := fun c _ v => v (Fin.natAdd a c)) fun c => plx_coord _
@@ -122,11 +124,32 @@ lemma jointPL_phiFrozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin 
     exact ⟨L', p', fun u v => by simpa only [phiFrozen, if_pos ha] using h' u v⟩
   · exact ⟨0, 0, fun u v => by simp [phiFrozen, ha]⟩
 
-theorem good_frozen (hψ : JointPL ψ) {K : ℕ}
-    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c)) {k : ℕ} (hk : k ≤ K) :
+lemma jointPL_phiFrozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c)) :
+    JointPL (phiFrozen mat tr σ φ ψ K) :=
+  jointPL_phiFrozen_of_pl mat tr σ fun a ha => (hφS a ha).1
+
+/-- A jointly pseudo-Lipschitz φ is pseudo-Lipschitz in the row at fixed moments. -/
+lemma JointPL.pl_moments (hφ : JointPL φ) (a : ℕ) (m : Fin a → ℝ) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a m) L p := by
+  obtain ⟨L, p, h⟩ := hφ a
+  have hF : ∀ j : Fin (a + a), LocPL (fun (_ : ℝ) (u : Fin a → ℝ) => (Fin.append m u : Fin (a + a) → ℝ) j) 0 := by
+    intro j
+    refine Fin.addCases (fun b => ?_) (fun c => ?_) j
+    · simp only [Fin.append_left]
+      exact LocPL.const _
+    · simp only [Fin.append_right]
+      exact plx_coord _
+  obtain ⟨L', p', h'⟩ := (LocPL.comp_pl h hF).pl_at
+  exact ⟨L', p', fun u v => by simpa only [Fin.append_left, Fin.append_right] using h' u v⟩
+
+/-- A jointly pseudo-Lipschitz φ freezes to a jointly pseudo-Lipschitz program. -/
+lemma jointPL_phiFrozen_of {K : ℕ} (hφ : JointPL φ) : JointPL (phiFrozen mat tr σ φ ψ K) :=
+  jointPL_phiFrozen_of_pl mat tr σ fun a _ => hφ.pl_moments a _
+
+/-- **The frozen program obeys the master theorem at every stage**, for any jointly pseudo-Lipschitz frozen program. -/
+theorem good_frozen_of_jointPL (hψ : JointPL ψ) {K : ℕ} (hφF : JointPL (phiFrozen mat tr σ φ ψ K)) {k : ℕ}
+    (hk : k ≤ K) :
     Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
       (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) := by
-  have hφF := jointPL_phiFrozen mat tr σ hφS
   have hOK := pivotsOK_of_rankStable mat tr σ
     (rankStableG_of_momentFree mat tr σ hφF hψ (momentFree_phiFrozen mat tr σ φ ψ K) K) k
   have h4 : ∀ b < k, pg (thetaStarG mat tr σ φ ψ K k) 4 b b = momStar mat tr σ φ ψ K b := fun b hb =>
@@ -142,6 +165,12 @@ theorem good_frozen (hψ : JointPL ψ) {K : ℕ}
   · have h := netsorGenM_master_deg mat tr σ hφF hψ hk hOK f L p hf ε hε
     rw [hT, hZ] at h
     exact h
+
+theorem good_frozen (hψ : JointPL ψ) {K : ℕ}
+    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c)) {k : ℕ} (hk : k ≤ K) :
+    Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
+      (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) :=
+  good_frozen_of_jointPL mat tr σ hψ (jointPL_phiFrozen mat tr σ hφS) hk
 
 /-! ### The main theorem -/
 

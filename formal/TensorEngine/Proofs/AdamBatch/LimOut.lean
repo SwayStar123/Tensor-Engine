@@ -2,10 +2,8 @@
    stated limit E[v*_t act(h2*_(t,b))] of the executed output (`fLim_eq`: stage invariance of the limit parameters and
    of the row map, and the marginal of N(0, I_K) on the first coordinates), and it is at most 1 + |η| B in absolute
    value when |act| ≤ 1 and the Adam readout update is bounded by B (`abs_outLim_le`: v*_t = ξ_d − η Uf). -/
-import TensorEngine.Proofs.AdamBatch.Consistent
+import TensorEngine.Proofs.AdamBatch.IdealProg
 import TensorEngine.Proofs.AdamBatch.Pivots
-import TensorEngine.Proofs.Programs.Adam.IdealProg
-import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory Finset
 
@@ -21,58 +19,11 @@ variable {d : ℕ} {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     fLim c T Fs Gs t b = ∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
       * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) ∂(stdPi (K c.B d T)) := by
-  have hφ := jointPL_idealPhi hc hF hG
-  have hψ := jointPL_idealPsi hc hF hG
-  obtain ⟨k, hk⟩ : ∃ k, k = oI c.B d t b := ⟨_, rfl⟩
-  have hkK : k < K c.B d T := hk ▸ oI_lt_K ht hb
-  have hkb : k < bI c.B d t b := by rw [hk]; unfold oI bI; omega
-  set θk := GenX.thetaStarG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K c.B d T) k
-  set G : (Fin k → ℝ) → ℝ := fun ζ => idealPsi c Fs Gs k (fun i => GenX.pg θk 4 i i)
-    (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k θk ζ) with hGdef
-  have hL : fLim c T Fs Gs t b = ∫ ζ, G ζ ∂(stdPi k) := by
-    show eg (fun i : Fin (bI c.B d t b) => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 i i) (oI c.B d t b) = _
-    rw [← hk, AdamMlp.eg_fin (fun j => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 j j) hkb]
-    exact GenX.momStar_eq (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hkb
-  have hcont : Continuous G := by
-    obtain ⟨L, p, hpl⟩ := hψ k
-    have hz := GenX.continuous_zGM (aMat c.B d T) (aTr d) (fun _ => 1) hφ θk
-    have happ : Continuous fun ζ : Fin k → ℝ =>
-        (Fin.append (fun i => GenX.pg θk 4 i i) (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k θk ζ)
-          : Fin (k + k) → ℝ) := by
-      refine continuous_pi fun i => ?_
-      refine Fin.addCases (fun a => ?_) (fun a => ?_) i
-      · simp only [Fin.append_left]
-        exact continuous_const
-      · simp only [Fin.append_right]
-        exact (continuous_apply a).comp hz
-    have e : G = (fun v : Fin (k + k) → ℝ => idealPsi c Fs Gs k (fun a => v (Fin.castAdd k a))
-        (fun a => v (Fin.natAdd k a))) ∘ fun ζ => (Fin.append (fun i => GenX.pg θk 4 i i)
-          (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k θk ζ) : Fin (k + k) → ℝ) :=
-      funext fun ζ => GenX.jointPL_apply (f := idealPsi c Fs Gs) k _ _
-    rw [e]
-    exact hpl.continuous.comp happ
-  have hu : ∀ ξ : Fin (K c.B d T) → ℝ, ∀ i < k, uStar c T Fs Gs ξ i
-      = eg (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k θk
-        (fun j => ξ (Fin.castLE hkK.le j))) i := by
-    intro ξ i hi
-    unfold uStar
-    rw [← AdamMlp.eg_castLE' hkK.le _ hi]
-    congr 1
-    funext j
-    exact GenX.zG_stage (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hkK.le ξ j
-  have hm : ∀ i < k, mStar c T Fs Gs i = eg (fun j : Fin k => GenX.pg θk 4 j j) i := by
-    intro i hi
-    rw [AdamMlp.eg_fin (fun j => GenX.pg θk 4 j j) hi]
-    unfold mStar thStar
-    exact GenX.pg_thetaStarGM_stage (aMat c.B d T) (aTr d) _ _ _ hkK.le 4 hi hi
-  have hpt : ∀ ξ : Fin (K c.B d T) → ℝ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
-      * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) = G (fun j => ξ (Fin.castLE hkK.le j)) := by
-    intro ξ
-    rw [← psiRow_oI c hb t, ← hk]
-    refine psiRow_congr k _ _ _ _ (hu ξ) fun e he => ?_
-    unfold zStar
-    exact idealZ_congr Fs Gs _ _ _ _ e (fun b' hb' => hu ξ b' (by omega)) (fun b' hb' => hm b' (by omega))
-  rw [hL, integral_congr_ae (Filter.Eventually.of_forall hpt), integral_stdPi_castLE hkK.le hcont]
+  rw [← mStar_oI hc hF hG ht hb]
+  have hkb : oI c.B d t b < bI c.B d t b := by unfold oI bI; omega
+  show eg (fun i : Fin (bI c.B d t b) => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
+  rw [AdamMlp.eg_fin (fun j => GenX.pg (pTh c T Fs Gs (bI c.B d t b)) 4 j j) hkb, thStar,
+    GenX.momStar_eq _ _ _ _ _ (oI_lt_K ht hb), GenX.momStar_eq _ _ _ _ _ hkb]
 
 /-- **The limit output is at most 1 + |η| B** when |act| ≤ 1 and the Adam readout update is bounded by B. -/
 lemma abs_outLim_le (h1 : ∀ x, |c.act x| ≤ 1) {t b : ℕ} {B0 : ℝ}

@@ -1,5 +1,4 @@
 import TensorEngine.Generated.NetLaw
-import TensorEngine.Proofs.AdamBatch.Rank
 import TensorEngine.Proofs.AdamRelu.Momentum
 import TensorEngine.Proofs.NetLaw.NormAdam
 import TensorEngine.Proofs.NetLaw.Sgd
@@ -148,11 +147,9 @@ theorem batch_relu_mlp_t_steps_network_law_identity_holds : batch_relu_mlp_t_ste
   exact BatchLimit.Cfg.relu_out_limit_netLawD hact hdact hl hND hKO ht hb
 
 theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity := by
-  intro d c T hc hP
-  have hRS := Programs.AdamBatch.rankStable_of_pivots hc T (Programs.AdamBatch.outerPL_star T hc).1
-    (Programs.AdamBatch.outerPL_star T hc).2 hP
-  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc hRS ht hb,
-    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc hRS sel hsel hselB hf⟩
+  intro d c T hc
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc sel hsel hselB hf⟩
 
 theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
   intro C μ ks act dact dl η lam ε0 hB hin ha hd hl hε hη hdact hdact2 hdl hbd hμ t ht b hb

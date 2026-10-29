@@ -4,12 +4,12 @@
    `Stab.gvars_msClose'`), every row quantity of the steps it reads is close, and so is its input
    (`input_close`). Step t: hh_t and h1_(t,b) (Adam on U: batch-mean products d1_r act'(h1_r) of a G-var-like factor
    with a bounded one, the Lipschitz Adam map), x1_(t,b), the forward outer events (`close_fwd_event`), h2_(t,b), v_t,
-   the outputs f_(t,b) (averages, `avg_close`), ℓ_b'(f_(t,b)) act(h2_(t,b)), δh2_(t,b) = ℓ_b'(f_(t,b)) (v_t act'(h2_(t,b))),
+   the outputs f_(t,b) (averages, `avg_close`; they tend to the limit m* the frozen ideal events read, `mStar_oI`),
+   ℓ_b'(f_(t,b)) act(h2_(t,b)), δh2_(t,b) = ℓ_b'(f_(t,b)) (v_t act'(h2_(t,b))),
    the transposed outer events and δx1_(t,b). Then every G-var column is close (`gvars_close`) and the executed
    outputs approach the ideal ones (`out_close`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.CloseBase
-import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -20,6 +20,7 @@ noncomputable section
 namespace TensorEngine.Programs.AdamBatch
 
 open Stab GenX Limits InProb
+
 
 variable {d : ℕ} {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 
@@ -82,13 +83,12 @@ lemma CQ_col (s : ℕ) (h : Close (fun n (Ws : Idx (K c.B d T + 1) n → ℝ) i 
 lemma CQ_const (a : ℝ) : CQ c T Fs Gs fun _ _ => a := close_refl _
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
-  (hRS : GenX.RankStableG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K c.B d T))
-include hc hF hG hRS
+include hc hF hG
 
 lemma CQ_mul_bdd {q r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hr : CQ c T Fs Gs r) (hqPL : GenPL q)
     {B : ℝ} (hB : 0 ≤ B) (hrB : ∀ u z, |r u z| ≤ B) : CQ c T Fs Gs fun u z => q u z * r u z :=
   close_mul_bdd (X := eq c T q) (X' := iq c T Fs Gs q) (Y := eq c T r) (Y' := iq c T Fs Gs r) hq hr hB
-    (fun _ _ _ => hrB _ _) (fun _ _ _ => hrB _ _) (bdd4_iq hc hF hG hRS q hqPL)
+    (fun _ _ _ => hrB _ _) (fun _ _ _ => hrB _ _) (bdd4_iq hc hF hG q hqPL)
 
 /-- Multiplication by ℓ_b'(f_(t,b)), a scalar of the slot (t ≤ T, b < B). -/
 lemma CQ_dl_mul {t b : ℕ} (ht : t ≤ T) (hb : b < c.B)
@@ -96,19 +96,18 @@ lemma CQ_dl_mul {t b : ℕ} (ht : t ≤ T) (hb : b < c.B)
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPL : GenPL q) :
     CQ c T Fs Gs fun u z => c.dl b (z (eO c.B t b)) * q u z := by
   obtain ⟨L, hL0, hL⟩ := hc.dl b hb
-  have hα : ToZero (M := K c.B d T + 1) fun n Ws => c.dl b (outE c T t b n Ws) - c.dl b (outI c T Fs Gs t b n Ws) :=
-    toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0]))
-      (toZero_const_mul hout L)
-  have hlim := fI_lim hc hF hG hRS (T := T) t b
-  have hα' : BddInProb (M := K c.B d T + 1) fun n Ws => |c.dl b (outI c T Fs Gs t b n Ws)| := by
-    refine ToConst.abs_bdd (c := c.dl b (∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
-      * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b) ∂(stdPi (K c.B d T)))) ?_
-    exact toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hlim L)
-  have h := close_smul (α := fun n Ws => c.dl b (outE c T t b n Ws)) (α' := fun n Ws => c.dl b (outI c T Fs Gs t b n Ws))
-    (X := eq c T q) (X' := iq c T Fs Gs q) hα hα' hq (msBdd_iq hc hF hG hRS q hqPL)
+  have hm : ToZero (M := K c.B d T + 1) fun n Ws => outE c T t b n Ws - mStar c T Fs Gs (oI c.B d t b) := by
+    rw [mStar_oI hc hF hG ht hb]
+    exact ToConst.of_toZero (fI_lim hc hF hG t b) hout
+  have hα : ToZero (M := K c.B d T + 1) fun n Ws =>
+      c.dl b (outE c T t b n Ws) - c.dl b (mStar c T Fs Gs (oI c.B d t b)) :=
+    toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hm L)
+  have h := close_smul (α := fun n Ws => c.dl b (outE c T t b n Ws))
+    (α' := fun _ _ => c.dl b (mStar c T Fs Gs (oI c.B d t b))) (X := eq c T q) (X' := iq c T Fs Gs q) hα
+    (bddInProb_const _) hq (msBdd_iq hc hF hG q hqPL)
   refine close_of_eq ?_ ?_ h
   · funext n Ws i; show c.dl b (aZ c T Ws i (eO c.B t b)) * _ = _; rw [aZ_out' Ws i hb]
-  · funext n Ws i; show c.dl b (idZ c T Fs Gs Ws i (eO c.B t b)) * _ = _; rw [idZ_out Ws i ht hb]
+  · funext n Ws i; show c.dl b (idZ c T Fs Gs Ws i (eO c.B t b)) * _ = _; rw [idZ_out Ws i hb]
 
 end Calc
 
@@ -138,8 +137,7 @@ abbrev ColsClose (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B) (B : ℕ) : Prop :
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
   (hcons : Consistent c T Fs Gs)
-  (hRS : GenX.RankStableG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K c.B d T))
-include hc hF hG hcons hRS
+include hc hF hG hcons
 
 lemma rowF_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) {b : ℕ} (hx : CQ c T Fs Gs fun u z => x1 c u z t b)
     (e : Fin (t * c.B + t * c.B + 1)) : CQ c T Fs Gs fun u z => rowF c t b u z e := by
@@ -191,7 +189,7 @@ lemma step_h1 {t : ℕ} (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs G
         refine CQ_sub ((hS t (Nat.lt_succ_self t)).1 j) (CQ_const_mul (CQ_vec (fun r => ?_) hL) _)
         refine CQ_div_const (CQ_sum_range _ fun b hb => ?_) _
         have hr := hS r (by have := r.isLt; omega)
-        refine CQ_mul_const (CQ_mul_bdd hc hF hG hRS (hr.2.2.2.2.2.2.1 b hb) (CQ_comp (hr.2.1 b hb) hc.dact)
+        refine CQ_mul_const (CQ_mul_bdd hc hF hG (hr.2.2.2.2.2.2.1 b hb) (CQ_comp (hr.2.1 b hb) hc.dact)
           (genPL_d1 hc r b) hBd0 fun u z => hBd _) _
   have hh1q : ∀ b < c.B, CQ c T Fs Gs fun u z => h1 c u z t b := by
     intro b _
@@ -203,7 +201,7 @@ lemma step_h1 {t : ℕ} (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs G
 /-- The forward outer event of slot (t, b) is close. -/
 lemma step_F {t b : ℕ} (hb : b < c.B) (hS : StepsClose c T Fs Gs t) (hx : CQ c T Fs Gs fun u z => x1 c u z t b) :
     CQ c T Fs Gs fun _ z => z (eF c.B t b) :=
-  close_fwd_event hc hF hG hRS hcons t b hb (rowF_coord_close hc hF hG hcons hRS hS hx)
+  close_fwd_event hc hF hG hcons t b hb (rowF_coord_close hc hF hG hcons hS hx)
 
 /-- v_t is close once the columns below the stage are. -/
 lemma step_vv {t : ℕ} (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs Gs (sI c.B d t)) :
@@ -227,14 +225,14 @@ lemma step_mid {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hS : StepsClose c T Fs
   have hout : ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) :=
     avg_close (X := eq c T fun u z => vv c u z t) (X' := iq c T Fs Gs fun u z => vv c u z t)
       (Y := eq c T fun u z => c.act (h2 c u z t b)) (Y' := iq c T Fs Gs fun u z => c.act (h2 c u z t b))
-      hv (CQ_comp hh2 hc.act) (msBdd_iq hc hF hG hRS _ (genPL_vv hc t)) (fun _ _ _ => hBa _)
+      hv (CQ_comp hh2 hc.act) (msBdd_iq hc hF hG _ (genPL_vv hc t)) (fun _ _ _ => hBa _)
   have hgV : CQ c T Fs Gs (fun u z => c.dl b (z (eO c.B t b)) * c.act (h2 c u z t b)) :=
-    CQ_dl_mul hc hF hG hRS ht hb hout (CQ_comp hh2 hc.act) (genPL_comp (genPL_h2 hc t b) hc.act)
+    CQ_dl_mul hc hF hG ht hb hout (CQ_comp hh2 hc.act) (genPL_comp (genPL_h2 hc t b) hc.act)
   have hdd : CQ c T Fs Gs (fun u z => dd c u z t b) := by
     have he : (fun u z => dd c u z t b) = fun u z => c.dl b (z (eO c.B t b)) * (vv c u z t * c.dact (h2 c u z t b)) := by
       funext u z; unfold dd; ring
     rw [he]
-    exact CQ_dl_mul hc hF hG hRS ht hb hout (CQ_mul_bdd hc hF hG hRS hv (CQ_comp hh2 hc.dact) (genPL_vv hc t) hBd0
+    exact CQ_dl_mul hc hF hG ht hb hout (CQ_mul_bdd hc hF hG hv (CQ_comp hh2 hc.dact) (genPL_vv hc t) hBd0
       fun u z => hBd _) (genPL_mul (genPL_vv hc t) (genPL_comp (genPL_h2 hc t b) hc.dact))
   exact ⟨hh2, hout, hgV, hdd⟩
 
@@ -246,22 +244,22 @@ lemma steps_close : ∀ t ≤ T + 1, ColsClose c T Fs Gs (sI c.B d t) → StepsC
       intro ht hcol
       have hcol' : ColsClose c T Fs Gs (sI c.B d t) := fun s hs => hcol s (lt_of_lt_of_le hs (sI_mono (by omega)))
       have hS := ih (by omega) hcol'
-      obtain ⟨hhh, hh1, hx⟩ := step_h1 hc hF hG hcons hRS hS hcol'
-      have hv := step_vv hc hF hG hcons hRS hS hcol'
+      obtain ⟨hhh, hh1, hx⟩ := step_h1 hc hF hG hcons hS hcol'
+      have hv := step_vv hc hF hG hcons hS hcol'
       have hmid : ∀ b < c.B, CQ c T Fs Gs (fun u z => h2 c u z t b) ∧
           ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) ∧
           CQ c T Fs Gs (fun u z => c.dl b (z (eO c.B t b)) * c.act (h2 c u z t b)) ∧
           CQ c T Fs Gs (fun u z => dd c u z t b) := fun b hb =>
-        step_mid hc hF hG hcons hRS (by omega) hb hS
+        step_mid hc hF hG hcons (by omega) hb hS
           (fun s hs => hcol s (lt_of_lt_of_le hs (by have := fI_succ_le (B := c.B) (d := d) (r := t) (s := t) (b := b) le_rfl hb; unfold oI fI at *; omega)))
-          (step_F hc hF hG hcons hRS hb hS (hx b hb)) hv
+          (step_F hc hF hG hcons hb hS (hx b hb)) hv
       have hzb : ∀ b < c.B, CQ c T Fs Gs (fun _ z => z (eB c.B t b)) := fun b hb =>
-        close_bwd_event hc hF hG hRS hcons t b hb (rowG_coord_close hc hF hG hcons hRS hS (hmid b hb).2.2.2)
+        close_bwd_event hc hF hG hcons t b hb (rowG_coord_close hc hF hG hcons hS (hmid b hb).2.2.2)
       intro r hr
       rcases (show r < t ∨ r = t by omega) with h | rfl
       · exact hS r h
       · refine ⟨hhh, hh1, hx, fun b hb => (hmid b hb).1, hv, fun b hb => (hmid b hb).2.2.2, fun b hb => ?_, ?_,
-          fun b hb => step_F hc hF hG hcons hRS hb hS (hx b hb), hzb, fun b hb => (hmid b hb).2.1⟩
+          fun b hb => step_F hc hF hG hcons hb hS (hx b hb), hzb, fun b hb => (hmid b hb).2.1⟩
         · exact CQ_sub (hcol (bI c.B d r b) (bI_lt_sI (Nat.lt_succ_self r) hb))
             (CQ_const_mul (hzb b hb) c.η)
         · have : (fun u z => gV c u z r) = fun u z =>
@@ -287,8 +285,8 @@ theorem input_close {k : ℕ} (hk : k < K c.B d T) (hcol : ColsClose c T Fs Gs k
       by_contra hcon
       have : (T + 1) * c.B ≤ t * c.B := Nat.mul_le_mul_right c.B (by omega)
       omega
-    have hS := steps_close hc hF hG hcons hRS t (Nat.le_succ_of_le htT) fun s hs => hcol s (by have := sI_le_fI (B := c.B) (d := d) t b; omega)
-    exact (step_h1 hc hF hG hcons hRS hS fun s hs => hcol s (by have := sI_le_fI (B := c.B) (d := d) t b; omega)).2.2 b hbB
+    have hS := steps_close hc hF hG hcons t (Nat.le_succ_of_le htT) fun s hs => hcol s (by have := sI_le_fI (B := c.B) (d := d) t b; omega)
+    exact (step_h1 hc hF hG hcons hS fun s hs => hcol s (by have := sI_le_fI (B := c.B) (d := d) t b; omega)).2.2 b hbB
   by_cases h2 : d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 2
   · have he : (fun u z => phiRow c k u z) = fun u z => dd c u z t b := by
       funext u z; unfold phiRow; rw [if_neg h0, if_pos h2]
@@ -301,26 +299,26 @@ theorem input_close {k : ℕ} (hk : k < K c.B d T) (hcol : ColsClose c T Fs Gs k
       omega
     have hs := sI_le_fI (B := c.B) (d := d) t b
     have hcol1 : ColsClose c T Fs Gs (sI c.B d t) := fun s hs' => hcol s (by unfold fI bI at *; unfold sI at *; omega)
-    have hS := steps_close hc hF hG hcons hRS t (Nat.le_succ_of_le htT) hcol1
-    obtain ⟨-, -, hx⟩ := step_h1 hc hF hG hcons hRS hS hcol1
-    exact (step_mid hc hF hG hcons hRS htT hbB hS (fun s hs' => hcol s (by unfold oI at hs'; unfold bI at hkt; omega))
-      (step_F hc hF hG hcons hRS hbB hS (hx b hbB)) (step_vv hc hF hG hcons hRS hS hcol1)).2.2.2
+    have hS := steps_close hc hF hG hcons t (Nat.le_succ_of_le htT) hcol1
+    obtain ⟨-, -, hx⟩ := step_h1 hc hF hG hcons hS hcol1
+    exact (step_mid hc hF hG hcons htT hbB hS (fun s hs' => hcol s (by unfold oI at hs'; unfold bI at hkt; omega))
+      (step_F hc hF hG hcons hbB hS (hx b hbB)) (step_vv hc hF hG hcons hS hcol1)).2.2.2
   · have he : (fun u z => phiRow c k u z) = fun _ _ => 1 := by
       funext u z; unfold phiRow; rw [if_neg h0, if_neg h2]
     rw [he]; exact CQ_const 1
 
 /-- **Every G-var of the executed program is close to the ideal one.** -/
 theorem gvars_close : ColsClose c T Fs Gs (K c.B d T) := by
-  have h := gvars_msClose' (aMat c.B d T) (aTr d) (Xexec c) (idX c Fs Gs) (K c.B d T) fun k hk hprev => by
+  have h := gvars_msClose' (aMat c.B d T) (aTr d) (Xexec c) (idX c T Fs Gs) (K c.B d T) fun k hk hprev => by
     have hcol : ColsClose c T Fs Gs k := fun s hs => by
       have := hprev ⟨s, by omega⟩ hs
       refine close_of_eq ?_ ?_ this <;> funext n Ws i
       · show eg _ s = _; simp only [eg, dif_pos (show s < K c.B d T by omega)]
       · show eg _ s = _; simp only [eg, dif_pos (show s < K c.B d T by omega)]
-    have hin := input_close hc hF hG hcons hRS hk hcol
+    have hin := input_close hc hF hG hcons hk hcol
     refine close_of_eq ?_ ?_ hin
     · funext n Ws j; exact (xin_Xexec c T Ws hk.le j)
-    · funext n Ws j; exact (xin_ideal c T Fs Gs Ws hk.le j)
+    · funext n Ws j; exact (xin_ideal c T Fs Gs Ws hk j)
   intro s hs
   refine close_of_eq ?_ ?_ (h ⟨s, hs⟩) <;> funext n Ws i
   · show eg _ s = _; simp only [eg, dif_pos hs]
@@ -328,8 +326,8 @@ theorem gvars_close : ColsClose c T Fs Gs (K c.B d T) := by
 
 /-- Everything of steps ≤ T is close. -/
 theorem stepClose_all {t : ℕ} (ht : t ≤ T) : StepClose c T Fs Gs t := by
-  have hcols := gvars_close hc hF hG hcons hRS
-  have hS := steps_close hc hF hG hcons hRS (t + 1) (by omega) fun s hs => hcols s (lt_of_lt_of_le hs (sI_mono (by omega)))
+  have hcols := gvars_close hc hF hG hcons
+  have hS := steps_close hc hF hG hcons (t + 1) (by omega) fun s hs => hcols s (lt_of_lt_of_le hs (sI_mono (by omega)))
   exact hS t (Nat.lt_succ_self t)
 
 end Ind

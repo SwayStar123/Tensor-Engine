@@ -21,8 +21,6 @@ namespace TensorEngine
 #print axioms adam_batch_tanh_weighted_identity_holds
 #print axioms adam_batch_tanh_weighted_limit_identity_holds
 #print axioms adam_batch_cancel_pivot_zero_identity_holds
-#print axioms adam_batch_tanh_repeated_identity_holds
-#print axioms adam_batch_tanh_repeated_avg_identity_holds
 #print axioms Programs.AdamBatch.gram_witness_det
 #print axioms Programs.AdamBatch.signDistinct_of_gram
 #print axioms Programs.AdamBatch.DiagInputs.signDistinct
