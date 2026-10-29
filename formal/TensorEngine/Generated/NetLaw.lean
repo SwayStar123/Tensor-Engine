@@ -230,11 +230,10 @@ def batch_mlp_t_steps_network_law_identity : Prop :=
       (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ ((c.netRun θ t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
-/-- The output conclusion of `batch_relu_mlp_t_steps` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = 1[· > 0]. Same hypotheses, including the conditional ones: every ℓ'_b Lipschitz, the program's nondegeneracy (`NonDegenerateG`) and no atom at the kinks (`KinksOK`), which are assumed, not proved, as in `batch_relu_mlp_t_steps`. Then on every batch or evaluation input the output converges in probability to f*_(tP+b). relu' is measurable, which is all the transfer needs.
+/-- The output conclusion of `batch_relu_mlp_t_steps` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = 1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed, not proved, as in `batch_relu_mlp_t_steps`); no pivot hypothesis. Then on every batch or evaluation input the output converges in probability to f*_(tP+b). relu' is measurable, which is all the transfer needs.
     Used by: the output limit of `batch_relu_mlp_t_steps` for the network's own iid-Gaussian initialization. -/
 def batch_relu_mlp_t_steps_network_law_identity : Prop :=
   ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
-    Programs.GenX.NonDegenerateG c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K →
     Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
     ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |BatchLimit.netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1 (c.netRun θ t).2.2 (c.inp b)

@@ -50,6 +50,20 @@ lemma vF_tMo_eq {n : ℕ} (Ws : Idx (c.K + 1) n → ℝ) {s : ℕ} (hs : s < c.n
   (c.h2F_congr2 _ _ _ _ s hs (fun _ _ => rfl)
     (fun b hb => eg_mom (fun b => momF c.tPsi (c.tG Ws) b) (hb.trans (c.fIdx_lt_K hs)))).2
 
+/-- Averages of φ of a trained quantity X converge when those of φ(Q) at the executed rows and the empirical moments
+    do, X being Q at the executed rows and moments (`tState_out`). -/
+lemma trained_congr {φ : ℝ → ℝ} {Q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} {X : (n : ℕ) → (Idx (c.K + 1) n → ℝ) → Fin n → ℝ} {L : ℝ}
+    (hX : ∀ n Ws i, X n Ws i = Q (c.tRw Ws i) (c.tMo Ws))
+    (hQ : ∀ n (Ws : Idx (c.K + 1) n → ℝ) i,
+      Q (c.tRw Ws i) (eg fun b : Fin c.K => momF c.tPsi (c.tG Ws) b) = Q (c.tRw Ws i) (c.tMo Ws))
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (Q (c.tRw Ws i)
+        (eg fun b : Fin c.K => momF c.tPsi (c.tG Ws) b))) / n - L|}) atTop (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (X n Ws i)) / n - L|}) atTop (𝓝 0) :=
+  fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => by
+    congr 1
+    ext Ws
+    simp only [Set.mem_ofPred_eq, hX, hQ])
+
 lemma avgStab_phi_Q {B : ℝ} {φ : ℝ → ℝ} (hφ : Lip φ) (Q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ)
     (hQ : ∀ m0 : Fin c.K → ℝ, MsStab (fun (m u : Fin c.K → ℝ) => Q (eg u) (eg m)) m0)
     (m0 : Fin c.K → ℝ) : AvgStab (fun (m u : Fin c.K → ℝ) => φ (Q (eg u) (eg m))) m0 :=
@@ -87,28 +101,22 @@ theorem trained_avg_limit_free {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB 
     (∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
       - ∫ ξ, φ (c.vF (eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(stdPi c.K)|}) atTop (𝓝 0)) := by
   have hs : t * c.P + b < c.nb := c.sub_lt_nb ht hb
-  refine ⟨fun ε hε => ?_, fun ε hε => ?_, fun ε hε => ?_⟩
+  have hO := fun n (Ws : Idx (c.K + 1) n → ℝ) => c.tState_out Ws ht hb
+  refine ⟨?_, ?_, ?_⟩
   · have h := avg_limit_gen ha hd hB hl hφ (fun u m => c.h1F u m (t * c.P + b))
-      (fun m0 => msStab_h1F ha hd hB m0 (t * c.P + b)) ε hε
-    refine h.congr' (Eventually.of_forall fun n => ?_)
-    congr 1
-    ext Ws
-    simp only [Set.mem_setOf_eq]
-    simp only [h1F_tMo_eq Ws hs, (c.tState_out Ws ht hb).2.1]
+      (fun m0 => msStab_h1F ha hd hB m0 (t * c.P + b))
+    exact trained_congr (X := fun n Ws i => netH1 (c.tState Ws t).1 (c.inp b) i)
+      (Q := fun u m => c.h1F u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.1 i) (fun n Ws i => h1F_tMo_eq Ws hs i) h
   · have h := avg_limit_gen ha hd hB hl hφ (fun u m => c.h2F u m (t * c.P + b))
-      (fun m0 => msStab_h2F ha hd hB (fun b => (hl b).continuous) m0 (t * c.P + b)) ε hε
-    refine h.congr' (Eventually.of_forall fun n => ?_)
-    congr 1
-    ext Ws
-    simp only [Set.mem_setOf_eq]
-    simp only [h2F_tMo_eq Ws hs, (c.tState_out Ws ht hb).2.2.1]
+      (fun m0 => msStab_h2F ha hd hB (fun b => (hl b).continuous) m0 (t * c.P + b))
+    exact trained_congr (X := fun n Ws i => netH2 c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)
+      (Q := fun u m => c.h2F u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.2.1 i) (fun n Ws i => h2F_tMo_eq Ws hs i) h
   · have h := avg_limit_gen ha hd hB hl hφ (fun u m => c.vF u m (t * c.P + b))
-      (fun m0 => msStab_vF ha hd hB (fun b => (hl b).continuous) m0 (t * c.P + b)) ε hε
-    refine h.congr' (Eventually.of_forall fun n => ?_)
-    congr 1
-    ext Ws
-    simp only [Set.mem_setOf_eq]
-    simp only [vF_tMo_eq Ws hs, (c.tState_out Ws ht hb).2.2.2]
+      (fun m0 => msStab_vF ha hd hB (fun b => (hl b).continuous) m0 (t * c.P + b))
+    exact trained_congr (X := fun n Ws i => (c.tState Ws t).2.2 i) (Q := fun u m => c.vF u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.2.2 i) (fun n Ws i => vF_tMo_eq Ws hs i) h
 
 end Cfg
 

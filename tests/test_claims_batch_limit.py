@@ -22,7 +22,7 @@ import torch
 from tensor_engine import SGD, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_EXECUTED_FREE,
                                   BATCH_MLP_T_STEPS_FREE, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TRAINED_AVERAGES,
-                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_MLP_T_STEPS)
+                                  BATCH_MLP_TANH_WEIGHTED, BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
@@ -233,7 +233,7 @@ def _inputs_case(T=2):
 def test_claims_statements():
     for claim in (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                   BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS,
-                  BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED):
+                  BATCH_RELU_TRAINED_AVERAGES, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED):
         assert claim.terms == () and claim.lean_scaling is None
     # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
     for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
@@ -244,12 +244,17 @@ def test_claims_statements():
         assert "relu is excluded" in text
     assert "`batch_mlp_t_steps_network_law`" in BATCH_MLP_T_STEPS_EXECUTED_FREE.statement
     assert "evaluation" in BATCH_MLP_T_STEPS_EXECUTED.statement
-    # the relu theorem is conditional: ND and KO are hypotheses, and what remains is said
+    # the relu theorems are conditional on KO only; ND enters only the every-degree conclusion
     ident = BATCH_RELU_MLP_T_STEPS.lean_identity
-    assert "NonDegenerateG" in ident and "KinksOK" in ident and "→" in ident.split("KinksOK")[1]
+    assert "KinksOK" in ident and "→" in ident.split("KinksOK")[1]
+    assert ident.index("NonDegenerateG") > ident.index("Limits.PseudoLipschitz f L 1")
+    assert "Limits.PseudoLipschitz f L p" in ident.split("NonDegenerateG")[1]
+    ident = BATCH_RELU_TRAINED_AVERAGES.lean_identity
+    assert "KinksOK" in ident and "NonDegenerate" not in ident and "Programs.GenX.Lip φ" in ident
     assert "ASSUMED, not proved" in BATCH_RELU_MLP_T_STEPS.statement and "NOT proved here" in BATCH_RELU_MLP_T_STEPS.statement
-    assert "checked numerically only" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "checks it numerically at its two runs" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
     assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
+    ident = BATCH_RELU_MLP_T_STEPS.lean_identity
     assert "Lip c.act" not in ident and "pwFun c.tPhiE = c.tPhi" in ident
     assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz φ" in BATCH_MLP_TRAINED_AVERAGES.statement
     ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
@@ -465,21 +470,37 @@ def test_batch_limit_numeric():
     assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
 
 
+def _kink_mass(cfg, delta, samples=60_000):
+    """max over s of P(|h1_s| < δ) and of P(|h2_s| < δ) under the limit row map: the kink arguments of the relu program
+    (`KinksOK`: no atom at 0). Without an atom it shrinks like δ; an atom of mass p keeps it ≥ p."""
+    prog = _prog(cfg, np, "relu")
+    z, m = _limit_m(prog[:5], samples=samples, seed=0)[2:]
+    h1, h2 = prog[5][:2]
+    return np.array([[float(np.mean(np.abs(h(z, m, s)) < d)) for d in delta] for h in (h1, h2) for s in range(cfg.nb)])
+
+
 def _w_uses(cfg):
     return [cfg.f_idx(s) for s in range(cfg.nb)] + [cfg.b_idx(s) for s in range(cfg.N) if s % cfg.P < cfg.B]
 
 
 def test_relu_batch_limit_numeric():
-    """`batch_relu_mlp_t_steps` (conditional on ND and KO): for generic inputs the limit pivots of every use of W are
-    positive (ND, numerically) and the executed relu program approaches the limit, as for tanh. For a REPEATED input the
-    pivot of the second forward use is zero (ND fails: the repeated input has the same relu(h1) as the first), which the
-    tanh theorem `batch_mlp_t_steps_free` does not need."""
+    """`batch_relu_mlp_t_steps` / `batch_relu_trained_averages` (conditional on KO): for generic inputs the limit pivots
+    of every use of W are positive and the executed relu program approaches the limit, as for tanh. For a REPEATED input
+    (same label, so the step moves the outputs) the pivot of the second forward use is zero (ND fails: the repeated
+    input has the same relu(h1) as the first), and the executed program still approaches the limit: the theorem needs no
+    pivot hypothesis. At both runs KO holds numerically: the limit mass of every kink argument near 0 shrinks like δ."""
     cfg = _limit_case()
     L, target, errs = _limit_errors(cfg, "relu")
     assert min(L[k, k] for k in _w_uses(cfg)) > 0.05, {k: L[k, k] for k in _w_uses(cfg)}
     assert np.max(np.abs(target[3:6] - target[:3])) > 0.1
     assert np.all(errs[-1] < 0.25), (errs, target)
     assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
-    rep = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=1, eta=2.0)
-    Lr = _limit_m(_prog(rep, np, "relu")[:5], samples=20_000, seed=0)[1]
+    rep = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, 1.0], E=1, T=1, eta=2.0)
+    Lr, target_r, errs_r = _limit_errors(rep, "relu")
     assert Lr[rep.f_idx(1), rep.f_idx(1)] < 1e-5 and Lr[rep.f_idx(0), rep.f_idx(0)] > 0.1
+    assert np.max(np.abs(target_r[3:6] - target_r[:3])) > 0.3, target_r    # measured 0.61
+    assert np.all(errs_r[-1] < 0.25), (errs_r, target_r)
+    assert errs_r[-1].mean() < 0.7 * errs_r[0].mean(), (errs_r, target_r)
+    for c in (cfg, rep):
+        mass = _kink_mass(c, (0.1, 0.01, 0.001))
+        assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass       # measured ratio ≈ 0.1
