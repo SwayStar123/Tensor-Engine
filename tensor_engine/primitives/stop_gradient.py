@@ -10,8 +10,11 @@ No claim: every rule is the identity (``passthrough``) or empty (the backward).
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .. import rules
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive, Sums, forward_homogeneous
 
 
@@ -54,8 +57,9 @@ class StopGradient(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Stat, StepRule
-        return StepRule(lambda g: (Stat(0.0),), abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
+        from ..step_constants import StepRule
+        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
+                        abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
 
     # ----- structural zeros ------------------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -70,7 +74,19 @@ class StopGradient(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def constants(self, op, step):
+        return step.constants[0]
+
+    def demand(self, op, step, out):
+        return [step.none(0)], None         # detached
+
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        return scaled(xs[0])                          # the identity forward
+
     def run(self, op, xs, w, ctx):
         return xs[0].detach()
 

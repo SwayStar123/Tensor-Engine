@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
@@ -599,3 +600,59 @@ def test_update_null_tests_run_on_the_update_sums(opt):
     rows = compare(g, d, rules, opt, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                    test_updates=True)
     assert [str(r) for r in _bad(rows)] == []
+
+
+def _clamped_l2_graph(over_width: bool, clamp: bool = True, zero_init: bool = False) -> Graph:
+    """x -> W_in (width) -> l2 clamped at eps = 100 (above its base-width norm) over the width dim (or, competing, over
+    the fixed output dim) -> W_out; unclamped: eps = 0."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), n, "W_in", zero_init=zero_init)
+    if over_width:
+        h = g.norm(h, "nrm", gain=False, kind="l2", eps=100.0 if clamp else 0.0, clamp=clamp)
+    y = g.linear(h, d_out, "W_out")
+    if not over_width:
+        y = g.norm(y, "nrm", gain=False, kind="l2", eps=100.0 if clamp else 0.0, clamp=clamp)
+    g.loss(y)
+    return g
+
+
+def test_clamped_l2_limit_follows_the_unclamped_map_where_its_norm_grows():
+    """The norm of the width-dim entries grows like r^1/2, so the clamp at the fixed eps never binds in the limit: it is
+    the eps = 0 normaliser's (`F.normalize` over a feature axis), although the clamp binds at the base width."""
+    traces = []
+    for clamp in (True, False):
+        g = _clamped_l2_graph(over_width=True, clamp=clamp)
+        d = derive_for(g, SGD)
+        model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+        traces.append(model.train(TOKENS, TARGETS, 1))
+    clamped, plain = traces
+    for key in (("nrm", 0), ("W_in", 0), ("W_out", 0)):
+        assert plain.movement_rms(key, 0, 1, 8) > 0
+        assert clamped.movement_rms(key, 0, 1, 8) == pytest.approx(plain.movement_rms(key, 0, 1, 8), rel=1e-9)
+        assert clamped.values[0][key].value_rms(8) == pytest.approx(plain.values[0][key].value_rms(8), rel=1e-9)
+
+
+@pytest.mark.parametrize(("over_width", "zero_init"), [(False, False), (True, True)])
+def test_clamped_l2_limit_rejects_a_norm_that_does_not_grow(over_width, zero_init):
+    """Over the fixed output dim the norm is Theta(1), and a zero-initialised input has no leading order: the clamp at
+    eps competes with it."""
+    g = _clamped_l2_graph(over_width=over_width, zero_init=zero_init)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    with pytest.raises(NotImplementedError, match="clamp may bind"):
+        model.train(TOKENS, TARGETS, 1)
+
+
+@pytest.mark.parametrize("kind", ["l2", "rms", "layer"])
+def test_tp_limit_rejects_a_norm_over_executed_axes(kind):
+    """A norm over the batch and positions (BatchNorm's statistics, or an l2 over them)."""
+    g = Graph()
+    d_in, n = g.dim("in"), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
+    g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"))
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    with pytest.raises(NotImplementedError, match="reduces executed axes"):
+        model.train(TOKENS, TARGETS, 1)

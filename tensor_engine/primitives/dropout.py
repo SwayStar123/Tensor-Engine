@@ -25,7 +25,9 @@ from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
 from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive, Sums
+from .dependence import pointwise
 
 PER = ("coordinate", "example")
 
@@ -121,7 +123,20 @@ class Dropout(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source
 
+    def constants(self, op, step):
+        return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None     # a kept entry's mask is not structural: any entry may be kept
+
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
+        return scaled(xs[0], 1 / (1 - rate(op, ctx)) if ctx.training else 1.0)
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if not ctx.training:
@@ -167,14 +182,14 @@ class Dropout(Primitive):
 
         def masked(stat):
             """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
-            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so their correlation is
-            multiplied by q (the diagonal stays 1)."""
+            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so against the variances
+            (each divided by q) it is multiplied by q, and each position's variance stays its share."""
             u = sc.uses_of(stat)
-            within = q * u.within + (1.0 - q) * np.eye(sc.seq_len)
-            across = q * u.across
+            within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
+            across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across))
+                           uses=Uses(within, across), score_rows=None)
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses)
 

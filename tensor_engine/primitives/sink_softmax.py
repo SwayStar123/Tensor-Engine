@@ -26,8 +26,9 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, RegimeRead
-from .softmax import MASKS, softmax_keys
+from ..lipschitz import OpBound, const
+from .base import Primitive, RegimeRead, finite_keys
+from .softmax import MASKS, readable, softmax_keys
 
 
 class SinkSoftmax(Primitive):
@@ -111,6 +112,9 @@ class SinkSoftmax(Primitive):
     def visible_keys(self, op):
         return op.attrs["keys"]
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
+
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
@@ -126,6 +130,23 @@ class SinkSoftmax(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
+        # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
+        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
+                       keys=finite_keys(op, ctx), also={"max": const(1.0)})
+
+    def constants(self, op, step):
+        from .dependence import softmax_constants
+        return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
+
+    def demand(self, op, step, out):
+        # the sink logit (one per lead index) in the denominator keeps a lone readable key from being a constant 1
+        from .dependence import reduce_to, softmax_rows
+        finite = readable(op.attrs["mask"], step.constants[0])
+        rows = (out & finite).any(2)
+        return [softmax_rows(out, finite, 2, sink=True)], reduce_to(rows, step.w_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

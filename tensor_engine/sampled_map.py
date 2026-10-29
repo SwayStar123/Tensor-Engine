@@ -5,7 +5,7 @@ correlation map f(rho) = E<u(A), u(B)> (normalised outputs, A, B jointly Gaussia
 rho) to ~1e-4: its statistic's null sd is ~sqrt(2 / D), and an error e in f moves the null mean by up to
 (map sensitivity, ~4-6) x e. Most transforms state an exact or adequate map (`calculus.Transform.
 correlation_map`). Where a transform's stated map is approximate at a given shape, it names its stateless
-direction (`calculus.Transform.null_map_sampler`: orthogonalisation, whose higher-chaos part is tabulated at
+direction (`calculus.Transform.null_map_sampler`, e.g. orthogonalisation, whose higher-chaos part is tabulated at
 one shape and off by 1-3% at 32 x 32, 32 x 96, 128 x 344), and the map is measured here: the executed
 function on Gaussian pairs, the null's own input distribution (a numerical expectation, no data).
 """

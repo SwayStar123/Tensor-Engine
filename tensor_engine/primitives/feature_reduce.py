@@ -9,6 +9,7 @@ from ..assumptions import Stated
 from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..lipschitz import OpBound, const
 from .base import Primitive, passes
 
 
@@ -140,6 +141,22 @@ class FeatureReduce(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # |c sum_j x_j| <= c sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c = 1 / m for a mean), so
+        # ms(y) <= c^2 m ms(x) n_in / n_out; an entry is at most c m max |x|
+        x, m = xs[0], ctx.numel(op.attrs["over"])
+        c = 1 / m if op.attrs["operation"] == "mean" else 1.0
+        k = c * math.sqrt(m * ctx.numel(op.inputs[0].dims) / ctx.numel(op.output.dims))
+        return OpBound(("rms",), (const(k),), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
+
+    def constants(self, op, step):
+        from .dependence import reduced_constants
+        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
+
+    def demand(self, op, step, out):
+        from .dependence import reduction
+        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
         fn = getattr(xs[0], op.attrs["operation"])

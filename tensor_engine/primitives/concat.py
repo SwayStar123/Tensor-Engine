@@ -1,22 +1,28 @@
 """Concatenate feature axes, or concatenate a recorded physical batch, position, or spatial axis."""
 from __future__ import annotations
 
+import math
+
+import numpy as np
+
 from .. import provenance, rules
 from ..assumptions import GradientScale
 from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import SHIFTS, Primitive, Sums, passes, visible_keys
+from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, trailing
+from .base import SHIFTS, Primitive, Sums, UnsupportedFirstStepError, passes, visible_keys
+from .dependence import Gather
 
 
-class Concat(Primitive):
+class Concat(Gather, Primitive):
     kind = "concat"
     affine = True
     joins_operands = True
     first_step_excluded = (
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
-        "position axis: needs the joint cross-part-use law and the changed position count"
+        "position axis with several parts carrying signal: needs the joint cross-part-use law and the changed position count"
     )
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
@@ -123,6 +129,33 @@ class Concat(Primitive):
         return out
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # checks its axes
+
+    def lipschitz(self, op, xs, weight, ctx):
+        norms = {x.norm for x in xs}
+        if op.attrs.get("along") == "positions":
+            # the parts' slots side by side: a per-slot norm is the parts' largest (the change at most their sum);
+            # along a pairwise tensor's keys its key sums add
+            keys = None if any(x.keys is None for x in xs) else sum(x.keys for x in xs)
+            if norms == {"keys_l1"}:
+                return OpBound(("keys_l1",) * len(xs), (const(1.0),) * len(xs), sum(x.size for x in xs),
+                               "keys_l1", keys=keys)
+            norm = norms.pop() if len(norms) == 1 and "keys_l1" not in norms else "rms"
+            return OpBound((norm,) * len(xs), (const(1.0),) * len(xs), largest(*(x.size_in(norm) for x in xs)), norm,
+                           keys=keys, also={"max": largest(*(x.size_in("max") for x in xs))})
+        if any(trailing(t) != feature_axes(t) for t in (*op.inputs, op.output)):
+            return no_rule(op, "no bound derived: it joins the trailing axes, which a layout places elsewhere than "
+                               "the features")
+        # the parts' slots joined: ms = sum_i n_i ms_i / n, so RMS <= sum_i sqrt(n_i / n) RMS_i; entries are the parts'
+        top = largest(*(x.size_in("max") for x in xs))
+        if norms == {"max"}:
+            return OpBound(("max",) * len(xs), (const(1.0),) * len(xs), top, "max", keys=xs[0].keys)
+        n = ctx.numel(op.output.dims)
+        share = [math.sqrt(ctx.numel(t.dims) / n) for t in op.inputs]
+        size = sum(s * x.size_in("rms") for s, x in zip(share, xs))
+        return OpBound(("rms",) * len(xs), tuple(map(const, share)), size, keys=xs[0].keys, also={"max": top})
+
     def run(self, op, xs, w, ctx):
         import torch
         if op.attrs.get("along") == "positions":
@@ -142,6 +175,38 @@ class Concat(Primitive):
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
+
+    def first_step(self, op, xs, y, sc):
+        if op.attrs.get("along") != "positions":
+            return super().first_step(op, xs, y, sc)
+        from ..step_constants import StepRule, restrict_gradient
+        from ..use_kernels import Uses
+        extents = [x.positions for x in xs]
+        if any(n is None for n in extents):
+            raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
+        total = sum(extents)
+        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
+        if sum(e > 1e-12 for e in energy) > 1:
+            raise UnsupportedFirstStepError(
+                self.kind, op, "position axis needs the joint cross-part-use law and the changed position count")
+        within = np.zeros((total, total))
+        across = np.zeros_like(within)
+        offset = 0
+        for x, n, e in zip(xs, extents, energy):
+            if e > 1e-12:
+                u = sc.uses_of(x)
+                factor = total / n
+                within[offset:offset + n, offset:offset + n] = factor * u.within
+                across[offset:offset + n, offset:offset + n] = factor * u.across_matrix
+            offset += n
+        uses = Uses(within, across)
+
+        def backward(g):
+            starts = np.cumsum([0, *extents[:-1]])
+            return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n)
+                         for start, n in zip(starts, extents))
+        rms = (sum(energy) / total) ** 0.5
+        return StepRule(backward, uses=uses, positions=total, rms=rms)
 
     limit_masked = True
 

@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import KEYS, POSITION, Accumulation, Primitive, Sums, count_attrs, derived_factor, finite_keys, passes
+from ..lipschitz import OpBound, least
+from .base import (KEYS, POSITION, Accumulation, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
+                   derived_factor, finite_keys, passes)
+
+
+INDEPENDENT_ROWS = Stated(
+    "independent contraction rows",
+    "first-step covariances of a contraction's operand gradients when its gradient has no softmax row moments (linear "
+    "attention, a soft-capped score, a score read by several paths): rows independent on both operands' position axes, "
+    "the key side's loss kernel its own covariance")
 
 
 class Contract(Primitive):
@@ -147,6 +158,32 @@ class Contract(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
+    def lipschitz(self, op, xs, weight, ctx):
+        # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
+        # l2 norm is at most the slot's, sqrt(N) RMS, or sqrt(n) max); a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
+        c, n = abs(ctx.factor(op)), math.sqrt(ctx.numel(op.attrs["over"]))
+        n_slot = math.sqrt(ctx.numel(op.inputs[0].dims))
+        a, b =(least(n_slot * x.size_in("rms"), n * x.size_in("max")) for x in xs)
+        return OpBound(("rms", "rms"), (c * n_slot * b, c * n_slot * a), c * a * b, "max",
+                       keys=finite_keys(op, ctx))
+
+    def constants(self, op, step):
+        import torch
+        from .dependence import einsum
+        n = len(op.attrs["over"])
+        q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
+        return torch.where(einsum("bq...d,bk...d->bqk...", q, k), float("nan"), 0.0).to(torch.float64)
+
+    def demand(self, op, step, out):
+        # scores (batch, queries, keys, *lead) = sum over the contracted features of q k: each factor is read where the
+        # other is not an exact zero
+        from .dependence import einsum, reduce_to
+        n = len(op.attrs["over"])
+        q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
+        dq = einsum("bqk...,bk...d->bq...d", out, k)
+        dk = einsum("bqk...,bq...d->bk...d", out, q)
+        return [reduce_to(m.reshape(*m.shape[:-1], *s[len(s) - n:]), s) for m, s in zip((dq, dk), step.shapes)], None
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
@@ -171,24 +208,43 @@ class Contract(Primitive):
         # _QUERIES, independent keys); the position average of the row sums is that of the column sums
         a, b = xs
         queries = sc.seq_len
-        keys = finite_keys(op, sc.ctx, queries)
+        keys = finite_keys(op, sc.ctx)
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
-        # the gradient of the keys sums to zero over the positions when the score gradient's rows sum to zero along the keys:
-        # Sum_s dk_s = f Sum_t (Sum_s dS_ts) q_t = 0, i.e. pair correlation -1 / (T - 1) between two keys' gradients
-        summed_to_zero = Uses(equicorrelated(keys, -1.0 / (keys - 1) if keys > 1 else 0.0), 0.0)
 
         # the other operand acts on each operand as a random map, block-diagonal over the free dims (heads): the Jacobian's
         # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
         sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
 
         def passed(g, other, uses, fan_in):
-            return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean, rho_across=uses.across,
-                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in),
-                           positions=uses.seq)
-        return StepRule(lambda g: (passed(g, b, query_independent, sizes[0]),
-                                   passed(g, a, summed_to_zero if g.rows_sum_zero else key_independent, sizes[1])),
-                        positions=queries)
+            return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean,
+                           rho_across=uses.across_mean,
+                           uses=uses, mixed=True, inv_width=wishart_inv_width(g.inv_width, fan_in),
+                           positions=uses.seq, score_rows=None)
+
+        def through_rows(g, other, transport, fan_in):
+            # a score gradient's rows (`softmax.ScoreRows`) carry its query-row correlations (signals, loss kernel) to an
+            # operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
+            raw = transport(sc.uses_of(g).within)
+            scale = float(np.diag(raw).mean())
+            if scale <= 0:
+                raise UnsupportedFirstStepError(op.kind, op, "a score gradient with energy carries no covariance to an operand")
+            kernel = None if g.loss_kernel is None else Uses(transport(g.loss_kernel.within) / scale, 0.0)
+            out = passed(g, other, Uses(raw / scale, 0.0), fan_in)
+            return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), loss_kernel=kernel)
+
+        def backward(g):
+            rows = g.score_rows
+            if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
+                sc.state(INDEPENDENT_ROWS)
+                return (passed(g, b, query_independent, sizes[0]),
+                        replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
+            # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
+            # side against the queries' position covariance Q); no between-sequence part
+            sc.state(rows.stated)
+            q = sc.uses_of(a).within
+            return (through_rows(g, b, rows.query, sizes[0]), through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
+        return StepRule(backward, positions=queries)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

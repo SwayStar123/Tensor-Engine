@@ -11,11 +11,11 @@ from unittest import mock
 from .. import solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var
+from ..lp import TOL, combination, rational, solve_exact
+from ..lp import exact_dual as lp_exact_dual
 from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, search_check, verify as verify_certificate
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Solver"
-DENOMINATOR = 1000      # rationalisation of HiGHS's floats, as `_solve_axis` does
-TOL = 1e-7
 
 
 @dataclass
@@ -88,43 +88,6 @@ def capture(run) -> list[LexSolve]:
         call.pruning = pruning
         call.loss, call.reads, call.parameter_reads = loss, reads, parameter_reads
     return list(seen.values())
-
-
-# ----- exact linear algebra --------------------------------------------------------------------------
-
-def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns: list[int]) -> dict | None:
-    """A solution of the linear equations (sparse rows over ``unknowns``), free unknowns set to 0; None if
-    inconsistent. Gauss-Jordan elimination in Fractions."""
-    col = {u: i for i, u in enumerate(unknowns)}
-    m = [[Fraction(0)] * (len(unknowns) + 1) for _ in equations]
-    for r, (form, rhs) in enumerate(equations):
-        for u, a in form.items():
-            m[r][col[u]] += a
-        m[r][-1] = rhs
-    pivots, r = [], 0
-    for c in range(len(unknowns)):
-        p = next((i for i in range(r, len(m)) if m[i][c] != 0), None)
-        if p is None:
-            continue
-        m[r], m[p] = m[p], m[r]
-        inv = 1 / m[r][c]
-        m[r] = [v * inv for v in m[r]]
-        for i in range(len(m)):
-            if i != r and m[i][c] != 0:
-                f = m[i][c]
-                m[i] = [a - f * b for a, b in zip(m[i], m[r])]
-        pivots.append(c)
-        r += 1
-    if any(row[-1] != 0 and not any(row[:-1]) for row in m):
-        return None
-    out = {u: Fraction(0) for u in unknowns}
-    for i, c in enumerate(pivots):
-        out[unknowns[c]] = m[i][-1]
-    return out
-
-
-def _rational(x: float) -> Fraction:
-    return Fraction(float(x)).limit_denominator(DENOMINATOR)
 
 
 # ----- building a certificate --------------------------------------------------------------------------
@@ -253,7 +216,7 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     result = Polyhedron(rows, n).maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)
     if not result.optimal:
         raise ValueError(f"the engine's solution is infeasible for its own LP ({result.status})")
-    x = [fixed[i] if i in fixed else _rational(result.x[i]) for i in range(n)]
+    x = [fixed[i] if i in fixed else rational(result.x[i]) for i in range(n)]
     if _feasible(rows, x):
         return x
     # rounding broke a row: recompute the free coordinates exactly from the rows tight at the float vertex
@@ -262,7 +225,7 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     free = [i for i in range(n) if i not in fixed]
     eqs = [({i: c for i, c in form.items() if i not in fixed},
             bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)) for form, bound in tight]
-    sol = _solve_exact(eqs, free)
+    sol = solve_exact(eqs, free)
     if sol is None:
         raise ValueError("could not reconstruct an exact feasible point")
     x = [fixed[i] if i in fixed else sol[i] for i in range(n)]
@@ -273,53 +236,21 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
 
 def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction], form: dict[int, Fraction],
                extra: list[Row] = ()) -> dict[int, Fraction] | None:
-    """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) such that sum_r y_r form_r - ``form`` vanishes
-    off the fixed variables: they bound the form over the rows with the fixed variables fixed. HiGHS's multipliers,
-    rationalised and, if rounding broke the identity, repaired by an exact solve on their support. None: the form is
-    unbounded above (or the rows infeasible)."""
-    rows = poly.rows + list(extra)
+    """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) bounding ``form`` over the rows with the fixed
+    variables fixed: HiGHS's, made exact by `lp.exact_dual`. None: the form is unbounded above (or the rows
+    infeasible)."""
     result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)
     if not result.optimal:
         return None
-    y = {r: _rational(m) for r, m in enumerate(result.dual) if m > TOL}
-    if _residual_of(rows, y, fixed, form) == {} and all(v >= 0 for v in y.values()):
-        return y
-    support = sorted(y)
-    equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, form.get(i, Fraction(0)))
-                 for i in range(poly.n) if i not in fixed]
-    sol = _solve_exact(equations, support)
-    if sol is None or any(v < 0 for v in sol.values()):
-        raise ValueError(f"could not repair the dual multipliers of {form}")
-    return {r: v for r, v in sol.items() if v != 0}
-
-
-def _dual(rows, n, fixed: dict[int, Fraction], target: int) -> dict[int, Fraction]:
-    """Multipliers y >= 0 certifying max x_target, as HiGHS returns them (rationalised, repaired if needed)."""
-    y = exact_dual(Polyhedron(rows, n), fixed, {target: Fraction(1)})
-    if y is None:
-        raise ValueError(f"step {target}: not bounded above")
-    return y
-
-
-def _combination(rows, dual) -> dict[int, Fraction]:
-    out: dict[int, Fraction] = {}
-    for r, y in dual.items():
-        for i, c in rows[r][0].items():
-            out[i] = out.get(i, Fraction(0)) + y * c
-    return out
+    return lp_exact_dual(poly.rows + list(extra), fixed, form, result.dual)
 
 
 def _residual_of(rows, dual, fixed, form) -> dict[int, Fraction]:
     """Coefficients of sum_r y_r form_r - ``form`` off the fixed variables that are not zero."""
-    out = _combination(rows, dual)
+    out = combination(rows, dual)
     for i, c in form.items():
         out[i] = out.get(i, Fraction(0)) - c
     return {i: c for i, c in out.items() if c != 0 and i not in fixed}
-
-
-def _residual(rows, dual, fixed, target) -> dict[int, Fraction]:
-    """Coefficients of sum_r y_r form_r - e_target off the fixed variables that are not zero."""
-    return _residual_of(rows, dual, fixed, {target: Fraction(1)})
 
 
 def _name(v: Var) -> str:
@@ -444,13 +375,13 @@ def _bound_problems(rows: list[Row], x: list[Fraction], fixed: set[int], form: d
     problems = []
     if any(y < 0 for y in dual.values()):
         problems.append(f"{what}: negative multiplier")
-    combination = _combination(rows, dual)
+    combined = combination(rows, dual)
     for i, c in form.items():
-        combination[i] = combination.get(i, Fraction(0)) - c
-    residual = {i: c for i, c in combination.items() if c != 0 and i not in fixed}
+        combined[i] = combined.get(i, Fraction(0)) - c
+    residual = {i: c for i, c in combined.items() if c != 0 and i not in fixed}
     if residual:
         problems.append(f"{what}: multipliers leave free coefficients {residual}")
-    bound = sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combination.items())
+    bound = sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combined.items())
     if bound > sum(c * x[i] for i, c in form.items()):
         problems.append(f"{what}: bound {bound} exceeds the value at x*")
     return problems
@@ -458,7 +389,7 @@ def _bound_problems(rows: list[Row], x: list[Fraction], fixed: set[int], form: d
 
 def _dual_value(rows: list[Row], dual: dict[int, Fraction], form: dict[int, Fraction], x: list[Fraction]) -> Fraction:
     """The bound on ``form`` the multipliers give: sum y_r b_r - (sum y_r form_r - form) . x (as Lean's `boundOk`)."""
-    f = _combination(rows, dual)
+    f = combination(rows, dual)
     for i, c in form.items():
         f[i] = f.get(i, Fraction(0)) - c
     return sum((y * rows[r][1] for r, y in dual.items()), Fraction(0)) - sum(c * x[i] for i, c in f.items())
@@ -478,11 +409,11 @@ def _proof_problems(ds: list[list[Row]], x: list[Fraction], fixed: set[int], for
         return _bound_problems(rows, x, fixed, form, proof[1], what)
     if kind == "empty":
         dual = proof[1]
-        combination = {i: c for i, c in _combination(rows, dual).items() if c != 0}
+        combined = {i: c for i, c in combination(rows, dual).items() if c != 0}
         problems = [f"{what}: negative multiplier"] if any(y < 0 for y in dual.values()) else []
-        if any(i not in fixed for i in combination):
+        if any(i not in fixed for i in combined):
             problems.append(f"{what}: multipliers leave free coefficients")
-        if not sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combination.items()) < 0:
+        if not sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combined.items()) < 0:
             problems.append(f"{what}: the multipliers do not show the case empty")
         return problems
     _, d, children = proof

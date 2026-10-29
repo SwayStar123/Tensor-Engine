@@ -171,6 +171,31 @@ def test_pool_derivation_states_spread_pooling_and_reads_the_compression_axis():
 
 # ----- keymask: torch computation --------------------------------------------------------------------------------------
 
+def test_a_pooled_count_of_a_block_dim_executes_and_predicts():
+    """The pooled position lineage (positions // block, the block a `Dim`) evaluates through a later reshape and as a
+    predicted count."""
+    from tensor_engine.frontend import trace
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Pooled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.v = nn.Linear(3, width)
+            self.z = nn.Linear(3, width)
+
+        def forward(self, x):
+            return pool(self.v(x), self.z(x), 2).unsqueeze(1)
+
+    traced = trace(Pooled, lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"}, check=True)
+    (count,) = [extent for op in traced.graph.ops for extent in op.attrs.get("physical_shape", ())
+                if isinstance(extent, tuple)]
+    assert count[0] == "floordiv"
+    d = derive_for(traced.graph, ADAM)
+    model = GraphModel(traced.graph, d, parameterize(d, ADAM),
+                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+    assert model.ctx.position_count(count) == 3
+
+
 def test_window_and_block_visibility_by_brute_force():
     w = visible("window", 7, 7, count=3)
     assert all(bool(w[t, s]) == (s <= t < s + 3) for t in range(7) for s in range(7))

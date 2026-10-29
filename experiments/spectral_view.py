@@ -54,7 +54,7 @@ def sinkhorn_checks(seed: int, n: int = 8, H: float = 1.0, iters: tuple[int, ...
 # ----- normalised stream (the shipped `torch_ops.norm` and `torch_ops.normalized_residual`) -----------------------
 
 def _unit(x):
-    return norm(x, 1, eps=EPS)
+    return norm(x, (-1,), eps=EPS)
 
 
 def _branch(h, A, B):

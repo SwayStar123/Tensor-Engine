@@ -89,6 +89,18 @@ class RegimeRead:
     divisor: bool = False
 
 
+def _stored_transposed(op: Op) -> bool:
+    """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
+    it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
+    parameter_map = op.attrs.get("parameter_map")
+    if not op.attrs.get("raw_parameter_view") or parameter_map is None or not op.param.is_matrix:
+        return False
+    if tuple(parameter_map.axes) not in ((0, 1), (1, 0)) or op.param.group_dims:
+        raise NotImplementedError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
+                                  f"{parameter_map.storage_shape}")
+    return tuple(parameter_map.axes) == (1, 0)
+
+
 class UnsupportedFirstStepError(NotImplementedError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
@@ -286,6 +298,13 @@ class Primitive:
         channels only for graphs with such a source, so other graphs are untouched."""
         return None
 
+    def param_roles(self, op: Op) -> tuple[str, ...]:
+        """How the op applies each stored axis of its parameter (`Param.shape` order), from which the parameter's norm
+        is read (`param_geometry.ParamNorm`): "in" (summed against the op's input), "out" (indexes only what it writes:
+        the output, or an internal quantity such as logits) or "diag" (indexes input and output alike: one independent
+        map per index). Only ops with a parameter define it."""
+        raise NotImplementedError(f"{self.kind} has no parameter")
+
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): `Graph.fans`, the stream sides of weights (`roles`)."""
@@ -387,6 +406,19 @@ class Primitive:
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
+
+    # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
+    def constants(self, op: Op, step):
+        """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
+        where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative)."""
+        return None
+
+    def demand(self, op: Op, step, out) -> tuple[list, Any]:
+        """Which entries of each input (bool tensors of their executed shapes) and of the parameter (of its stored
+        shape; None without one) some demanded entry of the output (``out``, a bool tensor of its executed shape)
+        depends on at a generic point (`dependence.Step`: shapes, attributes and the inputs' structural constants,
+        never values)."""
+        raise NotImplementedError(f"liveness: no demand rule for op kind {self.kind!r}")
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
@@ -508,9 +540,14 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
-        """The stored parameter at init, ``scale`` being its rule's init scale: Gaussian entries with std = the
-        base std (1 for unit scaling, else the op's base gain) x scale."""
+        """The stored parameter at init, ``scale`` being its rule's init scale: entries of std = the base std (1 for
+        unit scaling, else the op's base gain) x scale, drawn from ``ctx.init_law`` (`init_law`; each group member's
+        out x in matrix is one orthogonal draw)."""
         import torch
+        from ..init_law import InitLaw, matrices, orthogonal_
+        if ctx.init_law == InitLaw.ORTHOGONAL:
+            return orthogonal_(torch.empty(shape), base_std(op, ctx) * scale,
+                               *matrices(op.param, ctx.numel, _stored_transposed(op)))
         return torch.randn(shape) * base_std(op, ctx) * scale
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -543,6 +580,30 @@ class Primitive:
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
         states why in ``first_step_excluded``."""
         raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+
+    # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
+    def lipschitz(self, op: Op, xs: list, weight, ctx):
+        """The op's `lipschitz.OpBound` on the balls of its inputs' magnitude bounds, from the inputs'
+        `lipschitz.Measured` ``xs`` and its parameter's norm symbol ``weight`` (a `lipschitz.Bound`, None without one;
+        the norm `weight_norm` measures). ``ctx``: the execution context at the shape (with ``seq_len``). A variant
+        without a finite bound returns `lipschitz.no_rule` with its reason."""
+        raise NotImplementedError(f"{self.kind}: no Lipschitz rule")
+
+    def weight_norm(self, op: Op, w, ctx) -> float:
+        """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64): the use's
+        `param_geometry.ParamNorm`, the norm `calculus.Dual` steps in."""
+        from ..param_geometry import norm_value, use_norm
+        return norm_value(use_norm(op), len(op.param.group_dims), w)
+
+    def normalised_rms(self, op: Op, xs: list, w, ctx):
+        """For an op with a `lipschitz.normaliser`: the RMS of every group it normalises, from its inputs' values and its
+        parameter as used (torch), what its premise symbol bounds from below (`lipschitz.measured_floors`)."""
+        raise NotImplementedError(f"{self.kind} normalises nothing")
+
+    def lipschitz_layouts(self, op: Op) -> bool:
+        """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
+        them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""
+        return False
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:
@@ -630,36 +691,17 @@ def count_attrs(key_count) -> dict:
     return {} if key_count is None else {"position_count": key_count}
 
 
-def finite_keys(op, ctx, seq_len: int) -> int:
-    """The number of key positions an attention op mixes over: its finite count at the context's input extents."""
-    return evaluate_position_count(op.attrs.get("position_count"), seq_len, ctx.position_extents)
+def finite_keys(op, ctx) -> int:
+    """The number of key positions an attention op mixes over: its finite count at the context's shape."""
+    return ctx.position_count(op.attrs.get("position_count"))
 
 
-def evaluate_position_count(expr, seq_len: int, extents=None) -> int:
-    if expr is None:
-        return seq_len
-    if isinstance(expr, int):
-        return expr
-    kind, *args = expr
-    if kind == "input":
-        key = (args[0], args[1])
-        if extents is None or key not in extents:
-            raise ValueError(f"position count requires concrete extent for input {args[0]!r} axis {args[1]}")
-        return extents[key]
-    if kind == "slice":
-        size = evaluate_position_count(args[0], seq_len, extents)
-        return len(range(size)[slice(*args[1:])])
-    values = [evaluate_position_count(arg, seq_len, extents) for arg in args]
-    if kind == "add":
-        return sum(values)
-    if kind == "mul":
-        result = 1
-        for value in values:
-            result *= value
-        return result
-    if kind == "floordiv":
-        return values[0] // values[1]
-    raise ValueError(f"unknown position-count expression {expr!r}")
+def require_square_first_step(op, keys: int, seq_len: int) -> None:
+    """Reject attention whose source axis has a different extent than its queries (unequal extents, windows, appended keys):
+    no source-axis covariance is derived for it."""
+    if keys != seq_len:
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"unequal query/source extents ({seq_len} queries, {keys} keys) have no derived first-step constants")
 
 
 def mix(a: Moments, b: Moments) -> Moments:

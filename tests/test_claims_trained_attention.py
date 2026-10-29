@@ -131,11 +131,11 @@ class Block:
     def forward(self, p):
         T, H, D, n = self.T, self.H, self.D, self.n
         h = torch_ops.linear(self.x[None], p["embed"], 1, 1)
-        xh = torch_ops.norm(h, 1, p["ln"], EPS_NORM)
+        xh = torch_ops.norm(h, (-1,), p["ln"], EPS_NORM)
         q, k, v = (torch_ops.linear(xh, p[w], 1, 1).view(1, T, H, D) for w in ("W_q", "W_k", "W_v"))
         probs = causal_softmax(torch_ops.contract(q, k, 1, self.kappa))
         o = torch_ops.linear(attend(probs, v).reshape(1, T, n), p["W_o"], 1, 1)
-        y = torch_ops.norm(h + o, 1, p["ln_f"], EPS_NORM)
+        y = torch_ops.norm(h + o, (-1,), p["ln_f"], EPS_NORM)
         return torch_ops.linear(y, p["unembed"], 1, 1)[0]
 
     def train(self, steps):
@@ -164,14 +164,14 @@ class Block:
                                 f(W, dx[2]) + f(Gr, dx[2])])
 
         def nchg(gain, dgain, x, dx):
-            base = torch_ops.norm(x, 1, gain, EPS_NORM)
-            return torch.stack([torch_ops.norm(x + dx[c], 1, gain + (dgain if c == 0 else 0), EPS_NORM) - base
+            base = torch_ops.norm(x, (-1,), gain, EPS_NORM)
+            return torch.stack([torch_ops.norm(x + dx[c], (-1,), gain + (dgain if c == 0 else 0), EPS_NORM) - base
                                 for c in range(3)])
 
         out = {}
         h = self.x @ W0["embed"].T
         dh = lchg("embed", self.x, z3(Tn, V))
-        xh = torch_ops.norm(h, 1, W0["ln"], EPS_NORM)
+        xh = torch_ops.norm(h, (-1,), W0["ln"], EPS_NORM)
         dxh = nchg(W0["ln"], dW["ln"], h, dh)
         qr = Tn - 1
         q, dq = xh[qr] @ W0["W_q"].T, lchg("W_q", xh[qr], dxh[:, qr])
@@ -188,7 +188,7 @@ class Block:
         Zf, dZf = Z.reshape(n), dZ.reshape(3, n)
         o, dO = Zf @ W0["W_o"].T, lchg("W_o", Zf, dZf)
         res, dres = h[qr] + o, dh[:, qr] + dO
-        y = torch_ops.norm(res, 1, W0["ln_f"], EPS_NORM)
+        y = torch_ops.norm(res, (-1,), W0["ln_f"], EPS_NORM)
         dy = nchg(W0["ln_f"], dW["ln_f"], res, dres)
         lg, dlg = y @ W0["unembed"].T, lchg("unembed", y, dy)
         out.update(h=h, dh=dh, xh=xh, dxh=dxh, q=q, dq=dq, k=k, dk=dk, v=v, dv=dv, S=S, dS=dS, P=P, dP=dP, Z=Zf,

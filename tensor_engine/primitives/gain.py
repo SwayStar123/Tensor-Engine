@@ -5,7 +5,9 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, parameter_axes
+from ..lipschitz import OpBound
 from .base import POSITION, Primitive, Sums, mapped_parameter, passes, weight_gradient
+from .dependence import param_copies, pointwise
 
 
 def aligned(op, w):
@@ -70,6 +72,9 @@ class Gain(Primitive):
     def homogeneous(self, op):
         return (0, "param")  # x * w
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
+
     def carried(self, op):
         return op.inputs
 
@@ -93,7 +98,24 @@ class Gain(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # w is deterministic at init
 
+    def constants(self, op, step):
+        return step.constants[0].where(step.constants[0] == 0, float("nan"))
+
+    def demand(self, op, step, out):
+        import torch
+        ones = torch.ones(step.shapes[0], dtype=torch.float64)
+        return pointwise(step, out), param_copies(step, out, [ones], guard=step.nonzero(0))
+
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        (x,) = xs
+        norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either
+        return OpBound((norm,), (weight,), weight * x.size_in(norm), norm, weight=x.size_in(norm),
+                       also={"max": weight * x.size_in("max")})
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if "channel_axis" in op.attrs:
@@ -128,7 +150,7 @@ class Gain(Primitive):
             derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
                           if "parameter_map" in op.attrs else 1.0)
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):

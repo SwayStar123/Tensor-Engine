@@ -37,6 +37,7 @@ from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
+from ..lipschitz import OpBound, no_rule
 from ..sde import Exposure
 from .base import Primitive
 
@@ -198,6 +199,42 @@ class Route(Primitive):
     def init_parity(self, op, xs, sweep):
         # the selection and the weights are a generic (non-odd) function of the scores
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
+
+    def lipschitz(self, op, xs, weight, ctx):
+        members = ctx.size(op.inputs[1].dims[0])
+        if executed_k(op, ctx) < members:
+            return no_rule(op, "no finite bound: the top-k selection jumps where the biased scores tie")
+        if op.attrs["normalize"]:
+            return no_rule(op, "no finite bound: s / sum(s) is unbounded where the scores sum to 0")
+        # every member selected: out = c sum_e s_e v_e, and ||sum_e s_e v_e|| <= ||s|| ||v||_F (Cauchy-Schwarz over the
+        # N members): RMS at most |c| N RMS(s) RMS(v); bilinear, so each factor's change times the other's bound
+        c = abs(executed_scale(op, ctx)) * members
+        s, v = (x.size_in("rms") for x in xs)
+        return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
+
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        scores, values = step.nonzero(0), step.nonzero(1)
+        lead = scores.dim() - 1
+        terms = scores.reshape(*scores.shape, *[1] * (values.dim() - lead - 1)) & values
+        return zero_unless(terms.any(lead), step.out_shape)
+
+    def demand(self, op, step, out):
+        # out = c sum over the selected members of w_e v_e (`torch_ops.route`); which k members are selected is value
+        # dependent, so any may be. A value is read where its score is not an exact zero (its weight is then zero); a
+        # score is read where its member's value is not an exact zero on a demanded output, except normalised weights
+        # that are the constant 1: a single selected member, or a single score not an exact zero (scores after the
+        # router's activation are positive, so that score is always selected)
+        scores, values = step.nonzero(0), step.nonzero(1)
+        lead = scores.dim() - 1
+        flat = values.reshape(*values.shape[:lead + 1], -1)
+        row = out.reshape(*out.shape[:lead], -1)
+        read_values = row.unsqueeze(lead) & scores.unsqueeze(-1)
+        read_scores = (row.unsqueeze(lead) & flat).any(-1)
+        if op.attrs["normalize"]:
+            several = (scores.sum(-1, keepdim=True) > 1) & (executed_k(op, step.ctx) > 1)
+            read_scores = read_scores.any(-1, keepdim=True) & scores & several
+        return [read_scores, read_values.reshape(values.shape)], None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

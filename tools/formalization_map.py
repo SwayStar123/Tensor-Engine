@@ -104,6 +104,7 @@ INTENTIONAL_RULE_GAPS = {
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
+    "loss reads every output entry": "diagnostic convention, not proved: liveness's default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
     "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
@@ -132,6 +133,8 @@ ASSUMPTION_DISPOSITIONS = {
     "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "fixed-size Sinkhorn defect sensitivity": "conditional modelling assumption — the matrix size must be constant along every declared scaling axis for the finite-difference bound to absorb size factors",
+    "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
+    "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",

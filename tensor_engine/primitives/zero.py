@@ -1,7 +1,10 @@
 """zero: an exact zero tensor with the shape and layout of an activation."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive, Sums
 
 
@@ -49,6 +52,19 @@ class Zero(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        return scaled(xs[0], 0.0)                     # a constant output
+
+    def constants(self, op, step):
+        import torch
+        return torch.zeros(step.out_shape, dtype=torch.float64)
+
+    def demand(self, op, step, out):
+        return [step.none(0)], None
+
     def run(self, op, xs, w, ctx):
         return xs[0].new_zeros(xs[0].shape)
 
@@ -56,8 +72,8 @@ class Zero(Primitive):
         return 0.0, 0.0
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Stat, StepRule
-        return StepRule(lambda g: (Stat(0.0),), abs_mean=0.0, kurt=0.0)
+        from ..step_constants import StepRule
+        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar

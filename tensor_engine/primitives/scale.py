@@ -5,7 +5,15 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import POSITION, Primitive, Sums, passes
+from .dependence import pointwise
+
+
+def _multiplier(primitive, op, step):
+    """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
+    import torch
+    return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
 
 
 class Scale(Primitive):
@@ -75,16 +83,30 @@ class Scale(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        k = abs(ctx.factor(op))
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            # a fixed table multiplies entrywise: by at most max |t| (dividing: 1 / min |t|)
+            import torch
+            table = _table(op, torch.zeros((), dtype=torch.float64), ctx).abs()
+            k *= (1 / table.min() if op.attrs.get("table_divide") else table.max()).item()
+        return scaled(xs[0], k)
+
+    def constants(self, op, step):
+        c = step.constants[0]
+        out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+        return out.where(_multiplier(self, op, step) != 0, 0.0)
+
+    def demand(self, op, step, out):
+        # an entry is read where its fixed multiplier (a recorded table: e.g. a 0/1 mask) is not zero
+        return pointwise(step, out & (_multiplier(self, op, step) != 0)), None
+
     def run(self, op, xs, w, ctx):
-        if "buffer" in op.attrs:
-            from .offset import _constant
-            table = _constant(op, xs[0], ctx)
-            if "buffer_rsqrt_shift" in op.attrs:
-                table = (table + op.attrs["buffer_rsqrt_shift"]).rsqrt()
-            return xs[0] * table * ctx.factor(op)
-        if "table_value" in op.attrs:
-            from .offset import _constant
-            table = _constant(op, xs[0])
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            table = _table(op, xs[0], ctx)
             value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
             return value * ctx.factor(op)
         return xs[0] * ctx.factor(op)
@@ -112,3 +134,10 @@ class Scale(Primitive):
             raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
+
+
+def _table(op, like, ctx):
+    """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by."""
+    from .offset import _constant
+    table = _constant(op, like, ctx)
+    return (table + op.attrs["buffer_rsqrt_shift"]).rsqrt() if "buffer_rsqrt_shift" in op.attrs else table

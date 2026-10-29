@@ -4,7 +4,9 @@ from __future__ import annotations
 from .. import rules
 from ..exponents import Mono
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive, Sums, forward_homogeneous
+from .dependence import pointwise
 
 
 class Stream(Primitive):
@@ -65,6 +67,18 @@ class Stream(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        return scaled(xs[0])
+
+    def constants(self, op, step):
+        return step.constants[0]
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None
 
     def run(self, op, xs, w, ctx):
         return xs[0]

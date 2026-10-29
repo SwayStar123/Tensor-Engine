@@ -35,6 +35,7 @@ from ..assumptions import Stated
 from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import no_rule, scaled
 from .base import Primitive, Sums
 
 MODES = ("window", "blocks", "topk")
@@ -134,6 +135,23 @@ class Keymask(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(*xs)
+
+    def lipschitz(self, op, xs, weight, ctx):
+        if op.attrs["mode"] == "topk":
+            return no_rule(op, "no finite bound: the top-k selection jumps where the selector's scores tie")
+        # a fixed mask: the identity on the visible slots, the masked ones absent (-inf at every point)
+        return scaled(xs[0])
+
+    def constants(self, op, step):
+        c = step.constants[0]
+        shown = _visible(op, step)
+        if op.attrs["mode"] == "topk":          # which selectable entries are masked is value dependent
+            return c.where(~shown | (c == float("-inf")), float("nan")).where(shown, float("-inf"))
+        return c.where(shown, float("-inf"))
+
+    def demand(self, op, step, out):
+        # masked scores are the constant -inf; the selector gets no gradient through the selection
+        return [out & _visible(op, step), *map(step.none, range(1, len(step.shapes)))], None
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
@@ -386,3 +404,16 @@ class Visibility:
         S = np.array([mean_visible_weight_energy(int(c), score_rms, self.sink) for c in n])
         mean = np.where(n > 0, 1.0 / np.maximum(n + (self.sink is not None), 1), 0.0)
         return S, (V @ V.T) * np.outer(mean, mean)
+
+
+def _visible(op, step):
+    """The scores (batch, queries, keys, *lead) a keymask may show: a top-k selection is value dependent, so any key
+    whose selector entry is not -inf."""
+    mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
+    shape = step.shapes[0]
+    if mode == "topk":
+        selectable = step.constants[1] != float("-inf")
+        return selectable.reshape(*selectable.shape, *[1] * (len(shape) - selectable.dim()))
+    shown = visible(mode, shape[1], shape[2], step.ctx.size(count) if isinstance(count, Dim) else count,
+                    None if block is None else step.ctx.size(block))
+    return shown.reshape(1, *shape[1:3], *[1] * (len(shape) - 3))

@@ -1,19 +1,34 @@
 """softmax: attention weights over the implicit key positions (``keys`` of them), with a ``mask``."""
 from __future__ import annotations
 
-from functools import lru_cache
+from dataclasses import dataclass
+from functools import cached_property, lru_cache
 
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence
+from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import (KEYS, Accumulation, Primitive, RegimeRead, Sums, backward_coherence, count_attrs, finite_keys,
-                   passes, visible_keys)
+from ..lipschitz import OpBound, const
+from .base import (KEYS, Accumulation, Primitive, RegimeRead, Sums, UnsupportedFirstStepError, backward_coherence,
+                   count_attrs, finite_keys, passes, require_square_first_step, visible_keys)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
+
+
+SCORE_ROWS = Stated(
+    "independent score rows",
+    "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
+    "Gaussian at the predicted score RMS, rows independent across queries and sequences (the self-attended score q_t . k_t "
+    "is not exchangeable with the others); the output gradient dO independent of the values and the weights (a random "
+    "readout at the first step); the score gradient independent of the queries and keys it multiplies; no between-sequence "
+    "part. The key side reads the values' position covariance V (its same-row term beta Pi V Pi is exact at uniform weights "
+    "or exchangeable values; 16% off at score RMS 3 for a tested non-exchangeable V); the query side takes keys and values "
+    "independent across positions (correlated ones need the law of their shared realised correlations). Executed "
+    "per-entry RMS within 20% on a dense input, a 4-token lookup and a second attention layer at width 8 and T = 4; it "
+    "degrades with T (W_q 0.77, W_v 0.79 at T = 16)")
 
 
 class Softmax(Primitive):
@@ -108,6 +123,20 @@ class Softmax(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
+    def lipschitz(self, op, xs, weight, ctx):
+        # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
+        # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
+        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=finite_keys(op, ctx),
+                       also={"max": const(1.0)})
+
+    def constants(self, op, step):
+        from .dependence import softmax_constants
+        return softmax_constants(readable(_mask(op), step.constants[0]), 2)
+
+    def demand(self, op, step, out):
+        from .dependence import softmax_rows
+        return [softmax_rows(out, readable(_mask(op), step.constants[0]), 2)], None
+
     def run(self, op, xs, w, ctx):
         return softmax(xs[0], _mask(op))
 
@@ -125,14 +154,19 @@ class Softmax(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        keys = finite_keys(op, sc.ctx, sc.seq_len)
-        back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
+        keys = finite_keys(op, sc.ctx)
+        require_square_first_step(op, keys, sc.seq_len)
+        if not isinstance(mask, str):           # a key restriction upstream (`Primitive.visible_keys`), not a declared mask
+            raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
+                                                         "moments of its source-axis covariance")
+        rows = build_score_rows(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
             # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores); every row of it sums to zero along
             # the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax unchanged)
-            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), rows_sum_zero=True),)
+            return (replace(mixed_gaussian(gp, gp.rms ** 2 * (0.0 if rows is None else rows.energy)),
+                            score_rows=None if rows is None else replace(rows, values=gp.key_uses)),)
         return StepRule(backward)
 
     limit_masked = True
@@ -193,46 +227,98 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     """Expected sum of squared softmax weights for i.i.d. Gaussian scores."""
     if keys == 1:
         return 1.0
+    if score_rms < 1e-6:                    # uniform weights
+        return 1.0 / keys
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
-def _row_mean(per_row, seq_len: int, mask, key_count: int | None) -> float:
-    if not isinstance(mask, str):
-        visible = mask.mask(seq_len, key_count).sum(axis=1)
-        if np.any(visible == 0):
-            raise ValueError("attention visibility has a query row with no visible keys")
-        return float(np.mean([per_row(int(k)) for k in visible]))
+def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:
+    """Score-gradient energy of one Gaussian-score softmax row of ``keys`` keys."""
+    if keys == 1:
+        return 0.0
+    if score_rms < 1e-6:
+        return float(row_energy(np.full(keys, 1.0 / keys)))
+    return float(row_energy(softmax_draws(keys, score_rms)).mean())
+
+
+@dataclass(frozen=True)
+class ScoreRows:
+    """Second moments of a score gradient dS_t = P_t (dP_t - <P_t, dP_t>) for dP_ts = dO_t . v_s: E[dS_t dS_t'^T] =
+    Lambda_tt' D_tt', D_tt = beta_t Pi_t V Pi_t and D_tt' = gamma_t gamma_t' Pi_t V Pi_t' (Pi_t: the centring projector on
+    row t's visible keys, V the values' position covariance; derivation, scope and assumptions: findings 2026-10-24 'The
+    score rows carry the values' position covariance', `SCORE_ROWS`). `query` and `source` cost O(T^3) per call."""
+    stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
+    visible: np.ndarray                 # (queries, keys)
+    beta: np.ndarray
+    gamma: np.ndarray
+    values: np.ndarray | None = None    # V (None: independent values, the identity)
+
+    @property
+    def energy(self) -> float:
+        """The position-averaged row energy E Sum_k dS_k^2 per unit dP variance: the scale of `query` and `source` at
+        Lambda = V = I."""
+        return float((self.beta * (self.visible.sum(axis=1) - 1)).mean())
+
+    @cached_property
+    def _coefficients(self) -> np.ndarray:
+        c = np.outer(self.gamma, self.gamma)
+        np.fill_diagonal(c, self.beta)
+        return c
+
+    def query(self, weights: np.ndarray) -> np.ndarray:
+        """Cov(Sum_s dS_ts k_s, Sum_s dS_t's k_s) = weights_tt' tr(D_tt') for query-row correlation ``weights``, keys and
+        values independent across positions. Correlated ones are not read: the keys and the score gradient share each
+        position's input, so the covariance needs the law of its realised position correlations E[R o (Pi R Pi)], which the
+        mean correlations V and K do not fix (executed: tr(Pi V Pi K) is 3x low on sharp-attention inputs; findings
+        2026-10-24)."""
+        m = self.visible.astype(float)
+        n = m.sum(axis=1)
+        overlap = m @ m.T                                       # |A_t cap A_t'|
+        trace = overlap * (1 - 1 / n[None, :] - 1 / n[:, None] + overlap / np.outer(n, n))     # tr(Pi_t Pi_t')
+        return weights * self._coefficients * trace
+
+    def source(self, weights: np.ndarray) -> np.ndarray:
+        """Sum_tt' weights_tt' D_tt': the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
+        position covariance)."""
+        m = self.visible.astype(float)
+        v = np.eye(len(m)) if self.values is None else self.values
+        mean = m / m.sum(axis=1)[:, None]
+        w = weights * self._coefficients
+        mixed = ((m.T @ w) * (v @ mean.T)) @ m                  # Sum w_tt' 1_{A_t}(s) (V 1_{B_t'})_s 1_{B_t'}(s') / n_t'
+        return v * (m.T @ w @ m) - mixed - mixed.T + mean.T @ (w * (m @ v @ m.T)) @ mean
+
+
+def build_score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") -> ScoreRows | None:
+    """The `ScoreRows` of Gaussian-score softmax rows over ``mask``'s visible keys; None if no row has two visible keys."""
+    score_rms = round(score_rms, 3)
+    visible = visibility(seq_len, mask)
+    counts = visible.sum(axis=1)
+    if not (counts > 1).any():
+        return None
+    rank = np.maximum(counts - 1, 1)
+    beta = np.array([_backward_row_energy(int(n), score_rms, row_energy) for n in counts]) / rank
+    gamma = np.array([1.0 - mean_sum_p2(int(n), score_rms) for n in counts]) / rank
+    return ScoreRows(visible, beta, gamma)
+
+
+def visibility(seq_len: int, mask: str) -> np.ndarray:
+    """Which keys each query row sees under a declared mask: (queries, keys) booleans."""
     if mask == "none":
-        key_count = seq_len if key_count is None else key_count
-        return per_row(key_count)
+        return np.ones((seq_len, seq_len), dtype=bool)
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
-    key_count = seq_len if key_count is None else key_count
-    return float(np.mean([per_row(min(k + 1, key_count)) for k in range(seq_len)]))
+    return np.arange(seq_len)[None, :] <= np.arange(seq_len)[:, None]
 
 
-def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal", key_count: int | None = None) -> float:
-    """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
-    score_rms = round(score_rms, 3)
-
-    def row(keys: int) -> float:
-        if keys == 1:
-            return 1.0
-        if score_rms < 1e-6:
-            return 1.0 / keys
-        return mean_sum_p2(keys, score_rms)
-    return _row_mean(row, seq_len, mask, key_count)
-
-
-def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal",
-                            key_count: int | None = None) -> float:
-    """Position-averaged score-gradient energy of Gaussian-score softmax rows."""
-    score_rms = round(score_rms, 3)
-
-    def row(keys: int) -> float:
-        if keys == 1:
-            return 0.0
-        if score_rms < 1e-6:
-            return float(row_energy(np.full(keys, 1.0 / keys)))
-        return float(row_energy(softmax_draws(keys, score_rms)).mean())
-    return _row_mean(row, seq_len, mask, key_count)
+def readable(mask: str, constants):
+    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
+    ``constants``, under the causal mask (key <= query) or none."""
+    import torch
+    if mask not in ("causal", "none"):
+        raise ValueError(f"unknown softmax mask {mask!r}")
+    finite = constants != float("-inf")
+    if mask == "none":
+        return finite
+    queries, keys = constants.shape[1:3]
+    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
+    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))

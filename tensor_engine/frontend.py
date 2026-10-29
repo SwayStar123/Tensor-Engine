@@ -43,6 +43,7 @@ a CLS token) is an embedding of the ids indexing it. A parameter with requires_g
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import inspect
 import math
@@ -79,10 +80,13 @@ from . import torch_ops as ops
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .graph import Dim, Graph, Op, Tensor
+from .graph import Count, Dim, Graph, Op, Reduction, Tensor
+from .init_law import InitLaw, matrices, orthogonal_
+from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.stop_gradient import StopGradient
+from .sde import B
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -253,13 +257,34 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
 
 
 class _Recorder(fx.Interpreter):
-    """Runs a traced module and keeps every node's output."""
+    """Runs a traced module and keeps every node's output, and (until `restore`) each table an embedding lookup with
+    ``max_norm`` renormalises in place as it was before the run."""
 
     def __init__(self, gm):
         super().__init__(gm)
         self.values: dict[str, Any] = {}
+        self.tables: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+
+    def renormalised_table(self, n) -> torch.Tensor | None:
+        """The table node ``n``'s lookup with ``max_norm`` renormalises in place (None: no such lookup)."""
+        if n.op == "call_module":
+            module = self.module.get_submodule(n.target)
+            lookup = isinstance(module, (nn.Embedding, nn.EmbeddingBag))
+            return module.weight if lookup and module.max_norm is not None else None
+        if n.op == "call_function" and n.target in (F.embedding, F.embedding_bag):
+            args, kwargs = self.fetch_args_kwargs_from_env(n)
+            arguments = inspect.signature(n.target).bind(*args, **kwargs).arguments
+            return arguments["weight"] if arguments.get("max_norm") is not None else None
+        return None
+
+    def restore(self) -> None:
+        for table, saved in self.tables.values():
+            table.data.copy_(saved)       # .data: no version bump, so views recorded during the run stay usable
 
     def run_node(self, n):
+        table = self.renormalised_table(n)
+        if table is not None and id(table) not in self.tables:
+            self.tables[id(table)] = (table, table.detach().clone())
         if n.target is F.scaled_dot_product_attention:
             args, kwargs = self.fetch_args_kwargs_from_env(n)
             enable_gqa = kwargs.get("enable_gqa", args[7] if len(args) > 7 else False)
@@ -298,6 +323,7 @@ class Traced:
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
+    unused: tuple[str, ...] = ()                 # module parameters the traced forward never reads
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -359,43 +385,73 @@ class Traced:
         return groups
 
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float]) -> None:
-        """Re-initialise fresh parameters with the scaled base-model init.
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> None:
+        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``init_law``.
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, scale):
+        for name, kind, value in self.init_plan(model, rules, scale, init_law):
             p = params[name]
             if kind == "zero":
                 p.zero_()
             elif kind == "const":
                 p.fill_(value)
+            elif kind == "orthogonal":
+                orthogonal_(p, *value)
             else:
                 p.normal_(0.0, value)
 
-    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule],
-                  scale: Mapping[str, float]) -> list[tuple[str, str, float]]:
-        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
-        ratios = self.ratios(scale, self._axes(rules, ("init_std",)))
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
+        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
+        ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
+        law = InitLaw(init_law)
+        ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | {
+            axis for param in self.graph.params.values() for dim in param.shape for axis in dim.size.axes})
+
+        def numel(dims):
+            return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
+
         plan = []
-        for stored_name, _ in model.named_parameters():
+        for stored_name, p in model.named_parameters():
             name = original_parameter_name(stored_name)
-            graph_param = self.graph.params.get(self.engine_name(name))
+            engine = self.engine_name(name)
+            graph_param = self.graph.params.get(engine)
             if graph_param is not None and graph_param.pretrained:
                 continue
-            kind, value = self.base_init[self.engine_name(name)]
+            kind, value = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
-            rule = rules[self.engine_name(name)]
+            rule = rules[engine]
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scale = rule.init_std.value(ratios)
-            plan.append((name, kind, value * scale))
+            scaled = value * rule.init_std.value(ratios)
+            if kind == "normal" and numel(graph_param.shape) != p.numel():
+                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
+            if kind == "normal" and law == InitLaw.ORTHOGONAL:
+                plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
+            else:
+                plan.append((name, kind, scaled))
         return plan
+
+    def check_multiplier(self, name: str, value: float) -> None:
+        """Raise for a non-unit multiplier on a parameter the module must read as stored: a pretrained checkpoint, a
+        value-changing parameter map, or a norm ball (torch's ``max_norm`` would renormalise the scaled temporary, not
+        the stored table)."""
+        engine_name = self.engine_name(name)
+        graph_param = self.graph.params.get(engine_name)
+        if graph_param is not None and graph_param.pretrained:
+            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+        if engine_name in self.constant_parameter_maps:
+            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+        if graph_param is not None and graph_param.ball is not None:
+            raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
+                             f"{value}: torch would renormalise the scaled temporary, not the stored table")
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
@@ -417,15 +473,10 @@ class Traced:
         registrations = []
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
             original = original_parameter_name(name)
-            engine_name = self.engine_name(name)
-            value = rules[engine_name].multiplier.value(ratios)
-            graph_param = self.graph.params.get(engine_name)
-            if graph_param is not None and graph_param.pretrained and value != 1:
-                raise ValueError(f"{original}: pretrained checkpoint parameters require a unit multiplier, got {value}")
-            if engine_name in self.constant_parameter_maps and value != 1:
-                raise ValueError(f"{original}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+            value = rules[self.engine_name(name)].multiplier.value(ratios)
             if value == 1:
                 continue
+            self.check_multiplier(original, value)
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
@@ -536,12 +587,12 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 amounts = pad if isinstance(pad, (tuple, list)) else (pad,)
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
-    records = []
-    for gm, inputs in zip(gms, examples):
-        rec = _Recorder(gm)
-        with torch.no_grad():
-            rec.run(*inputs)
-        records.append(rec.values)
+    recorders = [_Recorder(gm) for gm in gms]
+    with _tables_restored(recorders):        # one model per example, so restoring after the loop equals between runs
+        for rec, inputs in zip(recorders, examples):
+            with torch.no_grad():
+                rec.run(*inputs)
+    records = [rec.values for rec in recorders]
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
@@ -556,6 +607,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if not stack_members[prefix]:
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
+    builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
+                                  if builder.result.engine_name(name) not in builder.g.params)
     stack_bases = {axis: 1 for axis in stacks.values()}
     extra_bases = dict(scale_bases or {})
     overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
@@ -574,6 +627,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     return builder.result
 
 
+@contextlib.contextmanager
+def _tables_restored(recorders: list[_Recorder]):
+    """Runs the recorders without keeping ``max_norm``'s in-place renormalisation of the caller's tables: the builder
+    reads their init and the graph check starts from unclipped rows. Gradients and buffers the runs change are not
+    restored."""
+    try:
+        yield
+    finally:
+        for recorder in recorders:
+            recorder.restore()
+
+
 def _probe_effective_positions(builder, examples, loss_fn) -> None:
     """Attach finite-example joint-gradient diagnostics to supported linear uses."""
     from .probes import linear_effective_positions, linear_lookup_use
@@ -590,19 +655,19 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             if op.output.name not in builder.traced.linear_nodes:
                 raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing traced activation rule")
 
-    measured = []
-    for gm, inputs in zip(builder.gms, examples):
-        recorder = _Recorder(gm)
-        with torch.enable_grad():
-            output = recorder.run(*inputs)
-            for value in recorder.values.values():
-                if isinstance(value, torch.Tensor) and value.requires_grad:
-                    value.retain_grad()
-            loss = loss_fn(output)
-            if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
-                raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
-            loss.backward()
-        measured.append((gm, recorder.values))
+    recorders = [_Recorder(gm) for gm in builder.gms]
+    with _tables_restored(recorders):
+        for recorder, inputs in zip(recorders, examples):
+            with torch.enable_grad():
+                output = recorder.run(*inputs)
+                for value in recorder.values.values():
+                    if isinstance(value, torch.Tensor) and value.requires_grad:
+                        value.retain_grad()
+                loss = loss_fn(output)
+                if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
+                    raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
+                loss.backward()
+    measured = [(gm, recorder.values) for gm, recorder in zip(builder.gms, recorders)]
 
     for name, uses in linear_uses.items():
         joint_forward, joint_backward, joint_energy = [], [], []
@@ -726,6 +791,12 @@ def _concrete_stack_members(traced: Traced, gm: fx.GraphModule) -> dict[str, tup
     return {prefix: tuple(members) for prefix, members in order.items()}
 
 
+def _raw_storage(engine, name: str) -> bool:
+    """Whether the engine stores parameter ``name`` in the module's own layout (a use reads it through a parameter map)."""
+    return any(op.param is not None and op.param.name == name and op.attrs.get("raw_parameter_view")
+               for op in engine.graph.ops)
+
+
 def _load_check_parameters(traced: Traced, model: nn.Module, engine,
                            members: Mapping[str, tuple[str, ...]] | None = None) -> dict[str, torch.Tensor]:
     """Copy module leaves into their engine copies, including repeated and aliased parameters."""
@@ -747,8 +818,7 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
             for name in candidates:
                 value = parameters[name]
                 layout = traced.parameter_layouts.get(engine_name)
-                if any(op.param is not None and op.param.name == engine_name
-                       and op.attrs.get("raw_parameter_view") for op in engine.graph.ops):
+                if _raw_storage(engine, engine_name):
                     pass
                 elif layout == "table":
                     value = value.reshape(-1, value.shape[-1]).t()
@@ -987,7 +1057,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
     check_inputs = tuple(value.detach().to(torch.float64).requires_grad_(True)
                          if isinstance(value, torch.Tensor) and value.is_floating_point()
                          else copy.deepcopy(value) for value in inputs)
-    check_recorded = {name: value.to(torch.float64)
+    check_recorded = {name: value.detach().to(torch.float64)
                       if isinstance(value, torch.Tensor) and value.is_floating_point() else value
                       for name, value in recorded.items()}
     with torch.random.fork_rng(devices=devices):
@@ -999,7 +1069,24 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)
+            _compare_check_constrained_parameters(traced, parameters, engine, members)
             _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs)
+
+
+def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
+                                          members: Mapping[str, tuple[str, ...]] | None) -> None:
+    """After the forward pass, a parameter with a norm ball holds exactly the module's renormalised values (so rows the
+    module did not look up are untouched in both)."""
+    balled = {name for name, param in traced.graph.params.items() if param.ball is not None}
+    for name, parameter in parameters.items():
+        engine_name = traced.engine_name(name)
+        if engine_name not in balled:
+            continue
+        stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))].detach()
+        transposed = {name, engine_name} & traced.transposed and not _raw_storage(engine, engine_name)
+        stored = stored.t() if transposed else stored.reshape_as(parameter)
+        _compare_check_tensor(parameter.detach(), stored, f"constrained parameter {name!r} after the forward pass",
+                              max(1.0, float(parameter.detach().abs().max())))
 
 
 def _compare_check_tensor(module_value: torch.Tensor, graph_value: torch.Tensor, what: str,
@@ -1453,6 +1540,7 @@ class _Builder:
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.values: dict[str, Any] = {}
         self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
+        self.lookup_balls: dict[str, set] = {}     # parameter -> its lookups' norm balls (None: none)
         self.param_owner: dict[int, str] = {}      # data_ptr -> first parameter name (tied weights)
         self.param_orientation: dict[str, tuple[int, ...]] = {}
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
@@ -1501,6 +1589,14 @@ class _Builder:
     def sizes(self, node, k: int) -> tuple[int, ...]:
         return tuple(s[k] for s in self.shapes(node))
 
+    def extent(self, node, k: int) -> tuple[int, Mono | None]:
+        """Axis ``k``'s base size and its scale (None: its sizes are not a power law of the scaling axes)."""
+        sizes = self.sizes(node, k)
+        try:
+            return sizes[0], self.factor(*sizes)
+        except FrontendError:
+            return sizes[0], None
+
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
         if not isinstance(value, fx.Node):
@@ -1529,7 +1625,7 @@ class _Builder:
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
         for k, axis in enumerate(axes):
             if axis.runtime_position is not None:
-                self.g.position_extents[(graph_input.name, k)] = self.sizes(source, k)[0]
+                self.g.position_extents[(graph_input.name, k)] = self.extent(source, k)
 
         def rewrite(value):
             if value in replacements:
@@ -2162,7 +2258,7 @@ class _Builder:
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
-                self.g.position_extents[(n.name, k)] = self.sizes(n, k)[0]
+                self.g.position_extents[(n.name, k)] = self.extent(n, k)
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
                              runtime_position=dynamic,
                              source_extent=("input", n.name, k) if role != "feat" else None))
@@ -2172,6 +2268,8 @@ class _Builder:
         roles = [axis.role for axis in axes]
         if not self.standard_layout(value) and roles != ["batch", "feat"]:
             value.physical_axes = [axis.role for axis in axes]
+            value.tensor.layout = tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
+                                        else axis.runtime_position for axis in axes)
         return value
 
     # ----- modules ------------------------------------------------------------------------------
@@ -2184,10 +2282,7 @@ class _Builder:
         s1 = self.shapes(n)[0]
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]
-            if any(b.max_norm is not None for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
-            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
+            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse, b.max_norm, b.norm_type) for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
             if mod.sparse and mod.scale_grad_by_freq:
                 raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
@@ -2208,6 +2303,7 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
+            self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
             axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
             return Value(y, axes + [Axis("feat", out)])
         if isinstance(mod, nn.Linear):
@@ -2295,11 +2391,10 @@ class _Builder:
             axes = [x.axes[0], Axis("feat", out), *position_axes]
             return Value(y, axes, physical_axes=[axis.role for axis in axes])
         if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, _BatchNorm)):
-            stats = "features"
             batch_norm = isinstance(mod, _BatchNorm)
             if batch_norm:
-                # each channel normalised over the batch and the positions: the same scale rules as a feature norm
-                # (`Graph.norm` stats) when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
+                # each channel normalised over the batch and the positions (a `Reduction`), with a feature norm's scale
+                # rules, when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
                 batch_statistics = {m[path].training or (m[path].running_mean is None and m[path].running_var is None)
                                     for m in self.modules}
                 if len(batch_statistics) != 1:
@@ -2308,15 +2403,20 @@ class _Builder:
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
                                         "one feature axis")
-                over, affine, stats = (x.axes[1].dim,), mod.affine, "batch_positions"
+                gain_dims, affine = (x.axes[1].dim,), mod.affine
                 channel = (x.physical_axes or x.storage_axes).index("feat")    # in executor order
+                # every axis but the channel: pairing equal roles in order leaves the reduced set unchanged
+                reduced = [k for k, axis in enumerate(x.axes) if axis.role != "feat"]
+                over = Reduction.of(self.g, tuple(self.count(n, x, k) for k in reduced), path,
+                                    (tuple(self.executed_axes(n, x)[k] for k in reduced), len(x.axes))) \
+                    if uses_batch_statistics else None
             else:
                 count = len(mod.normalized_shape)
                 if any(len(modules[path].normalized_shape) != count for modules in self.modules):
                     raise FrontendError(f"{path}: normalized trailing axis count differs between builds")
                 if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                     raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
-                over = self.feat_dims(x.axes)[-count:]
+                over = gain_dims = self.feat_dims(x.axes)[-count:]
                 affine = mod.elementwise_affine
             if batch_norm and not uses_batch_statistics:
                 epses = [m[path].eps for m in self.modules]
@@ -2341,11 +2441,10 @@ class _Builder:
             if default_eps:
                 eps = torch.finfo(self.records[0][n.name].dtype).eps
             if batch_norm and not uses_batch_statistics:
-                y = self.g.gain(x.tensor, n.name + "_gain", over, param_name=name) if affine else x.tensor
+                y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
             else:
                 y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
-                                gain_dims=over if affine else None, stats=stats,
-                                kind=kind, eps=eps, default_eps=default_eps)
+                                gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps)
             if affine:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
@@ -2353,7 +2452,7 @@ class _Builder:
             if batch_norm:
                 y.producer.attrs["channel_axis"] = channel
             if getattr(mod, "bias", None) is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias, dims=over)
+                y = self.param_bias(y, f"{path}.bias", mod.bias, dims=gain_dims)
                 if batch_norm:
                     y.producer.attrs["channel_axis"] = channel
             return replace(x, tensor=y)
@@ -2659,6 +2758,23 @@ class _Builder:
             raise FrontendError(f"parameter view of {name!r} reuses a matrix axis")
         return orientation
 
+    def limit_lookup_rows(self, y: Tensor, max_norm: float | None, norm_type: float) -> None:
+        """torch's ``max_norm``: the looked-up rows (the graph's columns) are renormalised in place into the norm ball
+        before the lookup. Every lookup of a table carries the same ball, since the renormalisation edits the table."""
+        ball = None if max_norm is None else NormBall(float(max_norm), float(norm_type))
+        try:
+            if ball is not None:
+                self.g.limit_columns(y, ball)
+        except ValueError as error:
+            raise FrontendError(str(error)) from error
+        name = y.producer.param.name
+        balls = self.lookup_balls.setdefault(name, set())
+        balls.add(ball)
+        if len(balls) > 1:
+            raise FrontendError(f"parameter {name!r} is looked up both with and without max_norm; the in-place "
+                                "renormalisation would change the plain lookup too, so every lookup of a table "
+                                "must use the same max_norm and norm_type")
+
     def parameter_uses(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> Mono:
         """Hard batch-times-position count for a traced parameter use."""
         fx_node = self.groups[node][0]
@@ -2812,15 +2928,14 @@ class _Builder:
                 self.literal(n1, 2, "padding_idx"), self.literal(n1, 3, "max_norm"),
                 self.literal(n1, 4, "norm_type", 2.0), self.literal(n1, 5, "scale_grad_by_freq", False),
                 self.literal(n1, 6, "sparse", False))
-            if any(value is not None for value in max_norm):
-                raise FrontendError(f"{n1.name}: F.embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
-            if len(set(norm_type)) != 1 or norm_type[0] != 2.0:
-                raise FrontendError(f"{n1.name}: F.embedding norm_type is only meaningful with unsupported max_norm")
-            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1:
+            if (len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1
+                    or len(set(max_norm)) != 1 or len(set(norm_type)) != 1):
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
             if sparse[0] and scale_by_freq[0]:
                 raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
+            if weight.parameter_map is not None and max_norm[0] is not None:
+                raise FrontendError(f"{n1.name}: F.embedding max_norm renormalises the stored weight in place; "
+                                    "a parameter map makes it a temporary")
             result = self.parameter_embedding(n1, ids, n1.args[0], weight)
             embedding = {}
             if padding_idx[0] is not None:
@@ -2829,6 +2944,7 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 result.tensor.producer.attrs["embedding"] = embedding
+            self.limit_lookup_rows(result.tensor, max_norm[0], norm_type[0])
             return result
         if t is F.linear:
             x, weight = args[:2]
@@ -2855,10 +2971,15 @@ class _Builder:
             p = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 2.0)
             if p != 2:
                 raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
+            if len(self.shapes(n1.args[0])[0]) != len(x.axes):
+                raise FrontendError(f"{n1.name}: F.normalize of a value with untraced (implicit) axes")
             dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
-            if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
-                raise FrontendError(f"{n1.name}: F.normalize only over the last feature axis")
-            return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, over=(x.axes[dim].dim,), kind="l2"))
+            epses = self.literal(n1, 3, "eps", 1e-12)
+            if len(set(epses)) != 1:
+                raise FrontendError(f"{n1.name}: F.normalize epsilon differs between builds")
+            x, over = self.normalize_over(n1, x, dim)
+            return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, over=over, kind="l2",
+                                                 eps=float(epses[0]), clamp=True))
         if _is_pad_target(t):
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
@@ -3238,6 +3359,36 @@ class _Builder:
             tensor = self.g.reshape(tensor, self.feat_dims(axes), n.name + "_expand_restore",
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
+
+    def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, tuple[Dim, ...] | Reduction]:
+        """``x`` as executed and what an l2 norm over its axis ``dim`` reduces: the trailing feature dim in place, else
+        that axis where it is executed (materialising a metadata-only layout first)."""
+        roles = [axis.role for axis in x.axes]
+        axis = x.axes[dim]
+        if axis.role == "feat" and dim == len(roles) - 1 and x.physical_axes in (None, roles):
+            return x, (axis.dim,)
+        if x.physical_axes is None and tuple(roles) != x.storage_axes:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
+        return x, Reduction.of(self.g, (extent,), n.name, ((self.executed_axes(n, x)[dim],), len(roles)))
+
+    def count(self, n, x: Value, k: int) -> Count:
+        """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""
+        axis, sizes = x.axes[k], self.sizes(n.args[0], k)
+        if axis.role == "batch":
+            return Count(B, "batch")        # the engine's batch axis (`sde.B`), whatever the traced batch sizes
+        if axis.runtime_position is None and len(set(sizes)) != 1:
+            raise FrontendError(f"{n.name}: a reduction over a position axis of unknown count")
+        return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
+
+    @staticmethod
+    def executed_axes(n, x: Value) -> list[int]:
+        """Where each of ``x``'s axes is executed, pairing equal roles in order (a layout keeps the axes of one role in
+        order: permuting them executes the permutation)."""
+        stored, roles = list(x.physical_axes or x.storage_axes), [axis.role for axis in x.axes]
+        if sorted(stored) != sorted(roles):
+            raise FrontendError(f"{n.name}: the executed layout {stored} does not hold the axes {roles}")
+        return [[i for i, r in enumerate(stored) if r == role][roles[:k].count(role)] for k, role in enumerate(roles)]
 
     def materialize_layout(self, n, x: Value, source, *, force: bool = False, suffix: str = "") -> Value:
         """Materialize metadata-only axes and permutations."""

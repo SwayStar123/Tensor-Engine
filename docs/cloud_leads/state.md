@@ -3,7 +3,7 @@
 This is a snapshot, so always check it against `git log origin/<branch>`.
 
 ## Master
-At `5eea0ecd` (merge train 1) or later.
+At `b40ff1fc` (integration train 2, #33) or later. Train 1 is #27.
 
 ## Merge train 1: done
 Merged as #27 (5eea0ecd), with the execution golden regenerated on Windows (3 HDiT lerp lines).

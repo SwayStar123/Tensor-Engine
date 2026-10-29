@@ -10,7 +10,9 @@ from ..capture import Law
 from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const, least
 from .base import Primitive, RegimeRead, Sums
+from .dependence import pointwise
 
 
 class Act(Primitive):
@@ -126,7 +128,28 @@ class Act(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
+    # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
+    def lipschitz(self, op, xs, weight, ctx):
+        act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
+        norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
+        a, b, cap = act.magnitude
+
+        def size(n):
+            bound = a + b * x.size_in(n)
+            return bound if cap is None else least(bound, cap)
+        return OpBound((norm,), (const(act.lipschitz),), size(norm), norm, also={"max": size("max")})
+
     # ----- execution -----------------------------------------------------------------------------------------------
+    def constants(self, op, step):
+        c = step.constants[0]
+        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.act(xs[0], op.attrs["fn"])
@@ -157,7 +180,7 @@ class Act(Primitive):
         # the output's correlation across uses is the activation's Mehler map of its input's; two uses that held the same index
         # (correlation 1) still do, two that did not now share only the mean of the activation (h(0)): the spread shrinks
         spread = None if z.spread_within is None else (1.0 - float(h(0.0))) ** 2 * z.spread_within
-        out = Uses(with_unit_diagonal(h(z.within)), float(h(z.across)), spread,
+        out = Uses(with_unit_diagonal(h(z.within)), h(z.across_matrix), spread,
                    (1.0 - float(h(0.0))) ** 2 * z.spread_across)
 
         def backward(g):
@@ -165,10 +188,12 @@ class Act(Primitive):
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
             gu = sc.uses_of(g)
-            within, across = with_unit_diagonal(gu.within * hd(z.within)), float(gu.across * hd(z.across))
+            # (a use's fn' factor is fully correlated with itself: the gradient's own diagonal, its position variances, stays)
+            within, across = gu.within * with_unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
             return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
-                            kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within), rho_across=across,
-                            uses=Uses(within, across), share=g.share * float(hd(0.0)), rows_sum_zero=False),)
+                            kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within),
+                            rho_across=float(across.mean()),
+                            uses=Uses(within, across), share=g.share * float(hd(0.0)), score_rows=None),)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 
     def limit(self, op, model, xs, layer, name):

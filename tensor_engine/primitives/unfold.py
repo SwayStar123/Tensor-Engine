@@ -2,8 +2,13 @@
 from __future__ import annotations
 
 from .. import provenance, rules
+from ..graph import Dim
+from ..lipschitz import OpBound, const, feature_axes, no_rule
 from .base import Sums, passes
 from .reshape import Reshape
+from .spatial_pool import _pair
+
+EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
 class Unfold(Reshape):
@@ -16,6 +21,22 @@ class Unfold(Reshape):
     @staticmethod
     def unfold(graph, x, dims, name, config):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
+
+    def output_layout(self, op):
+        # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the
+        # window count and appends the taps (extents in the language of `Reshape.run`'s physical shapes)
+        layout, config, taps = op.inputs[0].physical_layout, op.attrs["unfold"], op.output.dims[-1]
+        if layout is None:
+            return None
+        if config["kind"] == "tensor":
+            axis, size, step = config["dimension"], config["size"], config["step"]
+            windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
+            return (*layout[:axis], windows, *layout[axis + 1:], taps)
+        if not config.get("split_taps") or len(layout) != 4:
+            return None
+        extents = [("conv", layout[2 + a], *(_pair(config.get(k, d))[a] for k, d in EXTENT_DEFAULTS.items()))
+                   for a in range(2)]
+        return (layout[0], layout[1], taps, ("mul", *extents))
 
     def keeps_entries(self, op):
         return False
@@ -34,6 +55,25 @@ class Unfold(Reshape):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
+
+    def lipschitz_layouts(self, op):
+        return True                    # checks its axes
+
+    def lipschitz(self, op, xs, weight, ctx):
+        x, config = op.inputs[0], op.attrs["unfold"]
+        fx = feature_axes(x)
+        if config["kind"] == "spatial":
+            expected = (-3, -2) if fx == (-3,) and config.get("split_taps") else None
+        else:
+            windowed = None if x.physical_layout is None else x.physical_layout[config["dimension"]]
+            positions = windowed is not None and windowed != "batch" and not isinstance(windowed, Dim)
+            expected = (*(f - 1 for f in fx), -1) if positions else None
+        if expected is None or feature_axes(op.output) != expected:
+            return no_rule(op, "no bound derived: no layout places its windows' (feature, tap) axes")
+        # a window's slot gathers K input slots' features (or zero padding): l2^2 <= K C RMS(x)^2 over its K C
+        # entries, so its RMS and largest entry are at most x's, linearly
+        norm = xs[0].norm if xs[0].norm in ("rms", "max") else "rms"
+        return OpBound((norm,), (const(1.0),), xs[0].size_in(norm), norm, also={"max": xs[0].size_in("max")})
 
     def run(self, op, xs, w, ctx):
         import torch.nn.functional as F
