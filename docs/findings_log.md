@@ -3,7 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Adam limits need no rank stability: compare with the frozen ideal program
+
+Supersedes the framing of the 2026-10-26, 2026-10-28 and 2026-10-29 pivot entries: no pivot, `StructRel` or input
+condition is needed for Adam's limits. With ε > 0 Adam's update is Lipschitz in the gradient history, so the executed
+program can be compared with the frozen ideal program, whose inputs read the limit moments m* instead of its own
+(`GenX.phiFrozen`). It is moment-free, hence rank stable, obeys the master theorem with no pivot hypothesis and has the
+same limit rows; every executed column, event and moment stays close to it. So the MLP, batch (cancelling classes
+included), NormAdam (ε_norm = 0 included) and attention (every S, d, T, Lipschitz loss, dependent tokens) Adam limits
+hold under regularity alone (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_eps0_limit`,
+`attention_adam_limit`). The zero pivots of the moment-reading ideal program (cancelling classes, step-1 attention at
+S ≥ 2) stand, as structure of the limit rather than gaps. Scope: degree-1 tests and moments; ε → 0 excluded; Adam with
+ReLU still needs `NonDegenerateG` and no-atom (the piecewise master theorem takes them).
+
 ## 2026-10-29 — The degenerate W_O relation can involve earlier steps; a zero step-2 pivot forces it
+
+Framing superseded by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal program'
+(its results and measurements stand).
 
 Refines 2026-10-28. At step 2 a zero W_O pivot forces an exact identity between the step-2 W_V events of a token
 combination and those of earlier steps (`pivot_fo2`; `StructRel` now allows earlier-step inputs), so the dichotomy of
@@ -14,6 +30,9 @@ orthogonal (`structRel_corner`; shown at a moment vector, not at a limit). The c
 it generically falls in the uncovered case.
 
 ## 2026-10-28 — Multi-position Adam attention is rank stable in probability: degenerate W_O inputs are exact locally
+
+Framing superseded by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal program'
+(its results and measurements stand).
 
 The zero step-t W_O pivots of the 2026-10-26 entry are structural: the step-t W_V events are E[F(k_0·ξ, …,
 k_(t−1)·ξ)(x_q·ξ)] with k_r = Σ_q κ_rq x_q, so a token combination orthogonal to every k_r averages out, and whenever
@@ -32,6 +51,9 @@ entry's "needs a master theorem without rank stability".
 
 ## 2026-10-26 — Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do
 
+Framing superseded by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal program'
+(its results and measurements stand).
+
 For the batch MLP the earlier proofs assumed a nonsingular input Gram, citing zero forward pivots for dependent
 inputs. That reason was wrong: act(⟨u, x⟩) for proportional x are linearly independent functions, so pivots stay
 nonzero (numerically stable across widths) and the limit holds for any rank, B > d included, once inputs are nonzero
@@ -41,7 +63,8 @@ class whose signed labels cancel has a provably zero transposed pivot (`adam_bat
 
 ## 2026-10-26 — Multi-position Adam attention is not a rank-stable Tensor Program
 
-Superseded by 2026-10-28 (its measurements stand).
+Superseded by 2026-10-28, then by 2026-10-29 'Adam limits need no rank stability: compare with the frozen ideal
+program' (its measurements stand).
 
 In the μP Adam attention program (one head, frozen embedding, S ≥ 2 positions) every position's step-0 backward
 signal is a multiple of W_Oᵀv₀, so the step-0 W_V gradient is exactly rank one. Its Adam update is entrywise nonlinear

@@ -140,42 +140,36 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program: the limit for every S and T is done under a per-use dichotomy: each step-t ≥ 1
-     W_O forward use has a nonzero limit pivot or satisfies `StructRel` near the limit moments (`attention_adam_limit`,
-     via `GenX.rankStableG_of_localRel`); discharged at T = 1 when x_0·k_0 ≠ 0 (`attention_adam_step1_limit`) and at
-     every T for position-0 loss (`attention_adam_pos0_limit`); at T = 2 for every loss (`attention_adam_step2_limit`):
-     a zero step-2 pivot forces `StructRel` at the limit moments (`pivot_fo2`), so the only uncovered case is
-     `StructRel` at the limit but on no neighbourhood of it. `StructRel` admits earlier-step inputs; it is orthogonality
-     (`PerpRel`) except in the β₁ = 0, k_0 ⊥ k_1 corner, where it is strictly wider (`attention_adam_step2_relation`),
-     but that corner is codimension one, so a corner limit falls in the uncovered case generically.
-     A witness with loss at every position is done (`attention_adam_step2_witness`, via the step-1 output sign
-     `attention_adam_step1_output_sign`). Open: T ≥ 3; the uncovered case above; then row-average limits;
-   - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
-     (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
-     inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
-     pairwise distinct up to sign). Zero and antipodal inputs are done
-     when each ±-class's signed labels s_b·y_b are nonzero and equal (signed Dedup; also SGD). A class whose signed
-     labels cancel has a zero transposed pivot (`adam_batch_cancel_pivot_zero`). Pivots need ℓ' ≠ 0 only at the limit
-     outputs (`adam_batch_sep_pivots`), so a non-cancelling inconsistent batch converges when its aggregated ℓ' avoids 0
-     at every f*_(t,u); witnessed for every T at small η (eight (x,1), one (−x,1)). Open: avoidance in general,
-     whether cancelling batches have a limit, and the cancelling class-u pivot in the original class order (proved
-     only after relabelling u to class 0; missing: the Ż coefficients of fI(0,u) on the earlier bI(0,·) uses vanish,
-     or a joint sign flip of ξ_d and the bI(0,·) coordinates). ReLU remains excluded (`KinksOK` fails);
+   - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
+     batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0) and attention (every S, d, T, Lipschitz
+     loss; `attention_adam_limit`). Open: attention Adam row averages (only outputs, scores, attention weights and
+     attendBackP are stated; `Prog.good_all` gives the column closeness);
+   - batch pivots, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
+     zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
+     the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
+     Muon with inconsistent signed labels (`muon_batch_tanh_weighted` excludes them: Muon's limit keeps its input
+     condition). ReLU batches remain excluded (`KinksOK` fails for repeated inputs);
+   - Adam + ReLU (`adam_relu_*`): the limit still goes through `NonDegenerateG` and the no-atom conditions (discharged
+     for the single-input MLP, `adam_relu_t_steps_limit_momentum`), so batches or other relu programs need pivots.
+     Neither the frozen route nor the piecewise master theorem removes them. Missing: no-atom of h1*, h2* without
+     pivots, and a piecewise version of `rankStableG_of_momentFree`;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
-   - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
-     finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
-     h2_t and δh2_t still
+   - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t, δh2_t. Partial results: fixed-threshold scalar
+     products and finite sums are done, and the loss coefficient's fixed-threshold premise is proved under `Reg` alone
+     (`adam_loss_scalar_bound`). The frozen program would satisfy TailUI, but mean-square closeness does not transfer
+     it. h2_t and δh2_t still
      need a structure-sensitive moment bound for their dependent executed actions `W x/√n`; bounded coordinates of an
      arbitrary matrix-dependent `x` do not suffice (aligning `x` with `m=o(n)` row sums makes the empirical q-th moment
-     grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
+     grow as `(n/m)^(q-1)`). Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
-   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and acts without a zero done): ε_norm = 0 needs act
-     bounded away from 0 on a half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`);
+   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 done): ε_norm = 0 needs act bounded away from 0 on a
+     half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`); batch > 1;
    - iid-network-law corollaries: done for every MLP program (SGD, Adam, Muon, ReLU SGD, Adam+ReLU momentum, NormAdam,
-     batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_cols`). Open: batch ReLU SGD transfers the output
-     only (missing: an array-side trained-average law for relu, i.e. the piecewise master theorem with empirical
-     moments in the test function);
+     batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_cols`). Open: batch ReLU SGD
+     transfers the output only (missing: an array-side trained-average law for relu, i.e. the piecewise master theorem
+     with empirical moments in the test function); B = 1 Muon transfers the output only (`muon_mlp_t_steps_network_law`;
+     missing: its trained-quantity averages, as `muon_batch_trained_averages` gives for batches);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

@@ -739,8 +739,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   moment without ε; under `RankStableG`, round 3: every use with a ZERO limit pivot has a zero empirical pivot with
   probability → 1, implied by `NonDegenerateG`). `netsor_rank_stability`: rank stability holds whenever the zero-pivot
   uses and the earlier uses of their classes do not read moments (then the relation is exact at every width), so for
-  all general NETSOR⊤; more generally whenever each zero-pivot use is, on a neighbourhood of the limit moments, an exact
-  combination of the earlier inputs of its class (`GenX.rankStableG_of_localRel`; used by `attention_adam_limit`). `netsor_moment_master_stable` drops the rank hypothesis: φ mean-square stable (`MsStab`:
+  all general NETSOR⊤ (`GenX.rankStableG_of_momentFree`). The Adam limits use this through the frozen ideal program
+  (inputs read the limit moments m*, `GenX.phiFrozen`): moment-free, so its master theorem needs no rank hypothesis
+  (`GenX.good_frozen_of_jointPL`), with the moment program's limit rows (`GenX.thetaStar_frozen`; shared rows
+  `Degenerate/FrozenRows.lean`). `netsor_moment_master_stable` drops the rank hypothesis: φ mean-square stable (`MsStab`:
   Lipschitz, sums, Lipschitz compositions, moment-continuous coefficients, products with a bounded stable factor), ψ
   with stable averages; conclusions for degree-1 test functions and every moment, via the frozen-moment program and
   `program_stability`. Not covered: an input that is a product of two unbounded G-vars (g·g′), degree > 1 tests in the
@@ -766,11 +768,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   restriction does not apply to it). Discharged in Lean for tanh (gelu / silu satisfy it, not formalized)
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
-- [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (below) for programs that are
-  not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in
-  network form is done for every MLP program (`*_network_law`); batch ReLU SGD transfers the output only
-  (batch Muon trained averages: `muon_batch_trained_averages`); almost-sure convergence; non-Gaussian weights. TailUI for non-rank-stable Adam remains
-  parked; see L4 — stability below.
+- [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (parked; L4 — stability below)
+  for degree ≥ 2 tests of Adam's h2_t, δh2_t (round 4, `stable_degree`); the initial-weight law in network form is done
+  for every MLP program (`*_network_law`); batch ReLU SGD and B = 1 Muon transfer the output only (batch Muon trained
+  averages: `muon_batch_trained_averages`); almost-sure convergence; non-Gaussian weights.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
@@ -805,13 +806,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Given degree 1, degree-p convergence ⇔ empirical uniform integrability of the executed rows' (p+1)-th powers
   (`TailUI (p+1)`; `degree_transfer`, `degree_upgrade` with the converse, so the hypothesis cannot be dropped); TailUI
   is automatic for p ≤ 1 and, for rank-stable programs, at every order (`stable_master_degree`); `mlp_t_steps_degree`;
-  Adam: `adam_net_avg_degree` (⇔ TailUI), `adam_net_avg_degree_free` (h1_t, act(h1_t), v_t at every degree under Reg +
-  pivots; only the step-0 part unconditional). Muon already covered every degree. Open: TailUI for programs that are
-  not rank stable (h2_t, δh2_t: ℓ'(f_t) is an unbounded random scalar). `tailui_algebra` proves closure under uniformly
+  Adam: `adam_net_avg_degree` (⇔ TailUI), `adam_net_avg_degree_free` (h1_t, act(h1_t), v_t at every degree under Reg;
+  only the step-0 part unconditional). Muon already covered every degree. Open: TailUI for Adam's h2_t, δh2_t
+  (ℓ'(f_t) is an unbounded random scalar; the frozen program would satisfy it, but mean-square closeness to it does
+  not transfer it). `tailui_algebra` proves closure under uniformly
   bounded random scalars, fixed-threshold scalars with vanishing exceptional probability, and fixed finite sums. The
   loss-scalar premise is now discharged (`adam_loss_scalar_bound`). The exact remaining lemma is
-  `theorem tailUI_adam_executed_gvars (hc : AdamMlp.Reg c) (hRS : GenX.RankStableG ... (AdamMlp.K T))
-  (q : ℕ) : TailUI q (fun n Ws => GenX.gvarsT (AdamMlp.aMat T) AdamMlp.aTr (AdamMlp.Xexec c) n
+  `theorem tailUI_adam_executed_gvars (hc : AdamMlp.Reg c) (q : ℕ) : TailUI q (fun n Ws => GenX.gvarsT (AdamMlp.aMat T) AdamMlp.aTr (AdamMlp.Xexec c) n
   (AdamMlp.K T) Ws)`. It requires a finite-n `zG_decomp`/conditional-Gaussian all-moment bound for the correction
   directions; mean-square closeness to the ideal rows does not supply it.
 
@@ -865,39 +866,34 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Executed shipped Adam (`EngineOptimizer` free path) on round 2's MLP (U, W n×n, v), μP lr / ε, batch 1, T steps,
   is exactly a GenX program whose events are the finite-n outer averages over the entrywise update history
   (`adam_mlp_t_steps_executed`); the limit outer functions are Lipschitz and consistent (`adam_outer_consistent`)
-- [x] Limit (`adam_mlp_t_steps_limit`): act, act', ℓ' Lipschitz, act and act' bounded, 0 < β2 < 1, ε > 0, and nonzero
-  pivots of the transposed uses; then the executed output and every degree-1 average of the network's trained
-  quantities (h1, act(h1), h2, v, δh2) converge. Pivots discharged for η ≠ 0, act injective, act' never 0 and not
-  constant, ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`); tanh + logistic loss needs only the hyperparameter
-  ranges (`adam_mlp_tanh_logistic`). ε → 0 (pure sign) is excluded
+- [x] Limit (`adam_mlp_t_steps_limit`): act, act', ℓ' Lipschitz, act and act' bounded, 0 < β2 < 1, ε > 0; no pivot or
+  rank hypothesis (frozen ideal program); the executed output and every degree-1 average of the network's trained
+  quantities (h1, act(h1), h2, v, δh2) converge; tanh + logistic for every η, β1 (`adam_mlp_tanh_logistic`). Structure:
+  the transposed pivots are nonzero (δh2*_t L²-independent) for η ≠ 0, act injective, act' never 0 and not constant,
+  ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`). ε → 0 (pure sign) is excluded
 - [x] Round 4, batch B > 1 (`claims/adam_batch.py`): x ↦ ⟨v, act(W act(U x)/√n)⟩/n with U : n×d, batch-mean loss:
   gradients (`adam_batch_gradient`), exact executed program (`adam_batch_executed`), consistent limit outer functions of
-  the batch-mean gradient history, limit under nonzero transposed pivots (`adam_batch_limit`); forward pivots ⇒
-  transposed pivots (`adam_batch_pivots`); tanh + logistic under the forward-pivot condition (`adam_batch_tanh_logistic`);
-  DIAGONAL batches x_b = λ_b e_σ(b) (σ injective, so d ≥ B): every pivot proved, hypothesis-free limit
-  (`adam_batch_diag_pivots`); any batch with a NONSINGULAR input Gram (d ≥ B): every pivot proved
-  by a first-order argument (Adam's update has a positive derivative in its newest gradient entry), hypothesis-free limit
-  (`adam_batch_gram_pivots`). Task 12: any rank, B > d allowed: a zero forward pivot forces a ridge relation
-  act'(⟨u,x_b⟩)x_b = Σ β_i act'(⟨u,x_i⟩)x_i near every point, which tanh' excludes for nonzero inputs pairwise distinct
-  up to sign (`adam_batch_sep_pivots`, `adam_batch_tanh_dependent`, witness x_b = b + 1 ∈ ℝ¹; nonsingular Gram and
-  diagonal inputs are special cases, `signDistinct_of_gram`, `DiagInputs.signDistinct`). Linear dependence alone does
-  not zero a pivot; zero and antipodal inputs do. Signed Dedup (`Programs.Agg` with s_b ∈ {1, −1, 0}, odd act, even
-  act'): zero inputs and antipodal inputs with consistent signed labels train exactly like a weighted distinct batch
-  (Adam outputs and averages, Muon and SGD outputs); a class whose signed labels cancel has a zero first transposed
-  pivot for every T (`adam_batch_cancel_pivot_zero`, odd integrand in the readout coordinate). Transposed pivots need ℓ' ≠ 0 only at
-  the limit outputs, so non-cancelling inconsistent classes converge when the aggregated ℓ' avoids 0 there (witnessed for
-  every T at small η; open in general); U_t as a selectable quantity
-- [x] Round 6 (T3), repeated inputs (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch with repeated inputs trains exactly like
-  the batch of distinct inputs with aggregated loss derivatives (gradients, runs, outputs; every width); the infinite-width limit
-  transfers (initial arrays and marginal of the Gaussian family); tanh + logistic with each of B' nonsingular-Gram samples repeated m
-  times converges for every T, m, although the repeated batch's Gram matrix is singular for m ≥ 2. The five selectable
-  finite-width quantities agree coordinatewise under deduplication (`adam_batch_dedup_quantities`), and their mixed-time
-  degree-one empirical averages converge to the distinct-batch expectation (`adam_batch_tanh_repeated_avg`). Unequal
-  multiplicities: exact weighted run identity (`adam_batch_tanh_weighted`) and the weighted limit with pivots
-  discharged (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight), now for distinct
-  inputs that are only sign-distinct.
+  the batch-mean gradient history, and the limit of outputs and degree-1 trained averages for EVERY batch under
+  `AdamBatch.Reg` alone (`adam_batch_limit`, frozen ideal program): repeated, dependent, zero and antipodal inputs and
+  cancelling classes included. Pivot structure of the moment-reading ideal program (not needed for the limit):
+  forward pivots ⇒ transposed pivots (`adam_batch_pivots`); every pivot nonzero for diagonal inputs
+  (`adam_batch_diag_pivots`), a nonsingular Gram (`adam_batch_gram_pivots`), and any rank, B > d allowed, when act'
+  separates the inputs (a zero forward pivot forces a ridge relation act'(⟨u,x_b⟩)x_b = Σ β_i act'(⟨u,x_i⟩)x_i near
+  every point; `adam_batch_sep_pivots`), which tanh' does for nonzero inputs pairwise distinct up to sign
+  (`adam_batch_tanh_dependent`, witness x_b = b + 1 ∈ ℝ¹). Linear dependence alone does not zero a pivot; zero and
+  antipodal inputs do. Signed Dedup (`Programs.Agg` with s_b ∈ {1, −1, 0}, odd act, even act'): zero inputs and
+  antipodal inputs with consistent signed labels train exactly like a weighted distinct batch (Adam outputs and
+  averages, Muon and SGD outputs); a class whose signed labels cancel has a zero transposed pivot in the given class
+  order, and every signed expanded batch converges (`adam_batch_cancel_pivot_zero`); non-cancelling inconsistent
+  classes have nonzero pivots when the aggregated ℓ' avoids 0 at the limit outputs (witnessed for every T at small η).
+  Not covered: U_t as a selectable quantity
+- [x] Round 6 (T3), repeated inputs (`adam_batch_dedup`): a batch with repeated inputs trains exactly like the batch of
+  distinct inputs with aggregated loss derivatives (gradients, runs, outputs; every width), and the limit transfers; the
+  five selectable quantities agree coordinatewise (`adam_batch_dedup_quantities`). Unequal multiplicities: exact
+  weighted run identity (`adam_batch_tanh_weighted`) and the expanded batch's trained averages in terms of the weighted
+  distinct batch (`adam_batch_tanh_weighted_limit`; δh2 compared after dividing by the class weight).
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, tanh `adam_mlp_tanh_network_law`; shared transport `netLaw_tendsto_cols` / `netLawD_tendsto`)
+- [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `netLawD_tendsto`)
 - Open: ε → 0; that the limit moves
   (checked numerically)
 
@@ -964,12 +960,14 @@ network form is restated for every MLP instance, batch programs included (`*_net
 - [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network with a trained RMSNorm gain (init γ, Adam
   lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an outer-event GenX program at every width
   (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent
-  outer functions; output and degree-1 averages (incl. the gain) converge under nonzero forward and transposed W
-  pivots; pivots discharged for γ ≠ 0 and any η_G, act injective (also without a zero: sigmoid witness
-  `norm_mlp_adam_sigmoid_logistic`); tanh + logistic needs only hyperparameter ranges, any η_G (`norm_mlp_adam_tanh_logistic`). iid network
+  outer functions; output and degree-1 averages (incl. the gain) converge with no pivot hypothesis (frozen ideal
+  program); tanh + logistic for every η, β1, γ, η_G (`norm_mlp_adam_tanh_logistic`). Structure: every W pivot nonzero
+  for γ ≠ 0, any η_G, act injective (`norm_mlp_adam_pivots`; act need not have a zero: sigmoid witness
+  `norm_mlp_adam_sigmoid_logistic`). iid network
   law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
   ε_norm = 0 (the executed network at eps 0): through clipped programs equal to it where every μ_t ≥ δ, a δ-uniform
-  moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law). Not covered: relu
+  moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law); act bounded away from 0
+  on a half-line is a proof device for that floor. Not covered: relu, batch > 1
 - [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
   not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded
   in L for α ≥ ½, divergent for α < ½ (`residual_init_depth`); T SGD steps exact and convergent with no pivots
@@ -985,11 +983,10 @@ network form is restated for every MLP instance, batch programs included (`*_net
   and dP after T steps (`attention_limit`, `attention_t_steps_limit`); at init the scores → 0 and attention is uniform
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
-  late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: every S and T when each step-t ≥ 1 W_O use has a nonzero
-  limit pivot or is locally a structural combination (`attention_adam_limit`); generic at T = 1 (`attention_adam_step1_limit`),
-  witnessed at every T by position-0 loss (`attention_adam_pos0_limit`); T = 2 for every
-  loss (`attention_adam_step2_limit`), witnessed with loss at every position (`attention_adam_step2_witness`; the step-1
-  output has the sign of −η⟨x_0, k_0⟩, `attention_adam_step1_output_sign`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
+  late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: outputs, scores, attention weights and
+  attendBackP converge for every S, d, T, tokens and Lipschitz loss under `Prog.Reg` alone (`attention_adam_limit`, T2
+  below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: Adam
+  row averages; S → ∞ (the −keys reading assumes spread attention); several heads with a
   trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
@@ -1141,16 +1138,12 @@ T2 (attention):
   finite-width matrix-action, recurrence, complete-history, and rank-S weight identities. The associated rank-S map is
   bounded and Lipschitz for positive epsilon. Task 12: the outer-event GenX program and its execution induction
   (`attention_adam_t_steps_executed`, engine μP Adam rates), consistent outer functions (`attention_adam_outer_consistent`),
-  step-0 W_O pivots from independent tokens (`attention_adam_init_pivots`, via the generic `GenX.pivot_ne_of_linear`), and
-  the limit of outputs, scores, attention weights and attendBackP for every S and T (`attention_adam_limit`). For S ≥ 2
-  a step-1 W_O pivot is 0 in the limit (`attention_adam_step1_pivot_vanishes`), so rank stability comes from
-  `GenX.rankStableG_of_localRel`: a zero-pivot use whose input is, near the limit moments, an exact combination of earlier
-  inputs (`StructRel`: the step-t W_V events of w_p − Σ_(p'<p) γ_p' w_p' are a combination of earlier steps'; e.g.
-  w_p − Σ γ_p' w_p' ⊥ every k_r) has a zero empirical pivot with probability → 1. Hypothesis
-  per step-t ≥ 1 W_O use: a nonzero pivot or `StructRel` near the limit; discharged at T = 1 when x_0·k_0 ≠ 0
-  (`attention_adam_step1_limit`), at every T for position-0 loss (`attention_adam_pos0_limit`), and at T = 2
-  wherever StructRel fails at the limit moments (`attention_adam_step2_limit`, `newDir`, `pivot_fo2`); step-0 limit
-  outputs vanish (`momLim_fm0`).
+  and the limit of outputs, scores, attention weights and attendBackP for every S, d, T, tokens (dependent included)
+  and Lipschitz loss under `Prog.Reg` only (`attention_adam_limit`): the executed program is compared with the frozen
+  ideal program (inputs read the limit moments `Prog.mStar`), moment-free and so with no rank hypothesis
+  (`Prog.good_all`). The moment-reading ideal program is not rank stable for S ≥ 2: a step-1 W_O pivot is 0 in the
+  limit (`attention_adam_step1_pivot_vanishes`). Sign law: η⟨x_0, k_0⟩ f*_10 < 0, witnessed at every S
+  (`attention_adam_step1_output_sign`). Caveats: ε > 0; degree-1 tests and moments; no row averages.
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).

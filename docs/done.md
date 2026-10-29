@@ -1,14 +1,16 @@
 # Done
-- **Task 12: Tensor Programs Master Theorem items (2026-10-25/26).** NormAdam with a trained RMSNorm gain, ε_norm ≥ 0: executed
-  program, consistent outer functions, limit, pivots, tanh witness (`norm_mlp_adam_*`). Attention step 2 for any tokens and target, one head
-  (`attention_step2_tokens`) or H heads with a trained embedding (`heads_step2_tokens`). Attention Adam: executed
-  program, consistent outer functions, and the limit for every S and T under a per-use dichotomy, generic at T = 1
-  and witnessed at every T, plus T = 2 for every loss, witnessed with loss at every position (`attention_adam_*_limit`, `_step2_witness`), through rank
-  stability from local exact relations
-  (`GenX.rankStableG_of_localRel`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
-  inputs (signed dedup), a zero pivot for cancelling labels (`adam_batch_*`, `muon_batch_*`, `batch_mlp_tanh_weighted`).
-  iid network laws for every MLP program on one transport (`netLawD_tendsto`); batch Muon trained averages; Monte Carlo
-  checks of the NormAdam, one-position and two-position (step-1) attention-Adam limits.
+- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit without pivot or rank
+  hypotheses (ε > 0): the executed program is compared with the frozen ideal program, which reads the limit moments and
+  is moment-free (`GenX.phiFrozen`, `Degenerate/FrozenRows.lean`): MLP, batch (any inputs, cancelling classes
+  included), NormAdam with a trained gain and ε_norm ≥ 0, attention for every S, d, T and Lipschitz loss
+  (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_t_steps_limit`, `norm_mlp_adam_eps0_limit`,
+  `attention_adam_limit`), and the MLP network laws. Pivot facts kept as structure: batch pivots for sign-distinct
+  inputs, the zero pivot of a cancelling class, NormAdam pivots for acts without a zero (sigmoid), the vanishing
+  step-1 attention pivot, the step-1 attention output sign. NormNet's gain is a vector with its derivative. Attention
+  step 2 for any tokens and target, one head (`attention_step2_tokens`) or H heads with a trained embedding
+  (`heads_step2_tokens`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
+  inputs (signed dedup). iid network laws for every MLP program on one transport (`netLawD_tendsto`); batch Muon
+  trained averages; Monte Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
