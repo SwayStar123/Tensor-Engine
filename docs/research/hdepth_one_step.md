@@ -1376,7 +1376,7 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
   random signs. De la Peña–Montgomery-Smith decoupling covers U-statistics with kernels `h_jk(X_j, X_k)`, but
   `<X_j, X_k>` depends on every block's variables, not only on blocks j and k. So the norm-based second-order bounds
   (sign-derivative norms, matrix Efron–Stein, decoupling) do not close (a). Hypercontractivity / noise-sensitivity
-  arguments, exchangeable pairs and a direct second-moment computation are not ruled out.
+  arguments and a direct second-moment computation are not ruled out; exchangeable pairs: below.
 - *Measured cancellation.* The cross ratio `sum_(j≠k)<X_j, X_k>_F / sum_j ||X_j||_F^2` against independent block-sign
   nulls (20 draws per seed; null mean 0, per-seed null sd .06–.17 at n = 32, .03–.11 at n = 64). n = 32, step 2,
   mean ± sd over 3 seeds:
@@ -1401,6 +1401,55 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
   at lr .5 (L = 256: 3.47 / 3.55 / 2.37). None of the cross ratio, full-interval `B_1`, diagonal and trained supremum
   grows with L at fixed n (full interval to L = 4096, all intervals to L = 1024), while `sum ||E_j||` grows 6.4×
   (lr .05; 7.1× at lr .5): no counterexample.
+- *Exchangeable pair (2026-10-29; coupling and identity proved, the bootstrap's hypothesis refuted on the shipped
+  path; `--rotation-coupling`).* Chosen over the other two routes: Bonami's inequality compares moments within one
+  Walsh level and does not make the level-2 mass small, and after one step the signs of `ΔW` come from the whole
+  backward pass, so a direct expansion of `E||sum X_j||^2` is the mixed sum itself. A pair turns it into first
+  differences.
+  - *Rotation coupling (proof).* For block j let `h^±` be `h_(j+1)` with `±W_b^j` and `R` the minimal rotation
+    `h^+ → h^-` (never antipodal for c < ½). `T_j`: `W_b^j → -W_b^j`, and `W_a^m → W_a^m R^T`, `W_b^m → R W_b^m`
+    (m > j), `W_out → W_out R^T`. `R` depends on `W_b^j` only through the pair `{h^+, h^-}` and becomes `R^T` after
+    `T_j`, so `T_j` is an involution; given the earlier weights `R` is fixed and the later Gaussians are rotation
+    invariant (steps are 1 at init), so `T_j` keeps the init law. A later block has
+    `Φ(Rh; W_a R^T, R W_b) = R Φ(h; W_a, W_b)` (RMS norms are rotation invariant), so the later init states,
+    cotangents and tangent maps are exactly R-conjugated and no later ReLU pattern changes: the init couplings that
+    refuted (M1) under a plain flip vanish, and at init only block j's map changes (`R^T A_j^- - A_j = O(c)`). Trained
+    points are not equivariant: Adam's stream-coordinate operations (`sign(h)` in `ΔW_a`, `sign(q)` in `ΔW_b`, the
+    step's coordinatewise gradient) do not commute with `R`, and block j's branch moves the earlier cotangents by O(c).
+  - *Identity and bootstrap (proof).* With `X~_k = R^T (X_k ∘ T_j)` (pairings are frame invariant),
+    `X~_j = -X_j + Δ_j`, `G_j = sum_(k≠j)(X~_k - X_k)` and `S = sum X_k`, `E<X_j, S> = E<X~_j, S~>` gives
+    `E||S||^2 = sum_j E||X_j||^2 - ½ sum_j E<X_j, Δ_j + G_j> + ½ sum_j E<Δ_j, S~>`. With L² norms `x_j, d_j, g_j`,
+    `m = ||S||`, `D = sum x_j^2`: if `d_j <= β c x_j` and `g_j <= γ c (m + √D)`, Cauchy–Schwarz and
+    `sum x_j <= √(L D)` give `m^2 <= (1 + β/2 + γ/2) D + ½(β + γ) √D m`, so `m <= C(β, γ) √D` uniformly in L (per
+    interval alike, m the maximum over intervals).
+  - *Measured* (shipped path, one Adam step, n = 32, j = L/2, 3 seeds; seed means at L = 64 / 256 / 1024 and the
+    log-slope 64 → 1024 ± SE as in the flip-coupling table). Over `||S||_F`: `G_j`, its algebraic part (the
+    sub-interval insertion sums times `R^T A_j^- - A_j`; all of `G_j` if every other map and perturbation were
+    conjugated) and the rest; `f`, the flip-set change outside block j (as in the flip-coupling probe); the trained
+    input change at block j over its displacement; the earlier blocks' update change.
+
+    | Adam, activation | lr | `G_j` | algebraic | rest | `√f` | input | updates |
+    |:--|--:|:--|:--|:--|:--|:--|:--|
+    | shipped, ReLU | .05 | .65 / .32 / .24 (−.36 ± .04) | .27 / .14 / .055 (−.58 ± .08) | .60 / .29 / .23 (−.34 ± .06) | .58 / .32 / .25 | .29 / .13 / .062 (−.56 ± .07) | .58 / .38 / .26 (−.28 ± .05) |
+    | shipped, ReLU | .5 | .43 / .29 / .15 (−.37 ± .05) | .27 / .15 / .055 (−.57 ± .06) | .33 / .24 / .15 (−.29 ± .06) | .50 / .34 / .24 | .30 / .13 / .064 (−.56 ± .07) | same |
+    | linear, ReLU | .05 | .47 / .34 / .19 (−.33 ± .07) | .28 / .14 / .052 (−.60 ± .07) | .39 / .32 / .18 (−.29 ± .07) | .47 / .37 / .24 | .25 / .14 / .062 (−.51 ± .10) | .28 / .14 / .059 (−.56 ± .10) |
+    | linear, GELU | .05 | .41 / .20 / .10 (−.51 ± .11) | .27 / .13 / .068 (−.50 ± .08) | .32 / .14 / .065 (−.57 ± .13) | — | .34 / .14 / .073 (−.55 ± .14) | .34 / .14 / .074 (−.55 ± .12) |
+
+    "Linear": the flip-coupling control's linear-response Adam (`--linear-adam`; with GELU, `--control`). The first
+    step's direction is free of lr, so the update change is the same at both lrs.
+  - The algebraic part, the trained input change, `f` (−.62 ± .08 at lr .05) and, with linear Adam, the updates fall
+    like c: the coupling makes every init-level and trained-input dependence Lipschitz. The shipped sign step leaves
+    the updates Hölder-½ (−.28), but that is not what binds. The rest is `≈ √f` (lr .05; about .65 `√f` at lr .5,
+    where the block-common component inflates `||S||`) and falls like `L^-0.3` with ReLU under either Adam, against
+    −.57 ± .13 with GELU (calibration: the smooth control reads −½; six seeds at L = 64 / 1024: rest −.34 ± .04
+    against −.61 ± .08, 3.0 SE; `G_j` −.36 ± .04 against −.56 ± .07, 2.5 SE). Mechanism: an input change ι moves about nι/π
+    memberships (Sheppard), so `f ∝ c`, and each changed flip is an O(c) rank-one term with its own sign, so
+    `||G_j|| ≈ √f ||S|| ∝ c^(1/2)` and the bootstrap's `sum_j x_j g_j` grows like `L^(1/4)`. The oddness defect
+    `d_j / x_j` (block j's own flip set, the same root) is too noisy at one block per seed to read (−.37 ± .30). A
+    plain flip gives `G_j` 1.28 / 1.07 / .82 (−.16 ± .03).
+  - So the pair does not close (a) through norms either. By the identity it reduces the open core to signed sums:
+    `sum_j E<X_j, Δ_j + G_j>` and `sum_j E<Δ_j, S~>` of size `O(D + √D m)`, i.e. the flips changed by `T_j` correlate
+    with `X_j` (and `S~`) only at `O(c x_j m)` per block: a correlation bound where Cauchy–Schwarz loses `L^(1/4)`.
 
 **Status (2026-10-28).**
 - *Exponents.* The α = ½ exponents enter through `|h'_m - h_m| <= K sum_l |own_l|` along the interpolation (Duhamel),
@@ -1422,11 +1471,14 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
 - *Branch RMS.* Its minimum over L blocks fails at fixed n (`n >~ log L`), but it enters each block's own change once,
   so the assumption now asks only for its block average.
 
-**Open.** (b) at fixed n, uniformly in L: (M1) is refuted (flip coupling), and fixed-n counting and the norm-based
-second-order bounds do not close it: what is needed is a cancellation of the mixed sign terms `E[D_j D_k <Y_j, Y_k>]`
-(fixed-n routes, above). Martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of
-Pisier–Xu and Junge–Xu) need a filtration, and the insertion series has none (each term depends on its prefix and its
-suffix). The product bound's adapted version (`docs/papers/products_random_matrices.md`, Theorem 7.4) needs each factor
+**Open.** (b) at fixed n, uniformly in L: (M1) is refuted (flip coupling). Fixed-n counting, the norm-based
+second-order bounds and the exchangeable-pair bootstrap all lose the threshold square root: the rotation coupling
+makes the trained-input dependence Lipschitz, but the moved-input flip sets change in proportion and each changed flip
+is an O(c) rank-one term of its own sign, so their L² change is `c^(1/2)`, not c (fixed-n routes, above). What is
+needed is a signed bound (the pair form of the cancellation of `E[D_j D_k <Y_j, Y_k>]`): the flips changed by `T_j`
+correlate with `X_j` only at `O(c x_j m)`. Martingale inequalities (matrix Freedman; the noncommutative Burkholder
+inequalities of Pisier–Xu and Junge–Xu) need a filtration, and the insertion series has none (each term depends on its
+prefix and its suffix). The product bound's adapted version (`docs/papers/products_random_matrices.md`, Theorem 7.4) needs each factor
 measurable with respect to a filtration in depth, but backprop makes every trained factor depend on the later blocks. A
 route without the sign expansion is *robust transport*: bound the init weights' Jacobian products along every
 pseudo-orbit whose per-block weights stay in Adam's step box (`|ΔW|_max <= C_t lr`). Adam always stays in that box, so
