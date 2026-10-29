@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Per-step Adam feature movement is not guaranteed for clamped activations](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
@@ -312,7 +313,9 @@ For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t
 ∨ (β₁ > 0 ∧ an earlier θ ≠ 0), and cumulatively (φ(Z_t) ≠ φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from
 far-tail events); the executed run's movements have positive limits exactly under these conditions on θ*, else limit 0
 (SiLU/GELU, tanh/sigmoid; ReLU under small lr and bounded ℓ'). The large-|v₀| route to cumulative movement
-fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. A generic batch criterion remains open.
+fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. For clamped activations (relu6,
+hardsigmoid) cumulative movement still holds for every hyperparameter, but per-step movement can fail at large η
+(Lean counterexample). A generic batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped

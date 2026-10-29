@@ -891,8 +891,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          only fitted slopes);
        - `SlowTail` activations without an exponential tail (λ = 0: `φ'(R+a)/φ'(R) → 1`; none shipped): no
          cumulative statement; the scaled limit is feedback-free Adam and can vanish (β₁ = 0, θ = (1, −1)).
-         tanh and sigmoid (exponential tails) have every iff. Not covered: relu6, hardsigmoid (flat tails; events at
-         the kink scale ≪ ε/η), sin (no tail limit);
+         tanh and sigmoid (exponential tails) have every iff. relu6 / hardsigmoid: cumulative iff for all
+         hyperparameters, per-step only under a small-η window (the per-step iff fails, Lean counterexample); open:
+         their exact per-step condition (a near-kink cone condition is sufficient, numerically exact when ε
+         dominates), the executed-run corollary (HLimit's no-atom lemma at levels other than 0); sin (holds outside
+         finitely many η via a near-root limit, not formalised);
        - `β₂ = 0 < β₁` for linear tails (`TailAct`): the step m̂/(|g| + ε) has no R-uniform bound (readout gradient
          ∝ R), so the far-row argument fails (bounded activations are covered); the cumulative TailAct iff at
          `β₁ = β₂ = 0` (the limit second moment can vanish at v₀ = 0, so the analytic argument breaks) and the ReLU

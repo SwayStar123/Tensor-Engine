@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Per-step Adam feature movement is not guaranteed for clamped activations
+
+Refines "Adam feature learning" (todo 11.6). For relu6 the per-step iff that holds for linear-tail and bounded smooth
+activations fails: at η = 1000, ε = 1, β₁ = 0 and any β₂, θ = (3/1000, −3/1000, 1, ...) has θ₂ ≠ 0 yet no row of the
+width limit moves at step 3 (`relu6_adam_moving_event_counterexample`, Lean): saturation is absorbing and these θ push
+every in-window row out within two steps (hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found
+numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`), and
+the per-step one under a small-η window. The shipped hardsigmoid backward multiplies by float32(1/6), not 1/6.
+
 ## 2026-10-28 — Gain lr rests on attained step magnitude, not cotangent alignment
 
 Refines 2026-10-15 "Cross-entropy gain-lr correction leaves trained weights open". No coefficient reads cotangent
