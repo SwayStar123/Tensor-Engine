@@ -987,7 +987,8 @@ network form is restated for every MLP instance, batch programs included (`*_net
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
   late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: every S and T when each step-t ≥ 1 W_O use has a nonzero
   limit pivot or is locally a structural combination (`attention_adam_limit`); generic at T = 1 (`attention_adam_step1_limit`),
-  witnessed at every T by position-0 loss (`attention_adam_pos0_limit`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
+  witnessed at every T by position-0 loss (`attention_adam_pos0_limit`); T = 2 for every
+  loss where StructRel fails at the limit (`attention_adam_step2_limit`; witness with loss at every position open). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
   trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
@@ -1145,7 +1146,9 @@ T2 (attention):
   `GenX.rankStableG_of_localRel`: a zero-pivot use whose input is, near the limit moments, an exact combination of earlier
   inputs (`StructRel`: w_p − Σ_(p'<p) γ_p' w_p' ⊥ every k_r) has a zero empirical pivot with probability → 1. Hypothesis
   per step-t ≥ 1 W_O use: a nonzero pivot or `StructRel` near the limit; discharged at T = 1 when x_0·k_0 ≠ 0
-  (`attention_adam_step1_limit`) and at every T for position-0 loss (`attention_adam_pos0_limit`).
+  (`attention_adam_step1_limit`), at every T for position-0 loss (`attention_adam_pos0_limit`), and at T = 2
+  wherever StructRel fails at the limit moments (`attention_adam_step2_limit`, `newDir`, `pivot_fo2`); step-0 limit
+  outputs vanish (`momLim_fm0`).
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).

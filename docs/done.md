@@ -3,7 +3,8 @@
   program, consistent outer functions, limit, pivots, tanh witness (`norm_mlp_adam_*`). Attention step 2 for any tokens and target, one head
   (`attention_step2_tokens`) or H heads with a trained embedding (`heads_step2_tokens`). Attention Adam: executed
   program, consistent outer functions, and the limit for every S and T under a per-use dichotomy, generic at T = 1
-  and witnessed at every T (`attention_adam_*_limit`), through rank stability from local exact relations
+  and witnessed at every T, plus T = 2 for every loss where StructRel fails (`attention_adam_*_limit`), through rank
+  stability from local exact relations
   (`GenX.rankStableG_of_localRel`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
   inputs (signed dedup), a zero pivot for cancelling labels (`adam_batch_*`, `muon_batch_*`, `batch_mlp_tanh_weighted`).
   iid network laws for every MLP program on one transport (`netLawD_tendsto`); batch Muon trained averages; Monte Carlo

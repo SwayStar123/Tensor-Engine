@@ -143,10 +143,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Adam in the attention program: the limit for every S and T is done under a per-use dichotomy: each step-t ≥ 1
      W_O forward use has a nonzero limit pivot or satisfies `StructRel` near the limit moments (`attention_adam_limit`,
      via `GenX.rankStableG_of_localRel`); discharged at T = 1 when x_0·k_0 ≠ 0 (`attention_adam_step1_limit`) and at
-     every T for position-0 loss (`attention_adam_pos0_limit`). Open: discharge it generically at T ≥ 2 (missing: the
-     nonzero pivots of the uses `StructRel` does not cover, i.e. L²-independence modulo the earlier inputs of the
-     min(t, S) new W_V functions of step t, of which only Y_(t−1) is fresh); configurations where a W_O input is a
-     combination at the limit moments but on no neighbourhood of them (e.g. x_0·k_0 = 0 at T = 1); then row-average limits;
+     every T for position-0 loss (`attention_adam_pos0_limit`); at T = 2 for every loss where StructRel fails at the
+     limit moments (`attention_adam_step2_limit`, `newDir`: a second step-2 direction needs β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0).
+     Open: a witness with loss at every position (missing: `momLim wit2Cfg 2 (.fm 1 0) ≠ 0`, the step-1 limit output
+     of `WitnessTwo.wit2Cfg`; then `limits_step2_wit2` applies); T ≥ 3 (newDir with sequential zero moves, transposed
+     pivots through combinations of the Ŷ's); β₁ = 0 with k_0 ⊥ k_1 (heuristically the (2,1) pivot vanishes while
+     StructRel fails, so StructRel would need step-1 inputs); k_1 = 0; StructRel at but on no neighbourhood of the
+     limit moments; then row-average limits;
    - singular-Gram batches: any positive multiplicities are done for Adam (output and averages), Muon and SGD
      (output; `adam_batch_tanh_weighted_limit`, `muon_batch_tanh_weighted`, `batch_mlp_tanh_weighted`). Dependent
      inputs and B > d are done for Adam and Muon (`adam_batch_tanh_dependent`, `muon_batch_dependent`: nonzero inputs
