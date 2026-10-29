@@ -566,7 +566,7 @@ def test_finite_width_offsets_match_the_tangent_rms_replacements():
     """The layer-local delta method against ``linear_movement``'s tangent RMS replacements, n = 128, L = 4, 2000 seeds;
     branch factor moments exact at n = 128 (leading order is 7% lower), covariances at leading order. At 4000 seeds the
     drops 9.9 +- 0.5 and 3.7 +- 0.3 stand +1.0 and +1.8 SE above. The gradient's branch term is not asserted: at L = 16
-    it is 0.23 +- 0.035 (n units, about 10%) low at n = 128 and 512 alike, in its active-unit factor
+    it is 0.24 +- 0.035 (n units, about 10%) low at n = 128 and 512 alike, in its active-unit factor
     (docs/research/hdepth_one_step.md). The gradient's stream RMS rescales every lower gradient, so its replacement
     changes no sign."""
     n, depth, seeds = 128, 4, 2000

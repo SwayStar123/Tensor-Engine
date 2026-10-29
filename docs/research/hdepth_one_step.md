@@ -478,25 +478,31 @@ exact at n = 128 (`finite_width_offsets(L, 128)`; the covariances stay leading o
 | 16 | 5.3±0.5 | 9.63±.23 / 9.01 / 9.67 | 2.60±.06 / 2.13 / 2.36 | 3.54±.31 / 3.46 / 3.46 |
 
 - Tangent terms agree within 1.8 SE with the n = 128 moments (L = 16: −0.2, +0.2 SE).
-- The gradient term misses an O(1/n) piece in its active-unit factor (2026-10-29; L = 16, `init_parameters` seeds,
-  control variates: the drops regressed on each layer's X^{−1/2}, X^{−1}, Y^{−1/2}, Y^{−1} about their exact means at n,
-  which cuts the SE 1.4–5.8×). n = 128 (4000 seeds; tangent 3000) and 512 (3000): gradient 2.60±.05 and 2.40±.05
-  against 2.36 and 2.19, a gap of .24 and .21 in n units, so not a higher order in 1/n; tangent 9.57±.10 and 9.17±.08
-  against 9.67 and 9.17. Replacing one factor of RMS b = √(XY/2) at a time (`branch_rms_relu`, `branch_rms_wb`; n = 128, 4000 / 3000
-  seeds): gradient Y part .78±.03 against .80, X part 1.82±.04 against 1.57; tangent Y 3.50±.05 / 3.48, X 6.32±.08 /
-  6.29. So the missing covariance involves the active units (K and relu a), not W_b's χ² nor (being independent of X
-  at O(1/n)) W_a^T's χ² or the backward projection, the earlier candidates.
-- One mask-level candidate, not confirmed: W_a's Z-dot term is ĝ_a⟨W_a^T ĝ_a, δh⟩/n with ĝ_a = MQ/RMS(MQ), so against
-  the recursion at the realized backward weight its Stein term on G carries the gradient's |MQ| amplitude (covariance
-  −1/4 with the branch factor, not −1/2) and its share of the fresh noise no K at all. That gives +0.31 for the gradient
-  (−1.5, −1.9 SE at n = 128, 512) but also +0.38 for the tangent (−4.9, −4.7 SE), so as stated it is wrong or offset
-  by a tangent term not found. Open: +0.23±0.035 (n units) in the gradient term, about 10% of it and 4% of μ.
+- The gradient term misses an O(1/n) piece in its active-unit factor (2026-10-29; L = 16, `init_parameters` seeds
+  0..N−1). `control_variate_drop` uses each layer's X^{−1/2}, X^{−1}, Y^{−1/2}, Y^{−1} about their exact means at n
+  as control variates (SE 1.4–5.6× smaller). Drop / prediction (`finite_width_offsets(16, n, factor=...)`):
+
+| n, N | gradient | gradient, X | gradient, Y | tangent | tangent, X | tangent, Y |
+|---|---|---|---|---|---|---|
+| 128, 4000 | 2.60±.05 / 2.36 | 1.82±.04 / 1.57 | .78±.03 / .80 | 9.58±.08 / 9.67 | 6.33±.07 / 6.29 | 3.50±.05 / 3.48 |
+| 512, 3000 | 2.42±.05 / 2.19 | — | — | 9.19±.08 / 9.17 | — | — |
+
+  The gradient gap, .24±.05 and .23±.05 in n units, does not shrink with n, so it is not a higher order in 1/n; it
+  sits in X (the active units: K and relu a), not in W_b's χ² Y, and the earlier candidates (W_a^T's χ², the backward
+  projection) are independent of X at O(1/n). Everything else agrees within 1.1 SE. One mask-level candidate (the
+  |MQ| normalisation of W_a's Z-dot term changing its covariance with the branch factor) was tested and is rejected
+  because it would shift the tangent too. Open: +0.24±0.035 (n units) in the gradient term, about 10% of it and 4%
+  of μ.
+- Reproduce: `samples = branch_rms_samples(n, 16, range(N), cases)` with cases `{"replace": (name,), "where":
+  (place,)}` for name in "branch_rms", "branch_rms_relu", "branch_rms_wb" (n = 512: "branch_rms" only) and place in
+  "gradient", "tangent"; then `control_variate_drop(samples, case, n, 16)` for each case row (1, 2, ...).
 - The other replacements at L = 16 (same seeds): projections in the tangent −2.43±.06, in the gradient +3.81±.08.
 
 Not derived: the projections, the overlaps, the missing gradient-side term and the next order, so b as a whole is
-still not derived. Test: `test_finite_width_offsets_match_the_tangent_rms_replacements` (L = 4, 2000 seeds). Raw
-arrays: the gitignored `results/kink/switch*` of the measurement worktree; the control-variate runs (per seed the
-movements and each layer's X, Y) in `results/r4drift/` of the r4drift worktree.
+still not derived. Tests: `test_finite_width_offsets_match_the_tangent_rms_replacements` (L = 4, 2000 seeds),
+`test_branch_factor_moments_match_the_network_and_split_additively`, `test_control_variate_drop_removes_the_branch_factor_noise`.
+Raw arrays: the gitignored `results/kink/switch*` of the measurement worktree; the control-variate samples in
+`results/r4drift/cv_n*` of the r4drift worktree.
 
 **lr non-linearity (derived 2026-10-28; same heuristic Z-dot framework, batch 1).**
 - Symmetry: flipping W_out flips every gradient, so the sign step maps λ to −λ; W_out's law is symmetric, so E m²
