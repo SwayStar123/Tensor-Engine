@@ -455,7 +455,8 @@ def _linear_response(groups) -> None:
 def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int, coupled: int | None = None,
                    rotate: bool = True, linear_adam: bool = False):
     """A ``TrainedStep`` per Adam step 1..steps of the shipped alpha = 1/2 path; ``coupled``: of its image under
-    ``rotation_coupled`` at that block; ``linear_adam``: with the linear-response Adam of the controls."""
+    ``rotation_coupled`` at that block (``rotate=False``: the plain W_b flip); ``linear_adam``: with the
+    linear-response Adam of the controls."""
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
     if coupled is not None:
         rotation_coupled(model, x, coupled, rotate)
@@ -672,22 +673,25 @@ def _flip_sets(path: TrainedStep):
                                            _patterns(path.model, path.trained_states), strict=True)]
 
 
-def coupled_insertion_change(width: int, depth: int, seed: int, base_lr: float, block: int, rotate: bool = True,
-                             steps: int = 1, linear_adam: bool = False, gelu: bool = False):
-    """The exchangeable-pair bootstrap's hypotheses on the shipped path, coupled by ``rotation_coupled`` at ``block``
-    (``rotate=False``: a plain W_b flip, the output carried by the minimal rotation between the final init states).
+def coupled_insertion_change(width: int, depth: int, seed: int, base_lr: float, block: int, steps: int = 1,
+                             linear_adam: bool = False, gelu: bool = False):
+    """The exchangeable-pair bootstrap's hypotheses on the shipped path, coupled by ``rotation_coupled`` at ``block``;
+    per step a (rotated, plain) pair of rows, the plain W_b flip carrying the output by the minimal rotation between
+    the final init states.
 
     With X_k the full-interval insertion terms, X~_k the coupled copy's pulled back by R^T, S = sum X_k and
     G = sum_(k != block) (X~_k - X_k), per step: ||X_j||_F, the oddness defect ||X_j + X~_j|| / ||X_j||, ||S||_F,
     ||G|| / ||S||, its algebraic part (the sub-interval sums times R^T A_j^- - A_j, the init change of block j's map;
-    NaN unless ``rotate``) and the rest, both over ||S||; the earlier W_a, W_b update change ||dW^- - dW^+|| / ||dW^+||;
+    NaN for the plain flip) and the rest, both over ||S||; the earlier W_a, W_b update change ||dW^- - dW^+|| / ||dW^+||;
     the trained input change ||h'_j^- - h'_j^+|| / ||h'_j^+ - h_j|| at the block; the flip-set change
     sum_(k != j) |S_k^+ xor S_k^-| / sum_(k != j) |S_k^+|. Controls: ``linear_adam`` (Adam's step linear in the
     gradient) and ``gelu`` (smooth patterns)."""
     with smooth_activation() if gelu else contextlib.nullcontext():
-        return [_coupled_change(plus, minus, block, rotate) for plus, minus in zip(
-            _trained_paths(width, depth, seed, base_lr, steps, linear_adam=linear_adam),
-            _trained_paths(width, depth, seed, base_lr, steps, block, rotate, linear_adam), strict=True)]
+        return [(_coupled_change(plus, rotated, block, True), _coupled_change(plus, plain, block, False))
+                for plus, rotated, plain in zip(
+                    _trained_paths(width, depth, seed, base_lr, steps, linear_adam=linear_adam),
+                    _trained_paths(width, depth, seed, base_lr, steps, block, True, linear_adam),
+                    _trained_paths(width, depth, seed, base_lr, steps, block, False, linear_adam), strict=True)]
 
 
 def _coupled_change(plus: TrainedStep, minus: TrainedStep, block: int, rotate: bool):
@@ -699,16 +703,16 @@ def _coupled_change(plus: TrainedStep, minus: TrainedStep, block: int, rotate: b
     total = terms.sum(0).norm()
     rest = torch.arange(depth) != block
     change = (coupled[rest] - terms[rest]).sum(0)
-    algebraic = (algebraic_change(plus.initial, plus.perturbations, frame.T @ minus.initial[block], block) if rotate
-                 else float("nan"))
+    split = (float("nan"), float("nan"))
+    if rotate:
+        algebraic = algebraic_change(plus.initial, plus.perturbations, frame.T @ minus.initial[block], block)
+        split = (float(algebraic.norm() / total), float((change - algebraic).norm() / total))
     names = [f"{name}__{layer}" for layer in range(block) for name in ("W_a", "W_b")]
     updates = [torch.cat([(path.model.params[name] - path.initial_model.params[name]).detach().reshape(-1)
                           for name in names]) for path in (plus, minus)]
     plus_flips, minus_flips = (torch.stack(_flip_sets(path))[rest] for path in (plus, minus))
     return (plus.step, float(terms[block].norm()), float((terms[block] + coupled[block]).norm() / terms[block].norm()),
-            float(total), float(change.norm() / total),
-            float(algebraic.norm() / total) if rotate else algebraic,
-            float((change - algebraic).norm() / total) if rotate else float("nan"),
+            float(total), float(change.norm() / total), *split,
             float((updates[1] - updates[0]).norm() / updates[0].norm()),
             float((minus.trained_states[block] - plus.trained_states[block]).norm()
                   / (plus.trained_states[block] - plus.initial_states[block]).norm()),
@@ -855,7 +859,9 @@ def main():
                         help="the exchangeable-pair bootstrap's hypotheses at the middle block, one Adam step, rotation "
                              "coupling and plain flip")
     parser.add_argument("--linear-adam", action="store_true",
-                        help="with --rotation-coupling: linear-response Adam, ReLU kept")
+                        help="with --rotation-coupling: linear-response Adam (the ReLU stays unless --gelu)")
+    parser.add_argument("--gelu", action="store_true",
+                        help="with --rotation-coupling: GELU for the ReLU (Adam stays shipped unless --linear-adam)")
     parser.add_argument("--control", action="store_true",
                         help="with --flip-coupling or --rotation-coupling: the smooth, linear-response control (GELU, "
                              "eps-dominated Adam)")
@@ -883,12 +889,13 @@ def main():
     if args.rotation_coupling:
         print("width depth lr seed rotate step x_j odd_defect S_frob change algebraic remainder earlier_update_change "
               "input_change flip_set_change")
-        for width, depth, base_lr, seed, rotate in itertools.product(args.widths, args.depths, args.base_lrs,
-                                                                     range(args.seeds), (True, False)):
-            for step, *values in coupled_insertion_change(width, depth, seed, base_lr, depth // 2, rotate,
-                                                          linear_adam=args.control or args.linear_adam,
-                                                          gelu=args.control):
-                print(width, depth, base_lr, seed, rotate, step, " ".join(f"{v:.6g}" for v in values), flush=True)
+        for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs, range(args.seeds)):
+            for rows in coupled_insertion_change(width, depth, seed, base_lr, depth // 2,
+                                                 linear_adam=args.control or args.linear_adam,
+                                                 gelu=args.control or args.gelu):
+                for rotate, (step, *values) in zip((True, False), rows, strict=True):
+                    print(width, depth, base_lr, seed, rotate, step, " ".join(f"{v:.6g}" for v in values),
+                          flush=True)
         return
     if args.per_block:
         print("width depth seed mu2_excess se lambda_excess se M2 se Lambda2 se mu2_remainder se lambda_remainder se "
