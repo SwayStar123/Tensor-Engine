@@ -13,8 +13,11 @@
    test_conformance.test_attention_sequence_gradients).
 3. rms_norm_backward (the rule reads the bound mean(u^2)/(ms + eps)): exact in exponent. The deficit is the
    radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
-   below 1 in training (docs: measured), never dominant in exponent, because the tangential part is the
-   gradient that trains everything before the norm.
+   below 1 in training (flat in width on trained zoo transformers), never dominant in exponent, because the
+   tangential part is the gradient that trains everything before the norm. It fails only when a consumer reads
+   the output's magnitude at a higher order than its direction (a loss on the norm output itself): the engine then
+   over-estimates the input gradient, which is stable but not transfer-preserving (Adam eps too large, SGD lr too
+   small by the gap's power of width).
 - gain / lerp second-order terms (dx dw; dw db, dw da): carried (grown + dx, grown = mu). On the shipped path
    they bind only at the learned logit scale (input n^-1/2, change 1); one engine Adam step pins it.
 CPU, float64, fixed seeds.
@@ -26,10 +29,16 @@ import math
 from fractions import Fraction
 
 import numpy as np
+import pytest
 import torch
 
-from tensor_engine import Mono, torch_ops
-from tensor_engine.calculus import ADAM
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, torch_ops
+from tensor_engine import rules as R
+from tensor_engine.claims import GAIN_DELTA
+from tensor_engine.primitives.gain import Gain
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
 
 DT = torch.float64
 
@@ -206,14 +215,122 @@ def test_radial_part_lowers_by_a_constant_only():
         assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
 
 
+
+
+def _radial_shares(model, tokens, loss) -> dict[str, float]:
+    """cos^2(u, x) of every norm (u = gain * output gradient), |u|^2-weighted over its rows, on the shipped
+    GraphModel."""
+    model.tape = []
+    model.zero_grad()
+    outs, _ = model(tokens)
+    norms = [(op, layer, xs[0].detach(), out) for op, layer, xs, out in model.tape if op.kind == "norm"]
+    model.tape = None
+    for *_, out in norms:
+        out.retain_grad()
+    loss(outs).backward()
+    shares = {}
+    for op, layer, x, out in norms:
+        assert op.attrs["over"].axes is None     # a trailing reduction: its statistic's axes are the last ones
+        axes = tuple(range(-len(op.attrs["over"].extents), 0))
+        u = out.grad if op.param is None else out.grad * model.used_parameter(op, layer).detach()
+        radial = (u * x).sum(axes) ** 2 / x.pow(2).sum(axes)     # rows without gradient drop out of the weighting
+        shares[f"{op.output.name}@{layer}"] = float(radial.sum() / u.pow(2).sum())
+    return shares
+
+
+def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int = 30,
+                                seed: int = 0) -> dict[int, dict[str, float]]:
+    """Radial share of every norm of the zoo transformer (qk-norm) after engine-Adam steps on a learnable task
+    (next token = token + 1)."""
+    graph = deep_transformer(stream=stream, qk_norm=True)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    base = {"vocab": 16, "d_model": widths[0], "heads": widths[0] // 8, "head_dim": 8, "d_ff": 2 * widths[0]}
+    result = {}
+    for n in widths:
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, Shape(base, {"width": n / widths[0], "depth": 1.0}, {"stream": 2})).to(DT)
+        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
+        g = _gen(100 + seed)
+        for _ in range(steps):
+            tokens = torch.randint(0, 16, (4, 8), generator=g)
+            opt.zero_grad()
+            loss_fn(model(tokens)[0], (tokens + 1) % 16).backward()
+            opt.step()
+        probe = torch.randint(0, 16, (8, 8), generator=g)
+        result[n] = _radial_shares(model, probe, lambda outs: loss_fn(outs, (probe + 1) % 16))
+    return result
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_trained_tangential_share_is_flat_in_width():
+    """Pre-norm and normalised-stream (nGPT stream, not the Sphere optimizer) zoo transformers after engine-Adam
+    training: every norm's tangential share 1 - cos^2 (= exact / bound) has a seed-mean width slope above -1/2, half
+    the alternative's -1 (`test_radial_loss_head_makes_the_engine_over_estimate`), so the bound is exact in
+    exponent."""
+    for stream in ("prenorm", "normalized"):
+        runs = [_trained_transformer_shares(stream, seed=seed) for seed in range(3)]
+        ws = sorted(runs[0])
+        for name in runs[0][ws[0]]:
+            slopes = [_slope(ws, [1 - run[n][name] for n in ws]) for run in runs]
+            assert np.mean(slopes) > -0.5, (stream, name, slopes)
+
+
+def _radial_head_graph(radial: bool) -> Graph:
+    """input -> W_in (width) -> norm (gain) -> readout; with ``radial`` the norm output also feeds a loss itself."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    y = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "ln")
+    if radial:
+        g.loss(y)
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def _radial_head_slopes(radial: bool, seed: int, widths=(64, 128, 256, 512, 1024)):
+    """At init, with a linear loss on the readout (an O(1) output gradient) and 1/2 |y|^2 on a radial head: the
+    width slope of the measured gradient RMS at the norm's input, the exponent `derive` emits for it, and the slope
+    of 1 - cos^2(u, x)."""
+    graph = _radial_head_graph(radial)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    (norm,) = [op for op in graph.ops if op.kind == "norm"]
+    grads, tangential = [], []
+    for n in widths:
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, Shape({"in": 16, "hidden": widths[0], "out": 8},
+                                                  {"width": n / widths[0]}, {})).to(DT)
+        g = _gen(100 + seed)
+        x, target = torch.randn(32, 4, 16, generator=g, dtype=DT), torch.randn(32, 4, 8, generator=g, dtype=DT)
+        outs, rec = model(None, inputs={"x": x}, record=True, retain_grad=True)
+        ((outs[-1] * target).sum(-1).mean() + sum(0.5 * o.pow(2).sum(-1).mean() for o in outs[:-1])).backward()
+        (h,), (y,) = rec["W_in"], rec["ln"]
+        grads.append(float(h.grad.pow(2).mean().sqrt()))
+        h, u = h.detach(), y.grad * model.used_parameter(norm, 0).detach()
+        tangential.append(float(1 - ((u * h).sum(-1) ** 2 / (u.pow(2).sum(-1) * h.pow(2).sum(-1))).mean()))
+    return _slope(widths, grads), float(d.grad[norm.inputs[0].name].get("width")), _slope(widths, tangential)
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_radial_loss_head_makes_the_engine_over_estimate():
+    """A loss read off a norm's output with O(1) per-entry sensitivity (1/2 |y|^2, a function of |y| alone) adds a
+    gradient along x that the norm annihilates. Predicted: 1 - cos^2 ~ n^-1, and the gradient reaching the norm's
+    input falls n^-1/2 below the exponent `derive` emits (the rule reads |u|, the tangential part is n^-1/2 of it).
+    Null (no radial head): the measured slope matches the engine's. Thresholds: half of each predicted gap."""
+    for seed in range(3):
+        measured, engine, _ = _radial_head_slopes(False, seed)
+        assert abs(measured - engine) < 0.25, (seed, measured, engine)
+        measured, engine, tangential = _radial_head_slopes(True, seed)
+        assert measured - engine < -0.25, (seed, measured, engine)
+        assert tangential < -0.5, (seed, tangential)
+
+
 # ----- gain / lerp second-order terms ---------------------------------------------------------------------------
 
 LOGIT_RATIOS = [1, 2, 4, 8]                        # d_model 32..256
 
 
 def _logit_scale_rules():
-    from tensor_engine import derive_for, parameterize
-    from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(logit_scale=True)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     return graph, d, parameterize(d, ADAM)
@@ -222,9 +339,6 @@ def _logit_scale_rules():
 def _logit_gain_step(rules, ratio: float, seed: int) -> dict[str, float]:
     """One `EngineOptimizer` Adam step of `deep_transformer(logit_scale=True)` under ``rules``; the parts of the
     logit scale's exact output change (x + dx)(w + dw) - x w = dx w + x dw + dx dw (claims.GAIN_DELTA)."""
-    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-    from tensor_engine.torch_optim import EngineOptimizer
-
     graph, d, rules = rules
     base = {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
     torch.manual_seed(seed)
@@ -258,10 +372,6 @@ def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
     """GAIN_DELTA's dx dw (grown + dx) dominates only if dx > x and dw > w. The logit scale's input (muP logits) is
     n^-1/2 at init and changes by ~1 in one step, so the term is what sets its lr: with it, lr 1 and dx dw / (first
     order) is constant in n; derived without it, lr n^1/2 and the dropped term outgrows every kept one (slope +1/2)."""
-    from tensor_engine import rules as R
-    from tensor_engine.claims import GAIN_DELTA
-    from tensor_engine.primitives.gain import Gain
-
     engine = _logit_scale_rules()
     monkeypatch.setattr(Gain, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
         GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0]))             # first order only
