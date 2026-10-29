@@ -17,7 +17,7 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH
+from tensor_engine.calculus import FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, Orthogonal
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
 from tensor_engine.step_constants import rank_cap_constants
 from tensor_engine import newton_schulz
@@ -302,6 +302,7 @@ def flat_failures(record: MuonRecord, graph, optimizer) -> dict[tuple[str, int],
     assert {key[1] for key in record.finite} == {n for n, p in graph.params.items() if p.is_matrix and p.trainable}
     for name, step in sorted({key[1:] for key in record.finite}):
         transform = optimizer.transform_for(graph.params[name], geometry[name])
+        assert isinstance(transform, Orthogonal), (name, transform)     # the counted rank is Orthogonal's
         counted = transform.counted(geometry[name].read_fan_in, geometry[name].fan_out).get("width")
         assert counted.denominator == 1, (name, counted)
         slope = log_slope(record.finite[(ratios[0], name, step)], record.finite[(ratios[1], name, step)], ratios)

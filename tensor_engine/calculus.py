@@ -269,7 +269,6 @@ class Transform:
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     input_law: Law | None = None  # the input law its rule needs, checked by `capture.require_input_laws` (None: any)
-    rms_by_shape = False    # its full-rank update RMS is fixed by the shape (`full_rank_rms`)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
     normalises_after_filter = False  # the direction is normalised after its momentum filter
@@ -381,14 +380,10 @@ class Transform:
         entry rule is the "nominal" one a shape-based update-RMS normalisation divides by (`UnitRMS`)."""
         return self
 
-    def counted(self, fi: Mono, fo: Mono) -> Mono:
-        """r = min(R, fan_in, fan_out) as an exponent: the counted rank of a flat update."""
-        return fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
-
-    def full_rank_rms(self, rows: int, cols: int) -> float:
+    def full_rank_rms(self, rows: int, cols: int) -> float | None:
         """The RMS of the executed direction's entries for a full-rank gradient of this (rows, cols) shape, where the
-        shape alone fixes it (Muon: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by."""
-        raise NotImplementedError(f"transform {self}: its update RMS is not fixed by the shape")
+        shape alone fixes it (Muon: 1/sqrt(max(rows, cols))), else None; what `UnitRMS(by="shape")` divides by."""
+        return None
 
     def _executed(self) -> None:
         if not self.executable:
@@ -721,17 +716,18 @@ class Orthogonal(Transform):
                              "horizon")
         if self.branch not in ("polar", "linear"):
             raise ValueError(f"Orthogonal branch {self.branch!r}: 'polar' or 'linear'")
-        if self.cap == ONE:     # a fixed rank keeps its normalised singular values Theta(1): the polar branch
-            object.__setattr__(self, "branch", "polar")
+        if self.cap == ONE and self.branch == "linear":
+            raise ValueError("Orthogonal: a fixed rank keeps its normalised singular values Theta(1), so only the "
+                             "polar branch applies")
 
     spectral = True
     @property
     def name(self):
         return "muon"
 
-    @property
-    def rms_by_shape(self):
-        return self.branch == "polar"
+    def counted(self, fi: Mono, fo: Mono) -> Mono:
+        """r = min(R, fan_in, fan_out) as an exponent: the counted rank of a flat update."""
+        return _counted(self.cap, fi, fo)
 
     @property
     def assumes(self):
@@ -752,15 +748,14 @@ class Orthogonal(Transform):
         if rank == "auto":
             uses = ONE.max(geometry.uses)         # a rank is at least 1
             rank = "one" if uses == ONE else uses
-        out = dataclasses.replace(self, rank=rank)
-        # a fixed counted rank is polar, as a fixed R is (`__post_init__`)
-        fixed = out.counted(geometry.read_fan_in, geometry.fan_out) == ONE
-        return dataclasses.replace(out, branch="polar") if fixed else out
+        # a fixed counted rank keeps its normalised singular values Theta(1): polar
+        fixed = _counted(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
+        return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
 
     @property
     def cap(self) -> Mono | None:
         """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
-        return None if self.rank in ("full", "auto") else ONE if self.rank == "one" else self.rank
+        return _rank_cap(self.rank)
 
     @property
     def structure(self):
@@ -833,15 +828,20 @@ class Orthogonal(Transform):
         return dataclasses.replace(self, rank="full")
 
     def full_rank_rms(self, rows, cols):
-        if self.branch == "linear":
-            raise NotImplementedError(
-                f"transform {self}: no shape-matched RMS: the linear rule's a^K / sqrt(rows cols) is the executed RMS "
-                f"only for min(rows, cols) >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}; below it Newton-Schulz is "
-                "polar and dividing by it shrinks the step by ~sqrt(min(rows, cols)) / a^K (use UnitRMS(by='actual'))")
+        if self.branch == "linear":     # executed polar below min(rows, cols) ~ a^(2K): no shape-fixed RMS
+            return None
         # claims.ORTHOGONAL_FULL_RANK_RMS: ||U V^T||_F^2 = r = min(rows, cols) (unit singular values), so the RMS is
         # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
         return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
+
+
+def _rank_cap(rank: str | Mono) -> Mono | None:
+    return None if rank in ("full", "auto") else ONE if rank == "one" else rank
+
+
+def _counted(cap: Mono | None, fi: Mono, fo: Mono) -> Mono:
+    return fi.min(fo) if cap is None else fi.min(fo).min(cap)
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:

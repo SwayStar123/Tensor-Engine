@@ -110,7 +110,7 @@ class Dual(Transform):
     def entry(self, g, fi, fo):
         fi, fo = self._block(fi, fo)
         (sing,) = DUAL_STEP.exponent(fan_in=fi, fan_out=fo)
-        rank = fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
+        rank = self._orthogonal.counted(fi, fo)
         return _spectral_entry(sing, rank, fi, fo)
 
     def eps(self, g, fi, fo):

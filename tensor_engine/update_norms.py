@@ -82,7 +82,7 @@ class UnitRMS(Transform):
 
     @property
     def executable(self):
-        return self.inner.executable and (self.by == "actual" or self.inner.rms_by_shape)
+        return self.inner.executable and (self.by == "actual" or self.inner.full_rank_rms(1, 1) is not None)
 
     @property
     def assumes(self):
@@ -141,7 +141,7 @@ class UnitRMS(Transform):
 
     def resolved(self, geometry):
         inner = self.inner.resolved(geometry)
-        if self.by == "shape" and not inner.rms_by_shape:
+        if self.by == "shape" and inner.full_rank_rms(1, 1) is None:
             raise DerivationError(f"transform {self.name}: the update RMS of {inner} is not fixed by the shape, so "
                                   "by='shape' has nothing to divide by (use by='actual')")
         return dataclasses.replace(self, inner=inner)

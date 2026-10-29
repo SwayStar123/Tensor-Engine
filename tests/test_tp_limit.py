@@ -1,5 +1,6 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
+import copy
 import functools
 import inspect
 import math
@@ -447,20 +448,16 @@ def _tied_damping():
 
 
 def _null_statistics(monkeypatch) -> dict:
-    """Spy on the limit's null tests: per tested sum name, |T| / z of each entry (`nulltest.Resolution.resolved`)."""
-    zs, stats = [], {}
-    level, resolved = Resolution.level, Resolution.resolved
-
-    def spy_level(self, entries):
-        zs.append(level(self, entries))
-        return zs[-1]
+    """Spy on the limit's null tests: per tested sum name, |T| / z of each entry (`nulltest.Resolution.resolved`; z
+    read off a copy, so the run's own epoch spending is untouched)."""
+    stats = {}
+    resolved = Resolution.resolved
 
     def spy_resolved(self, name, total, second, terms):
-        mask = resolved(self, name, total, second, terms)
-        stats.setdefault(name, []).append(total.abs() / second.sqrt() / zs[-1])
-        return mask
+        z = copy.copy(self).level(total.numel())
+        stats.setdefault(name, []).append(total.abs() / second.sqrt() / z)
+        return resolved(self, name, total, second, terms)
 
-    monkeypatch.setattr(Resolution, "level", spy_level)
     monkeypatch.setattr(Resolution, "resolved", spy_resolved)
     return stats
 
@@ -690,14 +687,15 @@ def test_the_particle_noise_test_flags_the_dropout_residue():
 
 
 @pytest.mark.slow
-def test_the_particle_noise_test_holds_its_level_at_a_boundary_row_of_the_shipped_path():
+def test_the_particle_noise_test_is_not_anti_conservative_at_nominal_005_at_a_boundary_row():
     """The level of `nulltest.particle_t` at the null's boundary (theta = w / N) on the shipped path at the dropout
     test's operating point (64 particles per unit, a 256-coordinate sample, 16 seed pairs, `FEWER` = 4). The row is the
     logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`) plus a fixed
     limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q = theta + w / N
     + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on held-out seeds, the
     term along a fixed random direction. Measured: 2 of 60 trials called at nominal 0.05 (t sd 0.83). The bound, 8 or
-    more calls fail, has probability 0.010 at the nominal level and 0.70 at a level of 0.15."""
+    more calls fail, has probability 0.010 at the nominal level and 0.70 at a level of 0.15: it catches a level
+    several times nominal at the 0.05 quantile, not the shipped per-row quantile ALPHA / (rows tested) (unmeasured)."""
     from scipy.stats import t as student
     from tensor_engine.tp.compare import FEWER, by_tensor
     from tensor_engine.tp.nulltest import particle_t

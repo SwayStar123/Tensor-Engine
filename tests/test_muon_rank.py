@@ -270,9 +270,10 @@ def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
     polar = Orthogonal(rank=Mono.of(width=rho)).entry(Mono.of(gradient=1), n, n)
     assert linear == Mono.of(width=-1)
     assert polar - linear == Mono.of(width=min(rho, 1) / 2)
-    for fixed_rank in ("one", ONE):         # a fixed R, given or resolved, is polar and states so
-        fixed = Orthogonal(rank=fixed_rank, branch="linear")
-        assert fixed == Orthogonal(rank=fixed_rank) and ORTHOGONAL_LINEAR_BRANCH not in fixed.assumes
+    for fixed_rank in ("one", ONE):         # a given fixed R contradicts the linear branch; polar states so
+        with pytest.raises(ValueError, match="only the polar branch"):
+            Orthogonal(rank=fixed_rank, branch="linear")
+        fixed = Orthogonal(rank=fixed_rank)
         assert ORTHOGONAL_SATURATED_BRANCH in fixed.assumes and fixed.input_law is None
     geometry = next(iter(param_geometry(M.deep_transformer()).values()))
     assert Orthogonal(rank="auto", branch="linear").resolved(geometry) == Orthogonal(rank="one")
@@ -287,8 +288,7 @@ def test_linear_branch_refuses_shape_matched_rms():
     executed = orthogonalise(g, eps=0.0).square().mean().sqrt().item()
     assert executed <= UPPER * Orthogonal().full_rank_rms(64, 64)    # muon_rank_cap (1): polar-sized
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
-    with pytest.raises(NotImplementedError, match="no shape-matched RMS"):
-        Orthogonal(branch="linear").full_rank_rms(64, 64)
+    assert Orthogonal(branch="linear").full_rank_rms(64, 64) is None
     assert not UnitRMS(Orthogonal(branch="linear")).executable
     with pytest.raises(DerivationError, match="not fixed by the shape"):        # refused at derivation
         derive_for(dense_tanh_mlp(), Chain(UnitRMS(Orthogonal(branch="linear"))))

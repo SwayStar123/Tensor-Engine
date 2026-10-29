@@ -15,21 +15,22 @@ over-counts and `rank="auto"` (R = uses) is the matching declaration.
 ## 2026-10-25 — The tied head's qk-norm init gradient has an r^0 Stein term through the final norm
 
 The tied model's `k_norm` step-1 slope (r^-0.35 +- 0.06; untied -0.49) is pre-asymptotic, not damping. Derived: each
-head's gain gradient X_h has a Stein mean, because the downstream gradient depends on the head's own stream term
-beta W_o,h o_h. RMSNorm's curvature turns the radial cotangent into an isotropic term -(y.u) sqrt(n)/|h|^2. For a
-linear consumer, y.u = logits . dL/dlogits, Theta(|y||u|) when that contraction is init-coherent (the tied head).
-The mean is then a fixed fraction of the per-head sd, and the sum over n heads has an r^0 part. Measured
-(`python -m experiments.tied_knorm`, 10 seeds; `--ratios 256 --seeds 4`): the coherent part is flat over r = 64..256
-(per-layer mean square ~2.5e-4, about 0.1 per-head sd); the incoherent part falls like r^-1; crossover r ~ 60.
-|cos(y, u)| at ln_f is 0.41 at r = 1..64 (untied 0.3 r^-1/2). Nulls (`--case untied`, `--case tied_no_final_norm`):
-coherent part consistent with 0. The two-term series gives slopes -0.42 (r = 1..64) and -0.32 (16..64); measured
--0.41 / -0.35. Depth (`--ratios 64 --depth L --seeds 6`, L = 2..16): the coherent / incoherent ratio falls about
-like L^-2 (measured, consistent with one more branch multiplier). TP limit (`--limit`, 6 seeds): the mean sits near
-the null test's floor (~ z / sqrt(m), z ~ 5-6), so detection is by chance. At virtual 64 the r^0 term is present in
-14 of 24 gain entries and the tied `compare` update rows agree at 4 of 8 seeds; at 128 it is present in 24 of 24 and
-every row agrees at 8 of 8 (each gain's stronger layer has mean |T| / z 1.13-1.44 over its 8 entries). Layer coefficients at virtual 128-256 are 0.016-0.024 / 0.008-0.014 (finite 0.019 /
-0.012). The engine's training-scale rules (r^0) are right. Its INIT reading (`training_only` broadcast means) is
-wrong here, so `damping` still calls these gains damped (todo item 5; pinned by `tests/test_damping.py`).
+head's gain gradient X_h has a Stein mean, because the downstream gradient depends on the head's own stream term beta
+W_o,h o_h. RMSNorm's curvature turns the radial cotangent into an isotropic term -(y.u) sqrt(n)/|h|^2. For a linear
+consumer, y.u = logits . dL/dlogits, Theta(|y||u|) when that contraction is init-coherent (the tied head). The mean is
+then a fixed fraction of the per-head sd, and the sum over n heads has an r^0 part. Measured (`python -m
+experiments.tied_knorm`, 10 seeds; `--ratios 256 --seeds 4`): the coherent part is flat over r = 64..256 (per-layer mean
+square ~2.5e-4, about 0.1 per-head sd); the incoherent part falls like r^-1; crossover r ~ 60. |cos(y, u)| at ln_f is
+0.41 at r = 1..64 (untied 0.3 r^-1/2). Nulls (`--case untied`, `--case tied_no_final_norm`): coherent part consistent
+with 0. The two-term series gives slopes -0.42 (r = 1..64) and -0.32 (16..64); measured -0.41 / -0.35. Depth (`--ratios
+64 --depth L --seeds 6`, L = 2..16): the coherent / incoherent ratio falls about like L^-2 (measured, consistent with
+one more branch multiplier). TP limit (`--limit`, 6 seeds): the mean sits near the null test's floor (~ z / sqrt(m), z ~
+5-6), so detection is by chance. At virtual 64 the r^0 term is present in 14 of 24 gain entries and the tied `compare`
+update rows agree at 4 of 8 seeds; at 128 it is present in 24 of 24 and every row agrees at 8 of 8 (each gain's stronger
+layer has mean |T| / z 1.13-1.44 over its 8 entries). Layer coefficients at virtual 128-256 are 0.016-0.024 /
+0.008-0.014 (finite 0.019 / 0.012). The engine's training-scale rules (r^0) are right. Its INIT reading (`training_only`
+broadcast means) is wrong here, so `damping` still calls these gains damped (todo item 5; pinned by
+`tests/test_damping.py`).
 
 ## 2026-10-25 — The 1.4x noise cutoff called real seed-random terms noise
 

@@ -334,12 +334,12 @@ def require_input_laws(d, optimizer, laws: dict[str, tuple[Law, tuple[Stated, ..
     """Refuse a parameter whose transform needs an input law (`Transform.input_law`) the graph does not derive."""
     from .param_geometry import param_geometry
     geometry = param_geometry(d.graph)
-    for name, (law, _) in laws.items():
+    for name, (law, premises) in laws.items():
         transform = optimizer.transform_for(d.graph.params[name], geometry[name])
         if transform.input_law not in (None, law):
-            named = "; ".join(s.name for s in transform.assumes)
+            why = "; ".join(s.name for s in premises) or "none stated"
             raise DerivationError(f"parameter {name!r}: transform {transform} needs a derived {transform.input_law} "
-                                  f"input law, the graph gives {law} (its premises: {named})")
+                                  f"input law, the graph gives {law} (the law's premises: {why})")
 
 
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],

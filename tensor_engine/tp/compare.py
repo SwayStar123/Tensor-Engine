@@ -388,7 +388,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     if robust:
         out.append(Row("limit", "particle noise", 0, None, None, 0.0, "agree",
                        f"{len(flagged)} of {tested} rows told particle-error dominated ({robust} seed pairs at 1 and "
-                       f"1/{FEWER} of the particles; family-wise level about {ALPHA:g}, `nulltest.particle_dominated`)",
+                       f"1/{FEWER} of the particles; nominal family-wise level {ALPHA:g}, calibrated near it only at "
+                       "64 particles, 16 pairs: `nulltest.particle_dominated`)",
                        tested=tested))
     if trace.crossover is not None:
         out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
