@@ -196,11 +196,15 @@ class Build:
     forward_attainment: dict
     imposed: tuple[tuple[frozenset[str], Desideratum], ...]
     pruning: Pruning
-    context: _LPContext | None = field(compare=False)   # what `splits` are made from, on first use (None: no terms)
+    # what `splits` are made from, on first use (`_LPContext`): the bound variables' terms, those on `Frozen` rows, and
+    # the exact minimums' pieces
+    terms: dict = field(compare=False)
+    frozen_terms: frozenset = field(compare=False)
+    pieces: dict = field(compare=False)
 
     @cached_property
     def _splits(self) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
-        return ((), ()) if self.context is None else _term_splits(self.desiderata, self.context)
+        return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces)
 
     @property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -632,6 +636,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     if not terms:
         return None
     v = Affine.var(var)
+    assert var not in ctx.terms, f"{var} is bound twice"      # a second term list would leave the first's rows unsplit
     ctx.terms[var] = terms
     if ctx.frozen:
         ctx.frozen_terms.add(var)
@@ -964,11 +969,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
-                 context=ctx)
+                 terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces))
 
 
-def _term_splits(desiderata: tuple[Desideratum, ...],
-                 ctx: _LPContext) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
+def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
+                 pieces: dict[Var, tuple]) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms
     (otherwise only rows below it bound it, and a loose one meets the alternative), and so on through those terms and
     the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are (`_pruned`). Every point of the
@@ -986,17 +991,21 @@ def _term_splits(desiderata: tuple[Desideratum, ...],
         if v in seen:
             continue
         seen.add(v)
-        if v in ctx.terms:
-            alternatives = tuple(Affine.var(v) - term for term in ctx.terms[v])
+        if v in terms:
+            alternatives = tuple(Affine.var(v) - term for term in terms[v])
             found.append(Desideratum("stability", alternatives, f"{v} attains one of its terms"))
-            if v in ctx.frozen_terms:
-                frozen.add(found[-1].why)
+            if v in frozen_terms:
+                frozen.add(found[-1])
         else:
-            alternatives = ctx.pieces.get(v, ())
+            alternatives = pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
-    kept = _pruned(found).after
-    late = tuple(d for d in kept if d.why in frozen)
-    return tuple(d for d in kept if d.why not in frozen) + late, late
+    pruning = _pruned(found)
+    origin = {}       # a kept split -> the split it was pruned from (pruning drops alternatives, never adds them)
+    for step in pruning.steps:
+        if step.kind in ("duplicate", "alternative"):
+            origin[step.target] = origin.get(step.source, step.source)
+    late = tuple(d for d in pruning.after if origin.get(d, d) in frozen)
+    return tuple(d for d in pruning.after if origin.get(d, d) not in frozen) + late, late
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
