@@ -266,6 +266,8 @@ def _head_weights(q, k, tau):
 def _gaussian_blocks(rows, cols, g, block=1024):
     """The row blocks of torch.randn(rows, cols, generator=g): the same draws (a block holds a multiple of 16 values),
     without ever holding the whole matrix."""
+    last = rows - (rows - 1) // block * block
+    assert rows <= block or (block * cols % 16 == 0 and last * cols >= 16), "blocked randn would differ from one draw"
     for r in range(0, rows, block):
         yield torch.randn(min(block, rows - r), cols, generator=g, dtype=D)
 
