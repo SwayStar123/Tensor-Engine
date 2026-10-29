@@ -424,6 +424,7 @@ def test_score_clip_coalesces_shared_component_parameters_and_clips_exactly():
     from tensor_engine.score_clip import ScoreClip, clip_plan
     from tensor_engine.torch_model import GraphModel, Shape
 
+    torch.manual_seed(0)       # the model's init draws from the global generator
     graph, score = _concatenated_score(shared_parts=True)
     plan = clip_plan(graph, score)
     assert [(name, share) for name, _, share, _ in plan.entries] == [("W_q", 0.5), ("W_k", 0.5)]
@@ -437,7 +438,8 @@ def test_score_clip_coalesces_shared_component_parameters_and_clips_exactly():
     model(None, inputs={"x": values})
     assert clip.apply() == {"score": 1}
     after = model(None, inputs={"x": values}, record=True)[1]["score"][0]
-    assert torch.allclose(after, before * (tau / before.abs().max()), rtol=1e-5, atol=1e-8)
+    # exact up to float32 rounding of the rescaled weights' sums, whose error scales with the score scale, not entrywise
+    assert torch.allclose(after, before * (tau / before.abs().max()), rtol=0, atol=8 * torch.finfo(torch.float32).eps * tau)
 
 
 def test_score_clip_rejects_conflicting_shared_component_actions():
