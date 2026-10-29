@@ -658,8 +658,8 @@ SIGN_FULL_RANK = Stated(
 
 SIGN_RANK_ONE_MOMENTUM = Stated(
     "sign_rank_one_momentum",
-    "Newton-Schulz of Sign(M) is the rank-one sign outer product only while M is rank one (the first step, or no "
-    "momentum): a momentum of two rank-one terms already gives a sign kernel whose orthogonalised spectrum spreads "
+    "Newton-Schulz of Sign(M) is the rank-one sign outer product only while M is rank one (the first step of a "
+    "one-position gradient, or no momentum): a gradient or momentum of two rank-one terms already gives a sign kernel whose orthogonalised spectrum spreads "
     "over ~0.4 n directions (n <= 1024; it saturates only once its modes fall below Newton-Schulz's crossover), so "
     "its entries are then ~1/sqrt(max(fan_in, fan_out)), not 1/sqrt(fan_in fan_out). The aligned action on the "
     "current input is what the rank-one rules use (tests/test_update_norms.py); entry-scale rules (a damping "
