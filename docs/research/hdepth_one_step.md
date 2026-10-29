@@ -1238,28 +1238,29 @@ intervals (step 3 omitted from the table, in between); cells are `B_2/B_1` (sd o
 |4|16|.48 (.05) / .35 / .26|.69 (.03) / .48 / .36|.95 (.07) / .65 / .47|1.25 (.08) / .88 / .64|1.64 (.10) / 1.14 / .82|
 |4|64|.44 (.02) / .34 / .27|.63 (.07) / .47 / .37|.87 (.08) / .63 / .51|1.18 (.11) / .86 / .68|1.65 (.21) / 1.21 / .94|
 
-- *Ratios fall with degree* (`B_2/B_1 > B_3/B_2 > B_4/B_3` in every one of the 40 (L, step, lr) cells at n = 64, the ratio of consecutive ratios .67-.92), so `B_2/B_1` is the binding ratio; that they keep falling beyond r = 4 is not measured (r ≤ 4 only).
+- *Ratios fall with degree* (`B_2/B_1 > B_3/B_2 > B_4/B_3` in every one of the 40 (L, step, lr) seed-mean cells at n = 64, the ratio of consecutive ratios .67-.92), so `B_2/B_1` is the binding ratio; that they keep falling beyond r = 4 is not measured (r ≤ 4 only).
   At lr .5, step 4, L = 64, `B_1..B_4` = 9.3, 15.6, 19.1, 18.1: the sum is still growing at r = 4.
-- *Range of numerical convergence* (`B_2/B_1` below 1, linearly interpolated in log lr; the second figure uses mean + 2 seed
+- *Range where `B_2/B_1` < 1* (log-log interpolation in lr; the second figure uses mean + 2 seed
   sd): L = 16 / 64, step 1: > .5 / > .5 (.42 / .41); step 2: .31 / .35 (.25 / .27); step 3: .23 / .26 (.18 / .18);
-  step 4: .18 / .21 (.14 / .15). The limit falls like `t^-0.8` from step 2 to 4 (`B_2/B_1` grows like `lr^0.6 t^0.55`), so
-  the Θ(1) range is a bounded-steps statement: a fixed lr leaves it after finitely many steps, as for any Adam path whose
-  displacement is `lr t`. At lr ≤ .09 and four steps all measured ratios are ≤ .70 (L = 16: .69 ± .03).
-- *Widths.* n = 128, L = 16 (3 seeds): same ratios within one sd (crossings .46 / .29 / .22 / .18 at steps 1-4); n = 128,
+  step 4: .18 / .21 (.14 / .15). The limit falls like `t^-0.80` (L = 16) / `t^-0.74` (L = 64) from step 2 to 4 (`B_2/B_1` fits
+  `lr^0.60 t^0.51`; steps 2-4 `t^0.48`), so a fixed lr leaves the range after finitely many steps (expected, as the Adam
+  displacement grows like `lr t`; not tested beyond step 4). At lr ≤ .09 and four steps all measured ratios are ≤ .70 (L = 16: .69 ± .03).
+- *Widths.* n = 128, L = 16 (3 seeds): ratios within about 1 sd of n = 64 (crossings .46 / .29 / .22 / .18 at steps 1-4); n = 128,
   L = 64 at lr .158 (3 seeds; other lrs not run, about 25 min per cell on the loaded box): .35 / .52 / .69 / .78 for
-  steps 1-4, against .41 / .61 / .77 / .87 at n = 64, about one sd lower. Width 64 is the conservative one here.
-- *Null.* `B_2/B_1` at step 2, L = 16, n = 64, 3 seeds, 3 draws (trained / sign null / permuted null): lr .05
-  .36 ± .01 / .32 ± .04 / .34 ± .04; lr .158 .70 / .49 / .61; lr .5 1.34 / .68 / 1.10. At lr .05 the ratio is the null's
+  steps 1-4, against .41 / .61 / .77 / .87 at n = 64, about one sd lower (L = 64, lr .158 only).
+- *Null* (step 2, L = 16, n = 64, `B_2/B_1` only; mean ± sd over 3 seeds, 3 draws per seed; L = 64 not run; trained / sign
+  null / permuted null): lr .05 .36 ± .01 / .32 ± .04 / .34 ± .04; lr .158 .70 / .49 / .61; lr .5 1.34 / .68 / 1.10. At lr .05 the ratio is the null's
   (set by the norms `||E_j||` alone, no evidence of structure); above it the trained excess over the sign null is the
   block-common component of the lr .5 `B_1` table, and the sign null itself stays below 1 up to lr .5.
-- *Truncated series against the product.* `K` = initial product norm (3.2-3.6; max over intervals), `P` the
+- *Truncated series against the product.* `K` = initial product norm (2.6-4.5 over seeds at n = 64; max over intervals), `P` the
   measured trained product (max over intervals, `run_case`'s statistic). `P < K + sum_(r<=4) B_r` in every cell and seed
   (per-seed max `P / (K + sum B_r)` .76, at lr .05, step 1, L = 64), and `P < K + B_1` too (max ratio .81). It is no
   proof: the sum stops at r = 4 and is not a bound for r < L; but it is not violated, and it is very loose where the
   ratios exceed 1 (lr .5, step 4, L = 64: `P` 1.65 against `K + sum B_r` 65, as `P` falls with lr and steps while
   `B_r` grows): it is a valid but useless bound there.
-- *Status.* Numerical convergence (ratios < 1 through r = 4) holds inside the ranges above, at n = 64-128, L = 16-64,
-  steps ≤ 4. It is not a proof of convergence of `sum B_r` for any r beyond 4, for L = 256, for n > 128 or for more steps.
+- *Status.* Inside the ranges above (n = 64-128, L = 16-64, steps ≤ 4) `B_2/B_1` < 1 and the ratios fall through r = 4;
+  convergence of `sum B_r` is not established (the sum is still growing at r = 4 for lr .5, L = 64), nor are r > 4,
+  L = 256, n > 128 or more steps.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 

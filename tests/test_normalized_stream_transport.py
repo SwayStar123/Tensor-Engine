@@ -295,7 +295,10 @@ def test_series_case_matches_insertion_case_and_bounds_a_short_product_exactly()
     rows = run_series_case(4, 3, 0, 0.05, steps=2, order=3)
     trained = [row for row in run_insertion_case(4, 3, 0, 0.05, steps=2, order=2, draws=0) if row[1] == "trained"]
 
-    for (_, base, product, *degrees), (_, _, _, b1, b2, *_) in zip(rows, trained, strict=True):
+    products = [row[2] for row in run_case(4, 3, 0, 0.05) if row[1] == 1.0]
+
+    for (_, base, product, *degrees), (_, _, _, b1, b2, *_), expected in zip(rows, trained, products, strict=True):
+        assert product == pytest.approx(expected)
         assert degrees[:2] == pytest.approx([b1, b2])
         assert product <= base + sum(degrees) * (1 + 1e-9)
 
