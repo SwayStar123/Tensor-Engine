@@ -12,7 +12,7 @@ estimator gives SE ≈ 0.3r octaves at 3 seeds, and extra seeds barely help once
 points only seed 1 ran). Gate 2.1 false-fails 14-19% per architecture at r = 0.75, 33-36% at r = 1. The range claim
 rule calls a true 2σ gap a match 55% of the time at 3 seeds and grows more lenient with more seeds. Loss noise is
 first order in function divergence (σ_L ∝ D_f); σ² = σ²_init (engine ∝ 1/n) + σ²_data (not width-tamed, predicted) +
-σ²_prec (0.8-100% of σ²_init). No arm, gate or seed count was changed.
+σ²_prec (0.7-100% of σ²_init). No arm, gate or seed count was changed.
 
 ## 2026-10-29 — Width tames bf16 rounding divergence like n^-1/2; reordered fp32 escapes by rare events
 

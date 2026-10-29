@@ -1,14 +1,17 @@
-"""What floating point does to the engine's exact-arithmetic results (`onset.exact_arithmetic`), on the executed path.
+"""What floating point does to the engine's exact-arithmetic results (`onset.cancelled`, `onset.exact_copies`), on the
+executed path.
 
 (a) A zero that is a product with an exact zero (the zero-init deadlock) is exact in IEEE arithmetic under every
-rounding, summation order and stochastic rounding, while no eps vanishes in the state dtype (0/0 = NaN): no assumption. (b) A zero by cancellation (`onset.cancelled`) is a
-rounding residue ~u, which a non-gradient-linear update makes a full-size step (`EXACT_CANCELLATION`). (c) Copies
-computed from copies stay bitwise identical under copy-alike arithmetic; a shuffled reduction order, stochastic rounding
-or a kernel's tile remainder breaks them at ~u (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
+rounding, summation order and stochastic rounding, while no eps vanishes in the state dtype (0/0 = NaN): no
+assumption. (b) A zero by cancellation (`onset.cancelled`) is a rounding residue ~u, which a non-gradient-linear update
+makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed from copies stay bitwise identical under copy-alike
+arithmetic; a shuffled reduction order, stochastic rounding or a kernel's tile remainder breaks them at ~u
+(`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
 """
 import pytest
 import torch
 
+from experiments.compounding_bias import grid
 from experiments.exact_arithmetic import (U, derived, first_block_ratios, kernel_case, key_bias_step, shuffled_matmul,
                                           sr_bf16)
 from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
@@ -21,7 +24,6 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import KINDS
-from tests.test_compounding_bias import grid
 
 EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
 DIVIDES = ("adam", "muon", "muon_rms", "balanced")     # a direction that divides by (a quantity that is 0) + eps

@@ -100,8 +100,8 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
 
 - **Vertex SE (small noise).** δx̂ = [(ε₋ − ε₊) − (2d/h)(ε₋ − 2ε₀ + ε₊)]/(2κh), so
   SE(x̂)² = σ²(1 + 12d²/h²)/(2sκ²h²) = r²h²(1 + 12d²/h²)/(2s). Valid while the second difference's noise
-  √(6/s)·σ ≪ κh² (Monte Carlo, `python -m experiments.optimum_power`: within 5 % at r ≤ 0.1, +23–49 % at
-  r = 0.25, ×2.2–2.9 at 0.5).
+  √(6/s)·σ ≪ κh² (Monte Carlo, `python -m experiments.optimum_power`: within 5 % at r ≤ 0.1, about +25–45 % at
+  r = 0.25, ×2–3 at 0.5).
 - **Seeds to separate two optima Δ octaves apart** (size α, power 1 − β, equal σ, κ):
   s ≥ (z₁₋α/₂ + z₁₋β)² r²h²(1 + 12d²/h²)/Δ²; at 5 % / 80 %, h = ½, d = 0: s ≥ 1.96 r²/Δ².
 - **The protocol's estimator** (seeds 2, 3 run at seed 1's best ± 1; the fit takes best ± 1 of the seed-averaged
@@ -134,7 +134,7 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   divergence of ~√K·u (reordered K-term sums) or ~2√u (Adam's first step) that grows; bf16-vs-fp32 D_f was 0.083–0.094
   of the init null at step 300 at every width 64–2048, still rising, and fp32 reorder stayed ≤ 2·10⁻⁷ except rare
   escapes (to ~10⁻³ at n ≥ 1024, engine arm). The growth rate for Adam is undetermined, so the release horizon may
-  saturate: σ²_prec ∈ [0.008, 1]·σ²_init. Seeds stay independent; a rerun of the same seed is a new draw of σ_prec,
+  saturate: σ²_prec ∈ [0.007, 1]·σ²_init. Seeds stay independent; a rerun of the same seed is a new draw of σ_prec,
   not a replicate, and gate 1a.3's 1e-3 tolerance is predicted to hold over 60 steps unless such an escape occurs.
 
 **Plugging in the pilot.** σ and κ are task statistics; the engine does not supply them. κ̂ = 2a of the parabola fit
@@ -142,7 +142,7 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
 (16 df) and of each W landscape at best ± 1 (4 df). With r̂ = σ̂/(κ̂h²), read SE, gate 2.1's false-fail rate and seeds
 from above, or rerun the Monte Carlo at r̂. Illustration only, not a
 measurement: σ = 0.005 nats and +0.02 nats one octave off (κ = 0.04) give r = 0.5, SE ≈ 0.17 octaves, gate 2.1
-false-fail 1–4 %, Δ ≈ 0.6 octaves resolvable with 3 seeds.
+false-fail 1–4 %, Δ ≈ 0.65 octaves resolvable with 3 seeds.
 
 ## Exploratory arm: cross-architecture constants (not part of the headline claim)
 

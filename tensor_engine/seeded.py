@@ -154,7 +154,7 @@ def coupling(d: Derivation, optimizer, left: str, right: str, lr: Mapping[str, M
     product_pair(d.graph, left, right)
     for name in (left, right):
         r = d.params[name]
-        degree = sum(optimizer.transform_for(r.param, r.geometry).output_homogeneity)
+        degree = sum(optimizer.output_homogeneity_for(r.param, r.geometry))
         if degree != 1 or optimizer.manifold_for(r.param, r.geometry) is not None:
             raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient (degree "
                              f"{degree}, or a manifold step), so its linearisation depends on gradient statistics")
