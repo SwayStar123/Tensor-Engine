@@ -201,6 +201,19 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
         dist.barrier()
 
 
+def _drop_checkpoints(run):
+    if (run / "ckpt").exists():
+        shutil.rmtree(run / "ckpt")
+
+
+def _finish(run, final):
+    """Publish ``final.json`` atomically, then drop the checkpoints: only a run without it resumes from them."""
+    partial = run / "final.json.tmp"
+    partial.write_text(final)
+    os.replace(partial, run / "final.json")
+    _drop_checkpoints(run)
+
+
 def _usable(candidate):
     try:
         meta = json.loads((candidate / "meta.json").read_text())
@@ -267,6 +280,8 @@ def main(path):
     root = _root()
     run = root / "runs" / cfg.name
     if (run / "final.json").exists():
+        if rank == 0:
+            _drop_checkpoints(run)    # a kill between final.json and the pruning
         return 0
     run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"
@@ -543,7 +558,7 @@ def main(path):
         if rank == 0:
             final = _final_config(cfg)
             final.update(finished=False, oom=True, steps=0)
-            (run / "final.json").write_text(json.dumps(final, indent=2) + "\n")
+            _finish(run, json.dumps(final, indent=2) + "\n")
         return 0
     gpu_seconds = elapsed + (time.monotonic() - started) * world
     if diverged is None:
@@ -597,9 +612,7 @@ def main(path):
             ),
             max_mem_gb=max_mem,
         )
-        (run / "final.json").write_text(
-            json.dumps(final, indent=2, sort_keys=True) + "\n"
-        )
+        _finish(run, json.dumps(final, indent=2, sort_keys=True) + "\n")
     return 0
 
 
