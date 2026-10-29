@@ -68,9 +68,11 @@ theorem attention_adam_step2_relation_identity_holds : attention_adam_step2_rela
     fun _ _ _ γ hc hβ h01 hk hγ0 hw => Programs.AttentionAdam.Prog.structRel_corner hc hβ h01 hk γ hγ0 hw,
     Programs.AttentionAdam.Prog.corner_witness⟩
 
+theorem attention_adam_step1_output_sign_identity_holds : attention_adam_step1_output_sign_identity :=
+  fun _ _ hc hx hβ0 hβ1 hT h => Programs.AttentionAdam.Prog.out10_sign hc hx hβ0 hβ1 hT h
+
 theorem attention_adam_step2_witness_identity_holds : attention_adam_step2_witness_identity :=
-  ⟨fun _ _ hc hx hβ0 hβ1 hT h => Programs.AttentionAdam.Prog.out10_sign hc hx hβ0 hβ1 hT h,
-    fun t ht => Programs.AttentionAdam.Prog.limits_step2_wit2 t ht⟩
+  ⟨Programs.AttentionAdam.Prog.wit2_step2_hyps, fun t ht => Programs.AttentionAdam.Prog.limits_step2_wit2 t ht⟩
 
 theorem attention_adam_step1_pivot_vanishes_identity_holds : attention_adam_step1_pivot_vanishes_identity := by
   intro S d c T hS hc

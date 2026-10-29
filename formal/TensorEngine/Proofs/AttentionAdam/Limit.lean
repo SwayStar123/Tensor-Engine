@@ -16,9 +16,9 @@
    ⟨x_0, k_0⟩ ≠ 0 (`limits_step1`). At T = 2 a use where `StructRel` fails at the limit moments has a nonzero pivot
    (`pivot_fo2`), so the dichotomy reduces to: `StructRel` false at the limit or true near it (`limits_step2`). The
    β₁ = 0 corner (`structRel_corner`: ⟨k_0, k_1⟩ = 0 is codimension one) generically has `StructRel` at the limit
-   and on no neighbourhood, the open case. A nonzero
-   step-2 determinant with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0 gives both (`limits_step2_det`), and on a two-position
-   configuration with loss at both positions it holds by f*_10 ≠ 0 (`limits_step2_wit2`, `out10_sign`). -/
+   and on no neighbourhood, the open case. A nonzero step-2 determinant with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0 gives the
+   condition at every position (`structRel_det_cases`); on a two-position configuration with loss at both positions
+   the determinant is nonzero because f*_10 ≠ 0 (`out10_sign`), so `limits_step2` applies (`limits_step2_wit2`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
 import TensorEngine.Proofs.AttentionAdam.PivotTwo
@@ -262,20 +262,14 @@ theorem limits_step2 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (h
       exact absurd hb (not_lt.2 (base_le_bo t' (m := 11 + 10 * 2) (by omega)))
     exact hbo
 
-/-- **The attention Adam limit after two steps under a nonzero step-2 determinant** (T = 2, S ≥ 2, every loss):
-    `limits_step2` with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0 and ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩ ≠ 0 at the limit
-    moments (`detTwo`, w_1 = Σ_q P_2,1q x_q) in place of the per-position condition. -/
-theorem limits_step2_det [NeZero S] (hS : 1 < S) (hc : Reg c) (hx : LinearIndependent ℝ c.x)
-    (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
+/-- **A nonzero step-2 determinant gives the per-position condition of `limits_step2`** (S ≥ 2, β₁ > 0 or
+    ⟨k_0, k_1⟩ ≠ 0, ⟨x_0, k_0⟩ ≠ 0 and ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩ ≠ 0 at the limit moments, `detTwo`,
+    w_1 = Σ_q P_2,1q x_q): `StructRel` fails at p ≤ 1 and holds near the limit at p ≥ 2. -/
+theorem structRel_det_cases [NeZero S] (hS : 1 < S) (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
     (hβk : 0 < c.adam.β₁ ∨ ∑ b, kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 1) b ≠ 0)
     (hk : ∑ b, c.x 0 b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b ≠ 0)
-    (hdet : detTwo c hS (mStar c 2 (Ostar c 2)) ≠ 0) (t : ℕ) (ht : t ≤ 2) :
-    (∀ p, ToConst (fun _ Ws => nF (exRun c 2 Ws t).weights (Htok c 2 Ws) p) (momLim c 2 (.fm t p))) ∧
-    (∀ p q, ToConst (fun _ Ws => nSc (exRun c 2 Ws t).weights (Htok c 2 Ws) p q) (momLim c 2 (.sc t p q))) ∧
-    (∀ p q, ToConst (fun _ Ws => nP (exRun c 2 Ws t).weights (Htok c 2 Ws) p q)
-      (causalSoftmaxRow p (fun k => momLim c 2 (.sc t p k)) q)) ∧
-    (t < 2 → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c 2 Ws t).weights (Htok c 2 Ws) p q)
-      (momLim c 2 (.dp t p q))) := by
+    (hdet : detTwo c hS (mStar c 2 (Ostar c 2)) ≠ 0) (p : Fin S) :
+    ¬ StructRel c 2 p (mStar c 2 (Ostar c 2)) ∨ ∀ᶠ m in 𝓝 (mStar c 2 (Ostar c 2)), StructRel c 2 p m := by
   have hW : ∀ r, Continuous fun m : ℕ → ℝ =>
       ∑ b, kTok c (attnW (d := d) m 2 ⟨1, hS⟩) b * kTok c (kapW c m r) b :=
     fun r => continuous_finsetSum _ fun b _ => (continuous_finsetSum _ fun q _ =>
@@ -283,7 +277,6 @@ theorem limits_step2_det [NeZero S] (hS : 1 < S) (hc : Reg c) (hx : LinearIndepe
   have hnear := (((continuous_xk hc 0).mul (hW 1)).sub ((continuous_xk hc 1).mul (hW 0))).continuousAt.eventually_ne
     hdet
   have hperp := fun p => mt (perpRel_of_structRel_two (p := p) hc hβ0 hβ1 hβk (kTok_one_ne hdet))
-  refine limits_step2 hc hx hη hβ0 hβ1 hk (fun p => ?_) t ht
   by_cases hp0 : p = 0
   · subst hp0
     exact Or.inl (hperp 0 (not_perpRel_zero c (by norm_num) hk))
@@ -296,19 +289,26 @@ theorem limits_step2_det [NeZero S] (hS : 1 < S) (hc : Reg c) (hx : LinearIndepe
       omega
     exact Or.inr (hnear.mono fun m hm => structRel_of_perp hc (perpRel_det h2 hm))
 
-/-- **The two-position limit after two steps with loss at both positions** (`wit2Cfg`: S = d = 2, ℓ'_0(f) = f − 1,
-    ℓ'_1 ≡ 1). -/
+/-- **The hypotheses of `limits_step2` hold on `wit2Cfg`** (S = d = 2, ℓ'_0(f) = f − 1, ℓ'_1 ≡ 1, loss at both
+    positions): `wit2_hyps` and `structRel_det_cases`. -/
+theorem wit2_step2_hyps : Reg wit2Cfg ∧ LinearIndependent ℝ wit2Cfg.x ∧ wit2Cfg.adam.η ≠ 0 ∧
+    0 ≤ wit2Cfg.adam.β₁ ∧ wit2Cfg.adam.β₁ < 1 ∧
+    ∑ b, wit2Cfg.x 0 b * kTok wit2Cfg (kapW wit2Cfg (mStar wit2Cfg 2 (Ostar wit2Cfg 2)) 0) b ≠ 0 ∧
+    ∀ p : Fin 2, ¬ StructRel wit2Cfg 2 p (mStar wit2Cfg 2 (Ostar wit2Cfg 2)) ∨
+      ∀ᶠ m in 𝓝 (mStar wit2Cfg 2 (Ostar wit2Cfg 2)), StructRel wit2Cfg 2 p m := by
+  obtain ⟨hc, hx, hη, hβ0, hβ1, hβ, hk, hdet⟩ := wit2_hyps
+  exact ⟨hc, hx, hη, hβ0, hβ1, hk, structRel_det_cases (by norm_num) hc hβ0 hβ1 (Or.inl hβ) hk hdet⟩
+
+/-- **The two-position limit after two steps with loss at both positions** (`limits_step2` on `wit2Cfg`). -/
 theorem limits_step2_wit2 (t : ℕ) (ht : t ≤ 2) :
-    (∀ p, ToConst (fun _ Ws => nF (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p)
-      (momLim wit2Cfg 2 (.fm t p))) ∧
-    (∀ p q, ToConst (fun _ Ws => nSc (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
-      (momLim wit2Cfg 2 (.sc t p q))) ∧
+    (∀ p, ToConst (fun _ Ws => nF (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p) (momLim wit2Cfg 2 (.fm t p))) ∧
+    (∀ p q, ToConst (fun _ Ws => nSc (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q) (momLim wit2Cfg 2 (.sc t p q))) ∧
     (∀ p q, ToConst (fun _ Ws => nP (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
       (causalSoftmaxRow p (fun k => momLim wit2Cfg 2 (.sc t p k)) q)) ∧
     (t < 2 → ∀ p q, ToConst (fun _ Ws => bPm wit2Cfg.dl (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
       (momLim wit2Cfg 2 (.dp t p q))) := by
-  obtain ⟨hc, hx, hη, hβ0, hβ1, hβ, hk, hdet⟩ := wit2_hyps
-  exact limits_step2_det (by norm_num) hc hx hη hβ0 hβ1 (Or.inl hβ) hk hdet t ht
+  obtain ⟨hc, hx, hη, hβ0, hβ1, hk, hrel⟩ := wit2_step2_hyps
+  exact limits_step2 hc hx hη hβ0 hβ1 hk hrel t ht
 
 /-- **The hypotheses of `limits_step2` are satisfiable at every S ≥ 1**, by position-0 loss (`pos0Cfg`, a case
     `limits_pos0` covers): every k_r ∝ x_0, so `StructRel` holds at every p ≠ 0 and every moment vector, and fails at

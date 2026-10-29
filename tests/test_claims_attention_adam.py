@@ -22,7 +22,8 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_A
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR, ATTENTION_ADAM_RUN_EXECUTED,
                                   ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
                                   ATTENTION_ADAM_STEP2_LIMIT, ATTENTION_ADAM_STEP2_PIVOTS,
-                                  ATTENTION_ADAM_STEP2_RELATION, ATTENTION_ADAM_STEP2_WITNESS,
+                                  ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP2_RELATION,
+                                  ATTENTION_ADAM_STEP2_WITNESS,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED, ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -42,7 +43,7 @@ def test_attention_adam_claims_are_registered():
                   ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_LIMIT,
                   ATTENTION_ADAM_POS0_LIMIT, ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
                   ATTENTION_ADAM_STEP2_PIVOTS, ATTENTION_ADAM_STEP2_LIMIT, ATTENTION_ADAM_STEP2_RELATION,
-                  ATTENTION_ADAM_STEP2_WITNESS):
+                  ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP2_WITNESS):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 
@@ -123,9 +124,9 @@ def test_wo_pivots_one_position_only():
 
 
 def test_out10_sign_shipped_run():
-    """`attention_adam_step2_witness`, first conjunct (`Prog.out10_sign`), on the shipped run at S = 2, T = 1
+    """`attention_adam_step1_output_sign` (`Prog.out10_sign`) on the shipped run at S = 2, T = 1
     (orthonormal tokens, logistic loss, eta > 0): f_10 has the sign of -<x_0, k_0>, k_0 at the run's step-0 moments.
-    Labels (1, 1): <x_0, k_0> ~ -0.75, f_10 ~ 0.6-0.75; labels (1, -3): <x_0, k_0> ~ 0.2-0.3 and f_10 ~ -0.17 to
+    Labels (1, 1): <x_0, k_0> ~ -0.75, f_10 ~ 0.6-0.75; labels (1, -3): <x_0, k_0> ~ 0.18-0.3 and f_10 ~ -0.17 to
     -0.26, the opposite of the sign position 0's own label pushes f_0 to. n = 1024, 3 seeds; |<x_0, k_0>| > 0.1 and
     -sign(<x_0, k_0>) f_10 > 0.1 (min measured 0.17)."""
     for labels in ((1.0, 1.0), (1.0, -3.0)):

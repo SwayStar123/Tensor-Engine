@@ -4,8 +4,9 @@
    coordinates (`GenX.zG_decomp`: no transposed use precedes it), so the integrand is odd in the readout coordinate.
    On `wit2Cfg` (S = d = 2, standard-basis tokens, ℓ'_0(f) = f − 1, ℓ'_1 ≡ 1) the determinant is
    P_2,11 (f_00 P_1,11 − f_10 P_0,11) and ⟨x_0, k_0⟩ = f_00 − P_0,11 = −P_0,11 at the limit (`wit2_det`,
-   `wit2_x0k0`), so f*_10 ≠ 0 (`out10_sign`) and every hypothesis of `limits_step2_det` holds (`wit2_hyps`). -/
+   `wit2_x0k0`), so f*_10 ≠ 0 (`out10_sign`) and the determinant is nonzero (`wit2_hyps`). -/
 import TensorEngine.Proofs.AttentionAdam.OutOne
+import TensorEngine.Proofs.AttentionAdam.Relation
 
 open MeasureTheory Finset
 
@@ -118,7 +119,7 @@ lemma wit2_det (m : ℕ → ℝ) : detTwo wit2Cfg (by norm_num) m = attnW (S := 
   simp [wit2Cfg, Pi.single_apply]
   ring
 
-/-- **The `limits_step2_det` hypotheses hold on `wit2Cfg`.** -/
+/-- **On `wit2Cfg` the step-2 determinant is nonzero**, with β₁ > 0 and ⟨x_0, k_0⟩ ≠ 0. -/
 theorem wit2_hyps :
     Reg wit2Cfg ∧ LinearIndependent ℝ wit2Cfg.x ∧ wit2Cfg.adam.η ≠ 0 ∧ 0 ≤ wit2Cfg.adam.β₁ ∧
       wit2Cfg.adam.β₁ < 1 ∧ 0 < wit2Cfg.adam.β₁ ∧

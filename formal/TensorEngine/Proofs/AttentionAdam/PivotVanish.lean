@@ -6,7 +6,7 @@
    A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction to span{V_0q} = span{A_0q}: either A_10 or A_11
    is a fixed combination of the earlier inputs of its class (`GenX.pivot_zero_of_comb`), so `step1_pivot_vanishes`. -/
 import TensorEngine.Proofs.AttentionAdam.StepOne
-import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.Blocks.GaussLin
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 
 open MeasureTheory Finset
@@ -14,23 +14,6 @@ open MeasureTheory Finset
 noncomputable section
 
 namespace TensorEngine.Programs
-
-/-- **Projecting w onto v**: E[f(k·ξ_e) w·ξ_e] = l E[f(k·ξ_e) v·ξ_e] when w − l v ⊥ every k_i (e injective). -/
-lemma integral_proj_lin {N n t : ℕ} {e : Fin n → Fin N} (he : Function.Injective e) (k : Fin t → Fin n → ℝ)
-    (f : (Fin t → ℝ) → ℝ) (hf : Measurable f) (hF : GenX.Plx fun ξ => f fun i => ∑ b, k i b * ξ (e b))
-    {v w : Fin n → ℝ} (l : ℝ) (h : ∀ i, ∑ b, k i b * (w b - l * v b) = 0) :
-    ∫ ξ, f (fun i => ∑ b, k i b * ξ (e b)) * ∑ b, w b * ξ (e b) ∂(stdPi N)
-      = l * ∫ ξ, f (fun i => ∑ b, k i b * ξ (e b)) * ∑ b, v b * ξ (e b) ∂(stdPi N) := by
-  have hlin : ∀ a : Fin n → ℝ, GenX.Plx fun ξ : Fin N → ℝ => ∑ b, a b * ξ (e b) := fun a =>
-    LocPL.finset_sum (F := fun b _ ξ => a b * ξ (e b)) _ fun _ _ => (GenX.plx_const _).mul (GenX.plx_coord _)
-  have hw : ∀ ξ : Fin N → ℝ, ∑ b, w b * ξ (e b) = l * ∑ b, v b * ξ (e b) + ∑ b, (w b - l * v b) * ξ (e b) :=
-    fun ξ => by
-      rw [mul_sum, ← sum_add_distrib]
-      exact sum_congr rfl fun _ _ => by ring
-  simp only [hw, mul_add]
-  rw [integral_add (by simpa only [mul_left_comm] using (GenX.integrable_mul_plx hF (hlin v)).const_mul l)
-    (GenX.integrable_mul_plx hF (hlin _)), Blocks.integral_mul_perp e he k _ h f hf, add_zero, ← integral_const_mul]
-  exact integral_congr_ae (Filter.Eventually.of_forall fun ξ => by ring)
 
 namespace AttentionAdam.Prog
 

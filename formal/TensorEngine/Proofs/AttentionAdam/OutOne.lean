@@ -1,39 +1,11 @@
 /- The step-1 limit output at position 0. -/
 import TensorEngine.Proofs.AttentionAdam.PivotWitness
-import TensorEngine.Proofs.AttentionAdam.Relation
-import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory Finset
 
 noncomputable section
 
-namespace TensorEngine.Programs
-
-/-! ### Linear forms of a standard Gaussian vector -/
-
-/-- E[(A·ξ_e)(B·ξ_e)] = A·B for an injective coordinate map e. -/
-lemma integral_lin_mul_lin {N n : ℕ} {e : Fin n → Fin N} (he : Function.Injective e) (A B : Fin n → ℝ) :
-    ∫ ξ, (∑ b, A b * ξ (e b)) * (∑ b, B b * ξ (e b)) ∂(stdPi N) = ∑ b, A b * B b := by
-  have hint : ∀ b b', Integrable (fun ξ : Fin N → ℝ => A b * B b' * (ξ (e b) * ξ (e b'))) (stdPi N) := fun b b' =>
-    (GenX.integrable_mul_plx (GenX.plx_coord _) (GenX.plx_coord _)).const_mul _
-  have h : ∀ ξ : Fin N → ℝ, (∑ b, A b * ξ (e b)) * (∑ b, B b * ξ (e b))
-      = ∑ b, ∑ b', A b * B b' * (ξ (e b) * ξ (e b')) := fun ξ => by
-    rw [sum_mul_sum]
-    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
-  simp_rw [h]
-  rw [integral_finsetSum _ fun b _ => integrable_finsetSum _ fun b' _ => hint b b']
-  refine sum_congr rfl fun b _ => ?_
-  rw [integral_finsetSum _ fun b' _ => hint b b', sum_eq_single b (fun b' _ hb' => by
-    rw [integral_const_mul, integral_coord_mul, ite_eq_right fun h => hb' (he h).symm, mul_zero]) (by simp)]
-  rw [integral_const_mul, integral_coord_mul, ite_eq_left rfl, mul_one]
-
-lemma sum_mul_sub_smul {n : ℕ} (M L : Fin n → ℝ) (l : ℝ) :
-    ∑ b, M b * (L b - l * M b) = ∑ b, M b * L b - l * ∑ b, M b * M b := by
-  rw [mul_sum, ← sum_sub_distrib]
-  exact sum_congr rfl fun _ _ => by ring
-
-namespace AttentionAdam.Prog
+namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open GenX Ops
 
@@ -134,13 +106,15 @@ lemma fw_lt (μ : Fin 3) (q : Fin S) : idx (.fw μ q : Slot S d) < K S d T :=
 
 /-- The W_Q, W_K, W_V rows are linear: Z = Σ_j L_kj ξ_j. -/
 lemma row_fw (hc : Reg c) (μ : Fin 3) (q : Fin S) (ξ : Fin (K S d T) → ℝ) :
-    pRow c T (K S d T) ξ (idx (.fw μ q : Slot S d)) = ∑ j : Fin (K S d T), cK c T (idx (.fw μ q : Slot S d)) j * ξ j := by
+    pRow c T (K S d T) ξ (idx (.fw μ q : Slot S d))
+      = ∑ j : Fin (K S d T), cK c T (idx (.fw μ q : Slot S d)) j * ξ j := by
   rw [row_chol hc (fw_lt μ q), add_eq_left]
   exact sum_eq_zero fun t _ => ite_eq_right (opp_fw (t.isLt.trans (fw_lt μ q)) μ q)
 
 /-- The step-0 W_O rows are linear. -/
 lemma row_fo0 (hc : Reg c) (p : Fin S) (ξ : Fin (K S d T) → ℝ) :
-    pRow c T (K S d T) ξ (idx (.fo 0 p : Slot S d)) = ∑ j : Fin (K S d T), cK c T (idx (.fo 0 p : Slot S d)) j * ξ j := by
+    pRow c T (K S d T) ξ (idx (.fo 0 p : Slot S d))
+      = ∑ j : Fin (K S d T), cK c T (idx (.fo 0 p : Slot S d)) j * ξ j := by
   have hk := fo0_lt (d := d) (T := T) p
   rw [row_chol hc hk, add_eq_left]
   refine sum_eq_zero fun t _ => ite_eq_right fun h => ?_
@@ -156,7 +130,8 @@ lemma cxK_bo0 (hT : 1 ≤ T) {j : ℕ} (hj : j < K S d T) (hne : j ≠ idx (.rd 
 
 /-- dir_(bo 0) = λ v_0. -/
 lemma dir_bo0 (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin (K S d T) → ℝ) :
-    dirK c T ξ (idx (.bo 0 : Slot S d)) = GenX.pg (pTh c T (K S d T)) 3 (idx (.bo 0 : Slot S d)) (idx (.bo 0 : Slot S d))
+    dirK c T ξ (idx (.bo 0 : Slot S d))
+      = GenX.pg (pTh c T (K S d T)) 3 (idx (.bo 0 : Slot S d)) (idx (.bo 0 : Slot S d))
       * ξ (rdK T) := by
   unfold dirK
   rw [sg_eq_lam_resU _ _ _ _ _ (jointPL_idealPhi hc (outerPL_star T hc)) (bo0_lt hT)]
@@ -229,7 +204,8 @@ lemma inp_fo10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin (K S d T) → �
 
 variable (c T) in
 /-- The limit Gram matrix of the inputs. -/
-abbrev gK : ℕ → ℕ → ℝ := GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (K S d T) (pTh c T (K S d T))
+abbrev gK : ℕ → ℕ → ℝ :=
+  GenX.gramG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (K S d T) (pTh c T (K S d T))
 
 lemma cK_diag_ne (hc : Reg c) {a : ℕ} (ha : a < K S d T) (hp : pPiv c T a) : cK c T a a ≠ 0 := by
   have hφ := jointPL_idealPhi hc (outerPL_star T hc)
@@ -251,7 +227,9 @@ lemma cK_inner (hc : Reg c) {a b : ℕ} (ha : a < K S d T) (hb : b < K S d T)
     exact sum_congr rfl fun _ _ => mul_comm _ _
   · refine cholRec_inner_diag _ _ ha ?_
     by_contra hr
-    exact cK_diag_ne hc ha (by rwa [min_self] at hp) (by unfold cK; rw [cholRec_diag, Real.sqrt_eq_zero'.2 (not_le.1 hr).le])
+    refine cK_diag_ne hc ha (by rwa [min_self] at hp) ?_
+    unfold cK
+    rw [cholRec_diag, Real.sqrt_eq_zero'.2 (not_le.1 hr).le]
   · rw [min_eq_right h.le] at hp
     exact cholRec_inner_offdiag _ _ h ha hcl.symm (cK_diag_ne hc hb hp)
 
@@ -277,34 +255,24 @@ lemma inner_fw (hc : Reg c) (hx : LinearIndependent ℝ c.x) (a b : Fin S) :
 
 /-! ### Odd functions of the transposed coordinate -/
 
-/-- Adam's update is odd in the gradient history. -/
-lemma adS_neg (a : AdamMlp.Cfg) {t : ℕ} (g : Fin t → ℝ) : AdamMlp.adS a (fun r => -g r) = -AdamMlp.adS a g := by
-  simp only [AdamMlp.adS, Training.adamUpd, AdamMlp.ema, neg_mul_neg]
-  simp only [mul_neg, sum_neg_distrib, neg_div]
-
 lemma gStep_neg (κ : Fin S → ℝ) (y : ℝ) : gStep c T κ (-y) = -gStep c T κ y := by
   unfold gStep
   rw [← integral_neg]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
   simp only [neg_mul]
-  rw [adS_neg c.adam (fun _ : Fin 1 => y * cTok c T κ ξ), neg_mul]
+  rw [AdamMlp.adS_neg c.adam (fun _ : Fin 1 => y * cTok c T κ ξ), neg_mul]
 
 lemma plx_inpK (hc : Reg c) (a : ℕ) : Plx fun ξ => inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T (K S d T))
-    (K S d T) a (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (K S d T) (pTh c T (K S d T)) ξ) := by
-  obtain ⟨L, p, hpl⟩ := LocPL.pl_at (GenX.locPL_inp_zGM _ _ _ _ (jointPL_idealPhi hc (outerPL_star T hc)) (pTh c T (K S d T)) a)
+    (K S d T) a
+    (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) (K S d T) (pTh c T (K S d T)) ξ) := by
+  obtain ⟨L, p, hpl⟩ := LocPL.pl_at
+    (GenX.locPL_inp_zGM _ _ _ _ (jointPL_idealPhi hc (outerPL_star T hc)) (pTh c T (K S d T)) a)
   exact LocPL.of_pl hpl
-
-/-- A linear form without a j coefficient does not see the sign of ξ_j. -/
-lemma lin_flipA {N : ℕ} (A : Fin N → ℝ) {j : Fin N} (hA : A j = 0) (ξ : Fin N → ℝ) :
-    ∑ i, A i * flipA {j} ξ i = ∑ i, A i * ξ i :=
-  sum_congr rfl fun i _ => by
-    by_cases h : i = j
-    · rw [h, hA, zero_mul, zero_mul]
-    · simp [flipA, h]
 
 /-- The W_V rows do not read the transposed coordinate. -/
 lemma row_fw_flip (hc : Reg c) (hT : 1 ≤ T) (μ : Fin 3) (q : Fin S) (ξ : Fin (K S d T) → ℝ) :
-    pRow c T (K S d T) (flipA {⟨_, bo0_lt hT⟩} ξ) (idx (.fw μ q : Slot S d)) = pRow c T (K S d T) ξ (idx (.fw μ q : Slot S d)) := by
+    pRow c T (K S d T) (flipA {⟨_, bo0_lt hT⟩} ξ) (idx (.fw μ q : Slot S d))
+      = pRow c T (K S d T) ξ (idx (.fw μ q : Slot S d)) := by
   rw [row_fw hc, row_fw hc]
   exact lin_flipA _ (cholRec_gt _ _ (idx_lt_idx (by simp only [Slot.major]; omega))) ξ
 
@@ -363,7 +331,7 @@ lemma gK_fo10_fo0 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT :
 variable (c T) in
 lemma mStar_eq : mStar c T (Ostar c T) = pMom c T (K S d T) := funext fun b => by
   by_cases hb : b < K S d T
-  · simp [mStar, thStar, pMom, eg, hb]
+  · exact (pMom_mStar le_rfl b hb).symm
   · simp [mStar, pMom, eg, hb, GenX.pg]
 
 variable (c T) in
@@ -396,7 +364,8 @@ lemma aR_star {t : ℕ} (p : Fin S) (ht : idx (.fo t p : Slot S d) ≤ K S d T) 
 def cV (α : Fin S → ℝ) (j : ℕ) : ℝ := ∑ q, α q * cK c T (idx (.fw 2 q : Slot S d)) j
 
 lemma row_fw_comb (hc : Reg c) (α : Fin S → ℝ) (ξ : Fin (K S d T) → ℝ) :
-    ∑ q, α q * pRow c T (K S d T) ξ (idx (.fw 2 q : Slot S d)) = ∑ j : Fin (K S d T), cV (c := c) (T := T) α j * ξ j := by
+    ∑ q, α q * pRow c T (K S d T) ξ (idx (.fw 2 q : Slot S d))
+      = ∑ j : Fin (K S d T), cV (c := c) (T := T) α j * ξ j := by
   simp only [row_fw hc, cV, mul_sum, sum_mul]
   rw [sum_comm]
   exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
@@ -436,7 +405,8 @@ lemma sum_inp_fo0 (ξ : Fin (K S d T) → ℝ) :
   exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
 
 lemma inner_cV_fw (hc : Reg c) (hx : LinearIndependent ℝ c.x) (α : Fin S → ℝ) (b : Fin S) :
-    ∑ j : Fin (K S d T), cV (c := c) (T := T) α j * cK c T (idx (.fw 2 b : Slot S d)) j = ∑ e, kTok c α e * c.x b e := by
+    ∑ j : Fin (K S d T), cV (c := c) (T := T) α j * cK c T (idx (.fw 2 b : Slot S d)) j
+      = ∑ e, kTok c α e * c.x b e := by
   have h1 : ∀ j : ℕ, cK c T (idx (.fw 2 b : Slot S d)) j = cV (c := c) (T := T) (Pi.single b 1) j := fun j => by
     simp [cV, Pi.single_apply]
   have h2 : ∀ e, c.x b e = kTok c (Pi.single b 1) e := fun e => by simp [kTok, Pi.single_apply]
@@ -504,7 +474,8 @@ lemma Ostar_fwdO_eq [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT
     (fun v => AdamMlp.adS c.adam (fun _ : Fin 1 => y * v 0))
     ((continuous_adS1 hc).comp (continuous_const.mul (continuous_apply 0))).measurable
     (by simpa only [Matrix.cons_val_zero, ← hlin] using hF) _ fun i => ?_
-  rw [Subsingleton.elim i 0, Matrix.cons_val_zero, sum_mul_sub_smul, inner_cV_fw hc hx, inner_cV hc hx, ← sum_mul_sub_smul]
+  rw [Subsingleton.elim i 0, Matrix.cons_val_zero, sum_mul_sub_smul, inner_cV_fw hc hx, inner_cV hc hx,
+    ← sum_mul_sub_smul]
   exact kTok_perp (kap0 c T) 0
 
 /-! ### The step-1 output at position 0 -/
@@ -558,7 +529,7 @@ lemma adS1_mul_pos (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁
   have e : ∀ b : ℝ, (fun r : Fin (0 + 1) => if (r : ℕ) = 0 then b else 0) = fun _ => b :=
     fun b => funext fun r => by simp
   have h := adS_flip_pos (t := 0) c.adam hβ0 hβ1 hc.εpos (fun _ => 0) hx
-  rw [e, e, adS_neg c.adam (fun _ : Fin 1 => x)] at h
+  rw [e, e, AdamMlp.adS_neg c.adam (fun _ : Fin 1 => x)] at h
   linarith
 
 lemma adS1_mul_nonneg (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (x : ℝ) :
@@ -582,7 +553,7 @@ lemma gV_neg (y : ℝ) : gV c T (-y) = -gV c T y := by
   rw [← integral_neg]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
   simp only [neg_mul]
-  rw [adS_neg c.adam (fun _ : Fin 1 => y * uV c T ξ), neg_mul]
+  rw [AdamMlp.adS_neg c.adam (fun _ : Fin 1 => y * uV c T ξ), neg_mul]
 
 /-! ### The vanishing cross terms -/
 
@@ -593,24 +564,6 @@ lemma cK_fo_rd (t : ℕ) (p : Fin S) : cK c T (idx (.fo t p : Slot S d)) (idx (.
     omega
 
 lemma cG_rd : cG c T (idx (.rd : Slot S d)) = 0 := sum_eq_zero fun p _ => by rw [cK_fo_rd, mul_zero]
-
-/-- A linear form without a j coefficient does not read ξ_j. -/
-lemma lin_update {N : ℕ} (A : Fin N → ℝ) {j : Fin N} (hA : A j = 0) (ξ : Fin N → ℝ) (x : ℝ) :
-    ∑ i, A i * Function.update ξ j x i = ∑ i, A i * ξ i :=
-  sum_congr rfl fun i _ => by
-    by_cases h : i = j
-    · rw [h, hA, zero_mul, zero_mul]
-    · rw [Function.update_of_ne h]
-
-lemma plx_lin {N : ℕ} (A : Fin N → ℝ) : Plx fun ξ : Fin N → ℝ => ∑ i, A i * ξ i :=
-  LocPL.finset_sum (F := fun i _ ξ => A i * ξ i) _ fun _ _ => (plx_const _).mul (plx_coord _)
-
-/-- E[ξ_j F] = 0 for F linear without a j coefficient, or ψ of such a form. -/
-lemma integral_coord_lin {N : ℕ} (A : Fin N → ℝ) {j : Fin N} (hA : A j = 0) (f : ℝ → ℝ)
-    (hf : Plx fun ξ : Fin N → ℝ => f (∑ i, A i * ξ i)) :
-    ∫ ξ, ξ j * f (∑ i, A i * ξ i) ∂(stdPi N) = 0 := by
-  obtain ⟨_, _, hpl⟩ := hf.pl
-  exact integral_coord_mul_eq_zero j hpl fun ξ x => by rw [lin_update A hA]
 
 /-! ### The Onsager coefficient and the Gaussian part of Ŷ_10 -/
 
@@ -729,7 +682,8 @@ theorem out10_sign [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hβ
   have j5 : Integrable (fun ξ => v ξ * Lin ξ + C * (v ξ * v ξ) - η * (v ξ * Φ ξ) - η * (A ξ * Lin ξ)
       - η * C * (v ξ * A ξ)) (stdPi (K S d T)) := j4.sub ((integrable_mul_plx hv hA).const_mul (η * C))
   rw [hf, integral_add j5 ((integrable_mul_plx hA hΦ).const_mul _),
-    integral_sub j4 ((integrable_mul_plx hv hA).const_mul _), integral_sub j3 ((integrable_mul_plx hA hLin).const_mul _),
+    integral_sub j4 ((integrable_mul_plx hv hA).const_mul _),
+    integral_sub j3 ((integrable_mul_plx hA hLin).const_mul _),
     integral_sub j2 ((integrable_mul_plx hv hΦ).const_mul _), integral_add j1 ((integrable_mul_plx hv hv).const_mul _),
     integral_const_mul, integral_const_mul, integral_const_mul, integral_const_mul, integral_const_mul]
   -- the vanishing terms
@@ -796,6 +750,4 @@ theorem out10_sign [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hβ
   exact mul_pos (sq_pos_of_ne_zero h) (add_pos_of_nonneg_of_pos (div_nonneg (add_nonneg hE1 hE2) hN)
     (div_pos hE3 hQp))
 
-end AttentionAdam.Prog
-
-end TensorEngine.Programs
+end TensorEngine.Programs.AttentionAdam.Prog
