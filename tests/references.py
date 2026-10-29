@@ -354,9 +354,9 @@ KNOWN_DISAGREEMENTS.update({
         "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, is flat and "
         "full rank with O(1) entries once M holds several terms (`SIGN_FULL_RANK`, `ENTRY_MOMENTS_SPREAD`): it acts on "
         "a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2, where AdamW's aligned step acts as fan_in (n^-1). "
-        "The 0.2 RMS alignment matches the entries' size, not their action; the shared lr holds at the paper's "
-        "tested widths only. We believe the engine, with `SIGN_FULL_RANK`'s caveat (derived only while the lifted "
-        "modes stay above Newton-Schulz's linear crossover)."),
+        "The 0.2 RMS alignment matches the entries' size, not their action. Conditional, not settled: the engine's rule "
+        "is derived only while the lifted modes stay above Newton-Schulz's linear crossover (`SIGN_FULL_RANK`; open past "
+        "it), and relu inputs deviate from it (`SIGN_SHARED_INPUT`)."),
     ("ADAMUON_LR", "hidden_over_adam_vectors"): (
         "Same cause: the engine's vector (Adam) lr is width-free and its hidden AdaMuon lr is n^-1/2; one shared lr "
         "fixes their ratio, which holds at one width only."),
@@ -382,16 +382,25 @@ KNOWN_DISAGREEMENTS.update({
         "a division-by-zero guard (its TeX comment, [main:484]) far below any g^2, so both give the same step until "
         "g^2 entries near 1e-30, past any practical scale. We believe the engine: it keeps eps1's relative role fixed.")
        for role in ("input", "hidden")},
-    **{("ADAFACTOR_HP", role, "eps2"): (
-        "eps2 floors RMS(W) in the relative step; the engine executes its clamp in units of RMS(W_1) (`relative.py`), "
-        "the weight's stored init scale. An absolute 1e-3 binds once RMS(W) ~ n^-1/2 (hidden) or n^-1 (head) passes "
-        "below it, and the step stops being relative. The paper used one model; we believe the engine.")
-       for role in ("hidden", "output")},
     ("ADAFACTOR_HP", "hidden", "relative_step"): (
         "The engine's relative lr is the step's size over the weight's (`RELATIVE_WEIGHT_SCALE`): an aligned hidden "
         "update n^-1 over a weight n^-1/2 is n^-1/2, while embedding and head steps are width-free. The box's one rho "
         "for every parameter is a constant choice at the paper's one width, which states no width rule."),
 })
+
+# Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
+NOT_ENGINE_COEFFICIENTS = {
+    ("ADEMAMIX_CLOCKS", "warmup_over_steps"): (
+        "the engine's warmup is an absolute step count (`AdEMAMix.warmup`); that it spans a fixed fraction of the steps "
+        "is stated (`ADEMAMIX_CLOCK`), not derived"),
+    ("MARS_FIXED_STEPS", "gamma"): (
+        "the engine executes the gain gamma beta1 / (1 - beta1) as an O(1) constant (`Corrected.gain`), so gamma ~ "
+        "1 - beta1 is stated (`MARS_APPROXIMATE`), not an emitted coefficient"),
+    **{("ADAFACTOR_HP", role, "eps2"): (
+        "the engine's clamp on RMS(W) is executed in units of RMS(W_1) (`Relative.floor`) and emits no absolute floor; "
+        "an absolute 1e-3 binds once RMS(W) falls below it as the model grows (hidden n^-1/2, head n^-1)")
+       for role in ("input", "hidden", "output")},
+}
 
 
 PAPER_CLAIM_RECORDS = {

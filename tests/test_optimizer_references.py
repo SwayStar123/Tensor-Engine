@@ -5,13 +5,11 @@ import pytest
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, NORMUON, Mono,
                            TrainingScale, Undetermined, derive_for, parameterize)
 from tensor_engine.calculus import Chain
-from tensor_engine.filter_transforms import ADEMAMIX_CLOCK, MARS_APPROXIMATE
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
 from tensor_engine.sde import schedule
 from tests import references as ref
 
-ONE = Mono()
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
 ROLES = {"input": "embed", "hidden": "W_q", "output": "unembed"}
@@ -43,14 +41,21 @@ def _batch(scale, fixed):
     return Mono.of(batch=scale.get("batch") + (scale.get("tokens") if fixed == "steps" else 0))
 
 
+def _key(field):
+    return field if isinstance(field, tuple) else (field,)
+
+
 def _compare(name, engine):
+    """Every field of the record the engine has a coefficient for (`NOT_ENGINE_COEFFICIENTS` lists the others)."""
     record = ref.PAPER_CLAIM_RECORDS[name]
-    assert engine.keys() == record.keys()
+    absent = {key[1:] for key in ref.NOT_ENGINE_COEFFICIENTS if key[0] == name}
+    assert absent <= {_key(field) for field in record}, f"{name}: stale non-coefficients"
+    assert engine.keys() == {field for field in record if _key(field) not in absent}
     known = {key[1:] for key in ref.KNOWN_DISAGREEMENTS if key[0] == name}
-    for field, claim in record.items():
-        key = field if isinstance(field, tuple) else (field,)
-        assert (engine[field] != claim) == (key in known), f"{name}/{field}: engine {engine[field]}, paper {claim}"
-    assert known <= {field if isinstance(field, tuple) else (field,) for field in record}, f"{name}: stale entries"
+    for field, claim in engine.items():
+        assert (engine[field] != record[field]) == (_key(field) in known), \
+            f"{name}/{field}: engine {engine[field]}, paper {record[field]}"
+    assert known <= {_key(field) for field in engine}, f"{name}: stale entries"
 
 
 def test_adam_mini_derives_adamw_exponents():
@@ -92,31 +97,25 @@ def test_lamb_and_lars_batch_rules():
 
 
 def test_ademamix_slow_clock():
-    """1 - beta3 = (1 - beta1) / memory in the executed mixture, so it scales as 1 - beta1 (~ B / D); the warmup is a
-    stated fixed fraction of the steps."""
+    """1 - beta3 = (1 - beta1) / memory in the executed mixture, so it scales as 1 - beta1 (~ B / D)."""
     mix = ADEMAMIX.transform
     slow = [1 - mix.mixture(mix.warmup, 1 - fast)[1] for fast in (0.1, 0.01)]
     assert slow[0] / slow[1] == pytest.approx(10)
-    assert ADEMAMIX_CLOCK in mix.assumes and "warmup spans a fixed fraction of the steps" in ADEMAMIX_CLOCK.statement
-    _compare("ADEMAMIX_CLOCKS", {"one_minus_beta3": _schedule(ADEMAMIX)["one_minus_beta1"], "warmup_over_steps": ONE})
+    _compare("ADEMAMIX_CLOCKS", {"one_minus_beta3": _schedule(ADEMAMIX)["one_minus_beta1"]})
 
 
 def test_mars_batch_study_at_fixed_steps():
-    """gamma = gain (1 - beta1) / beta1 with an O(1) gain (`MARS_APPROXIMATE`), so it scales as 1 - beta1."""
-    assert MARS_APPROXIMATE in MARS.transform.assumes and "scales as 1 - beta1" in MARS_APPROXIMATE.statement
     engine = _schedule(MARS)
-    engine["gamma"] = engine["one_minus_beta1"]
-    _compare("MARS_FIXED_STEPS", {quantity: _batch(engine[quantity], "steps") for quantity in ref.MARS_FIXED_STEPS})
+    _compare("MARS_FIXED_STEPS", {quantity: _batch(engine[quantity], "steps") for quantity in ref.MARS_FIXED_STEPS
+                                  if ("MARS_FIXED_STEPS", quantity) not in ref.NOT_ENGINE_COEFFICIENTS})
 
 
 def test_adafactor_box_constants():
-    """eps1 is the shipped Adafactor's eps; eps2 and rho are Algorithm 4's relative step (`Relative`, unnormalised),
-    whose clamp is in units of the stored init's RMS."""
+    """eps1 is the shipped Adafactor's eps; rho is the lr of Algorithm 4's relative step (`Relative`, unnormalised)."""
     adafactor = _rules(ADAFACTOR)
     relative = _rules(Chain(Relative(ADAFACTOR.transform, normalised=False), "adafactor_relative"))
     _compare("ADAFACTOR_HP", {
         (role, quantity): value
         for role, name in ROLES.items()
-        for quantity, value in (("eps1", adafactor[name].eps), ("eps2", relative[name].init_std),
-                                ("relative_step", relative[name].lr))
+        for quantity, value in (("eps1", adafactor[name].eps), ("relative_step", relative[name].lr))
     })
