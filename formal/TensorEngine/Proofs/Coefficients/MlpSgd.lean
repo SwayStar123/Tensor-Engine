@@ -8,7 +8,7 @@ open TensorEngine.Coefficients
 
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
-    gradient_independence: backward weights independent of the forward ones (exact at init)
+    gradient_independence: backward weights independent of the forward ones (exact at init); for a fresh weight, the product space of `fresh_weight_conditioning`
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
     orthant_probability: E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)

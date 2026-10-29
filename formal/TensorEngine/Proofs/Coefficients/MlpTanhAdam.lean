@@ -8,7 +8,7 @@ open TensorEngine.Coefficients
 
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
-    gradient_independence: backward weights independent of the forward ones (exact at init)
+    gradient_independence: backward weights independent of the forward ones (exact at init); for a fresh weight, the product space of `fresh_weight_conditioning`
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
     init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A

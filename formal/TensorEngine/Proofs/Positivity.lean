@@ -15,6 +15,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Positivity
 import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
+import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
 import TensorEngine.Proofs.Positivity.Norm
 
@@ -99,6 +100,50 @@ theorem centred_sum_noncancel_rademacher (a b : ℝ) (hb : b ≠ 0) :
     norm_num at h ⊢
     rw [show a + -b = a - b by ring]
     linarith
+
+theorem fresh_weight_conditioning_identity_holds : fresh_weight_conditioning_identity := by
+  intro Ω _ μ _ m n A k c g hA hF P B
+  have hB : MemLp B 2 P := Positivity.fresh_memLp μ k c g hF
+  have hA' : MemLp (fun z : Ω × (Fin m → Fin n → ℝ) => A z.1) 2 P := hA.comp_fst _
+  obtain ⟨hcross, hsymm⟩ := Positivity.fresh_centred μ A k c g
+  let _ : MeasureSpace (Ω × (Fin m → Fin n → ℝ)) := ⟨P⟩
+  have : IsProbabilityMeasure (volume : Measure (Ω × (Fin m → Fin n → ℝ))) := inferInstanceAs (IsProbabilityMeasure P)
+  obtain ⟨hsq, habs⟩ := centred_sum_noncancel_identity_holds (fun z => A z.1) B hA' hB hcross hsymm
+  have hfst : ∀ f : Ω → ℝ, ∫ z, f z.1 ∂P = ∫ ω, f ω ∂μ := fun f => by
+    simp [P, integral_fun_fst]
+  refine ⟨hB, hcross, hsymm, Positivity.fresh_sq μ k c g hF, ?_, ?_⟩
+  · rw [← hfst fun ω => (A ω) ^ 2]
+    exact hsq
+  · rw [← hfst fun ω => |A ω|]
+    exact habs
+
+/-- Non-vacuity: on the uniform two-point space with A = g = ±1 (nonconstant) and k = c = 1, the fresh
+contribution has E B² = 1 and the sum E(A + B)² = 2 = E A² + E B². -/
+theorem fresh_weight_conditioning_witness :
+    let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
+    let A : Fin 2 → ℝ := fun i => if i = 0 then 1 else -1
+    let B := fun z : Fin 2 × (Fin 1 → Fin 1 → ℝ) => Ops.dot 1 (fun _ => 1) (Ops.linearT 1 z.2 (fun _ => A z.1))
+    A 0 ≠ A 1 ∧ (∫ z, (B z) ^ 2 ∂(μ.prod (Limits.weightLaw 1 1))) = 1 ∧
+      (∫ z, (Ops.biasAdd (A z.1) (B z)) ^ 2 ∂(μ.prod (Limits.weightLaw 1 1))) = 2 := by
+  intro μ A B
+  have : IsProbabilityMeasure μ := by
+    constructor
+    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
+    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
+  have hbdd : ∀ f : Fin 2 → ℝ, MemLp f 2 μ := fun f =>
+    MemLp.of_bound (Measurable.of_discrete).aestronglyMeasurable (∑ i, |f i|)
+      (Filter.Eventually.of_forall fun i => by
+        simpa [Real.norm_eq_abs] using Finset.single_le_sum (f := fun i => |f i|)
+          (fun _ _ => abs_nonneg _) (Finset.mem_univ i))
+  have h := fresh_weight_conditioning_identity_holds μ 1 1 A (fun _ => 1) (fun _ _ => 1) (fun ω _ => A ω)
+    (hbdd A) fun _ _ => hbdd _
+  obtain ⟨-, -, -, hsq, hsum, -⟩ := h
+  have hA2 : ∫ ω, (A ω) ^ 2 ∂μ = 1 := by
+    simp [μ, A]
+  have hB2 := hsq.trans (by simpa using hA2 : _ = (1 : ℝ))
+  refine ⟨by norm_num [A], hB2, ?_⟩
+  rw [hsum, hA2, hB2]
+  norm_num
 
 theorem noncancel_strict_dominance_identity_holds : noncancel_strict_dominance_identity := by
   intro Ω _ _

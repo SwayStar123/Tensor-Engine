@@ -41,7 +41,8 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
   `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
   by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
-  to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part;
+  to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part, and then
+  mean squares add and E|.| keeps the anchor's (`fresh_weight_conditioning`, `centred_sum_noncancel`);
   relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
   RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
   (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
@@ -1240,9 +1241,11 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
             continue
         cites, assumptions = _merge(*parts)
         exact = all(o.exact for o in parts) and ms == ms_hi
+        # each fresh part is odd in an independent Gaussian weight (`fresh_weight_conditioning`); that independence
+        # is the reading `gradient_independence`, which every fresh part carries from `linear_backward_random`
         result = Reading(ms, ms if exact else ms_hi, anchor.abs, anchor.law,
-                         cites + ("centred_sum_noncancel",),
-                         assumptions + ("conditional_weight_independence",), anchor.nz, anchor.abs_cites)
+                         cites + ("fresh_weight_conditioning", "centred_sum_noncancel"),
+                         assumptions, anchor.nz, anchor.abs_cites)
         _gradient_provenance(result, *parts)
         result.centred_in = frozenset()
         return result
@@ -1564,12 +1567,8 @@ ASSUMPTION_TEXT = {
     "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
-    "gradient_independence": "backward weights independent of the forward ones (exact at init)",
-    "conditional_weight_independence": "for each fresh contribution B and the accumulated other contributions A, "
-                                       "E[A B] = 0 and E|A+B| = E|A-B|, the hypotheses of `centred_sum_noncancel`; "
-                                       "under gradient_independence, sole-occurrence structural freshness makes "
-                                       "B = W^T g use a centred sign-symmetric Gaussian weight W absent from A and "
-                                       "g, so conditioning on (A, g) gives both identities",
+    "gradient_independence": "backward weights independent of the forward ones (exact at init); for a fresh weight, "
+                             "the product space of `fresh_weight_conditioning`",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",

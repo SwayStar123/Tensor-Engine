@@ -48,6 +48,22 @@ def centred_sum_noncancel_identity : Prop :=
     (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
     (∫ ω, |A ω|) ≤ ∫ ω, |Ops.biasAdd (A ω) (B ω)|
 
+/-- Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1) entries, the executed init law with the std in the factor), let A, the multiplier k, a downstream linear readout c and the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed backward W^T g, then any map linear in it). If A and every k c_j g_i are in L^2, then B is in L^2, E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`, from the measure-preserving W -> -W, under which B is odd and A fixed), E B^2 = E[k^2 |c|^2 |g|^2], and E(A+B)^2 = E A^2 + E B^2, E|A+B| >= E|A|. The independence of W from (A, k, c, g) is the product structure itself. `fresh_weight_conditioning_witness`: nonconstant A, E B^2 = 1.
+    Used by: coefficient certificate fresh-weight backward sums (`_combine_uses`, with `centred_sum_noncancel`). -/
+def fresh_weight_conditioning_identity : Prop :=
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (m n : ℕ) (A k : Ω → ℝ) (c : Ω → Fin n → ℝ) (g : Ω → Fin m → ℝ),
+    MemLp A 2 μ →
+    (∀ i j, MemLp (fun ω => k ω * c ω j * g ω i) 2 μ) →
+    let P := μ.prod (Limits.weightLaw m n)
+    let B := fun z : Ω × (Fin m → Fin n → ℝ) => Ops.dot n (c z.1) (Ops.linearT (k z.1) z.2 (g z.1))
+    MemLp B 2 P ∧
+    (∫ z, A z.1 * B z ∂P) = 0 ∧
+    (∫ z, |A z.1 + B z| ∂P) = ∫ z, |A z.1 - B z| ∂P ∧
+    (∫ z, (B z) ^ 2 ∂P) = ∫ ω, k ω ^ 2 * (∑ j, c ω j ^ 2) * ∑ i, g ω i ^ 2 ∂μ ∧
+    (∫ z, (Ops.biasAdd (A z.1) (B z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∫ z, (B z) ^ 2 ∂P ∧
+    (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (B z)| ∂P
+
 /-- A strictly dominant term survives any other term, with NO correlation hypothesis (reverse triangle inequality in L^2): for X, Y in L^2 with 4 E[Y^2] <= E[X^2], E[(X + Y)^2] >= E[X^2] / 4 (the sum as executed: `Ops.biasAdd`; pointwise (x + y)^2 >= x^2 / 2 - y^2). The same holds deterministically for vectors (changes, which are correlated by construction): 4 ms(y) <= ms(x) implies ms(x + y) >= ms(x) / 4. Exponent reading: if E[X^2] = a N^(2e) and E[Y^2] <= b N^(2e') with e' < e (the other terms bounded by the upper-bound soundness of the rules), then 4 b N^(2e') <= a N^(2e) as soon as N >= N0 = (4b/a)^(1/(2(e - e'))), so the sum attains the dominant exponent e (with constant 1/4) for N >= N0. Only TIES (e' = e) with possibly negative correlation need a hypothesis (`noncancel_correlated`); they are the cancellation cases recorded as upper_only in ATTAINS.
     Used by: ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / residual / lerp changes in training, where ties can cancel). -/
 def noncancel_strict_dominance_identity : Prop :=

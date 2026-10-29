@@ -809,12 +809,11 @@ def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_
     assert combined.ms_hi is combined.ms
     assert combined.abs == contributions[0].abs
     assert combined.occurrences == ("right", "left")
-    assert "conditional_weight_independence" in combined.assumptions
-    assert "centred_sum_noncancel" in combined.cites
-    assumption = cc.ASSUMPTION_TEXT["conditional_weight_independence"]
-    assert "E[A B] = 0" in assumption
-    assert "E|A+B| = E|A-B|" in assumption
-    assert "sign-symmetric Gaussian weight" in assumption
+    # the fresh part's independence is the stated gradient_independence reading; the conditioning is proved
+    assert combined.cites[-2:] == ("fresh_weight_conditioning", "centred_sum_noncancel")
+    assert "gradient_independence" in contributions[0].assumptions
+    assert set(combined.assumptions) == set(contributions[0].assumptions) | set(contributions[1].assumptions)
+    assert "fresh_weight_conditioning" in cc.ASSUMPTION_TEXT["gradient_independence"]
 
     _, _, reused_backward, reused_hidden, _, _ = traverse(True)
     reused = reused_backward[reused_hidden.name]

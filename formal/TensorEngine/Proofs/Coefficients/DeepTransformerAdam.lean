@@ -10,7 +10,7 @@ open TensorEngine.Coefficients
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
     value_independence: values at different attended keys are uncorrelated at init
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
-    gradient_independence: backward weights independent of the forward ones (exact at init)
+    gradient_independence: backward weights independent of the forward ones (exact at init); for a fresh weight, the product space of `fresh_weight_conditioning`
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A
     readout_mean_lower_bound: ms(T) >= (E T)^2 (Jensen), E T_i = n E[W_ij G_j] by exchangeability over the n units in the width limit; equality when the incoherent part n s^2 E G^2 vanishes
