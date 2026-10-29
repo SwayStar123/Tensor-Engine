@@ -963,7 +963,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   step). Not covered: ε = 0 for t ≥ 1, trained gain, relu
 - [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network with a trained RMSNorm gain (init γ, Adam
   lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an outer-event GenX program at every width
-  (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_adam_gradient_is_derivative`); consistent
+  (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent
   outer functions; output and degree-1 averages (incl. the gain) converge under nonzero forward and transposed W
   pivots; pivots discharged for γ ≠ 0 when η_G = 0 or act has a zero (a proof device: the base row freezes the newest
   gain update); tanh + logistic needs only hyperparameter ranges, any η_G (`norm_mlp_adam_tanh_logistic`). iid network
