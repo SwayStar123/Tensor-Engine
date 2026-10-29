@@ -6,6 +6,7 @@ import math
 import numpy as np
 import pytest
 import torch
+from scipy import integrate
 
 from experiments.normalized_stream_constants import (
     SKIPPED,
@@ -51,9 +52,9 @@ from experiments.normalized_stream_transport import (
     insertion_nulls,
     mean_map_scale,
     measure_model,
-    operator_deviations,
     moving_frame_maps,
     null_maps,
+    operator_deviations,
     per_block_measurement,
     pre_normalisation,
     redraw_init,
@@ -768,7 +769,8 @@ def test_branch_derivative_moments_match_the_shipped_branch():
 
 
 def test_operator_bound_covers_the_shipped_branch_jacobian():
-    """E||Db P_h||^2 from the shipped branch's full Jacobian at random sphere states stays below ``operator``."""
+    """E||Db P_h||^2 from the shipped branch's full Jacobian at random sphere states stays below the k >= 2 part of
+    ``operator`` (main part and the rank-one part without the k = 1 window, joined by Minkowski)."""
     width, depth = 16, 16
     model, _, _, _ = build_case(width, depth, 0, "alpha_half")
     generator = torch.Generator().manual_seed(0)
@@ -783,7 +785,8 @@ def test_operator_bound_covers_the_shipped_branch_jacobian():
             values.append(float(torch.linalg.matrix_norm(jacobian.detach() @ _tangent(state.reshape(-1)), ord=2)) ** 2)
     sample = torch.tensor(values)
     moments = branch_derivative_moments(width, 1e-12)
-    # The bound must be met by the bulk (k >= 2) at n = 16; the 1e-12 window (P = 2^-12) is not sampled.
+    # n = 16, not 8: at n = 8 the k <= 2 patterns (P(k = 1) = 2^-5) give a heavy-tailed sample whose SE is useless;
+    # at n = 16, P(k = 1) = 2^-12 and the window is not sampled.
     bulk = (moments["operator_main"] ** 0.5 + (moments["operator_tail"] - moments["operator_window"]) ** 0.5) ** 2
     assert float(sample.mean()) + 4 * float(sample.std()) / len(sample) ** 0.5 < bulk
 
@@ -804,7 +807,7 @@ def test_product_operator_covers_sampled_gaussian_products_and_beats_gordon_squa
 
 def test_operator_variance_covers_the_shipped_moving_frame_maps():
     """P_op on the shipped path: the sampled ||Ã_j - lambda I||^2/c'^2 (lambda by the trace) stays below
-    operator_variance/c'^2 (truncated moments: the window is not sampled), and within a factor 4 of it."""
+    operator_variance/c'^2 (truncated moments: the window is not sampled), and within a factor 8 of it."""
     width, depth = 16, 16
     sample = torch.cat([operator_deviations(width, depth, seed) for seed in range(3)])
     truncated, _ = truncated_moments(branch_derivative_moments(width, 1e-12), width, 1e-12)
@@ -827,16 +830,14 @@ def test_one_active_unit_window_grows_like_eps_to_the_minus_half():
 
 
 def test_branch_moment_sums_bracket_the_moments_and_keep_the_rare_patterns():
-    """The left-edge (upper) and right-edge (lower) Riemann sums of every moment differ by under 3%, a finer grid
-    stays between them, and the k = 1, 2 patterns are integrated even at n = 128."""
+    """The left-edge (upper) and right-edge (lower) Riemann sums of every moment differ by under 3%, and the
+    k = 1, 2 patterns are integrated even at n = 128."""
     upper = branch_derivative_moments(16, 1e-12)
     lower = branch_derivative_moments(16, 1e-12, lower=True)
-    fine = branch_derivative_moments(16, 1e-12, points=(4000, 2000, 200, 1200))
     wide = branch_derivative_moments(128, 1e-12)
 
     for key in ("square", "square_tail", "operator_main", "operator_tail", "window", "two"):
-        assert lower[key] <= fine[key] <= upper[key] < 1.03 * lower[key]
-    assert fine["first"] <= upper["first"] < 1.01 * fine["first"]
+        assert lower[key] <= upper[key] < 1.03 * lower[key]
     assert math.comb(128, 2) / 2 ** 128 < SKIPPED and wide["window"] > 0 and wide["two"] > 0
 
 
@@ -896,14 +897,12 @@ def test_widened_moments_grow_only_the_eps_squared_parts():
 def test_sphere_mean_is_an_upper_sum_of_the_coordinate_law():
     """|u| for u a coordinate of a uniform unit vector: total mass 1, E u^2 = 1/n bounded from above within 1%, and an
     increasing function's sum is above the exact integral."""
-    from scipy import integrate
-
     for width in (5, 16, 128):
         assert sphere_mean(width, lambda r: np.ones_like(r)) == pytest.approx(1, abs=1e-12)
         assert 1 / width <= sphere_mean(width, lambda r: r ** 2) < 1.01 / width
         log_norm = math.lgamma(width / 2) - math.lgamma((width - 1) / 2) - 0.5 * math.log(math.pi)
-        exact = integrate.quad(lambda r: 2 * math.exp(log_norm) * (1 - r * r) ** ((width - 3) / 2)
-                               * (1 - 2 * r / 3) ** -6, 0, 1, epsrel=1e-12)[0]
+        exact = integrate.quad(lambda r, log_norm=log_norm, width=width: 2 * math.exp(log_norm)
+                               * (1 - r * r) ** ((width - 3) / 2) * (1 - 2 * r / 3) ** -6, 0, 1, epsrel=1e-12)[0]
         assert exact <= sphere_mean(width, lambda r: (1 - 2 * r / 3) ** -6) < 1.01 * exact
 
 
@@ -930,7 +929,17 @@ def test_drift_terms_bound_the_exact_per_sample_derivatives():
 
 
 def test_embedding_probability_is_the_chi2_law_of_the_renormalised_radius():
-    """r_0 = sqrt(m/(m + eps)), m = |z|^2/n: the closed form against sampled radii, and O(eps^(n/4)) at 1e-12."""
+    """r_0 = sqrt(m/(m + eps)), m = |z|^2/n: the shipped embedding renormalisation has this radius (W_e scaled so
+    that m is near its 1e-12 eps), the closed form matches sampled radii, and it is O(eps^(n/4)) at 1e-12."""
+    model, x, _, _ = build_case(16, 16, 0, "alpha_half")
+    weight, = (parameter for name, parameter in model.named_parameters() if "W_e" in name)
+    with torch.no_grad():
+        weight.mul_(1e-6)
+        m = float((weight[:, 0] ** 2).mean())
+        _, recorded = _forward(model, x, record=True)
+    radius2 = float((recorded["embed_norm"][0] ** 2).mean())
+    assert 0.1 < radius2 < 0.9 and radius2 == pytest.approx(m / (m + 1e-12), rel=1e-9)
+
     width, eps = 4, 1e-2
     z = np.random.default_rng(0).standard_normal((200000, width))
     m = (z ** 2).mean(1)

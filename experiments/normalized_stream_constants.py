@@ -22,9 +22,13 @@ def _chi2_cells(k: int, low: float, points: int, quantiles: int) -> tuple[np.nda
     log_spaced = np.exp(np.linspace(low, math.log(k + 60 * math.sqrt(k) + 100), points))
     inner = np.unique(np.concatenate([log_spaced, stats.chi2.ppf(np.arange(1, quantiles) / quantiles, k)]))
     left, right = np.concatenate([[0.0], inner]), np.concatenate([inner, [np.inf]])
-    mass = np.diff(np.concatenate([[0.0], stats.chi2.cdf(inner, k), [1.0]]))
-    mean = k * np.diff(np.concatenate([[0.0], stats.chi2.cdf(inner, k + 2), [1.0]]))
-    return left, right, np.maximum(mass, 0.0), np.maximum(mean, 0.0)
+
+    def masses(dof):                # cdf differences below the median, sf differences above (no cancellation)
+        below = np.diff(np.concatenate([[0.0], stats.chi2.cdf(inner, dof), [1.0]]))
+        above = -np.diff(np.concatenate([[1.0], stats.chi2.sf(inner, dof), [0.0]]))
+        return np.maximum(np.where(left < stats.chi2.median(dof), below, above), 0.0)
+
+    return left, right, masses(k), k * masses(k + 2)
 
 
 def _gordon(rows: int, columns: int, width: int) -> float:

@@ -951,14 +951,15 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
       `E[||G_1G_2||² | G_2] <= (||G_2|| + ||G_2||_F/√n)² + ||G_2||²/n`; Cauchy–Schwarz with Gordon's `E||G_2||²` and
       `E||G_2||_F² = (k-1)(n-1)/n` ends it (`_product_operator`). The two parts join by Minkowski. So
       `E||Ã - λI||² <= κ c² λ²` (`operator_variance`, `operator_constant`), with `κ → (n^-1/2 + √H_2)²` as L → ∞.
-      `H_2` is bounded uniformly in `n >= n_0(ε)`: the product bound is `<= 6`, `Σ_k P(k) n²/((k-2)(n-2))` is
+      `H_2` is bounded uniformly in `n >= n_0(ε)`: the product bound is `<= 9 + O(1/n)`, `Σ_k P(k) n²/((k-2)(n-2))` is
       bounded, and the k <= 2 parts are `O(n^3 2^-n (ε^{-1/2} + log 1/ε))`. `H_2 = 15.1, 12.7, 12.2` at
       n = 32, 64, 128 (Gordon on both blocks and `(a+b)² <= 2a²+2b²` gave 41, 37, 35), so `κ <= 26, 22, 20` at
       L = 64 and `16.5, 13.6, 12.8` as L → ∞ (were 356–316 and 191–168). At n = 16 the window gives `H_2 = 624`
       (truncated 19.5). Against the shipped path (`--operator`, `λ` by `tr Ã/(n-1)`; 3 seeds, SE <= .8): the
       proved `E||Ã-λI||²/c'^2` is 25 / 19 at L = 16 and 18 / 14 at L = 256 (n = 32 / 128), measured 6.7–7.6 and
-      7.9–8.4, flat in n = 16–128. So `P_op` holds, 2.5–3.7× loose at L = 16 and 1.7–2.3× at L = 256 (was 20–40×). The rest is the product
-      bound (≈ 1.4× the sampled `E||G_1G_2||²`) and, at L = 16, `1/√N'` and Γ.
+      7.9–8.4, flat in n = 16–128. So `P_op` holds, 2.5–3.7× loose at L = 16 and 1.7–2.3× at L = 256 for
+      n = 32 / 128, about 5× at n = 16 truncated (was 20–40×). The rest is the product bound (1.4–1.65× the sampled
+      `E||G_1G_2||²`) and, at L = 16, `1/√N'` and Γ.
 
    **Window truncation (proof).** `B_j` = {block j has one active unit, pre-activation `< ε^{1/4}`} is a `W_a`
    event, flip- and frame-invariant, so conditioning on `∩ B_j^c` keeps items 1–2. `P(B_j) <= √(2/π) n 2^-n ε^{1/4}`,
@@ -1096,7 +1097,7 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
      `|f-1| <= c' max(|ρ|f_0, |ρ| + c'/2)` and bounds on `f = N'^-1/2`, `C`, `S` and their first two
      `c'`-derivatives, all increasing in `|ρ|`. `|ρ| <= |u|` with `u` independent of `|g|`, so
      `K_c = E k(|u|) + G_1 E k'(|u|)`: averaging over `ρ` instead of `|ρ| <= 1` cuts `K_c` from 242 to 11 at
-     `c' = 1/3` and from 23 to 5 as `c' → 0` (n = 32). Changing `ε'` rescales `b` by `ϰ = s/s' ∈ [1-η, 1]`, so
+     `c' = 1/3` and from 20 to 5 as `c' → 0` (n = 32). Changing `ε'` rescales `b` by `ϰ = s/s' ∈ [1-η, 1]`, so
      `F(ε') = F(ϰc'; g'/ϰ)`: the `ϰc'` change costs `ηc'^2 K_c` (its `c'(a-ρ)` part has mean 0: `a` is `S`-odd,
      `ρ` flip-odd, `ϰ` even under both), and `|g'/ϰ - g| <= ((1-η)^-2 - 1)|<û_b, g>|` moves
      `a, <d,g>, <h,g>/√n`, whose coefficients in `T_2 + T_3 + T_4` sum to `<= c'^2 k''(|ρ|)` (the bare `c'a` term
@@ -1122,8 +1123,9 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    `G = {η Z* (1+B) <= 1/2}`. Then `P(G^c) <= C_1(n, ε_b) ε²` and `E[sup_(l<m) ||T_(m<-l)||² ; G] <= C_2(n, ε_b)`.
    So `P(sup > t) <= C_2/t² + C_1 ε² + P(r_0 < 1-√ε)` uniformly in L, with no `ε √L` condition. For the shipped
    one-sample embedding (`r_0² = m/(m+ε)`, `m = σ²|x|²χ²_n/n`), `P(r_0 < 1-√ε) = P(m < ε(1-√ε)²/(√ε(2-√ε)))` is
-   `O(ε^{n/4})`, so `O(ε²)` for `n >= 8` (`embedding_probability`; 1.6e-48 at n = 16, ε = 1e-12, `σ|x| = 1`). At ε = 0, `G = Ω` and this is
-   init-suffix item 2's bound.
+   `O(ε^{n/4})`, so `O(ε²)` for `n >= 8` (`embedding_probability`; 1.6e-48 at n = 16, ε = 1e-12, `σ|x| = 1`).
+   An embedding ε below the stream ε only shrinks `{r_0 < 1-√ε}`, so the same bound holds (the `--stream-eps`
+   runs keep it at 1e-12). At ε = 0, `G = Ω` and this is init-suffix item 2's bound.
 
    **C_2 (proof, 2026-10-29).** On `G`, `X <= 2 C_Λ S`. With `||T_(m<-l)|| <= 2X` (`r_l >= 1/2`) and Cairoli,
    `C_2 = 256 C_Λ² w μ_0 μ̄^(L-1)`. The mean products give
@@ -1174,7 +1176,7 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    `B_0`'s Frobenius `√(n-1)` makes the margin fall slowly with n. At n = 16 untruncated the window's `e^{G_2/2}`
    leaves the `P(G^c)` bound useless; the truncation fixes it at a cost of `L p_w`. Not reached: an expectation
    bound on `G^c` (Cauchy–Schwarz needs `E sup ||T||⁴`, i.e. `E|Ãe|⁴ <= 1 + O(c'^2)`, which brings in `G_4`
-   (window `∝ ε_b^{-3/2}`) and a fourth-moment version of the adapted chain), and ε of order one.   ε of order one.
+   (window `∝ ε_b^{-3/2}`) and a fourth-moment version of the adapted chain), and ε of order one.
 
 `--stream-eps` (shipped path with the residual's ε replaced; embedding and branch ε stay 1e-12; float64, seeds 0–2,
 paired with the ε = 0 run on the same weights; `Δ` is the change of the interval sup):
