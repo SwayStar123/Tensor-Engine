@@ -4,9 +4,8 @@
    error. For any scores, sum_k dS_k^2 <= (max_k p_k)^2 sum_k v_k^2 and >= (min_k p_k)^2 sum_k (v_k - vbar)^2,
    so a bounded score range (|s_k - s_j| <= 2M) gives the -keys exponent with constants e^{+-4M}. The rule
    assumes spread attention; sharp attention needs a score range growing like log K, which exponents do not
-   see (scores stay "O(1)" in exponent), and then the derivative is O(v), not O(v / K). Coefficients survive it:
-   through attend the change is Cov_p(ds, v), free of K_eff, so the derived W_q lr (seq^0) holds for sharp rows
-   (executed: output slope ~0, weights' change -1/2 instead of -1) and is lazy, not unsafe, once rows saturate.
+   see (scores stay "O(1)" in exponent), and then the derivative is O(v), not O(v / K). Under sharp attention the
+   W_q / W_k lrs still hold (through attend: Cov_p, bounded by the aligned reading; Adam and SGD executed).
 2. contract backward at init (value_independence beta < 1): a stated assumption. The beta model is right
    for repeated content (keys equal for repeated tokens, so dS repeats with them); a common part constant
    over the keys is annihilated exactly by the softmax's zero row sums (the rule over-estimates by
@@ -29,7 +28,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize, torch_ops
+from tensor_engine import ADAM, SGD, EngineOptimizer, derive_for, parameterize, torch_ops
 from tensor_engine.model_zoo.models import attention_block
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 
@@ -44,7 +43,7 @@ def _gen(seed: int) -> torch.Generator:
     return torch.Generator().manual_seed(seed)
 
 
-# ----- 1. softmax derivative ------------------------------------------------------------------------------------
+# ----- 1. softmax derivative (and under sharp attention) ----------------------------------------------------------
 
 def _softmax_vjp(s: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Backward map of causal_softmax for one batch of rows (torch autograd), (T, T) -> (T, T)."""
@@ -128,33 +127,35 @@ def test_softmax_derivative_gain_is_set_by_effective_keys():
 
 
 @lru_cache(maxsize=None)
-def _attention_rules():
+def _attention_rules(optimizer):
     graph = attention_block()
-    d = derive_for(graph, ADAM)
-    return graph, d, parameterize(d, ADAM)
+    d = derive_for(graph, optimizer)
+    return graph, d, parameterize(d, optimizer)
 
 
 def _sharpen(monkeypatch, gap: float) -> None:
-    """Raise key 0's score by gap * ln(visible keys) in every row of every executed softmax."""
+    """Offset key 0's score by gap * ln(visible keys) in every row of every executed softmax (scores laid out
+    (batch, queries, keys, ...))."""
     run = Softmax.run
 
-    def biased(self, op, xs, w, ctx):
+    def offset(self, op, xs, w, ctx):
         s = xs[0]
         bias = torch.zeros(s.shape[1:3], dtype=s.dtype)
         bias[:, 0] = gap * torch.log(torch.arange(1, s.shape[1] + 1, dtype=s.dtype))
         return run(self, op, [s + bias.view(1, *bias.shape, *[1] * (s.dim() - 3))], w, ctx)
-    monkeypatch.setattr(Softmax, "run", biased)
+    monkeypatch.setattr(Softmax, "run", offset)
 
 
-def _w_q_step(T: int, seed: int) -> tuple[float, float, float]:
-    """One Adam step of W_q alone at its derived lr on the executed `attention_block` (causal, T positions), over the
-    queries with >= T/2 visible keys: per-entry RMS change of the weights over those keys, RMS change of the attention
-    output, mean sum_k p_k^2."""
-    graph, d, rules = _attention_rules()
+def _score_step(T: int, seed: int, optimizer, name: str) -> tuple[float, float, float]:
+    """One step of parameter ``name`` alone at its derived lr on the executed `attention_block` (causal, T positions),
+    over the queries with >= T/2 visible keys: per-entry RMS change of the weights, RMS change of the attention output,
+    mean sum_k p_k^2."""
+    graph, d, rules = _attention_rules(optimizer)
     torch.manual_seed(seed)
     base = {"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8}
     model = GraphModel(graph, d, rules, Shape(base, {"seq": T / 16, "width": 1}, {})).double()
-    opt = EngineOptimizer([g for g in param_groups(model, 1e-2, 1e-12, optimizer=ADAM) if g["name"].startswith("W_q")])
+    groups = param_groups(model, 1e-2, 1e-12, optimizer=optimizer)
+    opt = EngineOptimizer([g for g in groups if g["name"].startswith(name)])
     tokens, targets = torch.randint(0, 64, (1, T)), torch.randint(0, 64, (1, T))
     (y,), before = model(tokens, record=True)
     torch.nn.functional.cross_entropy(y.reshape(-1, 64), targets.reshape(-1), reduction="sum").backward()
@@ -168,29 +169,33 @@ def _w_q_step(T: int, seed: int) -> tuple[float, float, float]:
     return dp, dout, float(p[:, rows].pow(2).sum(2).mean())
 
 
-@pytest.mark.parametrize("gap,regime", [(0.0, "spread"), (1.0, "sharp"), (3.0, "saturated")])
-def test_sharp_attention_keeps_the_query_lr(gap, regime, monkeypatch):
-    """The softmax rule's -keys is per entry and under-estimates sharp rows, but the derived W_q lr (seq^0) does not
-    rest on it: the attention output's change is sum_k dp_k v_k = Cov_p(ds, v), a p-weighted covariance over the keys
-    whose size does not depend on K_eff, so the softmax derivative's error (keys / K_eff) and attend's aligned gain's
-    (K_eff / keys) cancel. Spread (null): dp slope -1, output slope 0. Sharp (top weight ~0.4, sum p^2 bounded below):
-    dp fires (slope -1/2: the rule under-estimates the weights' change), the output stays at slope 0. Saturated
-    (1 - p_top ~ T^-2): the covariance vanishes like 1 - p_top, so the output change falls (the lr is lazy, not unsafe).
-    The output band (|slope| < 0.25, two seeds) separates 0 from the +1/2 of the softmax's sharp reading times attend's
-    aligned gain and from the saturated fall."""
-    _, d, rules = _attention_rules()
-    assert rules["W_q"].lr.get("seq") == 0 and d.delta["probs"] == Mono.of(seq=-1) and d.delta["attn"] == Mono()
-    assert "spread attention" in {s.name for s in d.stated}
+def _regime(optimizer, name: str, gap: float, monkeypatch) -> np.ndarray:
+    """`_score_step` at T = 64, 256, 1024 (three seeds each, averaged): rows (dp, dout, sum p^2) per T."""
     _sharpen(monkeypatch, gap)
-    Ts = [64, 256, 1024]
-    dp, dout, s2 = np.array([[_w_q_step(T, seed) for seed in (T, T + 1)] for T in Ts]).mean(1).T
-    dp_slope, out_slope = _slope(Ts, dp), _slope(Ts, dout)
-    if regime == "spread":
-        assert abs(dp_slope + 1) < 0.15 and abs(out_slope) < 0.25 and s2[-1] < 0.01, (dp_slope, out_slope, s2)
-    elif regime == "sharp":
-        assert dp_slope > -0.8 and abs(out_slope) < 0.25 and s2.min() > 0.1, (dp_slope, out_slope, s2)
-    else:
-        assert out_slope < -1 and s2.min() > 0.99, (out_slope, s2)
+    r = np.array([[_score_step(T, seed, optimizer, name) for seed in (T, T + 1, T + 2)] for T in _TS]).mean(1)
+    monkeypatch.undo()
+    return r
+
+
+_TS = [64, 256, 1024]
+
+
+@pytest.mark.parametrize("optimizer,name", [(ADAM, "W_q"), (ADAM, "W_k"), (SGD, "W_q"), (SGD, "W_k")],
+                         ids=["adam-W_q", "adam-W_k", "sgd-W_q", "sgd-W_k"])
+def test_sharp_attention_keeps_the_score_lrs(optimizer, name, monkeypatch):
+    """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp, sum p^2 ~0.2; saturated). Sharp/spread: the weights' change
+    grows (the per-entry rule under-estimates), the output change does not (Cov_p(ds, v) through attend), far below the
+    independent-v gain sqrt(S2 ratio) (alternative); saturated falls (lazy). Adam: output slope 0; SGD: +1/2 for both
+    regimes (its gradient sums the T positions, todo P2.13), not a softmax effect. W_v reads no softmax derivative: not a case."""
+    _, d, rules = _attention_rules(optimizer)
+    assert rules[name].lr.get("seq") == 0 and "spread attention" in {s.name for s in d.stated}
+    spread, sharp, saturated = (_regime(optimizer, name, gap, monkeypatch) for gap in (0.0, 1.0, 3.0))
+    assert spread[-1, 2] < 0.01 and sharp[:, 2].min() > 0.1 and saturated[:, 2].min() > 0.99
+    assert _slope(_TS, sharp[:, 0] / spread[:, 0]) > 0.3
+    out = sharp[:, 1] / spread[:, 1]
+    assert _slope(_TS, out) < 0.3 and out[-1] < 0.5 * math.sqrt(sharp[-1, 2] / spread[-1, 2]), out
+    assert _slope(_TS, saturated[:, 1] / spread[:, 1]) < -1.25
+    assert abs(_slope(_TS, spread[:, 1]) - (0.0 if optimizer is ADAM else 0.5)) < 0.2
 
 
 # ----- 2. contract backward at init -----------------------------------------------------------------------------
