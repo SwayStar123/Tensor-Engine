@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75](findings_log.md#2026-10-29--the-release-protocols-seed-power-3-seeds-fail-gate-21-by-noise-once-r--075)
 - [Width tames bf16 rounding divergence like n^-1/2; reordered fp32 escapes by rare events](findings_log.md#2026-10-29--width-tames-bf16-rounding-divergence-like-n-12-reordered-fp32-escapes-by-rare-events)
 - [Low-precision Adam v is biased high, not low, in bf16 minibatch training](findings_log.md#2026-10-29--low-precision-adam-v-is-biased-high-not-low-in-bf16-minibatch-training)
 - [Rounding-seeded escape follows ln(c/s)/λ](findings_log.md#2026-10-29--rounding-seeded-escape-follows-lncsλ)

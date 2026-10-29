@@ -852,6 +852,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - width and divergence: the saturation plateau and a coherent-rounding floor O(u) need longer runs / larger n;
         an escape-time distribution (many seeds) for reordered fp32; the r^-1/2 fluctuation after init (item 5) would
         make the bound's rate an engine computation.
+      - release power (`PROTOCOL.md`, "Noise floor and power"): measure r̂ from Stage 2's P residuals before go / no-go
+        on gates 2.1 / 2.3. User decisions: an all-seed fit window, an SE-based claim rule, the seed count if
+        r̂ ≳ 0.75; whether "P optimum" is seed 1's argmin (`sweep.proxy_lr`, as implemented) or the parabola fit.
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
         max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias

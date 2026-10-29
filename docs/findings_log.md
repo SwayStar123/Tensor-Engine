@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — The release protocol's seed power: 3 seeds fail gate 2.1 by noise once r ≳ 0.75
+
+Derived in `experiments/release/PROTOCOL.md` ("Noise floor and power"), checked by `experiments/optimum_power.py` (a
+Monte Carlo of the protocol's own estimator, `analyze.parabola_optimum` / `drift_slope` / `claim_verdict`). With
+r = σ/(κh²): the 3-point vertex SE is r·h·√((1 + 12d²/h²)/(2s)) for r ≲ 0.1 and breaks by r = 0.25; the shipped
+estimator gives SE ≈ 0.3r octaves at 3 seeds, and extra seeds barely help once r ≳ 0.5 (its best ± 1 window mixes in
+points only seed 1 ran). Gate 2.1 false-fails 14-19% per architecture at r = 0.75, 33-36% at r = 1. The range claim
+rule calls a true 2σ gap a match 55% of the time at 3 seeds and grows more lenient with more seeds. Loss noise is
+first order in function divergence (σ_L ∝ D_f); σ² = σ²_init (engine ∝ 1/n) + σ²_data (not width-tamed, predicted) +
+σ²_prec (0.8-100% of σ²_init). No arm, gate or seed count was changed.
+
 ## 2026-10-29 — Width tames bf16 rounding divergence like n^-1/2; reordered fp32 escapes by rare events
 
 Preregistered (`experiments/width_butterfly_preregistration.md`, committed before the run); model-zoo MLP, Adam, 300
