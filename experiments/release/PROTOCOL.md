@@ -400,8 +400,10 @@ Apptainer fallback:
 
 For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch
 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
-array element when any trainer exits with the checkpoint code. The P0.6 bundle: `python -m experiments.p06_jupiter
-prefetch` on the login node, then the `sbatch` lines `python -m experiments.p06_jupiter tasks --out-dir DIR` prints.
+array element when any trainer exits with the checkpoint code. The P0.6 bundle: `source experiments/release/slurm/env.sh &&
+"${release_python[@]}" -m experiments.p06_jupiter prefetch` on the login node (it refuses unless `HF_HOME`, `TE_DATA`
+and `TE_BASES` are env.sh's, under `$RELEASE_ROOT`), then the `sbatch` lines `python -m experiments.p06_jupiter tasks
+--out-dir DIR` prints.
 
 ## Engine lint (2026-10-29)
 
@@ -410,7 +412,7 @@ prefetch` on the login node, then the `sbatch` lines `python -m experiments.p06_
   assumptions). DeepSeek's indexer is live only through `keymask.objective` (its KL loss; hard top-k gives it no LM
   gradient), by design.
 - Not measured at vocab 50304 / seq 1024: the trace exceeded the 11 GB of the machine that ran it.
-- `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, norm balls, ungrouped parameters, missing
+- `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, ungrouped parameters, missing
   coefficients). `tests/test_release_train.py::test_engine_arm_lint_has_no_unexpected_findings` pins the empty set.
 
 ## Change log
