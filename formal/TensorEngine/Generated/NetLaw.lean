@@ -2,11 +2,9 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NetLaw.lean. -/
 import TensorEngine.Proofs.NetLaw.Adam
 import TensorEngine.Proofs.NetLaw.NormNet
-import TensorEngine.Proofs.NormAdam.Limit
 import TensorEngine.Proofs.NetLaw.AdamBatch
 import TensorEngine.Proofs.NetLaw.Batch
 import TensorEngine.Proofs.NetLaw.MuonBatch
-import TensorEngine.Proofs.NormAdam.Tanh
 import TensorEngine.Proofs.NormAdam.Eps0
 import TensorEngine.Proofs.AdamRelu.Cfg
 
@@ -185,7 +183,7 @@ def norm_mlp_adam_tanh_network_law_identity : Prop :=
         - ∫ ξ, f (fun d => Programs.NormAdamExec.trainQ c (sel d).1 (sel d).2 (Programs.NormAdamExec.uStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ) (Programs.NormAdamExec.zStar c T (Programs.NormAdamExec.Fstar c T) (Programs.NormAdamExec.Gstar c T) ξ)) ∂(Programs.stdPi (Programs.NormAdamExec.K T))|})
         Filter.atTop (nhds 0))
 
-/-- The conclusion of `norm_mlp_adam_eps0_limit` under the iid NETWORK law (`netLawD 2`, gain γ, zero Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away from 0 on a half-line, nonzero pivots of every clipped program `NormAdamExec.clip c δ`): some δ₀ > 0 such that for every δ ∈ (0, δ₀], δ lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the output and every degree-1 pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps converge in probability to the limit of `clip c δ`. Proof: the transport of `norm_mlp_adam_t_steps_network_law` (`NormAdamExec.out_netLaw`, `avg_netLaw`) applied to `norm_mlp_adam_eps0_limit`. Non-vacuity: `norm_mlp_adam_tanh_eps0_network_law`.
+/-- The floor and limit conclusions of `norm_mlp_adam_eps0_limit` (not its bad-event clause, which follows from the act² average limit > δ) under the iid NETWORK law (`netLawD 2`, gain γ, zero Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away from 0 on a half-line, nonzero pivots of every clipped program `NormAdamExec.clip c δ`): some δ₀ > 0 such that for every δ ∈ (0, δ₀], δ lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the output and every degree-1 pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps converge in probability to the limit of `clip c δ`. Proof: the transport of `norm_mlp_adam_t_steps_network_law` (`NormAdamExec.out_netLaw`, `avg_netLaw`) applied to `norm_mlp_adam_eps0_limit`. Non-vacuity: `norm_mlp_adam_tanh_eps0_network_law`.
     Used by: the limit of `norm_mlp_adam_eps0_limit` (ε_norm = 0 included) for the network's own iid-Gaussian initialization. -/
 def norm_mlp_adam_eps0_network_law_identity : Prop :=
   ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 ≤ c.εNorm →

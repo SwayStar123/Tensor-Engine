@@ -968,7 +968,8 @@ network form is restated for every MLP instance, batch programs included (`*_net
   pivots; pivots discharged for γ ≠ 0 when η_G = 0 or act has a zero (a proof device: the base row freezes the newest
   gain update); tanh + logistic needs only hyperparameter ranges, any η_G (`norm_mlp_adam_tanh_logistic`). iid network
   law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
-  Not covered: ε_norm = 0, relu
+  ε_norm = 0 (the executed network at eps 0): through clipped programs equal to it where every μ_t ≥ δ, a δ-uniform
+  moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law). Not covered: relu
 - [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
   not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded
   in L for α ≥ ½, divergent for α < ½ (`residual_init_depth`); T SGD steps exact and convergent with no pivots

@@ -9,7 +9,6 @@
    the logistic loss), `Eps0` (ε_norm ≥ 0 through clipped programs). -/
 import TensorEngine.Generated.NormAdam
 import TensorEngine.Proofs.NormAdam.Grad
-import TensorEngine.Proofs.NormAdam.Tanh
 
 namespace TensorEngine
 

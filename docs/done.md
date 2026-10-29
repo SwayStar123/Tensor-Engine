@@ -1,5 +1,5 @@
 # Done
-- **Task 12: Tensor Programs Master Theorem items (2026-10-25/26).** NormAdam with a trained RMSNorm gain: executed
+- **Task 12: Tensor Programs Master Theorem items (2026-10-25/26).** NormAdam with a trained RMSNorm gain, ε_norm ≥ 0: executed
   program, consistent outer functions, limit, pivots, tanh witness (`norm_mlp_adam_*`). Attention step 2 for any tokens and target, one head
   (`attention_step2_tokens`) or H heads with a trained embedding (`heads_step2_tokens`). Attention Adam: executed
   program, consistent outer functions, and the limit for every S and T under a per-use dichotomy, generic at T = 1

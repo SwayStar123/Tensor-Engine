@@ -9,10 +9,8 @@ from .norm_adam import EPS0_FLOOR, EPS0_HYPS
 
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet",
-                "TensorEngine.Proofs.NormAdam.Limit",
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch",
-                "TensorEngine.Proofs.NormAdam.Tanh",
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -306,7 +304,8 @@ NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
 NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
     name="norm_mlp_adam_eps0_network_law",
     used_by="the limit of `norm_mlp_adam_eps0_limit` (ε_norm = 0 included) for the network's own iid-Gaussian initialization",
-    statement=("The conclusion of `norm_mlp_adam_eps0_limit` under the iid NETWORK law (`netLawD 2`, gain γ, zero "
+    statement=("The floor and limit conclusions of `norm_mlp_adam_eps0_limit` (not its bad-event clause, which follows from "
+               "the act² average limit > δ) under the iid NETWORK law (`netLawD 2`, gain γ, zero "
                "Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away "
                "from 0 on a half-line, nonzero pivots of every clipped program `NormAdamExec.clip c δ`): some δ₀ > 0 "
                "such that for every δ ∈ (0, δ₀], δ lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the "
