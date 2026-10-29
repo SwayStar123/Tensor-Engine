@@ -471,7 +471,7 @@ def test_batch_limit_numeric():
 
 
 def _kink_mass(cfg, delta, samples=60_000):
-    """max over s of P(|h1_s| < δ) and of P(|h2_s| < δ) under the limit row map: the kink arguments of the relu program
+    """P(|h1_s| < δ) and P(|h2_s| < δ) for each s and δ under the limit row map: the kink arguments of the relu program
     (`KinksOK`: no atom at 0). Without an atom it shrinks like δ; an atom of mass p keeps it ≥ p."""
     prog = _prog(cfg, np, "relu")
     z, m = _limit_m(prog[:5], samples=samples, seed=0)[2:]
