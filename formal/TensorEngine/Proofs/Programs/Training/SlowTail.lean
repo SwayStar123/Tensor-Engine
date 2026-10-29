@@ -2,8 +2,8 @@
    (tanh, sigmoid): the per-step moving-event iff `adam_moving_event_iff_slow` holds for any `SlowTail` activation
    (|φ|, |φ'| bounded, φ → L ≠ 0, φ' → 0 log-Lipschitz on a tail), in the width-limit row `rsA` with batch 1 and one
    input `x ≠ 0` repeated, any 0 ≤ β₂ < 1; cumulative movement follows from a nonzero slope
-   (`adam_cumulative_moving_event_of_slope`). Bounded gradients and ε > 0 bound every step by |m|/((1 − β₁) ε)
-   (`rsA_one_drift_bdd`). On the far rows `farRow x R v₀` the readout runs Adam with ε on the gradients `θ_j L`
+   (`adam_cumulative_moving_event_of_slope`; the cumulative iff under an exponential tail is in `ExpTail`). Bounded
+   gradients and ε > 0 bound every step by |m|/((1 − β₁) ε) (`rsA_one_drift_bdd`). On the far rows `farRow x R v₀` the readout runs Adam with ε on the gradients `θ_j L`
    (`vLim ε L`), the pre-activation stays within o(1) of `R`, and the hidden first moments are
    `φ'(R) (mLim ε L + o(1))`. -/
 import Mathlib.Analysis.SpecialFunctions.Artanh
@@ -208,7 +208,8 @@ lemma exists_zFlat_ne {η ε β₁ β₂ L : ℝ} (θ : ℕ → ℝ) {c : Fin d 
     `φ(Z_t)` differs from `φ(Z_0)` on a set of initial rows of positive Gaussian measure. Verifies the `non-lazy
     tensors` desideratum's nondegeneracy witness for cumulative movement under Adam for bounded activations, on that
     condition only (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step, 0 ≤ β₂ < 1; positive
-    measure only, no bound uniform in `t`). -/
+    measure only, no bound uniform in `t`). The iff `adam_cumulative_moving_event_iff_exp` needs an exponential tail
+    of φ' (`ExpTail`); this slope condition still covers `SlowTail` activations without one. -/
 theorem adam_cumulative_moving_event_of_slope {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hφ : SlowTail φ φ') (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂)
     (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) {t : ℕ}
@@ -221,7 +222,7 @@ theorem adam_cumulative_moving_event_of_slope {φ φ' : ℝ → ℝ} {η ε β�
   obtain ⟨j₀, hj₀⟩ := Function.ne_iff.1 hx
   obtain ⟨v₀, hv₀⟩ := exists_zFlat_ne (β₂ := β₂) (L := L) θ (c := fun j => x j * (1 / Real.sqrt d))
     ⟨j₀, coord_ne_zero hj₀⟩ hη hε hβ₁' hS
-  refine measure_pos_of_far hφ.cont hcont hinj hε θ v₀
+  refine measure_pos_of_far hφ.cont hcont hinj hε θ (fun R => farRow x R v₀)
     (rsA_one_flat_preactivation (β₂ := β₂) hx hB hβ₁ hβ₁' hε hη.le θ v₀)
     (((rsA_one_flat_displacement hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη.le θ v₀ hL hlim hφ.deriv hlog t).eventually_ne
       hv₀).mono fun R h he => h ?_)
@@ -255,11 +256,18 @@ private lemma sech_sq_ratio (a b : ℝ) :
   have h := cosh_le_exp_mul_cosh a b
   nlinarith [Real.exp_pos |b - a|]
 
+/-- The shipped tanh derivative is `sech²`. -/
+lemma tanhVjp_one_eq (z : ℝ) : Ops.tanhVjp 1 z = 1 / Real.cosh z ^ 2 := by
+  rw [Ops.tanhVjp_real, one_mul, ← sq, ActLower.one_sub_tanh_sq]
+
+/-- The shipped sigmoid derivative is `sech²(z/2)/4`. -/
+lemma sigmoidVjp_one_eq (z : ℝ) : Ops.sigmoidVjp 1 z = (1 / Real.cosh (z / 2) ^ 2) / 4 := by
+  rw [Ops.sigmoidVjp_real, ActLower.sigmoid_eq_tanh_half, ← ActLower.one_sub_tanh_sq]
+  ring
+
 /-- tanh with its shipped derivative. -/
 theorem slowTail_tanh : SlowTail Ops.tanhAct (Ops.tanhVjp 1) := by
   have hfun : (Ops.tanhAct : ℝ → ℝ) = Real.tanh := funext Ops.tanhAct_real
-  have hD : ∀ z, Ops.tanhVjp 1 z = 1 / Real.cosh z ^ 2 := fun z => by
-    rw [Ops.tanhVjp_real, one_mul, ← sq, ActLower.one_sub_tanh_sq]
   have hlim : Tendsto Real.tanh atTop (𝓝 1) := by
     have h := ((Real.tendsto_sigmoid_atTop.comp (tendsto_id.const_mul_atTop two_pos)).const_mul 2).sub_const 1
     norm_num at h
@@ -276,15 +284,12 @@ theorem slowTail_tanh : SlowTail Ops.tanhAct (Ops.tanhVjp 1) := by
   · rw [hfun]
     exact Real.tanh_injective.injOn
   · intro a b _ _
-    rw [hD, hD]
+    rw [tanhVjp_one_eq, tanhVjp_one_eq]
     exact sech_sq_ratio a b
 
 /-- sigmoid with its shipped derivative. -/
 theorem slowTail_sigmoid : SlowTail Ops.sigmoid (Ops.sigmoidVjp 1) := by
   have hfun : (Ops.sigmoid : ℝ → ℝ) = Real.sigmoid := funext Ops.sigmoid_real
-  have hD : ∀ z, Ops.sigmoidVjp 1 z = (1 / Real.cosh (z / 2) ^ 2) / 4 := fun z => by
-    rw [Ops.sigmoidVjp_real, ActLower.sigmoid_eq_tanh_half, ← ActLower.one_sub_tanh_sq]
-    ring
   refine ⟨⟨1, fun z => ⟨by rw [hfun, abs_of_pos (Real.sigmoid_pos z)]; exact Real.sigmoid_le_one z,
       (Coefficients.sigmoid_sups.2.1 z).trans (by norm_num)⟩⟩,
     by rw [hfun]; exact continuous_sigmoid, ⟨1, one_ne_zero, hfun ▸ Real.tendsto_sigmoid_atTop⟩, ?_, 0, 1, ?_, ?_, ?_⟩
@@ -298,7 +303,7 @@ theorem slowTail_sigmoid : SlowTail Ops.sigmoid (Ops.sigmoidVjp 1) := by
   · rw [hfun]
     exact Real.sigmoid_injective.injOn
   · intro a b _ _
-    rw [hD, hD, div_div_div_cancel_right₀ four_ne_zero, one_mul,
+    rw [sigmoidVjp_one_eq, sigmoidVjp_one_eq, div_div_div_cancel_right₀ four_ne_zero, one_mul,
       show |a - b| = 2 * |a / 2 - b / 2| by rw [← sub_div, abs_div, abs_two]; ring]
     exact sech_sq_ratio (a / 2) (b / 2)
 

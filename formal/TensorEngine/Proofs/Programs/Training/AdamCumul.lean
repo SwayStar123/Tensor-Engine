@@ -25,7 +25,7 @@ def zLim (η ε β₁ β₂ : ℝ) (θ : ℕ → ℝ) {d : ℕ} (c : Fin d → �
     (Real.sqrt (nLim2 η β₁ β₂ θ (c j) v₀ (s + 1)) / Real.sqrt (1 - β₂ ^ (s + 1)) + ε)))
 
 /-- The coordinate weight Σ_j c_j² / (|c_j| y + ε) of a limit step at scalar second-moment root y. -/
-private def kW {d : ℕ} (c : Fin d → ℝ) (ε y : ℝ) : ℝ := ∑ j, c j ^ 2 / (|c j| * y + ε)
+def kW {d : ℕ} (c : Fin d → ℝ) (ε y : ℝ) : ℝ := ∑ j, c j ^ 2 / (|c j| * y + ε)
 
 private lemma kW_le {d : ℕ} {c : Fin d → ℝ} {ε y₁ y₂ : ℝ} (hy : y₁ ≤ y₂) (h : ∀ j, 0 < |c j| * y₁ + ε) :
     kW c ε y₂ ≤ kW c ε y₁ :=
@@ -40,7 +40,7 @@ private lemma kW_lt {d : ℕ} {c : Fin d → ℝ} {ε y₁ y₂ : ℝ} (hc : ∃
     (by have := abs_nonneg (c i); nlinarith)) ⟨j, mem_univ _, ?_⟩
   exact div_lt_div_of_pos_left ((pow_pos hj 2).trans_eq (sq_abs _)) (h j) (by nlinarith)
 
-private lemma kW_analyticAt {d : ℕ} {c : Fin d → ℝ} {ε y : ℝ} (h : ∀ j, 0 < |c j| * y + ε) :
+lemma kW_analyticAt {d : ℕ} {c : Fin d → ℝ} {ε y : ℝ} (h : ∀ j, 0 < |c j| * y + ε) :
     AnalyticAt ℝ (kW c ε) y :=
   Finset.analyticAt_fun_sum _ fun j _ =>
     analyticAt_const.div ((analyticAt_const.mul analyticAt_id).add analyticAt_const) (h j).ne'
