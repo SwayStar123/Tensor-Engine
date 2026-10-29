@@ -22,7 +22,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      within the hypotheses for every L ≥ 16 at n ≥ 32, and at n = 16 with window truncation), with explicit per-block
      constants up to quadrature error, and width-uniform up to n^{o(1)} at every stream ε (numerically useless). Open:
      for ε > 0 an expectation bound on G^c and ε of order one; the start block and drift bounds bind ε₀, Gordon's
-     bound on H₂ binds κ (20–40× loose); item 1's moving-frame reduction in Lean.
+     bound on H₂ binds κ (20–40× loose); item 1 in Lean is proved on an abstract equivariant block model (`stream_transport_moving_frame`); open: tie it to
+     the shipped block (equivariance tested, not proved; R extended at antipodes; h_0 fixed; stream ε = 0).
    - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
      refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step);
      fixed-n counting needs λ = O(n⁻¹L^-1/2) (moved-input flips ≈ nδ/π per block); the norm-based second-order bounds
