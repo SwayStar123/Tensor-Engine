@@ -440,16 +440,20 @@ def _ylog(y, f):
     return -y / (1.0 + math.exp(y * f))
 
 
-def _class_b0_pivots(monkeypatch, dl):
-    """The limit pivot of the first transposed use bI(0, 0) for one class x with aggregated loss derivative dl, at two
-    Monte Carlo seeds."""
+def _bI0_pivots(monkeypatch, xs, dls, b):
+    """The limit pivot of the step-0 transposed use bI(0, b) for classes x_u with aggregated loss derivatives dls[u],
+    at two Monte Carlo seeds."""
     import sys
-    _set_batch(monkeypatch, ((1.0, 0.5),), (1.0,))
+    _set_batch(monkeypatch, xs, (1.0,) * len(xs))
     monkeypatch.setattr(sys.modules[__name__], "T", 1)
     monkeypatch.setattr(sys.modules[__name__], "_fns", lambda lib: (
         torch.tanh if lib is torch else np.tanh, lambda v: 1 - (torch.tanh if lib is torch else np.tanh)(v) ** 2,
-        lambda b, f: dl(f)))
-    return np.array([_w_pivots(seed)[1] for seed in (3, 4)])
+        lambda u, f: dls[u](f)))
+    return np.array([_w_pivots(seed)[2 * b + 1] for seed in (3, 4)])
+
+
+def _cancel(f):
+    return (_ylog(1.0, f) + _ylog(-1.0, f)) / 2
 
 
 def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
@@ -457,12 +461,25 @@ def test_cancelling_class_kills_the_transposed_pivot(monkeypatch):
     (ℓ'_1(f) + ℓ'_(−1)(f))/2, which vanishes at 0, and the bI(0, 0) pivot is 0 up to Monte Carlo error. Null: the seed
     difference of two pivots that are not 0, the consistent class (x, 1), (−x, −1) (ℓ̃' = ℓ'_1) and the non-cancelling
     inconsistent class (x, 1), (x, 1), (−x, 1) (ℓ̃' = (2 ℓ'_1 + ℓ'_(−1))/3), both of which must stay far above it."""
-    cancel = _class_b0_pivots(monkeypatch, lambda f: (_ylog(1.0, f) + _ylog(-1.0, f)) / 2)
-    consistent = _class_b0_pivots(monkeypatch, lambda f: _ylog(1.0, f))
-    unequal = _class_b0_pivots(monkeypatch, lambda f: (2 * _ylog(1.0, f) + _ylog(-1.0, f)) / 3)
+    one = ((1.0, 0.5),)
+    cancel = _bI0_pivots(monkeypatch, one, (_cancel,), 0)
+    consistent = _bI0_pivots(monkeypatch, one, (lambda f: _ylog(1.0, f),), 0)
+    unequal = _bI0_pivots(monkeypatch, one, (lambda f: (2 * _ylog(1.0, f) + _ylog(-1.0, f)) / 3,), 0)
     noise = max(abs(consistent[0] - consistent[1]), abs(unequal[0] - unequal[1]))
     assert np.all(np.abs(cancel) < noise), (cancel, noise)
     assert np.all(consistent > 20 * noise) and np.all(unequal > 10 * noise), (consistent, unequal, noise)
+
+
+def test_cancelling_class_in_place(monkeypatch):
+    """`adam_batch_cancel_pivot_zero` (2)-(3): a cancelling class u = 1 after a consistent class 0 has a zero
+    bI(0, 1) pivot in the given class order. Null: the seed difference of the same pivot with class 1 consistent,
+    which must stay far above it."""
+    two = ((1.0, 0.5), (0.5, -1.0))
+    cancel = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), _cancel), 1)
+    consistent = _bI0_pivots(monkeypatch, two, (lambda f: _ylog(1.0, f), lambda f: _ylog(1.0, f)), 1)
+    noise = abs(consistent[0] - consistent[1])
+    assert np.all(np.abs(cancel) < noise), (cancel, noise)
+    assert np.all(consistent > 10 * noise), (consistent, noise)
 
 
 # signed expanded batch: (class, sign) per sample: x_0, its antipode (signed label kept), a zero input, x_1

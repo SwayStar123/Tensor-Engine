@@ -48,29 +48,29 @@ theorem adam_batch_tanh_weighted_limit_identity_holds : adam_batch_tanh_weighted
       he hη hb0 hb1 hx sel hsel hselB hf⟩
 
 theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_zero_identity := by
-  have neg : ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), Programs.AdamBatch.Reg c → c.dl 0 0 = 0 →
+  have neg : ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), Programs.AdamBatch.Reg c → ∀ b < c.B, c.dl b 0 = 0 →
       ¬ Programs.AdamBatch.pPiv c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)
-        (Programs.AdamBatch.bI c.B d 0 0) := fun c T hc h0 =>
-    Programs.AdamBatch.bI_zero_pivot_zero hc (Programs.AdamBatch.outerPL_star T hc).1
-      (Programs.AdamBatch.outerPL_star T hc).2 h0
-  refine ⟨fun c T hc h0 => not_not.1 (neg c T hc h0), ?_, ?_, ?_, ?_⟩
+        (Programs.AdamBatch.bI c.B d 0 b) := fun c T hc b hb h0 =>
+    Programs.AdamBatch.bI0_pivot_zero hc (Programs.AdamBatch.outerPL_star T hc).1
+      (Programs.AdamBatch.outerPL_star T hc).2 hb h0
+  refine ⟨fun c T hc b hb h0 => not_not.1 (neg c T hc b hb h0), ?_, ?_, ?_, ?_⟩
   · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn hb2 hb2' he
-    refine ⟨Programs.AdamBatch.dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn,
-      Programs.AdamBatch.reg_aggTanhCfg hB' σ s ys xs hb2 hb2' he, fun u hu hcan =>
-      ⟨Programs.AdamBatch.expCfg_swap hB σ s ys xs η β₁ β₂ e0 u, Programs.AdamBatch.swap_map hB' hu hmap,
-        fun T => not_not.1 (neg _ T (Programs.AdamBatch.reg_aggTanhCfg hB' _ s ys _ hb2 hb2' he)
-          (Programs.AdamBatch.aggTanhCfg_dl_zero hB' _ s ys _ η β₁ β₂ e0
-            ((Programs.AdamBatch.swap_class_sum σ _).trans hcan)))⟩⟩
-  · refine ⟨Programs.AdamBatch.dep_witness.1 1, fun η β₁ β₂ e0 T hb2 hb2' he => ?_⟩
-    have hsgn : ∀ b < 2, (if b = 0 then (1 : ℝ) else -1) = 1 ∨ (if b = 0 then (1 : ℝ) else -1) = -1 ∨
-        (if b = 0 then (1 : ℝ) else -1) = 0 := fun b _ => by by_cases h : b = 0 <;> simp [h]
-    have hreg := Programs.AdamBatch.reg_aggTanhCfg (B := 2) one_pos (fun _ => 0)
-      (fun b => if b = 0 then (1 : ℝ) else -1) (fun _ => 1) Programs.AdamBatch.depXs (η := η) (β₁ := β₁) hb2 hb2' he
-    have h0 := Programs.AdamBatch.aggTanhCfg_dl_zero (B := 2) one_pos (fun _ => 0)
-      (fun b => if b = 0 then (1 : ℝ) else -1) (fun _ => 1) Programs.AdamBatch.depXs η β₁ β₂ e0 (u := 0)
+    have hreg := Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he
+    exact ⟨Programs.AdamBatch.dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn, hreg, fun u hu hcan T =>
+      not_not.1 (neg _ T hreg u hu (Programs.AdamBatch.aggTanhCfg_dl_zero hB' σ s ys xs η β₁ β₂ e0 hcan))⟩
+  · refine ⟨Programs.AdamBatch.dep_witness.1 2, fun η β₁ β₂ e0 T hb2 hb2' he => ?_⟩
+    have hsgn : ∀ b < 3, (if b = 2 then (-1 : ℝ) else 1) = 1 ∨ (if b = 2 then (-1 : ℝ) else 1) = -1 ∨
+        (if b = 2 then (-1 : ℝ) else 1) = 0 := fun b _ => by by_cases h : b = 2 <;> simp [h]
+    have hmap : ∀ b < 3, (if b = 0 then 0 else 1) < 2 := fun b _ => by split_ifs <;> omega
+    have hreg := Programs.AdamBatch.reg_aggTanhCfg (B := 3) two_pos (fun b => if b = 0 then 0 else 1)
+      (fun b => if b = 2 then (-1 : ℝ) else 1) (fun _ => 1) Programs.AdamBatch.depXs (η := η) (β₁ := β₁) hb2 hb2' he
+    have h1 := Programs.AdamBatch.aggTanhCfg_dl_zero (B := 3) two_pos (fun b => if b = 0 then 0 else 1)
+      (fun b => if b = 2 then (-1 : ℝ) else 1) (fun _ => 1) Programs.AdamBatch.depXs η β₁ β₂ e0 (u := 1)
       (by norm_num [Finset.sum_filter, Finset.sum_range_succ])
-    exact ⟨Programs.AdamBatch.dedup_tanh_agg two_pos one_pos _ _ _ _ η β₁ β₂ e0 (fun _ _ => one_pos) hsgn, hreg, h0,
-      not_not.1 (neg _ T hreg h0)⟩
+    refine ⟨Programs.AdamBatch.dedup_tanh_agg three_pos two_pos _ _ _ _ η β₁ β₂ e0 hmap hsgn, hreg, ?_, h1,
+      not_not.1 (neg _ T hreg 1 one_lt_two h1)⟩
+    norm_num [Programs.AdamBatch.aggTanhCfg, Programs.GenX.ylogistic, Programs.GenX.dlogistic, Finset.sum_filter,
+      Finset.sum_range_succ]
   · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 T hmap hsgn hle hx hη hb0 hb1 hb2 hb2' he c hfl
     have hfl' := dl_fLim (Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he)
       hfl
