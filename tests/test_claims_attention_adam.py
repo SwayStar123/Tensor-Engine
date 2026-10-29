@@ -389,8 +389,9 @@ def _check_limit(x, y, T, keys, zero_keys, samples, seeds_lim, seeds_exec):
 @pytest.mark.slow
 def test_attention_adam_limit_one_position():
     """`attention_adam_limit` at S = 1 (d = 2, T = 2, squared loss with target 1): the executed outputs f_1, f_2
-    approach the ideal program's Monte Carlo limit (|f*_1| ≈ 0.9, |f*_2| ≈ 1.6), f_0 and the scores (W_Q, W_K never move, sc_t = sc_0) have limit 0, and the limit
-    without W_O's forward outer term (f*_1 ≈ 0.64, f*_2 ≈ 1.23) is rejected with margin > 3 bounds."""
+    approach the ideal program's Monte Carlo limit (|f*_1| ≈ 0.9, |f*_2| ≈ 1.6), f_0 and the scores (W_Q, W_K never
+    move, sc_t = sc_0) have limit 0, and the limit without W_O's forward outer term (f*_1 ≈ 0.64, f*_2 ≈ 1.23) is
+    rejected with margin > 3 bounds."""
     mean, lim, mut, bound = _check_limit(np.array([[1.0, 0.5]]), np.array([1.0]), 2,
                                          [("fm", 1, 0), ("fm", 2, 0)], [("fm", 0, 0), ("sc", 0, 0, 0), ("sc", 2, 0, 0)],
                                          samples=2000, seeds_lim=4, seeds_exec=8)
@@ -415,8 +416,8 @@ def test_attention_adam_limit_two_positions_step1():
 def test_attention_adam_limit_dependent_tokens():
     """`attention_adam_limit` where the pivot-conditioned limit did not apply: S = 3 positions, d = 2 (dependent
     tokens), T = 2, loss at every position (squared loss, targets (1, -1, 1)). The executed outputs approach the Monte
-    Carlo of the ideal program on f_1p (|f*_1p| ≈ 0.34-0.86) and f_20, f_22 (≈ 1.23, 0.34; f*_21 ≈ -0.1 is within the
-    bound, not discriminating); the limit without W_O's forward outer term is rejected on f_1p with margin > 1.5
+    Carlo of the ideal program on f_1p (|f*_1p| ≈ 0.34-0.86) and f_20, f_22 (≈ 1.23, 0.34; f*_21 ≈ -0.1 is within
+    the bound, not discriminating); the limit without W_O's forward outer term is rejected on f_1p with margin > 1.5
     bounds (measured 2.1-4.2)."""
     x, y = np.array([[1.0, 0.3], [-0.4, 1.2], [0.6, 0.6]]), np.array([1.0, -1.0, 1.0])
     mean, lim, mut, bound = _check_limit(x, y, 2, [("fm", 1, p) for p in range(3)] + [("fm", 2, 0), ("fm", 2, 2)],
