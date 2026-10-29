@@ -20,48 +20,50 @@ theorem norm_mlp_adam_t_steps_executed_identity_holds : norm_mlp_adam_t_steps_ex
     fun _ => ⟨aZ_bwd c T Ws i t, aZ_tau c T Ws i t⟩⟩, fun t ht => ?_⟩
   exact run_identity (scaleOK_ofNet T Ws c) ht
 
+open Programs.NormAdamExec in
 theorem norm_mlp_adam_outer_consistent_identity_holds : norm_mlp_adam_outer_consistent_identity := by
-  intro c T hc
-  exact ⟨(Programs.NormAdamExec.outerPL_star T hc).1, (Programs.NormAdamExec.outerPL_star T hc).2,
-    Programs.NormAdamExec.consistent_star c T⟩
+  intro c T ha hε
+  have hc : Reg c := reg_ofNet_iff.2 ⟨ha, hε⟩
+  exact ⟨(outerPL_star T hc).1, (outerPL_star T hc).2, consistent_star c T⟩
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_t_steps_limit_identity_holds : norm_mlp_adam_t_steps_limit_identity := by
-  intro c T hc hP
+  intro c T ha hε hP
+  have hc : Reg c := reg_ofNet_iff.2 ⟨ha, hε⟩
   have hRS := rankStable_of_pivots hc T (outerPL_star T hc).1 (outerPL_star T hc).2 hP
   exact ⟨fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
     fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
 
+open Programs.NormAdamExec in
 theorem norm_mlp_adam_pivots_identity_holds : norm_mlp_adam_pivots_identity := by
-  intro c T hc hη hγ hzero hinj hd hd2 hdl hb0 hb1
-  exact Programs.NormAdamExec.allPivots_star hc T hη hγ hzero hinj hd hd2 hdl hb0 hb1
+  intro c T ha hε hη hγ hzero hinj hd hd2 hdl hb0 hb1
+  exact allPivots_star (reg_ofNet_iff.2 ⟨ha, hε⟩) T hη hγ hzero hinj hd hd2 hdl hb0 hb1
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic_identity := by
   intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
   have hc : Reg c := reg_tanhCfg hb2 hb2' hεA hεN
   have hRS := rankStable_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
-  exact ⟨hc, allPivots_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
+  exact ⟨hc.adam, allPivots_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
     fun t ht ε hε => norm_adam_out_limit hc hRS ht ε hε,
     fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc hRS sel hsel hf ε hε⟩
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_eps0_limit_identity_holds : norm_mlp_adam_eps0_limit_identity := by
   intro c T hc hε hact hP
-  obtain ⟨δ, hδ, hμ, hout, havg⟩ := norm_adam_eps0_limit hc hε hact T hP
-  exact ⟨δ, hδ, hμ, fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩
+  obtain ⟨δ₀, hδ₀, h⟩ := norm_adam_eps0_limit hc hε hact T hP
+  refine ⟨δ₀, hδ₀, fun δ hδ hδδ₀ => ?_⟩
+  obtain ⟨hμ, hbad, hout, havg⟩ := h δ hδ hδδ₀
+  exact ⟨hμ, hbad, fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩
 
 theorem norm_mlp_adam_eps0_pivots_identity_holds : norm_mlp_adam_eps0_pivots_identity := by
   intro c T hc hε hη hγ hzero hinj hd hd2 hdl hb0 hb1
   exact Programs.NormAdamExec.allPivots_clip hc hε T hη hγ hzero hinj hd hd2 hdl hb0 hb1
 
-open Programs.NormAdamExec in
 theorem norm_mlp_adam_tanh_eps0_identity_holds : norm_mlp_adam_tanh_eps0_identity := by
   intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
-  obtain ⟨hinj, hd, hd2, hdl, -⟩ := Programs.GenX.tanh_logistic_T_hyps
-  have hc : Programs.AdamMlp.Reg c.adam := Programs.AdamMlp.reg_tanhCfg hb2 hb2' hεA
-  exact norm_mlp_adam_eps0_limit_identity_holds c T hc hεN ⟨1, 1 / 2, by norm_num, fun _ hy => half_le_abs_tanh hy⟩
-    (allPivots_clip hc hεN T hη hγ (Or.inr ⟨0, Real.tanh_zero⟩) hinj hd hd2 hdl hb0 hb1)
+  obtain ⟨hc, hact, hP⟩ := Programs.NormAdamExec.tanh_eps0_hyps (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact norm_mlp_adam_eps0_limit_identity_holds c T hc hεN hact hP
 
 theorem norm_mlp_adam_moments_executed_identity_holds : norm_mlp_adam_moments_executed_identity := by
   intro c n S₀ h₀ t

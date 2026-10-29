@@ -320,7 +320,8 @@ theorem inv_succ {t : ℕ} (ht : t < T) (hI : Inv c T Ws t) : Inv c T Ws (t + 1)
   have mU1 : ∀ i, c.β₁ * (Sx t).mU i 0 + (1 - c.β₁) * NormAdam.gradU c.toCfg (Sx t) i 0
       = AdamMlp.ema c.β₁ (fun r : Fin (t + 1) => gUh c T Ws i r) / n := by
     intro i; rw [AdamMlp.ema_succ, (hmU i).1, hgU i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
-  have wU1 : ∀ i, c.β₂ * (Sx t).wU i 0 + (1 - c.β₂) * (NormAdam.gradU c.toCfg (Sx t) i 0 * NormAdam.gradU c.toCfg (Sx t) i 0)
+  have wU1 : ∀ i, c.β₂ * (Sx t).wU i 0
+      + (1 - c.β₂) * (NormAdam.gradU c.toCfg (Sx t) i 0 * NormAdam.gradU c.toCfg (Sx t) i 0)
       = AdamMlp.ema c.β₂ (fun r : Fin (t + 1) => gUh c T Ws i r * gUh c T Ws i r) / n ^ 2 := by
     intro i; rw [AdamMlp.ema_succ, (hmU i).2, hgU i]; simp only [Fin.coe_castSucc, Fin.val_last]; ring
   have mv1 : ∀ i, c.β₁ * (Sx t).mv i + (1 - c.β₁) * NormAdam.gradV c.toCfg (Sx t) i

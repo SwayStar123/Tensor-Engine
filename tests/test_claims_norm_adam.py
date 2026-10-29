@@ -198,8 +198,9 @@ def test_executed_program_is_the_shipped_adam_run():
 
 def test_eps0_run_is_the_clipped_program():
     """`norm_mlp_adam_eps0_limit` (`scaleOK_clip`, `run_identity`): at ε_norm = 0 the shipped run (torch's RMS norm
-    with eps 0) is the clipped program `clip c δ` (scale 1/sqrt(max(μ, δ))) when δ is below every moment μ_t; with δ
-    above them the clip changes the run (a mutation that must fail)."""
+    with eps 0) is the clipped program `clip c δ` (scale 1/sqrt(max(μ, δ))) when δ is below every moment μ_t. That
+    half is the floor-0 program (the shipped eps-0 norm); the clip-specific content is the mutation: with δ above
+    the moments the clip changes the run."""
     n = 64
 
     def program(floor):

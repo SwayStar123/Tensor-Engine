@@ -84,7 +84,8 @@ theorem adam_mlp_tanh_network_law_identity_holds : adam_mlp_tanh_network_law_ide
     fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
 
 theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps_network_law_identity := by
-  intro c T hc hP
+  intro c T ha hε hP
+  have hc : Programs.NormAdamExec.Reg c := Programs.NormAdamExec.reg_ofNet_iff.2 ⟨ha, hε⟩
   have hRS := Programs.NormAdamExec.rankStable_of_pivots hc T (Programs.NormAdamExec.outerPL_star T hc).1
     (Programs.NormAdamExec.outerPL_star T hc).2 hP
   exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
@@ -99,20 +100,19 @@ theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_netwo
 
 theorem norm_mlp_adam_eps0_network_law_identity_holds : norm_mlp_adam_eps0_network_law_identity := by
   intro c T hc hε hact hP
-  obtain ⟨δ, hδ, hμ, hout, havg⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hε hact T hP
+  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hε hact T hP
   have ha := (Programs.GenX.Lip.continuous hc.act).measurable
   have hd := (Programs.GenX.Lip.continuous hc.dact).measurable
   have hl := (Programs.GenX.Lip.continuous hc.dl).measurable
-  exact ⟨δ, hδ, hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd hl (hout t ht),
+  refine ⟨δ₀, hδ₀, fun δ hδ hδδ₀ => ?_⟩
+  obtain ⟨hμ, -, hout, havg⟩ := h δ hδ hδδ₀
+  exact ⟨hμ, fun t ht => Programs.NormAdamExec.out_netLaw ha hd hl (hout t ht),
     fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd hl sel hf.continuous (havg sel hsel hf)⟩
 
 theorem norm_mlp_adam_tanh_eps0_network_law_identity_holds : norm_mlp_adam_tanh_eps0_network_law_identity := by
   intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
-  obtain ⟨hinj, hd, hd2, hdl, -⟩ := Programs.GenX.tanh_logistic_T_hyps
-  have hc : Programs.AdamMlp.Reg c.adam := Programs.AdamMlp.reg_tanhCfg hb2 hb2' hεA
-  exact norm_mlp_adam_eps0_network_law_identity_holds c T hc hεN
-    ⟨1, 1 / 2, by norm_num, fun _ hy => Programs.NormAdamExec.half_le_abs_tanh hy⟩
-    (Programs.NormAdamExec.allPivots_clip hc hεN T hη hγ (Or.inr ⟨0, Real.tanh_zero⟩) hinj hd hd2 hdl hb0 hb1)
+  obtain ⟨hc, hact, hP⟩ := Programs.NormAdamExec.tanh_eps0_hyps (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
+  exact norm_mlp_adam_eps0_network_law_identity_holds c T hc hεN hact hP
 
 theorem norm_mlp_t_steps_network_law_identity_holds : norm_mlp_t_steps_network_law_identity := by
   intro act dact dl η γ ε T ha hd ⟨B, hB⟩ hl hε t ht

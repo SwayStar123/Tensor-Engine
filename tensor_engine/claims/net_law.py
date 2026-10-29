@@ -5,6 +5,7 @@ from .adam_batch import TRANSPOSED_PIVOT, lean_ns as adam_batch_ns
 from .adam_limit import PIVOT
 from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
 from .core import Claim, claim_exports
+from .norm_adam import EPS0_FLOOR, EPS0_HYPS
 
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet",
@@ -271,8 +272,8 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
     statement=("The conclusions of `norm_mlp_adam_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
                "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), gain γ and zero Adam moments "
                "(`NormAdam.netState`), trained on x0 = (1, 0) by t ≤ T executed μP Adam steps of the RMS-normalised "
-               "MLP with a trained gain (`NormAdam.run`). Same hypotheses (`NormAdamExec.Reg c`: act, act', ℓ' "
-               "Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0; and `NormAdamExec.AllPivots`). Then the output "
+               "MLP with a trained gain (`NormAdam.run`). Same hypotheses (`AdamMlp.Reg c.adam`: act, act', ℓ' "
+               "Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0; ε_norm > 0; and `NormAdamExec.AllPivots`). Then the output "
                "converges in probability to E[v*_t act(h2*_t)] and every degree-1 pseudo-Lipschitz average of h1_t, "
                "x1_t, h2_t, v_t, δh2_t and the gain g_t (`NormAdamExec.stateQ`) converges to its limit expectation. "
                "Proof: U's second column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off "
@@ -280,7 +281,7 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
                "Non-vacuity: `norm_mlp_adam_tanh_network_law`."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {_N}Reg c →
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm →
   {_N}AllPivots c T {_NFG} →{_NORM_NETLAW}
 """,
 )
@@ -307,19 +308,17 @@ NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
     used_by="the limit of `norm_mlp_adam_eps0_limit` (ε_norm = 0 included) for the network's own iid-Gaussian initialization",
     statement=("The conclusion of `norm_mlp_adam_eps0_limit` under the iid NETWORK law (`netLawD 2`, gain γ, zero "
                "Adam moments, `NormAdam.netState`), same hypotheses (Adam part regular, ε_norm ≥ 0, act bounded away "
-               "from 0 on a half-line, nonzero pivots of every clipped program `NormAdamExec.clip c δ`): some δ > 0 "
-               "lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the output and every degree-1 "
+               "from 0 on a half-line, nonzero pivots of every clipped program `NormAdamExec.clip c δ`): some δ₀ > 0 "
+               "such that for every δ ∈ (0, δ₀], δ lies below every limit moment μ*_t (t ≤ T) of `clip c δ`, and the "
+               "output and every degree-1 "
                "pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps "
                "converge in probability to the limit of `clip c δ`. Proof: the transport of "
                "`norm_mlp_adam_t_steps_network_law` (`NormAdamExec.out_netLaw`, `avg_netLaw`) applied to "
                "`norm_mlp_adam_eps0_limit`. Non-vacuity: `norm_mlp_adam_tanh_eps0_network_law`."),
     terms=(),
     lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 ≤ c.εNorm →
-  (∃ y₀ m : ℝ, 0 < m ∧ ∀ y, y₀ ≤ y → m ≤ |c.act y|) →
-  (∀ δ : ℝ, 0 < δ → {_N}AllPivots {_NCLIP} T {_nfg(_NCLIP)}) →
-  ∃ δ : ℝ, 0 < δ ∧
-  (∀ t : ℕ, t ≤ T → δ < ∫ ξ, {_N}aa {_NCLIP} {_nstar(_NCLIP)} t ^ 2 ∂(Programs.stdPi ({_N}K T))) ∧{_norm_netlaw(_NCLIP)}
+∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {EPS0_HYPS}
+  {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
 """,
 )
 
@@ -334,8 +333,7 @@ NORM_MLP_ADAM_TANH_EPS0_NETWORK_LAW = Claim(
     lean_identity=f"""
 ∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), η ≠ 0 → γ ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < εA → 0 ≤ εN →
   let c := {_N}tanhCfg η β₁ β₂ εA εN γ ηG
-  ∃ δ : ℝ, 0 < δ ∧
-  (∀ t : ℕ, t ≤ T → δ < ∫ ξ, {_N}aa {_NCLIP} {_nstar(_NCLIP)} t ^ 2 ∂(Programs.stdPi ({_N}K T))) ∧{_norm_netlaw(_NCLIP)}
+  {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
 """,
 )
 

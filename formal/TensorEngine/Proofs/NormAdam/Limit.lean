@@ -80,6 +80,27 @@ lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 6) : CQ c T (Fstar c T) (G
   · exact hd
   · exact hg
 
+/-- The stored limit moment μ*_t (what the limit program's scale reads) is E[act(h1*_t)²]. -/
+lemma mStar_mu {t : ℕ} (ht : t ≤ T) :
+    mStar c T (Fstar c T) (Gstar c T) (muI t)
+      = ∫ ξ, aa c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t ^ 2 ∂(stdPi (K T)) := by
+  have hF := (outerPL_star T hc).1
+  have hG := (outerPL_star T hc).2
+  have h1 := momI_lim hc hF hG hRS (muI t)
+  simp_rw [psiRow_muI] at h1
+  have h2 : ToConst (M := K T + 1) (momI c T (Fstar c T) (Gstar c T) (muI t))
+      (mStar c T (Fstar c T) (Gstar c T) (muI t)) :=
+    fun ε hε => (netsorGenM_moments_lt_deg (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG)
+      (jointPL_idealPsi hc hF hG) (K T) (pivotsOK_of_rankStable (aMat T) aTr (fun _ => 1) hRS (K T))
+      (muI_lt_K ht) ε hε).congr' (Eventually.of_forall fun n => by
+        congr 1
+        ext Ws
+        simp only [Set.mem_ofPred_eq]
+        rw [show momI c T (Fstar c T) (Gstar c T) (muI t) n Ws = eg (idMo c T (Fstar c T) (Gstar c T) Ws) (muI t)
+          from (idMo_eq c T (Fstar c T) (Gstar c T) Ws (muI_lt_K ht)).symm, eg, dif_pos (muI_lt_K ht)]
+        rfl)
+  exact NormNet.cvp_unique h2 h1
+
 /-- The executed program's output event f_t (t ≤ T) converges in probability to E[v*_t act(h2*_t)]. -/
 theorem prog_out_limit {t : ℕ} (ht : t ≤ T) :
     ToConst (M := K T + 1) (fun n Ws => (∑ l, vv c (aA c T Ws l) (aZ c T Ws l) t

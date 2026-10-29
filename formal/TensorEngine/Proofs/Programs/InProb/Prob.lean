@@ -2,6 +2,7 @@
    outer measure, as in the master theorems): `ToZero` (→ 0 in probability), its algebra with `Stab.BddInProb`
    (bounded in probability), and the link with `Stab.MsToZero`. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
@@ -178,5 +179,34 @@ lemma ToConst.of_toZero {Y Y' : RV M} {c : ℝ} (h : ToConst Y' c) (hd : ToZero 
     ToConst Y c := by
   have := toZero_add hd h
   simpa [ToConst] using this
+
+/-- Variables that agree off events of vanishing probability have the same limit in probability. -/
+lemma toConst_of_eq_off {X X' : RV M} {L : ℝ} {B : (n : ℕ) → Set (Idx M n → ℝ)} (h : ToConst X' L)
+    (hB : Tendsto (fun n => matsLaw M n (B n)) atTop (𝓝 0)) (hX : ∀ n Ws, Ws ∉ B n → X n Ws = X' n Ws) :
+    ToConst X L :=
+  ToConst.of_toZero h fun ε hε => tendsto_measure_zero_of_subset' (fun n Ws hw => by
+    by_contra hb
+    have hw' : ε ≤ |X n Ws - X' n Ws| := hw
+    rw [hX n Ws hb, sub_self, abs_zero] at hw'
+    linarith) hB
+
+/-- Limits in probability preserve ≤. -/
+lemma le_of_toConst {X Y : RV M} {a b : ℝ} (hX : ToConst X a) (hY : ToConst Y b) (h : ∀ n Ws, X n Ws ≤ Y n Ws) :
+    a ≤ b := by
+  by_contra hab
+  have hε : 0 < (a - b) / 2 := by linarith
+  have hsum := (hX _ hε).add (hY _ hε)
+  rw [add_zero] at hsum
+  have hone : ∀ n, 1 ≤ matsLaw M n {Ws | (a - b) / 2 ≤ |X n Ws - a|}
+      + matsLaw M n {Ws | (a - b) / 2 ≤ |Y n Ws - b|} := fun n => by
+    calc (1 : ENNReal) = matsLaw M n Set.univ := measure_univ.symm
+      _ ≤ matsLaw M n ({Ws | (a - b) / 2 ≤ |X n Ws - a|} ∪ {Ws | (a - b) / 2 ≤ |Y n Ws - b|}) :=
+          measure_mono fun Ws _ => by
+            by_contra hc
+            simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hc
+            linarith [abs_lt.1 hc.1, abs_lt.1 hc.2, h n Ws]
+      _ ≤ _ := measure_union_le _ _
+  have := ge_of_tendsto hsum (Eventually.of_forall hone)
+  simp at this
 
 end TensorEngine.Programs.InProb
