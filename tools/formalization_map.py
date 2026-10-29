@@ -154,6 +154,7 @@ ASSUMPTION_DISPOSITIONS = {
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
+    "damped normalisation floor": "conditional modelling assumption — the filtered gradient staying above Muon's damping is a trained-weight property, the damping part of attained step magnitude (docs/research/gain_cotangent_nondegeneracy.md)",
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
     "cotangent mean share": "conditional modelling assumption — the cotangent position mean can vanish or decay with width",
     "centred-gradient remainder dominance": "conditional modelling assumption — the centred gradient can dominate its rank-one mean term",
