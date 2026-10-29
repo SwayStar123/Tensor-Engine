@@ -1144,7 +1144,8 @@ T2 (attention):
   the limit of outputs, scores, attention weights and attendBackP for every S and T (`attention_adam_limit`). For S ≥ 2
   a step-1 W_O pivot is 0 in the limit (`attention_adam_step1_pivot_vanishes`), so rank stability comes from
   `GenX.rankStableG_of_localRel`: a zero-pivot use whose input is, near the limit moments, an exact combination of earlier
-  inputs (`StructRel`: w_p − Σ_(p'<p) γ_p' w_p' ⊥ every k_r) has a zero empirical pivot with probability → 1. Hypothesis
+  inputs (`StructRel`: the step-t W_V events of w_p − Σ_(p'<p) γ_p' w_p' are a combination of earlier steps'; e.g.
+  w_p − Σ γ_p' w_p' ⊥ every k_r) has a zero empirical pivot with probability → 1. Hypothesis
   per step-t ≥ 1 W_O use: a nonzero pivot or `StructRel` near the limit; discharged at T = 1 when x_0·k_0 ≠ 0
   (`attention_adam_step1_limit`), at every T for position-0 loss (`attention_adam_pos0_limit`), and at T = 2
   wherever StructRel fails at the limit moments (`attention_adam_step2_limit`, `newDir`, `pivot_fo2`); step-0 limit

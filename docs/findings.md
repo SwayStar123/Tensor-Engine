@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [The degenerate W_O relation can involve earlier steps; a zero step-2 pivot forces it](findings_log.md#2026-10-29--the-degenerate-w_o-relation-can-involve-earlier-steps-a-zero-step-2-pivot-forces-it)
 - [Multi-position Adam attention is rank stable in probability: degenerate W_O inputs are exact locally](findings_log.md#2026-10-28--multi-position-adam-attention-is-rank-stable-in-probability-degenerate-w_o-inputs-are-exact-locally)
 - [Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do](findings_log.md#2026-10-26--linear-dependence-does-not-zero-tensor-program-pivots-sign-symmetry-and-cancelling-labels-do)
 - [Multi-position Adam attention is not a rank-stable Tensor Program (superseded 2026-10-28)](findings_log.md#2026-10-26--multi-position-adam-attention-is-not-a-rank-stable-tensor-program)
