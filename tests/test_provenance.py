@@ -24,8 +24,8 @@ n = Mono.of
 
 
 def test_parity_algebra():
-    assert dict(par_mul({"W": -1}, {"W": -1})) == {}
-    assert dict(par_merge({"W": -1}, {})) == {"W": 0}
+    assert par_mul({"W": -1}, {"W": -1}) == {}
+    assert par_merge({"W": -1}, {}) == {"W": 0}
     assert odd_product({"W": -1}, {"V": -1})
     assert not odd_product({"W": 0}, {"W": -1})
 
@@ -615,7 +615,7 @@ def test_gaussian_product_resets_own_parities():
     (c,) = init_coherence(tied_through_projection())
     assert c.op == "unembed" and not c.coherent
     par = init_provenance(tied_through_projection()).parity
-    assert dict(par["W_proj"]) == {"W_proj": -1, "W_proj~": -1, "embed": -1}        # x's own-values key reset
+    assert par["W_proj"] == {"W_proj": -1, "W_proj~": -1, "embed": -1}        # x's own-values key reset
     # e + W e: odd under the exact flip of embed (both terms flip), which the own-values keys alone would miss
     assert par_merge({"embed": -1, "embed~": -1}, par["W_proj"])["embed"] == -1
 
