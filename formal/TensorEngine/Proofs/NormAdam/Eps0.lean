@@ -223,11 +223,10 @@ theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
 
 /-- The pivots of every clipped program, under the conditions of `allPivots_star`. -/
 lemma allPivots_clip (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm) (T : ℕ) (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
-    (hzero : c.ηG = 0 ∨ ∃ z, c.act z = 0) (hinj : Function.Injective c.act)
-    (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)
-    (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
+    (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
+    (hdl : ∀ f, c.dl f ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
     ∀ δ, 0 < δ → AllPivots (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) :=
-  fun _ hδ => allPivots_star (reg_clip hc hε hδ) T hη hγ hzero hinj hdact hdact2 hdl hβ0 hβ1
+  fun _ hδ => allPivots_star (reg_clip hc hε hδ) T hη hγ hinj hdact hdact2 hdl hβ0 hβ1
 
 /-- tanh with the logistic loss meets every hypothesis of `norm_adam_eps0_limit` under hyperparameter ranges. -/
 lemma tanh_eps0_hyps {η β₁ β₂ εA εN γ ηG : ℝ} (T : ℕ) (hη : η ≠ 0) (hγ : γ ≠ 0) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
@@ -241,6 +240,6 @@ lemma tanh_eps0_hyps {η β₁ β₂ εA εN γ ηG : ℝ} (T : ℕ) (hη : η �
   have hc : AdamMlp.Reg (tanhCfg η β₁ β₂ εA εN γ ηG).adam := AdamMlp.reg_tanhCfg hβ₂ hβ₂' hεA
   exact ⟨hc, ⟨1, 1 / 2, by norm_num, Or.inl fun y hy =>
       ActLower.half_le_abs_tanh (hy.trans (le_abs_self y))⟩,
-    allPivots_clip hc hεN T hη hγ (Or.inr ⟨0, Real.tanh_zero⟩) hinj hd hd2 hdl hβ₁ hβ₁'⟩
+    allPivots_clip hc hεN T hη hγ hinj hd hd2 hdl hβ₁ hβ₁'⟩
 
 end TensorEngine.Programs.NormAdamExec

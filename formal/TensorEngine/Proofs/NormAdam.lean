@@ -34,8 +34,8 @@ theorem norm_mlp_adam_t_steps_limit_identity_holds : norm_mlp_adam_t_steps_limit
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_pivots_identity_holds : norm_mlp_adam_pivots_identity := by
-  intro c T ha hε hη hγ hzero hinj hd hd2 hdl hb0 hb1
-  exact allPivots_star (reg_ofNet_iff.2 ⟨ha, hε⟩) T hη hγ hzero hinj hd hd2 hdl hb0 hb1
+  intro c T ha hε hη hγ hinj hd hd2 hdl hb0 hb1
+  exact allPivots_star (reg_ofNet_iff.2 ⟨ha, hε⟩) T hη hγ hinj hd hd2 hdl hb0 hb1
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic_identity := by
@@ -55,8 +55,8 @@ theorem norm_mlp_adam_eps0_limit_identity_holds : norm_mlp_adam_eps0_limit_ident
   exact ⟨hμ, hbad, fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩
 
 theorem norm_mlp_adam_eps0_pivots_identity_holds : norm_mlp_adam_eps0_pivots_identity := by
-  intro c T hc hε hη hγ hzero hinj hd hd2 hdl hb0 hb1
-  exact Programs.NormAdamExec.allPivots_clip hc hε T hη hγ hzero hinj hd hd2 hdl hb0 hb1
+  intro c T hc hε hη hγ hinj hd hd2 hdl hb0 hb1
+  exact Programs.NormAdamExec.allPivots_clip hc hε T hη hγ hinj hd hd2 hdl hb0 hb1
 
 theorem norm_mlp_adam_tanh_eps0_identity_holds : norm_mlp_adam_tanh_eps0_identity := by
   intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
