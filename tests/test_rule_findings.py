@@ -11,7 +11,8 @@
 4. Gain / lerp second-order terms are carried; they bind only at the learned logit scale.
 5. Positions sum and batch noise: the mean-loss step noise is one use's sigma / sqrt(P_noise), `sde`'s B^-1/2 with the
    noise count per token fixed; a positions axis grown with B counts it twice (stated in `sde`).
-6. Batch / token eps: sqrt(v) ~ B^-1/2 with no D factor; Complete(d)P's sqrt(D / B) is an underived table entry.
+6. Batch / token eps: sqrt(v) ~ B^-1/2 with no D factor; Complete(d)P's sqrt(D / B) holds eps * lr fixed
+   while the noise moves along D.
 7. Concat part sizes: unequal parts conform; the backward's training term holds for SGD / Muon and over-estimates a
    diluted part under Adam.
 CPU, float64, fixed seeds.

@@ -228,9 +228,9 @@ KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor (adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
-    "sqrt(m_D/m_B) [tab:47] is an underived table entry (text derives lr, k, lambda only [cdp:99-104]); it "
-    "contradicts their own eps-matches-gradient principle [app:169,179,185]; not SDE-preserving (Malladi holds "
-    "eps*eta only with sigma*eta). Both agree at fixed D; measured in tests/test_rule_findings.py."
+    "sqrt(m_D/m_B) [tab:47], not derived in their text [cdp:99-104], is their lr factor inverted: it keeps Malladi's "
+    "eps*eta fixed while sigma*eta moves along D, so eps/sigma grows as sqrt(D), against their own eps-matches-gradient "
+    "principle [app:169,179,185]. Both agree at fixed D; measured in tests/test_rule_findings.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
