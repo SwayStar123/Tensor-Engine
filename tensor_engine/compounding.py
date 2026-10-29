@@ -94,8 +94,8 @@ def freezes(decay, u: Fraction) -> bool:
 
 
 def frozen_below(decay, tiny: Fraction) -> Fraction:
-    """States below this (tiny / (2 (1 - decay)) = `flush_gradient` (1 - decay) squared) cannot decrease under y >= 0
-    in any format: (1 - decay) x stays under half the spacing, which is >= tiny / 2."""
+    """States below tiny / (2 (1 - decay)), which equals ``flush_gradient(1 - decay, tiny) ** 2``, cannot decrease
+    under y >= 0 in any format: (1 - decay) x stays under half the spacing, which is >= tiny / 2."""
     return tiny / (2 * (1 - Fraction(decay)))
 
 
@@ -237,7 +237,9 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Grid
     for name, (exponent, value, threshold) in conditions.items():
         out[name] = {}
         for axis, size in sizes.items():
-            power = None if isinstance(exponent, Undetermined) else exponent.get(axis)
-            out[name][axis] = (exponent if power is None else None if power == 0
-                               else size * (threshold / value) ** (1 / float(power)))
+            if isinstance(exponent, Undetermined):
+                out[name][axis] = exponent
+                continue
+            power = exponent.get(axis)     # 0 for an axis the monomial lacks
+            out[name][axis] = None if power == 0 else size * (threshold / value) ** (1 / float(power))
     return out
