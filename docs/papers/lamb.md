@@ -131,7 +131,7 @@ All statements as given (the $O(\cdot)$ hides $\alpha_l,\alpha_u$). $\Delta:=f(x
 - `docs/papers/tp5.md:132` records LARS/Lamb as $g\leftarrow\frac{\|w\|_F}{\|g\|_F}g$. In LAMB the normalised vector is the Adam ratio plus decay, $r+\lambda x$, not $g$ [alg:60], and $\phi$ may clip [alg:20]; the update length is $\eta\phi(\|x\|)$ either way, which is the quantity TP5's argument uses.
 - `docs/cloud_leads/24.md:15` calls LAMB/LARS "scale-invariant per tensor". In the paper: the $r$ part is invariant to the gradient scale (up to $\epsilon$ [alg:59]); with $\lambda>0$ the normalised vector $r+\lambda x$ is not [alg:60]; $\epsilon$ sits inside $r$, before the layer normalisation, so its role is relative to $\sqrt{v_t}$ only.
 - `docs/papers/power_lines.md:125` (LAMB 65536 to 131072 sequences gives no speedup, 16.8M tokens) agrees with [exp:103-104] (seq 128 in stage 1 [exp:100]).
-- `tests/references.py`, `tensor_engine/calculus.py`, `README.md` have no LAMB or LARS entry (grep for lamb, lars, trust ratio finds none).
+- Engine: `relative.LAMB`, `relative.LARS`; `tests/references.py` `LAMB_BATCH` records the batch rules [exp:6-7].
 
 ## Literal TeX excerpts
 

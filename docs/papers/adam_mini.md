@@ -121,9 +121,9 @@ Implementation: https://github.com/zyushun/Adam-mini (abstract footnote [M:158])
 
 ### 9b. Discrepancies with our files
 
-- `docs/cloud_leads/24.md:19` (candidate 5) asks for Adam-mini blocks "from the engine's parameter structure, not names"; the paper's Algorithm `algo:partition_trans` selects blocks by name substring [C:48-65] (a design difference, not a paper error: our rule must reproduce the structural content, e.g. rows of an embedding or head, per-head slices of Q/K, per-output-row slices of V / O / MLP). No Adam-mini transform exists in `tensor_engine/calculus.py` (`grep -i "adam.mini" tensor_engine` is empty).
+- `docs/cloud_leads/24.md:19` (candidate 5) asks for Adam-mini blocks "from the engine's parameter structure, not names"; the paper's Algorithm `algo:partition_trans` selects blocks by name substring [C:48-65] (a design difference, not a paper error: our rule must reproduce the structural content, e.g. rows of an embedding or head, per-head slices of Q/K, per-output-row slices of V / O / MLP). Engine: `calculus.ADAM_MINI` (`Elementwise(moment="block")`).
 - `docs/papers/normuon.md:23,77` describe Adam-mini as "per-neuron"; this paper's blocks are per head for Q/K, per token for embed and output, per output neuron only for V, attn.proj and MLP, and whole tensors otherwise [C:48-65].
-- `tests/references.py` has no Adam-mini entry (`grep -i "adam.mini\|adam_mini" tests/references.py` is empty). The paper's only transfer claim is "same hyperparameters as AdamW" [M:1013]; it is empirical, over the sizes in 4.3, and no width/depth/batch/duration exponent is stated, so it cannot be compared with the engine's `Elementwise` Adam rules (`tensor_engine/calculus.py:472-`), which assign per-entry second moments.
+- `tests/references.py` `ADAM_MINI_OVER_ADAMW` records "same hyperparameters as AdamW" [M:1013] (empirical, over the sizes in 4.3) as AdamW's exponents; the engine agrees.
 
 ## Literal TeX excerpts
 

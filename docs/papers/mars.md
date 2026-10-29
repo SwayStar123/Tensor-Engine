@@ -152,7 +152,7 @@ Checked and correct: $\gamma^*$ and the variance-reduction identity [L:328, L:33
 
 - `docs/research/scion_lmo.md:63` says "MARS-Shampoo: SCG with spectral ball and STORM estimator". This paper's MARS-Shampoo takes $x_{t+1}=x_t-\eta_t(U_tV_t^\top+\lambda x_t)$ of the SVD of the VR momentum [L:587-588]: a spectral-norm LMO step with a STORM-type momentum, with decoupled weight decay and no ball constraint; the paper does not mention SCG, spectral balls or radii.
 - `docs/cloud_leads/24.md:20` item 6: "MARS: variance-reduced gradients, if its scaling can be stated cleanly". The paper gives no scaling rule; its own observation is that $\gamma_t$ is a constant 0.025 with $(\beta_1,\beta_2)=(0.95,0.99)$ and a learning rate about 10x AdamW's ($6e{-3}$ vs $6e{-4}$ at 125M) [L:2175, L:2184-2190]. With $\beta_1=0.95$, $\gamma=0.025$: the correction coefficient is $\gamma\beta_1/(1-\beta_1)=0.475$ on $\nabla f(x_t,\xi_t)-\nabla f(x_{t-1},\xi_{t-1})$ [L:427].
-- `tensor_engine/calculus.py` has no MARS transform and `tests/references.py` has no MARS entry (`grep -i mars tensor_engine tests` is empty).
+- Engine: `filter_transforms.MARS` (MARS-approx, `Corrected`); `tests/references.py` `MARS_FIXED_STEPS` records the batch study (main.tex:2105-2106).
 
 ## Literal TeX excerpts
 

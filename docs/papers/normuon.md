@@ -113,9 +113,9 @@ None. Closest: the remark on idealised orthogonalisation [L:314] (Section 3).
 
 ### 9b. Discrepancies with our files
 
-- `grep -ri normuon` over the repo (excluding `references/`) finds only `docs/cloud_leads/24.md:17` (a candidate list item: "NorMuon / AdaMuon-style Muon variants: orthogonalisation plus per-row or second-moment normalisation"). No research note, engine rule or test uses this paper.
+- Engine: `update_norms.NORMUON`; `tests/references.py` `NORMUON_LR` records the Depth-$\mu$P lr [L:383].
 - Engine Muon constants (`tensor_engine/newton_schulz.py:27-28`: $(3.4445,-4.7750,2.0315)$, 5 steps) are those of `docs/papers/muon_scalable.md` [2:21, 2:86]; this paper states neither [L:247]. Any NorMuon rule that depended on the NS spectrum would rest on the engine's, not on this paper.
-- No transform in `tensor_engine/calculus.py` or `tensor_engine/update_norms.py` computes a per-row second moment of an orthogonalised update (`update_norms.Balanced` is a Sinkhorn row/column normalisation of a different kind; per-row spheres in `torch_bridge.py` are a weight manifold). For $m\le n$ the paper itself says exact orthogonalisation gives unit row norms [L:314], so with an exact polar factor the row mean-square is $1/n$ in every row and the normalisation is the identity up to a scalar that the 0.2 RMS rescale [L:284] removes.
+- The per-row second moment of the orthogonalised update is `update_norms.PostSecondMoment(block="in")`. For $m\le n$ the paper itself says exact orthogonalisation gives unit row norms [L:314], so with an exact polar factor the row mean-square is $1/n$ in every row and the normalisation is the identity up to a scalar that the 0.2 RMS rescale [L:284] removes.
 - The 0.2 RMS rule here ($\hat\eta=0.2\eta\sqrt{mn}/\|\widehat O\|_F$ on the post-normalisation matrix [L:284]) divides by the measured norm: it is `update_norms.UnitRMS(by="actual")` with `gamma=0.2` (`tensor_engine/update_norms.py:51-59`), not the published `by="shape"` Moonlight rule $0.2\sqrt{\max(A,B)}\,O_t$ on the raw NS output (`docs/papers/muon_scalable.md` [2:79-81]). It is the same form as AdaMuon's $\gamma_t$ (`docs/papers/adamuon.md` [3:80]). `docs/papers/precond_transfer.md:209` records that the $0.2\sqrt{\max}$ form fails to transfer.
 
 ## Literal TeX excerpts
