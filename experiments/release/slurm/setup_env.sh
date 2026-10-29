@@ -7,5 +7,9 @@ if [[ -n ${RELEASE_CONTAINER:-} ]]; then
 else
     python -m venv --system-site-packages "$RELEASE_VENV"
 fi
-"${release_python[@]}" -m pip install numpy scipy highspy matplotlib pyarrow tokenizers huggingface_hub safetensors
-"${release_python[@]}" -m pip install -e "$REPO" --no-deps
+# pip may not replace the module's torch or numpy (a CPU or x86 wheel would shadow them); a conflict fails here instead
+constraints=$(mktemp)
+trap 'rm -f "$constraints"' EXIT
+"${release_python[@]}" -c 'import numpy, torch; print(f"torch=={torch.__version__}\nnumpy=={numpy.__version__}")' > "$constraints"
+PIP_CONSTRAINT=$constraints "${release_python[@]}" -m pip install --only-binary :all: -r "$repo/experiments/release/slurm/requirements.txt"
+"${release_python[@]}" -m pip install -e "$repo" --no-deps

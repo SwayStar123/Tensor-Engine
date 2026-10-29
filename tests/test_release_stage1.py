@@ -129,6 +129,7 @@ def test_environment_probe_waits_an_hour_for_the_slowest_node(monkeypatch, tmp_p
         seen.update(backend=backend, **options)
         raise Reached
 
+    monkeypatch.setattr(check_env, "preflight", lambda variant, *, gpu: ([], []))
     monkeypatch.setattr(check_env.dist, "init_process_group", init)
     monkeypatch.setattr(check_env.torch.cuda, "set_device", lambda device: None)
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
