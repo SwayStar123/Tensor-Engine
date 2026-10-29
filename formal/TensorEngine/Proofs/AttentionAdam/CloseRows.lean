@@ -152,7 +152,7 @@ lemma CQ_gAR {t : ℕ} (hG : Good c T Of (base S d (13 + 10 * t))) (p : Fin S) :
     CQ c T Of fun u z => gAR c u z t p :=
   CQ_dl_mul hc hO (hG.below (by omega)) p
     (CQ_sub (hG.slot_col _ (by major_tac)) (CQ_const_mul (hG.slot_ev _ (by major_tac)) _))
-    (GenPL.sub (genPL_col _) (GenPL.const_mul (genPL_ev _) _))
+    (genPL_sub (genPL_col _) (genPL_mul (genPL_const _) (genPL_ev _)))
 
 section Signals
 

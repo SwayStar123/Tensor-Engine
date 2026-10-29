@@ -20,7 +20,7 @@ from .core import Claim, claim_exports
 
 AREA = "StableDegree"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit",
-                                 "TensorEngine.Proofs.Programs.Adam.TanhAdam",
+                                 "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
                                  "TensorEngine.Proofs.StableDegree.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -228,8 +228,8 @@ ADAM_NET_AVG_DEGREE = Claim(
                "not bounded in the hypotheses, and h2_t involves W_0 applied to vectors that depend on W_0), whereas h1_t, "
                "v_t, act(h1_t) are (`adam_net_avg_degree_free`). Unproved heuristic, not used anywhere: h2_t ≈ the G-var "
                "W_0 act(h1_t)/√n up to a bounded drift, so the hypothesis would be one on the executed G-vars W_0 x/√n. "
-               "The hypothesis is checked numerically (tests/test_claims_stable_degree.py). (2) tanh with the logistic loss: (1) holds for every η, β₁ "
-               "when 0 < β₂ < 1, ε > 0. Proof: `degree_upgrade` with `adam_net_avg_limit` (degree 1) and "
+               "The hypothesis is checked numerically (tests/test_claims_stable_degree.py). tanh with the logistic loss satisfies Reg c "
+               "(`adam_mlp_tanh_logistic`), so (1) holds for it. Proof: `degree_upgrade` with `adam_net_avg_limit` (degree 1) and "
                "pseudo-Lipschitz limit coordinates (the limit rows are pseudo-Lipschitz in the Gaussian row, "
                "`AdamMlp.plx_uStar`, `AdamMlp.plx_zStar`)."),
     terms=(),
@@ -241,20 +241,7 @@ ADAM_NET_AVG_DEGREE = Claim(
           (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
           (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ))
       ↔ Programs.StableDeg.TailUI (p + 1)
-        (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i))) ∧
-(∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ p : ℕ,
-    (Programs.StableDeg.ConvDeg p
-        (fun n Ws i d => Programs.AdamMlp.netQ (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T Ws (sel d).1 (sel d).2 i)
-        (fun ξ d => Programs.AdamMlp.trainQ (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) (sel d).1 (sel d).2
-          (Programs.AdamMlp.uStar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T
-            (Programs.AdamMlp.Fstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T)
-            (Programs.AdamMlp.Gstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) ξ)
-          (Programs.AdamMlp.zStar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T
-            (Programs.AdamMlp.Fstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T)
-            (Programs.AdamMlp.Gstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) ξ))
-      ↔ Programs.StableDeg.TailUI (p + 1)
-        (fun n Ws i d => Programs.AdamMlp.netQ (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T Ws (sel d).1 (sel d).2 i)))
+        (fun n Ws i d => Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i)))
 """,
 )
 
@@ -262,7 +249,6 @@ _ADAM_SEL = """(fun n Ws i d => Programs.AdamMlp.netQ {c} T Ws (sel d).1 (sel d)
         (fun ξ d => Programs.AdamMlp.trainQ {c} (sel d).1 (sel d).2
           (Programs.AdamMlp.uStar {c} T (Programs.AdamMlp.Fstar {c} T) (Programs.AdamMlp.Gstar {c} T) ξ)
           (Programs.AdamMlp.zStar {c} T (Programs.AdamMlp.Fstar {c} T) (Programs.AdamMlp.Gstar {c} T) ξ))"""
-_TANH = "(Programs.AdamMlp.tanhCfg η β₁ β₂ e0)"
 
 ADAM_NET_AVG_DEGREE_FREE = Claim(
     name="adam_net_avg_degree_free",
@@ -282,18 +268,14 @@ ADAM_NET_AVG_DEGREE_FREE = Claim(
                "so |h1_t - h1_0| <= t η B and |v_t - v_0| <= t η B, and |act| <= B_act; hence every selected row is "
                "dominated, |row_i| <= C (1 + |(h1_0, v_0)_i|), the (p+1)-th powers are uniformly integrable "
                "(domination: tail of the dominated array <= K times tail of the dominating one), and "
-               "`adam_net_avg_degree` applies. (3) tanh with the logistic loss: (2) with Reg c discharged, "
-               "i.e. for every η, β₁ when 0 < β₂ < 1, ε > 0. Not covered: h2_t and δh2_t (`adam_net_avg_degree`)."),
+               "`adam_net_avg_degree` applies; tanh with the logistic loss satisfies Reg c (`adam_mlp_tanh_logistic`). Not covered: h2_t and δh2_t (`adam_net_avg_degree`)."),
     terms=(),
     lean_identity="""
 (∀ (c : Programs.AdamMlp.Cfg) (T p : ℕ), Programs.StableDeg.TailUI (p + 1)
     (fun n Ws i (j : Fin 2) => Programs.AdamMlp.aA c T Ws i (j : ℕ))) ∧
 (∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c →
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 ≠ 2 ∧ (sel d).1 ≠ 4) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """) ∧
-(∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
-  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → (∀ d, (sel d).1 ≠ 2 ∧ (sel d).1 ≠ 4) → ∀ p : ℕ,
-    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c=_TANH) + """)
+    Programs.StableDeg.ConvDeg p """ + _ADAM_SEL.format(c="c") + """)
 """,
 )
 

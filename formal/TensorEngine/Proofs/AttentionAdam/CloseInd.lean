@@ -25,7 +25,7 @@ lemma close_const_rows {α α' : RV (K S d T + 4)} (h : ToZero fun n Ws => α n 
     Close (M := K S d T + 4) (fun n Ws _ => α n Ws) (fun n Ws _ => α' n Ws) := by
   rw [Close, msToZero_iff]
   have h2 : ToZero (M := K S d T + 4) fun n Ws => (α n Ws - α' n Ws) * (α n Ws - α' n Ws) :=
-    toZero_of_le_mul h (InProb.bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
+    toZero_of_le_mul h (bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
   refine toZero_of_le (fun n Ws => ?_) h2
   rw [abs_of_nonneg (ms_nonneg _)]
   refine (ms_le_sq_of_abs_le (B := |α n Ws - α' n Ws|) fun _ => le_rfl).trans ?_

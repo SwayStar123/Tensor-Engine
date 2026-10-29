@@ -56,18 +56,8 @@ variable (hc : Reg c)
 include hc
 
 omit hc in
-lemma genPL_col (b : ℕ) : GenPL fun u _ => u b := fun _ _ _ hU _ => hU b
-omit hc in
-lemma genPL_ev (e : ℕ) : GenPL fun _ z => z e := fun _ _ _ _ hZ => hZ e
-omit hc in
-lemma GenPL.sub {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
+lemma genPL_sub {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
     GenPL fun u z => q u z - q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).sub (hq' _ _ _ hU hZ)
-omit hc in
-lemma GenPL.const_mul {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (a : ℝ) : GenPL fun u z => a * q u z :=
-  fun _ _ _ hU hZ => (plx_const a).mul (hq _ _ _ hU hZ)
-omit hc in
-lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
-    GenPL fun u z => q u z * q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).mul (hq' _ _ _ hU hZ)
 
 lemma genPL_psiSlot (s : Slot S d) : GenPL (psiSlot c s) := fun _ _ _ hU hZ =>
   plx_psiSlot hc hU (E := base S d s.major) (fun e _ => hZ e) s le_rfl
