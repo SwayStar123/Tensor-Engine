@@ -227,14 +227,10 @@ KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
 )
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Paper error (an underived table entry). Engine: eps tracks sqrt(v): noise-dominated sigma B^-1/2 with no D "
-    "factor (Malladi's eps/sqrt(kappa), docs/papers/adaptive_sde.md [sqrt_scaling:8-10]), signal-dominated |A|, "
-    "B-independent. Complete(d)P's sqrt(m_D/m_B) [tab:47] is derived nowhere in the text (only lr, k, lambda "
-    "[cdp:99-104]; the token rule [cdp:147-155, 173-174] is an lr observation) and is their lr factor inverted, "
-    "i.e. Malladi's eps*eta held across a token change that is not SDE-preserving (sigma*eta falls). It "
-    "contradicts their own 'eps matches the gradient scale' [app:169, 179, 185]: at fixed B sqrt(v) does not grow "
-    "with D. Their B-and-D-together transfer tests the lr only [app:91-96]. Both agree at fixed D. Measured on the "
-    "shipped path: tests/test_rule_findings.py, section 7."
+    "Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor (adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
+    "sqrt(m_D/m_B) [tab:47] is an underived table entry (text derives lr, k, lambda only [cdp:99-104]); it "
+    "contradicts their own eps-matches-gradient principle [app:169,179,185]; not SDE-preserving (Malladi holds "
+    "eps*eta only with sigma*eta). Both agree at fixed D; measured in tests/test_rule_findings.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (

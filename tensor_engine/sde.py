@@ -211,8 +211,10 @@ class TrainingScale:
         assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point is compared in log space "
                             f"at corners of {ranges}, with boundary tolerance {LOG_RATIO_BOUNDARY_TOL:g}; "
                             f"A scales as {self.mean_gradient} and sigma as {self.token_noise}. sigma is one use's "
-                            "gradient noise: under the mean-reduced loss the step's is sigma / sqrt(P_eff), read as "
-                            "sigma B^-1/2, so P_eff / B is fixed along the scaled axes.")
+                            "gradient noise; under a mean-reduced loss the step's is sigma / sqrt(P_noise) (P_noise: "
+                            "the step's uses counted by the per-entry correlation of their noise), read as sigma "
+                            "B^-1/2 (B tokens per step): the noise count per token P_noise / B is fixed along the "
+                            "scaled axes (it moves with sequence length; along width and depth it is not derived).")
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
