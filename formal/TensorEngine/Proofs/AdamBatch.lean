@@ -5,9 +5,10 @@
    layout, row functions, executed and ideal events, the executed Adam run), `Layout` (slots, instructions),
    `Congr` (causality), `Exec` (the run IS the executed program), `Grad` (the gradients are those of the batch-mean
    loss), `IdealPL` (pseudo-Lipschitz calculus; the ideal program is NETSOR⊤+), `OuterDefs` (the outer forms, regular),
-   `Consistent` (the limit outer functions), `IdealProg` (the ideal program at width n, LLN for its rows),
-   `CloseBase` / `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems), `Rank`
-   (RankStableG from the transposed pivots). They generalize `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
+   `Consistent` (the limit outer functions), `IdealProg` (the frozen ideal program at width n, LLN for its rows with
+   no rank hypothesis), `CloseBase` / `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit
+   theorems), `Pivots` and the pivot files (the limit pivots of the moment-reading ideal program). They generalize
+   `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamBatch
 import TensorEngine.Proofs.AdamBatch.DiagThm
@@ -53,7 +54,7 @@ theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_ze
         (Programs.AdamBatch.bI c.B d 0 b) := fun c T hc b hb h0 =>
     Programs.AdamBatch.bI0_pivot_zero hc (Programs.AdamBatch.outerPL_star T hc).1
       (Programs.AdamBatch.outerPL_star T hc).2 hb h0
-  refine ⟨fun c T hc b hb => ⟨?_, fun h0 => not_not.1 (neg c T hc b hb h0)⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨fun c T hc b hb => ⟨?_, fun h0 => not_not.1 (neg c T hc b hb h0)⟩, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← Programs.AdamBatch.fLim_eq hc (Programs.AdamBatch.outerPL_star T hc).1
       (Programs.AdamBatch.outerPL_star T hc).2 (Nat.zero_le T) hb]
     exact Programs.AdamBatch.mom_out0 hc (Programs.AdamBatch.outerPL_star T hc).1
@@ -83,11 +84,11 @@ theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_ze
           have := Real.neg_one_lt_tanh z
           show 1 - Real.tanh z ^ 2 ≠ 0
           nlinarith) h0⟩
-  · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 T hmap hsgn hle hx hη hb0 hb1 hb2 hb2' he c hfl
-    have hfl' := dl_fLim (Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he)
-      hfl
-    exact ⟨Programs.AdamBatch.agg_pivots hB' T hb2 hb2' he hη hb0 hb1 hx hfl', fun t ht b hb ε hε =>
-      Programs.AdamBatch.agg_out_limit hB hB' T hmap hsgn hb2 hb2' he hη hb0 hb1 hx hfl' hle ht hb ε hε⟩
+  · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 T hmap hsgn hle hb2 hb2' he c t ht b hb ε hε
+    exact Programs.AdamBatch.agg_out_limit hB hB' T hmap hsgn hb2 hb2' he hle ht hb ε hε
+  · intro d B B' hB' σ s ys xs η β₁ β₂ e0 T hx hη hb0 hb1 hb2 hb2' he c hfl
+    exact Programs.AdamBatch.agg_pivots hB' T hb2 hb2' he hη hb0 hb1 hx
+      (dl_fLim (Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he) hfl)
   · intro d xs β₁ β₂ e0 T hb2 hb2' he
     obtain ⟨η₀, h0, h⟩ := Programs.AdamBatch.wS_avoid xs hb2 hb2' he T
     exact ⟨η₀, h0, fun η hη => ⟨by norm_num [Finset.sum_range_succ, Programs.AdamBatch.wS], h η hη⟩⟩
@@ -111,11 +112,9 @@ theorem adam_batch_outer_consistent_identity_holds : adam_batch_outer_consistent
     Programs.AdamBatch.consistent_star c T⟩
 
 theorem adam_batch_limit_identity_holds : adam_batch_limit_identity := by
-  intro d c T hc hP
-  have hRS := Programs.AdamBatch.rankStable_of_pivots hc T (Programs.AdamBatch.outerPL_star T hc).1
-    (Programs.AdamBatch.outerPL_star T hc).2 hP
-  exact ⟨fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hc hRS ht hb ε hε,
-    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hc hRS sel hsel hselB hf ε hε⟩
+  intro d c T hc
+  exact ⟨fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hc ht hb ε hε,
+    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hc sel hsel hselB hf ε hε⟩
 
 theorem adam_batch_pivots_identity_holds : adam_batch_pivots_identity := by
   intro d c T hc hd2 hdl hfwd
@@ -126,10 +125,9 @@ theorem adam_batch_tanh_logistic_identity_holds : adam_batch_tanh_logistic_ident
   intro d B hB ys xs η β₁ β₂ e0 T hys hb2 hb2' he c
   have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
   refine ⟨hreg, fun hfwd => ?_⟩
-  have hRS := Programs.AdamBatch.rankStable_tanhCfg T hys hb2 hb2' he hfwd
   refine ⟨Programs.AdamBatch.pivots_tanhCfg T hys hb2 hb2' he hfwd,
-    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg hRS ht hb ε hε,
-    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg hRS sel hsel hselB hf ε hε⟩
+    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg ht hb ε hε,
+    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg sel hsel hselB hf ε hε⟩
 
 theorem adam_batch_diag_pivots_identity_holds : adam_batch_diag_pivots_identity := by
   intro d c T hc hdiag hη hinj hd hd2 hdl hb0 hb1 t ht b hb
@@ -153,11 +151,9 @@ theorem adam_batch_tanh_dependent_identity_holds : adam_batch_tanh_dependent_ide
   have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
   have hp := Programs.AdamBatch.sep_pivots_tanhCfg (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hb2 hb2'
     he hη hb0 hb1 hx
-  have hRS := Programs.AdamBatch.rankStable_of_pivots hreg T (Programs.AdamBatch.outerPL_star T hreg).1
-    (Programs.AdamBatch.outerPL_star T hreg).2 (fun t ht b hb => (hp t ht b hb).2)
   exact ⟨hreg, fun t ht b hb => hp t ht b hb,
-    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg hRS ht hb ε hε,
-    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg hRS sel hsel hselB hf ε hε⟩
+    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg ht hb ε hε,
+    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg sel hsel hselB hf ε hε⟩
 
 theorem adam_batch_dedup_identity_holds : adam_batch_dedup_identity := by
   intro d c c' σ s h

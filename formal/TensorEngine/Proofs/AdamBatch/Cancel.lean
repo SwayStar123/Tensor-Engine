@@ -15,6 +15,7 @@
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.AdamBatch.DedupThm
 import TensorEngine.Proofs.AdamBatch.LimOut
+import TensorEngine.Proofs.AdamBatch.SepThm
 import TensorEngine.Proofs.Programs.General.RowBasic
 
 open MeasureTheory Finset
@@ -219,7 +220,7 @@ lemma aggTanhCfg_dl_zero {B B' : ℕ} (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : 
     (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε).dl u 0 = 0 := by
   simp only [aggTanhCfg, GenX.ylogistic, mul_zero, ← Finset.sum_mul, hcan, zero_mul]
 
-/-! ### Inconsistent classes whose derivative avoids 0 at the limit outputs -/
+/-! ### Inconsistent classes: the pivots when the derivative avoids 0 at the limit outputs, the limit always -/
 
 section Avoid
 
@@ -247,9 +248,10 @@ theorem agg_pivots : ∀ t ≤ T, ∀ u < B',
     hd hd2 hfl hβ₁ hβ₁'
 
 omit hc in
-include hB hmap hsgn hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx hfl in
-/-- **The expanded batch then has s_b times the aggregated limit**: its executed output on sample b after t ≤ T μP Adam
-    steps converges in probability to s_b E[v*_t tanh(h2*_(t,σ b))] of `aggTanhCfg` (B' ≤ B). -/
+include hB hmap hsgn hβ₂ hβ₂' hε in
+/-- **Every signed expanded batch has s_b times the aggregated limit**, cancelling classes included (no pivot
+    hypothesis, `adam_out_limit`): its executed output on sample b after t ≤ T μP Adam steps converges in probability
+    to s_b E[v*_t tanh(h2*_(t,σ b))] of `aggTanhCfg` (B' ≤ B). -/
 theorem agg_out_limit (hle : B' ≤ B) {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
     ToConst (M := K B d T + 1)
       (fun n Ws => BatchLimit.netOut Real.tanh
@@ -269,10 +271,8 @@ theorem agg_out_limit (hle : B' ≤ B) {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
             (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) ξ) t (σ b))
         ∂(stdPi (K B' d T))) := by
   have hreg := reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
-  have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
-    (fun t ht u hu => (agg_pivots hB' T hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx hfl t ht u hu).2)
   exact (dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ ε hmap hsgn).toConst hle T t hb
-    (adam_out_limit hreg hRS ht (hmap b hb))
+    (adam_out_limit hreg ht (hmap b hb))
 
 end Avoid
 

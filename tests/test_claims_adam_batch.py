@@ -9,7 +9,7 @@ R^d with the batch-mean logistic loss (1/B) sum_b log(1 + exp(-y_b f(x_b))) by t
     run at finite width (outputs f_(t,b), first-layer pre-activations h1_(t,b), readout weights after each step);
   * `adam_batch_gradient`: the batch-mean backward formulas are autograd's gradient of the batch-mean loss;
   * the engine's muP Adam rules for mlp(depth=2) are this network in another gauge (same run on the batch);
-  * `adam_batch_limit` (tanh, logistic loss, the pivot hypothesis satisfied by these inputs): the executed outputs
+  * `adam_batch_limit` (tanh, logistic loss; no pivot hypothesis): the executed outputs
     f_(t,b) approach the limit of the IDEAL program (outer averages replaced by their expectations over the limit rows),
     computed by Monte Carlo over the limit row map (`_limit_m`, the NETSOR+ limit with Gram-Schmidt / Z-dot
     coefficients; outer expectations by sample averages over the same limit rows, i.e. the consistent pair), the error
@@ -374,6 +374,23 @@ def test_adam_batch_limit():
     slope = np.polyfit(np.log(widths), np.log(np.sqrt(np.mean(errs ** 2, axis=1))), 1)[0]
     assert -0.9 < slope < -0.2, (errs, slope)              # ~ n^(-1/2), plus the limit's Monte Carlo error
     assert np.all(errs[-1] < 0.06), (errs, f_lim)
+
+
+def test_cancelling_batch_has_a_limit(monkeypatch):
+    """`adam_batch_limit` without pivots: the batch (x, 1), (−x, 1) cancels (signed labels 1 − 1), so the
+    moment-reading ideal program is not rank stable (`adam_batch_cancel_pivot_zero`), yet the executed outputs
+    f_(t,b) converge in probability to constants: their spread over six seeds shrinks by more than 2 from width 128 to
+    2048 (n^(-1/2) predicts 4; a random limit would keep it), and f_(t,1) = −f_(t,0) exactly (the network is odd)."""
+    _set_batch(monkeypatch, ((1.0, 0.5), (-1.0, -0.5)), (1.0, 1.0))
+    spread = []
+    for n in (128, 2048):
+        outs = []
+        for seed in range(6):
+            _, m, _ = _run_exec(n, torch.Generator().manual_seed(1000 * n + seed))
+            outs.append([m[_o(t * B + b)] for t in (1, 2) for b in range(B)])
+            assert abs(outs[-1][0] + outs[-1][1]) < 1e-9 and abs(outs[-1][2] + outs[-1][3]) < 1e-9, outs[-1]
+        spread.append(np.std(outs, axis=0))
+    assert np.all(spread[1] < spread[0] / 2), spread
 
 
 def test_diag_pivots_are_nonzero(monkeypatch):

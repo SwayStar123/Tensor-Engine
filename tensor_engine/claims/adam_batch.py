@@ -180,38 +180,33 @@ ADAM_BATCH_LIMIT = Claim(
              "rules the training dynamics of a hidden matrix trained by Adam on a batch have a finite, width-independent "
              "limit (O(1)); that the limit moves (Θ(1) feature learning) is checked numerically, not proved"),
     statement=(_NET + " Hypotheses: act, act', ℓ'_b (b < B) Lipschitz; act and act' bounded (tanh with the logistic "
-               "loss); 0 < β₂ < 1; ε > 0 (`AdamBatch.Reg`); and every TRANSPOSED use bI t b (t ≤ T, b < B) of W in the ideal "
-               "program of the consistent pair (`adam_batch_outer_consistent`) has a nonzero limit pivot (`cholRec` of the "
-               "stage limit Gram matrix: the limit backward signal δh2_(t,b) keeps a nonzero L² residual after projecting "
-               "out the earlier ones, i.e. the limit backward signals of all slots up to (t, b) are linearly independent "
-               "in L²). The transposed uses at step T are included because the program's layout is uniform. NO condition "
-               "on the forward uses and NONE on the inputs x_b beyond what this pivot condition implies: the forward "
-               "uses and placeholders read no moments (h1_(t,b) reads only the transposed outer events of earlier "
-               "steps), so `GenX.RankStableG`, the hypothesis of the NETSOR⊤+ moment master theorem, follows from the "
-               "nonzero pivots of the transposed uses alone (`rankStable_of_pivots`, via "
-               "`GenX.rankStableG_of_degMomentFree`); repeated inputs, a zero input (with act(0) = 0) and x_a = −x_b (odd "
-               "act) make forward "
-               "pivots zero and are allowed (but make the transposed pivots zero when the backward signals coincide, as for equal inputs "
-               "with equal losses). Then (1) the executed output on every training input x_b after t ≤ T steps "
-               "converges in probability to E[v*_t act(h2*_(t,b))] over the limit rows (`uStar`, `zStar` of the ideal "
-               "program; ξ ~ N(0, I_K)); (2) every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed "
+               "loss); 0 < β₂ < 1; ε > 0 (`AdamBatch.Reg`). NO pivot, rank or input condition: repeated, dependent, "
+               "zero and antipodal inputs and classes whose signed labels cancel (zero limit pivots, "
+               "`adam_batch_cancel_pivot_zero`) are all covered. Then (1) the executed output on every training input "
+               "x_b after t ≤ T steps converges in probability to E[v*_t act(h2*_(t,b))] over the limit rows (`uStar`, "
+               "`zStar` of the ideal program; ξ ~ N(0, I_K)); (2) every degree-1 pseudo-Lipschitz average "
+               "(1/n) Σ_i f(q_i) of the executed "
                "NETWORK's trained quantities q ∈ {h1_(t,b) = BatchLimit.netH1, act(h1_(t,b)), h2_(t,b) = BatchLimit.netH2, v_t, δh2_(t,b) = BatchLimit.netDelta2 : "
                "t ≤ T, b < B} after t executed steps (`netQ`, equal to the rows of `Xexec` by `adam_batch_executed`) "
                "converges in probability to E f(q(limit row)) (`trainQ` on the limit rows), e.g. the first-layer feature "
-               "change ms(h1_(t,b) − h1_(0,b)) and the hidden one. Proof: the executed program (`adam_batch_executed`) and "
-               "the ideal one run on the same matrices; by induction over the instructions every input difference is "
+               "change ms(h1_(t,b) − h1_(0,b)) and the hidden one. Proof: the executed program "
+               "(`adam_batch_executed`) is compared with the FROZEN ideal program, whose inputs read the limit moments "
+               "m* in place of their own (`GenX.phiFrozen`): it is moment-free, hence rank stable "
+               "(`GenX.rankStableG_of_momentFree`) and obeys the master theorem with no pivot hypothesis "
+               "(`GenX.good_frozen_of_jointPL`), with the limit rows of the moment program (`GenX.thetaStar_frozen`). "
+               "Both run on the same matrices; by induction over the instructions every input difference is "
                "small in mean square (`Stab.gvars_msClose'`, operator norm of the Gaussian matrices ≤ 8): row functions "
                "are Lipschitz compositions (the batch means are finite sums), products of a bounded factor with one whose "
-               "ideal version has a bounded fourth moment, random scalars ℓ'_b(f_(t,b)) converging, and each outer average is "
+               "ideal version has a bounded fourth moment, the random scalars ℓ'_b(f_(t,b)) converge to ℓ'_b(m*) (the "
+               "executed output converges to m* by induction, `mStar_oI`), and each outer average is "
                "close to the same average over the ideal rows (deterministic bound with mean squares only) which is close "
-               "to its limit Fs / Gs of the row (`Outer.outer_lln`, its law of large numbers being the master theorem "
-               "with converging moments, `lln_mom`). Given the pivot condition, no hypothesis on β₁; ε → 0 (pure sign) is "
-               "excluded. Not covered: the first-layer weights U_t themselves are not among the selectable quantities "
+               "to its limit Fs / Gs of the row (`Outer.outer_lln`). No hypothesis on β₁; ε → 0 (pure sign) is "
+               "excluded (ε > 0 makes Adam's update Lipschitz in the gradient history). Not covered: test functions of "
+               "degree > 1; the first-layer weights U_t themselves are not among the selectable quantities "
                "(their products with the inputs h1_(t,b) are). From iid N(0, 1) weights: `adam_batch_network_law`."),
     terms=(),
     lean_identity=lean_ns("""
-∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c →
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, """) + TRANSPOSED_PIVOT + lean_ns(""") →""") + _LIMIT + "\n",
+∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c →""") + _LIMIT + "\n",
 )
 
 _OUT_STAR = lean_ns("""∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
@@ -222,7 +217,7 @@ _FPIV = _pivot("§fI c.B d t b")
 
 ADAM_BATCH_PIVOTS = Claim(
     name="adam_batch_pivots",
-    used_by=("discharges the pivot hypothesis of `adam_batch_limit` from the forward uses' (`adam_batch_tanh_logistic`)"),
+    used_by=("rank stability of the moment-reading ideal program (no longer needed by `adam_batch_limit`, which holds without pivots) from the forward uses' (`adam_batch_tanh_logistic`)"),
     statement=("For the ideal batch Adam program of the consistent pair (`adam_batch_outer_consistent`), every transposed "
                "use bI t b (t ≤ T, b < B) of W has a nonzero limit pivot, under: `Reg c`; act' not constant; ℓ'_b nonzero at "
                "the limit output f*_(t,b) E[v*_t act(h2*_(t,b))] (the limit of `adam_batch_limit`; implied by ℓ'_b never 0); and the limit pivots of ALL forward uses fI t b (t ≤ T, b < B) are nonzero (the limit inputs "
@@ -276,7 +271,7 @@ _DIAG = lean_ns("""(∀ b < c.B, ∃ (j : Fin d) (a : ℝ), a ≠ 0 ∧ ∀ j', 
 
 ADAM_BATCH_DIAG_PIVOTS = Claim(
     name="adam_batch_diag_pivots",
-    used_by=("discharges the pivot hypothesis of `adam_batch_limit` for diagonal inputs and any act meeting its "
+    used_by=("rank stability of the moment-reading ideal program (no longer needed by `adam_batch_limit`, which holds without pivots) for diagonal inputs and any act meeting its "
              "hypotheses; for tanh, diagonal inputs are sign-distinct (`DiagInputs.signDistinct`) and "
              "`adam_batch_tanh_dependent` covers them"),
     statement=("For DIAGONAL inputs (`DiagInputs`: every x_b, b < B, is a nonzero multiple of one standard basis vector, "
@@ -305,7 +300,7 @@ _GRAM = lean_ns("""(Matrix.of fun a b : Fin c.B => ∑ j, c.xs a j * c.xs b j).d
 
 ADAM_BATCH_GRAM_PIVOTS = Claim(
     name="adam_batch_gram_pivots",
-    used_by="discharges the pivot hypothesis of `adam_batch_limit` for every batch with a nonsingular input Gram matrix",
+    used_by="rank stability of the moment-reading ideal program (no longer needed by `adam_batch_limit`, which holds without pivots) for every batch with a nonsingular input Gram matrix",
     statement=("For a batch whose input Gram matrix K = (⟨x_a, x_b⟩)_(a,b<B) is NONSINGULAR (so d ≥ B; the inputs are "
                "linearly independent; no diagonality), the limit pivots of ALL uses of W in the ideal batch Adam program of "
                "the consistent pair (the forward uses fI t b and the transposed uses bI t b, t ≤ T, b < B) are nonzero, "
@@ -325,7 +320,7 @@ _SEP = lean_ns("""§RidgeSep c.dact c.xs c.B""")
 
 ADAM_BATCH_SEP_PIVOTS = Claim(
     name="adam_batch_sep_pivots",
-    used_by=("discharges the pivot hypothesis of `adam_batch_limit` for batches of linearly DEPENDENT inputs (any rank, "
+    used_by=("rank stability of the moment-reading ideal program (no longer needed by `adam_batch_limit`, which holds without pivots) for batches of linearly DEPENDENT inputs (any rank, "
              "B > d allowed): `adam_batch_tanh_dependent`"),
     statement=("For a batch whose inputs act' separates (`RidgeSep act' xs B`: for no b < B, coefficients β and radius R "
                "does every Z ∈ ℝ^d have a point u with |u_j − Z_j| ≤ R and act'(⟨u, x_b⟩) x_b = Σ_(i<b) β_i act'(⟨u, x_i⟩) "
@@ -524,9 +519,10 @@ _AGG = lean_ns("(§aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0)")
 
 ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
     name="adam_batch_cancel_pivot_zero",
-    used_by=("the boundary of `adam_batch_tanh_weighted_limit`: a class whose signed labels cancel makes the pivot "
-             "hypothesis of `adam_batch_limit` fail; inconsistent classes that do not "
-             "cancel are covered when the aggregated derivative avoids 0 at the limit outputs (witnessed for small η)"),
+    used_by=("the boundary of the pivot theory: a class whose signed labels cancel has a zero transposed pivot, so the "
+             "moment-reading ideal program is not rank stable; the limit still holds (`adam_batch_limit` needs no "
+             "pivots, (4)); inconsistent classes that do not cancel have nonzero pivots when the aggregated derivative "
+             "avoids 0 at the limit outputs (witnessed for small η)"),
     statement=("(1) For every configuration with `Reg c`, every T and every class b < B, the step-0 limit output "
                "f*_(0,b) = E[v_0 act(h2*_(0,b))] is 0 (`mom_out0`: the Ż coefficients of the forward use fI 0 b on the "
                "earlier transposed uses vanish, since its input reads the first-layer coordinates only, `cxU_fI0`, so "
@@ -539,11 +535,12 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
                "(Σ_(σ b = u) s_b y_b = 0), the bI 0 u pivot of `aggTanhCfg` is 0, in the given class order. "
                "(3) Non-vacuity at a class u ≠ 0 after a non-cancelling class: (x_0, 1), (x_1, 1), (−x_1, 1), "
                "x_u = u + 1 ∈ ℝ¹: class 1 cancels and its bI 0 1 pivot is 0, while class 0 has ℓ̃'_0(0) ≠ 0 and a "
-               "nonzero bI 0 0 pivot (`bI00_pivot_ne`). (4) If every aggregated "
-               "class derivative is nonzero at the limit outputs E[v*_t tanh(h2*_(t,u))] (t ≤ T), all pivots of "
-               "`aggTanhCfg` are nonzero and the expanded batch's executed output on sample b converges in probability "
-               "to s_b times the aggregated limit at σ b (nonzero inputs pairwise distinct up to sign, any rank, "
-               "B' ≤ B, η ≠ 0, 0 ≤ β₁ < 1). (5) Non-vacuity of (4) for every T, with a non-cancelling inconsistent "
+               "nonzero bI 0 0 pivot (`bI00_pivot_ne`). (4) Every signed expanded batch, cancelling classes included, "
+               "has a limit: its executed output on sample b after t ≤ T steps converges in probability to s_b times "
+               "the aggregated limit E[v*_t tanh(h2*_(t,σ b))] (B' ≤ B; `adam_batch_limit` needs no pivots). (5) If "
+               "every aggregated class derivative is nonzero at the limit outputs E[v*_t tanh(h2*_(t,u))] (t ≤ T), all "
+               "pivots of `aggTanhCfg` are nonzero (nonzero inputs pairwise distinct up to sign, any rank, η ≠ 0, "
+               "0 ≤ β₁ < 1). (6) Non-vacuity of (5) for every T, with a non-cancelling inconsistent "
                "class: eight copies of (x, 1) and one (−x, 1) (`wS`), whose derivative (e^f − 8) / (9 (1 + e^f)) "
                "changes sign at log 8; for |η| ≤ η₀(T, β₂, ε) every limit output is at most 1 + |η| B_t ≤ 2 "
                "(`abs_outLim_le`), so the derivative avoids 0 there."),
@@ -566,10 +563,8 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
     """) + _pivot("§bI c.B 1 0 1", "1", "= 0") + " ∧\n    " + _pivot("§bI c.B 1 0 0", "1") + lean_ns(""") ∧
 (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
   (η β₁ β₂ e0 : ℝ) (T : ℕ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → B' ≤ B →
-  §SignDistinct B' xs → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
+  0 < β₂ → β₂ < 1 → 0 < e0 →
   let c := """) + _AGG + lean_ns("""
-  """) + _DL_STAR + lean_ns(""" →
-  (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + lean_ns(""")) ∧
   ∀ t : ℕ, t ≤ T → ∀ b < B, ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw (§K B d T + 1) n {Ws | ε ≤ |BatchLimit.netOut Real.tanh
         (§run (§expCfg hB σ s ys xs η β₁ β₂ e0) (§init (§expCfg hB σ s ys xs η β₁ β₂ e0) T Ws) t).W
@@ -579,6 +574,11 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
       - s b * ∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
           * Real.tanh (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t
             (σ b)) ∂(Programs.stdPi (§K B' d T))|}) Filter.atTop (nhds 0)) ∧
+(∀ {d : ℕ} (B B' : ℕ) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
+  §SignDistinct B' xs → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
+  let c := """) + _AGG + lean_ns("""
+  """) + _DL_STAR + lean_ns(""" →
+  ∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + TRANSPOSED_PIVOT + lean_ns(""")) ∧
 (∀ {d : ℕ} (xs : ℕ → Fin d → ℝ) (β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
   ∃ η₀ > 0, ∀ η : ℝ, |η| ≤ η₀ →
     let c := §aggTanhCfg 9 one_pos (fun _ => 0) §wS (fun _ => 1) xs η β₁ β₂ e0
