@@ -868,6 +868,15 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `e_1^⊥` are i.i.d., `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all `l < m`, and Schur over `O(n-1)` gives
    `E Ã = λ I` (the norm identity and the scalar mean are tested on the shipped path; independence is not). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
    `|Ãe|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
+   Lean (`Proofs/StreamTransport/{MovingFrame,FrameLaw,BlockFrame}.lean`): the norm identity for any isometric frames
+   (`stream_transport_frame_change`); the scalar mean from invariance under conjugation by line reflections alone, no
+   Haar measure (`stream_transport_scalar_mean`); a past-driven reframing that keeps the weight law keeps i.i.d.
+   weights i.i.d. (`iIndepFun_reframe`); and, composed with item 2, `stream_transport_moving_frame`: on an abstract
+   block model whose weight law is `O(n)`-invariant and whose block map, tangent map and `R` are `O(n)`-equivariant,
+   the `Ã_j` are i.i.d. with mean `λ I` and Doob over intervals holds for `||T_{m<-l}||` on `h_l^⊥`. Not proved for
+   the shipped code: those hypotheses are tested (block and tangent maps, `R`), `R` must be extended to antipodal
+   pairs (`-I`, an equivariant choice; the code raises there, a null event), `h_0` is fixed (a random embedding needs
+   conditioning on it), and stream `ε = 0` (`R h = h'` needs `|h| = |h'|`).
 2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
    `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
    `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
