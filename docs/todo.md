@@ -35,10 +35,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - α = ½ drift: first order and the |λ| kink derived (heuristic Z-dot). Open: the O(λ²) term (j measured), an
      independent width-limit check of the kink recursion with N ≠ 0 (L = 2–4), an analytic O(1/n) offset b (forward and
      backward RMS-fluctuation terms; split measured by `linear_movement`), a non-heuristic width limit for a sign step.
-   - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). Design question for the user: whether,
-     when the full desiderata set fails, enforcement should keep the largest attainable subset (here nondegenerate →
-     unit gains; a priority choice, not a correction). No shipped or zoo-variant model reaches the enforced-axis
-     exact-check fallback (`coupled_unmet`; 660 derivations), so it stays tested by a patched check.
+   - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). No shipped or zoo-variant model
+     reaches the enforced-axis exact-check fallback (`coupled_unmet`; 660 derivations), so it stays tested by a patched
+     check.
+   - Jointly infeasible desiderata (decided 2026-10-29; follow-up after PR #37, which keeps its behaviour): no
+     automatic largest-subset enforcement. Default: report every maximal attainable subset (each corner with its
+     coefficients, the desideratum it drops and its scaling consequence), surfaced by `lint()` as one conflict finding.
+     Opt-in: an explicit user priority order passed to `parameterize`, enforced with the existing exact lexicographic
+     stages and recorded in `Derivation.stated`. Stability at init is never droppable.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
