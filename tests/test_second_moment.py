@@ -207,12 +207,11 @@ def test_rules_keep_adams_exponents():
 
 def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     """A gain vector in one block steps by g / RMS(g), whose gain sqrt(numel) ||g|| and size sqrt(numel) are closed form
-    (one sequence of one position; at batch 2 x 4 positions the transformer's step constants fail before any transform,
-    an act_corr rho of 1 + 2e-16, Adam too); Adam-mini's matrix blocks and Adafactor on several uses have none, and the
-    composition says so instead of guessing."""
+    (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses have none, and the composition says
+    so instead of guessing."""
     graph = deep_transformer(modern=True)
     mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
-    steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed).params
+    steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4).params
     gains = [step for step in steps.values() if not step.law.matrix]
     assert gains and all(step.transform == "adam_mini_rows" for step in gains)
     for step in gains:
