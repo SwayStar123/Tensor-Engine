@@ -14,6 +14,7 @@ import torch
 
 from scipy.sparse.linalg import svds
 
+from experiments.half_depth_scores import gain_ops
 from experiments.normalized_stream_transport import null_maps, suffix_norms
 from experiments.prenorm_depth_alpha import _slope_with_se
 from tensor_engine import ADAM, Mono, derive_for, parameterize
@@ -25,16 +26,21 @@ from tensor_engine.validate import BASE_EPS, _inputs
 D = torch.float64
 BASE = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
 T = 4
+CORNERS = ("derived", "unit")
 KNOWN_ISSUE = "degenerate: softmax probs"   # the derived L^-1/2 score read (hdepth_one_step.md, "is real")
 COLUMNS = ("sup", "sup_length", "suffix_median", "suffix_max", "endpoint", "attn_branch", "mlp_branch", "attn_pre",
            "mlp_pre")
 
 
-def build(width: int, depth: int, seed: int, base_lr: float):
+def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "derived"):
     """The shipped alpha = 1/2 normalised transformer at d_model ``width`` (heads grow with it), its Adam groups, one
-    sequence of T random tokens and random targets."""
+    sequence of T random tokens and random targets. ``corner``: the derived Q/K gains or unit gains (both derived by
+    the engine; hdepth_one_step.md, "The L^-1/2 score read at alpha = 1/2 is real")."""
+    if corner not in CORNERS:
+        raise ValueError(f"unknown corner {corner!r}")
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
-    derivation = derive_for(graph, ADAM)
+    unit = {op.param.name: Mono.of() for op in gain_ops(graph)} if corner == "unit" else {}
+    derivation = derive_for(graph, ADAM, init=unit or None)
     unexpected = [issue for issue in derivation.issues if not issue.startswith(KNOWN_ISSUE)]
     if unexpected:
         raise RuntimeError("; ".join(unexpected))
@@ -170,9 +176,9 @@ def null_measure(width: int, depth: int, seed: int, kind: str, intervals: bool):
     return (interval_sup(maps)[0] if intervals else math.nan), max(suffixes), suffixes[0]
 
 
-def run_case(width: int, depth: int, seed: int, base_lr: float, steps: int, intervals: bool):
+def run_case(width: int, depth: int, seed: int, base_lr: float, steps: int, intervals: bool, corner: str):
     """``COLUMNS`` at init and after each of ``steps`` Adam steps on the shipped path."""
-    model, inputs, targets, groups = build(width, depth, seed, base_lr)
+    model, inputs, targets, groups = build(width, depth, seed, base_lr, corner)
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     rows = [measure(model, inputs, intervals)]
     for _ in range(steps):
@@ -220,6 +226,7 @@ def main():
     parser.add_argument("--depths", type=int, nargs="+", default=[4, 16, 64])
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.01, 0.1])
+    parser.add_argument("--corner", choices=CORNERS, default="derived")
     parser.add_argument("--steps", type=int, default=2)
     parser.add_argument("--max-interval-depth", type=int, default=64,
                         help="all-interval sup only up to this L (O(L^2) SVDs); suffixes at every L")
@@ -240,7 +247,7 @@ def main():
     print("width depth lr seed step " + " ".join(COLUMNS))
     for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs, args.seeds):
         for step, row in enumerate(run_case(width, depth, seed, base_lr, args.steps,
-                                            depth <= args.max_interval_depth)):
+                                            depth <= args.max_interval_depth, args.corner)):
             print(width, depth, base_lr, seed, step, " ".join(f"{v:.6g}" for v in row), flush=True)
 
 
