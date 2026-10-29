@@ -94,7 +94,7 @@ def test_preflight_fails_when_the_disk_is_too_small(release, monkeypatch):
     monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * GIB))
     problems = _fails()
     assert len(problems) == 1
-    assert "10 GiB free" in problems[0] and "in-flight checkpoints on 8 nodes" in problems[0]
+    assert "10 GiB filesystem free space (quota not checked)" in problems[0] and "in-flight checkpoints on 8 nodes" in problems[0]
     assert "tokens" not in problems[0]    # the shards already exist
 
 
@@ -196,6 +196,7 @@ def test_pip_installs_are_pinned_binary_only_and_cannot_replace_torch():
     assert not any(pin.startswith(("torch", "numpy")) for pin in pins)    # the module provides them
     setup = (SLURM / "setup_env.sh").read_text()
     assert "--only-binary :all: -c \"$constraints\" -r" in setup and "--no-deps" in setup
+    assert setup.count("-m venv --clear --system-site-packages") == 2    # a rerun never mixes two Pythons in one venv
     definition = (SLURM / "release.def").read_text()
     assert "From: nvcr.io/nvidia/pytorch@sha256:" in definition
     assert "-c /tmp/constraints.txt -r /opt/requirements.txt" in definition

@@ -242,19 +242,28 @@ def test_requeue_cap_covers_the_longest_planned_run():
 def test_run_sbatch_skips_a_completed_run_and_drops_only_a_finished_runs_checkpoint(cluster, tmp_path, finished):
     task_list, run = _run_list(tmp_path)
     (run / "ckpt" / "step_10").mkdir(parents=True)    # left by a kill between final.json and the pruning
-    (run / "final.json").write_text(json.dumps({"finished": finished}))
+    (run / "final.json").write_text(json.dumps({"diverged": None if finished else 3}))
     result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
     assert result.returncode == 0, result.stderr
     assert _calls(cluster) == []
     assert (run / "ckpt").exists() is not finished    # a diverged run keeps its checkpoint for inspection
 
 
-def test_run_sbatch_fails_on_a_final_json_without_the_finished_field(cluster, tmp_path):
+def test_run_sbatch_prunes_a_bench_oom_final_json_like_the_trainer(cluster, tmp_path):
     task_list, run = _run_list(tmp_path)
     (run / "ckpt").mkdir(parents=True)
-    (run / "final.json").write_text("{}")
+    (run / "final.json").write_text(json.dumps({"finished": False, "oom": True, "steps": 0}))    # no diverged field
     result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
-    assert result.returncode == 1 and "KeyError: 'finished'" in result.stderr
+    assert result.returncode == 0, result.stderr
+    assert not (run / "ckpt").exists() and _calls(cluster) == []
+
+
+def test_run_sbatch_fails_on_an_unreadable_final_json(cluster, tmp_path):
+    task_list, run = _run_list(tmp_path)
+    (run / "ckpt").mkdir(parents=True)
+    (run / "final.json").write_text("{")
+    result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
+    assert result.returncode == 1 and "JSONDecodeError" in result.stderr
     assert (run / "ckpt").exists() and _calls(cluster) == []
 
 
@@ -509,6 +518,20 @@ def test_batch_jobs_name_a_missing_task_list(cluster, tmp_path, script):
     assert "task list not found" in result.stderr and "missing.list" in result.stderr
 
 
+@pytest.mark.parametrize("script", ["run.sbatch", "pack.sbatch"])
+def test_batch_jobs_stop_at_a_failing_env_sh(cluster, tmp_path, script):
+    task_list, _ = _run_list(tmp_path)
+    submit = tmp_path / "submit"
+    slurm = _fake_env_sh(submit, tmp_path / "root")
+    (slurm / "env.sh").write_text('echo "env broke" >&2\nreturn 1\n')
+    result = subprocess.run(
+        [shutil.which("bash"), str(slurm / script), str(task_list)], text=True, capture_output=True, cwd=tmp_path,
+        env={**cluster["env"], "SLURM_SUBMIT_DIR": str(submit), "SLURM_JOB_ID": "5", "SLURM_JOB_NUM_NODES": "2"},
+    )
+    assert result.returncode == 1 and result.stderr.strip() == "env broke"
+    assert _calls(cluster) == []
+
+
 def test_compute_jobs_are_offline_and_the_login_node_is_not(cluster, tmp_path, module_stub):
     report = 'echo "${HF_HUB_OFFLINE-unset} ${TRANSFORMERS_OFFLINE-unset} ${HF_DATASETS_OFFLINE-unset}"'
     inside = _source_env(cluster, tmp_path, module_stub, "set -eu", report, SLURM_JOB_ID="5", SLURM_SUBMIT_DIR=str(ROOT))
@@ -524,3 +547,4 @@ def test_env_stages_the_p06_inputs_where_prefetch_fills_them(cluster, tmp_path, 
                          HF_HOME="/home/me/.cache/huggingface", TE_DATA="/home/me/data")
     outside = _source_env(cluster, tmp_path, module_stub, "set -eu", report)
     assert inside.stdout.strip() == outside.stdout.strip() == expected, inside.stderr + outside.stderr
+    assert str(tmp_path / "root" / "data") not in expected    # the release token directory is never the P0.6 one

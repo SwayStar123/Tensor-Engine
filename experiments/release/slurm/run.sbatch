@@ -39,7 +39,7 @@ finish() {
 }
 
 main() {
-    source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
+    source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh" || return 1
     source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
     local list=${1:?usage: run.sbatch LIST} config run pid code index finished
     [[ -f $list ]] || { echo "task list not found: $list (stage1b.sh / advance.sh write it)" >&2; return 1; }
@@ -47,8 +47,8 @@ main() {
     config=$(sed -n "$((index + 1))p" "$list")
     [[ -n $config ]] || { echo "no config for array index $index in $list" >&2; return 1; }
     run=$RELEASE_ROOT/runs/$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$config")
-    if [[ -f $run/final.json ]]; then    # a kill while the trainer pruned leaves ckpt/; diverged runs keep theirs
-        finished=$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["finished"])' "$run/final.json") || return 1
+    if [[ -f $run/final.json ]]; then    # a kill while the trainer pruned leaves ckpt/; train._prune's predicate: not diverged
+        finished=$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("diverged") is None)' "$run/final.json") || return 1
         [[ $finished == True ]] && rm -rf "$run/ckpt"
         return 0
     fi

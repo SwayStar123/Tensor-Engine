@@ -168,7 +168,7 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
     }
     initial.zero_grad(set_to_none=True)
 
-    monkeypatch.setattr(train, "_drop_checkpoints", lambda run: None)    # the trained weights are read back below
+    monkeypatch.setattr(train, "_prune", lambda run, final: None)    # the trained weights are read back below
     assert train_main(path) == 0
     rows = _records(tmp_path, cfg.name, "train")
     assert rows and all(math.isfinite(row["loss"]) for row in rows)
@@ -802,10 +802,44 @@ def test_a_checkpoint_syncs_the_log_it_records_and_what_the_resume_reads(tmp_pat
         synced.append(target)
         original(target)
 
+    written = []
+    original_write = train._write_durable
+
+    def recording_write(target, text):
+        written.append(target)
+        original_write(target, text)
+
     monkeypatch.setattr(train, "_sync", recording_sync)
+    monkeypatch.setattr(train, "_write_durable", recording_write)
     assert train_main(path) == 3
     assert synced.index(run / "log.jsonl") < synced.index(run / "ckpt" / "step_1.tmp")    # before its size is recorded
     assert {run / "ckpt", run / "ckpt" / "step_1.tmp", run / "ckpt" / "step_1.tmp" / "rng_0.pt"} <= set(synced)
+    assert {run / "ckpt" / "step_1.tmp" / "meta.json", run / "ckpt" / "manifest.json.tmp"} <= set(written)
+
+
+def test_final_json_is_written_after_the_log_it_summarises_is_durable(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "final-durable", tokens=2 * 8 * 128)
+    run = tmp_path / "runs" / cfg.name
+    events = []
+    original_sync, original_write = train._sync, train._write_durable
+    monkeypatch.setattr(train, "_sync", lambda target: (events.append(target), original_sync(target)))
+    monkeypatch.setattr(train, "_write_durable", lambda target, text: (events.append(target), original_write(target, text)))
+    assert train_main(path) == 0
+    assert max(i for i, target in enumerate(events) if target == run / "log.jsonl") < events.index(run / "final.json.tmp")
+
+
+def test_a_timer_checkpoint_on_the_last_step_is_not_saved_again_as_final(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "timer-last", tokens=2 * 8 * 128, ckpt_minutes=1e-9, eval_every=0)
+    saved = []
+    original = train._save
+    monkeypatch.setattr(train, "_save", lambda directory, model, optimizer, step, *args: (saved.append(step), original(directory, model, optimizer, step, *args)))
+    assert train_main(path) == 0
+    assert saved == [1, 2]
+    assert [(row["reason"], row["step"]) for row in _records(tmp_path, cfg.name, "ckpt")] == [("timer", 1), ("timer", 2)]
 
 
 @pytest.mark.parametrize(
@@ -854,7 +888,9 @@ def test_a_diverged_run_keeps_its_checkpoints_for_diagnosis(tmp_path, monkeypatc
     assert train_main(path) == 0
     assert json.loads((run / "final.json").read_text())["diverged"] > 0
     assert (run / "ckpt" / "manifest.json").exists()
-    assert train_main(path) == 0    # a rerun of the finished run does not prune them either
+    assert len(json.loads((run / "ckpt" / "manifest.json").read_text())["checkpoints"]) == 1    # the newest only
+    assert [path.name for path in (run / "ckpt").glob("step_*")] == json.loads((run / "ckpt" / "manifest.json").read_text())["checkpoints"]
+    assert train_main(path) == 0    # a rerun of the finished run does not prune it either
     assert (run / "ckpt" / "manifest.json").exists()
 
 

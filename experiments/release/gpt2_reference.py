@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+from pathlib import Path
 import numpy as np
 import torch
 from torch.nn import functional as F
@@ -75,10 +76,10 @@ def evaluate(source, data, variant, device, micro_seqs=16):
     manifest = json.loads((data / "manifest.json").read_text())
     if manifest["tokenizer"] != "gpt2":
         raise ValueError(f"data tokenized with {manifest['tokenizer']!r}; the GPT-2 reference needs 'gpt2'")
-    (config,) = sweep.generate(variant, "2", "parity", data)
+    (config,) = sweep.generate(variant, "2", "parity", Path("/nonexistent"))    # no results: the parity config is generated, not read
     seq = config["seq"]
     shards = Shards(data, "test")
-    world = 4 * config["nodes"]    # the parity run's final eval drops the windows beyond a multiple of its world
+    world = sweep.GPUS_PER_NODE * config["nodes"]    # the parity run's final eval drops the windows beyond a multiple of its world
     windows = sorted(
         window
         for rank in range(world)

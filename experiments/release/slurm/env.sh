@@ -40,7 +40,7 @@ if [[ -n ${SLURM_JOB_ID:-} ]]; then    # compute nodes have no internet; only th
     export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1
 fi
 export HF_HOME=$RELEASE_ROOT/cache/hf
-export TE_DATA=$RELEASE_ROOT/data TE_BASES=$RELEASE_ROOT/bases    # P0.6 inputs (p06_jupiter.staged_inputs)
+export TE_DATA=$RELEASE_ROOT/p06/data TE_BASES=$RELEASE_ROOT/p06/bases    # P0.6 inputs, apart from the release tokens in data/
 export TORCHINDUCTOR_CACHE_DIR=$RELEASE_ROOT/cache/inductor
 export TRITON_HOME=$RELEASE_ROOT/cache/triton
 export PYTHONPATH=$REPO${PYTHONPATH:+:$PYTHONPATH}

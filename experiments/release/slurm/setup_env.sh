@@ -3,9 +3,9 @@ set -euo pipefail
 repo=$(git rev-parse --show-toplevel) || { echo "run setup_env.sh from the repository" >&2; exit 1; }
 source "$repo/experiments/release/slurm/env.sh"
 if [[ -n ${RELEASE_CONTAINER:-} ]]; then
-    apptainer exec "$RELEASE_CONTAINER" python -m venv --system-site-packages "$RELEASE_VENV"
+    apptainer exec "$RELEASE_CONTAINER" python -m venv --clear --system-site-packages "$RELEASE_VENV"
 else
-    python -m venv --system-site-packages "$RELEASE_VENV"
+    python -m venv --clear --system-site-packages "$RELEASE_VENV"
 fi
 # pip may not replace the module's torch or numpy (a CPU or x86 wheel would shadow them); a conflict fails here instead
 constraints=$(mktemp)

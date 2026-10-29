@@ -519,6 +519,15 @@ def test_gate_1b2_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
 
 
+def test_a_bench_run_resumed_in_its_last_steps_has_no_throughput_and_fails_the_gate_without_crashing(tmp_path):
+    _write_bench_matrix(tmp_path, variants=("small",))
+    for path in (tmp_path / "runs").glob("*/final.json"):
+        row = json.loads(path.read_text())
+        path.write_text(json.dumps({**row, "tokens_per_s": None, "mfu": None}))    # what train.py writes for a late resume
+    assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
+    collect.collect("1b", tmp_path)
+
+
 def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path):
     _write_bench_matrix(tmp_path)
     rows = list((tmp_path / "runs").glob("*/final.json"))

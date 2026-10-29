@@ -161,8 +161,8 @@ def _bench_calibration(runs):
             and row.get("steps", 0) >= 60
             and row.get("max_mem_gb") is not None
             and row["max_mem_gb"] <= 88
-            and row.get("tokens_per_s", 0) > 0
-            and row.get("mfu", 0) > 0
+            and (row.get("tokens_per_s") or 0) > 0    # None: a job resumed in its last steps measured none
+            and (row.get("mfu") or 0) > 0
         ]
         if not candidates:
             return "FAIL", {}

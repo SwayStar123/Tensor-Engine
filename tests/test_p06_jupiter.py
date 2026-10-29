@@ -1,6 +1,8 @@
+import hashlib
 import json
 import math
 import shlex
+import tarfile
 from pathlib import Path
 import pytest
 
@@ -530,6 +532,7 @@ def test_write_tasks_refuses_a_task_that_cannot_finish_in_the_job(tmp_path, monk
     monkeypatch.setitem(p06.RUN_HOURS, ("rank", "width"), 12.0)
     with pytest.raises(ValueError, match="exceeds"):
         p06.write_tasks(tmp_path, ("rank",))
+    assert not (tmp_path / "p06_rank.txt").exists()    # no task file for a stage that must not be submitted
 
 
 def test_missing_release_root_names_the_variable(monkeypatch):
@@ -562,20 +565,60 @@ def _release_env(monkeypatch, root):
         monkeypatch.setenv(name, str(path))
 
 
+def _write_cifar(directory):
+    directory.mkdir(parents=True)
+    for name in p06.CIFAR_FILES:
+        (directory / name).touch()
+
+
+def _fake_cifar_archive(tmp_path):
+    source = tmp_path / "src/cifar-10-batches-py"
+    _write_cifar(source)
+    archive = tmp_path / "cifar.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(source, arcname="cifar-10-batches-py")
+    return archive
+
+
+def _prefetch_with_archive(tmp_path, monkeypatch, archive):
+    from experiments import tinystories, xarch_common as xc
+    _release_env(monkeypatch, tmp_path / "root")
+    monkeypatch.setattr(xc, "BASES", tmp_path / "root/p06/bases")
+    monkeypatch.setattr(tinystories, "path", lambda: "present")
+    monkeypatch.setattr(xc, "dataset", lambda name: None)
+    monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: (str(archive), None))
+    return xc
+
+
+def test_prefetch_treats_a_partially_extracted_cifar_as_absent_and_verifies_the_archive(tmp_path, monkeypatch):
+    archive = _fake_cifar_archive(tmp_path)
+    xc = _prefetch_with_archive(tmp_path, monkeypatch, archive)
+    (xc.data_root() / "cifar-10-batches-py").mkdir(parents=True)
+    (xc.data_root() / "cifar-10-batches-py/data_batch_1").touch()    # a killed extraction
+    with pytest.raises(RuntimeError, match="expected c58f30108f718f92721af3b95e74349a"):
+        p06.prefetch()
+    monkeypatch.setattr(p06, "CIFAR_MD5", hashlib.md5(archive.read_bytes()).hexdigest())
+    p06.prefetch()
+    assert all((xc.data_root() / "cifar-10-batches-py" / name).is_file() for name in p06.CIFAR_FILES)
+
+
 def test_prefetch_downloads_only_what_is_missing_and_reports_bases(tmp_path, monkeypatch, capsys):
     from experiments import tinystories, xarch_common as xc
     _release_env(monkeypatch, tmp_path)
-    monkeypatch.setattr(xc, "BASES", tmp_path / "bases")
-    (tmp_path / "data/cifar-10-batches-py").mkdir(parents=True)
+    monkeypatch.setattr(xc, "BASES", tmp_path / "p06/bases")
+    _write_cifar(tmp_path / "p06/data/cifar-10-batches-py")
     monkeypatch.setattr(tinystories, "path", lambda: "present")
     monkeypatch.setattr(xc, "dataset", lambda name: None)
     monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: pytest.fail("cifar re-downloaded"))
     assert p06.prefetch() == 1
-    assert ("source experiments/release/slurm/env.sh && '/scratch/my venv/bin/python' -m experiments.xarch_pretrain "
-            "--widths 256,512,1024 --depth 4") in capsys.readouterr().out
-    (tmp_path / "bases").mkdir()
+    (hint,) = capsys.readouterr().out.splitlines()
+    command, wrapped = hint.split(" --wrap ")
+    assert command.endswith("sbatch --account=$ACCOUNT --partition=booster --gres=gpu:1 --time=12:00:00")    # a GPU node
+    assert shlex.split(wrapped) == ["source experiments/release/slurm/env.sh && '/scratch/my venv/bin/python' "
+                                    "-m experiments.xarch_pretrain --widths 256,512,1024 --depth 4"]
+    (tmp_path / "p06/bases").mkdir()
     for width in (256, 512, 1024):
-        (tmp_path / f"bases/gpt_w{width}_d4.pt").touch()
+        (tmp_path / f"p06/bases/gpt_w{width}_d4.pt").touch()
     assert p06.prefetch() == 0
 
 
