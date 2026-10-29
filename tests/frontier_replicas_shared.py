@@ -1,21 +1,23 @@
-"""Helpers of the frontier-replica test files (`tests/test_frontier_replicas*.py`): the traces and derivations cached
-per process (no consumer mutates them) and the checks that run per model. Each file owns the cases whose derivation
-it caches."""
+"""Helpers of the frontier-replica test files (`tests/test_frontier_replicas*.py`).
+
+One file would take over an hour, and `--dist loadfile` runs a file on one worker, so the frontier derivations (minutes
+each) are split over files; the traces and derivations are cached per process (no consumer mutates them), so each
+(model, optimizer) is derived in one file. `shard` assigns a case, or a model, to the file that runs it (`SHARDS`;
+anything unlisted runs in the main file `test_frontier_replicas.py`), and `define_tests` defines each file's per-case
+tests from `CASES` / `REPLICAS`, so every case runs in exactly one file."""
 import functools
 
+import pytest
 import torch
 
 from tensor_engine import derive_for
-from tensor_engine.exponents import Mono, ray_label
+from tensor_engine.exponents import ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.model_zoo.torch_models import Llama
 from tensor_engine.parameterize import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REPLICAS
-
-F = Mono.of
 
 
 @functools.cache
@@ -37,20 +39,25 @@ def rules(model, optimizer):
 STREAM = "stream:ancestors:-;outputs:1:write:"
 
 
-def _llama():
-    return trace(lambda width: Llama(width, block_size=8),
-                 lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                 axes={"width": (32, 64)})
-
-
-def _key(*, side, fan_in, fan_out, tail, paths=("",)):
-    return ("position:hidden", f"side:{side}", f"fan_in:{fan_in}", f"fan_out:{fan_out}", "vector:false",
-            "group:const", *(f"{STREAM}{tail}:{path}" for path in paths))
-
-
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
 CASES = cases()
+
+# (model, optimizer) -> file suffix for a derivation case; (model, None) -> file suffix for the model's trace-level tests
+SHARDS = {
+    **{("deepseek_v4", o): "deepseek_v4_adam_muon" for o in ("adam", "muon", None)},
+    **{("deepseek_v4", o): "deepseek_v4_dual_hyperp" for o in ("dual", "hyperp")},
+    **{("deepseek_v41", o): "deepseek_v41_adam" for o in ("adam", None)},
+    **{("deepseek_v41", o): "deepseek_v41_muon" for o in ("muon", "deepseek_v41")},
+    ("deepseek_v41", "dual"): "deepseek_v41_dual",
+    **{("kimi_k3", o): "kimi_k3" for o in ("adam", "muon", "dual", "hyperp", "moonlight", None)},
+    **{("kimi_k3_residual", o): "kimi_k3_residual" for o in ("adam", "muon", "dual", None)},
+}
+MHC_PAIRS = [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")]
+
+
+def shard(model, optimizer=None):
+    return SHARDS.get((model, optimizer), "main")
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
@@ -140,8 +147,7 @@ def check_replica_issues(model, optimizer):
         kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "coupled-rule evaluation failed" in note
                 and note.endswith("per-axis product kept, joint optimality is not checked")}
         assert kept == {f"mu[{name}]" for name in routers}
-    names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
-        **REPLICAS[model].defaults).named_parameters())}
+    names = {traced(model).engine_name(n) for n, _ in REPLICAS[model].build(**REPLICAS[model].defaults).named_parameters()}
     assert set(r) == names
 
 
@@ -201,3 +207,39 @@ def check_liveness_matches_the_replica_modules_gradients(model):
     zero = {name for name, p in net.named_parameters()
             if p.grad is None or p.grad.abs().max() <= (1e-6 * top if f"{t.engine_name(name)}__0" in live.invariant else 0)}
     assert {t.engine_name(name) for name in zero} == {key.rsplit("__", 1)[0] for key in live.dead}
+
+
+def define_tests(namespace, name):
+    """Define in the test module ``namespace`` the per-case tests of the cases `shard` assigns to ``name``."""
+    def add(test, argnames, values, key):
+        chosen = [value for value in values if shard(*key(value)) == name]
+        if chosen:
+            namespace[test.__name__] = pytest.mark.parametrize(argnames, chosen)(test)
+
+    def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
+        check_replica_issues(model, optimizer)
+
+    def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
+        check_sinkhorn_reads(model, optimizer)
+
+    def test_moe_replica_runs_and_traces_along_each_axis(model):
+        check_moe_replica_runs_and_traces_along_each_axis(model)
+
+    def test_liveness_matches_the_replica_modules_gradients(model):
+        check_liveness_matches_the_replica_modules_gradients(model)
+
+    def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
+        check_mhc_first_block_gates_are_null(model, prefix)
+
+    def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
+        check_mhc_first_block_logits_are_not_copy_symmetric(model, prefix)
+
+    for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
+                 test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):
+        add(test, "model,optimizer", CASES, lambda case: case)
+    add(test_moe_replica_runs_and_traces_along_each_axis, "model", sorted(set(REPLICAS) - {"kimi_kda"}),
+        lambda model: (model,))
+    add(test_liveness_matches_the_replica_modules_gradients, "model", sorted(REPLICAS), lambda model: (model,))
+    for test in (test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry,
+                 test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric):
+        add(test, "model, prefix", MHC_PAIRS, lambda pair: (pair[0],))

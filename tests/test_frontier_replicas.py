@@ -2,9 +2,7 @@
 along width, depth and experts and derive with no issues under every optimizer, and the rules the findings quote
 (docs/findings.md, 2026-10-03 "Frontier architectures") hold. This file holds the cheap checks, the delta-rule-only
 replica and the role / gate structure on small models; the frontier derivations are split over
-`test_frontier_replicas_<model>_<optimizers>.py` so each is derived in one file.
-
-"""
+`test_frontier_replicas_<model>_<optimizers>.py` so each is derived in one file."""
 
 import pytest
 import torch
@@ -24,6 +22,9 @@ from experiments.models import deepseek, kimi
 from tests.references import KIMI_K2_MLA_QK_CLIP
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import STREAM, traced
+
+
+shared.define_tests(globals(), "main")
 
 
 class _RoleReplica(nn.Module):
@@ -385,23 +386,4 @@ def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
     assert response[0] > 1e-8 and all(later < 1e-2 * earlier for earlier, later in zip(response, response[1:]))
     assert response[-1] > 1e-18
 
-
-@pytest.mark.parametrize("model", ['kimi_kda'])
-def test_liveness_matches_the_replica_modules_gradients(model):
-    shared.check_liveness_matches_the_replica_modules_gradients(model)
-
-
-PAIRS = [("kimi_kda", "adam"),
-         ("kimi_kda", "muon"),
-         ("kimi_kda", "dual")]
-
-
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
-    shared.check_replica_issues(model, optimizer)
-
-
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
-    shared.check_sinkhorn_reads(model, optimizer)
 

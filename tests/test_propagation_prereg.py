@@ -15,7 +15,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import DATA, DERIVED, FRONTIER_FROZEN, OLD, check_derived_frozen
+from tests.propagation_prereg_shared import DATA, DERIVED, OLD, define_frozen_test
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -197,10 +197,7 @@ def _at(value, path):
     return value
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k not in FRONTIER_FROZEN])
-def test_derived_predictions_are_frozen(key):
-    check_derived_frozen(key)
+define_frozen_test(globals(), "main")
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))

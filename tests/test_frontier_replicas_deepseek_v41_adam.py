@@ -3,7 +3,6 @@
 import copy
 from fractions import Fraction
 
-import pytest
 import torch
 
 from tensor_engine import ADAM, Exposure, Mono, TrainingScale, derive_for, export_rules
@@ -11,44 +10,26 @@ from tensor_engine.frontend import trace
 from tensor_engine.parameterize import parameterize
 from tensor_engine.roles import parameter_roles
 from tensor_engine.sde import schedule
+from tensor_engine.model_zoo.torch_models import Llama
 
 from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek
 from tests import frontier_replicas_shared as shared
-from tests.frontier_replicas_shared import STREAM, _key, _llama, rules, traced
+from tests.frontier_replicas_shared import STREAM, rules, traced
 
 
-PAIRS = [("deepseek_v41", "adam")]
+shared.define_tests(globals(), "deepseek_v41_adam")
 
 
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
-    shared.check_replica_issues(model, optimizer)
+def _llama():
+    return trace(lambda width: Llama(width, block_size=8),
+                 lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                 axes={"width": (32, 64)})
 
 
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
-    shared.check_sinkhorn_reads(model, optimizer)
-
-
-@pytest.mark.parametrize("model", ["deepseek_v41"])
-def test_moe_replica_runs_and_traces_along_each_axis(model):
-    shared.check_moe_replica_runs_and_traces_along_each_axis(model)
-
-
-@pytest.mark.parametrize("model", ["deepseek_v41"])
-def test_liveness_matches_the_replica_modules_gradients(model):
-    shared.check_liveness_matches_the_replica_modules_gradients(model)
-
-
-@pytest.mark.parametrize("model, prefix", [("deepseek_v41", "enc.0.attn.hc")])
-def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
-    shared.check_mhc_first_block_gates_are_null(model, prefix)
-
-
-@pytest.mark.parametrize("model, prefix", [("deepseek_v41", "enc.0.attn.hc")])
-def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
-    shared.check_mhc_first_block_logits_are_not_copy_symmetric(model, prefix)
+def _key(*, side, fan_in, fan_out, tail, paths=("",)):
+    return ("position:hidden", f"side:{side}", f"fan_in:{fan_in}", f"fan_out:{fan_out}", "vector:false",
+            "group:const", *(f"{STREAM}{tail}:{path}" for path in paths))
 
 
 def test_deepseek_v41_rules_export_the_exposure_the_clocks_use():

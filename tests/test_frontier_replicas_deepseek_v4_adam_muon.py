@@ -1,5 +1,4 @@
 """DeepSeek-V4 replica: the Adam and Muon derivations and its trace structure (see `test_frontier_replicas.py`)."""
-import pytest
 
 from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek
@@ -7,38 +6,7 @@ from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import traced
 
 
-PAIRS = [("deepseek_v4", "adam"),
-         ("deepseek_v4", "muon")]
-
-
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
-    shared.check_replica_issues(model, optimizer)
-
-
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
-    shared.check_sinkhorn_reads(model, optimizer)
-
-
-@pytest.mark.parametrize("model", ["deepseek_v4"])
-def test_moe_replica_runs_and_traces_along_each_axis(model):
-    shared.check_moe_replica_runs_and_traces_along_each_axis(model)
-
-
-@pytest.mark.parametrize("model", ["deepseek_v4"])
-def test_liveness_matches_the_replica_modules_gradients(model):
-    shared.check_liveness_matches_the_replica_modules_gradients(model)
-
-
-@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc")])
-def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
-    shared.check_mhc_first_block_gates_are_null(model, prefix)
-
-
-@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc")])
-def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
-    shared.check_mhc_first_block_logits_are_not_copy_symmetric(model, prefix)
+shared.define_tests(globals(), "deepseek_v4_adam_muon")
 
 
 def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():

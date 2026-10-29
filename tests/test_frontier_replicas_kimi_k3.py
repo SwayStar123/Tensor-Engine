@@ -1,35 +1,14 @@
 """Kimi K3 replica: the derivation under every optimizer assignment (see `test_frontier_replicas.py`)."""
-import pytest
+
+from tensor_engine import Mono
 
 from tests import frontier_replicas_shared as shared
-from tests.frontier_replicas_shared import F, rules
+from tests.frontier_replicas_shared import rules
+
+F = Mono.of
 
 
-PAIRS = [("kimi_k3", "adam"),
-         ("kimi_k3", "muon"),
-         ("kimi_k3", "dual"),
-         ("kimi_k3", "hyperp"),
-         ("kimi_k3", "moonlight")]
-
-
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
-    shared.check_replica_issues(model, optimizer)
-
-
-@pytest.mark.parametrize("model,optimizer", PAIRS)
-def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
-    shared.check_sinkhorn_reads(model, optimizer)
-
-
-@pytest.mark.parametrize("model", ["kimi_k3"])
-def test_moe_replica_runs_and_traces_along_each_axis(model):
-    shared.check_moe_replica_runs_and_traces_along_each_axis(model)
-
-
-@pytest.mark.parametrize("model", ["kimi_k3"])
-def test_liveness_matches_the_replica_modules_gradients(model):
-    shared.check_liveness_matches_the_replica_modules_gradients(model)
+shared.define_tests(globals(), "kimi_k3")
 
 
 def test_rms_matched_muon_does_not_transfer_across_width_on_its_own():
