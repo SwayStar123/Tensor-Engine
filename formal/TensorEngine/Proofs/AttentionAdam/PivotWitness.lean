@@ -238,106 +238,109 @@ lemma base_le_bo (t : ℕ) {m : ℕ} (hm : m ≤ 11 + 10 * t) : base S d m ≤ i
 
 /-! ### The transposed pivots -/
 
-/-- **The transposed pivot of W_O at step t + 1 is nonzero** when ℓ'_p(f_tp) ≠ 0 at the last position p with
-    ℓ'_p(f_tp) ≠ 0, given the forward pivot at (t, p). -/
-lemma pivot_bo_succ (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) {t : ℕ}
-    {p : Fin S} (hdl : c.dl p (momLim c T (.fm t p)) ≠ 0) (hlast : ∀ p', p < p' → c.dl p' (momLim c T (.fm t p')) = 0)
-    (hK : idx (.bo (t + 1) : Slot S d) < K S d T) (hfo : pPiv c T (idx (.fo t p : Slot S d))) :
-    pPiv c T (idx (.bo (t + 1) : Slot S d)) := by
-  have hφ := jointPL_idealPhi hc (outerPL_star T hc)
-  set u := idx (.bo (t + 1) : Slot S d)
-  have hju : idx (.fo t p : Slot S d) < u := idx_lt_idx (by simp only [Slot.major]; omega)
-  set j : Fin u := ⟨_, hju⟩
-  set L := GenX.pg (pTh c T u) 0 j j
-  have hL : L ≠ 0 := slope_ne hφ hju hfo
-  set z₀ : Fin u → ℝ := 0
-  set R₀ := pRow c T u z₀
+/-- Moving a row coordinate from base(8 + 10 t) on moves the step-t readout gradient by Σ_p ℓ'_p(f_tp) ΔŶ_tp. -/
+lemma gvR_update {u : ℕ} (t : ℕ) (ξ : Fin u → ℝ) (j : Fin u) (hj : base S d (8 + 10 * t) ≤ j) (x : ℝ) :
+    gvR c (pRow c T u (Function.update ξ j x))
+        (idealZ c (Ostar c T) (pRow c T u (Function.update ξ j x)) (pMom c T u)) t
+      = gvR c (pRow c T u ξ) (idealZ c (Ostar c T) (pRow c T u ξ) (pMom c T u)) t
+        + ∑ p, c.dl p (pMom c T u (idx (.fm t p : Slot S d)))
+          * (pRow c T u (Function.update ξ j x) (idx (.fo t p : Slot S d)) - pRow c T u ξ (idx (.fo t p : Slot S d))) := by
+  have hA := (row_agree (c := c) (T := T) ξ j x).mono hj
+  have hZ := (z_agree (c := c) (T := T) ξ j x).mono hj
+  simp only [gvR, fR, yR, z_fm, ← sum_add_distrib]
+  refine sum_congr rfl fun p _ => ?_
+  rw [z_zf, z_zf, oHist_congr (.fwd 3 p) t (hA.mono (base_mono (by omega))) (hZ.mono (base_mono (by omega)))]
+  ring
+
+/-- **The transposed pivot of W_O at step t + 1 is nonzero when the step-t readout gradient moves**: some row ξ and
+    coordinate j from base(8 + 10 t) on with x ↦ gvR(ξ[j ↦ x]) t affine of nonzero slope (η ≠ 0, 0 ≤ β₁ < 1). The
+    transposed inputs v_0, ..., v_t do not read j, and v_(t+1) = v_0 − η (C + adS(g_0, ..., g_t)) moves with the sign
+    of the newest entry g_t. -/
+lemma pivot_bo_move (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) {t : ℕ}
+    {u : ℕ} (hu : idx (.bo (t + 1) : Slot S d) = u) (hK : u < K S d T) (ξ : Fin u → ℝ) (j : Fin u)
+    (hj : base S d (8 + 10 * t) ≤ j) {sl : ℝ} (hsl : sl ≠ 0)
+    (hg : ∀ x, gvR c (pRow c T u (Function.update ξ j x))
+        (idealZ c (Ostar c T) (pRow c T u (Function.update ξ j x)) (pMom c T u)) t
+      = gvR c (pRow c T u ξ) (idealZ c (Ostar c T) (pRow c T u ξ) (pMom c T u)) t + sl * (x - ξ j)) :
+    pPiv c T u := by
+  set R₀ := pRow c T u ξ
   set Z₀ := idealZ c (Ostar c T) R₀ (pMom c T u)
-  set W := Z₀ (idx (.zf 3 t p : Slot S d))
-  set b := c.dl p (pMom c T u (idx (.fm t p : Slot S d))) with hbdef
-  -- moving the G-var Ŷ_tp to η W + σ makes the newest readout gradient C + b σ
-  set ξ : ℝ → Fin u → ℝ := fun σ => Function.update z₀ j ((c.adam.η * W + σ - R₀ j) / L)
-  have hR : ∀ σ, pRow c T u (ξ σ) j = c.adam.η * W + σ := fun σ => by
-    simp only [ξ]
-    rw [row_update_self, show z₀ j = 0 from rfl, sub_zero, mul_div_cancel₀ _ hL]
-    ring
-  have hA : ∀ σ, Agree (base S d (8 + 10 * t)) (pRow c T u (ξ σ)) R₀ := fun σ =>
-    (row_agree z₀ j _).mono (base_le_fo t le_rfl p)
-  have hZ : ∀ σ, Agree (base S d (8 + 10 * t)) (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) Z₀ :=
-    fun σ => (z_agree z₀ j _).mono (base_le_fo t le_rfl p)
+  set ξ' : ℝ → Fin u → ℝ := fun x => Function.update ξ j x
+  have hA : ∀ x, Agree (base S d (8 + 10 * t)) (pRow c T u (ξ' x)) R₀ := fun x => (row_agree ξ j x).mono hj
+  have hZ : ∀ x, Agree (base S d (8 + 10 * t)) (idealZ c (Ostar c T) (pRow c T u (ξ' x)) (pMom c T u)) Z₀ :=
+    fun x => (z_agree ξ j x).mono hj
   -- the earlier transposed inputs v_0, ..., v_t do not move
-  have hX : ∀ σ σ' (s : Fin u), cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) u →
+  have hX : ∀ x x' (s : Fin u), cls (aMat S d T) (aTr S d) s = cls (aMat S d T) (aTr S d) u →
       GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u s
-        (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) (ξ σ))
+        (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) (ξ' x))
       = GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u s
-        (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) (ξ σ')) := by
-    intro σ σ' s hs
+        (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) (ξ' x')) := by
+    intro x x' s hs
+    subst hu
     obtain ⟨r, hr, hsr⟩ := cls_bo hK s.isLt hs
     rw [inp_stage c T s.isLt.le, inp_stage c T s.isLt.le, hsr]
     simp only [phiRow, dec_idx, phiSlot]
     have hm : base S d (4 + 10 * r) ≤ base S d (8 + 10 * t) := base_mono (by omega)
-    rw [vR_congr c r ((hA σ).mono hm) ((hZ σ).mono hm), vR_congr c r ((hA σ').mono hm) ((hZ σ').mono hm)]
-  -- v_(t+1) = v_0 − η (C + adS(g_0, ..., g_(t−1), C' + b σ))
+    rw [vR_congr c r ((hA x).mono hm) ((hZ x).mono hm), vR_congr c r ((hA x').mono hm) ((hZ x').mono hm)]
+  -- v_(t+1) = v_0 − η (C + adS(g_0, ..., g_(t−1), g_t(x)))
   set C := ∑ s : Fin t, AdamMlp.adS c.adam (fun r : Fin (s + 1) => gvR c R₀ Z₀ r)
-  set C' := ∑ p', if p' < p then c.dl p' (fR (S := S) (d := d) Z₀ t p') * yR c R₀ Z₀ t p' else 0
-  have hg : ∀ σ (r : ℕ), r < t →
-      gvR c (pRow c T u (ξ σ)) (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) r = gvR c R₀ Z₀ r :=
-    fun σ r hr => gvR_congr c r ((hA σ).mono (base_mono (by omega))) ((hZ σ).mono (base_mono (by omega)))
-  have hfm : ∀ p', pMom c T u (idx (.fm t p' : Slot S d)) = momLim c T (.fm t p') := fun p' =>
-    pMom_eq hc hK.le _ (idx_lt_idx (by simp only [Slot.major]; omega))
-  have hgt : ∀ σ, gvR c (pRow c T u (ξ σ)) (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) t
-      = C' + b * σ := by
-    intro σ
-    have hy : ∀ p', yR c (pRow c T u (ξ σ)) (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) t p'
-        = pRow c T u (ξ σ) (idx (.fo t p' : Slot S d)) - c.adam.η * Z₀ (idx (.zf 3 t p' : Slot S d)) := fun p' => by
-      simp only [yR]
-      rw [z_zf, oHist_congr (.fwd 3 p') t ((hA σ).mono (base_mono (by omega))) ((hZ σ).mono (base_mono (by omega))),
-        ← z_zf c T R₀ 3 t p']
-    have hterm : ∀ p', c.dl p' (fR (S := S) (d := d)
-          (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) t p')
-          * yR c (pRow c T u (ξ σ)) (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) t p'
-        = (if p' < p then c.dl p' (fR (S := S) (d := d) Z₀ t p') * yR c R₀ Z₀ t p' else 0)
-          + if p' = p then b * σ else 0 := fun p' => by
-      rw [hy]
-      simp only [fR, z_fm]
-      rcases lt_trichotomy p' p with h | rfl | h
-      · rw [row_update_lt z₀ j _ (i := idx (.fo t p' : Slot S d))
-          (by simp only [idx, Slot.minor]; exact Nat.add_lt_add_left (Fin.lt_def.1 h) _)]
-        simp only [h, ↓reduceIte, h.ne, add_zero, yR]
-        rw [show Z₀ (idx (.fm t p' : Slot S d)) = pMom c T u (idx (.fm t p' : Slot S d)) from z_fm c T R₀ p']
-      · rw [show pRow c T u (ξ σ) (idx (.fo t p' : Slot S d)) = pRow c T u (ξ σ) j from rfl, hR]
-        simp only [lt_irrefl, ↓reduceIte, zero_add, b]
-        ring
-      · simp only [not_lt.2 h.le, h.ne', ↓reduceIte, add_zero, hfm, hlast p' h, zero_mul]
-    simp only [gvR, hterm, sum_add_distrib, sum_ite_eq', mem_univ, ↓reduceIte, C']
-  have hv : ∀ σ, GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u u
-      (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) (ξ σ))
-      = R₀ (idx (.rd : Slot S d)) - c.adam.η * (C + AdamMlp.adS c.adam
-        (fun r : Fin (t + 1) => if (r : ℕ) = t then C' + b * σ else gvR c R₀ Z₀ r)) := fun σ => by
-    rw [inp_stage c T le_rfl]
-    simp only [u, phiRow, dec_idx, phiSlot]
+  have hg' : ∀ x (r : ℕ), r < t →
+      gvR c (pRow c T u (ξ' x)) (idealZ c (Ostar c T) (pRow c T u (ξ' x)) (pMom c T u)) r = gvR c R₀ Z₀ r :=
+    fun x r hr => gvR_congr c r ((hA x).mono (base_mono (by omega))) ((hZ x).mono (base_mono (by omega)))
+  have hv : ∀ x, GenX.inpM (fun _ => 1) (idealPhi c (Ostar c T)) (pTh c T u) u u
+      (GenX.zG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c (Ostar c T)) u (pTh c T u) (ξ' x))
+      = R₀ (idx (.rd : Slot S d)) - c.adam.η * (C + AdamMlp.adS c.adam (fun r : Fin (t + 1) =>
+        if (r : ℕ) = t then gvR c R₀ Z₀ t + sl * (x - ξ j) else gvR c R₀ Z₀ r)) := fun x => by
+    rw [inp_stage c T le_rfl, show phiRow c u = phiRow c (idx (.bo (t + 1) : Slot S d)) by rw [hu]]
+    simp only [phiRow, dec_idx, phiSlot]
     unfold vR
-    rw [Fin.sum_univ_castSucc, (hA σ).slot .rd (by simp only [Slot.major]; omega)]
+    rw [Fin.sum_univ_castSucc, (hA x).slot .rd (by simp only [Slot.major]; omega)]
     have hl : (fun r : Fin (t + 1) =>
-        gvR c (pRow c T u (ξ σ)) (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) r)
-        = fun r : Fin (t + 1) => if (r : ℕ) = t then C' + b * σ else gvR c R₀ Z₀ r := by
+        gvR c (pRow c T u (ξ' x)) (idealZ c (Ostar c T) (pRow c T u (ξ' x)) (pMom c T u)) r)
+        = fun r : Fin (t + 1) => if (r : ℕ) = t then gvR c R₀ Z₀ t + sl * (x - ξ j) else gvR c R₀ Z₀ r := by
       funext r
       split_ifs with hrt
-      · rw [hrt, hgt]
-      · exact hg σ r (by have := r.isLt; omega)
+      · rw [hrt]
+        exact hg x
+      · exact hg' x r (by have := r.isLt; omega)
     have hC : (∑ s : Fin t, AdamMlp.adS c.adam (fun r : Fin (s + 1) =>
-        gvR c (pRow c T u (ξ σ)) (idealZ c (Ostar c T) (pRow c T u (ξ σ)) (pMom c T u)) r)) = C :=
-      sum_congr rfl fun s _ => congrArg _ (funext fun r => hg σ r (by have := r.isLt; have := s.isLt; omega))
+        gvR c (pRow c T u (ξ' x)) (idealZ c (Ostar c T) (pRow c T u (ξ' x)) (pMom c T u)) r)) = C :=
+      sum_congr rfl fun s _ => congrArg _ (funext fun r => hg' x r (by have := r.isLt; have := s.isLt; omega))
     erw [hC, hl]
-  have hb : b ≠ 0 := by rwa [hbdef, hfm]
-  -- σ = (±b − C')/b makes the newest entry ±b
-  have hσ : ∀ e, C' + b * ((e - C') / b) = e := fun e => by
-    rw [mul_div_cancel₀ _ hb]
+  -- x = ξ_j + (±1 − g_t)/sl makes the newest entry ±1
+  have hx : ∀ e, gvR c R₀ Z₀ t + sl * (ξ j + (e - gvR c R₀ Z₀ t) / sl - ξ j) = e := fun e => by
+    rw [add_sub_cancel_left, mul_div_cancel₀ _ hsl]
     ring
-  refine pPiv_of_move hc hK (ξ ((b - C') / b)) (ξ ((-b - C') / b)) (hX _ _) fun h => ?_
-  rw [hv, hv, sub_right_inj, hσ, hσ] at h
-  exact (adS_flip_pos c.adam hβ0 hβ1 hc.εpos _ hb).ne' (by rw [add_left_cancel (mul_left_cancel₀ hη h), sub_self,
-    mul_zero])
+  refine pPiv_of_move hc hK (ξ' (ξ j + (1 - gvR c R₀ Z₀ t) / sl)) (ξ' (ξ j + (-1 - gvR c R₀ Z₀ t) / sl))
+    (hX _ _) fun h => ?_
+  rw [hv, hv, sub_right_inj, hx, hx] at h
+  exact (adS_flip_pos c.adam hβ0 hβ1 hc.εpos _ one_ne_zero).ne' (by
+    rw [add_left_cancel (mul_left_cancel₀ hη h), sub_self, mul_zero])
+
+/-- **The transposed pivot of W_O at step t + 1 is nonzero** when ℓ'_p(f_tp) ≠ 0 at the last position p with
+    ℓ'_p(f_tp) ≠ 0, given the forward pivot at (t, p): moving Ŷ_tp moves no other term of g_t (`pivot_bo_move`). -/
+lemma pivot_bo_succ (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) {t : ℕ}
+    {p : Fin S} (hdl : c.dl p (momLim c T (.fm t p)) ≠ 0) (hlast : ∀ p', p < p' → c.dl p' (momLim c T (.fm t p')) = 0)
+    (hK : idx (.bo (t + 1) : Slot S d) < K S d T) (hfo : pPiv c T (idx (.fo t p : Slot S d))) :
+    pPiv c T (idx (.bo (t + 1) : Slot S d)) := by
+  set u := idx (.bo (t + 1) : Slot S d)
+  have hju : idx (.fo t p : Slot S d) < u := idx_lt_idx (by simp only [Slot.major]; omega)
+  set j : Fin u := ⟨_, hju⟩
+  set L := GenX.pg (pTh c T u) 0 j j
+  have hL : L ≠ 0 := slope_ne (jointPL_idealPhi hc (outerPL_star T hc)) hju hfo
+  have hfm : ∀ p', pMom c T u (idx (.fm t p' : Slot S d)) = momLim c T (.fm t p') := fun p' =>
+    pMom_eq hc hK.le _ (idx_lt_idx (by simp only [Slot.major]; omega))
+  refine pivot_bo_move hc hη hβ0 hβ1 rfl hK 0 j (base_le_fo t le_rfl p) (mul_ne_zero hdl hL) fun x => ?_
+  rw [gvR_update t 0 j (base_le_fo t le_rfl p) x]
+  congr 1
+  rw [Fintype.sum_eq_single p fun p' hp' => ?_]
+  · rw [show idx (.fo t p : Slot S d) = j from rfl, row_update_self, hfm]
+    simp only [L, Pi.zero_apply, sub_zero]
+    ring
+  · rcases lt_or_gt_of_ne hp' with h | h
+    · rw [row_update_lt _ _ _ (show idx (.fo t p' : Slot S d) < j from
+        Nat.add_lt_add_left (Fin.lt_def.1 h) _), sub_self, mul_zero]
+    · rw [hfm, hlast p' h, zero_mul]
 
 /-! ### Only position 0 carries loss -/
 

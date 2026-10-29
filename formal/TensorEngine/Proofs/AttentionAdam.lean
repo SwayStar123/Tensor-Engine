@@ -56,7 +56,8 @@ theorem attention_adam_step1_limit_identity_holds : attention_adam_step1_limit_i
 
 theorem attention_adam_step2_pivots_identity_holds : attention_adam_step2_pivots_identity :=
   ⟨fun _ _ _ _ hc hη hβ0 hβ1 hdl hlast hK hfo => Programs.AttentionAdam.Prog.pivot_bo_succ hc hη hβ0 hβ1 hdl hlast hK hfo,
-    fun _ _ _ hc hη hK hbo hrel => Programs.AttentionAdam.Prog.pivot_fo2 hc hη hK hbo hrel⟩
+    fun _ _ _ hc hη hK hbo hrel => Programs.AttentionAdam.Prog.pivot_fo hc hη hK
+      (fun r h1 h2 => (show r = 1 by omega) ▸ hbo) hrel⟩
 
 theorem attention_adam_step2_limit_identity_holds : attention_adam_step2_limit_identity :=
   ⟨Programs.AttentionAdam.Prog.step2_witness, fun _ hc hx hη hβ0 hβ1 hk hrel t ht =>
