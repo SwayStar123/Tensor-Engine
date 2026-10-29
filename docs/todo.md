@@ -170,9 +170,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
-   - NormAdam (`norm_mlp_adam_*`; trained gain and ε_norm = 0 done): pivots for an act without a zero need
-     g_(t+1)·act(h1_(t+1)) non-constant in the moved coordinate; ε_norm = 0 needs act bounded away from 0 on a
-     half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`);
+   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and acts without a zero done): ε_norm = 0 needs act
+     bounded away from 0 on a half-line (a proof device for a δ-uniform moment floor); relu (`KinksOK`);
    - iid-network-law corollaries: done for every MLP program (SGD, Adam, Muon, ReLU SGD, Adam+ReLU momentum, NormAdam,
      batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_cols`). Open: batch ReLU SGD transfers the output
      only (missing: an array-side trained-average law for relu, i.e. the piecewise master theorem with empirical
