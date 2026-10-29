@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import functools
 import itertools
 
 import torch
@@ -39,7 +40,7 @@ def shuffled_matmul(x: torch.Tensor, w: torch.Tensor, generator: torch.Generator
     return acc.to(x.dtype)
 
 
-def _kernel_case(dtype, m, k, n, mode) -> tuple[bool, float]:
+def kernel_case(dtype, m, k, n, mode) -> tuple[bool, float]:
     g = torch.Generator().manual_seed(m * 1000003 + k * 101 + n)
     if mode == "rows":
         y = torch.randn(1, k, generator=g).expand(m, k).to(dtype) @ torch.randn(k, n, generator=g).to(dtype)
@@ -59,7 +60,7 @@ def _kernel_case(dtype, m, k, n, mode) -> tuple[bool, float]:
 def kernels():
     sizes = list(itertools.product([2, 3, 17, 64, 129, 1000], [1, 7, 64, 255, 1025, 4097], [2, 3, 17, 64, 129, 1000]))
     for dtype, mode in itertools.product((torch.float32, torch.bfloat16), ("rows", "cols", "grad")):
-        broken = [(m, k, n, rel) for m, k, n in sizes for differ, rel in [_kernel_case(dtype, m, k, n, mode)] if differ]
+        broken = [(m, k, n, rel) for m, k, n in sizes for differ, rel in [kernel_case(dtype, m, k, n, mode)] if differ]
         worst = max((rel for *_, rel in broken), default=0.0)
         print(f"kernel {mode:4s} {str(dtype):14s} broken {len(broken):3d}/{len(sizes)} worst |dy|/(u|y|) {worst:.2f} "
               f"shapes {[(m, k, n) for m, k, n, _ in broken][:6]}")
@@ -81,17 +82,24 @@ def breaking(seeds=(0, 1, 2), m=64, k=256, n=48):
                   f"max |dy|/(u sum|xw|) {(spread / terms).max().item() / U[dtype]:.2f}")
 
 
+@functools.cache
+def derived(model_name: str, optimizer):
+    """The (graph, derivation) of a zoo model or mHC's conformance graph under ``optimizer``: derived once per run."""
+    from tensor_engine import derive_for
+    from tensor_engine.model_zoo.models import gpt
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    graph = gpt(2) if model_name == "gpt" else conformance_graph(eps=0.0)
+    return graph, derive_for(graph, optimizer)
+
+
 def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float]:
     """One step of gpt(2) under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``): the key bias's (a
     cancelled gradient) largest gradient and step entry relative to the live query bias's."""
-    from tensor_engine import derive_for
-    from tensor_engine.model_zoo.models import gpt
     from tensor_engine.parameterize import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ENCODINGS
     from tensor_engine.torch_optim import EngineOptimizer
-    graph = gpt(2)
-    d = derive_for(graph, optimizer)
+    graph, d = derived("gpt", optimizer)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {})).to(dtype)
@@ -111,12 +119,10 @@ def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float
 def first_block_ratios(dtype, seed: int) -> dict[str, float]:
     """mHC's first-block gates (cancelled at identical copies, exact column sums): their largest gradient entry relative
     to the live write gate's."""
-    from tensor_engine import ADAM, derive_for
+    from tensor_engine import ADAM
     from tensor_engine.parameterize import parameterize
-    from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.torch_model import GraphModel, Shape
-    graph = conformance_graph(eps=0.0)
-    d = derive_for(graph, ADAM)
+    graph, d = derived("mhc", ADAM)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
                                                               {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)

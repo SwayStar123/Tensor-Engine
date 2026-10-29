@@ -301,8 +301,9 @@ ZERO_GRADIENT_FIXED_POINT = Claim(
                "nonzero bias between the layers breaks the deadlock; a zero-initialised one does not, its "
                "gradient is W2^T delta phi' = 0.) torch computes 0/0 = NaN for Adam / Muon / SOAP when eps = 0; "
                "every executed config has eps > 0. Executed in IEEE floats the zeros are exact too, under any rounding, "
-               "summation order or stochastic rounding, while every value is finite (inf * 0 = NaN): rounding never "
-               "seeds an escape (tested in tests/test_exact_arithmetic.py, not proved here)."),
+               "summation order or stochastic rounding, while every value is finite (inf * 0 = NaN) and eps does not "
+               "round to 0 in the state dtype (`compounding.vanishes`: 0/0 = NaN): rounding never seeds an escape "
+               "(tested in tests/test_exact_arithmetic.py, not proved here)."),
     terms=(),
     lean_identity="""
 (∀ (m n steps : ℕ) (eps : ℝ), Ops.orthogonalise steps eps (fun (_ : Fin m) (_ : Fin n) => (0 : ℝ)) = fun _ _ => 0) ∧

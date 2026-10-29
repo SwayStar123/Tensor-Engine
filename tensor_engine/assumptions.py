@@ -195,23 +195,28 @@ ADAM_EPS_ABOVE_NOISE = Stated(
     "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
 )
 
-# Exact arithmetic (`onset.exact_arithmetic`). A zero that is a product with an exact zero (the zero-init deadlock,
-# claim `zero_gradient_fixed_point`) needs none: IEEE arithmetic keeps it under any rounding, summation order or
-# stochastic rounding while every value is finite (inf * 0 = NaN).
+# Exact arithmetic (`onset.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
+# deadlock, claim `zero_gradient_fixed_point`) needs none: IEEE arithmetic keeps it under any rounding, summation order or
+# stochastic rounding while every value is finite (inf * 0 = NaN) and no eps vanishes in the state dtype (0/0 = NaN,
+# `compounding.vanishes`).
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
     "A gradient the loss's invariance makes identically zero (`onset.cancelled`: a softmax's key shift, a normaliser's "
     "scale, a weighted read or fixed-sum mixing of identical copies) cancels only in exact arithmetic: executed in "
     "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
     "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
-    "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps).")
+    "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
+    "only under an update not linear in the gradient (output homogeneity degree != 1): a gradient-linear one (SGD) "
+    "moves it by ~u lr.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
     "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "
     "they stay bitwise identical only if every copy is computed by the same operations in the same order: "
     "nondeterministic reduction order (GPU atomics), stochastic rounding, or a kernel whose summation order depends "
-    "on the copy's position makes them differ by ~u, a seed that an unstable symmetric state amplifies.")
+    "on the copy's position makes them differ by ~u, a seed that an unstable symmetric state amplifies. Determinism "
+    "is not permutation-equivariance: deterministic CPU weight-gradient kernels break identical neurons at tile "
+    "remainders of some shapes.")
 
 BUILT_DERIVATIVE_ORDER = Stated(
     "built gradients are first order",
