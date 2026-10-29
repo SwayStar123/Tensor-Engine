@@ -1,4 +1,9 @@
 # Done
+- **JUPITER harness submit-ready (2026-10-29, task 23).** Atomic DCP checkpoints (model + optimizer, DDP and FSDP2 one
+  path), the log cut back to its checkpoint on resume, a requeue cap, a login-node preflight (aarch64 binaries,
+  shadowed torch, paths, disk, offline inputs), resumable download incl. the GPT-2 reference, gate 2.2 wired, a CPU
+  dry run of every stage, the μP arm's init fixed to TP5 Table 3, engine `lint()` recorded, a guard against rule
+  fields AdamW would drop, and a per-stage checklist with GPU-hours.
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and

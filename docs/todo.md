@@ -1190,9 +1190,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     sampled-map transforms across seeds (it should be calibrated to its nominal level).
 26. The execution golden is platform-sensitive (float round-off on another OS / torch changes thousands of rows), so
     cloud workers cannot validate it. Consider tolerance-based comparison for float rows.
-27. Release-run harness: run the real GPU validation ladder; Stage 1 artifact/schema hardening, synthetic analysis,
-    gate boundaries, one-command Stage 2/3 advancement and preprocessing are covered, but hardware and training
-    outcomes remain unverified.
+27. Release-run harness: run the real GPU validation ladder. A CPU dry run (`experiments.release.dryrun`) covers every
+    stage's entry points offline; hardware, FSDP2 state round-trip (CUDA only), multi-node mechanics and training
+    outcomes remain unverified. Open: gate 1a.1's logit criterion contradicts Table 3 at init (PROTOCOL change log
+    2026-10-29, user decision); the engine trace at release vocab / seq needs > 11 GB host RAM per rank (unmeasured).
 
 ## Open questions (not tasks yet)
 
