@@ -9,15 +9,9 @@ from __future__ import annotations
 import torch
 
 from . import BASE_EPS
-from ..torch_model import GraphModel, Shape, loss_fn, param_groups
+from ..torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
 from ..validate import _objective
 from ..torch_optim import EngineOptimizer
-
-
-class _Ones(dict):
-    """Axis ratios, 1 for axes not given."""
-    def __missing__(self, key):
-        return 1.0
 
 
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
@@ -28,7 +22,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
     """
     torch.manual_seed(seed)
-    model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
+    model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {}))
     groups = param_groups(model, base_lr, base_eps, optimizer=optimizer)
     opt = EngineOptimizer(groups, betas=betas, momentum=momentum)
     values, grads, params = [], [], []

@@ -1,5 +1,6 @@
 """The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
+import functools
 import inspect
 import math
 from fractions import Fraction
@@ -10,13 +11,14 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
+from tensor_engine.damping import damping
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.newton_schulz import newton_schulz_polynomial
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS, finite
-from tensor_engine.tp.compare import compare
+from tensor_engine.tp.compare import compare, width_exp
 from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -30,7 +32,7 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_checks import (GAIN, LOWER, UPPER, assert_muon_spectra, flat_failures, limit_vs_finite, linear_cubic,
                         log_slope, participation, record_muon)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
-                        mlp_zero_readout, unit)
+                        mlp_unequal_sides, mlp_zero_readout, unit)
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
@@ -438,16 +440,29 @@ def _tf_data():
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
 
 
+@functools.cache
+def _tied_damping():
+    return damping(derive_for(deep_transformer(tied=True), ADAM, init_independent_of=("depth",)), ADAM, 1)
+
+
 @pytest.mark.parametrize("seed", range(4))
 def test_tied_head_logits_are_order_one_at_init(seed):
     """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
     (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
     (before round 2 the engine said n^-1/2, the CLT reading). The qk-norm gains' init gradient has an r^0 per-head Stein
     term through ln_f (findings 2026-10-25): its mean, about 0.1 per-head sd, sits near the null test's floor, so the
-    limit detects it by chance: its update rows agree at 4 of 8 seeds at virtual 64 and at 8 of 8 at virtual 128."""
+    limit detects it by chance: its update rows agree at 4 of 8 seeds at virtual 64 and at 8 of 8 at virtual 128.
+    `compare` checks the steady update order only: the engine's damped first step (`damping`, r^-1/2 for both gains)
+    contradicts the limit, asserted here and pinned by test_damping's
+    `test_tied_qk_norm_damping_pins_the_init_reading_defect`."""
     tokens, targets = _tf_data()
-    assert _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1,
-                          virtual=128, seed=seed)) == []
+    graph = deep_transformer(tied=True)
+    rows = _verdicts(graph, ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1, virtual=128, seed=seed)
+    assert _bad(rows) == []
+    damped = _tied_damping()
+    for gain in ("q_norm", "k_norm"):
+        (row,) = [r for r in rows if (r.quantity, r.name, r.step) == ("update", gain, 1)]
+        assert row.tp == row.engine == 0 and width_exp(damped.update(gain, 1).value) == Fraction(-1, 2), (row, damped)
 
 
 def test_unit_scaled_tied_head_is_stable():
@@ -790,6 +805,19 @@ def test_growing_output_fluctuation_matches_finite_width_at_init():
         checked = {key[1][0] for key, *_ in cmp.errors(r)}
         assert {"scores", "probs", "attn"} <= checked and not cmp.failures(r), (r, cmp.failures(r))
     assert "W_o" in {key[1][0] for key, *_ in cmp.errors(32)}
+
+
+def test_unequal_growing_sides_match_finite_width_at_step_one():
+    """W_down reads two growing dims and writes one, W_up the reverse (`GrownMatrix.act`'s shifts): the init gradients
+    check W^T's Gaussian part; step 1 checks W_down's forward Z-dot, r^((p_in - p_out) / 2) above its Gaussian's
+    scale. Without that shift it is a lower order: W_down and h2 then do not converge (W_down 0.37 against the finite 0.72
+    at r = 32). lr 5 makes the update part (r^0) dominate the init part (r^-1/2). The transposed Z-dot vanishes at
+    init here (W_out is independent of h2) and its later rows do not converge at these widths."""
+    cmp = limit_vs_finite(mlp_unequal_sides(), SGD, {"in": 8, "hidden": 8, "a": 2, "b": 2, "out": 8}, TOKENS, TARGETS,
+                          1, ratios=(8, 32), virtual=8, lr=5.0, limit_seeds=3, finite_seeds=4, gradients=True)
+    checked = {r: {(key[0], key[1][0]) for key, *_ in cmp.errors(r)} for r in (8, 32)}
+    assert {(0, "grad h0"), (0, "grad h1")} <= checked[8] and {(1, "W_down"), (1, "h2")} <= checked[32], checked
+    assert not cmp.failures(8) and not cmp.failures(32), (cmp.failures(8), cmp.failures(32))
 
 
 def _clamped_l2_graph(over_width: bool, clamp: bool = True, zero_init: bool = False) -> Graph:

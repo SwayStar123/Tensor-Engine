@@ -43,6 +43,8 @@ class Layout:
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
+            if DERIVED in d.name:
+                raise ValueError(f"dim {d.name}: {DERIVED!r} separates a derived source's dims (`collapsed`)")
             w = d.size.get("width")
             if w not in (0, 1):
                 raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
@@ -53,7 +55,15 @@ class Layout:
 
     def add_source(self, key: str, dims) -> None:
         """Register a random init (a parity source, `provenance.source`) with the dims of its entries."""
+        if DERIVED in key:
+            raise ValueError(f"source {key}: {DERIVED!r} marks a derived source (`collapsed`)")
         self.sources[key] = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+
+    def dims(self, key: str) -> frozenset[str] | None:
+        """The growing dims a parity key's source varies along (a derived ``S@a@b``: the dims it names); None if
+        unregistered."""
+        base, *derived = key.removesuffix(OWN).split(DERIVED)
+        return frozenset(derived) if derived else self.sources.get(base)
 
     def along(self, parity: dict, dims) -> dict:
         """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
@@ -62,35 +72,33 @@ class Layout:
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
         draws. (Unregistered keys are kept.)"""
         names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
-        kept = {k: v for k, v in parity.items()
-                if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
+        kept = {k: v for k, v in parity.items() if self.dims(k) is None or self.dims(k) & names}
         _reject_shared_draws(kept, names)
         return kept
 
     def keeps_derived_axes(self, parity: dict, axes, name: str) -> None:
-        """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name)."""
+        """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name).
+        Base sources are not checked: every growing-heads attention renames them (``merge``, docs/todo.md item 5)."""
         names = {d.name for d in axes if isinstance(d, Dim)}
-        lost = [k for k in parity if DERIVED in k and not self.sources[k.removesuffix(OWN)] <= names]
+        lost = sorted(k for k in parity if DERIVED in k and not self.dims(k) <= names)
         if lost:
             raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
 
     def collapsed(self, parity: dict, kept) -> dict:
-        """The parity of the CLT fluctuation of a sum with output axes ``kept`` (registering its derived sources): per
-        output coordinate a global variable of the draws it sums over. A source stays one only along the output's growing
-        axes it varies along (derived ``S@axes``: a later sum over them is again a CLT) and is dropped when none remain;
-        unregistered sources are dropped. A derived source is correlated with its base (`_reject_shared_draws`)."""
+        """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable
+        of the draws it sums over. A source stays one only along the output's growing axes it varies along (derived
+        ``S@axes``, `dims`: a later sum over them is again a CLT) and is dropped when none remain; unregistered sources
+        are dropped. A derived source is correlated with its base (`_reject_shared_draws`)."""
         out_names = {d.name for d in kept if isinstance(d, Dim) and self.grows(d)}
         out = {}
         for key, value in parity.items():
             base = key.removesuffix(OWN)
-            dims = self.sources.get(base)
+            dims = self.dims(base)
             remaining = frozenset() if dims is None else dims & out_names
             if not remaining:
                 continue
             if remaining != dims:
-                derived = f"{base}{DERIVED}{','.join(sorted(remaining))}"
-                self.sources[derived] = remaining
-                key = derived + key[len(base):]
+                key = DERIVED.join((base.split(DERIVED)[0], *sorted(remaining))) + key[len(base):]
             out = par_mul(out, {key: value})        # two sources can collapse into one derived key
         return out
 

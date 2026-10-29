@@ -32,7 +32,7 @@ from .onset import forward_sweep, onset
 from .primitives import of
 from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
-from .torch_model import GraphModel, Shape, param_groups
+from .torch_model import AxisRatios, GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
@@ -142,14 +142,9 @@ class ConformanceCase:
                 and (axis, c.quantity, c.name) not in known]
 
 
-class _Ones(dict):
-    def __missing__(self, key):
-        return 1.0
-
-
 def _ratios(axis: str, ratio: float) -> dict:
     """Every scaling axis at 1 except ``axis``."""
-    return _Ones({axis: float(ratio)})
+    return AxisRatios({axis: float(ratio)})
 
 
 # The base eps of the measured step (times each rule's eps exponent). Small enough to leave every rule's damped
@@ -856,6 +851,6 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
 
 
 def _ratios_of(ratios: Mapping) -> dict:
-    out = _Ones()
+    out = AxisRatios()
     out.update(ratios)
     return out

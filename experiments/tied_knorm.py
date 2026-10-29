@@ -11,9 +11,8 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.model_zoo.models import deep_transformer
-from tensor_engine.tp.finite import _Ones
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn
 from experiments._context import default_dtype
 from experiments.damping_regime import TF, data
 
@@ -38,7 +37,7 @@ def finite(g, d, rules, args, tokens, targets):
         runs = []
         for seed in range(args.seeds):
             torch.manual_seed(seed)
-            shape = Shape(TF, _Ones({"width": r}), {"stream": args.depth})
+            shape = Shape(TF, AxisRatios({"width": r}), {"stream": args.depth})
             runs.append(parts(GraphModel(g, d, rules, shape), tokens, targets))
         cos = np.mean([c for _, c in runs])
         runs = np.array([p for p, _ in runs])

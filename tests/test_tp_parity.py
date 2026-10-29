@@ -102,6 +102,7 @@ def test_a_growing_output_keeps_its_zero_mean_moment_fluctuation_per_coordinate(
             tape.layout.add_source(key, [{"i": i, "j": j}[a] for a in axes])
         y, total = _reduced(tape, i, j, *operands)
         assert y.value.lead == Fraction(1, 2) and total.value.lead == lead, law
+        assert tape.layout.sources.keys() == dims.keys()      # derived sources are read from their keys, not registered
         (a, _), (b, _) = operands
         torch.testing.assert_close(y.value.coef(Fraction(1, 2)), (a * b).sum(-1) / 8)
     assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,)) == source("B")
@@ -310,7 +311,7 @@ def test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it
     original = matrix._zdot
     matrix._zdot = lambda *args: (_ for _ in ()).throw(AssertionError("independent input reached Z-dot"))
     repeated = matrix.parts(x.clone(), {}, dependencies=frozenset())
-    assert len(repeated) == 1
+    assert repeated.dot is None
     called = False
 
     def sentinel(*args):
@@ -322,7 +323,7 @@ def test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it
     kept = matrix.parts(x.clone(), {}, dependencies={matrix.family(True)})
     matrix._zdot = original
     assert called
-    assert len(kept) == 2
+    assert kept.dot is not None
 
 
 def test_zdot_inherits_fed_dependencies_before_reuse_by_another_matrix():
@@ -333,20 +334,18 @@ def test_zdot_inherits_fed_dependencies_before_reuse_by_another_matrix():
     a = GaussianMatrix("A", n, n, 1.0, gen)
     b = GaussianMatrix("B", n, n, 1.0, gen)
     seed = particles(n, 32)
-    a_leaf = a.parts(particles(n, 34), {}, transpose=True, dependencies=frozenset())[0]
-    b_leaf = b.parts(seed, {}, transpose=True, dependencies=frozenset())[0]
+    a_leaf = a.parts(particles(n, 34), {}, transpose=True, dependencies=frozenset()).hat
+    b_leaf = b.parts(seed, {}, transpose=True, dependencies=frozenset()).hat
     a.parts(b_leaf[0], b_leaf[1], transpose=True, dependencies=b_leaf[2])
     a_parts = a.parts(a_leaf[0] + 0.1 * particles(n, 33), a_leaf[1], dependencies=a_leaf[2])
-    assert len(a_parts) == 2
-    zdot, zdot_parity, zdot_dependencies = a_parts[1]
+    zdot, zdot_parity, zdot_dependencies = a_parts.dot
     assert b.family(True) in zdot_dependencies
 
     reused = zdot + 0.1 * b_leaf[0]
     reused_parity = par_merge(zdot_parity, b_leaf[1])
     first = b.parts(reused, reused_parity, dependencies=zdot_dependencies)
     kept = b.parts(reused.clone(), reused_parity, dependencies=zdot_dependencies)
-    assert len(first) == 2
-    assert len(kept) == 2
+    assert first.dot is not None and kept.dot is not None
 
 
 def test_zdot_raw_moment_sems_match_repeated_monte_carlo_variation():

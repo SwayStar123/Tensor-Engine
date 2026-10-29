@@ -49,7 +49,7 @@ from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
-from ..torch_model import Shape
+from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
@@ -60,17 +60,12 @@ from .updates import Hyper, take_unreached
 from ..sde import Undetermined
 
 
-class _Ones(dict):
-    def __missing__(self, key):
-        return 1.0
-
-
 def to_scalar(m, ratios: dict) -> Scalar:
     """A rule (Mono or Envelope) at width ratio r as c * r^e, other axes at their ratios. An envelope
     keeps the term that dominates as r -> infinity."""
     if isinstance(m, Undetermined):
         raise ValueError(f"coefficient is undetermined: {m.reason}")
-    at = _Ones({**ratios, "width": 1.0})
+    at = AxisRatios({**ratios, "width": 1.0})
     groups = m.groups if isinstance(m, Envelope) else ((m,),)
     e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)
     return Scalar(c, e)
@@ -177,12 +172,13 @@ class GrownMatrix:
         out = Series()
         if self.gauss is not None:
             skew = Fraction(self.grow_out - self.grow_in, 2)
-            shifts = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
+            hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
             for e, t in x.terms.items():
-                parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)    # Z-hat, then any Z-dot
-                for index, (z, par, dependencies) in enumerate(parts):
-                    out.add_parts(e + self.scale.exp + shifts[min(index, 1)],
-                                  [(z * self.scale.coef, par, dependencies)], t.origin)
+                parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
+                for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
+                    if part is not None:
+                        z, par, dependencies = part
+                        out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
@@ -264,7 +260,7 @@ class LimitModel:
         self.dtype, self.sample = dtype, sample
         self.gen = torch.Generator().manual_seed(seed)
         self.betas = betas
-        self.shape = Shape(self.layout.base, _Ones({**self.ratios, "width": 1.0}), self.base_depth)
+        self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}

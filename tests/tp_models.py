@@ -77,6 +77,18 @@ def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads
     return g
 
 
+def mlp_unequal_sides() -> Graph:
+    """A tanh MLP through two growing dims: W_up writes two (fan-out r^2) from one, W_down reads them back."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    h = g.act(g.linear(h, (a, b), "W_up"), "tanh", name="h1")
+    h = g.act(g.linear(h, n, "W_down"), "tanh", name="h2")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
 def attention_growing_heads_and_dim() -> Graph:
     """Attention whose heads and head dim both grow: each head's score is a moment over the growing head dim with LLN
     limit zero, its CLT fluctuation a growing output (one per head); W_o's fan-in grows like width^2."""
