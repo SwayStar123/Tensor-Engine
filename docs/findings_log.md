@@ -38,11 +38,12 @@ random over seeds (LoRA's kept A x fluctuation), so a single pair is no test: th
 (`delta` of `y`, `W_out`, steps 1-2) are false alarms and agree on re-run. Its replacement
 (`nulltest.particle_dominated`) raises no alarm in 3 independent 16-pair runs of that case (a smoke check: those rows
 lie far inside the null), fires on the dropout logits' fresh-mask residue in 27 of 60 independent draws, and overrides
-agreeing rows too: an unresolved term is no evidence of agreement. At the null's boundary on the shipped path (that
-residue plus a limit term theta = w/N, w/N by Richardson from 16-pair pools) the O(1/N^2) bias is negligible (u/N^2 < 1%
-of w/N; mean t -0.09 +- 0.14 over 80 trials) and the rate at nominal 0.05 is 5/80, but t is over-dispersed (sd 1.27-1.35
-against Student's 1.07, mostly the upper tail): the level at the per-row quantile ALPHA / (rows tested) is not measured.
-
+agreeing rows too: an unresolved term is no evidence of agreement. At the null's boundary on the shipped path (a fixed
+limit term of mean square theta = w/N, w/N by Richardson on 320 held-out seed pairs, added per entry to the dropout
+logits' residue, so the cross term is the shipped one) the O(1/N^2) bias is small (u/N^2 0.6-1.8% of w/N) and the rate
+at nominal 0.05 is 2/60 (mean t -0.18 +- 0.11, sd 0.83 against Student's 1.07; a constant term: 3/60, sd 1.11). An
+earlier 5/80, sd 1.27-1.35, came from adding theta to the squared coefficient (no cross term) with w estimated on the
+tested draws; it does not reproduce. The level at the per-row quantile ALPHA / (rows tested) is not measured.
 
 ## 2026-10-25 — Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags
 

@@ -237,10 +237,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
      - the particle-noise verdict is approximately null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25):
-       at a shipped-path boundary row (16 pairs) 4/60 at nominal 0.05, but t is wider than Student's (sd 1.35 vs 1.07).
-       Open: the level at the per-row quantile ALPHA / (rows tested) ~ 1e-3; a distribution-free bound at few pairs;
-       power 27/60 on the weak dropout residue at 16 pairs; re-run the tied transformers' `unembed` step-2 rows
-       (`STALE_NOISE`, 16 pairs of 7-minute runs);
+       at a shipped-path boundary row (a limit term of mean square w/N from held-out seeds plus the dropout logits'
+       residue, per entry) 2/60 at nominal 0.05 (t sd 0.83). Open: the level at the per-row quantile ALPHA / (rows
+       tested); a distribution-free bound at few pairs; power (27/60 on the dropout residue, measured under the earlier
+       seed layout); re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of 7-minute runs);
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
        re-measure the DeepSeek replicas;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
