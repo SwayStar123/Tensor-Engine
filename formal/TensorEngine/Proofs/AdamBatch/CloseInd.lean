@@ -92,14 +92,14 @@ lemma CQ_mul_bdd {q r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs
 
 /-- Multiplication by ℓ_b'(f_(t,b)), a scalar of the slot (t ≤ T, b < B). -/
 lemma CQ_dl_mul {t b : ℕ} (ht : t ≤ T) (hb : b < c.B)
-    (hout : InProb.ToZero fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws)
+    (hout : ToZero fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws)
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPL : GenPL q) :
     CQ c T Fs Gs fun u z => c.dl b (z (eO c.B t b)) * q u z := by
   obtain ⟨L, hL0, hL⟩ := hc.dl b hb
-  have hm : InProb.ToZero (M := K c.B d T + 1) fun n Ws => outE c T t b n Ws - mStar c T Fs Gs (oI c.B d t b) := by
+  have hm : ToZero (M := K c.B d T + 1) fun n Ws => outE c T t b n Ws - mStar c T Fs Gs (oI c.B d t b) := by
     rw [mStar_oI hc hF hG ht hb]
     exact ToConst.of_toZero (fI_lim hc hF hG t b) hout
-  have hα : InProb.ToZero (M := K c.B d T + 1) fun n Ws =>
+  have hα : ToZero (M := K c.B d T + 1) fun n Ws =>
       c.dl b (outE c T t b n Ws) - c.dl b (mStar c T Fs Gs (oI c.B d t b)) :=
     toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hm L)
   have h := close_smul (α := fun n Ws => c.dl b (outE c T t b n Ws))
@@ -127,7 +127,7 @@ def StepClose (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B) (t : ℕ) : Prop :=
   CQ c T Fs Gs (fun u z => gV c u z t) ∧
   (∀ b < c.B, CQ c T Fs Gs fun _ z => z (eF c.B t b)) ∧
   (∀ b < c.B, CQ c T Fs Gs fun _ z => z (eB c.B t b)) ∧
-  (∀ b < c.B, InProb.ToZero fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws)
+  (∀ b < c.B, ToZero fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws)
 
 /-- Everything of the steps before t is close. -/
 abbrev StepsClose (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B) (t : ℕ) : Prop := ∀ r < t, StepClose c T Fs Gs r
@@ -214,7 +214,7 @@ lemma step_vv {t : ℕ} (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs G
 lemma step_mid {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hS : StepsClose c T Fs Gs t)
     (hcol : ColsClose c T Fs Gs (oI c.B d t b)) (hz : CQ c T Fs Gs fun _ z => z (eF c.B t b))
     (hv : CQ c T Fs Gs fun u z => vv c u z t) :
-    CQ c T Fs Gs (fun u z => h2 c u z t b) ∧ InProb.ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) ∧
+    CQ c T Fs Gs (fun u z => h2 c u z t b) ∧ ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) ∧
       CQ c T Fs Gs (fun u z => c.dl b (z (eO c.B t b)) * c.act (h2 c u z t b)) ∧
       CQ c T Fs Gs (fun u z => dd c u z t b) := by
   obtain ⟨Ba, hBa⟩ := hc.actB
@@ -222,7 +222,7 @@ lemma step_mid {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) (hS : StepsClose c T Fs
   have hBd0 : 0 ≤ Bd := (abs_nonneg _).trans (hBd 0)
   have hh2 : CQ c T Fs Gs (fun u z => h2 c u z t b) :=
     CQ_sub (hcol (fI c.B d t b) (by unfold fI oI; omega)) (CQ_const_mul hz c.η)
-  have hout : InProb.ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) :=
+  have hout : ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) :=
     avg_close (X := eq c T fun u z => vv c u z t) (X' := iq c T Fs Gs fun u z => vv c u z t)
       (Y := eq c T fun u z => c.act (h2 c u z t b)) (Y' := iq c T Fs Gs fun u z => c.act (h2 c u z t b))
       hv (CQ_comp hh2 hc.act) (msBdd_iq hc hF hG _ (genPL_vv hc t)) (fun _ _ _ => hBa _)
@@ -247,7 +247,7 @@ lemma steps_close : ∀ t ≤ T + 1, ColsClose c T Fs Gs (sI c.B d t) → StepsC
       obtain ⟨hhh, hh1, hx⟩ := step_h1 hc hF hG hcons hS hcol'
       have hv := step_vv hc hF hG hcons hS hcol'
       have hmid : ∀ b < c.B, CQ c T Fs Gs (fun u z => h2 c u z t b) ∧
-          InProb.ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) ∧
+          ToZero (fun n Ws => outE c T t b n Ws - outI c T Fs Gs t b n Ws) ∧
           CQ c T Fs Gs (fun u z => c.dl b (z (eO c.B t b)) * c.act (h2 c u z t b)) ∧
           CQ c T Fs Gs (fun u z => dd c u z t b) := fun b hb =>
         step_mid hc hF hG hcons (by omega) hb hS
