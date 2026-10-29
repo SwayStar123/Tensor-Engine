@@ -242,13 +242,9 @@ class ScheduleExponents:
 
 
 def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> float:
-    """S3/S2^(3/2) for the exact geometric filter returned by a transform."""
-    a, c, r = transform.momentum_filter(betas)
-    if abs(r) >= 1:
-        raise ValueError(f"transform {transform}: momentum filter is not summable")
-    s2 = a * a + c * c * r * r / (1 - r * r)
-    s3 = abs(a) ** 3 + abs(c) ** 3 * abs(r) ** 3 / (1 - abs(r) ** 3)
-    return s3 / s2 ** 1.5
+    """S3/S2^(3/2), S_p = sum_k |h_k|^p, for the filter returned by a transform."""
+    filt = transform.momentum_filter(betas)
+    return filt.power_sum(3) / filt.power_sum(2) ** 1.5
 
 
 def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,

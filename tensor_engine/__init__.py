@@ -20,6 +20,7 @@ from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP
                        Orthogonal, Rotated,
                        SpectralBall, Sphere, Stiefel, Transform)
 from .dual import DUAL, Dual
+from .filter_transforms import ADEMAMIX, MARS, AdEMAMix, Corrected
 from .geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
@@ -38,6 +39,7 @@ __all__ = [
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
     "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP", "DUAL", "Dual",
+    "ADEMAMIX", "AdEMAMix", "MARS", "Corrected",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "BLOCK_UNIT_RMS", "DEEPSEEK_V41",
     "Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",

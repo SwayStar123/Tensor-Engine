@@ -585,8 +585,11 @@ def walk_section() -> list[str]:
     transforms = _transforms()
     for direction, transform in transforms.items():
         f = walk.momentum_filter(transform, (0.9, 0.99))
-        out.append(f"filter {direction} sf=False: {' '.join(_fl(x) for x in f)} "
-                   f"lag={' '.join(_fl(x) for x in walk.lag_correlation(*f))}")
+        rho = f.autocorrelation()
+        tails = [x for tail in f.tails for x in tail]
+        lags = [*rho.taps[1:], *(x for tail in rho.tails for x in tail)]        # rho_0 = 1
+        out.append(f"filter {direction} sf=False: {' '.join(_fl(x) for x in (*f.taps, *tails))} "
+                   f"lag={' '.join(_fl(x) for x in lags)}")
         for shape in ((16, 16), (8, 32)):
             out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
             for per, side in (("matrix", "in"), ("row", "in"), ("row", "out")):

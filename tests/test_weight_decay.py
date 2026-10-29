@@ -20,7 +20,7 @@ from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import decay_correlation_factor, lag_correlation
+from tensor_engine.walk import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.patching import patch_claim
 
@@ -230,8 +230,8 @@ def test_adam_ema_correlation_closed_form():
     """Adam's EMA filter has rho_d = beta1^d and the finite geometric expression for K_a."""
     a, beta = 0.97, 0.9
     transform = calculus.group_transform({"direction": "adam"})
-    kappa, r = lag_correlation(*transform.momentum_filter((beta, 0.99)))
-    assert (kappa, r) == pytest.approx((1.0, beta))
+    rho = transform.momentum_filter((beta, 0.99)).autocorrelation()
+    assert rho.taps == (1.0,) and len(rho.tails) == 1 and rho.tails[0] == pytest.approx((1.0, beta))
     closed = (1 + a * beta) / (1 - a * beta)
     numeric = 1 + 2 * sum((a * beta) ** d for d in range(1, 10000))
     assert closed == pytest.approx(numeric, rel=1e-14)

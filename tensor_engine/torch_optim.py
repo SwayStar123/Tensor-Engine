@@ -36,8 +36,8 @@ from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
 from .sampled_map import SampledMap, map_error, null_correlation_map
 from .sde import TrainingScale, anytime, schedule
-from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, lag_correlation,
-                   momentum_filter, sphere_dim, window_null)
+from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, momentum_filter,
+                   sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
 
 
@@ -188,10 +188,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             # below the EMA formula, and it depends on the matrix's aspect ratio). The anytime confinement
             # test compares each matrix with its own walk over ``window`` steps; DoG divides by their RMS at
             # every step (`walk`): each matrix's filter gives the time dependence (`walk.filter_walk`, its
-            # momentum filter's lag correlation), scaled to its derived walk at ``calibration`` steps (the
+            # momentum filter's autocorrelation), scaled to its derived walk at ``calibration`` steps (the
             # direction's correlation map, assumed constant over time): 100, or ``window`` if given. It is not
             # tied to the derived confinement window (the scale moves by 0.4% between 60 and 100 steps).
-            slowest = max((lag_correlation(*momentum_filter(g["transform"], g["betas"]))[1]
+            slowest = max((momentum_filter(g["transform"], g["betas"]).slowest
                            for g in self.param_groups if g["sphere"]), default=0.0)
             check_every = confinement_schedule(slowest)[1] if check_every is None else check_every
             self.calibration = 100 if window is None else window
@@ -213,8 +213,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                         walks[key] = derived_walk(*key[:2], config, (self.calibration,),
                                                   betas=g["betas"])[self.calibration]
                     self.walk_window.append(walks[key])   # read by diagnostics (behaviour dump, experiments)
-                    kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"]))
-                    self.walk_filters.append((walks[key] / filter_walk(self.calibration, kappa, r), kappa, r))
+                    rho = momentum_filter(g["transform"], g["betas"]).autocorrelation()
+                    self.walk_filters.append((walks[key] / filter_walk(self.calibration, rho), rho))
             # the anytime confinement test's exact null (`walk.window_null`), per sphere matrix: its step's
             # momentum filter and correlation map, its sphere's dimension, its size, its lr ratio
             self.null_models = []
@@ -410,7 +410,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def walk(self, t: int) -> float:
         """How far t steps of pure noise move the sphere matrices, in step units (RMS over the matrices,
         each with its own group's filter and direction; see ``lr_free`` in the class docstring)."""
-        return math.sqrt(sum((scale * filter_walk(t, kappa, r)) ** 2 for scale, kappa, r in self.walk_filters)
+        return math.sqrt(sum((scale * filter_walk(t, rho)) ** 2 for scale, rho in self.walk_filters)
                          / len(self.walk_filters))
 
     @torch.no_grad()

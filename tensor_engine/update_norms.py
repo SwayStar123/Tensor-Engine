@@ -30,6 +30,7 @@ from .assumptions import USES_RANK, Stated, Structure
 from .calculus import Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _linear_map
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max
+from .linear_filter import Filter
 
 BALANCED_FLAT_SPECTRUM = Stated(
     "balanced_flat_spectrum",
@@ -285,7 +286,7 @@ class Balanced(Transform):
     def momentum_filter(self, betas):
         # G'_t = b M_t + (1 - b) G_t, M_t = (1 - b) sum_k b^k G_{t-k}: h_0 = 1 - b^2, h_k = b (1 - b) b^k
         b = self.momentum
-        return 1 - b * b, b * (1 - b), b
+        return Filter.geometric(1 - b * b, b * (1 - b), b)
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)

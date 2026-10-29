@@ -359,7 +359,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
             stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
-            decay = momentum_filter(transform)[2] if stated_filter else None
+            decay = momentum_filter(transform).slowest if stated_filter else None
             persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)
         if name not in depth:
             depth_obligation = None

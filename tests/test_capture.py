@@ -85,7 +85,7 @@ def test_momentum_ledger():
     """The executed momentum filter satisfies its frame-leakage ledger."""
     from tensor_engine.claims.capture import LEDGER_BOUND, ledger
     transform = Orthogonal()
-    mu = momentum_filter(transform)[2]
+    mu = momentum_filter(transform).slowest
     assert ledger(mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
     rng = np.random.default_rng(1)
     worst = 0.0

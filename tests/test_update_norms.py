@@ -6,6 +6,7 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
@@ -257,13 +258,14 @@ def test_executed_balanced_momentum_is_its_stated_filter():
     """The executed Nesterov EMA is the filter h_0 = 1 - b^2, h_k = b (1 - b) b^k (`Balanced.momentum_filter`): fed an
     impulse, the balanced argument is that filter (checked through a 1 x 1 matrix, where balancing is a sign)."""
     b = 0.8
-    a, c, r = Balanced(momentum=b).momentum_filter((0.9, 0.99))
+    filt = Balanced(momentum=b).momentum_filter((0.9, 0.99))
     state, out = {}, []
     for t in range(6):
         g = torch.tensor([[1.0 if t == 0 else 0.0]])
         Balanced(momentum=b, tau=0.0, iterations=1).execute(g, state, t + 1, (0.9, 0.99), 1e-8)
         out.append(b * state["m"].item() + (1 - b) * g.item())
-    assert out[0] == pytest.approx(a) and all(out[k] == pytest.approx(c * r ** k) for k in range(1, 6))
+    assert out == pytest.approx([1 - b * b] + [b * (1 - b) * b ** k for k in range(1, 6)])
+    assert out == pytest.approx(list(filt(np.arange(6))))
 
 
 def test_balanced_correlation_map_is_nearly_linear_and_measured_exactly_by_the_null():

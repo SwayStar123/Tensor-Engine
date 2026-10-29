@@ -45,6 +45,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
+from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
@@ -189,12 +190,6 @@ def _composed_memory_class(owner: str, *parts) -> MemoryClass:
 
 
 # ----- transforms ------------------------------------------------------------------------------------------
-
-def _ema_filter(betas) -> tuple[float, float, float]:
-    """An EMA first moment: h_0 = h_k / beta1^k = 1 - beta1."""
-    b1 = betas[0]
-    return 1 - b1, 1 - b1, b1
-
 
 def _bias_correction(state: dict, moment: str, beta: float) -> float:
     """Return 1 minus the product of this moment's betas through the current step."""
@@ -350,9 +345,8 @@ class Transform:
         the claims of area StepConstants. A transform without a rule says so."""
         raise NotImplementedError(f"first-step coefficients of transform {self}")
 
-    def momentum_filter(self, betas) -> tuple[float, float, float]:
-        """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1)
-        (`walk.py`)."""
+    def momentum_filter(self, betas) -> Filter:
+        """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`, `walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
@@ -462,7 +456,7 @@ class Identity(Transform):
         return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
-        return 1.0, 1.0, betas[0]                          # heavy ball: m <- beta1 m + g
+        return Filter.geometric(1.0, 1.0, betas[0])         # heavy ball: m <- beta1 m + g
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
@@ -604,8 +598,8 @@ class Elementwise(Transform):
     def momentum_filter(self, betas):
         self._executed()
         if self.damped:
-            return _ema_filter(betas)
-        return 1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1]     # Lion's sign argument
+            return Filter.ema(betas[0])
+        return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -782,7 +776,7 @@ class Orthogonal(Transform):
 
     def momentum_filter(self, betas):
         mu = self.momentum
-        return 1 + mu, mu, mu            # Nesterov on the gradient sequence
+        return Filter.geometric(1 + mu, mu, mu)            # Nesterov on the gradient sequence
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map
@@ -955,7 +949,7 @@ class Kronecker(Transform):
 
     def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas)
+        return Filter.ema(betas[0])
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -1123,7 +1117,7 @@ class Rotated(Transform):
 
     def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas)
+        return Filter.ema(betas[0])
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -1624,4 +1618,4 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import dual, update_norms  # noqa: E402,F401
+from . import dual, update_norms, filter_transforms  # noqa: E402,F401  (registration order: `executed_transforms`)
