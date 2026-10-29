@@ -687,7 +687,7 @@ class Orthogonal(Transform):
     ``branch``: "polar" (default, `ORTHOGONAL_SATURATED_BRANCH`): unit singular values, entries
     sqrt(r / (fan_in fan_out)), lr sqrt(fan_out / fan_in) in every regime. "linear" (`ORTHOGONAL_LINEAR_BRANCH`,
     the fixed-K asymptote): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out), lr larger by r^1/2, on a diffuse input
-    law only; a fixed R or counted rank is polar."""
+    law only; a given fixed R refuses it, a resolved fixed counted rank is polar."""
     rank: str | Mono = "full"
     branch: str = "polar"
     momentum: float = 0.95      # executed Nesterov momentum
@@ -1510,7 +1510,7 @@ def _check_spectral_cap(r, rank: Mono | None) -> None:
     g = r.geometry
     update = _frobenius(r.mu, g.read_fan_in, g.fan_out)
     if r.structure == Structure.FLAT:
-        spread = g.read_fan_in.min(g.fan_out) if rank is None else g.read_fan_in.min(g.fan_out).min(rank)
+        spread = _counted(rank, g.read_fan_in, g.fan_out)
         (update,) = FLAT_SINGULAR_VALUE.exponent(frob=update, rank=spread)
     init = _singular(r.sigma, g.fan_in, g.fan_out)
     if not update.le(init):

@@ -687,7 +687,7 @@ def test_the_particle_noise_test_flags_the_dropout_residue():
 
 
 @pytest.mark.slow
-def test_the_particle_noise_test_is_not_anti_conservative_at_nominal_005_at_a_boundary_row():
+def test_the_particle_noise_level_at_005_is_not_several_times_nominal_at_a_boundary_row():
     """The level of `nulltest.particle_t` at the null's boundary (theta = w / N) on the shipped path at the dropout
     test's operating point (64 particles per unit, a 256-coordinate sample, 16 seed pairs, `FEWER` = 4). The row is the
     logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`) plus a fixed

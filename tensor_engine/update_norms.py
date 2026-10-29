@@ -82,6 +82,7 @@ class UnitRMS(Transform):
 
     @property
     def executable(self):
+        # `full_rank_rms` is None for every shape or for none: (1, 1) stands for all
         return self.inner.executable and (self.by == "actual" or self.inner.full_rank_rms(1, 1) is not None)
 
     @property
