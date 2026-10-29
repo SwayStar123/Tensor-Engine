@@ -10,7 +10,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Ide
                                     Orthogonal, Rotated, Sphere, Transform)
 from tensor_engine.dual import Dual
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.update_norms import Balanced, UnitRMS
+from tensor_engine.update_norms import Balanced, Clipped, UnitRMS
 
 from tensor_engine.model_zoo.models import mlp
 
@@ -47,7 +47,8 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
     transforms = [Identity(), Elementwise(), Elementwise(damped=False), Orthogonal(), Kronecker(), Rotated(),
                   Grafted(Orthogonal(), Orthogonal()),
                   Grafted(Identity(memory_class="fixed"), Identity(memory_class="fixed")), UnitRMS(),
-                  UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced(),
+                  UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced(), Clipped(),
+                  Elementwise(moment="rows"), Elementwise(power=2, moment="factored"),
                   Dual(kind="spectral")]
     calculus_classes = {
         cls for _, cls in inspect.getmembers(calculus, inspect.isclass)

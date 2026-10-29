@@ -90,7 +90,7 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
         transform = group_transform(group)
         if isinstance(transform, Identity):
             return None
-        if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
+        if isinstance(transform, Elementwise) and transform.damped and transform.entrywise:
             return _adam_metric(parameter, group, optimizer)
         raise ValueError(f"the {transform.name} update is not a fixed diagonal quadratic metric, so B_noise is "
                          "undefined for it; pass metric=<a parameter-to-diagonal mapping> to choose one")
