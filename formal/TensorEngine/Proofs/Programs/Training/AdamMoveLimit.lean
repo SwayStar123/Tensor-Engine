@@ -6,7 +6,6 @@
    iff holds as stated and the cumulative limit is positive when the slope of `adam_cumulative_moving_event_of_slope`
    at θ* is nonzero. A nondegeneracy witness for the `non-lazy tensors` desideratum on a hidden layer under Adam; no lower
    bound uniform in the step. -/
-import TensorEngine.Proofs.Coefficients.ActSups
 import TensorEngine.Proofs.Programs.Training.SlowTail
 import TensorEngine.Proofs.TrainingNoAtom.HLimit
 
@@ -102,35 +101,51 @@ theorem adamT_featureMove_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ �
   rw [hid_eq_hu, hid_eq_hu, (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E t i).1,
     (trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E a i).1]
 
-/-- The mean square of `φ(Z_a) − φ(Z_b)` is positive iff they differ on a set of positive measure (the integrand is
-    bounded by the drift bound `rsA_one_drift`). -/
-private lemma integral_sq_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : Continuous φ)
-    (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ') (hη : 0 ≤ η) (hε : 0 ≤ ε) (hβ₁ : 0 ≤ β₁)
-    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (a b : ℕ) :
+/-- The mean square of `φ(Z_a) − φ(Z_b)` is positive iff they differ on a set of positive measure (given a uniform
+    bound on the integrand). -/
+private lemma integral_sq_pos_iff {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : Continuous φ)
+    (hφ' : Measurable φ') (θ : ℕ → ℝ) (a b : ℕ)
+    (hbd : ∃ C, ∀ r, |φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x)
+      - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)| ≤ C) :
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔
       0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x) ≠
         φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)} := by
   set Z := fun s (r : Fin (d + 1) → ℝ) => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x with hZ
+  obtain ⟨C, hC⟩ := hbd
   have hZm : ∀ s, Measurable (φ ∘ Z s) := fun s =>
     hφ.measurable.comp ((hu_continuous x).measurable.comp (measurable_pi_iff.2 fun j =>
       ((rsA_measurable hφ.measurable hφ' η ε β₁ β₂ 1 (fun _ => x) θ s).1 j).1))
-  set D := fun s => η * (∑ j, |x j * (1 / Real.sqrt d)|) * ∑ q ∈ range s, adamC β₁ β₂ (q + 1)
-  have hstep : ∀ r, |Z a r - Z b r| ≤ D a + D b := fun r =>
-    (abs_sub_le _ (Z 0 r) _).trans (by
-      rw [abs_sub_comm (Z 0 r)]
-      exact add_le_add (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη a θ r).1
-        (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη b θ r).1)
   have hint : Integrable (fun r => (φ (Z a r) - φ (Z b r)) ^ 2) (stdPi (d + 1)) := by
-    refine Integrable.of_bound (((hZm _).sub (hZm _)).pow_const 2).aestronglyMeasurable
-      ((Lφ * (D a + D b)) ^ 2) (Eventually.of_forall fun r => ?_)
+    refine Integrable.of_bound (((hZm _).sub (hZm _)).pow_const 2).aestronglyMeasurable (C ^ 2)
+      (Eventually.of_forall fun r => ?_)
     rw [Real.norm_eq_abs, abs_pow]
-    exact pow_le_pow_left₀ (abs_nonneg _)
-      ((hlip _ _).trans (mul_le_mul_of_nonneg_left (hstep r) (lip_nonneg hlip))) 2
+    exact pow_le_pow_left₀ (abs_nonneg _) (hC r) 2
   rw [integral_pos_iff_support_of_nonneg (fun r => sq_nonneg _) hint]
   convert Iff.rfl using 3
   ext r
   simp [Function.support, sub_eq_zero, Z]
+
+/-- A Lipschitz φ moves by at most `Lφ` times the drift bound `rsA_one_drift` (β₁ = 0 if β₂ = 0). -/
+private lemma feature_diff_le_of_lip {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hη : 0 ≤ η) (hε : 0 ≤ ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (a b : ℕ) :
+    ∃ C, ∀ r, |φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x)
+      - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)| ≤ C := by
+  set D := fun s => η * (∑ j, |x j * (1 / Real.sqrt d)|) * ∑ q ∈ range s, adamC β₁ β₂ (q + 1)
+  refine ⟨Lφ * (D a + D b), fun r => (hlip _ _).trans (mul_le_mul_of_nonneg_left ?_ (lip_nonneg hlip))⟩
+  refine (abs_sub_le _ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x) _).trans ?_
+  rw [abs_sub_comm (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)]
+  exact add_le_add (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη a θ r).1
+    (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη b θ r).1
+
+/-- A bounded φ (`SlowTail`) moves by at most twice its bound. -/
+private lemma feature_diff_le_of_slow {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : SlowTail φ φ')
+    (θ : ℕ → ℝ) (a b : ℕ) :
+    ∃ C, ∀ r, |φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x)
+      - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)| ≤ C := by
+  obtain ⟨B, hB⟩ := hφ.bdd
+  exact ⟨B + B, fun r => (abs_sub _ _).trans (add_le_add (hB _).1 (hB _).1)⟩
 
 /-- The limit mean-square movement of the hidden feature at step `t+1` (batch 1, one repeated input `x ≠ 0`, any
     `d`, β₁ = 0 if β₂ = 0) is positive exactly when `θ t ≠ 0` or (`β₁ > 0` and an earlier `θ q ≠ 0`). -/
@@ -140,7 +155,8 @@ theorem adam_moving_meanSquare_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β₁ �
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔
       (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) :=
-  (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ (t + 1) t).trans
+  (integral_sq_pos_iff hφ.cont hφ' θ (t + 1) t
+    (feature_diff_le_of_lip hlip hη.le hε.le hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ (t + 1) t)).trans
     (adam_moving_event_iff hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t)
 
 /-- The limit mean-square cumulative movement `φ(Z_t) − φ(Z_0)` of the hidden feature (batch 1, one repeated input
@@ -150,21 +166,21 @@ theorem adam_cumulative_meanSquare_pos_iff {φ φ' : ℝ → ℝ} {Lφ η ε β�
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔ ∃ q < t, θ q ≠ 0 :=
-  (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂.le hβ₂' (fun h => absurd h hβ₂.ne') θ t 0).trans
+  (integral_sq_pos_iff hφ.cont hφ' θ t 0
+    (feature_diff_le_of_lip hlip hη.le hε.le hβ₁ hβ₁' hβ₂.le hβ₂' (fun h => absurd h hβ₂.ne') θ t 0)).trans
     (adam_cumulative_moving_event_iff hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
 
 /-- Bounded activations (`SlowTail`): the limit mean-square movement of the hidden feature at step `t+1` (batch 1,
-    one repeated input `x ≠ 0`, any `d`, β₁ = 0 if β₂ = 0) is positive exactly when `θ t ≠ 0` or (`β₁ > 0` and an
-    earlier `θ q ≠ 0`). -/
-theorem adam_moving_meanSquare_pos_iff_slow {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
-    (hφ : SlowTail φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ') (hx : x ≠ 0)
-    (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
-    (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (t : ℕ) :
+    one repeated input `x ≠ 0`, any `d`, 0 ≤ β₂ < 1) is positive exactly when `θ t ≠ 0` or (`β₁ > 0` and an earlier
+    `θ q ≠ 0`). -/
+theorem adam_moving_meanSquare_pos_iff_slow {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hφ : SlowTail φ φ') (hφ' : Measurable φ') (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔
       (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) :=
-  (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ (t + 1) t).trans
-    (adam_moving_event_iff_slow hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t)
+  (integral_sq_pos_iff hφ.cont hφ' θ (t + 1) t (feature_diff_le_of_slow hφ θ (t + 1) t)).trans
+    (adam_moving_event_iff_slow hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
 
 /-- **The executed Adam run's hidden features move exactly when the limit loss derivatives allow it** (batch 1, one
     repeated input `x ≠ 0`, any `d`, a rule for φ' along the first `t+1` steps). Per step: the mean-square movement of
@@ -239,7 +255,7 @@ theorem adam_feature_moves_pos_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → �
     (adam_feature_moves_of_rule hφ hlip hφ' hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t P hrule hP)
 
 /-- **Bounded activations: the executed Adam run's hidden features move exactly when the limit loss derivatives allow
-    it** (`SlowTail`, e.g. tanh, sigmoid; batch 1, one repeated input `x ≠ 0`, any `d`, β₁ = 0 if β₂ = 0, a rule for φ'
+    it** (`SlowTail`, e.g. tanh, sigmoid; batch 1, one repeated input `x ≠ 0`, any `d`, 0 ≤ β₂ < 1, a rule for φ'
     along the first `t+1` steps). Per step: the mean square of `φ(h^(t+1)(x)) − φ(h^t(x))` over the width converges in
     probability to some `c ≥ 0`, and `c > 0` iff `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)` (θ* = `thetaStarA`).
     Cumulatively: the mean square of `φ(h^(t+1)(x)) − φ(h^0(x))` converges to some `c ≥ 0`, positive when the slope
@@ -248,8 +264,7 @@ theorem adam_feature_moves_pos_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → �
 theorem adam_feature_moves_of_rule_slow {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ → ℝ} {Lφ η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hφ : SlowTail φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ')
     (hℓ : ∀ b, Continuous (dloss b)) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (t : ℕ)
-    (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
+    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (t : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
     (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
       LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
     (hP : ∀ s ≤ t, P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x)) :
@@ -268,12 +283,12 @@ theorem adam_feature_moves_of_rule_slow {φ φ' : ℝ → ℝ} {dloss : ℕ → 
   ⟨⟨_, integral_nonneg fun _ => sq_nonneg _,
     adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
       (fun s _ _ hs => hP s (by omega)) t.le_succ x le_rfl,
-    adam_moving_meanSquare_pos_iff_slow hφ hlip hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ _ t⟩,
+    adam_moving_meanSquare_pos_iff_slow hφ hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ t⟩,
    ⟨_, integral_nonneg fun _ => sq_nonneg _,
     adamT_featureMove_limit_of_rule_le hlip hℓ hβ₁ hβ₁'.le hβ₂ hβ₂' hε (fun _ => x) ((t + 1) * 1) P hrule
       (fun s _ _ hs => hP s (by omega)) (Nat.zero_le _) x le_rfl,
-    fun hS => (integral_sq_pos_iff hφ.cont hlip hφ' hη.le hε.le hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ _ (t + 1) 0).2
-      (adam_cumulative_moving_event_of_slope hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ _ hS)⟩⟩
+    fun hS => (integral_sq_pos_iff hφ.cont hφ' _ (t + 1) 0 (feature_diff_le_of_slow hφ _ (t + 1) 0)).2
+      (adam_cumulative_moving_event_of_slope hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' _ hS)⟩⟩
 
 /-- SiLU is 5/4-Lipschitz. -/
 private lemma silu_lip : ∀ a b : ℝ, |Ops.silu a - Ops.silu b| ≤ 5 / 4 * |a - b| :=
@@ -427,12 +442,12 @@ private lemma sigmoid_lip : ∀ a b : ℝ, |Ops.sigmoid a - Ops.sigmoid b| ≤ 1
   abs_sub_le_of_deriv Coefficients.sigmoid_sups.1 Coefficients.sigmoid_sups.2.1
 
 /-- tanh: the executed Adam run's hidden-feature movement at step `t+1` converges to `c ≥ 0`, positive exactly under
-    the `thetaStarA` condition (batch 1, one repeated input, any `d`, β₁ = 0 if β₂ = 0); the movement from
+    the `thetaStarA` condition (batch 1, one repeated input, any `d`, 0 ≤ β₂ < 1); the movement from
     initialisation after `t+1` steps converges to `c ≥ 0`, positive when the slope of
     `adam_feature_moves_of_rule_slow` is nonzero. No bound uniform in `t`. -/
 theorem tanh_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hℓ : ∀ b, Continuous (dloss b)) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (t : ℕ) :
+    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (t : ℕ) :
     (∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>
         Ops.tanhAct (hid (trajA Ops.tanhAct (Ops.tanhVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
@@ -446,16 +461,16 @@ theorem tanh_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂
       (∑ s ∈ range (t + 1), tailP β₁ (thetaStarA Ops.tanhAct (Ops.tanhVjp 1) dloss η ε β₁ β₂ 1 fun _ => x) s /
         (1 - β₁ ^ (s + 1)) ≠ 0 → 0 < c) := by
   have hm : Measurable fun z : ℝ => Ops.tanhVjp 1 z := by simp only [Ops.tanhVjp_real]; fun_prop
-  exact adam_feature_moves_of_rule_slow slowTail_tanh tanh_lip hm hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ t
+  exact adam_feature_moves_of_rule_slow slowTail_tanh tanh_lip hm hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t
     (fun _ => True) (fun _ _ hF _ => hF.comp Coefficients.tanh_sups.2.2) (fun _ _ => trivial)
 
 /-- sigmoid: the executed Adam run's hidden-feature movement at step `t+1` converges to `c ≥ 0`, positive exactly
-    under the `thetaStarA` condition (batch 1, one repeated input, any `d`, β₁ = 0 if β₂ = 0); the movement from
+    under the `thetaStarA` condition (batch 1, one repeated input, any `d`, 0 ≤ β₂ < 1); the movement from
     initialisation after `t+1` steps converges to `c ≥ 0`, positive when the slope of
     `adam_feature_moves_of_rule_slow` is nonzero. No bound uniform in `t`. -/
 theorem sigmoid_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hℓ : ∀ b, Continuous (dloss b)) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (t : ℕ) :
+    (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (t : ℕ) :
     (∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>
         Ops.sigmoid (hid (trajA Ops.sigmoid (Ops.sigmoidVjp 1) dloss η ε β₁ β₂ 1 (fun _ => x) E (t + 1)).U x i)
@@ -469,7 +484,7 @@ theorem sigmoid_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {η ε β₁ β
       (∑ s ∈ range (t + 1), tailP β₁ (thetaStarA Ops.sigmoid (Ops.sigmoidVjp 1) dloss η ε β₁ β₂ 1 fun _ => x) s /
         (1 - β₁ ^ (s + 1)) ≠ 0 → 0 < c) := by
   have hm : Measurable fun z : ℝ => Ops.sigmoidVjp 1 z := by simp only [Ops.sigmoidVjp_real]; fun_prop
-  exact adam_feature_moves_of_rule_slow slowTail_sigmoid sigmoid_lip hm hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ t
+  exact adam_feature_moves_of_rule_slow slowTail_sigmoid sigmoid_lip hm hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t
     (fun _ => True) (fun _ _ hF _ => hF.comp Coefficients.sigmoid_sups.2.2) (fun _ _ => trivial)
 
 end TensorEngine.Programs.Training

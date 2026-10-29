@@ -1,10 +1,13 @@
 /- Nondegeneracy witness for the `non-lazy tensors` desideratum on a hidden layer under Adam with a bounded activation
-   (tanh, sigmoid): the per-step moving-event iff `adam_moving_event_iff` holds for any `SlowTail` activation
-   (φ → L ≠ 0, φ' → 0 log-Lipschitz on a tail), in the width-limit row `rsA` with batch 1 and one input `x ≠ 0`
-   repeated; cumulative movement follows from a nonzero slope (`adam_cumulative_moving_event_of_slope`). On the
-   far rows `farRow x R v₀` the readout runs Adam with ε on the gradients `θ_j L` (`vLim ε L`), the pre-activation
-   stays within o(1) of `R`, and the hidden first moments are `φ'(R) (mLim ε L + o(1))`. -/
+   (tanh, sigmoid): the per-step moving-event iff `adam_moving_event_iff_slow` holds for any `SlowTail` activation
+   (|φ|, |φ'| bounded, φ → L ≠ 0, φ' → 0 log-Lipschitz on a tail), in the width-limit row `rsA` with batch 1 and one
+   input `x ≠ 0` repeated, any 0 ≤ β₂ < 1; cumulative movement follows from a nonzero slope
+   (`adam_cumulative_moving_event_of_slope`). Bounded gradients and ε > 0 bound every step by |m|/((1 − β₁) ε)
+   (`rsA_one_drift_bdd`). On the far rows `farRow x R v₀` the readout runs Adam with ε on the gradients `θ_j L`
+   (`vLim ε L`), the pre-activation stays within o(1) of `R`, and the hidden first moments are
+   `φ'(R) (mLim ε L + o(1))`. -/
 import Mathlib.Analysis.SpecialFunctions.Artanh
+import TensorEngine.Proofs.Coefficients.ActSups
 import TensorEngine.Proofs.Programs.Training.AdamMove
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -15,9 +18,11 @@ namespace TensorEngine.Programs.Training
 
 variable {d : ℕ}
 
-/-- The tail hypotheses on a bounded activation φ with derivative φ': φ continuous with a nonzero limit at +∞, φ' → 0,
-    and on some tail `(z₀, ∞)` φ' continuous and log-Lipschitz (`0 < φ'(a)/φ'(b) ≤ e^(Λ|a−b|)`) and φ injective. -/
+/-- The tail hypotheses on a bounded activation φ with a backward map φ' (the instances use the shipped `Vjp`): |φ| and
+    |φ'| bounded, φ continuous with a nonzero limit at +∞, φ' → 0, and on some tail `(z₀, ∞)` φ' continuous and
+    log-Lipschitz (`0 < φ'(a)/φ'(b) ≤ e^(Λ|a−b|)`) and φ injective. -/
 structure SlowTail (φ φ' : ℝ → ℝ) : Prop where
+  bdd : ∃ B, ∀ z, |φ z| ≤ B ∧ |φ' z| ≤ B
   cont : Continuous φ
   limit : ∃ L ≠ 0, Tendsto φ atTop (𝓝 L)
   deriv : Tendsto φ' atTop (𝓝 0)
@@ -40,21 +45,31 @@ lemma tendsto_ratio_of_logLip {φ' f g : ℝ → ℝ} {z₀ Λ : ℝ}
   rw [abs_sub_comm] at hle
   simpa [inv_div] using inv_anti₀ hpos hle
 
+/-- With |φ|, |φ'| ≤ B, as `R → ∞` every pre-activation of the row tends to `+∞` (any β₂). -/
+lemma rsA_one_flat_preactivation {φ φ' : ℝ → ℝ} {η ε β₁ β₂ B : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
+    (hB : ∀ z, |φ z| ≤ B ∧ |φ' z| ≤ B) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hε : 0 < ε) (hη : 0 ≤ η) (θ : ℕ → ℝ)
+    (v₀ : ℝ) (s : ℕ) :
+    Tendsto (fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).u x) atTop atTop :=
+  tendsto_atTop_of_abs_sub_le fun R => by
+    have h := (rsA_one_drift_bdd φ φ' (β₂ := β₂) x hB hβ₁ hβ₁' hε hη s θ (farRow x R v₀)).2
+    dsimp only at h
+    rwa [(rsA_one_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).1, (rsA_one_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).2] at h
+
 /-- As `R → ∞` the readout after `s` steps tends to `vLim ε L` (Adam with ε on the gradients `θ_j L`). -/
-private lemma rsA_one_flat_readout {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
-    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 < ε) (hη : 0 ≤ η)
+private lemma rsA_one_flat_readout {φ φ' : ℝ → ℝ} {η ε β₁ β₂ B L : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hβ₁ : 0 ≤ β₁)
+    (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hB : ∀ z, |φ z| ≤ B ∧ |φ' z| ≤ B) (hε : 0 < ε) (hη : 0 ≤ η)
     (θ : ℕ → ℝ) (v₀ : ℝ) (hL : L ≠ 0) (hφ : Tendsto φ atTop (𝓝 L)) (s : ℕ) :
     Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).v) atTop
       (𝓝 (vLim η β₁ β₂ ε L θ v₀ s)) :=
-  rsA_one_scaled_readout hx hβ₂ hβ₂' hβ₁₂ θ v₀ (g := fun _ => 1) (Eventually.of_forall fun _ => one_pos)
+  rsA_one_scaled_readout hx hβ₂ hβ₂' (Or.inl hε) θ v₀ (g := fun _ => 1) (Eventually.of_forall fun _ => one_pos)
     (by simp) hε.le hL
     (fun j => by
       simp only [div_one]
-      exact hφ.comp (rsA_one_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε.le hη θ v₀ j)) s
+      exact hφ.comp (rsA_one_flat_preactivation (β₂ := β₂) hx hB hβ₁ hβ₁' hε hη θ v₀ j)) s
 
 /-- As `R → ∞` the hidden moments `m_j`, `N_j` after `s` steps tend to 0 (`φ' → 0` along the pre-activations). -/
-private lemma rsA_one_flat_moments {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 < ε)
+private lemma rsA_one_flat_moments {φ φ' : ℝ → ℝ} {η ε β₁ β₂ B L : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hB : ∀ z, |φ z| ≤ B ∧ |φ' z| ≤ B) (hε : 0 < ε)
     (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ) (hL : L ≠ 0) (hφ : Tendsto φ atTop (𝓝 L)) (hφ' : Tendsto φ' atTop (𝓝 0))
     (s : ℕ) (j : Fin d) :
     Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).m j) atTop (𝓝 0) ∧
@@ -62,8 +77,8 @@ private lemma rsA_one_flat_moments {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L :
   have hg : ∀ q, Tendsto (fun R => θ q * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ (farRow x R v₀)).v *
       φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) q θ (farRow x R v₀)).u x) * (x j * (1 / Real.sqrt d)))
       atTop (𝓝 0) := fun q => by
-    have h := (((rsA_one_flat_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hL hφ q).const_mul (θ q)).mul
-      (hφ'.comp (rsA_one_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε.le hη θ v₀ q))).mul_const
+    have h := (((rsA_one_flat_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη θ v₀ hL hφ q).const_mul (θ q)).mul
+      (hφ'.comp (rsA_one_flat_preactivation (β₂ := β₂) hx hB hβ₁ hβ₁' hε hη θ v₀ q))).mul_const
         (x j * (1 / Real.sqrt d))
     rwa [mul_zero, zero_mul] at h
   constructor
@@ -76,12 +91,12 @@ private lemma rsA_one_flat_moments {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L :
     exact h.congr fun R => (rsA_one_second_moment_sqrt φ φ' η ε β₁ β₂ x hβ₂ hβ₂' s θ (farRow x R v₀) j).symm
 
 /-- As `R → ∞` the pre-activation after `s` steps stays within o(1) of `R`. -/
-private lemma rsA_one_flat_near {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 < ε)
+private lemma rsA_one_flat_near {φ φ' : ℝ → ℝ} {η ε β₁ β₂ B L : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hB : ∀ z, |φ z| ≤ B ∧ |φ' z| ≤ B) (hε : 0 < ε)
     (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ) (hL : L ≠ 0) (hφ : Tendsto φ atTop (𝓝 L)) (hφ' : Tendsto φ' atTop (𝓝 0))
     (s : ℕ) :
     Tendsto (fun R => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ (farRow x R v₀)).u x - R) atTop (𝓝 0) := by
-  have hm := rsA_one_flat_moments hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hL hφ hφ'
+  have hm := rsA_one_flat_moments hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη θ v₀ hL hφ hφ'
   have h := tendsto_finsetSum (range s) fun q _ => (tendsto_finsetSum univ fun j _ =>
     ((((hm (q + 1) j).1.div_const (1 - β₁ ^ (q + 1))).div
       (((hm (q + 1) j).2.div_const (Real.sqrt (1 - β₂ ^ (q + 1)))).add_const ε)
@@ -95,19 +110,19 @@ private lemma rsA_one_flat_near {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L : �
 
 /-- As `R → ∞` the hidden first moment of coordinate `j` after `t` steps over `φ'(R)` tends to `mLim ε L` at
     `c_j = x_j/√d`. -/
-theorem rsA_one_flat_limit {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L z₀ Λ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 < ε)
+theorem rsA_one_flat_limit {φ φ' : ℝ → ℝ} {η ε β₁ β₂ B L z₀ Λ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hB : ∀ z, |φ z| ≤ B ∧ |φ' z| ≤ B) (hε : 0 < ε)
     (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ) (hL : L ≠ 0) (hφ : Tendsto φ atTop (𝓝 L)) (hφ' : Tendsto φ' atTop (𝓝 0))
     (htail : ∀ a b, z₀ < a → z₀ < b → 0 < φ' a / φ' b ∧ φ' a / φ' b ≤ Real.exp (Λ * |a - b|)) (t : ℕ)
     (j : Fin d) :
     Tendsto (fun R => (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ (farRow x R v₀)).m j / φ' R) atTop
       (𝓝 (mLim η β₁ β₂ ε L θ (x j * (1 / Real.sqrt d)) v₀ t)) := by
   have h := tendsto_finsetSum (range t) fun s _ =>
-    ((((rsA_one_flat_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hL hφ s).const_mul (θ s)).mul
+    ((((rsA_one_flat_readout (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη θ v₀ hL hφ s).const_mul (θ s)).mul
       (tendsto_ratio_of_logLip htail
-        ((rsA_one_large_preactivation (φ := φ) (φ' := φ') hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε.le hη θ v₀ s).eventually_gt_atTop
+        ((rsA_one_flat_preactivation (β₂ := β₂) hx hB hβ₁ hβ₁' hε hη θ v₀ s).eventually_gt_atTop
           z₀)
-        (eventually_gt_atTop z₀) (rsA_one_flat_near hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hL hφ hφ' s))).mul_const
+        (eventually_gt_atTop z₀) (rsA_one_flat_near hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη θ v₀ hL hφ hφ' s))).mul_const
       (x j * (1 / Real.sqrt d))).const_mul ((1 - β₁) * β₁ ^ (t - 1 - s))
   simp only [mul_one] at h
   refine h.congr fun R => ?_
@@ -118,17 +133,19 @@ theorem rsA_one_flat_limit {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L z₀ Λ :
     feature `φ(Z)` on a set of initial rows of positive Gaussian measure exactly when `θ t ≠ 0` or (`β₁ > 0` and some
     earlier `θ q ≠ 0`). Verifies the `non-lazy tensors` desideratum's nondegeneracy witness under Adam for bounded
     activations (one hidden layer, any input dimension `d`, batch 1, the same input `x ≠ 0` at every step,
-    0 ≤ β₂ < 1 with β₁ = 0 if β₂ = 0; positive measure only, possibly exponentially small, no bound uniform in `t`). -/
+    0 ≤ β₂ < 1; positive measure only, possibly exponentially small, no bound uniform in `t`). -/
 theorem adam_moving_event_iff_slow {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : SlowTail φ φ')
     (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
-    (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (t : ℕ) :
+    (θ : ℕ → ℝ) (t : ℕ) :
     0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x) ≠
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} ↔ (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) := by
+  obtain ⟨B, hB⟩ := hφ.bdd
   obtain ⟨L, hL, hlim⟩ := hφ.limit
   obtain ⟨z₀, Λ, hcont, hinj, hlog⟩ := hφ.tail
-  refine adam_moving_event_iff_of_far hφ.cont hcont hinj hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t fun j hj hRHS => ?_
+  refine adam_moving_event_iff_of_far hφ.cont hcont hinj hx hη hε hβ₁ hβ₁' θ t
+    (rsA_one_flat_preactivation (β₂ := β₂) hx hB hβ₁ hβ₁' hε hη.le θ) fun j hj hRHS => ?_
   obtain ⟨v₀, hv₀⟩ := exists_mLim_ne η θ t (coord_ne_zero hj) hη hβ₁ hβ₁' hβ₂ hβ₂' hε.le hL hRHS
-  exact ⟨v₀, ((rsA_one_flat_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη.le θ v₀ hL hlim hφ.deriv hlog (t + 1) j).eventually_ne
+  exact ⟨v₀, ((rsA_one_flat_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη.le θ v₀ hL hlim hφ.deriv hlog (t + 1) j).eventually_ne
     hv₀).mono fun R h hm => h (by rw [hm, zero_div])⟩
 
 /-! ### Cumulative movement -/
@@ -138,15 +155,15 @@ def zFlat (η ε β₁ β₂ L : ℝ) (θ : ℕ → ℝ) {d : ℕ} (c : Fin d �
   -(η / ε) * (∑ j, c j ^ 2) * ∑ s ∈ range t, mLim η β₁ β₂ ε L θ 1 v₀ (s + 1) / (1 - β₁ ^ (s + 1))
 
 /-- As `R → ∞` the pre-activation displacement over `φ'(R)` tends to `zFlat` at `c_j = x_j/√d`. -/
-theorem rsA_one_flat_displacement {φ φ' : ℝ → ℝ} {η ε β₁ β₂ L z₀ Λ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (hε : 0 < ε)
+theorem rsA_one_flat_displacement {φ φ' : ℝ → ℝ} {η ε β₁ β₂ B L z₀ Λ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hB : ∀ z, |φ z| ≤ B ∧ |φ' z| ≤ B) (hε : 0 < ε)
     (hη : 0 ≤ η) (θ : ℕ → ℝ) (v₀ : ℝ) (hL : L ≠ 0) (hφ : Tendsto φ atTop (𝓝 L)) (hφ' : Tendsto φ' atTop (𝓝 0))
     (htail : ∀ a b, z₀ < a → z₀ < b → 0 < φ' a / φ' b ∧ φ' a / φ' b ≤ Real.exp (Λ * |a - b|)) (t : ℕ) :
     Tendsto (fun R => (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ (farRow x R v₀)).u x - R) / φ' R) atTop
       (𝓝 (zFlat η ε β₁ β₂ L θ (fun j => x j * (1 / Real.sqrt d)) v₀ t)) := by
-  have hm := rsA_one_flat_moments hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hL hφ hφ'
+  have hm := rsA_one_flat_moments hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη θ v₀ hL hφ hφ'
   have h := tendsto_finsetSum (range t) fun s _ => tendsto_finsetSum univ fun j _ =>
-    ((((rsA_one_flat_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη θ v₀ hL hφ hφ' htail (s + 1) j).div_const
+    ((((rsA_one_flat_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη θ v₀ hL hφ hφ' htail (s + 1) j).div_const
       (1 - β₁ ^ (s + 1))).div (((hm (s + 1) j).2.div_const (Real.sqrt (1 - β₂ ^ (s + 1)))).add_const ε)
         (by simpa using hε.ne')).const_mul η).neg.const_mul (x j * (1 / Real.sqrt d))
   have e : ∑ s ∈ range t, ∑ j, x j * (1 / Real.sqrt d) * -(η * (mLim η β₁ β₂ ε L θ (x j * (1 / Real.sqrt d)) v₀
@@ -190,21 +207,23 @@ lemma exists_zFlat_ne {η ε β₁ β₂ L : ℝ} (θ : ℕ → ℝ) {c : Fin d 
     weights `W_q > 0`, so e.g. θ of one sign on `[0, t)`, not all zero), after `t` Adam steps the hidden feature
     `φ(Z_t)` differs from `φ(Z_0)` on a set of initial rows of positive Gaussian measure. Verifies the `non-lazy
     tensors` desideratum's nondegeneracy witness for cumulative movement under Adam for bounded activations, on that
-    condition only (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step, 0 ≤ β₂ < 1 with β₁ = 0
-    if β₂ = 0; positive measure only, no bound uniform in `t`). -/
+    condition only (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step, 0 ≤ β₂ < 1; positive
+    measure only, no bound uniform in `t`). -/
 theorem adam_cumulative_moving_event_of_slope {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
     (hφ : SlowTail φ φ') (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂)
-    (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) {t : ℕ}
+    (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) {t : ℕ}
     (hS : ∑ s ∈ range t, tailP β₁ θ s / (1 - β₁ ^ (s + 1)) ≠ 0) :
     0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x) ≠
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)} := by
+  obtain ⟨B, hB⟩ := hφ.bdd
   obtain ⟨L, hL, hlim⟩ := hφ.limit
   obtain ⟨z₀, Λ, hcont, hinj, hlog⟩ := hφ.tail
   obtain ⟨j₀, hj₀⟩ := Function.ne_iff.1 hx
   obtain ⟨v₀, hv₀⟩ := exists_zFlat_ne (β₂ := β₂) (L := L) θ (c := fun j => x j * (1 / Real.sqrt d))
     ⟨j₀, coord_ne_zero hj₀⟩ hη hε hβ₁' hS
-  refine measure_pos_of_far hφ.cont hcont hinj hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ v₀
-    (((rsA_one_flat_displacement hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη.le θ v₀ hL hlim hφ.deriv hlog t).eventually_ne
+  refine measure_pos_of_far hφ.cont hcont hinj hε θ v₀
+    (rsA_one_flat_preactivation (β₂ := β₂) hx hB hβ₁ hβ₁' hε hη.le θ v₀)
+    (((rsA_one_flat_displacement hx hβ₁ hβ₁' hβ₂ hβ₂' hB hε hη.le θ v₀ hL hlim hφ.deriv hlog t).eventually_ne
       hv₀).mono fun R h he => h ?_)
   rw [he, (rsA_one_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).1, sub_self, zero_div]
 
@@ -247,7 +266,8 @@ theorem slowTail_tanh : SlowTail Ops.tanhAct (Ops.tanhVjp 1) := by
     refine h.congr fun z => ?_
     simp only [ActLower.sigmoid_eq_tanh_half, mul_div_cancel_left₀ z two_ne_zero]
     ring
-  refine ⟨by rw [hfun]; exact ActLower.continuous_tanh, ⟨1, one_ne_zero, hfun ▸ hlim⟩, ?_, 0, 2, ?_, ?_, ?_⟩
+  refine ⟨⟨1, fun z => ⟨by rw [hfun]; exact (Real.abs_tanh_lt_one z).le, Coefficients.tanh_sups.2.1 z⟩⟩,
+    by rw [hfun]; exact ActLower.continuous_tanh, ⟨1, one_ne_zero, hfun ▸ hlim⟩, ?_, 0, 2, ?_, ?_, ?_⟩
   · have h := (hlim.mul hlim).const_sub 1
     rw [mul_one, sub_self] at h
     exact h.congr fun z => by rw [Ops.tanhVjp_real, one_mul]
@@ -265,8 +285,9 @@ theorem slowTail_sigmoid : SlowTail Ops.sigmoid (Ops.sigmoidVjp 1) := by
   have hD : ∀ z, Ops.sigmoidVjp 1 z = (1 / Real.cosh (z / 2) ^ 2) / 4 := fun z => by
     rw [Ops.sigmoidVjp_real, ActLower.sigmoid_eq_tanh_half, ← ActLower.one_sub_tanh_sq]
     ring
-  refine ⟨by rw [hfun]; exact continuous_sigmoid, ⟨1, one_ne_zero, hfun ▸ Real.tendsto_sigmoid_atTop⟩, ?_, 0, 1,
-    ?_, ?_, ?_⟩
+  refine ⟨⟨1, fun z => ⟨by rw [hfun, abs_of_pos (Real.sigmoid_pos z)]; exact Real.sigmoid_le_one z,
+      (Coefficients.sigmoid_sups.2.1 z).trans (by norm_num)⟩⟩,
+    by rw [hfun]; exact continuous_sigmoid, ⟨1, one_ne_zero, hfun ▸ Real.tendsto_sigmoid_atTop⟩, ?_, 0, 1, ?_, ?_, ?_⟩
   · have h := ((tendsto_const_nhds (x := (1 : ℝ))).mul
       ((tendsto_const_nhds (x := (1 : ℝ))).sub Real.tendsto_sigmoid_atTop)).mul
       Real.tendsto_sigmoid_atTop
@@ -283,24 +304,22 @@ theorem slowTail_sigmoid : SlowTail Ops.sigmoid (Ops.sigmoidVjp 1) := by
 
 /-- tanh: the `(t+1)`-th Adam step moves the hidden feature on a positive-measure set exactly when `θ t ≠ 0` or
     (`β₁ > 0` and an earlier `θ q ≠ 0`) (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step,
-    β₁ = 0 if β₂ = 0; possibly exponentially small, no bound uniform in `t`). -/
+    0 ≤ β₂ < 1; possibly exponentially small, no bound uniform in `t`). -/
 theorem tanh_adam_moving_event_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0)
-    (θ : ℕ → ℝ) (t : ℕ) :
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
     0 < stdPi (d + 1) {r | Ops.tanhAct (hu (rsA Ops.tanhAct (Ops.tanhVjp 1) η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u
       x) ≠ Ops.tanhAct (hu (rsA Ops.tanhAct (Ops.tanhVjp 1) η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} ↔
       (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) :=
-  adam_moving_event_iff_slow slowTail_tanh hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t
+  adam_moving_event_iff_slow slowTail_tanh hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
 
 /-- sigmoid: the `(t+1)`-th Adam step moves the hidden feature on a positive-measure set exactly when `θ t ≠ 0` or
     (`β₁ > 0` and an earlier `θ q ≠ 0`) (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step,
-    β₁ = 0 if β₂ = 0; possibly exponentially small, no bound uniform in `t`). -/
+    0 ≤ β₂ < 1; possibly exponentially small, no bound uniform in `t`). -/
 theorem sigmoid_adam_moving_event_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
-    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0)
-    (θ : ℕ → ℝ) (t : ℕ) :
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
     0 < stdPi (d + 1) {r | Ops.sigmoid (hu (rsA Ops.sigmoid (Ops.sigmoidVjp 1) η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ
       r).u x) ≠ Ops.sigmoid (hu (rsA Ops.sigmoid (Ops.sigmoidVjp 1) η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} ↔
       (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) :=
-  adam_moving_event_iff_slow slowTail_sigmoid hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t
+  adam_moving_event_iff_slow slowTail_sigmoid hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
 
 end TensorEngine.Programs.Training
