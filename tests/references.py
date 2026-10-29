@@ -227,10 +227,10 @@ KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
 )
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
-    "Engine: eps tracks sqrt(v), set by per-step gradient noise ~ B^-1/2, independent of the "
-    "token budget, so eps ~ B^-1/2. Complete(d)P's sqrt(D/B) follows from their empirical claim "
-    "that no hyperparameter needs to change when B and D grow together at fixed steps; the SDE "
-    "model says the noise, hence sqrt(v), still halves when B doubles. Both agree at fixed D."
+    "Engine: eps tracks sqrt(v) = sigma B^-1/2, no D factor (adaptive_sde.md [sqrt_scaling:8-10]). Complete(d)P's "
+    "sqrt(m_D/m_B) [tab:47] is an underived table entry (text derives lr, k, lambda only [cdp:99-104]); it "
+    "contradicts their own eps-matches-gradient principle [app:169,179,185]; not SDE-preserving (Malladi holds "
+    "eps*eta only with sigma*eta). Both agree at fixed D; measured in tests/test_rule_findings.py."
 )
 
 KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
