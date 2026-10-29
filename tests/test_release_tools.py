@@ -1014,3 +1014,67 @@ def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):
         ("llama", "engine"): seconds["p-engine"] / 3600,
         ("llama", "sp-tuned"): (seconds["t-sp-grid"] + seconds["t-sp-seed"]) / 3600,
     })
+
+
+def _tiny_gpt2(path, dim=24, vocab=50257, seq=1024):
+    from safetensors.torch import save_file
+
+    torch.manual_seed(0)
+    state = {
+        "wte.weight": torch.randn(vocab, dim),
+        "wpe.weight": torch.randn(seq, dim) * 0.1,
+        "ln_f.weight": torch.ones(dim),
+        "ln_f.bias": torch.zeros(dim),
+    }
+    path.mkdir()
+    save_file(state, str(path / "model.safetensors"))
+
+
+def _gpt2_data(path, tokenizer="gpt2"):
+    path.mkdir()
+    tokens = torch.randint(0, 50257, (2 * 1024 + 500,), generator=torch.Generator().manual_seed(1))
+    tokens.numpy().astype("<u2").tofile(path / "test.bin")
+    entry = [{"file": "test.bin", "tokens": len(tokens), "sha256": ""}]
+    (path / "manifest.json").write_text(
+        json.dumps({"tokenizer": tokenizer, "dtype": "uint16", "splits": {"test": entry}})
+    )
+    return tokens
+
+
+@pytest.mark.parametrize("delta, status", [(-0.1, "PASS"), (0.1, "FAIL")])
+def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status):
+    source, data, root = tmp_path / "source", tmp_path / "data", tmp_path / "root"
+    root.mkdir()
+    _tiny_gpt2(source)
+    tokens = _gpt2_data(data).long()
+    analyze.main(["--root", str(root), "--variant", "small", "--reference-gpt2", str(source), "--data", str(data)])
+    reference = json.loads((root / "gpt2_reference.json").read_text())
+    state = gpt2_reference.load_checkpoint(source)
+    expected = sum(
+        gpt2_reference.loss(state, tokens[None, i * 1024 : (i + 1) * 1024], tokens[None, i * 1024 + 1 : (i + 1) * 1024 + 1])
+        for i in range(2)
+    ) / 2
+    assert reference == {"test_loss": pytest.approx(expected, rel=1e-5), "tokens": 2048}
+    assert _gate_status("2", root, "2.2") == "MISSING"
+    _write_run(
+        root,
+        {
+            "name": "parity", "stage": "parity", "arch": "llama", "arm": "sp", "width": 768, "depth": 12,
+            "tokens": 10_000, "batch_seqs": 512, "seed": 1, "log2_lr": -10,
+            "test_loss": reference["test_loss"] + delta, "finished": True,
+        },
+    )
+    assert _gate_status("2", root, "2.2") == status
+
+
+def test_gpt2_reference_rejects_bad_inputs(tmp_path):
+    source, data = tmp_path / "source", tmp_path / "data"
+    _tiny_gpt2(source)
+    _gpt2_data(data, tokenizer="bytes")
+    with pytest.raises(ValueError, match="needs 'gpt2'"):
+        gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
+    (source / "model.safetensors").unlink()
+    with pytest.raises(FileNotFoundError, match="model.safetensors"):
+        gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
+    with pytest.raises(SystemExit):
+        analyze.main(["--root", str(tmp_path), "--variant", "small", "--reference-gpt2", str(source)])

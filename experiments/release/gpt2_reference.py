@@ -1,8 +1,13 @@
 """Minimal GPT-2 reference forward used by parity evaluation."""
 
 from __future__ import annotations
+import json
+import numpy as np
 import torch
 from torch.nn import functional as F
+
+from . import sweep, train
+from .data import Shards
 
 
 def forward(state, tokens, *, n_head=12):
@@ -61,3 +66,24 @@ def load_checkpoint(directory):
 def loss(state, inputs, targets, **kwargs):
     logits = forward(state, inputs, **kwargs)
     return F.cross_entropy(logits.flatten(0, 1), targets.flatten()).item()
+
+
+def evaluate(source, data, variant, device, micro_seqs=16):
+    """Test loss of the checkpoint on the windows and token count of the parity run's final test eval."""
+    if not (source / "model.safetensors").exists():
+        raise FileNotFoundError(f"no model.safetensors in {source}; run `preprocess download`")
+    manifest = json.loads((data / "manifest.json").read_text())
+    if manifest["tokenizer"] != "gpt2":
+        raise ValueError(f"data tokenized with {manifest['tokenizer']!r}; the GPT-2 reference needs 'gpt2'")
+    (config,) = sweep.generate(variant, "2", "parity", data)
+    seq = config["seq"]
+    shards = Shards(data, "test")
+    windows = train._eval_windows(shards.windows(seq), config["final_eval_tokens"], seq, 0, 1)
+    state = {k: v.to(device) for k, v in load_checkpoint(source).items()}
+    total = 0.0
+    with torch.no_grad():
+        for start in range(0, len(windows), micro_seqs):
+            chunk = windows[start : start + micro_seqs]
+            values = torch.from_numpy(np.stack([shards.window(i, seq) for i in chunk])).to(device)
+            total += loss(state, values[:, :-1], values[:, 1:]) * len(chunk)
+    return {"test_loss": total / len(windows), "tokens": len(windows) * seq}
