@@ -6,8 +6,9 @@
    Generic part: the row u and the events z are functions U v, Zs v of the d variables v with piecewise
    coordinates; then every row function is, as soon as the events it reads are and the zero sets of the
    pre-activations it takes steps of are null (`NulAt`). Ideal part (stage a, variables v = (moments, row)): the
-   row and moments are `rv v`, `mv v`, the ideal events `zv v`; the null condition `NullsAt` asks the
-   pre-activations h1_r, h2_r with 3r + 3 ≤ a to have no atom at 0 along the point map. -/
+   row and moments are `rv v`, `mv v`, the ideal events `zv v`; with moments M v the events are piecewise
+   (`pw_idealZ`: M = `mv`, or fixed moments for the frozen program) when the pre-activations h1_r, h2_r with
+   3r + 3 ≤ a have no atom at 0 along the point map (`NullsAt`). -/
 import TensorEngine.Proofs.AdamRelu.Cfg
 import TensorEngine.Proofs.AdamRelu.PW
 
@@ -157,23 +158,27 @@ lemma pw_mv {μ : Measure Ω} {pt : Ω → Fin (a + a) → ℝ} (b : ℕ) : PW �
   · simp only [dif_neg h]
     exact PW.const 0
 
-/-- The pre-activations h1_r, h2_r of the ideal row (3r + 3 ≤ a) have no atom at 0 along the point map. -/
-def NullsAt (c : Cfg) (Fs Gs : OuterFns) (μ : Measure Ω) (pt : Ω → Fin (a + a) → ℝ) : Prop :=
-  ∀ r, 3 * r + 3 ≤ a → NulAt μ pt (fun v => h1 c (rv v) (zv c Fs Gs v) r) ∧
-    NulAt μ pt fun v => h2 c (rv v) (zv c Fs Gs v) r
+/-- The pre-activations h1_r, h2_r of the ideal row with moments M v (3r + 3 ≤ a) have no atom at 0 along the
+    point map. -/
+def NullsAt (c : Cfg) (Fs Gs : OuterFns) (M : (Fin (a + a) → ℝ) → ℕ → ℝ) (μ : Measure Ω)
+    (pt : Ω → Fin (a + a) → ℝ) : Prop :=
+  ∀ r, 3 * r + 3 ≤ a → NulAt μ pt (fun v => h1 c (rv v) (idealZ c Fs Gs (rv v) (M v)) r) ∧
+    NulAt μ pt fun v => h2 c (rv v) (idealZ c Fs Gs (rv v) (M v)) r
 
 variable {c : Cfg} {Fs Gs : OuterFns} {μ : Measure Ω} {pt : Ω → Fin (a + a) → ℝ}
 
-/-- **Every ideal event up to e ≤ a is piecewise-expressible** (Fs_t, Gs_t Lipschitz). -/
-theorem pw_zv (hc : RegR c) (hF : OuterPL Fs) (hG : OuterPL Gs) (hN : NullsAt c Fs Gs μ pt) :
-    ∀ e, e ≤ a → PW μ pt fun v => zv c Fs Gs v e := by
+/-- **Every ideal event up to e ≤ a is piecewise-expressible** (Fs_t, Gs_t Lipschitz) when the moments M v are:
+    the moments of the variables (`mv`) or fixed ones (the frozen events). -/
+theorem pw_idealZ (hc : RegR c) (hF : OuterPL Fs) (hG : OuterPL Gs) {M : (Fin (a + a) → ℝ) → ℕ → ℝ}
+    (hM : ∀ b, PW μ pt fun v => M v b) (hN : NullsAt c Fs Gs M μ pt) :
+    ∀ e, e ≤ a → PW μ pt fun v => idealZ c Fs Gs (rv v) (M v) e := by
   intro e
   induction e using Nat.strong_induction_on with
   | _ e ih =>
   intro hea
-  have hZ : ∀ e' < e, PW μ pt fun v => zv c Fs Gs v e' := fun e' he' => ih e' he' (he'.le.trans hea)
-  have hq : (fun v : Fin (a + a) → ℝ => zv c Fs Gs v e)
-      = fun v => evIdeal c Fs Gs (rv v) (mv v) (zv c Fs Gs v) e := funext fun v => idealZ_eq Fs Gs _ _ e
+  have hZ : ∀ e' < e, PW μ pt fun v => idealZ c Fs Gs (rv v) (M v) e' := fun e' he' => ih e' he' (he'.le.trans hea)
+  have hq : (fun v : Fin (a + a) → ℝ => idealZ c Fs Gs (rv v) (M v) e)
+      = fun v => evIdeal c Fs Gs (rv v) (M v) (idealZ c Fs Gs (rv v) (M v)) e := funext fun v => idealZ_eq Fs Gs _ _ e
   rw [hq]
   unfold evIdeal
   have := Nat.div_mul_le_self e 3
@@ -181,16 +186,18 @@ theorem pw_zv (hc : RegR c) (hF : OuterPL Fs) (hG : OuterPL Gs) (hN : NullsAt c 
   by_cases h0 : e % 3 = 0
   · simp only [if_pos h0]
     obtain ⟨L, hL⟩ := hF (e / 3)
-    refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (e / 3)) v => dd c (rv v) (zv c Fs Gs v) r) fun r => ?_
+    refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (e / 3)) v => dd c (rv v) (idealZ c Fs Gs (rv v) (M v)) r)
+      fun r => ?_
     have := r.isLt
     exact pw_dd hc pw_rv hZ (by omega) (hN r (by omega)).2
   simp only [if_neg h0]
   by_cases h1 : e % 3 = 1
   · simp only [if_pos h1]
-    exact pw_mv _
+    exact hM _
   simp only [if_neg h1]
   obtain ⟨L, hL⟩ := hG (e / 3)
-  refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (e / 3)) v => x1 c (rv v) (zv c Fs Gs v) r) fun r => ?_
+  refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (e / 3)) v => x1 c (rv v) (idealZ c Fs Gs (rv v) (M v)) r)
+    fun r => ?_
   have := r.isLt
   exact pw_x1 hc pw_rv hZ (by omega) fun r' hr' => (hN r' (by omega)).1
 

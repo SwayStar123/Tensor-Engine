@@ -9,6 +9,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.Heav
 import TensorEngine.Proofs.AdamRelu.IdealLLN
+import TensorEngine.Proofs.Programs.Adam.CloseBase
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -57,41 +58,46 @@ lemma GenPW.pow4 {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPW c T F
 lemma GenPW.vec {t : ℕ} {Q : Fin t → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r, GenPW c T Fs Gs (Q r))
     {g : (Fin t → ℝ) → ℝ} (hg : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz g L p) :
     GenPW c T Fs Gs fun u z => g fun r => Q r u z :=
-  PW.comp hg (F := fun r v => Q r (rv v) (zv c Fs Gs v)) h
+  PW.comp hg (F := fun r v => Q r (rv v) (idealZ c Fs Gs (rv v) (mStar c T Fs Gs))) h
 
 lemma GenPW.sum {t : ℕ} {Q : Fin t → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r, GenPW c T Fs Gs (Q r)) :
     GenPW c T Fs Gs fun u z => ∑ r, Q r u z :=
-  PW.sum (F := fun r v => Q r (rv v) (zv c Fs Gs v)) h
+  PW.sum (F := fun r v => Q r (rv v) (idealZ c Fs Gs (rv v) (mStar c T Fs Gs))) h
 
 variable (H : IdealHyp c T Fs Gs)
 
 include H
 
-lemma nullsK : NullsAt c Fs Gs (stdPi (K T)) (ptI c T Fs Gs (K T)) := nullsAt_ptI H.hn le_rfl
+lemma nullsK : NullsAt c Fs Gs (fun _ => mStar c T Fs Gs) (stdPi (K T)) (ptI c T Fs Gs (K T)) :=
+  nullsAt_ptI H.hn le_rfl fun _ _ _ => rfl
 
-lemma zv_pw : ∀ e < K T, PW (stdPi (K T)) (ptI c T Fs Gs (K T)) fun v => zv c Fs Gs v e :=
-  fun e he => pw_zv H.hc H.hF H.hG (nullsK H) e he.le
+/-- The frozen events are piecewise. -/
+lemma zf_pw : ∀ e < K T, PW (stdPi (K T)) (ptI c T Fs Gs (K T)) fun v => idealZ c Fs Gs (rv v) (mStar c T Fs Gs) e :=
+  fun e he => pw_idealZ H.hc H.hF H.hG (M := fun _ => mStar c T Fs Gs) (fun _ => PW.const _) (nullsK H) e he.le
 
 lemma genPW_h1 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => h1 c u z t :=
-  pw_h1 H.hc (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) t
-    (by unfold K; omega) (fun r hr => (nullsK H r (by unfold K; omega)).1)
+  pw_h1 H.hc (U := fun v => rv v) (Zs := fun v => idealZ c Fs Gs (rv v) (mStar c T Fs Gs)) pw_rv (E := K T)
+    (zf_pw H) t (by unfold K; omega) (fun r hr => (nullsK H r (by unfold K; omega)).1)
 
 lemma genPW_x1 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => x1 c u z t :=
-  pw_x1 H.hc (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) (by unfold K; omega)
-    (fun r hr => (nullsK H r (by unfold K; omega)).1)
+  pw_x1 H.hc (U := fun v => rv v) (Zs := fun v => idealZ c Fs Gs (rv v) (mStar c T Fs Gs)) pw_rv (E := K T)
+    (zf_pw H) (by unfold K; omega) (fun r hr => (nullsK H r (by unfold K; omega)).1)
 
 lemma genPW_h2 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => h2 c u z t :=
-  pw_h2 (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) (by unfold K; omega)
+  pw_h2 (U := fun v => rv v) (Zs := fun v => idealZ c Fs Gs (rv v) (mStar c T Fs Gs)) pw_rv (E := K T)
+    (zf_pw H) (by unfold K; omega)
 
 lemma genPW_vv {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => vv c u z t :=
-  pw_vv H.hc (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) (by unfold K; omega)
+  pw_vv H.hc (U := fun v => rv v) (Zs := fun v => idealZ c Fs Gs (rv v) (mStar c T Fs Gs)) pw_rv (E := K T)
+    (zf_pw H) (by unfold K; omega)
 
 lemma genPW_dd {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => dd c u z t :=
-  pw_dd H.hc (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) (by unfold K; omega)
-    (nullsK H t (by unfold K; omega)).2
+  pw_dd H.hc (U := fun v => rv v) (Zs := fun v => idealZ c Fs Gs (rv v) (mStar c T Fs Gs)) pw_rv (E := K T)
+    (zf_pw H) (by unfold K; omega) (nullsK H t (by unfold K; omega)).2
 
 lemma genPW_d1 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => d1 c u z t :=
-  pw_d1 (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) (by unfold K; omega)
+  pw_d1 (U := fun v => rv v) (Zs := fun v => idealZ c Fs Gs (rv v) (mStar c T Fs Gs)) pw_rv (E := K T)
+    (zf_pw H) (by unfold K; omega)
 
 lemma genPW_rowF {t : ℕ} (ht : t ≤ T) (d : Fin (t + t + 1)) : GenPW c T Fs Gs fun u z => rowF c t u z d := by
   unfold rowF
@@ -138,7 +144,7 @@ lemma pb_uStar (j : ℕ) : PB fun ξ => uStar c T Fs Gs ξ j := by
       rw [dif_pos hj]
       show GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T) (thStar c T Fs Gs) ξ ⟨j, hj⟩
         = GenX.zG (aMat T) aTr (fun _ => 1) (pwFun (eφ H)) (K T) (thStar c T Fs Gs) ξ ⟨j, hj⟩
-      rw [zG_pw H]
+      exact (congrFun (congrFun (zG_pw H) ξ) ⟨j, hj⟩).symm
     rw [e]
     exact pb_stG (aMat T) aTr (fun _ => 1) (pwF_eφ H) (K T) (thStar c T Fs Gs) ⟨j, hj⟩ 0
   · have e : (fun ξ => uStar c T Fs Gs ξ j) = fun _ => (0 : ℝ) := by
@@ -164,7 +170,8 @@ lemma GenPW.pb {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPW c T Fs 
     funext ξ
     show e.eval (ptI c T Fs Gs (K T) ξ) = _
     rw [heq]
-    simp only [rv_ptI_top, zv_ptI_top]
+    simp only [rv_ptI_top]
+    rfl
   rwa [e2] at h
 
 omit H

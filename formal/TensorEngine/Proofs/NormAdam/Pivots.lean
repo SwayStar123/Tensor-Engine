@@ -8,7 +8,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.NormAdam.Consistent
 import TensorEngine.Proofs.NormAdam.Exec
-import TensorEngine.Proofs.NormAdam.Rank
+import TensorEngine.Proofs.NormAdam.PivDefs
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory Finset

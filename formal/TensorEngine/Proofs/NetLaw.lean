@@ -69,37 +69,31 @@ theorem netsor_relu_mlp_t_steps_network_law_identity_holds :
     hl.continuous.measurable η T t ((relu_t_steps_out hl hη hND).2.2.2 t ht)
 
 theorem adam_mlp_t_steps_network_law_identity_holds : adam_mlp_t_steps_network_law_identity := by
-  intro c T hc hP
-  have hRS := Programs.AdamMlp.rankStable_of_pivots hc T (Programs.AdamMlp.outerPL_star T hc).1
-    (Programs.AdamMlp.outerPL_star T hc).2 hP
-  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hRS ht,
-    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+  intro c T hc
+  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc ht,
+    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc sel hsel hf⟩
 
 theorem adam_mlp_tanh_network_law_identity_holds : adam_mlp_tanh_network_law_identity := by
-  intro η β₁ β₂ e0 T hη hb0 hb1 hb2 hb2' he c
+  intro η β₁ β₂ e0 T hb2 hb2' he c
   have hc := Programs.AdamMlp.reg_tanhCfg (η := η) (β₁ := β₁) hb2 hb2' he
-  have hRS := Programs.AdamMlp.rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' he
-  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc hRS ht,
-    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+  exact ⟨fun t ht => Programs.AdamMlp.adam_out_limit_netLaw hc ht,
+    fun sel hsel f L hf => Programs.AdamMlp.adam_avg_limit_netLaw hc sel hsel hf⟩
 
 theorem norm_mlp_adam_t_steps_network_law_identity_holds : norm_mlp_adam_t_steps_network_law_identity := by
-  intro c T ha hε hP
+  intro c T ha hε
   have hc : Programs.NormAdamExec.Reg c := Programs.NormAdamExec.reg_ofNet_iff.2 ⟨ha, hε⟩
-  have hRS := Programs.NormAdamExec.rankStable_of_pivots hc T (Programs.NormAdamExec.outerPL_star T hc).1
-    (Programs.NormAdamExec.outerPL_star T hc).2 hP
-  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
-    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc sel hsel hf⟩
 
 theorem norm_mlp_adam_tanh_network_law_identity_holds : norm_mlp_adam_tanh_network_law_identity := by
-  intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
+  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA hεN c
   have hc := Programs.NormAdamExec.reg_tanhCfg (η := η) (β₁ := β₁) (γ := γ) (ηG := ηG) hb2 hb2' hεA hεN
-  have hRS := Programs.NormAdamExec.rankStable_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
-  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc hRS ht,
-    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc hRS sel hsel hf⟩
+  exact ⟨fun t ht => Programs.NormAdamExec.norm_adam_out_limit_netLaw hc ht,
+    fun sel hsel f L hf => Programs.NormAdamExec.norm_adam_avg_limit_netLaw hc sel hsel hf⟩
 
 theorem norm_mlp_adam_eps0_network_law_identity_holds : norm_mlp_adam_eps0_network_law_identity := by
-  intro c T hc hε hact hP
-  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hε hact T hP
+  intro c T hc hε hact
+  obtain ⟨δ₀, hδ₀, h⟩ := Programs.NormAdamExec.norm_adam_eps0_limit hc hε hact T
   have ha := (Programs.GenX.Lip.continuous hc.act).measurable
   have hd := (Programs.GenX.Lip.continuous hc.dact).measurable
   have hl := (Programs.GenX.Lip.continuous hc.dl).measurable
@@ -109,9 +103,10 @@ theorem norm_mlp_adam_eps0_network_law_identity_holds : norm_mlp_adam_eps0_netwo
     fun sel hsel f L hf => Programs.NormAdamExec.avg_netLaw ha hd hl sel hf.continuous (havg sel hsel hf)⟩
 
 theorem norm_mlp_adam_tanh_eps0_network_law_identity_holds : norm_mlp_adam_tanh_eps0_network_law_identity := by
-  intro η β₁ β₂ εA εN γ ηG T hη hγ hb0 hb1 hb2 hb2' hεA hεN c
-  obtain ⟨hc, hact, hP⟩ := Programs.NormAdamExec.tanh_eps0_hyps (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN
-  exact norm_mlp_adam_eps0_network_law_identity_holds c T hc hεN hact hP
+  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA hεN c
+  obtain ⟨hc, hact⟩ := Programs.NormAdamExec.tanh_eps0_hyps (η := η) (β₁ := β₁) (εN := εN) (γ := γ) (ηG := ηG)
+    hb2 hb2' hεA
+  exact norm_mlp_adam_eps0_network_law_identity_holds c T hc hεN hact
 
 theorem norm_mlp_t_steps_network_law_identity_holds : norm_mlp_t_steps_network_law_identity := by
   intro act dact dl η γ ε T ha hd ⟨B, hB⟩ hl hε t ht

@@ -128,14 +128,13 @@ lemma trainQ_h1_zero (p : Cfg) (u z : ℕ → ℝ) : trainQ p 0 0 u z = u 0 := b
 /-! ### The limit at ε_norm ≥ 0 -/
 
 /-- **The network's limit at ε_norm ≥ 0 (in particular ε_norm = 0).** For a network whose Adam part is regular,
-    ε_norm ≥ 0, act bounded away from 0 on a half-line, and nonzero pivots of every clipped program, there is
+    ε_norm ≥ 0 and act bounded away from 0 on a half-line, there is
     δ₀ > 0 such that for every floor δ ∈ (0, δ₀]: δ lies below every limit moment μ*_t = E[act(h1*_t)²] (t ≤ T)
     that the limit of `clip c δ` reads, the network's moments ms(act(h1_t)) (t ≤ T) are all ≥ δ with probability
     → 1, and the executed output and every degree-1 pseudo-Lipschitz average of the trained quantities after t ≤ T
     executed Adam steps converge in probability to the limit of `clip c δ`. -/
 theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
-    (hact : ∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) (T : ℕ)
-    (hP : ∀ δ, 0 < δ → AllPivots (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T)) :
+    (hact : ∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |c.act y|) ∨ ∀ y, y ≤ y₀ → m ≤ |c.act y|)) (T : ℕ) :
     ∃ δ₀, 0 < δ₀ ∧ ∀ δ, 0 < δ → δ ≤ δ₀ →
       (∀ t ≤ T, ∀ ξ, δ < zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ (5 * t) ∧
         zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ (5 * t)
@@ -167,10 +166,9 @@ theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
   set p := clip c δ with hp
   have hpc : p.toCfg = c := rfl
   have hreg : Reg p := reg_clip hc hε hδ
-  have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2 (hP δ hδ)
   -- the ramp average of ±h1_0 converges to I and bounds every moment μ_t from below
   have hY : ToConst (M := K T + 1) (fun n Ws => (∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n) I := by
-    have h := prog_avg_limit hreg hRS (D := 1) (fun _ => (0, 0)) (fun _ => Nat.zero_le T) (ramp_pl m (y₀ + R) hs)
+    have h := prog_avg_limit hreg (D := 1) (fun _ => (0, 0)) (fun _ => Nat.zero_le T) (ramp_pl m (y₀ + R) hs)
     simp only [trainQ_h1_zero] at h
     have hu : ∀ ξ, uStar p T (Fstar p T) (Gstar p T) ξ 0 = ξ ⟨0, hK⟩ := fun ξ =>
       piv_row_first p T (Fstar p T) (Gstar p T) (show 0 < 2 by omega) hK ξ
@@ -203,10 +201,10 @@ theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
   refine ⟨fun t ht ξ => ?_, ?_, fun t ht => ?_, fun sel hsel f L hf => ?_⟩
   · have hz : zStar p T (Fstar p T) (Gstar p T) ξ (5 * t) = mStar p T (Fstar p T) (Gstar p T) (muI t) :=
       idealZ_mu _ _ _ _ t
-    have hμ := ToConst.of_toZero (momI_lim hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 hRS (muI t))
-      (fwd_close_star hreg hRS ht).2.2.2.1
+    have hμ := ToConst.of_toZero (momI_lim hreg (outerPL_star T hreg).1 (outerPL_star T hreg).2 (muI t))
+      (fwd_close_star hreg ht).2.2.2.1
     simp_rw [psiRow_muI] at hμ
-    rw [hz, mStar_mu hreg hRS ht]
+    rw [hz, mStar_mu hreg ht]
     exact ⟨by linarith [le_of_toConst hY hμ (hge t ht)], rfl⟩
   · refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hbad (Eventually.of_forall fun _ => zero_le)
       (eventually_atTop.2 ⟨1, fun n hn => measure_mono fun Ws hw => ?_⟩)
@@ -215,8 +213,8 @@ theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
     rw [(hrun n Ws hgood t ht).2 ⟨0, hn⟩, aZ_mom (Or.inl (by omega)), show 5 * t + 2 = muI t by unfold muI; omega]
       at hlt
     linarith [hgood t ht]
-  · exact toConst_of_eq_off (prog_out_limit hreg hRS ht) hbad fun n Ws hWs => (hrun n Ws (not_not.1 hWs) t ht).1
-  · refine toConst_of_eq_off (prog_avg_limit hreg hRS sel hsel hf) hbad fun n Ws hWs => ?_
+  · exact toConst_of_eq_off (prog_out_limit hreg ht) hbad fun n Ws hWs => (hrun n Ws (not_not.1 hWs) t ht).1
+  · refine toConst_of_eq_off (prog_avg_limit hreg sel hsel hf) hbad fun n Ws hWs => ?_
     congr 1
     exact sum_congr rfl fun i _ =>
       congrArg f (funext fun d => netQ_eq (scaleOK_clip (not_not.1 hWs)) (hsel d) _ i)
@@ -230,17 +228,11 @@ lemma allPivots_clip (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm) (T : ℕ) 
   fun _ hδ => allPivots_star (reg_clip hc hε hδ) T hη hγ hzero hinj hdact hdact2 hdl hβ0 hβ1
 
 /-- tanh with the logistic loss meets every hypothesis of `norm_adam_eps0_limit` under hyperparameter ranges. -/
-lemma tanh_eps0_hyps {η β₁ β₂ εA εN γ ηG : ℝ} (T : ℕ) (hη : η ≠ 0) (hγ : γ ≠ 0) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
-    (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hεA : 0 < εA) (hεN : 0 ≤ εN) :
+lemma tanh_eps0_hyps {η β₁ β₂ εA εN γ ηG : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hεA : 0 < εA) :
     AdamMlp.Reg (tanhCfg η β₁ β₂ εA εN γ ηG).adam ∧
-      (∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |(tanhCfg η β₁ β₂ εA εN γ ηG).act y|) ∨
-        ∀ y, y ≤ y₀ → m ≤ |(tanhCfg η β₁ β₂ εA εN γ ηG).act y|)) ∧
-      ∀ δ, 0 < δ → AllPivots (clip (tanhCfg η β₁ β₂ εA εN γ ηG) δ) T
-        (Fstar (clip (tanhCfg η β₁ β₂ εA εN γ ηG) δ) T) (Gstar (clip (tanhCfg η β₁ β₂ εA εN γ ηG) δ) T) := by
-  obtain ⟨hinj, hd, hd2, hdl, -⟩ := tanh_logistic_T_hyps
-  have hc : AdamMlp.Reg (tanhCfg η β₁ β₂ εA εN γ ηG).adam := AdamMlp.reg_tanhCfg hβ₂ hβ₂' hεA
-  exact ⟨hc, ⟨1, 1 / 2, by norm_num, Or.inl fun y hy =>
-      ActLower.half_le_abs_tanh (hy.trans (le_abs_self y))⟩,
-    allPivots_clip hc hεN T hη hγ (Or.inr ⟨0, Real.tanh_zero⟩) hinj hd hd2 hdl hβ₁ hβ₁'⟩
+      ∃ y₀ m, 0 < m ∧ ((∀ y, y₀ ≤ y → m ≤ |(tanhCfg η β₁ β₂ εA εN γ ηG).act y|) ∨
+        ∀ y, y ≤ y₀ → m ≤ |(tanhCfg η β₁ β₂ εA εN γ ηG).act y|) :=
+  ⟨AdamMlp.reg_tanhCfg hβ₂ hβ₂' hεA, 1, 1 / 2, by norm_num, Or.inl fun y hy =>
+    ActLower.half_le_abs_tanh (hy.trans (le_abs_self y))⟩
 
 end TensorEngine.Programs.NormAdamExec

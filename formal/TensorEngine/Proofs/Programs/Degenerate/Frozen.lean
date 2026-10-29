@@ -12,6 +12,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Degenerate.Rank
+import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -33,6 +34,38 @@ lemma momentFree_phiFrozen (K : ℕ) : MomentFree (phiFrozen mat tr σ φ ψ K) 
 lemma pg_star4_eq {K k b : ℕ} (hb : b < k) :
     pg (thetaStarG mat tr σ φ ψ K k) 4 b b = momStar mat tr σ φ ψ K b :=
   momStar_eq mat tr σ φ ψ hb
+
+/-- The limit moment m*_b as an expectation over the horizon-K limit row map (stage invariance; the marginal of
+    N(0, I_K) on the first b coordinates), when its integrand is measurable along the stage-b row map. -/
+lemma momStar_full {φ ψ} {K b : ℕ} (hb : b < K)
+    (hg : Measurable fun u : Fin b → ℝ => ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+      (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b) u)) :
+    momStar mat tr σ φ ψ K b = ∫ ξ, ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+      (fun c : Fin b => zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ (Fin.castLE hb.le c)) ∂(stdPi K) := by
+  set g : (Fin b → ℝ) → ℝ := fun u => ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c)
+    (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b) u)
+  have key : ∫ ξ, g (fun i => ξ (Fin.castLE hb.le i)) ∂(stdPi K) = ∫ u, g u ∂(stdPi b) := by
+    conv_rhs => rw [← stdPi_map_castLE K b hb.le]
+    rw [integral_map (measurable_restrict_castLE hb.le).aemeasurable hg.aestronglyMeasurable]
+  have hm : (fun c : Fin b => pg (thetaStarG mat tr σ φ ψ K b) 4 c c) = fun c : Fin b => momStar mat tr σ φ ψ K c :=
+    funext fun c => pg_star4_eq mat tr σ φ ψ c.isLt
+  simp only [zG_stage mat tr σ φ ψ hb.le]
+  refine Eq.trans ?_ key.symm
+  show ∫ ξ, ψ b (fun c : Fin b => pg (thetaStarG mat tr σ φ ψ K b) 4 c c) _ ∂(stdPi b) = _
+  rw [hm]
+
+/-- The moment integrand of a jointly pseudo-Lipschitz program is measurable along a row map. -/
+lemma measurable_psi_zG {φ ψ} (hφ : JointPL φ) (hψ : JointPL ψ) {b : ℕ} (m : Fin b → ℝ) (θ : ParG b) :
+    Measurable fun u : Fin b → ℝ => ψ b m (zG mat tr σ φ b θ u) := by
+  obtain ⟨L, p, hpl⟩ := hψ b
+  have happ : Continuous fun u : Fin b → ℝ => (Fin.append m (zG mat tr σ φ b θ u) : Fin (b + b) → ℝ) := by
+    refine continuous_pi fun i => ?_
+    refine Fin.addCases (fun a => ?_) (fun a => ?_) i
+    · simp only [Fin.append_left]
+      exact continuous_const
+    · simp only [Fin.append_right]
+      exact (continuous_apply a).comp (continuous_zGM mat tr σ hφ θ)
+  exact ((hpl.continuous.comp happ).congr fun u => (jointPL_apply (f := ψ) b _ _).symm).measurable
 
 /-! ### The frozen program has the same limit -/
 
