@@ -102,6 +102,33 @@ CENTRED_SUM_NONCANCEL = Claim(
 """,
 )
 
+FRESH_WEIGHT_CONDITIONING = Claim(
+    name="fresh_weight_conditioning",
+    used_by="coefficient certificate fresh-weight backward sums (`_combine_uses`, with `centred_sum_noncancel`)",
+    statement=("Product-space conditioning for a fresh backward weight. On (Omega, mu) x weightLaw (iid N(0, 1), "
+               "the Gaussian init law with the std in the factor), let A, the multiplier k, a linear readout c and "
+               "the upstream gradient g be functions of omega only, and B = c . linearT k W g (the executed W^T g, "
+               "then any linear readout fixed given omega). If A and every k c_j g_i are in L^2: B is in L^2, "
+               "E[AB] = 0 and E|A+B| = E|A-B| (the hypotheses of `centred_sum_noncancel`), E B^2 = "
+               "E[k^2 |c|^2 |g|^2], E(A+B)^2 = E A^2 + E B^2 and E|A+B| >= E|A|. Several fresh parts follow by "
+               "iterating with A' = A + B_1 (Omega enlarged by W_1). `fresh_weight_conditioning_witness`: "
+               "nonconstant A, E B^2 = 1."),
+    terms=(),
+    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+  (m n : ℕ) (A k : Ω → ℝ) (c : Ω → Fin n → ℝ) (g : Ω → Fin m → ℝ),
+  MemLp A 2 μ →
+  (∀ i j, MemLp (fun ω => k ω * c ω j * g ω i) 2 μ) →
+  let P := μ.prod (Limits.weightLaw m n)
+  let B := fun z : Ω × (Fin m → Fin n → ℝ) => Ops.dot n (c z.1) (Ops.linearT (k z.1) z.2 (g z.1))
+  MemLp B 2 P ∧
+  (∫ z, A z.1 * B z ∂P) = 0 ∧
+  (∫ z, |A z.1 + B z| ∂P) = ∫ z, |A z.1 - B z| ∂P ∧
+  (∫ z, (B z) ^ 2 ∂P) = ∫ ω, k ω ^ 2 * (∑ j, c ω j ^ 2) * ∑ i, g ω i ^ 2 ∂μ ∧
+  (∫ z, (Ops.biasAdd (A z.1) (B z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∫ z, (B z) ^ 2 ∂P ∧
+  (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (B z)| ∂P
+""",
+)
+
 NONCANCEL_STRICT_DOMINANCE = Claim(
     name="noncancel_strict_dominance",
     used_by=("ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / "
@@ -464,7 +491,7 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, NONCANCEL_STRICT_DOMINANCE,
+    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
     LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
@@ -473,7 +500,7 @@ CLAIMS: tuple[Claim, ...] = (
 
 # further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
-EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher",
+EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_weight_conditioning_witness",
                                   "rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
