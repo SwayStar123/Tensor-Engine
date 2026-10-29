@@ -20,13 +20,16 @@ import torch
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, primitives, rules
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
-                                  L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT,
-                                  SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, positivity)
+                                  L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
+                                  RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
+                                  positivity)
+from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Claim
 from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
-                                             MUL_LOWER_GLU, NONCANCEL_CORRELATED, OFFSET_LOWER,
+                                             MUL_LOWER_GLU, NONCANCEL_CORRELATED, NORMALIZED_RESIDUAL_FORWARD_LOWER,
+                                             OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
@@ -55,6 +58,7 @@ ATTAINED = [
     (CONTRACT_SELF_LOWER, CONTRACT_SELF_DIAGONAL, [0]),
     (LERP_LOWER, LERP_FORWARD, [0, 1]),
     (MUL_LOWER_GLU, MUL_FORWARD, [0]),
+    (NORMALIZED_RESIDUAL_FORWARD_LOWER, NORMALIZED_RESIDUAL_FORWARD, [0]),
 ]
 
 
@@ -498,8 +502,8 @@ def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, 
     seen = []
     classify = solve.forward_upper_only
 
-    def recorded(op, term, role_term, records, table):
-        upper = classify(op, term, role_term, records, table)
+    def recorded(op, term, role_term, records, table, graph):
+        upper = classify(op, term, role_term, records, table, graph)
         if any(name == "grown" for name, _ in symbols(role_term, op)):
             seen.append((op.output.name, upper))
         return upper
@@ -702,3 +706,87 @@ def test_strict_dominance_constant():
     y = -x / 2
     assert 4 * (y ** 2).mean() <= (x ** 2).mean()
     assert ((x + y) ** 2).mean() == pytest.approx((x ** 2).mean() / 4)
+
+
+# ----- the normalised residual's structural side conditions ---------------------------------------------------------
+
+NORMALIZED_KEY = ("residual", "forward", "normalized_residual_forward", 0, "1")
+
+
+def _normalized_stream(fn: str):
+    """One nGPT block whose branch is norm(fn(W h)): odd in W exactly when fn is odd."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "n0", gain=False), "stream",
+                 depth=Mono.of(depth=1))
+    branch = g.norm(g.act(g.linear(h, d, "W"), fn, name="act"), "bn", gain=False)
+    h = g.residual(h, branch, "res", normalized="step")
+    g.loss(g.linear(h, vocab, "unembed"))
+    return g
+
+
+def _residual_conditions(g):
+    return {op.output.name: attainment.side_conditions(g, op) for op in g.ops if op.kind == "residual"}
+
+
+def test_normalized_residual_lower_matches_the_rule():
+    op = next(op for op in M.deep_transformer(stream="normalized").ops if op.kind == "residual")
+    assert NORMALIZED_RESIDUAL_FORWARD_LOWER.exponent() == rules.forward(op, [X, X], rules.ParamScales(SIGMA, None),
+                                                                         _Ctx())
+    assert positivity.STRUCTURAL[NORMALIZED_KEY] == ("orthogonal inputs", "constant init")
+
+
+def test_normalized_residual_side_conditions_follow_the_branch_parity():
+    """The branch flips with a per-layer weight the stream does not read only through odd maps: tanh keeps W's sign,
+    relu does not; sharing the block's weights across depth removes every per-layer source."""
+    both = frozenset({"orthogonal inputs", "constant init"})
+    assert _residual_conditions(_normalized_stream("tanh")) == {"res": both}
+    assert _residual_conditions(_normalized_stream("relu")) == {"res": frozenset({"constant init"})}
+    assert _residual_conditions(M.deep_transformer(stream="normalized")) == {"res_attn": both, "res_mlp": both}
+    tied = M.deep_transformer(stream="normalized", tied_depth=True)
+    assert _residual_conditions(tied) == {"res_attn": frozenset({"constant init"}),
+                                          "res_mlp": frozenset({"constant init"})}
+    pretrained = _normalized_stream("tanh")
+    pretrained.freeze("step", pretrained=True)
+    assert _residual_conditions(pretrained) == {"res": frozenset({"orthogonal inputs"})}
+
+
+def test_structural_lower_entry_needs_every_condition():
+    value = attains(*NORMALIZED_KEY)
+    assert value == ("lower", "normalized_residual_forward_lower")
+    both = frozenset({"orthogonal inputs", "constant init"})
+    assert attainment.gated(NORMALIZED_KEY, value, lambda: both) == value
+    how, reason = attainment.gated(NORMALIZED_KEY, value, lambda: frozenset({"constant init"}))
+    assert how == "upper_only" and "needs orthogonal inputs" in reason
+    # an entry without structural side conditions never asks for them
+    plain = ("residual", "forward", "residual_forward", 0, "x0")
+    assert attainment.gated(plain, attains(*plain), lambda: pytest.fail("not needed")) == ("exact", "")
+
+
+def test_normalized_residual_bound_is_tight_for_a_rademacher_branch():
+    """c = 1/2, b = +-x (orthogonal: E[x b] = 0): h is x or 0, so E ms(h) = (1/4 + 1/4) ms(x) and E ms(out) =
+    1 / (2 (1 + eps)), the claim's unit-input bound, through the executed op."""
+    from tensor_engine import torch_ops
+    eps = 0.25
+    x = torch.tensor([[1.0, -1.0, 1.0, -1.0]], dtype=torch.float64)
+    step = torch.full_like(x, 0.5)
+    outs = [torch_ops.normalized_residual(x, sign * x, step, eps=eps) for sign in (1.0, -1.0)]
+    mixes = [x + step * (sign * x - x) for sign in (1.0, -1.0)]
+    ms = lambda t: float((t ** 2).mean())
+    assert (ms(mixes[0]) + ms(mixes[1])) / 2 == pytest.approx((0.25 + 0.25) * ms(x))
+    assert (ms(outs[0]) + ms(outs[1])) / 2 == pytest.approx(1 / (2 * (1 + eps)))
+
+
+def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
+    """W_down's forward scale is a divisor that rests on the stream's unit RMS: attained (no stated
+    "attained divisors") where the residual ops derive their side conditions, stated where depth-tied weights leave
+    no per-layer source."""
+    from tensor_engine import ADAM, derive_for
+
+    def divisors(**kw):
+        graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
+        return [s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated
+                if s.name == "attained divisors"]
+    assert divisors() == []
+    (tied,) = divisors(tied_depth=True)
+    assert "forward scales of W_down," in tied

@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .. import primitives
+from .. import primitives, provenance, roles
 from ..exponents import ONE, Affine, Var
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -86,11 +87,48 @@ def entries(table: dict, row, direction: str, ref: ClaimRef) -> list[tuple[str, 
     prefix = (row.op_kind, direction, ref.claim, ref.term)
     keys = [key for key in table if key[:4] == prefix]
     matching = [key for key in keys if len(key) < 5 or role_matches(row, key[4])]
-    return [table[key] for key in (matching or keys)]
+    return [gated(key, table[key], lambda: row.holds) for key in (matching or keys)]
+
+
+def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
+    """A table entry for one op: a lower entry reads as upper_only where the op does not meet its structural side
+    conditions (`positivity.STRUCTURAL`; ``holds`` computes the op's, called only for such an entry)."""
+    from .positivity import STRUCTURAL
+    required = STRUCTURAL.get(key, ())
+    if value[0] != "lower" or not required:
+        return value
+    met = holds()
+    missing = [condition for condition in required if condition not in met]
+    if missing:
+        return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
+    return value
+
+
+def side_conditions(graph: Graph, op: Op) -> frozenset[str]:
+    """The structural side conditions (`positivity.STRUCTURAL`) the op meets at init.
+
+    "constant init": its parameter, if any, starts at a constant (`Primitive.constant_param`, not pretrained).
+    "orthogonal inputs": flipping some per-layer weight negates the product of inputs 0 and 1 exactly (an odd product
+    under the source's exact key, `provenance`), so E[x_i b_i] = 0 at init (`normalized_residual_forward_lower_flip`).
+    A per-layer weight is a parameter of the op's repeated block used nowhere else and not shared across depth, so the
+    representative block's parities are those of every layer; an op outside a repeated block derives none."""
+    out = set()
+    if op.param is None or (primitives.of(op).constant_param and not op.param.pretrained):
+        out.add("constant init")
+    block = next((b for b in roles.blocks(graph).values() if op in b.ops), None)
+    if block is not None and len(op.inputs) >= 2:
+        inside = {id(o) for o in block.ops}
+        outside = {o.param.name for o in graph.ops if o.param is not None and id(o) not in inside}
+        local = {o.param.name for o in block.ops if o.param is not None} - outside - graph.depth_tied
+        parity = provenance.init_provenance(graph).parity
+        x, b = parity[op.inputs[0].name], parity[op.inputs[1].name]
+        if any(x.get(source, 1) * b.get(source, 1) == -1 for source in local):
+            out.add("orthogonal inputs")
+    return frozenset(out)
 
 
 def forward_upper_only(op: Op, term: Affine, role_term: Affine,
-                       records: list[tuple[str, tuple]], table: dict) -> bool:
+                       records: list[tuple[str, tuple]], table: dict, graph: Graph) -> bool:
     """Whether a forward term is classified only as an upper bound by the positivity table.
 
     A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
@@ -132,7 +170,7 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                 f"{len(matching)} matching positivity classifications (available roles: {roles})"
             )
         if matching:
-            found.append(table[matching[0]])
+            found.append(gated(matching[0], table[matching[0]], lambda: side_conditions(graph, op)))
     if not found:
         refs_text = ", ".join(f"{ref.claim}#{ref.term}" for ref in cited)
         raise DerivationError(

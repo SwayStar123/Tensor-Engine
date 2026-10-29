@@ -900,7 +900,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, term_reads, claims_attained = forward_metadata[out]
-        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity)
+        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity, graph)
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)

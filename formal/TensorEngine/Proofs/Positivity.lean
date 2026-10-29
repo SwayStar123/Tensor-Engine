@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.Positivity.Elementwise
 import TensorEngine.Proofs.Positivity.Norm
+import TensorEngine.Proofs.Positivity.NormalizedResidual
 
 open MeasureTheory ProbabilityTheory
 
@@ -344,5 +345,70 @@ theorem mul_lower_glu_gaussian {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMe
     hI G1.2.1 G2.2.1 (fun j => by rw [Real.sq_sqrt v1.coe_nonneg]; exact G1.2.2.1 j)
     (fun j => by rw [Real.sq_sqrt v2.coe_nonneg]; exact G2.2.2.1 j) hu
   exact key.2
+
+
+/-! ### Normalised residual (nGPT) at init -/
+
+theorem normalized_residual_forward_lower_identity_holds : normalized_residual_forward_lower_identity := by
+  intro Ω _ _ n eps factor s X B heps hX hB horth
+  have hmix := Positivity.integral_meanSquare_mix factor s X B hX hB horth
+  have hbounded : ∀ bx bb : ℝ, (∀ ω, meanSquare n (X ω) ≤ bx) → (∀ ω, meanSquare n (B ω) ≤ bb) →
+      ((1 - factor * s) ^ 2 * (∫ ω, meanSquare n (X ω)) + (factor * s) ^ 2 * ∫ ω, meanSquare n (B ω))
+          / (2 * ((1 - factor * s) ^ 2 * bx + (factor * s) ^ 2 * bb) + eps)
+        ≤ ∫ ω, meanSquare n (normResidual eps factor (fun _ => s) (X ω) (B ω)) := fun bx bb hbx hbb => by
+    rw [← hmix]
+    exact Positivity.normResidual_lower_bounded eps factor s bx bb X B heps hX hB hbx hbb
+  refine ⟨hmix, fun ω hpos hle => ?_, hbounded, fun hbx hbb => ?_⟩
+  · rw [Positivity.meanSquare_normResidual eps factor _ _ _ heps]
+    exact Positivity.half_le_ratio hpos heps hle
+  · exact (Positivity.min_le_mix_ratio _ _ (factor * s) eps (integral_nonneg fun ω => meanSquare_nonneg _ _)
+      (integral_nonneg fun ω => meanSquare_nonneg _ _) heps).trans (hbounded 1 1 hbx hbb)
+
+theorem normalized_residual_forward_lower_scaling_holds : normalized_residual_forward_lower_scaling := by
+  intro N m eps _
+  simp
+
+/-- The orthogonality hypothesis from the engine's structural reading (`attainment.side_conditions`): a
+measure-preserving flip of the init law (a per-layer weight's sign) that fixes the stream and negates the branch
+gives E[x_i b_i] = 0. -/
+theorem normalized_residual_forward_lower_flip {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (X B : Ω → Fin n → ℝ)
+    (σ : Ω ≃ᵐ Ω) (hσ : MeasurePreserving σ volume volume) (hX : ∀ ω, X (σ ω) = X ω)
+    (hB : ∀ ω, B (σ ω) = -B ω) (i : Fin n) : ∫ ω, X ω i * B ω i = 0 := by
+  have h := hσ.integral_comp' (fun ω => X ω i * B ω i)
+  simp only [hX, hB, Pi.neg_apply, mul_neg, integral_neg] at h
+  linarith
+
+/-- Nondegenerate witness on the uniform two-point space: a fixed unit stream and a Rademacher unit branch satisfy
+the hypotheses (the flip swaps the two points), and the output keeps E[ms(out)] ≥ 1 / (2 (1 + eps)) for every step. -/
+theorem normalized_residual_forward_lower_rademacher (n : ℕ) (hn : 0 < n) (eps factor s : ℝ) (heps : 0 ≤ eps) :
+    ∃ (μ : Measure (Fin 2)) (X B : Fin 2 → Fin n → ℝ),
+      IsProbabilityMeasure μ ∧ (∀ i, ∫ ω, X ω i * B ω i ∂μ = 0) ∧
+      (∀ ω, meanSquare n (X ω) = 1) ∧ (∀ ω, meanSquare n (B ω) = 1) ∧ (∀ i, B 0 i ≠ B 1 i) ∧
+      1 / (2 * (1 + eps)) ≤ ∫ ω, meanSquare n (normResidual eps factor (fun _ => s) (X ω) (B ω)) ∂μ := by
+  let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
+  have hμ : IsProbabilityMeasure μ := by
+    constructor
+    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
+    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
+  let X : Fin 2 → Fin n → ℝ := fun _ _ => 1
+  let B : Fin 2 → Fin n → ℝ := fun ω _ => if ω = 0 then 1 else -1
+  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+  have hmsX : ∀ ω, meanSquare n (X ω) = 1 := fun ω => by simp [meanSquare_eq, X, hn']
+  have hmsB : ∀ ω, meanSquare n (B ω) = 1 := fun ω => by
+    simp only [meanSquare_eq, B]
+    split_ifs <;> simp [hn']
+  have horth : ∀ i, ∫ ω, X ω i * B ω i ∂μ = 0 := fun i => by
+    simp [μ, X, B, integral_smul_measure, integral_count, Fin.sum_univ_two]
+  let _ : MeasureSpace (Fin 2) := ⟨μ⟩
+  have hmem : ∀ (Y : Fin 2 → Fin n → ℝ) i, MemLp (fun ω => Y ω i) 2 := fun Y i =>
+    MemLp.of_bound (measurable_of_finite _).aestronglyMeasurable (|Y 0 i| + |Y 1 i|)
+      (ae_of_all _ fun ω => by
+        fin_cases ω <;> simp [abs_nonneg])
+  have h := (normalized_residual_forward_lower_identity_holds (Ω := Fin 2) n eps factor s X B heps (hmem X)
+    (hmem B) horth).2.2.2 (fun ω => (hmsX ω).le) (fun ω => (hmsB ω).le)
+  have hint : ∀ Y : Fin 2 → Fin n → ℝ, (∀ ω, meanSquare n (Y ω) = 1) → ∫ ω, meanSquare n (Y ω) = 1 :=
+    fun Y hY => by simp only [hY, integral_const, smul_eq_mul, mul_one]; simp [measureReal_def, measure_univ]
+  rw [hint X hmsX, hint B hmsB, min_self] at h
+  exact ⟨μ, X, B, hμ, horth, hmsX, hmsB, fun i => by norm_num [B], h⟩
 
 end TensorEngine

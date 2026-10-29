@@ -464,7 +464,8 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     h = g.stream(g.linear(g.input("x", fixed), width, "W_in"), "stream", depth=L)
-    h = g.residual(h, g.linear(h, width, "W_branch"), "res", normalized="step")
+    # a relu branch is not odd in W_branch, so the residual's lower bound lacks its orthogonality side condition
+    h = g.residual(h, g.act(g.linear(h, width, "W_branch"), "relu", name="branch"), "res", normalized="step")
     g.loss(g.norm(h, "read_divisor", gain=False))
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
@@ -509,8 +510,8 @@ def test_a_constant_classification_does_not_attain_a_folded_symbolic_alternative
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "1"), "exact")
     symbolic = Affine.var(Var("F", "x"))
-    assert forward_upper_only(op, Affine(ONE), symbolic, [], attains_table())
-    assert not forward_upper_only(op, Affine(ONE), Affine(ONE), [], attains_table())
+    assert forward_upper_only(op, Affine(ONE), symbolic, [], attains_table(), g)
+    assert not forward_upper_only(op, Affine(ONE), Affine(ONE), [], attains_table(), g)
 
 
 def test_missing_forward_positivity_classification_is_an_error(monkeypatch):
@@ -538,7 +539,7 @@ def test_ambiguous_forward_positivity_classification_is_an_error(monkeypatch):
                         ("spatial_transform", "forward", "passthrough", 0, "factor+x0"), "exact")
     symbolic = Affine.var(Var("F", "x"))
     with pytest.raises(DerivationError, match=r"z: spatial_transform forward term passthrough#0 has 2 matching"):
-        forward_upper_only(z.producer, symbolic, symbolic, [], attains_table())
+        forward_upper_only(z.producer, symbolic, symbolic, [], attains_table(), g)
 
 
 def test_no_forward_role_is_listed_both_as_passthrough_and_under_a_claim():

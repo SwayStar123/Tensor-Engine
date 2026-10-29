@@ -88,6 +88,7 @@ class RowInfo:
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
     emitted: bool = False         # a shared change a random weight rotated into the local channel ("emit local")
+    holds: frozenset[str] = frozenset()   # the op's structural side conditions at init (`attainment.side_conditions`)
 
     @property
     def cited(self) -> tuple[ClaimRef, ...]:
@@ -285,7 +286,7 @@ def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
     return tuple(sorted(best.values(), key=lambda r: order[r.how]))
 
 
-def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
+def _row_infos(call: sc.LexSolve, build: tuple, holds) -> list[RowInfo]:
     rows, row_ops, calls, emitted = build
     producers = {op.output.name: op for op, _ in row_ops if op is not None}
     infos = []
@@ -320,7 +321,8 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
                              str(term) if term is not None else "", refs, assumption,
                              attainment.symbols(term, op) if term is not None and op is not None else (),
                              primitives.of(op).variant(op) if op is not None else None,
-                             channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))
+                             channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term)),
+                             holds(op) if op is not None else frozenset()))
     return infos
 
 
@@ -385,10 +387,17 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
+    graph, conditions = result["d"].graph, {}
+
+    def holds(op):
+        if op.output.name not in conditions:
+            conditions[op.output.name] = attainment.side_conditions(graph, op)
+        return conditions[op.output.name]
+
     sets = []
     for k, call in enumerate(calls):
         cert = sc.certify(call, f"lp{k}")
-        infos = _row_infos(call, builds[id(call.rows)])
+        infos = _row_infos(call, builds[id(call.rows)], holds)
         # the rows after the engine's own: the solver's single-alternative desiderata (`Assumptions.desiderata`)
         infos += [RowInfo(r, cert.whys[r], "desideratum", None, None, None, None, False)
                   for r in range(len(infos), len(cert.rows))]
