@@ -1,5 +1,5 @@
 """Repeated inputs in a batch (a singular input Gram matrix): `claims.adam_batch.ADAM_BATCH_DEDUP` and
-`ADAM_BATCH_TANH_REPEATED`. The shipped `EngineOptimizer` Adam on the batch-mean loss of a batch in which every sample is
+`ADAM_BATCH_TANH_WEIGHTED` (equal multiplicities included). The shipped `EngineOptimizer` Adam on the batch-mean loss of a batch in which every sample is
 repeated (equally often, or with unequal multiplicities) is, step by step, the same run as on the batch of the distinct
 samples with the aggregated loss (weights m_u / B for multiplicities m_u), at every width, float64, three initialisations:
 the network trained on the repeated batch has the same weights, outputs and first-layer pre-activations. Network and
@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import AREAS, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_REPEATED
+from tensor_engine.claims import AREAS, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_WEIGHTED
 from tensor_engine.torch_optim import EngineOptimizer
 
 D = torch.float64
@@ -82,7 +82,7 @@ def test_repeated_batch_trains_like_the_aggregated_distinct_batch(n, mult):
 
 
 def test_equal_repetition_is_the_unweighted_batch_of_distinct_samples():
-    """m copies of every sample: the aggregated weights are all 1/B' (`dedup_tanh_repeat`: B'/(m B') m = 1)."""
+    """m copies of every sample: the aggregated weights are all 1/B' (`Programs.agg_rep`: B'/(m B') m = 1)."""
     n, m = 32, 3
     inputs = [x for x in XU for _ in range(m)]
     labels = [y for y in YU for _ in range(m)]
@@ -103,8 +103,8 @@ def test_gram_of_a_repeated_batch_is_singular_and_the_distinct_one_is_not():
 
 
 def test_claims_registered():
-    assert ADAM_BATCH_DEDUP in AREAS["AdamBatch"].CLAIMS and ADAM_BATCH_TANH_REPEATED in AREAS["AdamBatch"].CLAIMS
-    assert ADAM_BATCH_DEDUP.terms == () and ADAM_BATCH_TANH_REPEATED.lean_scaling is None
+    assert ADAM_BATCH_DEDUP in AREAS["AdamBatch"].CLAIMS and ADAM_BATCH_TANH_WEIGHTED in AREAS["AdamBatch"].CLAIMS
+    assert ADAM_BATCH_DEDUP.terms == () and ADAM_BATCH_TANH_WEIGHTED.lean_scaling is None
 
 
 # ----- Muon (`claims.muon_batch.MUON_BATCH_REPEATED`) ---------------------------------------------------------------
