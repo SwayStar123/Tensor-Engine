@@ -19,13 +19,20 @@ variable {S d : ℕ}
 
 lemma emb_lt_K (T : ℕ) (b : Fin d) : idx (.emb b : Slot S d) < K S d T := idx_lt_base_of (by simp [Slot.major])
 
+variable (S) in
+/-- v·ξ on the embedding coordinates of the Gaussian row. -/
+def eTok (T : ℕ) (v : Fin d → ℝ) (ξ : Fin (K S d T) → ℝ) : ℝ := ∑ b, v b * ξ ⟨idx (.emb b : Slot S d), emb_lt_K T b⟩
+
+variable (S) in
+lemma plx_eTok (T : ℕ) (v : Fin d → ℝ) : Plx (eTok S T v) :=
+  LocPL.finset_sum (F := fun b _ ξ => v b * ξ ⟨_, emb_lt_K T b⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
+
 variable (c : Cfg S d) (T : ℕ)
 
-/-- The limit token at p on the Gaussian row: H_p = Σ_b x_pb ξ_(emb b). -/
-def hTok (p : Fin S) (ξ : Fin (K S d T) → ℝ) : ℝ := ∑ b, c.x p b * ξ ⟨idx (.emb b : Slot S d), emb_lt_K T b⟩
+/-- The limit token at p on the Gaussian row: H_p = x_p·ξ. -/
+def hTok (p : Fin S) : (Fin (K S d T) → ℝ) → ℝ := eTok S T (c.x p)
 
-lemma plx_hTok (p : Fin S) : Plx (hTok c T p) :=
-  LocPL.finset_sum (F := fun b _ ξ => c.x p b * ξ ⟨_, emb_lt_K T b⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
+lemma plx_hTok (p : Fin S) : Plx (hTok c T p) := plx_eTok S T _
 
 /-- **The W_V outer functions**: G_q,t(a) = E[Uf_t(a ⊙ H) H_q], Uf_t the accumulated Adam update of the history
     a_(r,p) H_p. -/
@@ -36,7 +43,7 @@ lemma Ostar_fwd_t (q : Fin S) (t : ℕ) (a : Fin (t * S) → ℝ) :
   unfold Form Outer.outerLim
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
   have hh : ∀ p, hR c (uStar c T (Ostar c T) ξ) p = hTok c T p ξ := fun p => by
-    unfold hR hTok
+    unfold hR hTok eTok
     refine sum_congr rfl fun b _ => ?_
     rw [show uStar c T (Ostar c T) ξ = pRow c T (K S d T) ξ from rfl, row_init (s0 := .emb b) rfl (emb_lt_K T b)]
   simp only [Q, PhiRow, embA_iA, oRow_iB, oRow_iC, sHist, sCur, rgt_two, hh]

@@ -53,6 +53,15 @@ theorem attention_adam_step1_limit_identity_holds : attention_adam_step1_limit_i
   exact ⟨Programs.AttentionAdam.Prog.step1_witness, fun c hc hx hη hβ0 hβ1 hk t ht =>
     Programs.AttentionAdam.Prog.limits_step1 hc hx hη hβ0 hβ1 hk t ht⟩
 
+theorem attention_adam_step2_pivots_identity_holds : attention_adam_step2_pivots_identity :=
+  ⟨fun _ _ _ _ hc hη hβ0 hβ1 hdl hlast hK hfo => Programs.AttentionAdam.Prog.pivot_bo_succ hc hη hβ0 hβ1 hdl hlast hK hfo,
+    fun _ _ _ hc hη hβ0 hβ1 hβk hK hbo hk1 hrel =>
+      Programs.AttentionAdam.Prog.pivot_fo2 hc hη hβ0 hβ1 hβk hK hbo hk1 hrel⟩
+
+theorem attention_adam_step2_limit_identity_holds : attention_adam_step2_limit_identity :=
+  ⟨Programs.AttentionAdam.Prog.step2_witness, fun _ hc hx hη hβ0 hβ1 hβk hk hk1 hrel t ht =>
+    Programs.AttentionAdam.Prog.limits_step2 hc hx hη hβ0 hβ1 hβk hk hk1 hrel t ht⟩
+
 theorem attention_adam_step1_pivot_vanishes_identity_holds : attention_adam_step1_pivot_vanishes_identity := by
   intro S d c T hS hc
   exact Programs.AttentionAdam.Prog.step1_pivot_vanishes hc hS
