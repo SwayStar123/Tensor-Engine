@@ -988,7 +988,8 @@ network form is restated for every MLP instance, batch programs included (`*_net
   late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: every S and T when each step-t ≥ 1 W_O use has a nonzero
   limit pivot or is locally a structural combination (`attention_adam_limit`); generic at T = 1 (`attention_adam_step1_limit`),
   witnessed at every T by position-0 loss (`attention_adam_pos0_limit`); T = 2 for every
-  loss where StructRel fails at the limit (`attention_adam_step2_limit`; witness with loss at every position open). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
+  loss (`attention_adam_step2_limit`), witnessed with loss at every position (`attention_adam_step2_witness`; the step-1
+  output has the sign of −η⟨x_0, k_0⟩, `attention_adam_step1_output_sign`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
   trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
