@@ -27,7 +27,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step), so
      the proof needs a second-order cancellation argument; no filtration exists for martingale tools. A Θ(1) linear
      response at Θ(1) lr also needs a second-order bound (B_2 > B_1 at lr .5) or the non-cancellation assumptions.
-     Unmeasured: B_r for r ≥ 3, more than two steps, insertion at n > 256 or L = 256 with n = 256.
+     Measured (not a bound): B_2/B_1 < 1 for lr below about .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16–64),
+     the ratios falling with r through r = 4; convergence of ΣB_r is not established. Open: r > 4, more than four
+     steps, L = 256, n > 128 for the series and n > 256 for insertion.
    - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
      consistent; missing: (16)).
    - α = ½ drift: first order and the |λ| kink derived (heuristic Z-dot). Open: the O(λ²) term (j measured), an
