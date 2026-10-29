@@ -2,10 +2,11 @@
 whose rounding error keeps one sign along the path (Adam's moments, sums fed structured increments).
 
 A format enters as a `Grid` (u, tiny), never by name. A state x and an input y >= 0 (Adam's v and g^2) under an EMA
-with 1 - decay <= u/2 never decrease (`freezes`), rise only when y exceeds a band above x (`rise_band`), stall below a
-constant y (`constant_level`: biased low) and ratchet above a noisy one (`ratchet_path`: biased high). A zero state
-stays zero below `flush_gradient`, where an eps that rounds to zero (`vanishes`) leaves a zero denominator.
-`exponents` and `onsets` carry the freeze, flush and eps conditions along the engine's axes per parameter.
+with 1 - decay <= u/2 never decrease (`freezes`; below `frozen_below` in any format), rise only when y exceeds a band
+above x (`rise_band`), stall below a constant y (`constant_level`: biased low) and ratchet above a noisy one
+(`ratchet_path`: biased high). A zero state stays zero below `flush_gradient`, where an eps that rounds to zero
+(`vanishes`) leaves a zero denominator. `exponents` and `onsets` carry the freeze, flush and eps conditions along the
+engine's axes per parameter.
 """
 from __future__ import annotations
 
@@ -86,9 +87,16 @@ def ema_step(x, y, decay, gain, store: Grid, compute: Grid, execution: Execution
 
 
 def freezes(decay, u: Fraction) -> bool:
-    """Whether no positive state can decrease under y >= 0: a decrease needs (1 - decay) x - gain y to reach half the
-    spacing below x, which is >= u x / 2 (equal at a power of two, whose even significand keeps the tie)."""
+    """Whether no positive normal state can decrease under y >= 0: a decrease needs (1 - decay) x - gain y to reach half
+    the spacing below x, which is >= u x / 2 (equal at a power of two, whose even significand keeps the tie). Below
+    the normal range the spacing is tiny: see `frozen_below`."""
     return 1 - Fraction(decay) <= u / 2
+
+
+def frozen_below(decay, tiny: Fraction) -> Fraction:
+    """States below this (tiny / (2 (1 - decay)) = `flush_gradient` (1 - decay) squared) cannot decrease under y >= 0
+    in any format: (1 - decay) x stays under half the spacing, which is >= tiny / 2."""
+    return tiny / (2 * (1 - Fraction(decay)))
 
 
 def rise_band(decay, gain, u: Fraction, execution: Execution) -> tuple[Fraction, Fraction]:
@@ -216,8 +224,9 @@ class Base:
 def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Grid,
            level: float) -> dict[str, dict[str, float | Undetermined | None]]:
     """Per condition and axis, the size (others at base) where it is met; None where it does not move along the axis.
-    ``freeze``: 1 - beta2 = u/2, below which v can no longer decrease. ``flush``: a fraction ``level`` of first v
-    entries stays zero. ``eps``: eps equals the flush gradient; below it a flushed entry's step m / eps exceeds lr."""
+    ``freeze``: 1 - beta2 = u/2, below which normal v can no longer decrease. ``flush``: a fraction ``level`` of first v
+    entries stays zero (v ~ g^2 is then also under `frozen_below`). ``eps``: eps equals the flush gradient; below it a
+    flushed entry's step m / eps exceeds lr."""
     flush = flush_gradient(base.one_minus_beta2, grid.tiny)
     conditions = {"freeze": (e.freeze, base.one_minus_beta2, float(grid.u) / 2),
                   "flush": (e.flush, base.gradient_rms / flush, 1 / NormalDist().inv_cdf((1 + level) / 2)),

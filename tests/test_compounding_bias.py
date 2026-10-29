@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import ADAM, TrainingScale, derive_for
 from tensor_engine.compounding import (Base, Execution, Grid, constant_level, ema_step, exponents, flush_gradient,
-                                       freezes, onsets, ratchet_path, rise_band, vanishes)
+                                       freezes, frozen_below, onsets, ratchet_path, rise_band, vanishes)
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import gpt
 from tensor_engine.torch_optim import EngineOptimizer
@@ -113,6 +113,14 @@ def test_freeze_condition_is_exact():
     assert bool((x16.clone().mul_(0.999) < x16).any())
 
 
+def test_small_states_freeze_in_any_format():
+    store, limit = grid(torch.float16), float(frozen_below(f32(0.999), grid(torch.float16).tiny))
+    assert limit < float(store.tiny / (2 * store.u))      # fp16 at beta2 = 0.999: the frozen range is subnormal
+    x = torch.arange(1, 2048, dtype=torch.float64).mul(float(store.tiny)).to(torch.float16)
+    out = x.clone().mul_(0.999)
+    assert bool((out[x < limit] == x[x < limit]).all()) and bool((out[x > limit * 1.01] < x[x > limit * 1.01]).all())
+
+
 @pytest.mark.parametrize("execution", [Execution.TWO_STEP, Execution.ONE_STEP])
 def test_rise_band_brackets_the_first_rise(execution):
     store, decay, gain = grid(torch.bfloat16), f32(0.999), f32(0.001)
@@ -172,7 +180,7 @@ def test_fp16_flush_and_vanishing_eps_blow_up_torch_adam():
             assert (float(opt.state[p]["exp_avg_sq"]) == 0) == flushed
             assert bool(torch.isfinite(p).all()) == finite
             if flushed and finite:
-                assert abs(float(p)) > 1e4 * 1e-3    # the step m / eps is 10^4 lr and more
+                assert abs(float(p.detach())) > 1e4 * 1e-3    # the step m / eps is 10^4 lr and more
 
 
 def test_exponents_on_gpt():
