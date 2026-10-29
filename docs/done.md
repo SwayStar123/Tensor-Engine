@@ -3,7 +3,7 @@
   a gauge artifact. Init transport is proved at fixed n (stream ε = 0, explicit constants up to quadrature error;
   stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 at every L ≥ 16 for n ≥ 32, and for n = 16 with window
   truncation; `experiments/normalized_stream_constants.py`) and width-uniform up to n^o(1) at every stream ε;
-  Lean proves Doob over intervals (p = 2), the perturbation expansion and the rotation summation by parts
+  Lean proves Doob over intervals (every real p > 1, constant (p/(p−1))^{2p}), the perturbation expansion and the rotation summation by parts
   (`StreamTransport`). The trained decoupling lemma is refuted by a calibrated flip-coupling probe, and
   `NORMALIZED_STREAM_TRANSPORT` is one clause. The α = ½ drift has a first-order closed form and |λ| kink (heuristic
   Z-dot), and TP agrees with the measurements to L = 1024 (calculator parities and dependency sets as bit masks:
