@@ -21,7 +21,6 @@ from .core import Claim, claim_exports
 AREA = "StableDegree"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Adam.Limit",
                                  "TensorEngine.Proofs.Programs.Adam.TanhAdam",
-                                 "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.StableDegree.Defs")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

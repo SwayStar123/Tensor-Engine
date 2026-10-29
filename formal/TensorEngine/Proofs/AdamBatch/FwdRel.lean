@@ -17,7 +17,6 @@ import TensorEngine.Proofs.AdamBatch.Diag
 import TensorEngine.Proofs.AdamBatch.GramDefs
 import TensorEngine.Proofs.AdamBatch.SpanDeriv
 import TensorEngine.Proofs.MuonBatch.PivotGen
-import TensorEngine.Proofs.Programs.Degenerate.Rank
 
 open MeasureTheory Finset
 

@@ -8,7 +8,6 @@
    every G-var column is close (`gvars_close`) and the executed outputs approach the ideal ones (`out_close`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Adam.CloseBase
-import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -72,14 +71,14 @@ lemma CQ_mul_bdd {q r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs
     (fun _ _ _ => hrB _ _) (fun _ _ _ => hrB _ _) (bdd4_iq hc hF hG q hqPL)
 
 /-- Multiplication by ℓ'(f_t), a scalar of the step (t ≤ T). -/
-lemma CQ_dl_mul {t : ℕ} (ht : t ≤ T) (hout : InProb.ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws)
+lemma CQ_dl_mul {t : ℕ} (ht : t ≤ T) (hout : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws)
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPL : GenPL q) :
     CQ c T Fs Gs fun u z => c.dl (z (3 * t + 1)) * q u z := by
   obtain ⟨L, hL0, hL⟩ := hc.dl
-  have hm : InProb.ToZero (M := K T + 1) fun n Ws => outE c T t n Ws - mStar c T Fs Gs (oI t) := by
+  have hm : ToZero (M := K T + 1) fun n Ws => outE c T t n Ws - mStar c T Fs Gs (oI t) := by
     rw [mStar_oI hc hF hG ht]
     exact ToConst.of_toZero (fI_lim hc hF hG t) hout
-  have hα : InProb.ToZero (M := K T + 1) fun n Ws => c.dl (outE c T t n Ws) - c.dl (mStar c T Fs Gs (oI t)) :=
+  have hα : ToZero (M := K T + 1) fun n Ws => c.dl (outE c T t n Ws) - c.dl (mStar c T Fs Gs (oI t)) :=
     toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hm L)
   have h := close_smul (α := fun n Ws => c.dl (outE c T t n Ws)) (α' := fun _ _ => c.dl (mStar c T Fs Gs (oI t)))
     (X := eq c T q) (X' := iq c T Fs Gs q) hα (bddInProb_const _) hq (msBdd_iq hc hF hG q hqPL)
@@ -99,7 +98,7 @@ def StepClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop :=
   CQ c T Fs Gs (fun u z => h2 c u z t) ∧ CQ c T Fs Gs (fun u z => vv c u z t) ∧
   CQ c T Fs Gs (fun u z => dd c u z t) ∧ CQ c T Fs Gs (fun u z => d1 c u z t) ∧
   CQ c T Fs Gs (fun u z => gV c u z t) ∧ CQ c T Fs Gs (fun _ z => z (3 * t)) ∧
-  CQ c T Fs Gs (fun _ z => z (3 * t + 2)) ∧ InProb.ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws)
+  CQ c T Fs Gs (fun _ z => z (3 * t + 2)) ∧ ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws)
 
 /-- Everything of the steps before t is close. -/
 abbrev StepsClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (t : ℕ) : Prop := ∀ r < t, StepClose c T Fs Gs r
@@ -155,7 +154,7 @@ lemma step_h1 {t : ℕ} (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs G
 lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs Gs (oI t))
     (hx : CQ c T Fs Gs (fun u z => h1 c u z t) ∧ CQ c T Fs Gs (fun u z => x1 c u z t)) :
     CQ c T Fs Gs (fun _ z => z (3 * t)) ∧ CQ c T Fs Gs (fun u z => h2 c u z t) ∧
-      CQ c T Fs Gs (fun u z => vv c u z t) ∧ InProb.ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) ∧
+      CQ c T Fs Gs (fun u z => vv c u z t) ∧ ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) ∧
       CQ c T Fs Gs (fun u z => gV c u z t) ∧ CQ c T Fs Gs (fun u z => dd c u z t) := by
   obtain ⟨Ba, hBa⟩ := hc.actB
   obtain ⟨Bd, hBd⟩ := hc.dactB
@@ -168,7 +167,7 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
     refine CQ_sub (hcol 1 (by unfold oI; omega)) (CQ_const_mul (CQ_sum fun s => ?_) c.η)
     obtain ⟨L, -, hL⟩ := adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c) (s + 1)
     exact CQ_vec (fun r => (hS r (by have := r.isLt; have := s.isLt; omega)).2.2.2.2.2.2.1) hL
-  have hout : InProb.ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) :=
+  have hout : ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) :=
     avg_close (X := eq c T fun u z => vv c u z t) (X' := iq c T Fs Gs fun u z => vv c u z t)
       (Y := eq c T fun u z => c.act (h2 c u z t)) (Y' := iq c T Fs Gs fun u z => c.act (h2 c u z t))
       hv (CQ_comp hh2 hc.act) (msBdd_iq hc hF hG _ (genPL_vv hc t)) (fun _ _ _ => hBa _)
@@ -245,7 +244,7 @@ theorem gvars_close : ColsClose c T Fs Gs (K T) := by
   · show eg _ s = _; simp only [eg, dif_pos hs]
 
 /-- **The executed output moments approach the ideal ones.** -/
-theorem out_close {t : ℕ} (ht : t ≤ T) : InProb.ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws := by
+theorem out_close {t : ℕ} (ht : t ≤ T) : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws := by
   have hcols := gvars_close hc hF hG hcons
   have hS := steps_close hc hF hG hcons t ht fun s hs => hcols s (by unfold fI K at *; omega)
   have hx := step_h1 hc hF hG hcons hS fun s hs => hcols s (by unfold fI K at *; omega)

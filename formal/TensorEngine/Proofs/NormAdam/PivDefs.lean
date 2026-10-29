@@ -1,7 +1,6 @@
 /- The limit pivots of the uses of W in the ideal NormAdam program (`Piv`, `AllPivots`; proved nonzero in
    `Pivots.lean`), and the layout of the placeholders (`aMat_notW`). The limit (`Limit.lean`) needs no pivots. -/
-import TensorEngine.Proofs.NormAdam.IdealPL
-import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.NormAdam.Construction
 
 open MeasureTheory
 

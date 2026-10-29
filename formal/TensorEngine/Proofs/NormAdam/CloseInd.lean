@@ -11,7 +11,6 @@
    Then every G-var column is close (`gvars_close`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.CloseBase
-import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -73,7 +72,7 @@ lemma CQ_mul_bdd {q r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs
 /-- An average of a product with a bounded factor: executed and ideal moments agree in the limit. -/
 lemma mom_close {k : ℕ} {q r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hpsi : ∀ u z, psiRow c k u z = q u z * r u z)
     (hq : CQ c T Fs Gs q) (hr : CQ c T Fs Gs r) (hqPL : GenPL q) {B : ℝ} (hrB : ∀ u z, |r u z| ≤ B) :
-    InProb.ToZero fun n Ws => momE c T k n Ws - momI c T Fs Gs k n Ws := by
+    ToZero fun n Ws => momE c T k n Ws - momI c T Fs Gs k n Ws := by
   have h := avg_close (X := eq c T q) (X' := iq c T Fs Gs q) (Y := eq c T r) (Y' := iq c T Fs Gs r)
     hq hr (msBdd_iq hc hF hG q hqPL) (fun _ _ _ => hrB _ _)
   have e : (fun n (Ws : Idx (K T + 1) n → ℝ) => momE c T k n Ws - momI c T Fs Gs k n Ws) = fun n Ws =>
@@ -86,15 +85,15 @@ lemma mom_close {k : ℕ} {q r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hpsi 
 /-- Multiplication by g(m_e) for a moment event e (hosted by k = e + 2 < K T) whose executed and ideal values agree
     in the limit, g Lipschitz. -/
 lemma CQ_ev_mul {e k : ℕ} (he : IsMom e) (hek : e + 2 = k) (hk : k < K T)
-    (hmom : InProb.ToZero fun n Ws => momE c T k n Ws - momI c T Fs Gs k n Ws) {g : ℝ → ℝ} (hg : Lip g)
+    (hmom : ToZero fun n Ws => momE c T k n Ws - momI c T Fs Gs k n Ws) {g : ℝ → ℝ} (hg : Lip g)
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPL : GenPL q) :
     CQ c T Fs Gs fun u z => g (z e) * q u z := by
   subst hek
   obtain ⟨L, hL0, hL⟩ := hg
-  have hm : InProb.ToZero (M := K T + 1) fun n Ws => momE c T (e + 2) n Ws - mStar c T Fs Gs (e + 2) := by
+  have hm : ToZero (M := K T + 1) fun n Ws => momE c T (e + 2) n Ws - mStar c T Fs Gs (e + 2) := by
     rw [mStar_psi hc T hF hG hk]
     exact ToConst.of_toZero (momI_lim hc hF hG (e + 2)) hmom
-  have hα : InProb.ToZero (M := K T + 1) fun n Ws => g (momE c T (e + 2) n Ws) - g (mStar c T Fs Gs (e + 2)) :=
+  have hα : ToZero (M := K T + 1) fun n Ws => g (momE c T (e + 2) n Ws) - g (mStar c T Fs Gs (e + 2)) :=
     toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hm L)
   have h := close_smul (α := fun n Ws => g (momE c T (e + 2) n Ws))
     (α' := fun _ _ => g (mStar c T Fs Gs (e + 2))) (X := eq c T q) (X' := iq c T Fs Gs q) hα (bddInProb_const _)
@@ -111,7 +110,7 @@ section Ind
 
 /-- The moment hosted by instruction k: executed and ideal values agree in the limit. -/
 abbrev MomClose (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (k : ℕ) : Prop :=
-  InProb.ToZero fun n Ws => momE c T k n Ws - momI c T Fs Gs k n Ws
+  ToZero fun n Ws => momE c T k n Ws - momI c T Fs Gs k n Ws
 
 /-- The forward part of step t is close: h1_t, g_t, x1_t, μ_t, the forward outer event, h2_t, v_t, f_t, gV_t,
     δh2_t. -/

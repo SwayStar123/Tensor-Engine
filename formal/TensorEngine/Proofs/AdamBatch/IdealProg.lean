@@ -7,8 +7,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.Programs.Adam.IdealProg
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory Finset
 

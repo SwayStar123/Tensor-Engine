@@ -5,6 +5,7 @@
    `AdamMlp.IdealProg`. -/
 import TensorEngine.Proofs.AttentionAdam.Consistent
 import TensorEngine.Proofs.Programs.Adam.IdealProg
+import TensorEngine.Proofs.Programs.InProb.MomLLN
 
 open MeasureTheory Finset
 

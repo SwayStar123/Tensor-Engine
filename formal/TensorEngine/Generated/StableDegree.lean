@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/StableDegree.lean. -/
 import TensorEngine.Proofs.Programs.Adam.Limit
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
-import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.StableDegree.Defs
 
 namespace TensorEngine
