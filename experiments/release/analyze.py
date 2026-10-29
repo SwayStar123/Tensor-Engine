@@ -144,6 +144,15 @@ def main(argv=None):
     p.add_argument("--reference-gpt2")
     p.add_argument("--data")
     a = p.parse_args(argv)
+    if bool(a.reference_gpt2) != bool(a.data):
+        p.error("--reference-gpt2 and --data go together")
+    if a.reference_gpt2:
+        import torch
+        from . import gpt2_reference
+
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        reference = gpt2_reference.evaluate(Path(a.reference_gpt2), Path(a.data), a.variant, device)
+        (Path(a.root) / "gpt2_reference.json").write_text(json.dumps(reference) + "\n")
     rows = load_runs(a.root)
     out = Path(a.root) / "analysis" / a.variant
     out.mkdir(parents=True, exist_ok=True)
