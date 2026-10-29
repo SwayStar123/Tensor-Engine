@@ -367,7 +367,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     rw [chParam_none] at h
-    exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _ (chHow_spec op ctx c) (chName_ne_grown c) _
+    exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _ (chHow_spec op ctx c) _
       (hsg c) _ _ _ _ _ _ s ts s' h _ _ _ _ _ (h1.ch c) (h2.ch c) hkk (hD c)
       ⟨(h0.2 c).2.1, (h0.2 c).2.2, h0.1, (h0.2 c).1⟩ K (hid c)
   | residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 K hid =>
@@ -377,7 +377,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     simp only [List.map_cons, List.map_nil] at h
     rw [chParam_some] at h
     obtain ⟨n1, n2, n3, n4, n5, n6⟩ := h0
-    exact delta_residual_normalized_sound op hk hn { ctx with channel := chName c } _ _ _ hf hd _ (chHow_spec op ctx c) (chName_ne_grown c) _
+    exact delta_residual_normalized_sound op hk hn { ctx with channel := chName c } _ _ _ hf hd _ (chHow_spec op ctx c) _
       (hsg c) _ _ _ _ _ _ _ s ts s' h _ _ _ _ _ (muQ _ c) _ _ _ (h1.ch c) (h2.ch c) h1.fwd h2.fwd
       (muQ_scale' hmu c) hkk hqa (hD c)
       ⟨(n6 c).2.1, (n6 c).2.2, n4, n5, muQ_nonneg n3 c, n1, n2, (n6 c).1⟩ K (hid c)

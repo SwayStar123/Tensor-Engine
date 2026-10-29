@@ -105,20 +105,9 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
 
 
 def _eval_Acting(node, env) -> list:
-    components = _components(node.e, env)
-    if isinstance(node.e, Claim) and max(node.init + node.grown, default=-1) >= len(
-            getattr(claims_package, node.e.name).terms):
-        raise ValueError(f"Acting: init {node.init} and grown {node.grown} must be terms of claim {node.e.name}")
     to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
-    out = []
-    for i, terms in components:
-        to = to_init if i in node.init else to_grown if i in node.grown else None
-        if to is None:
-            out += terms
-        else:
-            for t in terms:
-                env.ctx.emit(to, t)
-    return out
+    return [t for i, terms in _components(node.e, env)
+            for t in rules.route(env.ctx, terms, to_init if i in node.init else to_grown if i in node.grown else None)]
 
 
 def holds(cond: Cond, env) -> bool:
@@ -255,10 +244,12 @@ def _eval_Ref(node, env) -> list:
 
 
 def _eval_Require(node, env) -> list:
-    why = node.why.format(kind=env.op.kind, name=env.op.output.name)
-    bound = _one(evaluate(node.bound, env), "requirement bound")
-    for t in evaluate(node.e, env):
-        env.ctx.require_le(t, bound, why)
+    terms = evaluate(node.e, env)
+    if terms:
+        why = node.why.format(kind=env.op.kind, name=env.op.output.name)
+        bound = _one(evaluate(node.bound, env), "requirement bound")
+        for t in terms:
+            env.ctx.require_le(t, bound, why)
     return []
 
 

@@ -17,7 +17,6 @@ import TensorEngine.Rules.Claims.AddForward
 import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Claims.ExpandForward
-import TensorEngine.Rules.Claims.ForcedResponseNearIdentity
 import TensorEngine.Rules.Claims.GainBackward
 import TensorEngine.Rules.Claims.GainDelta
 import TensorEngine.Rules.Claims.GainForward
@@ -134,10 +133,6 @@ def normOutput : Expr :=
 def residualBranchFactor : Expr :=
   (.ite (.flag .normalized) (.sum (.var .factor) (.need (.var .sigma) "the step's sigma")) (.var .factor))
 
-/-- `primitives.residual.GROWN_RESPONSE` -/
-def residualGrownResponse : Expr :=
-  (.letE "per_block" (.sum residualBranchFactor (.change 1)) (.seq (.require (.sub (.sum (.ref "per_block") (.attr .depth)) (.change 0))) (.cat (.sum (.change 0) (.claim Claims.FORCED_RESPONSE_NEAR_IDENTITY (.cons "depth" (.attr .depth) (.cons "per_block" (.sub (.ref "per_block") (.change 0)) .nil)) false)) (.sum (.ref "per_block") (.sumGains (.attr .depth) (.lit "aligned"))))))
-
 /-- `primitives.softmax.VISIBLE` -/
 def softmaxVisible : Expr :=
   (.need (.attr .keys) "attrs[keys]")
@@ -243,7 +238,7 @@ def softmaxVisible : Expr :=
 /-- `residual` -/
 @[simp] def residual : RuleSet where
   forward := (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_FORWARD .nil false) (.letE "kept" (.term (.claim Claims.RESIDUAL_FORWARD (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false) 0 (some 2)) (.seq (.require (.ite (.flag .depthTied) (.sub (.sum (.sum (.var .factor) (.sumGains (.attr .depth) (.lit "aligned"))) (.input 1)) (.input 0)) (.claim Claims.RESIDUAL_DEPTH_BOUND (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false))) (.ref "kept"))))
-  delta := (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.cat (.change 0) (.ite (.and (.strIn (.var .channel) ["prop_grown"]) (.and (.strIn (.var .depthHow) ["aligned"]) (.and (.not (.absent (.change 0))) (.not (.absent (.change 1)))))) residualGrownResponse (.sum (.sum residualBranchFactor (.ref "over_depth")) (.change 1)))) (.sum (.sum (.sum (.var .factor) (.ite (.flag .hasParam) (.var .mu) .none)) (.ref "over_depth")) (.cat (.input 0) (.input 1)))))
+  delta := (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.cat (.change 0) (.sum (.sum residualBranchFactor (.ref "over_depth")) (.change 1))) (.sum (.sum (.sum (.var .factor) (.ite (.flag .hasParam) (.var .mu) .none)) (.ref "over_depth")) (.cat (.input 0) (.input 1)))))
   backward := [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false) (.claim Claims.RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false))]
   paramActivation := some (.sum (.var .factor) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none)))))
 

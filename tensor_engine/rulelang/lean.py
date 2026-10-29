@@ -38,6 +38,25 @@ def _fold(op: str, parts: tuple, names: dict, empty: str | None = None) -> str:
     return out
 
 
+# decision B (docs/formalization.md "Depth coherence gap"): the Lean model has one propagated channel, so a branch that
+# needs the grown-map channel is generated as its alternative
+UNMODELLED_CHANNELS = ("prop_grown",)
+
+
+def unmodelled(c) -> bool:
+    """Whether the condition needs a channel the Lean model does not have (it never holds there)."""
+    if isinstance(c, StrIn):
+        return isinstance(c.s, Str) and c.s.name == "channel" and set(c.values) <= set(UNMODELLED_CHANNELS)
+    return isinstance(c, And) and (unmodelled(c.a) or unmodelled(c.b))
+
+
+def lean_view(node):
+    """What the Lean model reads at ``node``: an `If` on an unmodelled channel is its alternative."""
+    while isinstance(node, If) and unmodelled(node.cond):
+        node = node.orelse
+    return node
+
+
 def expr(n, names: dict | None = None) -> str:
     """The Lean `Expr` of a rule expression; ``names``: id of a node -> the Lean definition that stands for it."""
     names = names or {}
@@ -76,6 +95,8 @@ def expr(n, names: dict | None = None) -> str:
         count = "none" if n.count is None else f"(some {n.count})"
         return f"(.term {expr(n.e, names)} {n.index} {count})"
     if isinstance(n, If):
+        if unmodelled(n.cond):
+            return expr(n.orelse, names)
         return f"(.ite {cond(n.cond, names)} {expr(n.then, names)} {expr(n.orelse, names)})"
     if isinstance(n, Case):
         cases = ".nil"
@@ -170,7 +191,7 @@ def named_parts(rs: RuleSet) -> list[tuple[str, str, Expr]]:
     from ..primitives import PRIMITIVES
     module = next(sys.modules[type(p).__module__] for p in PRIMITIVES.values()
                   if p.rule_set is rs and "rule_set" in vars(type(p)))       # the primitive defining it
-    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r)}
+    used = {id(n) for _, roots in rs.roots() for r in roots for n in walk(r, lean_view)}
     language = {id(v) for v in vars(sys.modules[__package__]).values()}       # e.g. NOTHING: the language's own
     label = module.__name__.removeprefix("tensor_engine.")
     return [(rs.name + "".join(w.capitalize() for w in name.strip("_").lower().split("_")), f"{label}.{name}", v)
@@ -190,7 +211,7 @@ def parts() -> list[tuple[str, str, Expr]]:
 
     def visit(key):
         if key not in ordered:
-            for node in list(walk(found[key][2]))[1:]:
+            for node in list(walk(found[key][2], lean_view))[1:]:
                 if id(node) in found:
                     visit(id(node))
             ordered[key] = found[key]
@@ -213,7 +234,7 @@ def _imported(module: str, seen: set | None = None) -> set[str]:
 def imports() -> list[str]:
     """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets read that it does
     not already import."""
-    names = {name for rs in rule_sets() for name in rs.claims()}
+    names = {name for rs in rule_sets() for name in rs.claims(view=lean_view)}
     claims = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
     return ["TensorEngine.Rules.Lang", *sorted(claims - _imported("TensorEngine.Rules.Lang"))]
 

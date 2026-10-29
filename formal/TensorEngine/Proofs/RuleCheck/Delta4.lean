@@ -73,7 +73,7 @@ set_option maxHeartbeats 8000000 in
     its terms, e.g. from `sumGains_sound`): ms ≤ K (qs + kk D qb). -/
 theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false) (ctx : Ctx)
     (k d ds : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
-    (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel) (hc : ctx.channel ≠ "prop_grown")
+    (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
     (ods : List Exp) (hsg : sumGains d how one = pure ods)
     (x y : Exp) (xr : List Exp) (dx dy : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: y :: xr) (dx :: dy :: dr) none ctx).run s = .ok (ts, s'))
@@ -83,7 +83,7 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
   have hts : ts = dx.toList ++ branchTerms k ods dy := by
     subst how
     cases dx <;> cases dy <;>
-    simp [delta, hk, hn, hf, hd, hsg, hc, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
+    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> simp [branchTerms, List.filterMap_map, Function.comp_def, ← List.map_eq_flatMap]
   subst hts
   obtain ⟨ns, nb, nkk, nD⟩ := h0

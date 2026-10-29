@@ -314,17 +314,20 @@ def acting_routes(channel: Channel, decorrelates: bool) -> tuple[Channel | None,
     return None, None
 
 
+def route(ctx: Context, terms: list, to: Channel | None) -> list:
+    """``terms`` kept in ``ctx.channel`` (``to`` None), else emitted to ``to`` (none kept)."""
+    if to is None:
+        return terms
+    for term in terms:
+        ctx.emit(to, term)
+    return []
+
+
 def parameter_dx_terms(ctx: Context, init: list, grown: list, decorrelates: bool) -> list:
     """The init and grown terms of a parameter map acting on an input change kept in ``ctx.channel``; the others are
     emitted to their channels (`acting_routes`)."""
-    kept = []
-    for terms, to in zip((init, grown), acting_routes(ctx.channel, decorrelates)):
-        if to is None:
-            kept += terms
-        else:
-            for term in terms:
-                ctx.emit(to, term)
-    return kept
+    to_init, to_grown = acting_routes(ctx.channel, decorrelates)
+    return route(ctx, init, to_init) + route(ctx, grown, to_grown)
 
 
 def _present(claim, **inputs) -> list:

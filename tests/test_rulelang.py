@@ -150,6 +150,10 @@ def test_effects_run_in_evaluation_order_and_have_no_terms():
     assert ctx.calls == [("require", W, "test y"), ("emit", rules.Channel.LOCAL, L)]
 
 
+def test_a_requirement_without_terms_reads_no_bound():
+    assert _forward(Require(NOTHING, "w", bound=NOTHING)) == []
+
+
 def test_a_requirement_compares_with_its_bound_and_lean_reads_the_difference():
     ctx = _Ctx()
     ctx.require_le = lambda expr, bound, why: ctx.calls.append(("require", expr, bound, why))
@@ -157,6 +161,15 @@ def test_a_requirement_compares_with_its_bound_and_lean_reads_the_difference():
     assert ctx.calls == [("require", W, L, "y")]
     assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.sub (.input 0) (.input 1)))"
     assert expr(Require(Input(0), "w")) == "(.require (.input 0))"
+
+
+def test_lean_takes_the_alternative_of_a_branch_on_the_grown_map_channel():
+    from tensor_engine.rulelang import And, Str, str_eq
+    grown = str_eq(Str("channel"), "prop_grown")
+    assert expr(If(grown, Input(0), Input(1))) == expr(If(And(grown, Absent(Change(0))), Input(0), Input(1))) == \
+        "(.input 1)"
+    assert expr(If(str_eq(Str("channel"), "prop"), Input(0), Input(1))).startswith("(.ite")
+    assert "prop_grown" not in TARGET.read_text(encoding="utf-8")
 
 
 ACTED = Cat(Input(0), Change(0), Change(1))         # own, init and grown parts
@@ -185,8 +198,8 @@ def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
     xs = [W, L, W * 3, L * 2]
     assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), xs, [W * 5], None, ctx) == [L + W * 5, W * 4]
     assert ctx.calls == [("emit", rules.Channel.PROP_GROWN, L * 2 + W * 5)]
-    with pytest.raises(ValueError, match="terms of claim GAIN_DELTA"):
-        run_delta(RuleSet("t", NOTHING, Acting(gain, (0,), (3,), False), ()), _Op(), xs, [W], None, _Ctx())
+    with pytest.raises(ValueError, match="distinct components"):
+        Acting(gain, (0,), (3,), False)
 
 
 @pytest.mark.parametrize("init,grown", [((1,), (1,)), ((1,), (3,)), ((-1,), ())])
@@ -202,16 +215,14 @@ def test_acting_reads_a_cat_or_a_present_claim():
         Acting(claim("GAIN_DELTA"), (), (), False)
 
 
-def test_every_acting_routes_terms_its_claim_has():
-    from tensor_engine import claims
+def test_an_acting_init_map_decorrelates_unless_its_parameter_starts_constant():
+    from tensor_engine.primitives import PRIMITIVES
     from tensor_engine.rulelang import walk
-    from tensor_engine.rulelang.lean import rule_sets
-    acting = [n for rs in rule_sets() for _, roots in rs.roots() for r in roots for n in walk(r)
-              if isinstance(n, Acting)]
-    assert {type(n.e).__name__ for n in acting} == {"Cat", "Claim"}
-    for n in acting:
-        if not isinstance(n.e, Cat):
-            assert max(n.init + n.grown) < len(getattr(claims, n.e.name).terms), n.e.name
+    acting = {kind: [n for _, roots in p.rule_set.roots() for r in roots for n in walk(r) if isinstance(n, Acting)]
+              for kind, p in PRIMITIVES.items() if p.rule_set is not None}
+    acting = {kind: nodes for kind, nodes in acting.items() if nodes}
+    assert set(acting) == {"gain", "lerp", "linear", "grouped"}
+    assert all(n.decorrelates != PRIMITIVES[kind].constant_param for kind, nodes in acting.items() for n in nodes)
 
 
 @pytest.mark.parametrize("saturates", (False, True))

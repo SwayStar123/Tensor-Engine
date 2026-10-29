@@ -421,7 +421,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   max(PROP, PROP_GROWN) read independently over depth. On residual, depth_push and hyper_residual the engine's
   coherent PROP_GROWN read (and residual's near-identity requirement) is above it, so Lean does not certify those
   exponents; there the differential test compares Lean exactly with `_lean_reading()` (routing off, PROP_GROWN read
-  as PROP), elsewhere with the engine. The 4-channel model is todo P0.8.4 (A).
+  as PROP), elsewhere with the engine. The generated rules carry this reading: `rulelang.Acting` keeps both parts
+  and a branch on the grown-map channel is generated as its alternative. The 4-channel model is todo P0.8.4 (A).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + three channels, final streams,
   convergence, sweep count) with solve: 131 sweeps, 45,649 queries, all equal. Proved: sweeps only grow the streams;

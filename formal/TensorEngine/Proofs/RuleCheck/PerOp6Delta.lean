@@ -18,7 +18,7 @@ variable {A : Finset String} {r : String → ℝ}
     own update times (branch - stream): ms ≤ K (qs + kk qa D qb + kk qmu D (qx + qy)). -/
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
-    (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel) (hc : ctx.channel ≠ "prop_grown")
+    (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
     (ods : List Exp) (hsg : sumGains d how one = pure ods)
     (x y : Exp) (dx dy mu gr : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op [x, y] (dx :: dy :: dr) (some ⟨some σs, mu, gr⟩) ctx).run s = .ok (ts, s'))
@@ -32,7 +32,7 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
   have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
       ownTerms k mu ods x y)) := by
     subst how
-    simp [delta, hk, hn, hf, hd, hsg, hc, nth, need, ctxFactor, residualFactor] at h
+    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     cases dx <;> cases dy <;> cases mu <;>
       simp [keep, sumOpt, ownTerms, List.filterMap_map, ← List.map_eq_flatMap, Function.comp_def] <;>

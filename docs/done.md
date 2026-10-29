@@ -1,9 +1,8 @@
 # Done
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
-  routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes` in
-  Python, read whole by the generated Lean: decision B), with residual's grown-map response as a rule-set branch
-  (`Require.bound` for its row on the stream change). GroupNorm is a grouped `Reduction`; `gelu_tanh` has a derived
-  Lipschitz constant (1.129); Modula's code-measured `dual_step` records stay outside `PAPER_CLAIM_RECORDS`.
+  routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
+  the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
+  `rulelang.lean.UNMODELLED_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
   through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
   with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
@@ -27,6 +26,22 @@
   `Stiefel` / `SpectralBall` compose with DUAL (tested). First-step signals keep their position variances through an
   activation's and a dropout's backward (both had reset them to 1), checked against executed signals behind a
   position selection.
+- **P0.7.4 propagation split, partial (2026-10-25).** Zero-init residual branches derive at alpha = 1/2;
+  parameter-on-change terms route by the acting map (init map: PROP, independent over depth; grown map: PROP_GROWN,
+  coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
+  including a random query's on a changed (unit) key.
+  A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
+  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
+  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
+
+- **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
+  takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
+  coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
+  reads it (`supportOver`). Routed support needs every consumer and op on the path to keep the selection
+  (`Primitive.local_along`, per input; position-mixing ops densify), one reverse pass per group
+  (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
+  and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
+
 - **P0.8.2 one source for the rules, first fragment (2026-10-23).** 22 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
@@ -38,14 +53,6 @@
   Soundness once for the language (`LangSound.lean`, including a `minimum` case no derivation uses yet), with
   `GenFwdHyp` for every activation and every identity rule.
   Remaining: todo P0.8.2.
-
-- **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
-  takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
-  coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
-  reads it (`supportOver`). Routed support needs every consumer and op on the path to keep the selection
-  (`Primitive.local_along`, per input; position-mixing ops densify), one reverse pass per group
-  (`route.carried_selections`); a union of two routes' selections is rejected. Routed rules state the route's balance
-  and spread and the coherence step. Measured on the executed route with router-dependent weights (3 seeds).
 
 - **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
   stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject
@@ -170,14 +177,6 @@
   (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
   Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
-
-- **P0.7.4 propagation split, partial (2026-10-25).** Zero-init residual branches derive at alpha = 1/2;
-  parameter-on-change terms route by the acting map (init map: PROP, independent over depth; grown map: PROP_GROWN,
-  coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
-  including a random query's on a changed (unit) key.
-  A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
-  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
-  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
 
 - **P0.10.1(d) desiderata pruning certificates (2026-10-22).** Generated certificates replay every indexed rewrite
   against separately supplied generated base rows; Lean checks exact prefix equality and derives semantic equivalence

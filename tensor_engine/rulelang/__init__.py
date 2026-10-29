@@ -192,12 +192,14 @@ class Acting(Expr):
     decorrelates: bool          # the init map is drawn independently per block with mean zero
 
     def __post_init__(self):
-        # a claim's term count is checked where it is read (`semantics._eval_Acting`)
-        if not (isinstance(self.e, Cat) or isinstance(self.e, Claim) and self.e.present):
+        if isinstance(self.e, Cat):
+            count = len(self.e.parts)
+        elif isinstance(self.e, Claim) and self.e.present:
+            from .. import claims
+            count = len(getattr(claims, self.e.name).terms)
+        else:
             raise TypeError(f"Acting over {type(self.e).__name__}: a Cat or a present Claim")
-        count = len(self.e.parts) if isinstance(self.e, Cat) else None
-        if set(self.init) & set(self.grown) or any(i < 0 or count is not None and i >= count
-                                                     for i in self.init + self.grown):
+        if set(self.init) & set(self.grown) or not all(0 <= i < count for i in self.init + self.grown):
             raise ValueError(f"Acting: init {self.init} and grown {self.grown} must be distinct components of {self.e}")
 
 
@@ -324,9 +326,9 @@ class RuleSet:
         return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", self.backward),
                 ("param_activation", () if self.param_activation is None else (self.param_activation,))]
 
-    def claims(self, direction: str | None = None) -> tuple[str, ...]:
-        """The names of the claims its rules (or the one rule ``direction``) read."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r)]
+    def claims(self, direction: str | None = None, view=lambda n: n) -> tuple[str, ...]:
+        """The names of the claims its rules (or the one rule ``direction``) read (through ``view``, `walk`)."""
+        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, view)]
         return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
@@ -336,12 +338,14 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
-def walk(node):
-    """The node and everything under it (expressions, conditions, strings), in pre-order."""
+def walk(node, view=lambda n: n):
+    """The node and everything under it (expressions, conditions, strings), in pre-order; ``view``: the node read in
+    place of each node."""
+    node = view(node)
     yield node
     for value in vars(node).values():
         for child in (value if isinstance(value, tuple) else (value,)):
             if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
                 child = child[1]
             if isinstance(child, (Expr, Cond, Str)):
-                yield from walk(child)
+                yield from walk(child, view)
