@@ -220,8 +220,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         assert conflicts == {} and set(unmet) == {ray}
         assert unmet[ray] == ("order solution kept: the enforced solution still violates non_lazy (the desiderata are "
                               "not shown unattainable)")
-    assert "Fraction(" not in conflicts.get(ray, unmet.get(ray))
-    assert "{'" not in conflicts.get(ray, unmet.get(ray))
+    reported = str(conflicts.get(ray, unmet.get(ray)))
+    assert "Fraction(" not in reported and "{'" not in reported
 
 
 def test_couplings_combine_independent_axis_groups(monkeypatch):
