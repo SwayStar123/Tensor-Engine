@@ -241,6 +241,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        residue, per entry) 2/60 at nominal 0.05 (t sd 0.83). Open: the level at the per-row quantile ALPHA / (rows
        tested); a distribution-free bound at few pairs; power (27/60 on the dropout residue, measured under the earlier
        seed layout); re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of 7-minute runs);
+     - `compare`'s `Row.floor` never reaches parameter-gradient rows: their sums are keyed `<param>__<layer>`,
+       matched against the row name without the layer suffix;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
        re-measure the DeepSeek replicas;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*

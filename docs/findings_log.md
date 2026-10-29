@@ -27,7 +27,7 @@ coherent part consistent with 0. The two-term series gives slopes -0.42 (r = 1..
 like L^-2 (measured, consistent with one more branch multiplier). TP limit (`--limit`, 6 seeds): the mean sits near
 the null test's floor (~ z / sqrt(m), z ~ 5-6), so detection is by chance. At virtual 64 the r^0 term is present in
 14 of 24 gain entries and the tied `compare` update rows agree at 4 of 8 seeds; at 128 it is present in 24 of 24 and
-every row agrees at 8 of 8. Layer coefficients at virtual 128-256 are 0.016-0.024 / 0.008-0.014 (finite 0.019 /
+every row agrees at 8 of 8 (each gain's stronger layer has mean |T| / z 1.13-1.44 over its 8 entries). Layer coefficients at virtual 128-256 are 0.016-0.024 / 0.008-0.014 (finite 0.019 /
 0.012). The engine's training-scale rules (r^0) are right. Its INIT reading (`training_only` broadcast means) is
 wrong here, so `damping` still calls these gains damped (todo item 5; pinned by `tests/test_damping.py`).
 
