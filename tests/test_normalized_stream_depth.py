@@ -489,9 +489,9 @@ def test_init_parameters_have_the_build_case_layout_and_law():
 def test_kink_coefficient_matches_a_finite_width_monte_carlo(depth, seeds):
     """The recursion's k at N != 0, c != 0 against the exact first step of n = 256 networks (``sign_step_movements``,
     shares no code with the recursion), +-lr averaged, fitted as a quadratic in lr. The bootstrap SE (0.04 to 0.05) is
-    calibrated: seed batches of 400 at L = 2, 3 have sd 0.042, 0.054 against mean SE 0.041, 0.054. At 4000 seeds
-    (SE 0.013 to 0.025) n = 256 agrees with the recursion at L = 2, 3, 4 (z +0.6, +0.3, -1.2). Dropping either kink
-    term moves k by 0.2 to 0.46, at least 4 SE."""
+    calibrated: seed batches of 400 at L = 2, 3, 4 have sd 0.042, 0.054, 0.064 against mean SE 0.041, 0.054, 0.058.
+    At 4000 seeds n = 256 gives z +0.6, +0.4, -2.7 at L = 2, 3, 4; n = 512 and 1024 give -0.0 and -1.1 at L = 4.
+    Dropping either kink term moves k by 0.2 to 0.46, at least 4 SE here."""
     fit = experiment.symmetric_kink_fit(experiment.kink_samples(256, depth, range(seeds), LRS), LRS)
     assert abs(fit["k"] - experiment.movement_kink_coefficient(depth)[-1]) < 3 * fit["k_se"]
     assert fit["k_se"] < 0.055
@@ -507,6 +507,30 @@ def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, see
     assert not np.allclose(replaced[1:], shipped[1:], rtol=1e-3)
     with pytest.raises(ValueError, match="unknown replacements"):
         experiment.linear_movement(params, depth, ("width",))
+
+
+def test_finite_width_offsets_match_the_rms_replacements():
+    """The layer-local delta method against ``linear_movement``'s RMS replacements, n = 128, L = 4, 2000 seeds; branch
+    factor moments exact at n = 128 (leading order is 7% to 9% lower), covariances at leading order. At 4000 seeds the
+    measured drops 9.9 +- 0.5, 1.70 +- 0.08, 3.7 +- 0.3 stand +1.0, +1.3, +1.8 SE above (the gradient term is 10% low at
+    L = 16, 3.7 SE: a missing gradient-side covariance). The gradient's stream RMS
+    rescales every lower gradient, so its replacement changes no sign."""
+    n, depth, seeds = 128, 4, 2000
+    cases = {"branch_tangent": ("branch_rms", "tangent"), "branch_gradient": ("branch_rms", "gradient"),
+             "stream_tangent": ("stream_rms", "tangent"), "stream_gradient": ("stream_rms", "gradient")}
+    moves = np.zeros((len(cases) + 1, seeds))
+    for seed in range(seeds):
+        params = experiment.init_parameters(n, depth, seed)
+        moves[0, seed] = experiment.linear_movement(params, depth)[-1]
+        for row, (name, where) in enumerate(cases.values(), 1):
+            moves[row, seed] = experiment.linear_movement(params, depth, (name,), (where,))[-1]
+    drops = n * (moves[0] ** 2 - moves[1:] ** 2) / experiment.movement_slope_recursion(depth)[-1] ** 2
+    predicted = experiment.finite_width_offsets(depth, n)
+    for name, drop in zip(cases, drops, strict=True):
+        if name == "stream_gradient":
+            assert np.array_equal(moves[0], moves[4])
+        else:
+            assert abs(drop.mean() - predicted[name]) < 3 * drop.std(ddof=1) / seeds ** 0.5, name
 
 
 def test_kink_fit_recovers_the_kink_and_curvature_coefficients():

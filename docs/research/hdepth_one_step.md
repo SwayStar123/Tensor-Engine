@@ -346,11 +346,11 @@ This section is the repo's own derivation, not part of the external transcriptio
 Verdict: the drift is a finite-depth correction to a positive limit that does not depend on depth, so the α = ½ rules
 miss no exponent or log. The verdict rests on:
 - a heuristic width-first Z-dot calculation (sign and the ReLU mask are not pseudo-Lipschitz);
-- first order in the base lr λ (the |λ| correction is derived below), for the batch-1, single-token first step;
+- first order in the base lr λ (the |λ| and λ² corrections are below), for the batch-1, single-token first step;
 - numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024 within +2.6% (the O(1/n) offset below).
 
-The lr non-linearity is derived at its leading order, m = |λ|·slope·(1 + k(L)|λ| + O(λ²)) ("lr non-linearity" below);
-the O(λ²) remainder is measured, not derived.
+The lr non-linearity m = |λ|·slope·(1 + k(L)|λ| + j(L)λ² + O(|λ|³)): k is derived ("lr non-linearity" below), j up
+to a measured flip-free remainder j_x ("The O(λ²) term j").
 
 `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
 
@@ -402,7 +402,7 @@ shares below are the s-derivatives of `movement_slope_depth_limit` with one corr
 | correlation of `\|Z−H\|` (`abs_correlation`) | −0.031 |
 
 C/m∞ = 1.32 is large, which is why L = 16 sits 33% above the limit. The second-order terms enter only
-through the lr non-linearity: its |λ| (ReLU kink) part is derived below, its O(λ²) curvature part is only measured. The non-linearity r0(L) = m(0.05)/(100 m(0.0005))
+through the lr non-linearity: its |λ| (ReLU kink) part is derived below, its O(λ²) part up to a measured remainder. The non-linearity r0(L) = m(0.05)/(100 m(0.0005))
 (`paired_movements`, `ratio_of_means`) is measured at width n = 128 on 128 seeds, the same models at all three
 rates (ratio of means, delta-method SE from the paired residuals). q = m(λ)/(λ·slope) compares the shipped path with `movement_slope_recursion`:
 
@@ -439,8 +439,8 @@ rates (ratio of means, delta-method SE from the paired residuals). q = m(λ)/(λ
 **Finite-width offset b (decomposed, not derived, 2026-10-28).** To O(1/n), q − 1 = (μ − v)/(2n) with
 μ = n(E m²/m∞² − 1) and v = n·Var m/(E m)² (Jensen). `linear_movement` computes the lr → 0 movement of a `build_case`
 model by hand (forward, gradient signs, tangent of the sign step; equal to `movement_profile` at lr = 1e-7 to 1e-6
-relative, tested) and can replace finite-n quantities by their width limits: "branch" (branch RMS and projection),
-"stream" (stream RMS and projection), each in the tangent and the gradient, and "overlaps" (⟨sign h, h⟩/n, mean relu).
+relative, tested) and can replace finite-n quantities by their width limits, in the tangent and/or the gradient:
+"branch" (branch RMS and projection), "stream" (stream RMS and projection), and "overlaps" (⟨sign h, h⟩/n, mean relu).
 n = 128, `build_case` seeds 0..3999 (L = 16) and 0..1999 (L = 64), in units of 1/n; a group's entry is the drop of
 E m²/m∞² when it alone is replaced:
 
@@ -453,9 +453,38 @@ E m²/m∞² when it alone is replaced:
 - The finite-n fluctuations of the two RMS normalisations carry about all of μ; Jensen (v/2) and the overlaps are
   smaller and negative. The groups may not add (5.6 + 2.6 − 0.7 = 7.5 against 6.6 together at L = 16, about 2 SE), so the
   split is only indicative.
-- Not derived: an analytic account of the RMS-fluctuation terms (forward and backward), their interaction, and the
-  rest.
-- Reproduce: `linear_movements(128, L, range(N), [(), ("branch",), ("stream",), ("overlaps",), REPLACEMENTS])`.
+- Reproduce: `linear_movements(128, L, range(N), cases)` with the cases `{}`, `{"replace": ("branch_rms",
+  "branch_projection")}`, `{"replace": ("stream_rms", "stream_projection")}`, `{"replace": ("overlaps",)}`,
+  `{"replace": REPLACEMENTS}`.
+
+**RMS terms of b (delta method, 2026-10-29; heuristic Z-dot, batch 1).** `finite_width_offsets` derives the drops of
+the three RMS replacements to leading order in 1/n, with `_first_step_variances` scaled per layer (`scales`: the
+tangent's branch and stream amplitudes and step term, the gradient's branch amplitude G_l ∝ A G_{l+1} + α B X_l):
+- Branch: 1/(√2 RMS b) = (XY)^{−1/2}, X = 2|relu a|²/n = 2χ²_K/n (K ~ Bin(n, ½)), Y = χ²_n/n: mean 1 + 21/(8n),
+  variance 7/(4n). It is the same variable in the tangent and the gradient (cross term), and through the mask it
+  covaries with the layer's other mask-weighted averages: Cov(X, E_n[M f]/E[M f]) = 1/n for f free of U, 3/n for the
+  mean relu, i.e. −1/4, −1/2, −3/2, −1/4 (over n) with the log amplitudes of the fresh noise, the G coefficient, the
+  W_b sign step and the gradient's |M Q|.
+- Stream: ρ/RMS v = (1 + 2s(1−s)cos(h, u)/ρ²)^{−1/2}, E cos² = 1/n, covarying with the step term's RMS √(1 − cos).
+  In the gradient the stream RMS rescales every lower gradient, so its replacement changes no sign (exact; tested).
+
+Measured drops (n units, n = 128; L = 4: `init_parameters` seeds 0..3999; L = 16: `build_case` seeds 0..3999) against the prediction at leading order / with the branch factor's moments
+exact at n = 128 (`finite_width_offsets(L, 128)`; the covariances stay leading order):
+
+| L | μ | branch, tangent | branch, gradient | stream, tangent |
+|---|---|---|---|---|
+| 4 | 7.3±0.7 | 9.89±.46 / 8.78 / 9.44 | 1.70±.08 / 1.45 / 1.59 | 3.66±.31 / 3.11 / 3.11 |
+| 16 | 5.3±0.5 | 9.63±.23 / 9.01 / 9.67 | 2.60±.06 / 2.13 / 2.36 | 3.54±.31 / 3.46 / 3.46 |
+
+- Tangent terms agree within 1.8 SE with the n = 128 moments (L = 16: −0.2, +0.2 SE). The gradient term is 7% (L = 4,
+  1.3 SE) and 10% (L = 16, 3.7 SE) low: some gradient-side covariance is missing (candidates: the χ² of W_a^T on the
+  branch path, the backward projection); not resolved.
+- The other replacements at L = 16 (same seeds): projections in the tangent −2.43±.06, in the gradient +3.81±.08;
+  the old groups reproduce the table above (5.57, 2.63, −0.73, 6.56).
+
+Not derived: the projections, the overlaps, the missing gradient-side term and the next order, so b as a whole is
+still not derived. Test: `test_finite_width_offsets_match_the_rms_replacements` (L = 4, 2000 seeds). Raw arrays:
+gitignored `results/kink/switch*` of the r3drift worktree.
 
 **lr non-linearity (derived 2026-10-28; same heuristic Z-dot framework, batch 1).**
 - Symmetry: flipping W_out flips every gradient, so the sign step maps λ to −λ; W_out's law is symmetric, so E m²
@@ -475,11 +504,11 @@ E m²/m∞² when it alone is replaced:
   k∞ = −0.3238 (Z-dot −0.2658, noise −0.0580); the recursion extrapolated over L = 1024–16384 gives −0.32377.
 - Tests: the kink terms equal exact layer integrals as λ → 0 (including N ≠ 0, c ≠ 0); an independent exact-in-λ
   width-limit computation at L = 1, where N = 0 and c = 0, gives the same k; the recursion's large-L values reach the
-  continuum limit. No whole-recursion check with N ≠ 0 (L ≥ 2) independent of the shipped path exists.
+  continuum limit; the whole recursion with N ≠ 0 (L = 2–4) against finite-width Monte Carlo is below.
 
 Shipped path, n = 128, seeds 0..127 (0..63 at L = 1024), rates 0.0005, 0.005, 0.01, 0.02, 0.05 on the same models.
 `kink_fit` fits y = (r − 1)/Δλ = k + j(λ + λ₀) by GLS on the seed-bootstrap covariance of the four y (1000
-resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = 1 + 0.0495 k:
+resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + .0025j)/(1 + .0005k), j = 0 or derived:
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|
@@ -487,8 +516,10 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = 1 + 0.0495 k
 | k (GLS, with j) | −0.61±0.08 | — | −0.44±0.05 | — | −0.37±0.06 | — | −0.37±0.07 |
 | k (λ ≤ 0.01) | −0.57±0.08 | — | −0.50±0.06 | — | −0.40±0.05 | — | −0.45±0.07 |
 | j | −4.7±1.1 | — | −3.8±0.8 | — | −2.5±0.8 | — | −2.2±1.1 |
-| r0 theory | .9691 | .9741 | .9775 | .9796 | .9810 | .9819 | .9826 |
-| r0 z | −5.2 | −5.9 | −5.7 | −5.7 | −3.9 | −6.1 | −5.9 |
+| r0 theory, k only | .9691 | .9741 | .9775 | .9796 | .9810 | .9819 | .9826 |
+| r0 z, k only | −5.2 | −5.9 | −5.7 | −5.7 | −3.9 | −6.1 | −5.9 |
+| r0 theory, k and j | .9586 | .9650 | .9695 | .9725 | .9744 | .9753 | .9764 |
+| r0 z, k and j | −0.2 | −1.1 | −0.4 | −1.0 | +0.8 | −1.4 | −0.8 |
 
 - The GLS k is consistent with the theory at every measured depth (z = +0.2, +0.3, +0.3, −0.3; λ ≤ 0.01: +0.8, −0.7,
   −0.3, −1.4). The GLS z are under-dispersed (Σz² ≈ 0.3 on 4 dof, p ≈ .01), but not because the SE is conservative: on
@@ -497,12 +528,63 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = 1 + 0.0495 k
   and the two depths' k correlate at −.19 under a joint seed bootstrap. The small Σz² is consistent with chance. k = 0
   is rejected (χ² 203 on 4 dof); a depth-constant k (−0.43) is only weakly disfavoured (χ² 8.0 on 3 dof, p = 0.045), so
   the depth dependence of k is not itself established.
-- r0 at λ = 0.05 is 4 to 6 SE below 1 + 0.0495 k; the O(λ²) term j ≈ −2 to −5 supplies about a third of r0 − 1. j is
-  measured, not derived (it needs λ⁴ in m²: the analytic second and third orders and the next kink order). The r0 z row
-  and the λ = 0.05 point use the same seeds and models as the r0 table above, and j is fitted on the same ratios, so
-  they are not an independent test of anything beyond k.
+- r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with j from "The O(λ²) term j" below (j_x measured) every depth
+  is within 1.4 SE (Σz² 5.7 on 7 dof). The O(|λ|³) term is left out (about 0.003 at λ = 0.05 if as at L = 2). The
+  fitted j agree with the derived ones (−4.19, −3.19, −2.65, −2.44) within 0.8 SE, though a fit linear in λ is biased
+  by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same seeds and models.
 - Reproduce: `kink_fit(paired_movements(128, L, range(N), rates), rates)` with N = 128 (64 at L = 1024); raw arrays in
   the gitignored `results/lr2/` of the drift2 worktree.
+
+**Independent check of k with N ≠ 0 (2026-10-29).** `sign_step_movements` takes the exact first sign step of an
+n-wide model at any lr of either sign (equal to `movement_profile` to 1e-11; a negative lr is the step with W_out
+flipped, so E m² is unchanged) and shares no code with the recursion. On `init_parameters` models `kink_samples` and
+`symmetric_kink_fit` fit y = (E[m²(λ) + m²(−λ)]/(2 E m0²) − 1)/(2λ) = k + (k²/2 + j)λ + O(λ²) as a quadratic over
+λ = .0025, .005, .01, .02, .04 (GLS, seed bootstrap; the ±λ average cancels the odd terms; m0 from `linear_movement`).
+Seed batches of 400 have sd .042, .054, .064 against mean bootstrap SE .041, .054, .058 at L = 2, 3, 4. The λ² term
+of y is needed: a linear fit moves k by −0.02 and j by +1.4 at L = 2.
+
+| L | 2 | 3 | 4 |
+|---|---|---|---|
+| k recursion | −.413 | −.662 | −.763 |
+| n = 256, 4000 seeds | −.405±.013 (z +0.6) | −.656±.017 (+0.4) | −.817±.020 (−2.7) |
+| n = 512, 2000 seeds | −.409±.012 (+0.3) | — | −.764±.018 (−0.0) |
+| n = 1024, 1000 seeds | — | — | −.781±.017 (−1.1) |
+
+The n = 256 deviation at L = 4 is not seen at n = 512 or 1024 (a 2.7 SE fluctuation or an O(1/n) shift ≈ −0.05).
+
+Dropping the noise or the Stein kink term moves k to −.205 / −.207 (L = 2), −.367 / −.295 (L = 3), −.458 / −.306
+(L = 4), at least 15 SE from the measurements. Test: `test_kink_coefficient_matches_a_finite_width_monte_carlo` (n = 256, 400 to 600 seeds).
+Reproduce: `symmetric_kink_fit(kink_samples(n, L, range(N), lrs), lrs)`; per-seed arrays in the gitignored
+`results/kink/` of the r3drift worktree.
+
+**The O(λ²) term j (2026-10-29; heuristic Z-dot, batch 1).** j = −(3/8)·slope² + j_flip + j_x:
+- Chord: h_L' = Norm(v_L'), so m² = 2 − 2/√(1 + x²) exactly, with x the tangent (gnomonic) displacement of the final
+  normalisation; m = x(1 − 3x²/8 + …) gives −(3/8)slope² for x linear in λ.
+- j_flip (`movement_flip_curvature`): the flips' λ² terms, (P − k²)/2 with P the λ² coefficient of the recursion
+  when each layer's kink shifts are evaluated at its own kinked input moments (kink × kink and kink on kink) and the
+  active units' flips raise the W_b step's mean relu by λ² E D²/4 (relative: φ(0)w²/2 per active unit with w < 0, even
+  in λ; missed in the |λ| analysis because it is not |λ|-odd). Odd-in-λ cross terms vanish by the W_out symmetry.
+- j_x: the λ² coefficient of x without flips (curvature of the intermediate norms, the step × branch product, overlap
+  shifts). Measured with `kink_samples(..., flips=False)` (init masks kept after the step), ratio of means at
+  λ = .0025; at L = 1 a closed form (test helper) gives −0.196, and the Monte Carlo −0.19 to −0.20 (n = 256 to 4096).
+  Not derived for L ≥ 2: that needs the flip-free second and third orders of the Z-dot recursion.
+
+| L | 1 | 2 | 3 | 4 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| −(3/8)slope² | −2.117 | −4.556 | −5.771 | −6.031 | −4.230 | −3.507 | −3.051 | −2.763 | −2.576 | −2.452 | −2.369 |
+| j_flip | .032 | .104 | .329 | .523 | .544 | .423 | .346 | .298 | .268 | .249 | .236 |
+| j_x | −.196 | −.1±.07 | −.36±.07 | −.78±.06 | −.5±.1 | −.56±.09 | −.48±.07 | −.38±.06 | −.34±.07 | −.45±.13 | −.31±.12 |
+| j | −2.281 | −4.55 | −5.80 | −6.29 | −4.19 | −3.64 | −3.19 | −2.84 | −2.65 | −2.65 | −2.44 |
+
+- j_x widths and seeds: L = 2, 4, 16 fitted a + b/n or averaged over n = 256 to 2048 (25 to 200 seeds; at L = 2 and 16
+  the width trend is not resolved, hence the wider error); L = 3 n = 1024, 2048; L = 64 n = 256 to 1024; L = 32, 128
+  n = 512; L ≥ 256 n = 256 (6 to 12 seeds).
+- The exact one-layer step (L = 1) has j = −2.2813, the closed forms' −2.1175 − 0.1961 + 0.0325 = −2.2811 (tested).
+  At L ≥ 2 j_flip is not separately checked: the full Monte Carlo j (n = 256, 4000 seeds: −5.6±0.8, −7.4±1.0,
+  −5.6±1.1 at L = 2, 3, 4; n = 512: −4.9±0.7, —, −7.3±1.1) agrees with the j row taken at the same width within
+  1.6 SE, but its SE exceeds j_flip.
+- Depth limit: −(3/8)·2.4111² = −2.180, j_flip → 0.21 (recursion at L = 256, 1024, 4096 extrapolated); j_x at
+  L ≥ 128 is −0.3 to −0.45, its limit is not resolved.
 
 **Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
 

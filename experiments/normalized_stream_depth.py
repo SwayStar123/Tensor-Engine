@@ -26,7 +26,8 @@ from fractions import Fraction
 
 import numpy as np
 import torch
-from scipy.special import erf
+from scipy.special import erf, gammaln
+from scipy.stats import binom
 
 from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, _ms, _slope_with_se
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
@@ -544,7 +545,23 @@ def movement_flip_curvature(depth: int, step: float = 1e-3) -> float:
     return float(((up + down - 2 * base) / (2 * step * step * base) - k * k) / 2)
 
 
-def finite_width_offsets(depth: int, step: float = 1e-3) -> dict[str, float]:
+def _branch_factor_moments(width: int | None) -> tuple[float, float]:
+    """n E[a - 1] and n E[(a - 1)^2] for a = 1/(sqrt 2 RMS b) = (X Y)^-1/2: X = 2 chi2_K / n with K ~ Bin(n, 1/2) active
+    units, Y = chi2_n / n; exact at `width` (K >= 3, the rest has probability below 2^-n n^2), leading order if None."""
+    if width is None:
+        return 21 / 8, 7 / 4
+    active = np.arange(3, width + 1)
+    weights = binom.pmf(active, width, 0.5)
+
+    def inverse(dof, power):          # E[chi2_dof^-power]
+        return np.exp(gammaln(dof / 2 - power) - gammaln(dof / 2)) / 2 ** power
+
+    first = weights @ inverse(active, 0.5) * inverse(width, 0.5) * width / np.sqrt(2) / weights.sum()
+    second = weights @ inverse(active, 1.0) * inverse(width, 1.0) * width ** 2 / 2 / weights.sum()
+    return width * (first - 1), width * (second - 2 * first + 1)
+
+
+def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-3) -> dict[str, float]:
     """Layer-local delta method (heuristic Z-dot, batch 1) for the O(1/n) offset of E m_L^2 at lr -> 0: n times the
     drop of E m_L^2 / m_inf^2 when ``linear_movement`` replaces one finite-n RMS by its width limit: the branch RMS in
     the tangent ("branch_tangent") or the gradient ("branch_gradient"), the stream RMS in the tangent ("stream_tangent";
@@ -555,7 +572,8 @@ def finite_width_offsets(depth: int, step: float = 1e-3) -> dict[str, float]:
     covaries with every mask-weighted average E[M f], relatively 1/n for f free of U and 3/n for the mean relu, so the
     variable covaries with the log amplitudes of the fresh noise, the G coefficient, the W_b sign step and the
     gradient's |M Q| by -1/4, -1/2, -3/2, -1/4 over n. rho / RMS v = (1 + 2 s (1 - s) cos(h, u) / rho^2)^-1/2 with
-    E cos^2 = 1/n covaries with the step term's RMS sqrt(1 - cos). Central differences with `step`."""
+    E cos^2 = 1/n covaries with the step term's RMS sqrt(1 - cos). `width`: the branch factor's moments exact at that
+    width (`_branch_factor_moments`), the rest at leading order. Central differences with `step`."""
     s = depth ** -0.5
     rho2 = (1 - s) ** 2 + s ** 2
     tilt = 4 * s * s * (1 - s) ** 2 / rho2 ** 2           # n E x^2, rho / RMS v = (1 + x)^-1/2
@@ -579,7 +597,7 @@ def finite_width_offsets(depth: int, step: float = 1e-3) -> dict[str, float]:
         return sum(i * j * variance(layer, **{x: i * step, y: j * step}) for i in (1, -1) for j in (1, -1)) / (
             4 * step * step)
 
-    mean, var = 21 / 8, 7 / 4
+    mean, var = _branch_factor_moments(width)
     covariances = {"noise": -1 / 4, "gamma": -1 / 2, "sign": -3 / 2}
     drops = dict.fromkeys(("branch_tangent", "branch_gradient", "stream_tangent"), 0.0)
     for layer in range(depth):
