@@ -48,11 +48,20 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   factor g; the gradient of a tensor read by several ops is the sum of the paths. A path dominated only in depth is kept
   via uniform reverse-triangle bounds and an explicit first valid depth L0 (`_combine_uses`); width-dominated paths still
   vanish in the unchanged width limit (with nothing dominating, or an unread path, no reading);
+  attend backward to its values (one query row, the loss position, K visible keys): dv_j = p_j u, u the attend
+  output's gradient (`attention_value_weight_gradient`), read as u marked with the attend op (`Reading.key_average`);
+  only a bias, a reshape or the weight update of the linear producing the values read it (the gradient at one key
+  needs the law of p); the probabilities' backward (to W_q / W_k) is not read;
   tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
   Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
   E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 5/4, 5/4: `activation_derivative_sups`, proved).
 
-First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k):
+First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k). A linear producing an
+attend's values has G = k u x_bar_h^T on the rows of probability row h, x_bar_h = sum_j p_hj x_j
+(`attention_value_weight_gradient`); every bound below holds with x read as x_bar (`_attended_input`: ms(x_bar) in
+[ms(x) / K, ms_hi(x)] for any probabilities, uniformly over h; `attention_average_energy`), the change tested being
+the attend output's at fixed probabilities, k dW x_bar_h (by the same claim's Jensen half at most the largest change of
+the linear's output over the visible keys); Muon only with one probability row (else G has rank up to the heads):
 
 * SGD (`sgd_pairing`, `first_step_descent`): the change k dW x = -eta k^2 delta |x|^2, so C = eta^2 k^4 ms(delta)
   (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta).
@@ -94,8 +103,8 @@ contains 0 (eps), where x * x^-1 = 1 fails at x = 0.
 
 What is not certified, and why, is reported per target (`format_report`): witness paths through local / propagated / grown
 / stream rows, assumption rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP
-training limit), ops without a closed-form constant (attention backward, a fixed-dim norm's backward, Theta(1) logits), and
-Adam steps whose eps is not dominated or matched by the gradient.
+training limit), ops without a closed-form constant (attention backward through the probabilities, a fixed-dim norm's
+backward, Theta(1) logits), and Adam steps whose eps is not dominated or matched by the gradient.
 
 This module is general: it certifies whatever derivation it is given (`certify_derivation`) and renders it
 (`render_lean_file`). Which derivations are certified (the reference models of tests/) and the CLI that writes
@@ -748,6 +757,7 @@ class Reading:
     depth_sides: tuple[Q, ...] = ()  # positive reverse-triangle obligations on the finite-depth domain
     centred_in: frozenset[str] = frozenset()  # weights whose sole occurrence is the final backward multiplication
     occurrences: tuple[str, ...] = ()         # parameter occurrences in forward Jacobians and backward values
+    key_average: "Op | None" = None           # an attend op: the gradient at its key j is p_j times this reading
 
     @property
     def nonzero(self) -> "Q":
@@ -1107,6 +1117,9 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
     forward_occurrences = forward_occurrences or {}
     forward_dependencies = forward_occurrences.get(op.inputs[0].name, ())
     k, p = op.kind, op.param.name if op.param is not None else None
+    if g.key_average is not None and k not in ("bias", "reshape"):
+        return Unavailable(f"backward through {op.output.name}: its gradient is p_j u over the keys of "
+                           f"{g.key_average.output.name}, whose per-key law needs the law of the probabilities p")
     if k == "linear":
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
@@ -1171,11 +1184,13 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         return _gradient_provenance(
             Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
                     g.abs_cites), g)
+    if k == "attend" and i == 1:
+        # dv_j = p_j u (`attention_value_weight_gradient`): u, marked with the op whose probabilities weight the keys
+        return _gradient_provenance(replace(g, cites=g.cites + ("attention_value_weight_gradient",), key_average=op), g)
     if k in ("attend", "softmax", "contract"):
-        return Unavailable(f"backward through {op.output.name}: attention backward is not read: the attention weights are a "
-                           "softmax of Theta(1) scores (not uniform), whose joint law with the values and the output "
-                           "gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K "
-                           "attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)")
+        return Unavailable(f"backward through {op.output.name}: the gradient of the attention probabilities is not read: "
+                           "the softmax backward of Theta(1) scores has no closed-form reading here (the score gradient's "
+                           "joint law with the keys and queries)")
     return Unavailable(f"backward through {op.output.name}: no gradient reading for op kind {k!r} yet")
 
 
@@ -1319,7 +1334,11 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         if op.output.name not in out:
             if op.output.name not in parts:
                 continue
-            out[op.output.name] = _combine_uses(op.output.name, parts[op.output.name])
+            uses = parts[op.output.name]
+            averaged = len(uses) > 1 and any(isinstance(r, Reading) and r.key_average is not None for r in uses)
+            out[op.output.name] = (Unavailable(f"gradient of {op.output.name}: a sum over {len(uses)} uses, one of them an "
+                                               "attend's values (p_j u per key: no per-key reading)")
+                                   if averaged else _combine_uses(op.output.name, uses))
         g = out[op.output.name]
         for i, t in enumerate(op.inputs):
             if t.producer is not None:
@@ -1390,6 +1409,17 @@ def _norm_input_reading(x):
                                                          x.cites + ("rms_norm_output",), x.assumptions)
 
 
+def _attended_input(x: Reading, attend: Op) -> Reading:
+    """The reading of x_bar_h = sum_j p_hj x_j over the K visible keys of an attend's query row, x the input of the
+    linear producing its values: K ms(x_bar_h) >= ms(x) for any probabilities when the inputs at different keys are
+    uncorrelated and ms(x_bar_h) <= ms_hi(x) (`attention_average_energy`, `softmax_spread_lower`; uniform over h, the
+    inputs being shared by every probability row); a centred Gaussian coordinate under `attention_conditional_law`."""
+    keys = Q(theta("keys"), attend.attrs["keys"])
+    return _reading(x.ms * keys.inv(), x.ms_hi, "gaussian" if x.law == "gaussian" else "other",
+                    x.cites + ("attention_average_energy", "softmax_spread_lower"),
+                    x.assumptions + ("value_independence", "attention_conditional_law"))
+
+
 def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q):
     """Adam step 1 lower bound eta^2 fan^2 (k A_d A_x - nz eps)^2 / B_d and its bracket (None: eps dominates); nz
     bounds the fraction of nonzero gradient entries (adam_first_step_pairing: <G, U> >= ||G||_1 - nnz(G) eps)."""
@@ -1417,9 +1447,15 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         t.reason = kind.reason
         return
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    attend = delta.key_average
     if op.kind == "linear":
         x = fwd[op.inputs[0].name]
+        if attend is not None and isinstance(x, Reading):
+            x = _attended_input(x, attend)
         fan_in, fan_out = cfg.size(op.inputs[0].dims), cfg.size(op.output.dims)
+    elif op.kind == "norm" and attend is not None:
+        t.reason = f"{p}: a norm gain feeding the values of {attend.output.name} (no averaged-input reading)"
+        return
     elif op.kind == "bias":
         x, fan_in, fan_out = None, C(1), cfg.size(op.output.dims)
     elif op.kind == "norm":
@@ -1463,6 +1499,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
                               bracket.e, side=True))
         exact = False
         cites += delta.abs_cites + (() if x is None else x.abs_cites) + ("first_step_descent", "adam_first_step_pairing")
+    elif kind == "muon" and op.kind == "linear" and attend is not None and attend.inputs[0].dims:
+        t.reason = (f"{p}: Muon on the gradient of the values of {attend.output.name}: a sum of one rank-one term per "
+                    "probability row (rank up to the heads), not the rank-one gradient of the Newton-Schulz reading")
+        return
     elif kind == "muon" and op.kind == "linear":
         s = Q(theta("ns_gain"))
         coef = k.sq() * eta.sq() * s.sq() * fan_in * x.ms * fan_out.inv()
@@ -1485,6 +1525,9 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         return
     what = {"linear": f"change of {op.output.name} = k dW x", "bias": f"change of {op.output.name} = k db",
             "norm": f"change of {op.output.name} = k dg * x_hat"}[op.kind]
+    if attend is not None and op.kind == "linear":
+        what = (f"change of {attend.output.name} at fixed probabilities = k dW x_bar, x_bar = sum_j p_j "
+                f"{op.inputs[0].name}_j over the K visible keys")
     t.entries = [Entry(f"{t.target}: ms({what}) at step 1, {'exact' if exact else 'lower bound'}", coef.e)] + side
     t.exact, t.cites, t.assumptions = exact, _unique(cites), _unique(assumptions + ("one_sample_one_position",))
 
@@ -1571,8 +1614,17 @@ ASSUMPTION_TEXT = {
                                        "B = W^T g use a centred sign-symmetric Gaussian weight W absent from A and "
                                        "g, so conditioning on (A, g) gives both identities",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
-    "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
-    "value_independence": "values at different attended keys are uncorrelated at init",
+    "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one, except a "
+                               "linear producing an attend's values: one rank-one term k u x_bar_h^T per probability "
+                               "row h of the loss position's query (`attention_value_weight_gradient`)",
+    "value_independence": "values at different attended keys are uncorrelated at init; the averaged input of a value "
+                          "projection needs only that its inputs at different keys have normalised inner products with "
+                          "a nonnegative limit (c / n -> 0 in `attention_average_energy`; uncorrelated or repeated tokens)",
+    "attention_conditional_law": "given the query row's attention probabilities (functions of finitely many projections "
+                                 "of the attended inputs), the coordinates of the inputs x_j at the K visible keys are "
+                                 "iid across coordinates and centred Gaussian (width limit, as gp_limit), so x_bar_h = "
+                                 "sum_j p_hj x_j has centred Gaussian coordinates, uniformly over the probability rows h "
+                                 "(E|x_bar| = sqrt(2 ms(x_bar) / pi)); not proved",
     "qk_independence": "the operands' enclosures bound the second moment of the query row and of the key row GIVEN the "
                        "block's input, for every input (not only on average), and each row's second-moment matrix given "
                        "the input is a multiple of the identity (query) / has the stated trace (key): the hypotheses of "
@@ -1634,6 +1686,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     for name, r in (("gradient of the readout's input", u), ("loss gradient", delta)):
         if r is None or isinstance(r, Unavailable):
             t.reason = f"{name}: " + ("not reached" if r is None else r.reason)
+            return
+        if r.key_average is not None:
+            t.reason = f"{name}: p_j u over the keys of {r.key_average.output.name} (no per-key reading)"
             return
     if u.law != "gaussian" or u.ms_hi is None or u.abs is None:
         t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"

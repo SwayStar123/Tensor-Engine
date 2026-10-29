@@ -54,3 +54,61 @@ def test_value_backward_energy_is_pointwise_lower_bounded() -> None:
     p = softmax(torch_ops.contract(qhat, khat, 1, factor=d**-0.5), mask="none")
     value_energy = p.square().sum((-1, -2)) * u.square().sum(-1)
     assert torch.all(value_energy >= u.square().sum(-1) / k - 1e-12)
+
+
+def _executed_value_path(n=48, heads=6, head_dim=2, keys=7, seed=20261029):
+    """One causal attention layer on the shipped ops (per-head scores from Gaussian q / k projections of RMS-normed inputs,
+    `softmax`, `attend`, `torch_ops.linear` values), loss <u, attend output> at the last query row only."""
+    from tensor_engine.primitives.attend import attend
+    torch.manual_seed(seed)
+    gain = torch.ones(n, dtype=torch.float64)
+    a = torch_ops.norm(torch.randn(1, keys, n, dtype=torch.float64), (-1,), gain=gain, kind="rms")
+    w_q, w_k = (torch.randn(heads, head_dim, n, dtype=torch.float64) / n**0.5 for _ in range(2))
+    w_v = (torch.randn(heads, head_dim, n, dtype=torch.float64) / n**0.5).requires_grad_()
+    q, k = (torch_ops.linear(a, w, 2, 1) for w in (w_q, w_k))
+    p = softmax(torch_ops.contract(q, k, 1, factor=head_dim**-0.5))       # (1, Tq, Tk, heads)
+    out = attend(p, torch_ops.linear(a, w_v, 2, 1))                        # (1, Tq, heads, head_dim)
+    u = torch.randn(heads, head_dim, dtype=torch.float64)
+    (grad,) = torch.autograd.grad((out[0, -1] * u).sum(), w_v)
+    return a[0], p[0, -1].detach(), u, grad, w_v.detach()
+
+
+def test_value_weight_gradient_is_rank_one_per_head_in_the_averaged_input() -> None:
+    """`attention_value_weight_gradient` (i), (ii), (iii) on autograd of the shipped ops, H heads."""
+    from tensor_engine.primitives.attend import attend
+    a, p, u, grad, w_v = _executed_value_path()
+    xbar = torch.einsum("kh,ki->hi", p, a)                                  # sum_j p_hj a_j per head
+    assert torch.allclose(grad, u.unsqueeze(-1) * xbar.unsqueeze(1), atol=1e-14, rtol=0)
+    step = torch.randn_like(w_v)
+    change_at_xbar = (step * xbar.unsqueeze(1)).sum(-1)                     # linear k D x_bar, per head
+    per_key = torch_ops.linear(a, step, 2, 1)                               # linear k D a_j, (keys, heads, head_dim)
+    assert torch.allclose(change_at_xbar, attend(p.unsqueeze(0).unsqueeze(0), per_key.unsqueeze(0))[0, 0],
+                          atol=1e-14, rtol=0)
+    assert abs((grad * step).sum() - (u * change_at_xbar).sum()) < 1e-13
+
+
+def test_value_bias_gradient_is_the_output_gradient() -> None:
+    """`attention_value_weight_gradient` (iv): sum_j p_j u = u through autograd of attend."""
+    from tensor_engine.primitives.attend import attend
+    _, p, u, _, _ = _executed_value_path()
+    v = torch.zeros(1, p.shape[0], *u.shape, dtype=torch.float64, requires_grad=True)
+    (dv,) = torch.autograd.grad((attend(p.view(1, 1, *p.shape), v)[0, 0] * u).sum(), v)
+    assert torch.allclose(dv.sum(1)[0], u, atol=1e-15, rtol=0)
+
+
+def test_averaged_input_energy_bounds_hold_on_the_executed_probabilities() -> None:
+    """`attention_average_energy`: m / K - c <= ||x_bar_h||^2 <= M for every head, with m, c, M measured on the inputs;
+    with nearly orthogonal inputs (n >> K) the lower end is close to ms(a) n / K, and the tested change at fixed
+    probabilities is at most the largest per-key change (Jensen half)."""
+    a, p, _, _, w_v = _executed_value_path(n=4096, keys=5)
+    keys, n = a.shape
+    gram = a @ a.T
+    m, big_m = gram.diagonal().min(), gram.diagonal().max()
+    c = (-(gram - torch.diag(gram.diagonal()))).clamp(min=0).max()
+    energy = torch.einsum("kh,ki->hi", p, a).square().sum(-1)
+    assert torch.all(energy >= m / keys - c - 1e-9) and torch.all(energy <= big_m + 1e-9)
+    assert c < 0.1 * m / keys and torch.all(energy >= 0.9 * n / keys)       # ms(a) = 1 after the RMS norm
+    step = torch.randn_like(w_v)
+    per_key = torch_ops.linear(a, step, 2, 1).square().sum(-1)              # (keys, heads)
+    change = (step * torch.einsum("kh,ki->hi", p, a).unsqueeze(1)).sum(-1).square().sum(-1)
+    assert torch.all(change <= per_key.max(0).values + 1e-9)

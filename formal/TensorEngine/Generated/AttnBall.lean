@@ -17,6 +17,29 @@ def attention_value_backward_energy_identity : Prop :=
     (∑ j, ∑ c, Ops.attendBackV (fun _ : Fin 1 => Ops.causalSoftmaxRow q z)
         (fun _ : Fin 1 => u) j c ^ 2) ≥ (∑ c, u c ^ 2) / (((q : ℕ) : ℝ) + 1)
 
+/-- One query row q of the executed causal softmax (any scores z, K=q+1 visible keys), one output cotangent u, and the value projection's inputs a_j at the T positions. With dv=`Ops.attendBackV` (dv_j=p_j u) and x_bar=sum_j p_j a_j (`Ops.attend` per coordinate): (i) the executed weight gradient `Ops.linearWeightVjp` k dv a equals k u x_bar^T, rank one in the averaged input; (ii) for any step D, `Ops.linear` k D x_bar is the attend (at the same probabilities) of the per-key outputs linear k D a_j, i.e. the change of the attend output at fixed probabilities; (iii) <G, D>_F = <u, linear k D x_bar>, the pairing that `first_step_descent` turns into the first-step bounds; (iv) the bias gradient sum_j dv_j is exactly u. Deterministic, exact, for every K>=1; per probability row (one head), so with H heads the gradient is a sum of H such rank-one terms.
+    Used by: coefficient_certificates: attend backward to its values and the update of the linear producing them. -/
+def attention_value_weight_gradient_identity : Prop :=
+  ∀ (T n d : ℕ) (q : Fin T) (z : Fin T → ℝ) (u : Fin d → ℝ) (a : Fin T → Fin n → ℝ)
+      (k : ℝ) (D : Fin d → Fin n → ℝ),
+    let p := Ops.causalSoftmaxRow q z
+    let δ := Ops.attendBackV (fun _ : Fin 1 => p) (fun _ : Fin 1 => u)
+    let xbar : Fin n → ℝ := fun i => Ops.attend p fun j => a j i
+    (∀ r i, Ops.linearWeightVjp k δ a r i = k * u r * xbar i) ∧
+    (∀ r, Ops.linear k D xbar r = Ops.attend p fun j => Ops.linear k D (a j) r) ∧
+    (∑ r, ∑ i, Ops.linearWeightVjp k δ a r i * D r i = ∑ r, u r * Ops.linear k D xbar r) ∧
+    (∀ r, ∑ j, δ j r = u r)
+
+/-- For the executed causal softmax row p (any scores, K=q+1 visible keys) and any vectors y_j in R^n, x_bar=sum_j p_j y_j: (lower) if every visible y_j has ||y_j||^2>=m>=0 and every visible pair j!=l has <y_j,y_l> >= -c, c>=0, then ||x_bar||^2 >= m/K - c (sum_j p_j^2>=1/K and sum_(j!=l) p_j p_l<=1); (upper, Jensen) if every visible ||y_j||^2<=M then ||x_bar||^2<=M. Deterministic, for any probabilities, so it does not need the joint law of p with the y_j. Applied to the inputs of a value projection (m = n ms(x); c = o(n) when the inputs at different keys are uncorrelated, c = 0 when they are nonnegatively correlated, e.g. repeated tokens) it gives ms(x_bar) >= ms(x)/K; applied to the per-key changes y_j = k D a_j with (ii) of `attention_value_weight_gradient` it shows the tested change at fixed probabilities is at most the largest change of the projection's output over the visible keys. Sharp: K=2 orthonormal y at equal scores give ||x_bar||^2=1/2=m/K (`attention_average_energy_sharp`).
+    Used by: coefficient_certificates `_attended_input`: ms of the averaged input x_bar, and the tested-change link. -/
+def attention_average_energy_identity : Prop :=
+  ∀ (T n : ℕ) (q : Fin T) (z : Fin T → ℝ) (y : Fin T → Fin n → ℝ) (m c M : ℝ),
+    let xbar : Fin n → ℝ := fun i => Ops.attend (Ops.causalSoftmaxRow q z) fun j => y j i
+    ((0 ≤ m → 0 ≤ c → (∀ j, j ≤ q → m ≤ ∑ i, y j i ^ 2) →
+        (∀ j l, j ≤ q → l ≤ q → j ≠ l → -c ≤ ∑ i, y j i * y l i) →
+        m / (((q : ℕ) : ℝ) + 1) - c ≤ ∑ i, xbar i ^ 2) ∧
+     ((∀ j, j ≤ q → ∑ i, y j i ^ 2 ≤ M) → ∑ i, xbar i ^ 2 ≤ M))
+
 /-- For K=1 the executed causal softmax backward row is identically zero, for every score and contrast. Thus the score-mediated W_q/W_k and q_norm/k_norm gradients vanish. This is a non-vacuity guard, not a hypothesis that restates a positive conclusion.
     Used by: P0.3 necessity witness for K >= 2. -/
 def attention_single_key_zero_identity : Prop :=

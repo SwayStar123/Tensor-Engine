@@ -9,7 +9,7 @@ open TensorEngine.Coefficients
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
     gradient_independence: backward weights independent of the forward ones (exact at init)
-    one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
+    one_sample_one_position: one sample and one loss position: each weight's gradient is rank one, except a linear producing an attend's values: one rank-one term k u x_bar_h^T per probability row h of the loss position's query (`attention_value_weight_gradient`)
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
     relu_shift_lower_bound: Adam on a relu bias: -E[uG] >= E[|u| K(u)], K >= H(|m|), H(m) = E[1[s>0] min(m,s)] nondecreasing, |m| >= k eta / 2 where |g| >= eps (`adam_step_half`), L the box's lower end of k eta / 2; the tail bound is `relu_shift_tail_lower`
     init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A

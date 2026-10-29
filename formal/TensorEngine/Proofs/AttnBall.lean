@@ -44,6 +44,130 @@ theorem attention_value_backward_energy_identity_holds : attention_value_backwar
   have hu : 0 ≤ ∑ c, u c ^ 2 := Finset.sum_nonneg fun _ _ => sq_nonneg _
   simpa [K, div_eq_mul_inv, mul_comm] using mul_le_mul_of_nonneg_right hp hu
 
+theorem attention_value_weight_gradient_identity_holds : attention_value_weight_gradient_identity := by
+  intro T n d q z u a k D p δ xbar
+  have hG : ∀ r i, Ops.linearWeightVjp k δ a r i = k * u r * xbar i := by
+    intro r i
+    simp only [linearWeightVjp, δ, xbar, attendBackV, attend, sumFin_eq_sum, Fin.sum_univ_one]
+    rw [Finset.mul_sum, Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  have hlin : ∀ r, Ops.linear k D xbar r = Ops.attend p fun j => Ops.linear k D (a j) r := by
+    intro r
+    simp only [linear, dot, xbar, attend, sumFin_eq_sum]
+    simp_rw [Finset.mul_sum, Finset.sum_mul, Finset.mul_sum]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun i _ => by ring
+  refine ⟨hG, hlin, ?_, ?_⟩
+  · simp_rw [hG]
+    refine Finset.sum_congr rfl fun r _ => ?_
+    simp only [linear, dot, sumFin_eq_sum]
+    rw [Finset.sum_mul, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  · intro r
+    simp only [δ, p, attendBackV, sumFin_eq_sum, Fin.sum_univ_one]
+    rw [← Finset.mul_sum, causalSoftmaxRow_sum, mul_one]
+
+theorem attention_average_energy_identity_holds : attention_average_energy_identity := by
+  intro T n q z y m c M xbar
+  set p := causalSoftmaxRow q z with hp
+  have hp0 : ∀ j, 0 ≤ p j := causalSoftmaxRow_nonneg q z
+  have hp1 : ∑ j, p j = 1 := causalSoftmaxRow_sum q z
+  have hx : ∀ i, xbar i = ∑ j, p j * y j i := fun i => by simp [xbar, attend, sumFin_eq_sum, p]
+  -- the squared norm as a double sum of weighted inner products
+  have hexp : ∑ i, xbar i ^ 2 = ∑ j, ∑ l, p j * p l * ∑ i, y j i * y l i := by
+    simp_rw [hx, sq, Finset.sum_mul_sum, Finset.mul_sum]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun i _ => by ring
+  constructor
+  · intro hm hc hdiag hoff
+    have hpt : ∀ j l, (if j = l then m * p j ^ 2 else -c * (p j * p l))
+        ≤ p j * p l * ∑ i, y j i * y l i := by
+      intro j l
+      by_cases hj : j ≤ q
+      · by_cases hl : l ≤ q
+        · split_ifs with hjl
+          · subst hjl
+            have := hdiag j hj
+            have : m * p j ^ 2 ≤ p j ^ 2 * ∑ i, y j i ^ 2 := by
+              rw [mul_comm]; exact mul_le_mul_of_nonneg_left this (sq_nonneg _)
+            simpa [sq] using this
+          · have := hoff j l hj hl hjl
+            have hpp : 0 ≤ p j * p l := mul_nonneg (hp0 j) (hp0 l)
+            nlinarith
+        · rw [show p l = 0 from causalSoftmaxRow_masked q z l hl]
+          split_ifs with hjl
+          · subst hjl; exact absurd hj hl
+          · simp
+      · rw [show p j = 0 from causalSoftmaxRow_masked q z j hj]
+        split_ifs <;> simp
+    have hsum := Finset.sum_le_sum fun j (_ : j ∈ Finset.univ) =>
+      Finset.sum_le_sum fun l (_ : l ∈ Finset.univ) => hpt j l
+    rw [← hexp] at hsum
+    have hsplit : ∑ j, ∑ l, (if j = l then m * p j ^ 2 else -c * (p j * p l))
+        = m * ∑ j, p j ^ 2 - c * (1 - ∑ j, p j ^ 2) := by
+      have h1 : ∀ j, ∑ l, (if j = l then m * p j ^ 2 else -c * (p j * p l))
+          = (m + c) * p j ^ 2 - c * p j * ∑ l, p l := by
+        intro j
+        have : ∀ l, (if j = l then m * p j ^ 2 else -c * (p j * p l))
+            = (if j = l then (m + c) * p j ^ 2 else 0) - c * p j * p l := by
+          intro l; split_ifs with h
+          · subst h; ring
+          · ring
+        rw [Finset.sum_congr rfl fun l _ => this l, Finset.sum_sub_distrib, Finset.sum_ite_eq]
+        simp only [Finset.mem_univ, ite_true, Finset.mul_sum]
+      rw [Finset.sum_congr rfl fun j _ => h1 j]
+      simp only [hp1, mul_one, Finset.sum_sub_distrib, ← Finset.mul_sum]
+      ring
+    rw [hsplit] at hsum
+    have hK : (0 : ℝ) < ((q : ℕ) : ℝ) + 1 := by positivity
+    have hspread : 1 / (((q : ℕ) : ℝ) + 1) ≤ ∑ j, p j ^ 2 := by
+      have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ
+        (fun j : Fin T => if j ≤ q then (1 : ℝ) else 0) p
+      have hones : ∑ j : Fin T, (if j ≤ q then (1 : ℝ) else 0) ^ 2 = ((q : ℕ) : ℝ) + 1 := by
+        rw [← sum_ite_le_one q]
+        exact Finset.sum_congr rfl fun j _ => by split_ifs <;> norm_num
+      have hw : ∑ j : Fin T, (if j ≤ q then (1 : ℝ) else 0) * p j = 1 := by
+        refine (Finset.sum_congr rfl fun j _ => ?_).trans hp1
+        split_ifs with hj
+        · ring
+        · rw [show p j = 0 from causalSoftmaxRow_masked q z j hj]; ring
+      rw [hones, hw, one_pow] at hcs
+      rw [div_le_iff₀ hK]; nlinarith
+    have hp2 : 0 ≤ ∑ j, p j ^ 2 := Finset.sum_nonneg fun _ _ => sq_nonneg _
+    have : m / (((q : ℕ) : ℝ) + 1) ≤ m * ∑ j, p j ^ 2 := by
+      calc m / (((q : ℕ) : ℝ) + 1) = m * (1 / (((q : ℕ) : ℝ) + 1)) := by ring
+        _ ≤ _ := mul_le_mul_of_nonneg_left hspread hm
+    nlinarith
+  · intro hM
+    have hj : ∀ i, xbar i ^ 2 ≤ ∑ j, p j * y j i ^ 2 := by
+      intro i
+      have hv := causalSoftmax_weighted_var q z (fun j => y j i)
+      have h0 : 0 ≤ ∑ k, causalSoftmaxRow q z k * (y k i - ∑ j, y j i * causalSoftmaxRow q z j) ^ 2 :=
+        Finset.sum_nonneg fun k _ => mul_nonneg (causalSoftmaxRow_nonneg q z k) (sq_nonneg _)
+      have hxi : xbar i = ∑ j, y j i * causalSoftmaxRow q z j := by
+        rw [hx]; exact Finset.sum_congr rfl fun j _ => by rw [hp]; ring
+      rw [hv] at h0
+      rw [hxi]
+      have : ∑ k, causalSoftmaxRow q z k * y k i ^ 2 = ∑ j, p j * y j i ^ 2 := by rw [hp]
+      linarith
+    calc ∑ i, xbar i ^ 2 ≤ ∑ i, ∑ j, p j * y j i ^ 2 := Finset.sum_le_sum fun i _ => hj i
+      _ = ∑ j, p j * ∑ i, y j i ^ 2 := by rw [Finset.sum_comm]; simp_rw [Finset.mul_sum]
+      _ ≤ ∑ j, p j * M := Finset.sum_le_sum fun j _ => by
+          by_cases hjq : j ≤ q
+          · exact mul_le_mul_of_nonneg_left (hM j hjq) (hp0 j)
+          · rw [show p j = 0 from causalSoftmaxRow_masked q z j hjq]; simp
+      _ = M := by rw [← Finset.sum_mul, hp1, one_mul]
+
+/-- `attention_average_energy`'s lower bound is attained: two orthonormal keys at equal scores (K = 2, m = 1, c = 0)
+    give ||x_bar||^2 = 1/2 = m / K. -/
+theorem attention_average_energy_sharp :
+    ∑ i : Fin 2, (Ops.attend (Ops.causalSoftmaxRow (1 : Fin 2) fun _ => 0)
+      fun j => if j = i then (1 : ℝ) else 0) ^ 2 = 1 / 2 := by
+  simp only [attend, sumFin_eq_sum, causalSoftmaxRow_const, Fin.sum_univ_two]
+  norm_num
+
 theorem attention_single_key_zero_identity_holds : attention_single_key_zero_identity := by
   intro z a j
   have hp : causalSoftmaxRow (Fin.last 0) z 0 = 1 := by
