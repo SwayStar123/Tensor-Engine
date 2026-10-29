@@ -28,12 +28,11 @@ def _adam_steps(count, samples, seed=0):
     (the executed rule: bias-corrected EMAs)."""
     b1, b2 = BETAS
     gen = torch.Generator().manual_seed(seed)
-    g = torch.randn(count, samples, generator=gen, dtype=torch.float64)
+    steps = torch.randn(count, samples, generator=gen, dtype=torch.float64)       # row k: g_k, then overwritten by u_k
     m, v = torch.zeros(samples, dtype=torch.float64), torch.zeros(samples, dtype=torch.float64)
-    steps = torch.empty(count, samples, dtype=torch.float64)
     for k in range(count):
-        m = b1 * m + (1 - b1) * g[k]
-        v = b2 * v + (1 - b2) * g[k] ** 2
+        m = b1 * m + (1 - b1) * steps[k]
+        v = b2 * v + (1 - b2) * steps[k] ** 2
         steps[k] = (m / (1 - b1 ** (k + 1))) / (v / (1 - b2 ** (k + 1))).sqrt()
     return steps
 
