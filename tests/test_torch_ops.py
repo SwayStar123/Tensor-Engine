@@ -301,3 +301,17 @@ def test_grouped_reduction_executes_group_norm(gain, channels_first):
         Reduction.of(graph, (Count(graph.seq),), "norm", ((1,), 3), groups=2)
     with pytest.raises(ValueError, match="a group count is a positive int"):
         Reduction.of(graph, (channels,), "norm", groups=0)
+
+
+def test_grouped_rms_reduction_normalises_each_channel_group_over_its_positions():
+    graph = Graph()
+    channels = graph.dim("channels", width=1)
+    x = graph.input("x", channels, encoding="dense")
+    over = Reduction.of(graph, (channels, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    y = graph.norm(x, "norm", gain=False, kind="rms", eps=1e-5, over=over)
+    engine = GraphModel(graph, None, {}, Shape({"channels": 4}, {"width": 2}, {})).double()
+    inputs = torch.linspace(-1.3, 2.1, 2 * 5 * 8, dtype=torch.float64).reshape(2, 5, 8).sin()
+    _, values = engine(None, inputs={"x": inputs}, record=True)
+    grouped = inputs.reshape(2, 5, 2, 4)
+    expected = grouped / (grouped.pow(2).mean((1, 3), keepdim=True) + 1e-5).sqrt()
+    torch.testing.assert_close(values[y.name][0], expected.reshape(2, 5, 8))

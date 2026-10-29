@@ -191,6 +191,15 @@ class Acting(Expr):
     grown: tuple[int, ...]
     decorrelates: bool          # the init map is drawn independently per block with mean zero
 
+    def __post_init__(self):
+        # a claim's term count is checked where it is read (`semantics._eval_Acting`)
+        if not (isinstance(self.e, Cat) or isinstance(self.e, Claim) and self.e.present):
+            raise TypeError(f"Acting over {type(self.e).__name__}: a Cat or a present Claim")
+        count = len(self.e.parts) if isinstance(self.e, Cat) else None
+        if set(self.init) & set(self.grown) or any(i < 0 or count is not None and i >= count
+                                                     for i in self.init + self.grown):
+            raise ValueError(f"Acting: init {self.init} and grown {self.grown} must be distinct components of {self.e}")
+
 
 @dataclass(frozen=True, eq=False)
 class Do(Expr):

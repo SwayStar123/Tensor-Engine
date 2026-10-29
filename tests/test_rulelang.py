@@ -185,10 +185,33 @@ def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
     xs = [W, L, W * 3, L * 2]
     assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), xs, [W * 5], None, ctx) == [L + W * 5, W * 4]
     assert ctx.calls == [("emit", rules.Channel.PROP_GROWN, L * 2 + W * 5)]
-    with pytest.raises(ValueError, match="distinct components"):
+    with pytest.raises(ValueError, match="terms of claim GAIN_DELTA"):
         run_delta(RuleSet("t", NOTHING, Acting(gain, (0,), (3,), False), ()), _Op(), xs, [W], None, _Ctx())
+
+
+@pytest.mark.parametrize("init,grown", [((1,), (1,)), ((1,), (3,)), ((-1,), ())])
+def test_acting_rejects_overlapping_or_missing_parts_when_built(init, grown):
+    with pytest.raises(ValueError, match="distinct components"):
+        Acting(ACTED, init, grown, True)
+
+
+def test_acting_reads_a_cat_or_a_present_claim():
     with pytest.raises(TypeError, match="a Cat or a present Claim"):
-        run_delta(RuleSet("t", NOTHING, Acting(Change(0), (), (), False), ()), _Op(), xs, [W], None, _Ctx())
+        Acting(Change(0), (), (), False)
+    with pytest.raises(TypeError, match="a Cat or a present Claim"):
+        Acting(claim("GAIN_DELTA"), (), (), False)
+
+
+def test_every_acting_routes_terms_its_claim_has():
+    from tensor_engine import claims
+    from tensor_engine.rulelang import walk
+    from tensor_engine.rulelang.lean import rule_sets
+    acting = [n for rs in rule_sets() for _, roots in rs.roots() for r in roots for n in walk(r)
+              if isinstance(n, Acting)]
+    assert {type(n.e).__name__ for n in acting} == {"Cat", "Claim"}
+    for n in acting:
+        if not isinstance(n.e, Cat):
+            assert max(n.init + n.grown) < len(getattr(claims, n.e.name).terms), n.e.name
 
 
 @pytest.mark.parametrize("saturates", (False, True))

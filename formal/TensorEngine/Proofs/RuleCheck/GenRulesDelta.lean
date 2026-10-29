@@ -27,7 +27,7 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : L
     simp [delta, hk, Gen.act, nth, need, evalCase, Claim.present] at h
     split_ifs at h with h1 h2
     · have hn : ¬ (op.fn = "softplus" ∨ op.fn = "sqrt_softplus") := by
-        rcases h1 with h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 <;> simp [h1]
+        rcases h1 with h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 | h1 <;> simp [h1]
       simpa [Claim.present, hn] using h
     · simpa [Claim.present, h2] using h
     · simp [throw, throwThe, MonadExceptOf.throw] at h
@@ -39,10 +39,11 @@ theorem delta_act_present (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : L
         exact ⟨a.2, by simpa [Claim.present] using ha⟩
     · have hf1 : op.fn ≠ "softplus" := fun e => hS (Or.inl e)
       have hf2 : op.fn ≠ "sqrt_softplus" := fun e => hS (Or.inr e)
-      by_cases hA : op.fn = "bounded_decay" ∨ op.fn = "gelu" ∨ op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨
+      by_cases hA : op.fn = "bounded_decay" ∨ op.fn = "gelu" ∨ op.fn = "gelu_tanh" ∨ op.fn = "hardsigmoid" ∨
+          op.fn = "hardswish" ∨
           op.fn = "identity" ∨ op.fn = "relu" ∨ op.fn = "relu6" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨
           op.fn = "sin" ∨ op.fn = "tanh"
-      · rcases hA with hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp [hf] at h ⊢ <;>
+      · rcases hA with hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf | hf <;> simp [hf] at h ⊢ <;>
           first
             | exact ⟨s, by simpa [Claim.present] using h⟩
             | (obtain ⟨a, ha⟩ := except_bind_ok h

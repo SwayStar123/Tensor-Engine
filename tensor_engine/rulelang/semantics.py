@@ -100,17 +100,15 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     term if present) of a present `Claim`."""
     if isinstance(e, Cat):
         return [(i, evaluate(part, env)) for i, part in enumerate(e.parts)]
-    if isinstance(e, Claim) and e.present:
-        c, combos = _claim_combinations(e, env)
-        return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
-    raise TypeError(f"Acting over {type(e).__name__}: a Cat or a present Claim")
+    c, combos = _claim_combinations(e, env)
+    return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 
 def _eval_Acting(node, env) -> list:
     components = _components(node.e, env)
-    count = len(node.e.parts) if isinstance(node.e, Cat) else len(getattr(claims_package, node.e.name).terms)
-    if not set(node.init) | set(node.grown) <= set(range(count)) or set(node.init) & set(node.grown):
-        raise ValueError(f"Acting: init {node.init} and grown {node.grown} must be distinct components of {count}")
+    if isinstance(node.e, Claim) and max(node.init + node.grown, default=-1) >= len(
+            getattr(claims_package, node.e.name).terms):
+        raise ValueError(f"Acting: init {node.init} and grown {node.grown} must be terms of claim {node.e.name}")
     to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
     out = []
     for i, terms in components:

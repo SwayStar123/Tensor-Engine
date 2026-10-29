@@ -118,8 +118,8 @@ class Norm(Primitive):
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", eps: float = 1e-12,
              constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False) -> Tensor:
         """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
-        positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped below at its eps (`F.normalize`) instead
-        of eps added to its square."""
+        positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped
+        below at its eps (`F.normalize`) instead of eps added to its square."""
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if clamp and kind != "l2":
