@@ -383,7 +383,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       5. first-step rules: single-part fixed masks are covered by the visible-key matrix (independent rows); joint
          masks (scores joined along keys), rows with no visible key (the "blocks" keymask), appended keys and top-k
          (needs its selector-covariance law) still reject, as does sink attention (needs its sink slot in the rows'
-         moments and its parameter-gradient law). Feature concat needs size-weighted forward
+         moments and its parameter-gradient law), queries off the loss length and unequal-extent scores without softmax
+         row moments (a soft cap). Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).

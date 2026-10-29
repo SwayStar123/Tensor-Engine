@@ -284,13 +284,12 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
     tanh soft cap on the scores before the softmax."""
     g = Graph()
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
-    x = g.input("x", width, encoding="dense")
+    x = g.input("query", width, encoding="dense")
+    if query_extent is not None:
+        g.position_extents[("query", 1)] = (query_extent, Mono())
     memory = g.input("memory", width, encoding="dense")
     g.position_extents[("memory", 1)] = (keys, Mono())
     count = ("input", "memory", 1)
-    if query_extent is not None:
-        x = g.input("query", width, encoding="dense")
-        g.position_extents[("query", 1)] = (query_extent, Mono())
     scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", key_count=count)
     if cap:
         scores = g.act(scores, "tanh", "capped")
@@ -301,11 +300,12 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
 
 def test_a_capped_score_needs_equal_query_and_key_extents():
     """Without softmax row moments the key columns' mean square is the query rows' only for equal extents: a soft cap over
-    unequal ones is rejected, over equal ones it has constants."""
+    unequal ones is rejected; over equal ones the query and key projections (same input, same init) get equal gradients."""
     base = {"width": 8, "head": 8, "classes": 4}
     with pytest.raises(NotImplementedError, match=r"4 queries and 12 keys.*not derived for unequal extents"):
         predict(_rectangular_attention(cap=True, keys=12), ADAM, base, {}, 4, 4)
-    assert np.isfinite(predict(_rectangular_attention(cap=True, keys=4), ADAM, base, {}, 4, 4).backward["W_k"][-1])
+    backward = predict(_rectangular_attention(cap=True, keys=4), ADAM, base, {}, 4, 4).backward
+    assert backward["W_k"][-1] > 0 and backward["W_k"][-1] == pytest.approx(backward["W_q"][-1], rel=1e-12)
 
 
 def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected():

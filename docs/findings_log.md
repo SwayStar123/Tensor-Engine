@@ -22,7 +22,7 @@ any row with no visible key (so the "blocks" keymask always, row 0 sees none), a
 constant token's scores are not exchangeable with the projected keys', and without the check the engine, reading its
 energy as zero at init, would take it as an i.i.d. key), top-k, sinks, queries at another extent than the loss length
 (the forward moments are taken at it), and independent score rows (a soft cap) over unequal query and key extents (the
-key columns' mean square is not derived; an executed 4 x 12 tanh-capped check is about 1.5x off). Square causal T = 16
+key columns' mean square is not derived for unequal extents). Square causal T = 16
 degrades as recorded and is now pinned: W_q / W_v RMS 0.764 / 0.777 of the executed, W_v's between-sequence kernel at
 the skewed law 22% off (engine 1.22x in norm).
 

@@ -21,15 +21,15 @@ MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 SCORE_ROWS = Stated(
     "independent score rows",
     "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
-    "Gaussian at the predicted score RMS over its visible keys (any fixed mask; queries and keys exchangeable across "
-    "positions), rows independent across queries and sequences (the self-attended score q_t . k_t is not exchangeable "
+    "Gaussian at the predicted score RMS over its visible keys (a single-part fixed mask; queries and keys exchangeable "
+    "across positions), rows independent across queries and sequences (the self-attended score q_t . k_t is not exchangeable "
     "with the others); the output gradient dO independent of the values and the weights (a random "
     "readout at the first step); the score gradient independent of the queries and keys it multiplies; no between-sequence "
     "part. The key side reads the values' position covariance V (its same-row term beta Pi V Pi is exact at uniform weights "
     "or exchangeable values; 16% off at score RMS 3 for a tested non-exchangeable V); the query side takes keys and values "
     "independent across positions (correlated ones need the law of their shared realised correlations). Executed "
     "per-entry RMS within 20% on a dense input, a 4-token lookup and a second attention layer at width 8 and T = 4; it "
-    "degrades with T (W_q 0.77, W_v 0.79 at T = 16)")
+    "degrades with T (W_q 0.76, W_v 0.78 at T = 16)")
 
 
 class Softmax(Primitive):
@@ -288,16 +288,14 @@ def build_score_rows(visible: np.ndarray, score_rms: float, row_energy) -> Score
 
 
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:
-    """The (queries, keys) visible-key matrix of a single-part fixed mask (not joint) in which every query row sees a key,
-    the case the score-row law (`SCORE_ROWS`) covers."""
+    """The (queries, keys) visible-key matrix of a single-part fixed mask whose every query row sees a key (the score-row
+    law, `SCORE_ROWS`); a sink is rejected by `sink_softmax` before."""
     if mask.mode == "joint":
         raise UnsupportedFirstStepError(op.kind, op, "scores joined along keys from several parts need each part's score "
                                                      "law (their keys are not exchangeable)")
     if queries != seq_len:
         raise UnsupportedFirstStepError(op.kind, op, f"the forward moments (`predict`) are taken at the loss length "
                                                      f"{seq_len}, the queries have {queries} positions")
-    if mask.sink is not None:
-        raise UnsupportedFirstStepError(op.kind, op, "a sink slot: the rows do not sum to one over the visible keys")
     visible = mask.mask(queries, keys)
     empty = np.flatnonzero(~visible.any(axis=1))
     if empty.size:
