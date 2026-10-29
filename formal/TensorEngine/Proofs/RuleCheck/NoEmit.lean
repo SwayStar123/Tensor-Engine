@@ -226,9 +226,6 @@ theorem ke_claimValue (c : Claim) (name : String) : KE (c.value name) := by
   unfold Claim.value
   split <;> first | exact ke_pure _ | exact ke_throw _
 
-theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
-  unfold propagationGain; ke_tac
-
 set_option maxHeartbeats 1000000 in
 mutual
 /-- Evaluating an expression without `emit` emits nothing. -/
