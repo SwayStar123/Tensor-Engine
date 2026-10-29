@@ -408,10 +408,11 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     A shared (broadcast) vector parameter's gradient sums over its copies. A multiplier fused
     into a linear use scales that use's gradient contribution.
 
-    Convention (audit item 11): this is the gradient of one position's loss. Under a mean-reduced loss the step's
-    gradient noise is one use's / sqrt(P_noise), which `sde.py` reads as B^-1/2 (its two-moment dominance states
-    when); the sign-coherence P_eff (`update_gains`) is a different count. Measured on the seq axis: parameter
-    gradients carry +1/2 in log T (conformance).
+    Convention: this is one use's gradient, i.e. the step's gradient is the mean over the parameter's uses (tensor
+    gradients are those of the position-summed loss, `validate`). The mean's coherent part is one use's (the aligned
+    reading), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2. A position-summed step is P times this:
+    +1 in log P (coherent) or +1/2 (incoherent) on SGD's step and the measured parameter gradients, which no rule
+    carries; scale-invariant steps are unaffected apart from eps.
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

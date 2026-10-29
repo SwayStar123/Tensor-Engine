@@ -12,8 +12,10 @@ and reports where the measured slope and the engine's exponent disagree. It is a
 theory (an experiment), never an input to a derivation.
 
 Conventions matching the engine's: the loss gradient w.r.t. each output entry is O(1), so the loss is
-summed over positions (mean over the batch); block tensors are averaged over layers. Finite sizes
-bias slopes towards zero; compare with a tolerance.
+summed over positions (mean over the batch); block tensors are averaged over layers. The engine's step
+averages over a parameter's uses (`rules.param_activation`), so along an axis growing the executed positions P the
+measured parameter gradients and SGD's step carry the sum (P^1/2 incoherent to P coherent), Adam's only through eps.
+Finite sizes bias slopes towards zero; compare with a tolerance.
 """
 from __future__ import annotations
 
