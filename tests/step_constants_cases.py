@@ -438,18 +438,28 @@ SIGNAL_MODEL_ERROR = 0.10
 SIGNAL_SEEDS = 1800
 
 
-def _attention_graph(mask="causal", lookup=False, layers=1):
+def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None):
     """Square attention on a dense input (or a lookup of a 4-token vocabulary), ``layers`` attention layers (the last one's
-    projections are W_q, W_k, W_v; earlier ones are suffixed with their index and mixed back to the width by W_o)."""
+    projections are W_q, W_k, W_v; earlier ones are suffixed with their index and mixed back to the width by W_o).
+    ``keys``: the keys and values come from a second dense input ``memory`` of that many positions (one layer);
+    ``window``: a sliding window of that many keys, on top of an unmasked softmax."""
     g = Graph()
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb") if lookup else g.input(
         "x", width, encoding="dense")
+    memory, count = None, None
+    if keys is not None:
+        memory, count = g.input("memory", width, encoding="dense"), ("input", "memory", 1)
+        g.position_extents[("memory", 1)] = (keys, Mono())
     for layer in range(layers):
         suffix = "" if layer == layers - 1 else str(layer)
-        q, k, v = (g.linear(x, head, name + suffix) for name in ("W_q", "W_k", "W_v"))
-        probs = g.softmax(g.contract(q, k, over=head, name="scores" + suffix), "probs" + suffix, mask=mask)
-        x = g.attend(probs, v, "attended" + suffix)
+        q = g.linear(x, head, "W_q" + suffix)
+        k, v = (g.linear(x if memory is None else memory, head, name + suffix) for name in ("W_k", "W_v"))
+        scores = g.contract(q, k, over=head, name="scores" + suffix, key_count=count)
+        if window is not None:
+            scores, mask = g.keymask(scores, "window" + suffix, "window", count=window), "none"
+        probs = g.softmax(scores, "probs" + suffix, mask=mask, key_count=count)
+        x = g.attend(probs, v, "attended" + suffix, key_count=count)
         if layer < layers - 1:
             x = g.linear(x, width, "W_o" + suffix)
     g.loss(g.linear(x, classes, "W_out"))
@@ -466,6 +476,12 @@ SIGNAL_CASES = {
     "lookup": ({"lookup": True}, {**ATTENTION_BASE, "vocab": 4}, 4),
     "two_layer": ({"layers": 2}, ATTENTION_BASE, 4),
     "T4_w32": ({}, {**ATTENTION_BASE, "width": 32, "head": 32}, 4),
+    "causal_4q_6k": ({"keys": 6}, ATTENTION_BASE, 4),         # torch's top-left tril: the last two keys are never visible
+    "causal_6q_4k": ({"keys": 4}, ATTENTION_BASE, 6),
+    "cross_4q_6k": ({"mask": "none", "keys": 6}, ATTENTION_BASE, 4),
+    "window3_T8": ({"mask": "none", "window": 3}, ATTENTION_BASE, 8),
+    "window3_4q_6k": ({"mask": "none", "window": 3, "keys": 6}, ATTENTION_BASE, 4),
+    "window3_6q_4k": ({"mask": "none", "window": 3, "keys": 4}, ATTENTION_BASE, 6),
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget above the shipped T = 4 values (W_q 0.85,
 # the furthest), not derived. Open: W_q is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8 / 16, trend not resolved at
@@ -479,34 +495,34 @@ def _predict_case(case, data=None, batch=4):
 
 
 @functools.cache
-def _executed_passes(data, case):
-    """Per seed of the shipped model, every backward signal (`validate.measure_signals`) at ``data`` (None: the i.i.d.
-    target law), as arrays (seed, batch, seq, feature)."""
+def _executed_passes(data, case, seeds=range(SIGNAL_SEEDS)):
+    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals`) at ``data`` (None: the
+    i.i.d. target law), as arrays (seed, batch, positions, feature)."""
     from tensor_engine.validate import measure_signals
 
     keywords, base, seq = SIGNAL_CASES[case]
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     passes = [measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=s, data=data, derivation=derivation)
-              for s in range(SIGNAL_SEEDS)]
+              for s in seeds]
     return {name: np.stack([p[name][0] for p in passes]) for name, values in passes[0].items() if values}
 
 
-def _executed_covariances(name, data, case="T4"):
+def _executed_covariances(name, data, case="T4", seeds=range(SIGNAL_SEEDS)):
     """The executed backward signal's within- and between-sequence position covariances per entry at ``name``'s output,
     per seed: arrays (seed, seq, seq)."""
-    signals = _executed_passes(data, case)[name]
+    signals = _executed_passes(data, case, seeds)[name]
     gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
     same = np.eye(signals.shape[1], dtype=bool)
     return gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)
 
 
-def _executed_signal_kernels(name, *laws, case="T4"):
+def _executed_signal_kernels(name, *laws, case="T4", seeds=range(SIGNAL_SEEDS)):
     """``jackknife(stat)``: ``stat(within, across, ...)`` on the executed covariances at ``name``'s output (unit mean
     variance), one pair per law in ``laws`` (default skewed; None: i.i.d.), and its leave-50-groups-out standard error over
     the same seeds for every law."""
     laws = laws or (SKEWED_TARGETS,)
-    covariances = [_executed_covariances(name, data, case) for data in laws]
+    covariances = [_executed_covariances(name, data, case, seeds) for data in laws]
     seeds = len(covariances[0][0])
 
     def pooled(keep):
@@ -594,9 +610,9 @@ def test_signal_rms_matches_the_executed_backward_signals(case, name):
     assert abs(ratio - 1) <= RMS_MODEL_ERROR + 3 * error, ratio
 
 
-def _rms_ratio(case, name):
+def _rms_ratio(case, name, seeds=range(SIGNAL_SEEDS)):
     """The engine's per-entry gradient mean square at ``name``'s output over the executed one, and its standard error."""
-    executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case)[0]])
+    executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case, seeds)[0]])
     ratio = _predict_case(case).backward[name][-1] / executed.mean()
     return ratio, ratio * executed.std() / np.sqrt(len(executed)) / executed.mean()
 
@@ -635,18 +651,21 @@ def test_signal_rms_mutants_fail_on_correlated_operands(monkeypatch, name, targe
         test_signal_rms_matches_the_executed_backward_signals("two_layer", name)
 
 
-def _assert_shared_matches_executed(shared, name, data, iid_mixing):
+def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4", seeds=range(SIGNAL_SEEDS)):
     """`Coherence.shared` against the same formula (`use_kernels.coherence`) on the executed covariances at ``data``: this
-    tests the covariances the engine feeds it, not the formula. The Jacobian's Gram matrix is the i.i.d. law's when
+    tests the covariances the engine feeds it, not the formula (the weight's inputs: independent positions, as many as the
+    executed signal has). The Jacobian's Gram matrix is the i.i.d. law's when
     ``iid_mixing`` (W_v, W_q: their Jacobians read the attention output's), else the loss kernel (W_k)."""
     from tensor_engine.use_kernels import Uses, coherence
+
+    positions = _executed_passes(data, case, seeds)[name].shape[2]
 
     def formula(within, across, *iid):
         kernel = Uses(within, across)
         mixing = Uses(*iid) if iid else None
-        return coherence(Uses(np.eye(4), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], gamma=kernel).shared
+        return coherence(Uses(np.eye(positions), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], gamma=kernel).shared
     laws = (data, None) if iid_mixing else (data,)
-    measured, error = _executed_signal_kernels(name, *laws)(formula)
+    measured, error = _executed_signal_kernels(name, *laws, case=case, seeds=seeds)(formula)
     assert abs(shared - measured) <= SIGNAL_MODEL_ERROR * measured + 3 * error, (shared, measured, error)
 
 
