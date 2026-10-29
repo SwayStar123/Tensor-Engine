@@ -19,9 +19,10 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
 - **Norm backward radial share: narrowed.** The rule's bound is exact in exponent unless a consumer reads the norm
   output's magnitude at a higher order than its direction: a loss on the norm output makes `derive` over-estimate the
   input gradient by n^1/2 (measured -0.50 vs 0; the null's measured slope -1.00 equals the engine's): stable, not
-  transfer-preserving. Trained zoo transformers (pre-norm, nGPT stream; widths 64-512): every norm but the final one
-  has radial share <= 0.3, flat; the final norm before the trained readout 0.6-0.76 (refines 2026-10-01's "<= 0.2"),
-  tangential-share slope about -1/4 (the -1 rate excluded; 0 vs a small exponent open).
+  transfer-preserving. Trained zoo transformers (qk-norm, widths 64-256, 3 seeds): every norm has radial share
+  <= 0.3, flat, except the pre-norm stream's final norm before the trained readout, rising with width (0.32, 0.45, 0.54;
+  0.6-0.76 after 200 steps up to width 512; tangential slope -0.27 +- 0.05: the -1 rate excluded, 0 vs a small exponent
+  open). In the nGPT stream the final norm is <= 0.07 and flat. Refines 2026-10-01's "<= 0.2".
 - **Gain / lerp grown terms: confirmed.** Carried; each binds when its input changes by more than its init scale:
   muP logits under a logit scale (one Adam step, d_model 32-256: (dx dw) / (first order) slope +0.004 with the term,
   +0.50 re-derived without it) and a lerp of two readouts (0.055 vs 0.546). On the 18-graph x 5-optimizer derivation

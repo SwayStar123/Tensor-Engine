@@ -97,9 +97,9 @@ RMS_NORM_BACKWARD = Claim(
                "reading the output's magnitude at a higher order than its direction (a loss on the norm output) "
                "gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). "
                "In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 "
-               "measured in findings) every norm but the final one before the readout has cos^2 <= 0.3, flat in "
-               "width; the final norm's rises with width (up to 0.76), so its tangential share is width-constant "
-               "or a small exponent (open). A purely radial "
+               "measured in findings) every norm has cos^2 <= 0.3, flat in width, except a pre-norm stream's final "
+               "norm before the readout, whose share rises with width (tangential slope about -1/4 at 64-256: "
+               "width-constant or a small exponent, open). A purely radial "
                "gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no "
                "gradient reaches the norm's input."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),

@@ -1097,8 +1097,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 14. **Rule findings** (settled 2026-10-29, findings). Open, each narrowed:
     - after #16 (rule language): `delta_rule`'s cross-slot second-order terms (dq dk, dk dv, dβ dk; bind only if two
       inputs both change past their init scale);
-    - the final norm's tangential share falls with width at CPU sizes (slope about -1/4 over 64-512): constant or a
-      small exponent (GPU sweep, width >= 4096);
+    - a pre-norm stream's final norm: its tangential share falls with width at CPU sizes (slope about -1/4): constant
+      or a small exponent (GPU sweep, width >= 4096);
     - concat's training backward over-estimates a diluted part under column-normalised updates
       (`INPUT_PROPORTIONAL_UPDATE`): route, an optimizer-derived input-proportional property per consumer read by
       `Concat.backward` (beside `Assumptions.update_alignment`), plus Lean `BwdHyp.concatTraining`; a width part next to
