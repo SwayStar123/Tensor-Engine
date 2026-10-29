@@ -17,7 +17,7 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import FLAT_SPECTRUM
+from tensor_engine.calculus import FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
 from tensor_engine.step_constants import rank_cap_constants
 from tensor_engine import newton_schulz
@@ -313,6 +313,5 @@ def flat_failures(record: MuonRecord, graph, optimizer) -> dict[tuple[str, int],
 
 def assert_engine_polar(derivation):
     """Every trained matrix's rule states the polar branch the limit runs at step 1."""
-    from tensor_engine.calculus import ORTHOGONAL_SATURATED_BRANCH
     matrices = [name for name, r in derivation.params.items() if r.param.is_matrix and r.param.trainable]
     assert matrices and all(ORTHOGONAL_SATURATED_BRANCH in derivation.param_stated[name] for name in matrices)

@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from .assumptions import USES_RANK, Stated, Structure
 from .calculus import Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _linear_map
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max
 
 BALANCED_FLAT_SPECTRUM = Stated(
@@ -81,8 +82,7 @@ class UnitRMS(Transform):
 
     @property
     def executable(self):
-        shaped = self.by == "actual" or type(self.inner).full_rank_rms is not Transform.full_rank_rms
-        return self.inner.executable and shaped
+        return self.inner.executable and (self.by == "actual" or self.inner.rms_by_shape)
 
     @property
     def assumes(self):
@@ -140,7 +140,11 @@ class UnitRMS(Transform):
         return dataclasses.replace(self, inner=self.inner.transposed())
 
     def resolved(self, geometry):
-        return dataclasses.replace(self, inner=self.inner.resolved(geometry))
+        inner = self.inner.resolved(geometry)
+        if self.by == "shape" and not inner.rms_by_shape:
+            raise DerivationError(f"transform {self.name}: the update RMS of {inner} is not fixed by the shape, so "
+                                  "by='shape' has nothing to divide by (use by='actual')")
+        return dataclasses.replace(self, inner=inner)
 
     def execute(self, g, state, t, betas, eps):
         self._executed()

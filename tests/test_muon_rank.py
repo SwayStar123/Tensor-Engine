@@ -26,12 +26,13 @@ import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise,
-                                    Grafted, Orthogonal)
+                                    Grafted, MemoryClocks, Orthogonal)
 from tensor_engine.capture import Law
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise, spectrum_status
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import UnitRMS
 from tensor_engine.model_zoo import models as M
 from .tp_checks import EDGE, GAIN, LOWER, UPPER, linear_cubic
@@ -269,11 +270,14 @@ def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
     polar = Orthogonal(rank=Mono.of(width=rho)).entry(Mono.of(gradient=1), n, n)
     assert linear == Mono.of(width=-1)
     assert polar - linear == Mono.of(width=min(rho, 1) / 2)
-    for fixed_rank in ("one", ONE):
-        with pytest.raises(ValueError, match="only the polar branch"):
-            Orthogonal(rank=fixed_rank, branch="linear")
-    fixed = param_geometry(M.deep_transformer())
-    assert Orthogonal(rank="auto", branch="linear").resolved(next(iter(fixed.values()))) == Orthogonal(rank="one")
+    for fixed_rank in ("one", ONE):         # a fixed R, given or resolved, is polar and states so
+        fixed = Orthogonal(rank=fixed_rank, branch="linear")
+        assert fixed == Orthogonal(rank=fixed_rank) and ORTHOGONAL_LINEAR_BRANCH not in fixed.assumes
+        assert ORTHOGONAL_SATURATED_BRANCH in fixed.assumes and fixed.input_law is None
+    geometry = next(iter(param_geometry(M.deep_transformer()).values()))
+    assert Orthogonal(rank="auto", branch="linear").resolved(geometry) == Orthogonal(rank="one")
+    fixed_fans = Orthogonal(rank=Mono.of(width=1), branch="linear").resolved(param_geometry(M.mlp(2))["W_in"])
+    assert fixed_fans.branch == "polar" and ORTHOGONAL_LINEAR_BRANCH not in fixed_fans.assumes
 
 
 def test_linear_branch_refuses_shape_matched_rms():
@@ -285,10 +289,14 @@ def test_linear_branch_refuses_shape_matched_rms():
     assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
     with pytest.raises(NotImplementedError, match="no shape-matched RMS"):
         Orthogonal(branch="linear").full_rank_rms(64, 64)
-    with pytest.raises(NotImplementedError, match="no shape-matched RMS"):
-        UnitRMS(Orthogonal(branch="linear")).execute(g, {}, 1, None, 0.0)
+    assert not UnitRMS(Orthogonal(branch="linear")).executable
+    with pytest.raises(DerivationError, match="not fixed by the shape"):        # refused at derivation
+        derive_for(dense_tanh_mlp(), Chain(UnitRMS(Orthogonal(branch="linear"))))
     actual = UnitRMS(Orthogonal(branch="linear"), by="actual").execute(g, {}, 1, None, 0.0)
     assert actual.square().mean().sqrt().item() == pytest.approx(0.2)
+    # a counted rank that is fixed at these fans resolves to polar, whose RMS the shape fixes
+    shaped = UnitRMS(Orthogonal(rank=Mono.of(width=1), branch="linear"))
+    assert shaped.resolved(param_geometry(M.mlp(2))["W_in"]).executable
 
 
 def test_momentum_history_rank_and_its_lifted_count():
@@ -334,3 +342,8 @@ def test_a_counted_rank_refuses_slow_memory(rank):
         Orthogonal(rank=rank, memory_class="slow")
     assert Orthogonal(rank=rank).memory_class == "fixed"
     assert Orthogonal(memory_class="slow").cap is None      # "full": every fan is already counted
+    # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read
+    growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
+    graph = M.deep_transformer()
+    with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):
+        parameterize(derive_for(graph, growing), growing, training=TrainingScale())

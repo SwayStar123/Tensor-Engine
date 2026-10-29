@@ -268,7 +268,8 @@ class Transform:
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
-    input_law: Law | None = None  # the input law its rule needs, checked by `capture.certificates` (None: any)
+    input_law: Law | None = None  # the input law its rule needs, checked by `capture.require_input_laws` (None: any)
+    rms_by_shape = False    # its full-rank update RMS is fixed by the shape (`full_rank_rms`)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
     normalises_after_filter = False  # the direction is normalised after its momentum filter
@@ -379,6 +380,10 @@ class Transform:
         """This transform for a gradient of full rank (R >= every fan); itself where the rank plays no role. Its
         entry rule is the "nominal" one a shape-based update-RMS normalisation divides by (`UnitRMS`)."""
         return self
+
+    def counted(self, fi: Mono, fo: Mono) -> Mono:
+        """r = min(R, fan_in, fan_out) as an exponent: the counted rank of a flat update."""
+        return fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
 
     def full_rank_rms(self, rows: int, cols: int) -> float:
         """The RMS of the executed direction's entries for a full-rank gradient of this (rows, cols) shape, where the
@@ -687,7 +692,7 @@ class Orthogonal(Transform):
     ``branch``: "polar" (default, `ORTHOGONAL_SATURATED_BRANCH`): unit singular values, entries
     sqrt(r / (fan_in fan_out)), lr sqrt(fan_out / fan_in) in every regime. "linear" (`ORTHOGONAL_LINEAR_BRANCH`,
     the fixed-K asymptote): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out), lr larger by r^1/2, on a diffuse input
-    law only; a fixed counted rank resolves to polar."""
+    law only; a fixed R or counted rank is polar."""
     rank: str | Mono = "full"
     branch: str = "polar"
     momentum: float = 0.95      # executed Nesterov momentum
@@ -716,14 +721,17 @@ class Orthogonal(Transform):
                              "horizon")
         if self.branch not in ("polar", "linear"):
             raise ValueError(f"Orthogonal branch {self.branch!r}: 'polar' or 'linear'")
-        if self.branch == "linear" and self.cap == ONE:
-            raise ValueError(f"Orthogonal rank {self.rank!r} is fixed: its normalised singular values are Theta(1), "
-                             "only the polar branch")
+        if self.cap == ONE:     # a fixed rank keeps its normalised singular values Theta(1): the polar branch
+            object.__setattr__(self, "branch", "polar")
 
     spectral = True
     @property
     def name(self):
         return "muon"
+
+    @property
+    def rms_by_shape(self):
+        return self.branch == "polar"
 
     @property
     def assumes(self):
@@ -744,11 +752,10 @@ class Orthogonal(Transform):
         if rank == "auto":
             uses = ONE.max(geometry.uses)         # a rank is at least 1
             rank = "one" if uses == ONE else uses
-        polar = dataclasses.replace(self, rank=rank, branch="polar")
-        # at a fixed counted rank both branches have entries 1/sqrt(fan_in fan_out): polar
-        if self.branch == "polar" or polar.counted(geometry.read_fan_in, geometry.fan_out) == ONE:
-            return polar
-        return dataclasses.replace(polar, branch=self.branch)
+        out = dataclasses.replace(self, rank=rank)
+        # a fixed counted rank is polar, as a fixed R is (`__post_init__`)
+        fixed = out.counted(geometry.read_fan_in, geometry.fan_out) == ONE
+        return dataclasses.replace(out, branch="polar") if fixed else out
 
     @property
     def cap(self) -> Mono | None:
@@ -758,10 +765,6 @@ class Orthogonal(Transform):
     @property
     def structure(self):
         return Structure.ALIGNED if self.cap == ONE else Structure.FLAT
-
-    def counted(self, fi: Mono, fo: Mono) -> Mono:
-        """r = min(R, fan_in, fan_out) as an exponent."""
-        return fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE over r directions; polar: unit singular values; linear: a^K times those of
@@ -1233,7 +1236,7 @@ class Grafted(Transform):
     def input_law(self):
         laws = {self.norm.input_law, self.direction.input_law} - {None}
         if len(laws) > 1:
-            raise ValueError(f"graft {self.name}: its components need different input laws {sorted(laws)}")
+            raise DerivationError(f"graft {self.name}: its components need different input laws {sorted(laws)}")
         return next(iter(laws), None)
 
     def transposed(self):
