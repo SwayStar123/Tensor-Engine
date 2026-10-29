@@ -150,8 +150,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Muon with inconsistent signed labels (`muon_batch_tanh_weighted` excludes them: Muon's limit keeps its input
      condition). ReLU batches remain excluded (`KinksOK` fails for repeated inputs);
    - Adam + ReLU (`adam_relu_*`): the limit still goes through `NonDegenerateG` and the no-atom conditions (discharged
-     for the single-input MLP, `adam_relu_t_steps_limit_momentum`), so batches or other relu programs need pivots.
-     Neither the frozen route nor the piecewise master theorem removes them. Missing: no-atom of h1*, h2* without
+     for the single-input MLP, `adam_relu_t_steps_limit_momentum`); neither the frozen route nor the existing
+     piecewise master theorem removes them. Missing: no-atom of h1*, h2* without
      pivots, and a piecewise version of `rankStableG_of_momentFree`;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t, δh2_t. Partial results: fixed-threshold scalar
