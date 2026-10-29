@@ -169,6 +169,16 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+
+def declared_positions(positions: Mono) -> Stated:
+    """The P_eff a sign-like update's gain reads (`rules.update_gains`), as declared rather than derived."""
+    return Stated("declared P_eff",
+                  f"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step, "
+                  "as declared (the graph's or the use's `positions`), not derived: it is fixed along every axis it "
+                  "does not name. Content partly independent across the positions of a growing axis "
+                  "(value_independence > 0 along seq) makes the true P_eff grow there.")
+
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
