@@ -15,11 +15,14 @@
    radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
    below 1 in training (docs: measured), never dominant in exponent, because the tangential part is the
    gradient that trains everything before the norm.
+21.1 gain / lerp deltas' second-order terms (dx dw; dw db, dw da): carried (grown + dx, grown = mu). On the shipped
+   path they dominate only at the learned logit scale (input n^-1/2, change 1); one Adam step pins it.
 CPU, float64, fixed seeds.
 """
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
+import functools
 import math
 
 import numpy as np
@@ -200,3 +203,61 @@ def test_radial_part_lowers_by_a_constant_only():
         t = t - (t * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x   # exactly tangential
         u = t + 1.0 * x
         assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
+
+
+# ----- 21.1 gain / lerp second-order deltas ---------------------------------------------------------------------
+
+@functools.cache
+def _logit_scale_rules():
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.calculus import ADAM
+    from tensor_engine.model_zoo.models import deep_transformer
+    graph = deep_transformer(logit_scale=True)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    return graph, d, parameterize(d, ADAM)
+
+
+def _logit_gain_step(ratio: float) -> tuple[torch.Tensor, ...]:
+    """One `EngineOptimizer` Adam step of `deep_transformer(logit_scale=True)` under its derived rules: the logit scale's
+    input x (muP logits), its change dx, the gain w and its step dw, checked against the exact output change
+    (x + dx)(w + dw) - x w = dx w + x dw + dx dw (claims.GAIN_DELTA)."""
+    from tensor_engine.calculus import ADAM
+    from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    graph, d, rules = _logit_scale_rules()
+    base = {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, Shape(base, {"width": ratio, "depth": 1.0}, {"stream": 1})).double()
+    opt = EngineOptimizer(param_groups(model, 0.03, 1e-12, optimizer=ADAM))
+    tokens = torch.randint(0, 32, (4, 8), generator=_gen(100))
+    w0 = model.params["logit_scale__0"].detach().clone()
+    (y0,), rec0 = model(tokens, record=True)
+    loss_fn([y0], tokens).backward()
+    opt.step()
+    with torch.no_grad():
+        (y1,), rec1 = model(tokens, record=True)
+    x0 = rec0["unembed"][0]
+    dx, dw = rec1["unembed"][0] - x0, model.params["logit_scale__0"].detach() - w0
+    torch.testing.assert_close(y1 - y0.detach(), dx * w0 + x0 * dw + dx * dw, rtol=0, atol=1e-12)
+    return x0, dx, w0, dw
+
+
+def _rms(t: torch.Tensor) -> float:
+    return t.pow(2).mean().sqrt().item()
+
+
+def test_logit_gain_second_order_part_scales_with_the_logit_scale_lr():
+    """The gain's second-order term grown + dx (dx dw) can exceed its first-order ones only when dx > x: on the shipped
+    path the logit scale's input (muP logits) is n^-1/2 at init and changes by ~1 in one step, so second / first order
+    goes like the logit scale's lr exponent: 0 at the derived lr 1, +1/2 at the n^1/2 the first-order-only rule allowed
+    (the dropped term outgrows every kept one), -1/2 at n^-1/2 (the null: second order is lower order). The other lrs
+    rescale the executed step dw (one Adam step is linear in lr; dx is upstream of the gain). Widths 32..256."""
+    ratios = [1, 2, 4, 8]
+    steps = [_logit_gain_step(r) for r in ratios]
+    assert _slope(ratios, [_rms(dx) / _rms(x) for x, dx, _, _ in steps]) > 0.2        # dx > x: the condition
+    for shift in (0.0, 0.5, -0.5):
+        ratio_of_parts = [_rms(dx * dw * r ** shift) / _rms(dx * w + x * dw * r ** shift)
+                          for r, (x, dx, w, dw) in zip(ratios, steps)]
+        slope = _slope(ratios, ratio_of_parts)
+        assert abs(slope - shift) < 0.05, (shift, slope)
