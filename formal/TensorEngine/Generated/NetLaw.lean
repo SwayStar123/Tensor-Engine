@@ -230,14 +230,21 @@ def batch_mlp_t_steps_network_law_identity : Prop :=
       (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ ((c.netRun θ t).2.2 i)) / n
         - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
-/-- The output conclusion of `batch_relu_mlp_t_steps` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = 1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed, not proved, as in `batch_relu_mlp_t_steps`); no pivot hypothesis. Then on every batch or evaluation input the output converges in probability to f*_(tP+b). relu' is measurable, which is all the transfer needs.
-    Used by: the output limit of `batch_relu_mlp_t_steps` for the network's own iid-Gaussian initialization. -/
+/-- The output conclusion of `batch_relu_mlp_t_steps` and the conclusions of `batch_relu_trained_averages` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = 1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed, not proved, as there); no pivot hypothesis. Then on every batch or evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits. Proof: as `batch_mlp_t_steps_network_law` (shared transfer `Cfg.out_netLawD`, `Cfg.avg_netLawD`, which need only measurable act, act', ℓ'_b; relu' is measurable).
+    Used by: the output limit of `batch_relu_mlp_t_steps` and the limits of `batch_relu_trained_averages` for the network's own iid-Gaussian initialization. -/
 def batch_relu_mlp_t_steps_network_law_identity : Prop :=
   ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = Programs.GenX.NonSmooth.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
-    Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
-    ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
-      Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |BatchLimit.netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1 (c.netRun θ t).2.2 (c.inp b)
-        - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0)
+    Programs.GenX.NonSmooth.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |BatchLimit.netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1
+        (c.netRun θ t).2.2 (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}) Filter.atTop (nhds 0)) ∧
+    ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ (BatchLimit.netH1 (c.netRun θ t).1 (c.inp b) i)) / n
+        - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act (c.netRun θ t).2.1
+          (c.netRun θ t).1 (c.inp b) i)) / n
+        - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ ((c.netRun θ t).2.2 i)) / n
+        - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}) Filter.atTop (nhds 0))
 
 /-- The conclusions of `adam_batch_limit` under the iid NETWORK law: U (n × d), W (n × n), v (n) independent with iid N(0, 1) entries (`GenX.netLawD`) and zero Adam moments (`AdamBatch.networkStateD`), trained on the batch by t ≤ T executed μP Adam steps (`AdamBatch.run`). Same hypothesis (`AdamBatch.Reg c`; no pivot condition). Then the output on every training input converges in probability to E[v*_t act(h2*_(t,b))] and every degree-1 pseudo-Lipschitz average of the trained quantities (`AdamBatch.netQState`) converges to its limit expectation. Proof: `AdamBatch.init` is the network read from d + 2 distinct program blocks (`AdamBatch.init_eq`), whose law is `netLawD` (`GenX.matsLaw_map_blockNetworkD`); the run is measurable (`AdamBatch.measurable_run`).
     Used by: the limits of `adam_batch_limit` (batch Adam, B ≥ 1) for the network's own iid-Gaussian initialization. -/

@@ -1,6 +1,7 @@
 /- The iid network law for the batch SGD program (`BatchLimit`, inputs in ℝ^d, B > 1 allowed): the output and
-   trained-average limits of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` hold when U (n × d),
-   W (n × n), v (n) have iid N(0, 1) entries (`netLawD`), not only when they are read from the program's arrays.
+   trained-average limits of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` (and their relu
+   versions) hold when U (n × d), W (n × n), v (n) have iid N(0, 1) entries (`netLawD`), not only when they are read
+   from the program's arrays. The transfer (`out_netLawD`, `avg_netLawD`) needs only measurable act, act', ℓ'_b.
 
    * transport by `netLawD_tendsto_std` (`NetLaw.Transport`);
    * the program's initial G-vars are those columns (`Cfg.tRw_init`), so its initial state is `blockNetworkD`;
@@ -67,60 +68,49 @@ theorem netRun_netLawD {t : ℕ}
 
 section Limits
 
-variable {c} (ha : GenX.Lip c.act) (hd : GenX.Lip c.dact) {B : ℝ} (hB : ∀ x, |c.dact x| ≤ B)
-  (hl : ∀ b, GenX.Lip (c.dl b)) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < c.P)
-include ha hd hB hl ht hb
+variable {c} (ha : Measurable c.act) (hd : Measurable c.dact) (hl : ∀ b, Measurable (c.dl b)) {t b : ℕ}
+include ha hd hl
 
-/-- **iid network law: the executed outputs of T batch SGD steps converge in probability** to the limit moments, on
-    every batch and evaluation input, from iid N(0, 1) weights (`netLawD`). -/
-theorem out_limit_netLawD : ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1 (c.netRun θ t).2.2
-      (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) := by
-  refine c.netRun_netLawD (fun n θ => netOut c.act θ.2.1 θ.1 θ.2.2 (c.inp b)) (fun n => ?_)
-    (c.exec_out_limit_free ha hd hB hl ht hb)
-  have hr := c.measurable_netRun ha.continuous.measurable hd.continuous.measurable
-    (fun b => (hl b).continuous.measurable) (n := n) t
-  have hact := ha.continuous.measurable
+/-- **iid network law for the executed output**: its convergence in probability from the program's arrays holds from
+    iid N(0, 1) weights (`netLawD`). -/
+theorem out_netLawD {L : ℝ}
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |netOut c.act (c.tState Ws t).2.1
+      (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b) - L|}) atTop (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1
+      (c.netRun θ t).2.2 (c.inp b) - L|}) atTop (𝓝 0) := by
+  refine c.netRun_netLawD (fun n θ => netOut c.act θ.2.1 θ.1 θ.2.2 (c.inp b)) (fun n => ?_) h
+  have hr := c.measurable_netRun ha hd hl (n := n) t
   simp only [netOut, netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
   fun_prop
 
-/-- **iid network law: Lipschitz averages of the trained first layer, second layer and readout weights converge in
-    probability** (`trained_avg_limit_free` from iid N(0, 1) weights). -/
-theorem avg_limit_netLawD {φ : ℝ → ℝ} (hφ : GenX.Lip φ) :
+/-- **iid network law for the trained averages**: convergence in probability of the averages of a measurable φ of the
+    first layer, second layer and readout weights from the program's arrays holds from iid N(0, 1) weights. -/
+theorem avg_netLawD {φ : ℝ → ℝ} (hφ : Measurable φ) {L₁ L₂ L₃ : ℝ}
+    (h : (∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (netH1 (c.tState Ws t).1
+        (c.inp b) i)) / n - L₁|}) atTop (𝓝 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (netH2 c.act (c.tState Ws t).2.1
+        (c.tState Ws t).1 (c.inp b) i)) / n - L₂|}) atTop (𝓝 0)) ∧
+      (∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+        - L₃|}) atTop (𝓝 0))) :
     (∀ ε : ℝ, 0 < ε → Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ (netH1 (c.netRun θ t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h1F (eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(stdPi c.K)|}) atTop (𝓝 0)) ∧
+      - L₁|}) atTop (𝓝 0)) ∧
     (∀ ε : ℝ, 0 < ε → Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ (netH2 c.act (c.netRun θ t).2.1
-        (c.netRun θ t).1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h2F (eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(stdPi c.K)|}) atTop (𝓝 0)) ∧
+        (c.netRun θ t).1 (c.inp b) i)) / n - L₂|}) atTop (𝓝 0)) ∧
     (∀ ε : ℝ, 0 < ε → Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |(∑ i, φ ((c.netRun θ t).2.2 i)) / n
-      - ∫ ξ, φ (c.vF (eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(stdPi c.K)|}) atTop (𝓝 0)) := by
-  obtain ⟨h1, h2, h3⟩ := c.trained_avg_limit_free ha hd hB hl ht hb hφ
-  have hr := fun n => c.measurable_netRun ha.continuous.measurable hd.continuous.measurable
-    (fun b => (hl b).continuous.measurable) (n := n) t
-  have hact := ha.continuous.measurable
-  have hp := hφ.continuous.measurable
-  refine ⟨c.netRun_netLawD (fun n θ => (∑ i, φ (netH1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h1,
-    c.netRun_netLawD (fun n θ => (∑ i, φ (netH2 c.act θ.2.1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h2,
-    c.netRun_netLawD (fun n θ => (∑ i, φ (θ.2.2 i)) / n) (fun n => ?_) h3⟩ <;>
+      - L₃|}) atTop (𝓝 0)) := by
+  have hr := fun n => c.measurable_netRun ha hd hl (n := n) t
+  refine ⟨c.netRun_netLawD (fun n θ => (∑ i, φ (netH1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h.1,
+    c.netRun_netLawD (fun n θ => (∑ i, φ (netH2 c.act θ.2.1 θ.1 (c.inp b) i)) / n) (fun n => ?_) h.2.1,
+    c.netRun_netLawD (fun n θ => (∑ i, φ (θ.2.2 i)) / n) (fun n => ?_) h.2.2⟩ <;>
     have := hr n <;> (try simp only [netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]) <;> fun_prop
 
 end Limits
 
-open GenX.NonSmooth (KinksOK heav measurable_heav) in
-/-- **iid network law for relu batch SGD** (`batch_relu_mlp_t_steps`, under its no-atom hypothesis): the executed
-    outputs on every batch and evaluation input converge from iid N(0, 1) weights. -/
-theorem relu_out_limit_netLawD {c : Cfg} (hact : c.act = Ops.relu) (hdact : c.dact = heav)
-    (hl : ∀ b, GenX.Lip (c.dl b))
-    (hKO : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) {t : ℕ} (ht : t ≤ c.T) {b : ℕ} (hb : b < c.P) :
-    ∀ ε : ℝ, 0 < ε →
-    Tendsto (fun n => GenX.netLawD c.d n {θ | ε ≤ |netOut c.act (c.netRun θ t).2.1 (c.netRun θ t).1 (c.netRun θ t).2.2
-      (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0) := by
-  have ha : Measurable c.act := by rw [hact]; unfold Ops.relu; fun_prop
-  refine c.netRun_netLawD (fun n θ => netOut c.act θ.2.1 θ.1 θ.2.2 (c.inp b)) (fun n => ?_)
-    ((c.relu_limit hact hdact hl hKO).2.2 t ht b hb)
-  have hr := c.measurable_netRun ha (by rw [hdact]; exact measurable_heav) (fun b => (hl b).continuous.measurable)
-    (n := n) t
-  simp only [netOut, netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
-  fun_prop
+open GenX.NonSmooth (heav measurable_heav) in
+/-- relu and relu' = `heav` are measurable, so the relu network's limits transfer by `out_netLawD`, `avg_netLawD`. -/
+lemma relu_measurable {c : Cfg} (hact : c.act = Ops.relu) (hdact : c.dact = heav) :
+    Measurable c.act ∧ Measurable c.dact := by
+  rw [hact, hdact]
+  exact ⟨by unfold Ops.relu; fun_prop, measurable_heav⟩
 
 end TensorEngine.BatchLimit.Cfg
