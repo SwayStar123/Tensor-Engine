@@ -7,11 +7,11 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                        SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT)
-from tensor_engine.calculus import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain,
+from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain,
                                    Orthogonal, Rotated)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.update_norms import Clipped
+from tensor_engine.update_norms import ADAFACTOR, Clipped
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 
@@ -526,9 +526,9 @@ def test_executed_transforms_come_from_the_transform_classes():
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, executed_transforms
     from tensor_engine.torch_precond import KINDS
     assert KINDS == tuple(t.name for t in executed_transforms()) == (
-        "sgd", "adam", "lion", "adafactor", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap", "adam_trust",
-        "sgd_trust", "adafactor_clipped_relative", "muon_rms", "muon_in_moment_rms", "sign_muon_entry_moment_rms",
-        "adafactor_clipped", "balanced", "ademamix", "mars_adam")
+        "sgd", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap",
+        "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms", "muon_rows_moment_rms",
+        "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced", "ademamix", "mars_adam")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))

@@ -7,11 +7,12 @@ import pytest
 import torch
 
 from tensor_engine import LAMB, LARS, MultiplierFree, UnitInit, Undetermined, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, weight_scale
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrapper, weight_scale
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.exponents import Mono
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import UnitRMS
+from tensor_engine.update_norms import Clipped, PostSecondMoment, UnitRMS
 
 BETAS = (0.9, 0.99)
 ADAM_RELATIVE = Chain(Relative(Elementwise(), normalised=False), "adam_relative")
@@ -118,13 +119,13 @@ def _relative_changes(model, opt, inputs, loss):
     for _ in range(3):
         opt.zero_grad()
         loss(model, inputs).backward()
-        before = [p.detach().clone() for group in opt.param_groups for p in group["params"]]
+        before = [[p.detach().clone() for p in group["params"]] for group in opt.param_groups]
         opt.step()
-        for group, p0 in zip(opt.param_groups, before):
-            p = group["params"][0]
-            members, rows = opt._members(group, p)
-            for w0, w1 in zip(p0.reshape(members, rows, -1), p.detach().reshape(members, rows, -1)):
-                ratios.append((_rms(w1 - w0) / (group["lr"] * _rms(w0)), group["name"]))
+        for group, params0 in zip(opt.param_groups, before):
+            for p, p0 in zip(group["params"], params0):
+                members, rows = opt._members(group, p)
+                for w0, w1 in zip(p0.reshape(members, rows, -1), p.detach().reshape(members, rows, -1)):
+                    ratios.append((_rms(w1 - w0) / (group["lr"] * _rms(w0)), group["name"]))
     return ratios
 
 
@@ -163,21 +164,51 @@ def test_derived_trust_ratio_groups_step_by_their_lr_relative_to_each_weight(cas
         assert ratio == pytest.approx(1.0, rel=1e-4), name
 
 
-TRUST = Relative(Elementwise(memory_class="fixed"))
+ADAM_FIXED = Elementwise(memory_class="fixed")
+TRUST = Relative(ADAM_FIXED)
+# every `Wrapper` class, each setting that decides what it does to a weight-relative inner, and whether that inner's
+# scale survives it over a trust ratio (None: the wrapper refuses the inner)
+WRAPPERS = {
+    Corrected: ((Corrected, True),),                               # a prefilter of the gradient keeps the step's scale
+    AdEMAMix: ((AdEMAMix, None),),                                 # a slow EMA added to an Adam numerator only
+    Clipped: ((Clipped, None),),                                   # an absolute threshold on a weight-sized step
+    UnitRMS: ((lambda inner: UnitRMS(inner, by="shape"), True),    # a shape constant keeps the scale
+              (lambda inner: UnitRMS(inner, by="actual"), False)),  # the measured RMS divides it out
+    PostSecondMoment: ((PostSecondMoment, False),),                # its own root second moment divides it out
+    Relative: ((Relative, True),                                   # normalised: the inner's scale is replaced by RMS(W)
+               (lambda inner: Relative(inner, normalised=False), None)),   # RMS(W) twice
+}
+CASES = [pytest.param(make, relative, id=f"{cls.__name__}-{k}") for cls, cases in WRAPPERS.items()
+         for k, (make, relative) in enumerate(cases)]
 
 
-@pytest.mark.parametrize(("wrapped", "relative"), [
-    (Grafted(TRUST, Elementwise(memory_class="fixed")), True),     # the norm's scale: still a multiple of RMS(W)
-    (Grafted(Elementwise(memory_class="fixed"), TRUST), False),    # the direction's scale is replaced by Adam's
-    (UnitRMS(TRUST, by="shape"), True),                            # a shape constant keeps the scale
-    (UnitRMS(TRUST, by="actual"), False),                          # the measured RMS divides it out
-], ids=str)
-def test_wrappers_keep_a_weight_relative_step_only_where_its_scale_survives(wrapped, relative):
-    """The lr rule of every shipped wrapper around a trust ratio: mu - sigma where the step stays a multiple of RMS(W),
-    Adam's mu where the wrapper replaces its scale; the executed step's RMS says the same."""
-    optimizer = Chain(wrapped)
+def _subclasses(cls):
+    return {sub for direct in cls.__subclasses__() for sub in {direct, *_subclasses(direct)}}
+
+
+def test_every_wrapper_is_covered():
+    assert _subclasses(Wrapper) == set(WRAPPERS)
+
+
+def _rules(transform):
+    optimizer = Chain(transform)
     d = derive_for(mlp(zero_bias=False), optimizer)
-    rules = parameterize(d, optimizer)
+    return d, parameterize(d, optimizer)
+
+
+@pytest.mark.parametrize(("make", "relative"), CASES + [
+    pytest.param(lambda inner: Grafted(inner, ADAM_FIXED), True, id="Grafted-norm"),     # the norm's scale survives
+    pytest.param(lambda inner: Grafted(ADAM_FIXED, inner), False, id="Grafted-direction"),     # replaced by Adam's
+])
+def test_wrappers_keep_a_weight_relative_step_only_where_its_scale_survives(make, relative):
+    """The lr rule of every wrapper around a trust ratio: mu - sigma where the step stays a multiple of RMS(W), Adam's
+    mu where the wrapper replaces its scale; the executed step's RMS says the same."""
+    if relative is None:
+        with pytest.raises(ValueError):
+            make(TRUST)
+        return
+    wrapped = make(TRUST)
+    d, rules = _rules(wrapped)
     r = d.params["W_h1"]
     assert wrapped.weight_relative is relative
     assert rules["W_h1"].lr == (r.mu - r.sigma if relative else r.mu)
@@ -186,3 +217,17 @@ def test_wrappers_keep_a_weight_relative_step_only_where_its_scale_survives(wrap
     rms = [_rms(wrapped.execute(g, {}, 1, BETAS, 1e-12, weight=scale * torch.ones(16, 8, dtype=torch.double)))
            for scale in (1.0, 100.0)]
     assert rms[1] / rms[0] == pytest.approx(100.0 if relative else 1.0, rel=1e-9)
+
+
+@pytest.mark.parametrize(("make", "relative"), CASES)
+def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
+    """Over Adam every wrapper keeps every parameter's lr (but a weight-relative one, mu - sigma), eps and update
+    structure: what it forwards is the inner's."""
+    wrapped = make(ADAM_FIXED)
+    d, rules = _rules(wrapped)
+    d_adam, adam = _rules(ADAM_FIXED)
+    for name, rule in rules.items():
+        r = d.params[name]
+        assert rule.lr == (r.mu - r.sigma if wrapped.weight_relative else adam[name].lr), name
+        assert rule.eps == adam[name].eps and r.structure == d_adam.params[name].structure, name
+    assert wrapped.structure == ADAM_FIXED.structure and wrapped.cap == ADAM_FIXED.cap

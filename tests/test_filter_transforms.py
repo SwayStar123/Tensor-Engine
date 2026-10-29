@@ -59,7 +59,7 @@ def test_ademamix_filter_is_the_executed_numerator():
     for t in range(1, 30):
         g = torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64)
         transform.execute(g, state, t, betas, 1e-8)
-        numerators.append((state["m"] + transform.alpha * state["slow"]).item())
+        numerators.append((state["inner"]["m"] + transform.alpha * state["slow"]).item())
     np.testing.assert_allclose(numerators, filt(np.arange(29)), rtol=1e-12)
 
 
@@ -262,7 +262,7 @@ def test_slow_ema_runs_on_the_first_moment_clock(memory):
     (1 - beta3) / (1 - beta1) = 1 / memory however the rules rescale beta1 (so 1 - beta3 has 1 - beta1's exponent)."""
     from tensor_engine.sde import TrainingScale, schedule
     scale = TrainingScale.weak_force()
-    for transform in (AdEMAMix(memory_class=memory), Corrected(Elementwise(memory_class=memory))):
+    for transform in (AdEMAMix(Elementwise(memory_class=memory)), Corrected(Elementwise(memory_class=memory))):
         got, adam = schedule(transform, scale), schedule(Elementwise(memory_class=memory), scale)
         fields = ("steps", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
         assert [getattr(got, f) for f in fields] == [getattr(adam, f) for f in fields]

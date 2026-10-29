@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit,
-                           derive_for, parameterize, sde)
+from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere,
+                           UnitInit, derive_for, parameterize, sde)
 from tensor_engine import calculus
 from tensor_engine import Envelope, solve
 from tensor_engine.exponents import mono_max, mono_min
@@ -243,7 +243,7 @@ def test_adam_ema_correlation_closed_form():
     (calculus.SGD, (True, True, True, True)),
     (calculus.LION, (True, True, True, True)),
     # Factored and block second moments read row / column statistics: not entrywise, so EngineOptimizer runs them.
-    (calculus.ADAFACTOR, (False, False, False, False)),
+    (ADAFACTOR, (False, False, False, False)),
     (calculus.ADAM_MINI, (False, False, False, False)),
     (calculus.MUON, (False, False, True, False)),
     (calculus.SHAMPOO, (False, False, True, False)),

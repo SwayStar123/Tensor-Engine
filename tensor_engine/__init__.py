@@ -14,14 +14,14 @@ from .assumptions import (Assumptions, Beta, BroadcastMean, Coherence, GradientS
 from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
 from .init_law import InitLaw
-from .calculus import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
+from .calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep,
-                       MemoryClass, MemoryClocks, Optimizer,
+                       MemoryClass, MemoryClocks, Momentum, Optimizer,
                        Orthogonal, Rotated, SecondMoment,
-                       SpectralBall, Sphere, Stiefel, Transform)
+                       SpectralBall, Sphere, Stiefel, Transform, Wrapper)
 from .dual import DUAL, Dual
 from .relative import LAMB, LARS, Relative
-from .update_norms import ADAMUON, NORMUON
+from .update_norms import ADAFACTOR, ADAMUON, NORMUON
 from .filter_transforms import ADEMAMIX, MARS, AdEMAMix, Corrected
 from .geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
@@ -34,10 +34,10 @@ from .damping import Damping, damping
 
 __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
-    "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise", "SecondMoment",
+    "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Wrapper", "Identity", "Elementwise", "SecondMoment",
     "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "Stiefel", "SpectralBall", "ManifoldPer",
     "ManifoldStep", "DecayRadius",
-    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Exposure", "MemoryClass", "MemoryClocks",
+    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Exposure", "MemoryClass", "MemoryClocks", "Momentum",
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
     "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
     "SGD", "ADAM", "LION", "ADAFACTOR", "ADAM_MINI", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP", "DUAL", "Dual", "LAMB",

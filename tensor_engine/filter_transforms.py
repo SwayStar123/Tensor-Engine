@@ -9,13 +9,11 @@ Registered with `calculus` on import (`Transform.__init_subclass__`).
 """
 from __future__ import annotations
 
-import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import Stated, Structure
-from .calculus import Chain, Elementwise, MemoryClass, Transform, _bias_correction, _linear_map
-from .exponents import ONE
+from .assumptions import Stated
+from .calculus import Chain, Elementwise, Transform, Wrapper
 from .linear_filter import Filter
 
 ADEMAMIX_CLOCK = Stated(
@@ -25,12 +23,10 @@ ADEMAMIX_CLOCK = Stated(
     "beta3 warmup spans a fixed fraction of the steps; the numerator's moment scales are then Adam's in every class.")
 ADEMAMIX_SLOW_BOUND = Stated(
     "ademamix slow-moment bound",
-    "Entries are O(1) by degree-0 homogeneity (the numerator is linear in the gradients, sqrt(v) + eps of degree 1) "
-    "provided the slow part alpha |m2| / sqrt(v_hat) stays O(1). At step t it is at most alpha (1 - beta3) "
-    "sqrt((1 - beta2^t) / (1 - beta2)) sum_{k<t} (beta3 / sqrt(beta2))^k, a bound uniform in t only if "
-    "beta3^2 < beta2; the paper's (beta2, beta3) = (0.999, 0.9999) is not, so a gradient v has forgotten and m2 has "
-    "not leaves the step unbounded uniformly in the gradients at eps = 0 (with eps > 0 it is at most alpha |m2| / eps "
-    "above Adam's).")
+    "Entries are O(1) (degree 0) provided alpha |m2| / sqrt(v_hat) stays O(1). Its bound alpha (1 - beta3) "
+    "sqrt((1 - beta2^t) / (1 - beta2)) sum_{k<t} (beta3 / sqrt(beta2))^k is uniform in t only if beta3^2 < beta2, "
+    "which the paper's (0.999, 0.9999) is not: at eps = 0 a gradient v has forgotten and m2 has not leaves the step "
+    "unbounded (with eps > 0, at most alpha |m2| / eps above Adam's).")
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
     "The executed correction is MARS-approx's, c_t = g_t + gain (g_t - g_{t-1}) (g_0 = 0): a two-tap prefilter with "
@@ -42,65 +38,33 @@ MARS_APPROXIMATE = Stated(
 
 
 @dataclass(frozen=True)
-class AdEMAMix(Transform):
-    """(m1 / (1 - beta1^t) + alpha m2) / (sqrt(v / (1 - beta2^t)) + eps) with Adam's m1 and v and the uncorrected slow
-    EMA m2 <- beta3 m2 + (1 - beta3) g. ``memory``: the slow EMA's memory in units of the fast one's, 1 - beta3 =
-    (1 - beta1) / memory, so beta3 runs on the first-moment clock (`ADEMAMIX_CLOCK`; the paper's beta3 = 0.9999 at
-    beta1 = 0.9 is 1000). ``warmup``: the paper's T_alpha = T_beta3 in steps (0: none; `mixture`). Exponents and
-    vectors are Adam's."""
+class AdEMAMix(Wrapper):
+    """(m_hat + alpha m2) / (sqrt(v_hat) + eps): the inner Adam-family step (`Elementwise.moments`) with the uncorrected
+    slow EMA m2 <- beta3 m2 + (1 - beta3) g added to its numerator. ``memory``: the slow EMA's memory in units of the
+    fast one's, 1 - beta3 = (1 - beta1) / memory, so beta3 runs on the first-moment clock (`ADEMAMIX_CLOCK`; the
+    paper's beta3 = 0.9999 at beta1 = 0.9 is 1000). ``warmup``: the paper's T_alpha = T_beta3 in steps (0: none;
+    `mixture`). The numerator stays linear in the gradients, so the rest is the inner's."""
+    inner: Elementwise = Elementwise()
     alpha: float = 5.0
     memory: float = 1000.0
     warmup: int = 0
-    memory_class: MemoryClass = MemoryClass.SLOW
-    executable = True
-    entrywise = True
-    structure = Structure.SIGN
-    second_moment_normalised = True
-    output_homogeneity = (1, -1)
-    damping_homogeneity = (0, 1)
-    stationary_response_degree = 0
+    own_assumptions = (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND)
+    null_from_start = False     # the slow EMA's first steps are not in Adam's early-step model
+    early_steps_model = False
 
     def __post_init__(self):
-        try:
-            object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
-        except ValueError:
-            raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
+        if not (isinstance(self.inner, Elementwise) and self.inner.damped):
+            raise ValueError(f"AdEMAMix over {self.inner.name}: the slow EMA is added to an Adam-family numerator")
         if self.memory < 1 or self.warmup < 0:
             raise ValueError(f"AdEMAMix memory {self.memory} (>= 1: the slow EMA) and warmup {self.warmup} (>= 0)")
 
     @property
     def name(self):
-        return "ademamix"
+        return "ademamix" if self.inner.name == "adam" else f"ademamix_{self.inner.name}"
 
     @classmethod
     def variants(cls):
         return (cls(),)
-
-    @property
-    def _adam(self) -> Elementwise:
-        return Elementwise(memory_class=self.memory_class)
-
-    @property
-    def assumes(self):
-        return self._adam.assumes + (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND)
-
-    def assumptions_for(self, first_update):
-        return self._adam.assumptions_for(first_update) + (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND)
-
-    def entry(self, g, fi, fo):
-        return ONE          # degree 0: the numerator is linear in the gradients, sqrt(v) + eps of degree 1
-
-    def eps(self, g, fi, fo):
-        return self._adam.eps(g, fi, fo)        # added to Adam's sqrt(v_hat)
-
-    def below_damping_degree(self):
-        return 1
-
-    def vectors(self):
-        return self
-
-    def action_ratio(self, law):
-        return self._adam.action_ratio(law)
 
     def mixture(self, t: int, beta1: float) -> tuple[float, float]:
         """(alpha_t, beta3_t) at step t: the paper's schedulers over ``warmup`` steps, alpha_t = alpha min(t / T, 1)
@@ -118,35 +82,32 @@ class AdEMAMix(Transform):
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
-        b1, b2 = betas
-        alpha, b3 = self.mixture(t, b1)
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
+        self._executed()
+        alpha, b3 = self.mixture(t, betas[0])
+        numerator, divisor = self.inner.moments(g, state.setdefault("inner", {}), betas, eps)
+        if "slow" not in state:
             state["slow"] = torch.zeros_like(g)
-            state["v"] = torch.zeros_like(g)
-        state["m"].mul_(b1).add_(g, alpha=1 - b1)
         state["slow"].mul_(b3).add_(g, alpha=1 - b3)
-        state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-        m_correction = _bias_correction(state, "m", b1)
-        v_correction = _bias_correction(state, "v", b2)
-        return (state["m"] / m_correction + alpha * state["slow"]) / ((state["v"] / v_correction).sqrt() + eps)
+        return (numerator + alpha * state["slow"]) / divisor
+
+    def early_steps(self, betas):
+        return None
 
     def momentum_filter(self, betas):
         alpha, b3 = self.mixture(self.warmup, betas[0])     # stationary: past the warmup
-        return Filter.ema(betas[0]) + Filter.ema(b3).scaled(alpha)
-
-    def correlation_map(self, rows, cols):
-        return _linear_map(rows, cols)
+        return self.inner.momentum_filter(betas) + Filter.ema(b3).scaled(alpha)
 
 
 @dataclass(frozen=True)
-class Corrected(Transform):
+class Corrected(Wrapper):
     """The inner transform run on MARS-approx's corrected gradient c_t = (1 + gain) g_t - gain g_{t-1}: its filter is
-    the inner's convolved with (1 + gain, -gain), every exponent the inner's (`MARS_APPROXIMATE`). MARS-AdamW is
+    the inner's convolved with (1 + gain, -gain), the rest the inner's (`MARS_APPROXIMATE`). MARS-AdamW is
     Corrected(Elementwise()) (its second moment is of c_t too), MARS-Lion Corrected(Elementwise(damped=False)) at
     betas (beta1, beta1). ``gain``: the paper's gamma beta1 / (1 - beta1), here its gamma = 0.025 at beta1 = 0.95."""
     inner: Transform = Elementwise()
     gain: float = 0.475
+    own_assumptions = (MARS_APPROXIMATE,)
+    early_steps_model = False
 
     @property
     def name(self):
@@ -158,43 +119,22 @@ class Corrected(Transform):
 
     @property
     def null_from_start(self):
-        # the prefilter is linear: exact from step 0 when the inner's null is, unless that rests on an early-step model
-        # of the inner's own state on raw gradients (Adam's `early_steps`), which does not hold on c_t
-        return self.inner.null_from_start and type(self.inner).early_steps is Transform.early_steps
+        # the prefilter is linear: exact from step 0 when the inner's null is, unless that rests on a model of the
+        # inner's first steps on white gradients (`early_steps_model`), which c_t is not
+        return self.inner.null_from_start and not self.inner.early_steps_model
 
-    @property
-    def assumes(self):
-        return self.inner.assumes + (MARS_APPROXIMATE,)
-
-    def assumptions_for(self, first_update):
-        return self.inner.assumptions_for(first_update) + (MARS_APPROXIMATE,)
-
-    def vectors(self):
-        return dataclasses.replace(self, inner=self.inner.vectors())
-
-    def transposed(self):
-        return dataclasses.replace(self, inner=self.inner.transposed())
-
-    def resolved(self, geometry):
-        return dataclasses.replace(self, inner=self.inner.resolved(geometry))
+    def early_steps(self, betas):
+        return None
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        self._executed()
         previous = state.get("previous")
         corrected = (1 + self.gain) * g if previous is None else (1 + self.gain) * g - self.gain * previous
         state["previous"] = g.clone()
-        return self.inner.execute(corrected, state.setdefault("inner", {}), t, betas, eps, weight=weight)
+        return self._inner_step(corrected, state, t, betas, eps, weight)
 
     def momentum_filter(self, betas):
         return self.inner.momentum_filter(betas).convolved((1 + self.gain, -self.gain))
 
-
-# c_t's entries have the gradient's exponent (O(1) taps), so every rule and the direction's map are the inner's
-for _name in ("executable", "entrywise", "memory_class", "normalises_after_filter", "second_moment_normalised",
-              "output_homogeneity", "damping_homogeneity", "stationary_response_degree", "structure", "cap", "spectral"):
-    setattr(Corrected, _name, property(lambda self, _name=_name: getattr(self.inner, _name)))
-for _name in ("entry", "eps", "below_damping_degree", "action_ratio", "correlation_map", "null_map_sampler"):
-    setattr(Corrected, _name, lambda self, *args, _name=_name: getattr(self.inner, _name)(*args))
 
 ADEMAMIX = Chain(AdEMAMix(), "ademamix")
 MARS = Chain(Corrected(), "mars")

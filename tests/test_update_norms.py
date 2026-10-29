@@ -317,28 +317,35 @@ def test_frontier_assignments_derive_and_run():
 
 # ----- PostSecondMoment: NorMuon and AdaMuon -----------------------------------------------------------------------
 
-def _paper_step(g, state, beta, block, sign, eps=1e-8):
-    """NorMuon's Algorithm 1 (normuon main.tex:279-284) or AdaMuon's (adamuon sec/1.intro.tex:36-40) written out:
-    heavy-ball M (NorMuon's EMA differs by a scale Newton-Schulz removes), NS(M) or NS(Sign(M)), the zero-initialised
-    EMA of the squared entries (averaged over each row for NorMuon), O / (sqrt(V) + eps), times 0.2 sqrt(mn) / ||O||_F."""
+def _normuon_box(g, state, beta1=0.95, beta2=0.95, eps=1e-8):
+    """NorMuon's Algorithm 1 as written (normuon main.tex:279-284), the step per unit eta."""
     from tensor_engine.newton_schulz import orthogonalise
-    state["m"] = beta * state.get("m", torch.zeros_like(g)) + g
-    o = orthogonalise(state["m"].sign() if sign else state["m"], eps=eps)
-    square = o.square().mean(dim=1, keepdim=True) if block == "in" else o.square()
-    state["v"] = beta * state.get("v", torch.zeros_like(square)) + (1 - beta) * square
-    o = o / (state["v"].sqrt() + eps)
-    return 0.2 * math.sqrt(o.numel()) / o.norm() * o
+    state["m"] = beta1 * state.get("m", torch.zeros_like(g)) + (1 - beta1) * g                # L:279
+    o = orthogonalise(state["m"], eps=eps)                                                      # L:280, NS5
+    rows = o.square().mean(dim=1, keepdim=True)                                                 # mean_cols: one per row
+    state["v"] = beta2 * state.get("v", torch.zeros_like(rows)) + (1 - beta2) * rows           # L:281
+    o = o / (state["v"].sqrt() + eps)                                                           # L:282-283, ExpandRows
+    return 0.2 * math.sqrt(o.numel()) / o.norm() * o                                            # L:284
 
 
-@pytest.mark.parametrize("chain, block, sign", [(NORMUON, "in", False), (ADAMUON, "entry", True)],
-                         ids=["normuon", "adamuon"])
-def test_executed_normuon_and_adamuon_are_the_published_algorithms(chain, block, sign):
+def _adamuon_box(g, state, beta=0.95, eps=1e-8):
+    """AdaMuon's algorithm as written (adamuon sec/1.intro.tex:36-40), the step per unit eta."""
+    from tensor_engine.newton_schulz import orthogonalise
+    state["m"] = beta * state.get("m", torch.zeros_like(g)) + g                                 # L:36
+    o = orthogonalise(state["m"].sign(), eps=eps)                                               # L:37
+    state["v"] = beta * state.get("v", torch.zeros_like(o)) + (1 - beta) * o * o               # L:38
+    o = o / (state["v"].sqrt() + eps)                                                           # L:39
+    return 0.2 * math.sqrt(o.numel()) / o.norm() * o                                            # L:40
+
+
+@pytest.mark.parametrize("chain, box", [(NORMUON, _normuon_box), (ADAMUON, _adamuon_box)], ids=["normuon", "adamuon"])
+def test_executed_normuon_and_adamuon_are_the_published_algorithms(chain, box):
     gen = torch.Generator().manual_seed(3)
     transform, ours, paper = chain.transform, {}, {}
     for t in range(1, 6):
         g = torch.randn(24, 40, generator=gen, dtype=torch.double)
         u = transform.execute(g, ours, t, (0.9, 0.99), 1e-8)
-        assert torch.allclose(u, _paper_step(g, paper, 0.95, block, sign), rtol=1e-9, atol=1e-12)
+        assert torch.allclose(u, box(g, paper), rtol=1e-9, atol=1e-12)
         assert u.square().mean().sqrt().item() == pytest.approx(0.2)
 
 
@@ -349,7 +356,7 @@ def test_post_moment_rank_one_gradients_give_rank_one_steps():
     the step is no longer rank one: why the entrywise normaliser's rank cap is exact for Sign-Muon only."""
     gen = torch.Generator().manual_seed(5)
     rows, cols = 16, 24
-    inner = Orthogonal(rank="one", momentum=0.0, nesterov=False)
+    inner = Orthogonal(rank="one", momentum=0.0, form="heavy_ball")
     unsigned = PostSecondMoment(inner, "entry")
     states = {name: {} for name in ("normuon", "adamuon", "unsigned")}
     second = lambda m: (lambda s: (s[1] / s[0]).item())(torch.linalg.svdvals(m))
@@ -357,8 +364,8 @@ def test_post_moment_rank_one_gradients_give_rank_one_steps():
         a, b = torch.randn(rows, 1, generator=gen, dtype=torch.double), torch.randn(1, cols, generator=gen,
                                                                                       dtype=torch.double)
         g = a @ b
-        row = PostSecondMoment(inner, "in").execute(g, states["normuon"], t, (0.9, 0.99), 1e-12)
-        signed = PostSecondMoment(SignOrthogonal(rank="one", momentum=0.0, nesterov=False), "entry", beta=None).execute(
+        row = PostSecondMoment(inner, "rows").execute(g, states["normuon"], t, (0.9, 0.99), 1e-12)
+        signed = PostSecondMoment(SignOrthogonal(rank="one", momentum=0.0, form="heavy_ball"), "entry", beta=None).execute(
             g, states["adamuon"], t, (0.9, 0.99), 1e-12)
         free = unsigned.execute(g, states["unsigned"], t, (0.9, 0.99), 1e-12)
         outer = a.sign() @ b.sign()
@@ -397,7 +404,7 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
     matrix (momentum 0: M = G stays rank one)."""
     sizes = (32, 64, 128, 256)
     for rank, inner_slope, momentum in (("full", -0.5, 0.95), ("one", -1.0, 0.0)):
-        for block, sign in (("in", False), ("entry", True)):
+        for block, sign in (("rows", False), ("entry", True)):
             t = PostSecondMoment((SignOrthogonal if sign else Orthogonal)(rank=rank, momentum=momentum), block)
             entries, roots = _post_moment_sizes(t, rank, sizes)
             assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
@@ -410,7 +417,7 @@ def test_post_moment_shared_eps_exceeds_neither_damped_quantity(inner):
     """`POST_MOMENT_SHARED_DAMPING`: on every ray the shared eps is at most the root second moment (the inner's entry
     scale) and at most the inner's damped quantity, and equals the smaller (no smaller guard than needed). The
     gradient of a residual-branch hidden matrix, n^-1 L^-1, makes Muon's ||M||_F the smaller along depth."""
-    t = PostSecondMoment(inner, "in")
+    t = PostSecondMoment(inner, "rows")
     g, fan = Mono.of(width=-1, depth=-1), Mono.of(width=1)
     eps, own, damped = t.eps(g, fan, fan), inner.entry(g, fan, fan), inner.eps(g, fan, fan)
     assert eps.le(own) and eps.le(damped)
@@ -424,7 +431,7 @@ def test_sign_spreads_a_momentum_of_rank_one_gradients():
     stays rank one. Hence "auto" resolves Sign-Muon to "full" unless there is no momentum."""
     sizes = (32, 64, 128, 256)
     _, signed = _post_moment_sizes(PostSecondMoment(SignOrthogonal(rank="one"), "entry"), "one", sizes)
-    _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "in"), "one", sizes)
+    _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "rows"), "one", sizes)
     assert _slope(sizes, signed) > -0.6 and _slope(sizes, unsigned) == pytest.approx(-1.0, abs=0.05)
     geometry = param_geometry(mlp())["W_h1"]
     assert SignOrthogonal(rank="auto").resolved(geometry).rank == "full"
@@ -450,23 +457,23 @@ def test_post_moment_rules_and_settings():
     inner), the block swaps with the stored orientation, memory is fixed, vectors run Adam, Sign(M) refuses a
     growing rank, and the composites are registered under their names with their assumptions."""
     rank = Mono.of(seq=1)
-    assert PostSecondMoment(Orthogonal(rank=rank), "in").cap == rank
-    assert PostSecondMoment(Orthogonal(rank=rank), "in").structure == "flat"
+    assert PostSecondMoment(Orthogonal(rank=rank), "rows").cap == rank
+    assert PostSecondMoment(Orthogonal(rank=rank), "rows").structure == "flat"
     with pytest.raises(ValueError, match="rank-capped"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)
     with pytest.raises(ValueError):
         PostSecondMoment(block="row")
-    assert PostSecondMoment(block="in").transposed() == PostSecondMoment(block="out")
+    assert PostSecondMoment(block="rows").transposed() == PostSecondMoment(block="columns")
     assert PostSecondMoment().memory_class == "fixed" and PostSecondMoment().vectors() == Elementwise(memory_class="fixed")
     with pytest.raises(ValueError, match="incompatible memory"):
         PostSecondMoment(Elementwise()).memory_class
-    assert transform_named("muon_in_moment_rms") == NORMUON.transform
+    assert transform_named("muon_rows_moment_rms") == NORMUON.transform
     assert transform_named("sign_muon_entry_moment_rms") == ADAMUON.transform
     full = PostSecondMoment(SignOrthogonal())
     assert SIGN_FULL_RANK in full.assumes and ENTRY_MOMENTS_SPREAD in full.assumes
-    assert BLOCK_MOMENTS_COMPARABLE in PostSecondMoment(block="in").assumes
+    assert BLOCK_MOMENTS_COMPARABLE in PostSecondMoment(block="rows").assumes
     assert POST_MOMENT_SHARED_DAMPING in NORMUON.transform.assumes
     aligned = PostSecondMoment(Orthogonal(rank="one")).assumes
     assert ENTRY_MOMENTS_SPREAD not in aligned and ENTRY_REWEIGHT_ALIGNED in aligned
@@ -474,7 +481,8 @@ def test_post_moment_rules_and_settings():
     assert PostSecondMoment(SignOrthogonal()).below_damping_degree() is None
     assert PostSecondMoment(Orthogonal()).below_damping_degree() == 1
     assert SignOrthogonal().damping_homogeneity == (0, 0) and not SignOrthogonal().spectral
-    assert Orthogonal(nesterov=False).momentum_filter(None) == Filter.geometric(1.0, 1.0, 0.95)
+    assert Orthogonal(form="heavy_ball").momentum_filter(None) == Filter.geometric(1.0, 1.0, 0.95)
+    assert Orthogonal(form="ema").momentum_filter(None) == Filter.ema(0.95)
 
 
 def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
@@ -483,7 +491,7 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     AdaMuon's (its Sign(M) is spread)."""
     graph = mlp()
     assert lrs(graph, NORMUON)["W_h1"] == lrs(graph, ADAM)["W_h1"] == -n
-    full = Chain(UnitRMS(PostSecondMoment(Orthogonal(), "in"), by="actual"))
+    full = Chain(UnitRMS(PostSecondMoment(Orthogonal(), "rows"), by="actual"))
     assert lrs(graph, full)["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"] == lrs(graph, ADAMUON)["W_h1"]
 
 
