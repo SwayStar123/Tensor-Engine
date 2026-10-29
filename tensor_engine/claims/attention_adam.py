@@ -5,7 +5,7 @@ from .core import Claim
 
 AREA = "AttentionAdam"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge",
-                "TensorEngine.Proofs.AttentionAdam.MomLim",
+                "TensorEngine.Proofs.AttentionAdam.Limit",
                 "TensorEngine.Proofs.AttentionAdam.PivotVanish",
                 "TensorEngine.Proofs.Programs.General.X.YLogistic")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -132,9 +132,9 @@ ATTENTION_ADAM_T_STEPS_EXECUTED = Claim(
                "executed op on its input, every event is its exact average over the rows (the outer averages of the "
                "rank-S Adam updates and the moments), and after t ≤ T steps the outputs and scores are the program's "
                "moments, the attention weights their causal softmax, Y_tp and v_t its rows, and (t < T) attendBackP "
-               "the moment ⟨gA_tp, V_tq⟩_n. The program's arrays (`Prog.W0`, `Prog.Htok`) are the weights; that they "
-               "have the iid N(0, 1) law is not formalized. The Lean update reads x/0 as 0 (torch's update when 1 − "
-               "β^t ≠ 0)."),
+               "the moment ⟨gA_tp, V_tq⟩_n. The program's arrays (`Prog.W0`, `Prog.Htok`) are the weights; the "
+               "network's own iid N(0, 1) initialization is `attention_adam_network_law`. The Lean update reads x/0 "
+               "as 0 (torch's update when 1 − β^t ≠ 0)."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) {{n : ℕ}}
@@ -220,6 +220,30 @@ ATTENTION_ADAM_LIMIT = Claim(
 """,
 )
 
+ATTENTION_ADAM_AVG_LIMIT = Claim(
+    name="attention_adam_avg_limit",
+    used_by="the infinite-width limit of the attention Adam program: the trained rows, not only the moments",
+    statement=("Probabilistic. Under `Prog.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
+               "tokens x_p and Lipschitz loss: every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the "
+               "executed NETWORK's fields (`Prog.netFld`: Q_tp, K_tp, V_tp, A_tp, Y_tp and v_t for t ≤ T, and n times "
+               "the backward signals ∂L/∂Y_tp, ∂L/∂A_tp, ∂L/∂V_tp, ∂L/∂Q_tp, ∂L/∂K_tp for t < T, `Prog.Fld.InRange`; "
+               "same run as `attention_adam_t_steps_executed`) converges in probability (n → ∞, the program's arrays "
+               "iid N(0, 1)) to its expectation over the limit rows (`Prog.fldR` at `Prog.uStar`, `Prog.zStar` of "
+               "`Prog.Ostar`, ξ ~ N(0, I_K)), e.g. the feature change ms(Q_tp − Q_0p). No pivot or rank hypothesis. "
+               "Not covered: test functions of degree > 1. Under the network's own iid initialization: "
+               "`attention_adam_network_law`."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
+  ∀ {{D : ℕ}} (sel : Fin D → {_P}.Fld × ℕ × Fin S), (∀ k, (sel k).1.InRange T (sel k).2.1) →
+  ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+  Programs.InProb.ToConst (M := {_P}.K S d T + 4)
+    (fun n Ws => (∑ i, f fun k => {_P}.netFld c T Ws (sel k).1 (sel k).2.1 (sel k).2.2 i) / n)
+    (∫ ξ, f (fun k => {_P}.fldR c (sel k).1 (sel k).2.1 (sel k).2.2 ({_P}.uStar c T ({_P}.Ostar c T) ξ)
+      ({_P}.zStar c T ({_P}.Ostar c T) ξ)) ∂(Programs.stdPi ({_P}.K S d T)))
+""",
+)
+
 ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
     name="attention_adam_step1_output_sign",
     used_by="a sign law of the limit of `attention_adam_limit` (the step-1 output at position 0)",
@@ -269,5 +293,5 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
 CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
           ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-          ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_STEP1_OUTPUT_SIGN,
-          ATTENTION_ADAM_STEP1_PIVOT_VANISHES)
+          ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_AVG_LIMIT,
+          ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP1_PIVOT_VANISHES)

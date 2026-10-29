@@ -5,6 +5,7 @@ import TensorEngine.Proofs.NetLaw.NormNet
 import TensorEngine.Proofs.NetLaw.AdamBatch
 import TensorEngine.Proofs.NetLaw.Batch
 import TensorEngine.Proofs.NetLaw.MuonBatch
+import TensorEngine.Proofs.NetLaw.AttentionAdam
 import TensorEngine.Proofs.NormAdam.Eps0
 import TensorEngine.Proofs.AdamRelu.Cfg
 
@@ -311,5 +312,27 @@ def netsor_relu_mlp_t_steps_network_law_identity : Prop :=
             (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
               (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.outIdx T t) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tPsi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ)
           ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
+
+/-- The conclusions of `attention_adam_limit` and `attention_adam_avg_limit` under the iid NETWORK law: W_Q, W_K, W_V, W_O (n × n), the embedding U (n × d; tokens H_p = Σ_c x_pc u_c, `AttentionAdam.Prog.attnTok`) and the readout v (n) independent with iid N(0, 1) entries (`GenX.attnLawD`) and zero Adam moments, trained by t ≤ T steps of the same μP Adam run (`AttentionAdam.Prog.netRun`). Same hypothesis (`Prog.Reg c`; no pivot condition). Then the outputs, scores and attention weights (t ≤ T) and attendBackP (t < T) converge in probability to their limits, and every degree-1 pseudo-Lipschitz average of the fields (`Prog.fldW`: Q, K, V, A, Y, v, and n times the backward signals for t < T) converges to its expectation over the limit rows.
+    Used by: the limits of `attention_adam_limit` and `attention_adam_avg_limit` for the network's own iid init. -/
+def attention_adam_network_law_identity : Prop :=
+  ∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
+    (∀ t ≤ T,
+      (∀ p, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nF (Programs.AttentionAdam.Prog.netRun c θ t).weights (Programs.AttentionAdam.Prog.attnTok c.x θ) p
+        - Programs.AttentionAdam.Prog.momLim c T (.fm t p)|}) Filter.atTop (nhds 0)) ∧
+      (∀ p q, ∀ ε : ℝ, 0 < ε →
+        Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nSc (Programs.AttentionAdam.Prog.netRun c θ t).weights (Programs.AttentionAdam.Prog.attnTok c.x θ) p q
+        - Programs.AttentionAdam.Prog.momLim c T (.sc t p q)|}) Filter.atTop (nhds 0)) ∧
+      (∀ p q, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.nP (Programs.AttentionAdam.Prog.netRun c θ t).weights (Programs.AttentionAdam.Prog.attnTok c.x θ) p q
+        - Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c T (.sc t p k)) q|}) Filter.atTop (nhds 0)) ∧
+      (t < T → ∀ p q, ∀ ε : ℝ, 0 < ε →
+        Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |Programs.AttnNet.bPm c.dl (Programs.AttentionAdam.Prog.netRun c θ t).weights (Programs.AttentionAdam.Prog.attnTok c.x θ) p q
+        - Programs.AttentionAdam.Prog.momLim c T (.dp t p q)|}) Filter.atTop (nhds 0))) ∧
+    ∀ {D : ℕ} (sel : Fin D → Programs.AttentionAdam.Prog.Fld × ℕ × Fin S), (∀ k, (sel k).1.InRange T (sel k).2.1) →
+      ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {θ | ε ≤ |(∑ i, f fun k =>
+          Programs.AttentionAdam.Prog.fldW c (Programs.AttentionAdam.Prog.netRun c θ (sel k).2.1).weights (Programs.AttentionAdam.Prog.attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n
+        - ∫ ξ, f (fun k => Programs.AttentionAdam.Prog.fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (Programs.AttentionAdam.Prog.uStar c T (Programs.AttentionAdam.Prog.Ostar c T) ξ)
+          (Programs.AttentionAdam.Prog.zStar c T (Programs.AttentionAdam.Prog.Ostar c T) ξ)) ∂(Programs.stdPi (Programs.AttentionAdam.Prog.K S d T))|}) Filter.atTop (nhds 0)
 
 end TensorEngine

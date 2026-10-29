@@ -141,4 +141,9 @@ theorem muon_mlp_t_steps_network_law_identity_holds : muon_mlp_t_steps_network_l
   exact ⟨Programs.GenX.Muon.muon_out_limit_netLaw ha hd hdB hl hε hτ ht,
     fun k φ hφ => Programs.GenX.Muon.muon_avg_netLaw ha hd hdB hl hε hτ ht k hφ⟩
 
+theorem attention_adam_network_law_identity_holds : attention_adam_network_law_identity := by
+  intro S d c T hc
+  exact ⟨fun t ht => Programs.AttentionAdam.Prog.limits_netLaw hc t ht,
+    fun sel hsel f L hf => Programs.AttentionAdam.Prog.avg_netLaw hc sel hsel hf⟩
+
 end TensorEngine
