@@ -877,8 +877,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch
        (fixed B): alignment under the input-span spread $\psi_V$, step-1 attainment iff the aggregated cotangent is
        $\Theta(1)$ on a fixed energy share. Open: trained nonvanishing $P(Z^{g_T}\ne0)>0$ (M1; M2 reduces to the newest
-       readout update, missing lemma in the note); deriving the Kronecker / Orthogonal case (stated); growing B; the
-       gain-only GPU sweep (JUPITER Slurm bundle).
+       readout update, missing lemma in the note); growing B; the gain-only GPU sweep (JUPITER Slurm bundle). The
+       spectral cases are derived (note §5): Muon's attainment is entailed by its input capture.
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
       measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22). A held-out

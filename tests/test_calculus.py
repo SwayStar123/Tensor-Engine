@@ -394,8 +394,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated
                      if s not in primitive | capture and not s.name.startswith(BROADCAST_MEAN_PREFIX))
 
-    assert transforms(MUON) == (*orthogonal, ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
-                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                                ATTAINED_STEP_MAGNITUDE)
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                                    POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
@@ -404,9 +404,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
 
 
 def test_attained_step_magnitude_follows_the_damping_not_the_transform():
-    """Every parameter whose selected update is damped rests on its damped step size being attained, also when the step
-    is normalised afterwards (sphere, update RMS) or grafted; an undamped update (SGD, sign, Lion, DUAL's sign kind) does
-    not."""
+    """A parameter whose selected update is damped rests on its damped step size being attained, also when the step is
+    normalised afterwards (sphere, update RMS) or grafted, unless an assumption its transform states already includes
+    it (Muon's input capture is about the executed, damped update); an undamped update (SGD, sign, Lion, DUAL's sign
+    kind) does not."""
     from tensor_engine import DUAL, SGD, Sphere
     from tensor_engine.calculus import Elementwise, Grafted
     from tensor_engine.model_zoo import models as M
@@ -417,15 +418,18 @@ def test_attained_step_magnitude_follows_the_damping_not_the_transform():
 
     small = mlp()
     every = set(small.params)
-    for optimizer in (ADAM, ADAFACTOR, MUON, SHAMPOO, SOAP, Sphere(ADAM), Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
-                      Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual"),
-                      Chain(Grafted(Elementwise(), Orthogonal()))):     # damping scales differ: no shared homogeneity
+    vectors = {name for name, p in small.params.items() if not p.is_matrix}
+    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, Sphere(ADAM),
+                      Chain(Grafted(Elementwise(), Orthogonal()))):     # Adam sizes the graft; no shared homogeneity
         assert attained(small, optimizer) == every, optimizer.name
+    for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"), Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "a")):
+        assert attained(small, optimizer) == vectors, optimizer.name      # the vectors run Adam
     for optimizer in (SGD, LION, Sphere(LION)):
         assert attained(small, optimizer) == set(), optimizer.name
     graph = M.deep_transformer(biases=True)
-    sign = {name for name, geometry in param_geometry(graph).items() if geometry.norm.kind == "sign"}
-    assert sign and attained(graph, DUAL) == {name for name, p in graph.params.items() if p.trainable} - sign
+    kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
+    assert {"sign", "spectral", "columns"} <= set(kinds.values())
+    assert attained(graph, DUAL) == {name for name, kind in kinds.items() if kind not in ("sign", "spectral")}
 
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():
     from tensor_engine import Graph

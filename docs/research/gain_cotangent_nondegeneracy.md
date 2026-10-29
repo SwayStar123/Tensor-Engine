@@ -145,14 +145,22 @@ $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 
 (A1) is not specific to gains: `tested-use noncancellation` is relative to the observed $\operatorname{rms}(U)$
 (`probes.tested_use_noncancellation`), so $\operatorname{rms}(U)$ attaining the lr was unstated for matrices too.
-`assumptions.ATTAINED_STEP_MAGNITUDE` ("attained step magnitude") states it: on coordinates of the normalisation basis
-carrying a fixed fraction of the energy the update acts on, the gradient is not below its damping and the momentum
-numerator does not cancel; otherwise the derived change is an upper bound only. `Optimizer.assumptions_for` states it
-for every parameter whose selected update is damped (`damping_homogeneity` not None: Adam, Adafactor, SOAP, Shampoo,
-Muon, DUAL's normalised kinds; not SGD, sign, Lion), so no transform lists it; each damps in its own normalisation basis
-(coordinates, rotated coordinates, Gram eigendirections, singular directions). A normalised step (`UnitRMS`, sphere)
-attains its total size by construction but still needs the energy-weighted part. `ADAM_STEP_BOUND.unattained` stays
-empty (it would make `non_lazy` unsatisfiable).
+`assumptions.ATTAINED_STEP_MAGNITUDE` ("attained step magnitude") states it: writing the update over its normalisation
+basis $B_k$, on elements carrying a fixed share of the input energy $\mathbb E\|B_kx\|^2$ they act on, the damped
+quantity is not below its damping and the numerator keeps a fixed share; otherwise the derived change is an upper
+bound only. `Optimizer.assumptions_for` states it when the selected transform `needs_attained_step`: it is damped
+(`damping_homogeneity`) and none of its own assumptions `entails` it; a graft needs it if either part does. A normalised
+step (`UnitRMS`, sphere) attains its total size by construction but still needs the energy share.
+`ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy` unsatisfiable).
 
-**Open:** deriving the spectral cases (which singular / eigen directions must carry the energy, and how this relates
-to `orthogonal saturated Newton-Schulz branch`); they are stated, not derived.
+**Spectral cases (derived).** Basis and condition per transform ($w$ the input-energy weight):
+- Muon, DUAL spectral: $u_jv_j^T$ with executed values $p^K(s_j/(\|M\|_F+\epsilon))$; attainment is
+  $\sum_jw_jp^K(\cdot)^2\ge c$, $w_j=v_j^TC_{in}v_j/\operatorname{tr}C_{in}$, i.e. the right singular vectors above the
+  Newton-Schulz crossover carry an energy share and $\epsilon\le C\|M\|_F$. That is $\kappa_{in}=\Theta(1)$ for the
+  executed update, so `orthogonal input-covariance capture` entails it and Muon does not state it again.
+  `orthogonal saturated Newton-Schulz branch` and `flat singular spectrum` are $\epsilon$-free and do not.
+- Shampoo: pairs $q_ip_j^T$; eigenvalues $\ge c\epsilon$ and $|q_i^T\hat mp_j|\ge c\lambda_i^{1/2}$ on pairs carrying a
+  share of $p_j^TC_{in}p_j$. At step 1 of the full-rank variant the damping part follows from `flat gradient spectrum`;
+  the momentum part does not, so it stays stated. SOAP: Adam's (A1) in the rotated basis; `damping_above_roundoff`
+  bounds $\epsilon/\|G\|_F$ from below, this from above. DUAL columns / rows: per-vector $\|m\|/(\|m\|+\epsilon)$ on
+  columns / rows carrying an input-energy share (token frequency for a lookup).

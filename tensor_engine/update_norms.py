@@ -104,8 +104,8 @@ class UnitRMS(Transform):
         return self.inner.damping_homogeneity
 
     @property
-    def damped(self):
-        return self.inner.damped
+    def needs_attained_step(self):
+        return self.inner.needs_attained_step
 
     @property
     def normalises_after_filter(self):
