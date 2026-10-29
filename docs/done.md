@@ -11,7 +11,7 @@
   (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
   fix is open.
 - **Null-calibrated particle-noise verdict (2026-10-25).** `compare(robust=K)`: K seed pairs at N and N/4, a Student t
-  at about family-wise ALPHA against "a resolved term" (`nulltest.particle_dominated`); replaces the 1.4x cutoff
+  at nominal family-wise ALPHA against "a resolved term" (`nulltest.particle_dominated`); replaces the 1.4x cutoff
   everywhere. Level measured at a shipped-path boundary row: 2/60 at nominal 0.05. Replica seeds hash (seed, k)
   (`compare.replica_seed`), so runs at different seeds share no replica.
 - **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
