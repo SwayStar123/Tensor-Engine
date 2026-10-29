@@ -1,9 +1,9 @@
-/- Closeness of the executed and the ideal NormAdam programs, row quantity by row quantity: the setting
-   (as `AdamMlp.CloseBase`).
+/- Closeness of the executed and the ideal NormAdam programs, row quantity by row quantity: the setting (an instance
+   of `GenX.FrozenClose`, as `AdamMlp.CloseBase`).
 
-   A row functional q is evaluated on the executed rows (`eq`) and the ideal rows (`iq`); `CQ q` says they are close
-   in mean square. The moment events μ_t, f_t, τ_t (event e, hosted by instruction e + 2) are the executed / ideal
-   averages `momE` / `momI` of that instruction's moment summand; the executed event is `momE` (`aZ_mom`), the
+   `CQ q`: q is close on the executed and the frozen ideal rows (`GenX.RowClose`); the ideal rows obey the LLN for row
+   functionals (`rowsLLN`). The moment events μ_t, f_t, τ_t (event e, hosted by instruction e + 2) are the executed /
+   ideal averages `momE` / `momI` of that instruction's moment summand; the executed event is `momE` (`aZ_mom`), the
    frozen ideal event is the limit moment m* (`idZ_mom`), and `momI` converges (`momI_lim`). The outer events are
    close once the row coordinates they read are (`close_fwd_event`, `close_bwd_event`). -/
 import Mathlib.Probability.Moments.Basic
@@ -27,7 +27,8 @@ abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K T + 1) := fun 
 abbrev iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K T + 1) := fun _ Ws i => q (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)
 
 /-- The executed and the ideal values of q are close in mean square. -/
-def CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop := Close (eq c T q) (iq c T Fs Gs q)
+abbrev CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
+  RowClose (fun _ Ws => aA c T Ws) (fun _ Ws => aZ c T Ws) (fun _ Ws => idA c T Fs Gs Ws) (fun _ Ws => idZ c T Fs Gs Ws) q
 
 /-- The executed and the ideal averages of the moment summand of instruction k. -/
 def momE (k : ℕ) : RV (K T + 1) := fun n Ws => (∑ l, psiRow c k (aA c T Ws l) (aZ c T Ws l)) / n
@@ -150,85 +151,34 @@ lemma genPL_rowG (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z => rowG c t u z
 
 end Gen
 
-
-/-! ### Control of the ideal side -/
+/-- The ideal rows obey the LLN for row functionals. -/
+lemma rowsLLN (hc : Reg c) (T : ℕ) (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
+    RowsLLN (fun _ Ws => idA c T Fs Gs Ws) (fun _ Ws => idZ c T Fs Gs Ws) (uStar c T Fs Gs) (zStar c T Fs Gs) :=
+  ⟨ideal_rows_lln hc T hF hG, plx_uStar hc T hF hG, plx_zStar hc T hF hG⟩
 
 section Ideal
 
 variable (hc : Reg c) (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs)
 include hc hF hG
 
-lemma ideal_lln1 (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) {f : ℝ → ℝ}
-    (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f (iq c T Fs Gs q n Ws i)) / n)
-      (∫ ξ, f (q (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T))) := by
-  obtain ⟨L, p, hpl⟩ := hf.pl
-  exact ideal_rows_lln hc T hF hG (fun _ : Fin 1 => q) (fun _ => hq)
-    (fun v => f (v 0)) hpl
-
-lemma msBdd_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : MsBdd (iq c T Fs Gs q) :=
-  (ideal_lln1 hc hF hG q hq (f := fun x => x ^ 2) (by
-    simpa [sq] using (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))).bdd
-
-lemma bdd4_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : Bdd4 (iq c T Fs Gs q) :=
-  (ideal_lln1 hc hF hG q hq (f := fun x => x ^ 4) (by
-    have h := ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1))).mul
-      ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))
-    refine LocPL.congr (fun _ v => ?_) h
-    ring)).bdd
-
 /-- The ideal average of the moment summand of instruction k converges to its limit moment. -/
 lemma momI_lim (k : ℕ) : ToConst (momI c T Fs Gs k)
     (∫ ξ, psiRow c k (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K T))) :=
-  ideal_lln1 hc hF hG (fun u z => psiRow c k u z) (genPL_psiRow hc k) (f := id) (plx_coord 0)
+  (rowsLLN hc T hF hG).toConst_avg (genPL_psiRow hc k)
 
 /-! ### The outer events -/
 
 lemma close_fwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
     (hR : ∀ d : Fin (t + t + 1), CQ c T Fs Gs fun u z => rowF c t u z d) :
-    CQ c T Fs Gs fun _ z => z (5 * t + 1) := by
-  obtain ⟨L, B, hL, hB, hQ⟩ := AdamMlp.QF_lipT hc.adam t
-  have h1 := close_outer (R := fun n Ws i => rowF c t (aA c T Ws i) (aZ c T Ws i))
-    (R' := fun n Ws i => rowF c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) hL hB hQ hR
-    (fun d => msBdd_iq hc hF hG (fun u z => rowF c t u z d) (genPL_rowF hc t d))
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiF_pl hc T hF hG t)
-  obtain ⟨B', L', -, hreg⟩ := AdamMlp.regular_QF hc.adam t
-  have h2 := Outer.outer_lln (stdPi (K T)) (PhiF c T Fs Gs t) hcont.measurable.aemeasurable hmom
-    (fun n Ws i => rowF c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG (fun d u z => rowF c t u z d)
-      (fun d => genPL_rowF hc t d) f hf ε hε) (AdamMlp.QF c.adam t) hreg
-  have e1 : eq c T (fun _ z => z (5 * t + 1)) = fun (n : ℕ) Ws i =>
-      (∑ j, AdamMlp.QF c.adam t (rowF c t (aA c T Ws i) (aZ c T Ws i)) (rowF c t (aA c T Ws j) (aZ c T Ws j))) / n := by
-    funext n Ws i; exact aZ_fwd' Ws i t
-  have e2 : iq c T Fs Gs (fun _ z => z (5 * t + 1)) = fun n Ws i => Outer.outerLim (stdPi (K T))
-      (PhiF c T Fs Gs t) (AdamMlp.QF c.adam t) (rowF c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) := by
-    funext n Ws i; exact idZ_fwd hcons Ws i t
-  unfold CQ
-  rw [e1, e2]
-  exact AdamMlp.close_trans h1 h2
+    CQ c T Fs Gs fun _ z => z (5 * t + 1) :=
+  (rowsLLN hc T hF hG).outer_close (genPL_rowF hc t) hR (AdamMlp.QF_lipT hc.adam t) (AdamMlp.regular_QF hc.adam t)
+    (fun _ Ws i => aZ_fwd' Ws i t) fun _ Ws i => idZ_fwd hcons Ws i t
 
 lemma close_bwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
     (hR : ∀ d : Fin (t + t + 1), CQ c T Fs Gs fun u z => rowG c t u z d) :
-    CQ c T Fs Gs fun _ z => z (5 * t + 3) := by
-  obtain ⟨L, B, hL, hB, hQ⟩ := AdamMlp.QG_lipT hc.adam t
-  have h1 := close_outer (R := fun n Ws i => rowG c t (aA c T Ws i) (aZ c T Ws i))
-    (R' := fun n Ws i => rowG c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) hL hB hQ hR
-    (fun d => msBdd_iq hc hF hG (fun u z => rowG c t u z d) (genPL_rowG hc t d))
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiG_pl hc T hF hG t)
-  obtain ⟨B', L', -, hreg⟩ := AdamMlp.regular_QG hc.adam t
-  have h2 := Outer.outer_lln (stdPi (K T)) (PhiG c T Fs Gs t) hcont.measurable.aemeasurable hmom
-    (fun n Ws i => rowG c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG (fun d u z => rowG c t u z d)
-      (fun d => genPL_rowG hc t d) f hf ε hε) (AdamMlp.QG c.adam t) hreg
-  have e1 : eq c T (fun _ z => z (5 * t + 3)) = fun (n : ℕ) Ws i =>
-      (∑ j, AdamMlp.QG c.adam t (rowG c t (aA c T Ws i) (aZ c T Ws i)) (rowG c t (aA c T Ws j) (aZ c T Ws j))) / n := by
-    funext n Ws i; exact aZ_bwd' Ws i t
-  have e2 : iq c T Fs Gs (fun _ z => z (5 * t + 3)) = fun n Ws i => Outer.outerLim (stdPi (K T))
-      (PhiG c T Fs Gs t) (AdamMlp.QG c.adam t) (rowG c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) := by
-    funext n Ws i; exact idZ_bwd hcons Ws i t
-  unfold CQ
-  rw [e1, e2]
-  exact AdamMlp.close_trans h1 h2
+    CQ c T Fs Gs fun _ z => z (5 * t + 3) :=
+  (rowsLLN hc T hF hG).outer_close (genPL_rowG hc t) hR (AdamMlp.QG_lipT hc.adam t) (AdamMlp.regular_QG hc.adam t)
+    (fun _ Ws i => aZ_bwd' Ws i t) fun _ Ws i => idZ_bwd hcons Ws i t
 
 end Ideal
 
