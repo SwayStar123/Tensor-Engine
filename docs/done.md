@@ -2,7 +2,7 @@
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
-  `rulelang.lean.UNMODELLED_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
+  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
   through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
   with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window

@@ -438,7 +438,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
       - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
         reads both parts in its one propagated channel and takes the alternative of a branch on the grown-map channel
-        (decision B, `rulelang.lean.UNMODELLED_CHANNELS`; closing it is P0.8.4 (A));
+        (decision B, `rulelang.lean.LEAN_CHANNELS`; closing it is P0.8.4 (A));
       - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
@@ -734,6 +734,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
        extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
        DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
+       Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
+       only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
        rejects (Dynamo keeps the computation).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through

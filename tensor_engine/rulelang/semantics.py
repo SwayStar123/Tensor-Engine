@@ -106,8 +106,10 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
 
 def _eval_Acting(node, env) -> list:
     to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
-    return [t for i, terms in _components(node.e, env)
-            for t in rules.route(env.ctx, terms, to_init if i in node.init else to_grown if i in node.grown else None)]
+    out = []
+    for i, terms in _components(node.e, env):
+        out += rules.route(env.ctx, terms, to_init if i in node.init else to_grown if i in node.grown else None)
+    return out
 
 
 def holds(cond: Cond, env) -> bool:

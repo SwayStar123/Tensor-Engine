@@ -1282,7 +1282,8 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
 def test_every_rule_set_branch_is_exercised():
     """The rule sets' own branches (`rulelang`: each `If` arm, each `Case` alternative) run while the queries' expected
     answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
-    rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them."""
+    rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them. Only the
+    arms the model reads count."""
     from tensor_engine.rulelang.lean import arms, rule_sets
     from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
     owners: dict = {}
@@ -1291,7 +1292,9 @@ def test_every_rule_set_branch_is_exercised():
             names, _ = owners.get((direction, node, arm), ((), text))
             owners[direction, node, arm] = (names + (name,), text)
     labels = {key: ("/".join(names), key[0], text, key[2]) for key, (names, text) in owners.items()}
-    taken = {key[1:] for key in _attribute_corpus()[4]}
+    # Python also runs the branches on a channel the model does not have (`lean_view`), which Lean does not read
+    python_only = {key[1:] for rs in rule_sets() for key in set(arms(rs, view=lambda n: n)) - set(arms(rs))}
+    taken = {key[1:] for key in _attribute_corpus()[4]} - python_only
     assert taken <= set(labels)
     missing = {labels[key] for key in set(labels) - taken}
     unlisted = sorted(missing - set(UNEXERCISED_RULE_ARMS))

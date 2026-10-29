@@ -20,11 +20,9 @@ def _per_statistic(op, t, reduce):
     """``reduce(t, axes)`` (keepdim) over the entries of each statistic of ``t`` (shaped as the executed input, its
     group split (`Reduction.split`) unflattened), broadcast back to ``t``'s shape."""
     reduction = op.attrs["over"]
-    axes, split = reduction.executed(t.dim()), reduction.split(t.dim())
-    if split is None:
-        return reduce(t, axes).expand(t.shape)
     from ..torch_ops import per_group
-    return per_group(t, axes, split, lambda grouped, shifted: reduce(grouped, shifted).expand(grouped.shape))
+    return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()),
+                     lambda grouped, axes: reduce(grouped, axes).expand(grouped.shape))
 
 
 def couples_slots(op) -> bool:

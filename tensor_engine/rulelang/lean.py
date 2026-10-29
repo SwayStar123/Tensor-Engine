@@ -38,28 +38,39 @@ def _fold(op: str, parts: tuple, names: dict, empty: str | None = None) -> str:
     return out
 
 
-# decision B (docs/formalization.md "Depth coherence gap"): the Lean model has one propagated channel, so a branch that
-# needs the grown-map channel is generated as its alternative
-UNMODELLED_CHANNELS = ("prop_grown",)
+# the change channels the Lean model has (`Rules/Delta.lean`, `Rules/Sweep.lean`): one propagated channel, decision B
+# (docs/formalization.md "Depth coherence gap"); a condition is read on these only
+LEAN_CHANNELS = ("shared", "local", "prop", "noise", "example_noise", "deviation")
 
 
-def unmodelled(c) -> bool:
-    """Whether the condition needs a channel the Lean model does not have (it never holds there)."""
-    if isinstance(c, StrIn):
-        return isinstance(c.s, Str) and c.s.name == "channel" and set(c.values) <= set(UNMODELLED_CHANNELS)
-    return isinstance(c, And) and (unmodelled(c.a) or unmodelled(c.b))
+def lean_holds(c) -> bool | None:
+    """Whether ``c`` holds on every channel of the Lean model (True), on none (False), or depends (None)."""
+    if isinstance(c, StrIn) and isinstance(c.s, Str) and c.s.name == "channel":
+        modelled = set(c.values) & set(LEAN_CHANNELS)
+        return False if not modelled else True if modelled == set(LEAN_CHANNELS) else None
+    if isinstance(c, Not):
+        inner = lean_holds(c.c)
+        return None if inner is None else not inner
+    if isinstance(c, (And, Or)):
+        a, b = lean_holds(c.a), lean_holds(c.b)
+        absorbing = isinstance(c, Or)          # True absorbs an Or, False an And
+        if absorbing in (a, b):
+            return absorbing
+        return None if None in (a, b) else not absorbing
+    return None
 
 
 def lean_view(node):
-    """What the Lean model reads at ``node``: an `If` on an unmodelled channel is its alternative."""
-    while isinstance(node, If) and unmodelled(node.cond):
-        node = node.orelse
+    """What the Lean model reads at ``node``: an `If` whose condition is decided on its channels is the arm taken."""
+    while isinstance(node, If) and lean_holds(node.cond) is not None:
+        node = node.then if lean_holds(node.cond) else node.orelse
     return node
 
 
 def expr(n, names: dict | None = None) -> str:
     """The Lean `Expr` of a rule expression; ``names``: id of a node -> the Lean definition that stands for it."""
     names = names or {}
+    n = lean_view(n)
     if id(n) in names:
         return names[id(n)]
     if isinstance(n, Input):
@@ -95,8 +106,6 @@ def expr(n, names: dict | None = None) -> str:
         count = "none" if n.count is None else f"(some {n.count})"
         return f"(.term {expr(n.e, names)} {n.index} {count})"
     if isinstance(n, If):
-        if unmodelled(n.cond):
-            return expr(n.orelse, names)
         return f"(.ite {cond(n.cond, names)} {expr(n.then, names)} {expr(n.orelse, names)})"
     if isinstance(n, Case):
         cases = ".nil"
@@ -133,12 +142,19 @@ def expr(n, names: dict | None = None) -> str:
 
 
 def cond(c, names: dict | None = None) -> str:
+    if isinstance(c, (And, Or)):            # a side decided on the model's channels drops (the other decides)
+        neutral = isinstance(c, And)
+        if lean_holds(c.a) is neutral:
+            return cond(c.b, names)
+        if lean_holds(c.b) is neutral:
+            return cond(c.a, names)
     if isinstance(c, Absent):
         return f"(.absent {expr(c.e, names)})"
     if isinstance(c, Flag):
         return f"(.flag .{camel(c.name)})"
-    if isinstance(c, StrIn):
-        return f"(.strIn {str_(c.s)} [{', '.join(map(_string, c.values))}])"
+    if isinstance(c, StrIn):          # a channel read on the model's channels only
+        values = [v for v in c.values if not (isinstance(c.s, Str) and c.s.name == "channel") or v in LEAN_CHANNELS]
+        return f"(.strIn {str_(c.s)} [{', '.join(map(_string, values))}])"
     if isinstance(c, Le):
         return f"(.le {expr(c.a, names)} {expr(c.b, names)})"
     if isinstance(c, Not):
@@ -166,15 +182,15 @@ def rule_sets() -> list[RuleSet]:
     return sets
 
 
-def arms(rs: RuleSet) -> dict[tuple, tuple]:
-    """Every branch arm of ``rs``, per direction: (rule set, direction, id of the `If` or `Case`, arm) as
-    `semantics.record_branches` records it -> (rule set, direction, label, arm), the label being the Lean text of the
-    condition (numbered when it repeats within the direction)."""
+def arms(rs: RuleSet, view=lean_view) -> dict[tuple, tuple]:
+    """Every branch arm of ``rs`` the Lean model reads (through ``view``), per direction: (rule set, direction, id of
+    the `If` or `Case`, arm) as `semantics.record_branches` records it -> (rule set, direction, label, arm), the label
+    being the Lean text of the condition (numbered when it repeats within the direction)."""
     out = {}
     for direction, roots in rs.roots():
         seen: dict = {}
         for root in roots:
-            for node in walk(root):
+            for node in walk(root, view):
                 if isinstance(node, (If, Case)) and (rs.name, direction, id(node)) not in seen:
                     text = cond(node.cond) if isinstance(node, If) else f"case {str_(node.s)}"
                     count = sum(t == text for t in seen.values()) + 1

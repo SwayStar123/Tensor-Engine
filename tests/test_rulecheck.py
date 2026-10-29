@@ -49,9 +49,7 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce"}
-# FORCED_RESPONSE_NEAR_IDENTITY: residual's grown-map branch; the model has no grown-map channel, so the generated rule
-# takes its alternative (decision B, `rulelang.lean.UNMODELLED_CHANNELS`; docs/formalization.md "Depth coherence gap")
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "FORCED_RESPONSE_NEAR_IDENTITY"}
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
@@ -168,9 +166,13 @@ def test_unitrms_transform_gate_rejects_zero_symbolic_entries(monkeypatch):
 def _modelled_claims() -> set[str]:
     """The claims the modelled kinds' rules and the shared helpers read."""
     from tensor_engine import activations, primitives, rules
+    from tensor_engine.rulelang.lean import lean_view
     used = set(rules.HELPER_CLAIMS)
     for kind in MODELLED_KINDS:
-        used |= set(primitives.PRIMITIVES[kind].claims)
+        p = primitives.PRIMITIVES[kind]
+        # a rule set's claims on branches the model's channels never take are Python's only (`lean_view`)
+        python_only = set() if p.rule_set is None else set(p.rule_set.claims()) - set(p.rule_set.claims(view=lean_view))
+        used |= set(p.claims) - python_only
     # act reads its activations' claims by name: leave out those only the activations the model does not cover read
     new_activations = NOT_YET_MODELLED_ACTIVATIONS
 

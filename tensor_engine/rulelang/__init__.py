@@ -154,7 +154,8 @@ class Fail(Expr):
 @dataclass(frozen=True, eq=False)
 class Require(Expr):
     """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}.
-    Lean, which reads exact exponents, requires e - bound at most one."""
+    Lean, which reads exact exponents, requires e - bound at most one (no rule it reads has a bound yet: residual's
+    grown-map row is on a channel it does not have)."""
     e: Expr
     why: str
     bound: Expr = Unit()        # one term
@@ -193,14 +194,17 @@ class Acting(Expr):
 
     def __post_init__(self):
         if isinstance(self.e, Cat):
-            count = len(self.e.parts)
+            count, what = len(self.e.parts), f"a Cat of {len(self.e.parts)}"
         elif isinstance(self.e, Claim) and self.e.present:
             from .. import claims
             count = len(getattr(claims, self.e.name).terms)
+            what = f"claim {self.e.name}, which has {count}"
         else:
             raise TypeError(f"Acting over {type(self.e).__name__}: a Cat or a present Claim")
-        if set(self.init) & set(self.grown) or not all(0 <= i < count for i in self.init + self.grown):
-            raise ValueError(f"Acting: init {self.init} and grown {self.grown} must be distinct components of {self.e}")
+        if set(self.init) & set(self.grown):
+            raise ValueError(f"Acting: components {set(self.init) & set(self.grown)} are both init and grown")
+        if not all(0 <= i < count for i in self.init + self.grown):
+            raise ValueError(f"Acting: init {self.init} and grown {self.grown} must be components of {what}")
 
 
 @dataclass(frozen=True, eq=False)
