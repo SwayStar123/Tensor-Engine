@@ -1,35 +1,21 @@
 """Decisions on the open rule findings (todo P2.13-15), each with a numeric check on the shipped path.
 
-1. softmax_derivative (rules.delta / rules.backward softmax, exponent v - keys in every regime): not a rule
-   error. For any scores, sum_k dS_k^2 <= (max_k p_k)^2 sum_k v_k^2 and >= (min_k p_k)^2 sum_k (v_k - vbar)^2,
-   so a bounded score range (|s_k - s_j| <= 2M) gives the -keys exponent with constants e^{+-4M}. The rule
-   assumes spread attention; sharp attention needs a score range growing like log K, which exponents do not
-   see (scores stay "O(1)" in exponent), and then the derivative is O(v), not O(v / K). Under sharp attention the
-   W_q / W_k lrs still hold (through attend: Cov_p, bounded by the aligned reading; Adam and SGD executed).
-2. contract backward at init (value_independence beta < 1): a stated assumption. The beta model is right
-   for repeated content (keys equal for repeated tokens, so dS repeats with them); a common part constant
-   over the keys is annihilated exactly by the softmax's zero row sums (the rule over-estimates by
-   T^((1 - beta)/2)); keys and values read from one input of width D give exactly dq_t = f W_k^T Cov_p(x) W_v g_t,
-   mean square (1 + T_eff / D) times the init reading's: missed once T_eff > D (narrowed: the training reading
-   bounds it; only gradient_scale=INIT derivations emit it, W_q's SGD lr / eps off by (T / D)^(1/2)).
-3. rms_norm_backward (the rule reads the bound mean(u^2)/(ms + eps)): exact in exponent. The deficit is the
-   radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
-   below 1 in training (flat in width on trained zoo transformers), never dominant in exponent, because the
-   tangential part is the gradient that trains everything before the norm. It fails only when a consumer reads
-   the output's magnitude at a higher order than its direction (a loss on the norm output itself): the engine then
-   over-estimates the input gradient, which is stable but not transfer-preserving (Adam eps too large, SGD lr too
-   small by the gap's power of width).
-- gain / lerp second-order terms (dx dw; dw db, dw da): carried (grown + dx, grown = mu). On the shipped path
-   they bind only at the learned logit scale (input n^-1/2, change 1); one engine Adam step pins it.
-- positions sum and batch noise: mean-loss step noise is one use's sigma / sqrt(P_eff); `sde.py`'s B^-1/2 is this
-  when the noise count per token is fixed (stated).
-- positions vs batch: positions grown with B count the SDE's B^1/2 twice (stated per token); SGD's +1/2 is sum-loss noise.
-- batch/token eps vs Complete(d)P: sqrt(v) ~ B^-1/2 with no D factor; their sqrt(D / B) is an underived table entry.
+1. Softmax derivative: the -keys exponent holds for a bounded score range; sharp attention (K_eff ~ O(1)) breaks the
+   per-entry reading, but through attend the change is a p-covariance bounded by the aligned reading, so the W_q / W_k
+   lrs hold (Adam and SGD). Stated in `SPREAD_ATTENTION`.
+2. Contract backward at init: the beta reading is exact for repeated content; keys and values read from one input of
+   width D add T_eff / D to the query gradient's mean square. The training reading bounds it; only
+   `gradient_scale=INIT` derivations emit it (stated in `Contract.assumes`).
+3. Norm backward reads the bound mean(u^2) / (ms + eps): exact in exponent unless a consumer reads the output's
+   magnitude at a higher order than its direction; then it over-estimates (stable, not transfer-preserving).
+4. Gain / lerp second-order terms are carried; they bind only at the learned logit scale.
+5. Positions sum and batch noise: the mean-loss step noise is one use's sigma / sqrt(P_noise), `sde`'s B^-1/2 with the
+   noise count per token fixed; a positions axis grown with B counts it twice (stated in `sde`).
+6. Batch / token eps: sqrt(v) ~ B^-1/2 with no D factor; Complete(d)P's sqrt(D / B) is an underived table entry.
+7. Concat part sizes: unequal parts conform; the backward's training term holds for SGD / Muon and over-estimates a
+   diluted part under Adam.
 CPU, float64, fixed seeds.
 """
-from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
-from tensor_engine.primitives.attend import attend
-
 import math
 from fractions import Fraction
 from functools import lru_cache
@@ -38,18 +24,21 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for, parameterize,
-                           rules as R, torch_ops)
+from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
+                           parameterize, rules as R, torch_ops, validate)
 from tensor_engine.assumptions import Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.gain import Gain
+from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.validate import conformance
 from tests import references as ref
 
 DT = torch.float64
@@ -63,7 +52,7 @@ def _gen(seed: int) -> torch.Generator:
     return torch.Generator().manual_seed(seed)
 
 
-# ----- 1. softmax derivative (and under sharp attention) ----------------------------------------------------------
+# ----- 1. softmax derivative (and under sharp attention) --------------------------------------------------------------
 
 def _softmax_vjp(s: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Backward map of causal_softmax for one batch of rows (torch autograd), (T, T) -> (T, T)."""
@@ -218,7 +207,7 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, name, monkeypatch):
     assert abs(_slope(_TS, spread[:, 1]) - (0.0 if optimizer is ADAM else 0.5)) < 0.2
 
 
-# ----- 2. contract backward at init -----------------------------------------------------------------------------
+# ----- 2. contract backward at init -----------------------------------------------------------------------------------
 
 def _uniform_ds(g: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Score gradient at constant scores (uniform causal attention) for output gradient g, values v."""
@@ -365,7 +354,7 @@ def test_shared_input_term_reaches_rules_only_under_the_init_reading(monkeypatch
             assert new == (old.min(old - shift) if read == "lr" else old.max(old + shift)), (old, new)
 
 
-# ----- 3. norm backward: radial fraction ------------------------------------------------------------------------
+# ----- 3. norm backward: radial fraction ------------------------------------------------------------------------------
 
 def _exact_over_bound(u: torch.Tensor, x: torch.Tensor, eps: float = 1e-12) -> float:
     """rms_norm_backward's exact mean(dx^2) over the rule's bound mean(u^2) / (ms + eps), summed over rows."""
@@ -521,7 +510,7 @@ def test_radial_loss_head_makes_the_engine_over_estimate():
         assert tangential < -0.5, (seed, tangential)
 
 
-# ----- gain / lerp second-order terms ---------------------------------------------------------------------------
+# ----- 4. gain / lerp second-order terms ------------------------------------------------------------------------------
 
 LOGIT_RATIOS = [1, 2, 4, 8]                        # d_model 32..256
 
@@ -584,7 +573,7 @@ def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
             assert all(r["dw/w"] < 0.1 for seed in runs for r in seed) and abs(_mean_slope(runs, "dw/w")) < 1e-6
 
 
-# ----- positions sum and batch noise --------------------------------------------------------------------------------
+# ----- 5. positions sum and batch noise -------------------------------------------------------------------------------
 
 _MLP = mlp(biases=False)
 _MLP_D = derive_for(_MLP, ADAM)
@@ -772,7 +761,7 @@ def test_sgd_first_step_position_sum_is_the_step_noise():
     assert abs(_slope(Ts, total) - 0.5) < 0.1, _slope(Ts, total)
 
 
-# ----- batch/token eps vs Complete(d)P -------------------------------------------------------------------------------
+# ----- 6. batch/token eps vs Complete(d)P -----------------------------------------------------------------------------
 
 def test_engine_eps_is_root_v_in_both_regimes():
     """eps follows the root second moment b: sigma B^-1/2 noise-dominated, |A| (no B or D) signal-dominated;
@@ -826,3 +815,120 @@ def test_adam_root_v_scales_with_batch_not_tokens():
         assert abs(shift(cells[1, 2], cells[2, 2], name) + 0.5) < 0.25, name
         assert abs(shift(cells[1, 1], cells[1, 2], name)) < 0.25, name
         assert abs(shift(cells[2, 1], cells[2, 2], name)) < 0.25, name
+
+
+# ----- 7. concat part sizes -------------------------------------------------------------------------------------------
+
+CONCAT_BASE = {"in": 16, "out": 16, "h": 32}
+CONCAT_RATIOS = (4, 16, 128)                                   # n = 128..4096
+
+
+class _SumShape(Shape):
+    """The concatenated dim "cat" at the sum of its parts' extents (one power law cannot state n + k)."""
+
+    def size(self, graph, dim_name):
+        size = super().size                     # zero-argument super() is not available inside the generator
+        return sum(size(graph, part) for part in ("h", "c")) if dim_name == "cat" else size(graph, dim_name)
+
+
+def _concat_graph(c_axes: dict, frozen: str | None) -> Graph:
+    """loss(W_out cat(relu(W_h x), W_c t)): a width part h next to a part c of size ``c_axes``."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c", **c_axes), "W_c")
+    g.loss(g.linear(g.concat([h, c], (g.dim("cat", width=1),), "y"), d_out, "W_out"))
+    if frozen is not None:
+        g.freeze(frozen)
+    return g
+
+
+def _concat_checks(monkeypatch, c_axes: dict, c_base: int, frozen=None) -> dict:
+    """`validate.conformance` (Adam) along width, by (quantity, name)."""
+    monkeypatch.setattr(validate, "Shape", _SumShape)
+    checks = conformance(_concat_graph(c_axes, frozen), ADAM, "width", ratios=CONCAT_RATIOS,
+                         base={**CONCAT_BASE, "c": c_base, "cat": CONCAT_BASE["h"] + c_base}, batch=4, seq=1, seeds=3)
+    return {(c.quantity, c.name): c for c in checks}
+
+
+@pytest.mark.parametrize("c_axes,c_base", [({"width": 1}, 32), ({"width": 1}, 8), ({}, 8)],
+                         ids=["equal", "quarter", "fixed"])
+def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
+    """Parts n and n (null), n and n/4, n and a fixed k (a conditioning embedding): forward, per-part gradients,
+    parameter gradients and one-step changes all at the engine's exponents."""
+    checks = _concat_checks(monkeypatch, c_axes, c_base)
+    assert {("grad", "hh"), ("grad", "W_c"), ("delta", "y")} <= set(checks)
+    assert [str(c) for c in checks.values() if c.exceeds(0.1)] == []
+
+
+def test_concat_dilution_is_size_weighted(monkeypatch):
+    """A trained fixed-size part next to a frozen width part: cat and its change are diluted to n^-1/2 (the
+    size-weighted mean square), where the max of the part scales would say 1; with the width part trained instead
+    (null) both readings agree."""
+    diluted = _concat_checks(monkeypatch, {}, 8, frozen="W_h")
+    null = _concat_checks(monkeypatch, {}, 8, frozen="W_c")
+    for key in (("forward", "y"), ("delta", "y")):
+        assert abs(diluted[key].engine + 0.5) < 1e-9 and abs(diluted[key].error) < 0.1
+        assert abs(diluted[key].measured) > 0.4               # the max-of-scales reading (0) is off
+        assert abs(null[key].engine) < 1e-9 and abs(null[key].error) < 0.1
+
+
+def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4, positions: int = 8) -> np.ndarray:
+    """Mean squares of the trained part dW^T g' on h's and on c's slice: one engine step of W_out, then g' on a fresh
+    batch."""
+    shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, parameterize(d, optimizer), shape)
+    opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS, optimizer=optimizer))
+
+    def gradient(record: bool):
+        inputs = validate._inputs(graph, shape, batch, positions)
+        targets = torch.randint(0, validate._classes(graph, shape), (batch, positions))
+        opt.zero_grad()
+        logits, rec = model(None, inputs=inputs, record=record, retain_grad=record)
+        validate._objective(graph.loss_inputs[0], logits[0], targets, batch).backward()
+        return rec
+
+    before = model.params["W_out__0"].detach().clone()
+    gradient(False)
+    opt.step()
+    rec = gradient(True)
+    trained = rec["W_out"][0].grad @ (model.params["W_out__0"].detach() - before)   # stored scale: a common factor
+    n = shape.size(graph, "h")
+    return np.array([trained[..., :n].pow(2).mean().item(), trained[..., n:].pow(2).mean().item()])
+
+
+@pytest.mark.parametrize("frozen", ["W_h", "W_c"], ids=["diluted", "null"])
+@pytest.mark.parametrize("optimizer,proportional", [(SGD, True), (MUON, True), (ADAM, False)],
+                         ids=["sgd", "muon", "adam"])
+def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimizer, proportional):
+    """The backward's training term reads the trained part dW^T g' of g's slice i at xs_i - x_cat, i.e. slices
+    differing by x_c - x_h: right when the update's input factor is proportional to cat(xs) (SGD: dW = -lr sum g y^T;
+    Muon: dW's row space is the span of the y's), so the slices are in the ratio of y's entries. Adam normalises
+    each input coordinate (dW is invariant to rescaling a column of y), so its slices are alike (slope 0). Exact for
+    one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, Adam measures 0, an over-estimate
+    by n^(1/2); null (W_c frozen, x_h = x_c): engine gap 0, every optimizer measures 0."""
+    graph = _concat_graph({}, frozen)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
+    assert gap == (0.5 if frozen == "W_h" else 0.0)
+    energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
+    ratios = [math.sqrt(c / h) for h, c in energies]           # rms of c's slice over h's, pooled over seeds
+    measured = _slope(CONCAT_RATIOS, ratios)
+    assert abs(measured - (gap if proportional else 0.0)) < 0.1, measured
+    if frozen == "W_h" and not proportional:
+        assert measured < gap - 0.3                          # the engine over-estimates the diluted part's slice
+
+
+def test_concat_dim_must_carry_the_parts_leading_order():
+    """The joined dim's size must be the leading order of the parts' sum: a mismatch (the downstream fan-in would
+    read another size than the rule's total) and parts on incomparable axes (no single power law) are refused."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h, c, k = (g.linear(x, g.dim(name, **axes), f"W_{name}")
+               for name, axes in (("h", {"width": 1}), ("c", {"heads": 1}), ("k", {})))
+    with pytest.raises(ValueError, match=r"cat scales as 1, but the sum of the parts' extents \(n, 1\) as n"):
+        g.concat([h, k], (g.dim("cat"),), "y")
+    with pytest.raises(ValueError, match=r"no part dominates the size \(n, heads\)"):
+        g.concat([h, c], (g.dim("cat2", width=1),), "z")
+    assert g.concat([h, k], (g.dim("cat3", width=1),), "w").producer.attrs["axis"].name == "cat3"
