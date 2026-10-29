@@ -1,4 +1,4 @@
-"""Round-2 decisions on three round-1 formalization findings, each recorded with a small numeric check.
+"""Decisions on the open rule findings (todo P2.13-15), each with a numeric check on the shipped path.
 
 1. softmax_derivative (rules.delta / rules.backward softmax, exponent v - keys in every regime): not a rule
    error. For any scores, sum_k dS_k^2 <= (max_k p_k)^2 sum_k v_k^2 and >= (min_k p_k)^2 sum_k (v_k - vbar)^2,
@@ -15,20 +15,21 @@
    radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
    below 1 in training (docs: measured), never dominant in exponent, because the tangential part is the
    gradient that trains everything before the norm.
-21.1 gain / lerp deltas' second-order terms (dx dw; dw db, dw da): carried (grown + dx, grown = mu). On the shipped
-   path they dominate only at the learned logit scale (input n^-1/2, change 1); one Adam step pins it.
+- gain / lerp second-order terms (dx dw; dw db, dw da): carried (grown + dx, grown = mu). On the shipped path
+   they bind only at the learned logit scale (input n^-1/2, change 1); one engine Adam step pins it.
 CPU, float64, fixed seeds.
 """
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
-import functools
 import math
+from fractions import Fraction
 
 import numpy as np
 import torch
 
-from tensor_engine import torch_ops
+from tensor_engine import Mono, torch_ops
+from tensor_engine.calculus import ADAM
 
 DT = torch.float64
 
@@ -205,32 +206,33 @@ def test_radial_part_lowers_by_a_constant_only():
         assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
 
 
-# ----- 21.1 gain / lerp second-order deltas ---------------------------------------------------------------------
+# ----- gain / lerp second-order terms ---------------------------------------------------------------------------
 
-@functools.cache
+LOGIT_RATIOS = [1, 2, 4, 8]                        # d_model 32..256
+
+
 def _logit_scale_rules():
     from tensor_engine import derive_for, parameterize
-    from tensor_engine.calculus import ADAM
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(logit_scale=True)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     return graph, d, parameterize(d, ADAM)
 
 
-def _logit_gain_step(ratio: float) -> tuple[torch.Tensor, ...]:
-    """One `EngineOptimizer` Adam step of `deep_transformer(logit_scale=True)` under its derived rules: the logit scale's
-    input x (muP logits), its change dx, the gain w and its step dw, checked against the exact output change
-    (x + dx)(w + dw) - x w = dx w + x dw + dx dw (claims.GAIN_DELTA)."""
-    from tensor_engine.calculus import ADAM
+def _logit_gain_step(rules, ratio: float, seed: int) -> dict[str, float]:
+    """One `EngineOptimizer` Adam step of `deep_transformer(logit_scale=True)` under ``rules``; the parts of the
+    logit scale's exact output change (x + dx)(w + dw) - x w = dx w + x dw + dx dw (claims.GAIN_DELTA)."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
 
-    graph, d, rules = _logit_scale_rules()
+    graph, d, rules = rules
     base = {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(base, {"width": ratio, "depth": 1.0}, {"stream": 1})).double()
-    opt = EngineOptimizer(param_groups(model, 0.03, 1e-12, optimizer=ADAM))
-    tokens = torch.randint(0, 32, (4, 8), generator=_gen(100))
+    groups = param_groups(model, 0.03, 1e-12, optimizer=ADAM)
+    (lr,) = [g["lr"] for g in groups if g["name"].startswith("logit_scale__")]
+    opt = EngineOptimizer(groups)
+    tokens = torch.randint(0, 32, (4, 8), generator=_gen(100 + seed))
     w0 = model.params["logit_scale__0"].detach().clone()
     (y0,), rec0 = model(tokens, record=True)
     loss_fn([y0], tokens).backward()
@@ -239,25 +241,38 @@ def _logit_gain_step(ratio: float) -> tuple[torch.Tensor, ...]:
         (y1,), rec1 = model(tokens, record=True)
     x0 = rec0["unembed"][0]
     dx, dw = rec1["unembed"][0] - x0, model.params["logit_scale__0"].detach() - w0
-    torch.testing.assert_close(y1 - y0.detach(), dx * w0 + x0 * dw + dx * dw, rtol=0, atol=1e-12)
-    return x0, dx, w0, dw
+    first, second = dx * w0 + x0 * dw, dx * dw
+    torch.testing.assert_close(y1 - y0.detach(), first + second, rtol=0, atol=1e-12)
+
+    def rms(t):
+        return t.pow(2).mean().sqrt().item()
+    return {"lr": lr, "x": rms(x0), "dx": rms(dx), "dw/w": rms(dw) / rms(w0), "second/first": rms(second) / rms(first)}
 
 
-def _rms(t: torch.Tensor) -> float:
-    return t.pow(2).mean().sqrt().item()
+def _mean_slope(runs, key) -> float:
+    """Slope over LOGIT_RATIOS of ``key``, per seed (runs[seed][ratio]), averaged over the seeds."""
+    return float(np.mean([_slope(LOGIT_RATIOS, [r[key] for r in seed]) for seed in runs]))
 
 
-def test_logit_gain_second_order_part_scales_with_the_logit_scale_lr():
-    """The gain's second-order term grown + dx (dx dw) can exceed its first-order ones only when dx > x: on the shipped
-    path the logit scale's input (muP logits) is n^-1/2 at init and changes by ~1 in one step, so second / first order
-    goes like the logit scale's lr exponent: 0 at the derived lr 1, +1/2 at the n^1/2 the first-order-only rule allowed
-    (the dropped term outgrows every kept one), -1/2 at n^-1/2 (the null: second order is lower order). The other lrs
-    rescale the executed step dw (one Adam step is linear in lr; dx is upstream of the gain). Widths 32..256."""
-    ratios = [1, 2, 4, 8]
-    steps = [_logit_gain_step(r) for r in ratios]
-    assert _slope(ratios, [_rms(dx) / _rms(x) for x, dx, _, _ in steps]) > 0.2        # dx > x: the condition
-    for shift in (0.0, 0.5, -0.5):
-        ratio_of_parts = [_rms(dx * dw * r ** shift) / _rms(dx * w + x * dw * r ** shift)
-                          for r, (x, dx, w, dw) in zip(ratios, steps)]
-        slope = _slope(ratios, ratio_of_parts)
-        assert abs(slope - shift) < 0.05, (shift, slope)
+def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
+    """GAIN_DELTA's dx dw (grown + dx) dominates only if dx > x and dw > w. The logit scale's input (muP logits) is
+    n^-1/2 at init and changes by ~1 in one step, so the term is what sets its lr: with it, lr 1 and dx dw / (first
+    order) is constant in n; derived without it, lr n^1/2 and the dropped term outgrows every kept one (slope +1/2)."""
+    from tensor_engine import rules as R
+    from tensor_engine.claims import GAIN_DELTA
+    from tensor_engine.primitives.gain import Gain
+
+    engine = _logit_scale_rules()
+    monkeypatch.setattr(Gain, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
+        GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0]))             # first order only
+    first_order = _logit_scale_rules()
+    assert first_order[2]["logit_scale"].lr == engine[2]["logit_scale"].lr + Mono.of(width=Fraction(1, 2))
+    for rules, shift in ((engine, 0.0), (first_order, 0.5)):
+        runs = [[_logit_gain_step(rules, r, seed) for r in LOGIT_RATIOS] for seed in range(3)]
+        assert abs(_mean_slope(runs, "lr") - shift) < 1e-9                       # the executed group's lr
+        assert abs(_mean_slope(runs, "x") + 0.5) < 0.05                           # muP logits at init
+        # dx = a + b n^-1/2 (readout update + W0 dh): dx / x between 0 (dx ~ x, the null) and 1/2
+        assert 0.25 < _mean_slope(runs, "dx") - _mean_slope(runs, "x") < 0.55
+        assert abs(_mean_slope(runs, "second/first") - shift) < 0.05, shift
+        if rules is engine:                                                       # dw << w, constant in n
+            assert all(r["dw/w"] < 0.1 for seed in runs for r in seed) and abs(_mean_slope(runs, "dw/w")) < 1e-6
