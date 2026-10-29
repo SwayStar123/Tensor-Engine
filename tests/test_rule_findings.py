@@ -9,7 +9,9 @@
    `gradient_scale=INIT` derivations emit it (stated in `Contract.assumes`).
 3. Norm backward reads the bound mean(u^2) / (ms + eps): exact in exponent unless a consumer reads the output's
    magnitude at a higher order than its direction; then it over-estimates (stable, not transfer-preserving).
-4. Gain / lerp second-order terms are carried; they bind only at the learned logit scale.
+4. Gain / lerp second-order (grown) terms are carried; each binds when its input changes by more than its init scale
+   (muP logits under a logit scale, a lerp of two readouts). On the derivation grid only the logit scale's lr / decay
+   change without them (pretrained_ngpt turns infeasible); hdit's lerp skip never binds (O(1) streams).
 5. Positions sum and batch noise: the engine's step averages a parameter's uses (the loss sums positions, the batch is
    a mean); SGD's lr holds for it (coherent gradients P^0, incoherent P^-1/2: its noise sigma / sqrt(P_noise), `sde`'s
    B^-1/2). A position-summed step is P times larger, which no rule carries. A positions axis grown with B counts the
@@ -20,6 +22,7 @@
    diluted part under Adam (stated in `INPUT_PROPORTIONAL_UPDATE`).
 CPU, float64, fixed seeds.
 """
+import dataclasses
 import math
 from fractions import Fraction
 from functools import lru_cache
@@ -32,18 +35,21 @@ from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, Traini
                            parameterize, rules as R, torch_ops, validate)
 from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA
+from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.gain import Gain
+from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import schedule
+from tensor_engine.solve import Infeasible
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.validate import conformance
 from tests import references as ref
+from tests.derivation_grid import GRAPHS as GRID_GRAPHS, OPTIMIZERS as GRID_OPTIMIZERS
 
 DT = torch.float64
 
@@ -526,6 +532,14 @@ def test_radial_loss_head_makes_the_engine_over_estimate():
 LOGIT_RATIOS = [1, 2, 4, 8]                        # d_model 32..256
 
 
+def _first_order(monkeypatch):
+    """Gain and lerp deltas without their grown (second-order) terms: GAIN_DELTA / LERP_DELTA read without ``grown``."""
+    monkeypatch.setattr(Gain, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
+        GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0]))
+    monkeypatch.setattr(Lerp, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
+        LERP_DELTA, da=dxs[0], db=dxs[1], sigma=p.sigma, mu=p.mu, a=xs[0], b=xs[1]))
+
+
 def _logit_scale_rules():
     graph = deep_transformer(logit_scale=True)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
@@ -569,8 +583,7 @@ def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
     n^-1/2 at init and changes by ~1 in one step, so the term is what sets its lr: with it, lr 1 and dx dw / (first
     order) is constant in n; derived without it, lr n^1/2 and the dropped term outgrows every kept one (slope +1/2)."""
     engine = _logit_scale_rules()
-    monkeypatch.setattr(Gain, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
-        GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0]))             # first order only
+    _first_order(monkeypatch)
     first_order = _logit_scale_rules()
     assert first_order[2]["logit_scale"].lr == engine[2]["logit_scale"].lr + Mono.of(width=Fraction(1, 2))
     for rules, shift in ((engine, 0.0), (first_order, 0.5)):
@@ -582,6 +595,122 @@ def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
         assert abs(_mean_slope(runs, "second/first") - shift) < 0.05, shift
         if rules is engine:                                                       # dw << w, constant in n
             assert all(r["dw/w"] < 0.1 for seed in runs for r in seed) and abs(_mean_slope(runs, "dw/w")) < 1e-6
+
+
+def _lerp_heads() -> Graph:
+    """Two muP readouts (n^-1/2 at init, changing by ~1) mixed by a learned lerp: LERP_DELTA's grown + da / db case."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h")
+    g.loss(g.lerp(g.linear(h, d_out, "W_a"), g.linear(h, d_out, "W_b"), "mix", "fac", dims=(d_out,)))
+    return g
+
+
+def _lerp_heads_rules():
+    graph = _lerp_heads()
+    d = derive_for(graph, ADAM)
+    return graph, d, parameterize(d, ADAM)
+
+
+def _lerp_heads_step(rules, ratio: float, seed: int) -> dict[str, float]:
+    """One `EngineOptimizer` Adam step of `_lerp_heads` under ``rules``; the parts of the mix's exact change
+    (1 - w) da + w db + dw (b - a) + dw (db - da) (claims.LERP_DELTA)."""
+    graph, d, rules = rules
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": 32, "out": 64}, {"width": ratio}, {})).double()
+    groups = param_groups(model, 0.03, 1e-12, optimizer=ADAM)
+    (lr,) = [g["lr"] for g in groups if g["name"].startswith("fac__")]
+    opt = EngineOptimizer(groups)
+    gen = _gen(100 + seed)
+    x = torch.randn(16, 8, generator=gen, dtype=DT)
+    t = torch.randn(16, 64, generator=gen, dtype=DT)
+    w0 = model.params["fac__0"].detach().clone()
+    (y0,), rec0 = model(None, inputs={"x": x}, record=True)
+    ((y0 - t) ** 2).sum(-1).mean().backward()
+    opt.step()
+    with torch.no_grad():
+        (y1,), rec1 = model(None, inputs={"x": x}, record=True)
+    a, b = rec0["W_a"][0], rec0["W_b"][0]
+    da, db, dw = rec1["W_a"][0] - a, rec1["W_b"][0] - b, model.params["fac__0"].detach() - w0
+    first, second = (1 - w0) * da + w0 * db + dw * (b - a), dw * (db - da)
+    torch.testing.assert_close(y1 - y0.detach(), first + second, rtol=0, atol=1e-12)
+
+    def rms(t):
+        return t.pow(2).mean().sqrt().item()
+    return {"lr": lr, "a": rms(a), "da": rms(da), "dw/w": rms(dw) / rms(w0), "second/first": rms(second) / rms(first)}
+
+
+def test_lerp_second_order_term_binds_a_mix_of_readouts(monkeypatch):
+    """LERP_DELTA's dw da (grown + da) dominates only if an endpoint changes by more than its init scale (da > a): a
+    lerp of two muP readouts. With it the weight's lr is 1; derived without it, n^1/2, and dw (db - da) / (first order)
+    grows like n^1/2. The paired (same seed) slope difference cancels the finite-width drift of both."""
+    engine = _lerp_heads_rules()
+    _first_order(monkeypatch)
+    first_order = _lerp_heads_rules()
+    assert first_order[2]["fac"].lr == engine[2]["fac"].lr + Mono.of(width=Fraction(1, 2))
+    kept, dropped = ([[_lerp_heads_step(r, n, seed) for n in LOGIT_RATIOS] for seed in range(3)]
+                     for r in (engine, first_order))
+    assert abs(_mean_slope(kept, "lr")) < 1e-9 and abs(_mean_slope(dropped, "lr") - 0.5) < 1e-9
+    assert abs(_mean_slope(kept, "a") + 0.5) < 0.1                               # muP readouts at init
+    assert 0.25 < _mean_slope(kept, "da") - _mean_slope(kept, "a") < 0.55       # da / a grows: the binding case
+    for key in ("dw/w", "second/first"):                                         # 0 vs 1/2: the dropped term outgrows
+        assert abs(_mean_slope(dropped, key) - _mean_slope(kept, key) - 0.5) < 0.05, key
+    assert _mean_slope(kept, "second/first") < 0.25                              # nearer 0 than 1/2
+
+
+def _grid(make) -> dict:
+    """Per grid optimizer: (derivation, rules), or the exception the derivation raised."""
+    graph, out = make(), {}
+    for name, optimizer in GRID_OPTIMIZERS.items():
+        try:
+            d = derive_for(graph, optimizer)
+            out[name] = (d, parameterize(d, optimizer))
+        except Infeasible as e:
+            out[name] = e
+    return graph, out
+
+
+def _carried_term_dominated(graph, d) -> bool:
+    """Every gain / lerp input changes by at most its init scale (dx <= x): GAIN_DELTA's grown + dx is then covered by
+    mu + x (LERP_DELTA's grown + da / db by mu + a / b), so the second-order term cannot bind."""
+    return all(d.delta[t.name] is None or d.forward[t.name].max(d.delta[t.name]) == d.forward[t.name]
+               for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
+
+
+HALF = Mono.of(width=Fraction(1, 2))
+GRID_INFEASIBLE = {"pretrained_ngpt"}
+GRID_CHANGES = {  # graph -> the rule fields dropping the second-order terms changes (old, new as a function of old)
+    "deep_normalized_logit": {("logit_scale", "lr"): lambda old: old + HALF,
+                              ("logit_scale", "weight_decay"): lambda old: old - HALF},     # lr * wd fixed
+}
+
+
+@pytest.mark.parametrize("name", list(GRID_GRAPHS))
+def test_grid_second_order_terms_change_only_the_logit_scale(monkeypatch, name):
+    """The derivation grid (tests/derivation_grid.py graphs x optimizers, default assumptions, MultiplierFree) with
+    the gain and lerp grown terms dropped: every emitted Rule field is unchanged except deep_normalized_logit's logit
+    scale lr (n^1/2) and decay (n^-1/2, lr * wd fixed), and pretrained_ngpt is infeasible: its frozen logit scale's
+    grown part comes from pretraining that same graph, which without the term grows it to n^1/2 against "O(1) at
+    init" (its own frozen derivation reads x = dx = 1, dominated). In every other grid graph each gain / lerp input
+    changes by at most its init scale (dx <= x), so the term is covered by mu + x and never binds: hdit's lerp skip
+    mixes two O(1) streams (da <= a, db <= b); its per-head gains scale l2-normalised q / k."""
+    graph, engine = _grid(GRID_GRAPHS[name])
+    _first_order(monkeypatch)
+    _, first_order = _grid(GRID_GRAPHS[name])
+    expected = GRID_CHANGES.get(name, {})
+    for opt in GRID_OPTIMIZERS:
+        d, kept = engine[opt]
+        assert _carried_term_dominated(graph, d) == (name not in GRID_CHANGES), opt
+        if name in GRID_INFEASIBLE:
+            assert isinstance(first_order[opt], Infeasible), opt
+            continue
+        _, dropped = first_order[opt]
+        assert kept.keys() == dropped.keys()
+        changed = {(p, f.name) for p in kept for f in dataclasses.fields(kept[p])
+                   if getattr(kept[p], f.name) != getattr(dropped[p], f.name)}
+        assert changed == set(expected), (opt, changed)
+        for (p, field), new in expected.items():
+            assert getattr(dropped[p], field) == new(getattr(kept[p], field)), (opt, p, field)
 
 
 # ----- 5. positions sum and batch noise -------------------------------------------------------------------------------
