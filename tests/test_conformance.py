@@ -250,8 +250,8 @@ def test_attention_sequence_gradients():
     """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
     Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
-    only through the shared input (relative size n^-1/2), so at d_model 64 the two parts cross near
-    T ~ 64 and the slope sits in between."""
+    only through the shared input, adding T_eff / d_model to dq's mean square (tests/test_rule_findings.py), so
+    over T = 16..256 at d_model 64 the slope sits in between."""
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}

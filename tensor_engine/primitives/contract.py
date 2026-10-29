@@ -26,9 +26,10 @@ class Contract(Primitive):
     kind = "contract"
     assumes = (Stated("gradient independence",
                       "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
-                      "the operands' common part (value_independence beta) is exact for repeated content only, and "
-                      "misses keys and values read from one input of width D (da_q = W_k^T Cov_p(x) W_v g_q: mean "
-                      "square x (1 + T_eff / D)) once T_eff > D; the training (aligned) reading bounds it"),)
+                      "the operands' common part (value_independence beta) is exact for repeated content only; keys "
+                      "and values read from one input of width D add T_eff / D to dq's mean square (T_eff = "
+                      "(1 - sum p^2)^2 / sum p^2), missed once T_eff > D: the training reading bounds it, but under "
+                      "gradient_scale=INIT the query's SGD lr is overstated (eps understated) by (T / D)^(1/2)"),)
     output_factor = True
     bilinear_score = True
 
