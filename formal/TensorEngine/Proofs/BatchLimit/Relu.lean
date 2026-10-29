@@ -46,21 +46,15 @@ theorem relu_limit_of_pivots (hact : c.act = Ops.relu) (hdact : c.dact = heav) (
   rw [pwFun_tPhiE hact hdact, pwFun_tPsiE hact hdact] at hmaster hmom
   have hmom' : ∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n
       {Ws | ε ≤ |momF c.tPsi (c.tG Ws) b - c.momLim b|}) atTop (𝓝 0) := fun b hb ε hε => hmom b hb ε hε
-  refine ⟨hmaster, hmom', fun t ht b hb ε hε => ?_⟩
-  have hk : c.outIdx (t * c.P + b) < c.K := c.outIdx_lt_K (c.sub_lt_nb ht hb)
-  refine (hmom' (c.outIdx (t * c.P + b)) hk.le ε hε).congr' (Eventually.of_forall fun n => ?_)
-  congr 1
-  ext Ws
-  simp only [Set.mem_setOf_eq]
-  rw [(c.tState_out Ws ht hb).1]
+  exact ⟨hmaster, hmom', fun t ht b hb => out_of_moments hmom' ht hb⟩
 
-lemma stabAlong_tPhi' (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
+lemma stabAlong_tPhiE (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
     (hKO : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) :
     ∀ k < c.K, StabAlong (c.frz k) (pwFun c.tPhiE k) (c.mst k) := fun k hk => by
   rw [congrFun (pwFun_tPhiE hact hdact) k]
   exact stabAlong_tPhi hact hdact hl hKO hk
 
-lemma avgStabAlong_tPsi' (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
+lemma avgStabAlong_tPsiE (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
     (hKO : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) :
     ∀ b ≤ c.K, AvgStabAlong (c.frz b) (pwFun c.tPsiE b) (c.mst b) := fun b hb => by
   rw [congrFun (pwFun_tPsiE hact hdact) b]
@@ -77,17 +71,12 @@ theorem relu_limit (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b
     (∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |netOut c.act
         (c.tState Ws t).2.1 (c.tState Ws t).1 (c.tState Ws t).2.2 (c.inp b)
       - c.momLim (c.outIdx (t * c.P + b))|}) atTop (𝓝 0)) := by
-  have h := netsorPW_master_frozen (tPhiE_wf hl) (tPsiE_wf hl) hKO (stabAlong_tPhi' hact hdact hl hKO)
-    (avgStabAlong_tPsi' hact hdact hl hKO)
+  have h := netsorPW_master_frozen (tPhiE_wf hl) (tPsiE_wf hl) hKO (stabAlong_tPhiE hact hdact hl hKO)
+    (avgStabAlong_tPsiE hact hdact hl hKO)
   rw [pwFun_tPhiE hact hdact, pwFun_tPsiE hact hdact] at h
-  refine ⟨h.1, fun b hb ε hε => h.2 b hb ε hε, fun t ht b hb ε hε => ?_⟩
-  have hk : c.outIdx (t * c.P + b) < c.K := c.outIdx_lt_K (c.sub_lt_nb ht hb)
-  refine (h.2 (c.outIdx (t * c.P + b)) hk.le ε hε).congr' (Eventually.of_forall fun n => ?_)
-  congr 1
-  ext Ws
-  simp only [Set.mem_setOf_eq]
-  rw [(c.tState_out Ws ht hb).1]
-  rfl
+  have hm : ∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n
+      {Ws | ε ≤ |momF c.tPsi (c.tG Ws) b - c.momLim b|}) atTop (𝓝 0) := fun b hb ε hε => h.2 b hb ε hε
+  exact ⟨h.1, hm, fun t ht b hb => out_of_moments hm ht hb⟩
 
 /-- Averages of φ(Q(row, moments)) over the executed rows, for a quantity Q evaluated by the expression e at the
     horizon and stable along the frozen arrays: the generic step of `relu_trained_avg`. -/
@@ -104,8 +93,8 @@ lemma relu_avg_of (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b,
   have hr2 := reg_of hl hKO le_rfl (cstE 1) (wf_cstE 1) (noKink_cstE _ _ 1) (q := fun _ => (1 : ℝ)) fun _ => rfl
   have hF := avgStabAlong_congr (avgStabAlong_mul (stabAlong_comp hφ hQ)
     (stabAlong_lip (r := fun _ => (1 : ℝ)) (L := 0) fun u v => by simp) hr1 hr2) fun m u => mul_one _
-  have h := netsorPW_avg_frozen (tPhiE_wf hl) (tPsiE_wf hl) hKO (stabAlong_tPhi' hact hdact hl hKO)
-    (avgStabAlong_tPsi' hact hdact hl hKO) hF (fnE φ e) (wf_fnE hφ he) (nk_fnE φ hek)
+  have h := netsorPW_avg_frozen (tPhiE_wf hl) (tPsiE_wf hl) hKO (stabAlong_tPhiE hact hdact hl hKO)
+    (avgStabAlong_tPsiE hact hdact hl hKO) hF (fnE φ e) (wf_fnE hφ he) (nk_fnE φ hek)
     fun m u => by rw [eval_fnE, hQe]
   rw [pwFun_tPhiE hact hdact, pwFun_tPsiE hact hdact] at h
   refine CvP.congr_lim ?_ h
@@ -131,30 +120,24 @@ theorem relu_trained_avg (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl :
   have hs : t * c.P + b < c.nb := c.sub_lt_nb ht hb
   have nk1 := nk_h1E_top hact hdact hl hKO hs
   have ha2 := atoms_h2E_top hact hdact hl hKO hs
-  refine ⟨fun ε hε => ?_, fun ε hε => ?_, fun ε hε => ?_⟩
+  have hO := fun n (Ws : Idx (c.K + 1) n → ℝ) => c.tState_out Ws ht hb
+  have nk2 := nk_h2E_of (t * c.P + b) ha2
+  have nkv := nk_vE_of (t * c.P + b) ha2
+  refine ⟨?_, ?_, ?_⟩
   · have h := relu_avg_of hact hdact hl hKO hφ (fun u m => c.h1F u m (t * c.P + b)) _ (wf_h1E c.K _) nk1
-      (fun m u => (eval_h1E hact hdact c.K m u _).symm) (stabAlong_h1F hact hdact hl hKO le_rfl _ nk1) ε hε
-    refine h.congr' (Eventually.of_forall fun n => ?_)
-    congr 1
-    ext Ws
-    simp only [Set.mem_setOf_eq]
-    simp only [h1F_tMo_eq Ws hs, (c.tState_out Ws ht hb).2.1]
-  · have nk2 := nk_h2E_of (t * c.P + b) ha2
-    have h := relu_avg_of hact hdact hl hKO hφ (fun u m => c.h2F u m (t * c.P + b)) _ (wf_h2E c.K hl _) nk2
-      (fun m u => (eval_h2E hact hdact c.K m u _).symm) (stabAlong_h2F hact hdact hl hKO le_rfl _ nk2) ε hε
-    refine h.congr' (Eventually.of_forall fun n => ?_)
-    congr 1
-    ext Ws
-    simp only [Set.mem_setOf_eq]
-    simp only [h2F_tMo_eq Ws hs, (c.tState_out Ws ht hb).2.2.1]
-  · have nkv := nk_vE_of (t * c.P + b) ha2
-    have h := relu_avg_of hact hdact hl hKO hφ (fun u m => c.vF u m (t * c.P + b)) _ (wf_vE c.K hl _) nkv
-      (fun m u => (eval_vE hact hdact c.K m u _).symm) (stabAlong_vF hact hdact hl hKO le_rfl _ nkv) ε hε
-    refine h.congr' (Eventually.of_forall fun n => ?_)
-    congr 1
-    ext Ws
-    simp only [Set.mem_setOf_eq]
-    simp only [vF_tMo_eq Ws hs, (c.tState_out Ws ht hb).2.2.2]
+      (fun m u => (eval_h1E hact hdact c.K m u _).symm) (stabAlong_h1F hact hdact hl hKO le_rfl _ nk1)
+    exact trained_congr (X := fun n Ws i => netH1 (c.tState Ws t).1 (c.inp b) i)
+      (Q := fun u m => c.h1F u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.1 i) (fun n Ws i => h1F_tMo_eq Ws hs i) h
+  · have h := relu_avg_of hact hdact hl hKO hφ (fun u m => c.h2F u m (t * c.P + b)) _ (wf_h2E c.K hl _) nk2
+      (fun m u => (eval_h2E hact hdact c.K m u _).symm) (stabAlong_h2F hact hdact hl hKO le_rfl _ nk2)
+    exact trained_congr (X := fun n Ws i => netH2 c.act (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)
+      (Q := fun u m => c.h2F u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.2.1 i) (fun n Ws i => h2F_tMo_eq Ws hs i) h
+  · have h := relu_avg_of hact hdact hl hKO hφ (fun u m => c.vF u m (t * c.P + b)) _ (wf_vE c.K hl _) nkv
+      (fun m u => (eval_vE hact hdact c.K m u _).symm) (stabAlong_vF hact hdact hl hKO le_rfl _ nkv)
+    exact trained_congr (X := fun n Ws i => (c.tState Ws t).2.2 i) (Q := fun u m => c.vF u m (t * c.P + b))
+      (fun n Ws i => (hO n Ws).2.2.2 i) (fun n Ws i => vF_tMo_eq Ws hs i) h
 
 end Cfg
 

@@ -219,8 +219,9 @@ BATCH_RELU_MLP_T_STEPS = Claim(
                "the first's) are covered. If moreover (ND) `Programs.GenX.NonDegenerateG` holds (every use of W that "
                "is followed by a later use of W has a nonzero limit pivot), averages of EVERY degree p converge "
                "(`Cfg.relu_limit_of_pivots`, by `netsor_piecewise_master_theorem`). NOT proved here: KO (what remains "
-               "for an unconditional relu theorem with B > 1). NO Lean witness that KO holds for any batch: checked "
-               "numerically only (tests/test_claims_batch_limit.py); round 3 proves it for ONE input "
+               "for an unconditional relu theorem with B > 1). NO Lean witness that KO holds for any batch; "
+               "tests/test_claims_batch_limit.py checks it numerically at its two runs (generic and repeated input: the "
+               "limit mass of every kink argument within δ of 0 shrinks like δ); round 3 proves it for ONE input "
                "(`relu_t_kinksOK`), by the later-use pivot lemma, whose mechanism does not reach the second and later "
                "forward uses of the same step. The executed relu step is torch's convention relu'(0) = 0, not a "
                "derivative (see `batch_mlp_gradient`). " + _INIT),
