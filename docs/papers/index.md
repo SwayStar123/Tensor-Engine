@@ -67,6 +67,7 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | width_depth_commute | 2302.00453v2 | Width and Depth Limits Commute in Residual Networks |
 | commutative_width_depth | 2310.01683v1 | Commutative Width and Depth Scaling in Deep Neural Networks |
 | infinite_depth_dynamics | 2512.21075v3 | Feature Learning Dynamics in Infinite-Depth Neural Networks |
+| products_random_matrices | 2003.05437v1 | Matrix Concentration for Products (product bound used by the normalised-stream init transport) |
 
 ## Optimizer geometry and hypersphere training
 

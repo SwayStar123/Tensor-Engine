@@ -18,18 +18,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28). The exact norm min derives the
    external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
-   - Init transport: proved at fixed n (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 within
-     the hypotheses for L ≥ 115–118 at n ≥ 32, 121 at n = 16 with window truncation), with explicit per-block
-     constants up to quadrature error; width-uniform up to n^{o(1)} at stream ε = 0. Open: the stream ε > 0
-     width-uniform constant; for ε > 0 an expectation bound on G^c and ε of order one (the shipped failure-probability
-     bound reaches 3.4e-3 at n = 128); truncation written out inside the ε > 0 theorem; tighter item-3 remainders
-     (the proved sup over L is astronomically loose); general-p Doob in Lean (p = 2 done) and item 1's moving-frame
-     reduction in Lean.
+   - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12
+     within the hypotheses for every L ≥ 16 at n ≥ 32, and at n = 16 with window truncation), with explicit per-block
+     constants up to quadrature error, and width-uniform up to n^{o(1)} at every stream ε (numerically useless). Open:
+     for ε > 0 an expectation bound on G^c and ε of order one; the start block and drift bounds bind ε₀, Gordon's
+     bound on H₂ binds κ (20–40× loose); item 1's moving-frame reduction in Lean.
    - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
-     refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step), so
-     the proof needs a second-order cancellation argument; no filtration exists for martingale tools. A Θ(1) linear
+     refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step);
+     fixed-n counting needs λ = O(n⁻¹L^-1/2) (moved-input flips ≈ nδ/π per block); the norm-based second-order bounds
+     do not close it, and no filtration exists for martingale tools. Open: cancellation of the mixed sign terms (a
+     noise-sensitivity statement) or robust transport over Adam's step box. Measured: full-interval B_1 and the cross
+     ratio flat to L = 4096 (n = 32). A Θ(1) linear
      response at Θ(1) lr also needs a second-order bound (B_2 > B_1 at lr .5) or the non-cancellation assumptions.
-     Unmeasured: B_r for r ≥ 3, more than two steps, insertion at n > 256 or L = 256 with n = 256.
+     Measured (not a bound): B_2/B_1 < 1 for lr below about .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16–64),
+     the ratios falling with r through r = 4; convergence of ΣB_r is not established. Open: r > 4, more than four
+     steps, L = 256, n > 128 for the series and n > 256 for insertion.
    - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
      consistent; missing: (16)).
    - α = ½ drift: first order and the |λ| kink derived (heuristic Z-dot). Open: the O(λ²) term (j measured), an
