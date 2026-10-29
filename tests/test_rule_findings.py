@@ -17,8 +17,7 @@
    gradient that trains everything before the norm.
 - positions sum and batch noise: mean-loss step noise is one use's sigma / sqrt(P_eff); `sde.py`'s B^-1/2 is this
   when the noise count per token is fixed (stated).
-  The graph's positions axis grown with B counts that B^1/2 twice (lr ~ B, measured off; sqrt(B) holds): stated, it
-  is P_eff per token. SGD's first-step +1/2 along T is a sum-reduced loss's step noise (mean-reduced: T^-1/2).
+- positions vs batch: positions grown with B count the SDE's B^1/2 twice (stated per token); SGD's +1/2 is sum-loss noise.
 - batch/token eps vs Complete(d)P: sqrt(v) ~ B^-1/2 with no D factor; their sqrt(D / B) is an underived table entry.
 CPU, float64, fixed seeds.
 """
@@ -26,7 +25,6 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
-from fractions import Fraction
 
 import numpy as np
 import torch
@@ -288,8 +286,8 @@ def test_engine_eps_is_one_use_gradient_times_batch_noise():
     assert any("noise count per token" in a.statement for a in rules["W_out"].assumes)
 
 
-def _positions_graph() -> Graph:
-    graph = Graph(positions=Mono.of(positions=1))
+def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
+    graph = Graph(positions=positions)
     n = graph.dim("hidden", width=1)
     h = graph.input("x", graph.dim("in"))
     h = graph.act(graph.linear(h, n, "W_in"), "relu", name="h0")
@@ -303,13 +301,25 @@ _POS_D = derive_for(_POS, ADAM)
 _POS_RULES = parameterize(_POS_D, ADAM, training=TrainingScale.weak_force())
 
 
-def test_positions_grown_with_batch_count_the_step_noise_twice():
-    """parameterize multiplies the sign-dilution lr sqrt(P_eff) / n by the SDE's B^1/2: on a ray with P_eff ~ B < n
-    the lr is B / n, an extra B^1/2 over the SDE alone (positions held: sqrt(B) / n, Malladi's sqrt(B))."""
-    lr = _POS_RULES["W_out"].lr
-    raw = {"batch": 1, "positions": 1, "width": 2}
-    assert lr.at(raw) == -1
-    assert lr.at(raw) - lr.at({"batch": 1, "width": 2}) == Fraction(1, 2)
+def test_parameterize_composes_sign_coherence_and_sde_factors():
+    """Documents the unguarded composition the sde assumption forbids: parameterize's lr is the sign-coherence lr
+    (positions) times the SDE factor, so on a ray with positions grown with B both carry B^1/2. Held positions
+    (ratio 1) leave every coefficient of every group equal to the graph without the axis: the SDE's sqrt(B) / n alone."""
+    width = parameterize(_POS_D, ADAM)
+    sde_lr = schedule(Elementwise(), TrainingScale.weak_force()).lr
+    assert sde_lr == Mono.of(batch="1/2", tokens="-1/2")
+    for name, rule in _POS_RULES.items():
+        assert rule.lr == width[name].lr + sde_lr, name
+    held_ray = {"batch": 1, "width": 2}
+    assert _POS_RULES["W_out"].lr.at(held_ray) == (sde_lr + Mono.of(width=-1)).at(held_ray)
+    assert any("must be per token" in a.statement for a in _POS_RULES["W_out"].assumes)
+    plain = parameterize(derive_for(_positions_graph(Mono()), ADAM), ADAM, training=TrainingScale.weak_force())
+    coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+    for p in (1 / 16, 4):
+        for name, rule in _POS_RULES.items():
+            for c in coefficients:
+                held = getattr(rule, c).value({"width": 1, "positions": 1, "batch": p, "tokens": 1})
+                assert held == getattr(plain[name], c).value({"width": 1, "batch": p, "tokens": 1}), (name, c)
 
 
 _POS_BASE = {"in": 8, "hidden": 32, "out": 4}
@@ -342,18 +352,18 @@ def _sde_displacement(T: int, positions_grow: bool, seed: int, base_steps: int =
 
 
 def test_sde_batch_factor_alone_keeps_the_trajectory():
-    """T = 16 vs 256 tokens per step at fixed D, lr / betas from the shipped rules (8 seeds, log2 RMS change over
-    the seeds): positions held (lr ~ sqrt(B)) predicts shift 0, positions grown with B (lr ~ B on W_h1, W_out:
-    1/4 at T = 16) predicts ~ -2 bits; each is read by the nearer prediction (midpoint -1). Null: the base's
-    seed halves agree within 1/2 bit. Measured: held ~ +0.3..0.5 (SDE discretisation at the 8-step base), grown ~ -1.6."""
+    """T = 16 vs 256 tokens per step at fixed D, lr / betas from the shipped rules, log2 RMS change over 8 seeds:
+    positions held (lr ~ sqrt(B)) predicts shift 0, positions grown with B (lr ~ B on W_h1, W_out: 1/4 at T = 16)
+    predicts ~ -2 bits. Bands from the null, an independent 8-seed base set against the first: held within it,
+    grown below -1 (midpoint of the predictions)."""
     def bits(T, grow, seeds):
         return 0.5 * math.log2(np.mean([_sde_displacement(T, grow, s) for s in seeds]))
 
     seeds = range(1, 9)
     base = bits(256, False, seeds)
-    assert abs(bits(256, False, seeds[:4]) - bits(256, False, seeds[4:])) < 0.5
+    null = bits(256, False, range(101, 109)) - base
     held, grown = bits(16, False, seeds) - base, bits(16, True, seeds) - base
-    assert -1 < held < 1, held
+    assert abs(null) < 0.5 and abs(held) < 0.5, (null, held)
     assert grown < -1, grown
 
 
@@ -383,8 +393,8 @@ def test_sgd_first_step_position_sum_is_the_step_noise():
     mean-reduced convention the same step falls like T^-1/2, the step's noise sigma sqrt(fan_in / P) over P = T
     incoherent positions (T > fan_in), which `sde.py` carries as B^-1/2; no SGD lr factor along positions is missing."""
     Ts = [64, 256, 1024]
-    mean = [np.mean([_sgd_attention_step(T, T + s, "mean") for s in range(2)]) for T in Ts]
-    total = [np.mean([_sgd_attention_step(T, T + s, "sum") for s in range(2)]) for T in Ts]
+    mean = [np.mean([_sgd_attention_step(T, T + s, "mean") for s in range(3)]) for T in Ts]
+    total = [np.mean([_sgd_attention_step(T, T + s, "sum") for s in range(3)]) for T in Ts]
     assert abs(_slope(Ts, mean) + 0.5) < 0.1, _slope(Ts, mean)
     assert abs(_slope(Ts, total) - 0.5) < 0.1, _slope(Ts, total)
 

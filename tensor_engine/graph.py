@@ -297,7 +297,7 @@ class Graph:
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
         gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
-        Under `sde` batch scaling it excludes the growth of tokens per step, whose noise count `sde` already carries.
+        Per token under `sde` batch scaling.
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         self.seq = seq
         self.positions = positions
