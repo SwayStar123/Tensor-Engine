@@ -106,7 +106,8 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     W_c's init then one r^1/2 too small; now 0.088, 0.090, 0.086). Now it does not depend on the particle count beyond
     Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian entries (relative spread 1 / sqrt(32) = 0.18
     per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x
-    (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x. The law-of-large-numbers coefficient with a fixed slot within 10%."""
+    (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x.
+    The law-of-large-numbers coefficient with a fixed slot within 10%."""
     def mean(virtual, e):
         return sum(_rms(_series(True, optimizer, lr, virtual, seed, grow_slot)[0], e) for seed in range(3)) / 3
     coarse, fine = virtuals
@@ -120,9 +121,10 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
 def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
     """With a growing slot z = W_c v_rep is r^-1/2 at init (coefficient ~0.96) and its step-1 change r^0 (~0.14), so the
     limit's relu mask is that of the change alone; the init part still dominates until r ~ 50 and relu has no Taylor
-    correction to carry it. The limit's step-1 gradient at W_c's output matches the finite network's gradient taken with
-    the change's mask (1{z1 - z0 > 0} dL/dz) within 10% at r = 16 and 64; the finite gradient itself (mask 1{z1 > 0}) is
-    0.75-0.85 of it there (W_c^T of it, the shared value's gradient, follows): a known pre-asymptotic gap, not a rule."""
+    correction to carry it. The limit's step-1 gradient at W_c's output matches the finite network's gradient taken
+    with the change's mask (1{z1 - z0 > 0} dL/dz) within 10% at r = 16 and 64; the finite gradient itself (mask
+    1{z1 > 0}) is 0.75-0.85 of it there (W_c^T of it, the shared value's gradient, follows): a known pre-asymptotic
+    gap, not a rule."""
     graph = M.copy_sum(True, True)
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     rules = parameterize(d, SGD)

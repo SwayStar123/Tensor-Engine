@@ -72,7 +72,7 @@ class Layout:
         odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
         draws. (Unregistered keys are kept.)"""
         names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
-        kept = {k: v for k, v in parity.items() if self.dims(k) is None or self.dims(k) & names}
+        kept = {k: v for k, v in parity.items() if (d := self.dims(k)) is None or d & names}
         _reject_shared_draws(kept, names)
         return kept
 
@@ -206,8 +206,8 @@ def _reject_shared_draws(parity: dict, names) -> None:
         roots.setdefault(name.split(DERIVED)[0], set()).add(name)
     shared = sorted(keys for keys in map(sorted, roots.values()) if len(keys) > 1)
     if shared:
-        raise NotImplementedError(f"a sum over {sorted(names)} reads one source through {shared[0]}: the correlation of "
-                                  "a CLT fluctuation with its own summands is not represented")
+        raise NotImplementedError(f"a sum over {sorted(names)} reads one source through {shared[0]}: the correlation "
+                                  "of a CLT fluctuation with its own summands is not represented")
 
 
 def _scale(g: Series) -> float:
@@ -370,9 +370,9 @@ class Tape:
                  weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
         sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and their CLT
-        fluctuation (a random variable of the limit per output coordinate, `series.bilinear`) is kept instead. ``weighted``: fn
-        is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
-        weight per output entry), broadcast along the rest (`_weighted`)."""
+        fluctuation (a random variable of the limit per output coordinate, `series.bilinear`) is kept instead.
+        ``weighted``: fn is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output
+        lacks (none: one weight per output entry), broadcast along the rest (`_weighted`)."""
         coef, power = self.layout.sum_factor(moment)
         fluctuation = (Fraction(shift) + sum_power(power, zero_mean=True), math.sqrt(coef)) \
             if moment and self.fluctuations else None

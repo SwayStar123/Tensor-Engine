@@ -163,8 +163,9 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *,
     rules = parameterize(d, opt)
     tokens, targets = data(graph, case.base)
     try:
-        rows = compare(graph, d, rules, opt, case.base, tokens, targets, steps, base_depth=case.base_depth, robust=robust,
-                       base_lr=LR[optimizer_name], virtual=virtual, sample=sample, init_derivation=at_init)
+        rows = compare(graph, d, rules, opt, case.base, tokens, targets, steps, base_depth=case.base_depth,
+                       robust=robust, base_lr=LR[optimizer_name], virtual=virtual, sample=sample,
+                       init_derivation=at_init)
     except RuntimeError as e:        # the limit refuses a parameterization whose logits grow with width
         return [["error", "limit", 0, None, None, str(e)]]
     names = set()

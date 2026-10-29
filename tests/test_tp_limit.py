@@ -20,6 +20,7 @@ from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS, finite
 from tensor_engine.tp.compare import compare, width_exp
 from tensor_engine.tp.limits import ORTHOGONAL
+from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
@@ -445,22 +446,44 @@ def _tied_damping():
     return damping(derive_for(deep_transformer(tied=True), ADAM, init_independent_of=("depth",)), ADAM, 1)
 
 
-@pytest.mark.parametrize("seed", range(4))
-def test_tied_head_logits_are_order_one_at_init(seed):
+def _null_statistics(monkeypatch) -> dict:
+    """Spy on the limit's null tests: per tested sum name, |T| / z of each entry (`nulltest.Resolution.resolved`)."""
+    zs, stats = [], {}
+    level, resolved = Resolution.level, Resolution.resolved
+
+    def spy_level(self, entries):
+        zs.append(level(self, entries))
+        return zs[-1]
+
+    def spy_resolved(self, name, total, second, terms):
+        mask = resolved(self, name, total, second, terms)
+        stats.setdefault(name, []).append(total.abs() / second.sqrt() / zs[-1])
+        return mask
+
+    monkeypatch.setattr(Resolution, "level", spy_level)
+    monkeypatch.setattr(Resolution, "resolved", spy_resolved)
+    return stats
+
+
+def test_tied_head_logits_are_order_one_at_init(monkeypatch):
     """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
     (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
     (before round 2 the engine said n^-1/2, the CLT reading). The qk-norm gains' init gradient has an r^0 per-head Stein
-    term through ln_f (findings 2026-10-25): its mean, about 0.1 per-head sd, sits near the null test's floor, so the
-    limit detects it by chance: its update rows agree at 4 of 8 seeds at virtual 64 and at 8 of 8 at virtual 128.
-    `compare` checks the steady update order only: the engine's damped first step (`damping`, r^-1/2 for both gains)
-    contradicts the limit, asserted here and pinned by test_damping's
+    term through ln_f (findings 2026-10-25); the limit keeps it only in the entries its null test resolves
+    (`Tape._split_null`), and a gain's update row has the r^0 order when any of them is. At virtual 128 (256 heads)
+    the entries' |T| / z spans 0.51-1.79 over seeds 0-7 (all rows agree at each); the mean over the 8 entries of a
+    gain's stronger layer is 1.13-1.44 (seed 0: 1.32 k_norm, 1.30 q_norm), so detection needs no lucky entry: asserted
+    as that mean >= 1. `compare` checks the steady update order only: the engine's damped first step (`damping`,
+    r^-1/2 for both gains) contradicts the limit, asserted here and pinned by test_damping's
     `test_tied_qk_norm_damping_pins_the_init_reading_defect`."""
+    stats = _null_statistics(monkeypatch)
     tokens, targets = _tf_data()
-    graph = deep_transformer(tied=True)
-    rows = _verdicts(graph, ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1, virtual=128, seed=seed)
+    rows = _verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1, virtual=128)
     assert _bad(rows) == []
     damped = _tied_damping()
     for gain in ("q_norm", "k_norm"):
+        layers = [t for name, ts in stats.items() if name.rsplit("__", 1)[0] == gain for t in ts]
+        assert len(layers) == 2 and max(float(t.mean()) for t in layers) >= 1, (gain, layers)
         (row,) = [r for r in rows if (r.quantity, r.name, r.step) == ("update", gain, 1)]
         assert row.tp == row.engine == 0 and width_exp(damped.update(gain, 1).value) == Fraction(-1, 2), (row, damped)
 
