@@ -50,7 +50,12 @@ class Concat(Gather, Primitive):
                        and x.dims[axis] != dims[axis] for x in xs)]
         if len(axes) != 1:
             raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
-        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
+        # the joined extent is the parts' sum, whose leading order (the largest part's on every ray) the axis must carry
+        axis, parts = dims[axes[0]], [x.dims[axes[0]].size for x in xs]
+        if axis.size != mono_max(parts):
+            raise ValueError(f"concat {name}: {axis.name} scales as {axis.size}, but the sum of the parts' extents "
+                             f"({', '.join(map(str, parts))}) as {mono_max(parts)}")
+        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
 
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only

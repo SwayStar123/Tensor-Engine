@@ -15,7 +15,10 @@
    radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
    below 1 in training (docs: measured), never dominant in exponent, because the tangential part is the
    gradient that trains everything before the norm.
-CPU, float64, fixed seeds.
+21.2 concat part sizes: forward / delta (size-weighted) and init backward (slices alike) conform for parts n + n/4
+   and n + fixed k; the joined dim must carry the parts' leading order (else refused at build); the backward's
+   training term holds for input-proportional updates (SGD, Muon) and over-estimates a diluted part under Adam.
+CPU, float64, fixed seeds (the 21.2 measurements: `GraphModel`).
 """
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
@@ -23,9 +26,13 @@ from tensor_engine.primitives.attend import attend
 import math
 
 import numpy as np
+import pytest
 import torch
 
-from tensor_engine import torch_ops
+from tensor_engine import Graph, torch_ops, validate
+from tensor_engine.calculus import ADAM, MUON, SGD
+from tensor_engine.torch_model import Shape
+from tensor_engine.validate import conformance
 
 DT = torch.float64
 
@@ -200,3 +207,86 @@ def test_radial_part_lowers_by_a_constant_only():
         t = t - (t * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x   # exactly tangential
         u = t + 1.0 * x
         assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
+
+
+# ----- 21.2 concat part sizes -----------------------------------------------------------------------------------
+
+class _SumShape(Shape):
+    """The concatenated dim "cat" at the sum of its parts' extents (one power law cannot state n + k)."""
+
+    def size(self, graph, dim_name):
+        if dim_name == "cat":
+            return sum(super(_SumShape, self).size(graph, part) for part in ("h", "c"))
+        return super().size(graph, dim_name)
+
+
+def _concat_graph(c_axes: dict, frozen: str | None) -> Graph:
+    """loss(W_out cat(relu(W_h x), W_c t)): a width part h next to a part c of size ``c_axes``."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c", **c_axes), "W_c")
+    g.loss(g.linear(g.concat([h, c], (g.dim("cat", width=1),), "y"), d_out, "W_out"))
+    if frozen is not None:
+        g.freeze(frozen)
+    return g
+
+
+def _concat_checks(monkeypatch, c_axes: dict, c_base: int, optimizer=ADAM, frozen=None, **kwargs) -> dict:
+    """`validate.conformance` along width over n = 128..4096, by (quantity, name)."""
+    monkeypatch.setattr(validate, "Shape", _SumShape)
+    checks = conformance(_concat_graph(c_axes, frozen), optimizer, "width", ratios=(4, 16, 128),
+                         base={"in": 16, "out": 16, "h": 32, "c": c_base, "cat": 32 + c_base}, batch=4, seq=1, seeds=2,
+                         **kwargs)
+    return {(c.quantity, c.name): c for c in checks}
+
+
+@pytest.mark.parametrize("c_axes,c_base", [({"width": 1}, 32), ({"width": 1}, 8), ({}, 8)],
+                         ids=["equal", "quarter", "fixed"])
+def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
+    """Parts n and n (null), n and n/4, n and a fixed k (a conditioning embedding): forward, per-part gradients,
+    parameter gradients and one-step changes all at the engine's exponents."""
+    checks = _concat_checks(monkeypatch, c_axes, c_base)
+    assert {("grad", "hh"), ("grad", "W_c"), ("delta", "y")} <= set(checks)
+    assert [str(c) for c in checks.values() if c.exceeds(0.1)] == []
+
+
+def test_concat_dilution_is_size_weighted(monkeypatch):
+    """A trained fixed-size part next to a frozen width part: cat and its change are diluted to n^-1/2 (the
+    size-weighted mean square), where the max of the part scales would say 1; with the width part trained instead
+    (null) both readings agree."""
+    diluted = _concat_checks(monkeypatch, {}, 8, frozen="W_h")
+    null = _concat_checks(monkeypatch, {}, 8, frozen="W_c")
+    for key in (("forward", "y"), ("delta", "y")):
+        assert abs(diluted[key].engine + 0.5) < 1e-9 and abs(diluted[key].error) < 0.1
+        assert abs(diluted[key].measured) > 0.4               # the max-of-scales reading (0) is off
+        assert abs(null[key].engine) < 1e-9 and abs(null[key].error) < 0.1
+
+
+@pytest.mark.parametrize("optimizer,proportional", [(SGD, True), (MUON, True), (ADAM, False)],
+                         ids=["sgd", "muon", "adam"])
+def test_concat_training_slice_needs_an_input_proportional_update(monkeypatch, optimizer, proportional):
+    """The backward's training term (slice i of g at g + x_i - x_cat) reads the downstream update's input factor as
+    proportional to cat(xs) (SGD, Muon: dW^T g' ~ cat(xs)). Adam normalises each input coordinate, so its dW^T g'
+    is alike over the parts and the diluted part's slice keeps g's scale: the rule over-estimates it by
+    n^(1/2) (engine 0, Adam -1/2). Measured after 3 large steps, where the trained part outgrows the init part
+    (finite steps: SGD and Muon are part-way, the slice's slope rises from g's towards 0)."""
+    checks = _concat_checks(monkeypatch, {}, 8, optimizer, frozen="W_h", base_lr=0.3, step=4)
+    part, whole = checks[("grad", "W_c")], checks[("grad", "y")]
+    assert abs(part.engine) < 1e-9 and abs(whole.engine + 0.5) < 1e-9 and abs(whole.error) < 0.1
+    rise = part.measured - whole.measured
+    assert rise > 0.25 if proportional else abs(rise) < 0.15
+
+
+def test_concat_dim_must_carry_the_parts_leading_order():
+    """The joined dim's size must be the leading order of the parts' sum: a mismatch (the downstream fan-in would
+    read another size than the rule's total) and parts on incomparable axes (no single power law) are refused."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h, c, k = (g.linear(x, g.dim(name, **axes), f"W_{name}")
+               for name, axes in (("h", {"width": 1}), ("c", {"heads": 1}), ("k", {})))
+    with pytest.raises(ValueError, match=r"cat scales as 1, but the sum of the parts' extents \(n, 1\) as n"):
+        g.concat([h, k], (g.dim("cat"),), "y")
+    with pytest.raises(ValueError, match=r"as max\(heads, n\)"):
+        g.concat([h, c], (g.dim("cat2", width=1),), "z")
+    assert g.concat([h, k], (g.dim("cat3", width=1),), "w").producer.attrs["axis"].name == "cat3"
