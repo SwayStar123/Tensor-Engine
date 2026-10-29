@@ -57,7 +57,7 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "FORCED_RESPONSE_NEAR_IDENTIT
 # or listed here (test_every_kind_is_modelled_or_listed).
 NOT_YET_MODELLED_KINDS = {"feature_reduce", "unfold", "zero"}
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
-                        "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
+                        "gelu_tanh", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
 
 # (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.

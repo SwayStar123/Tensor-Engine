@@ -342,10 +342,11 @@ GRAPHS = {
     "dropout_stack_derived": lambda: M.dropout_stack(1, ratio=None),
     # pretrained frozen weights (a random part and a grown part, no update): rules.forward adds the grown part's action
     # branches the architectures above never reach (the coverage gate in tests/test_rulecheck.py asks for each): the
-    # identity and sin activations (output ~ input), weight sharing making the scores coherent at init, both kinds of
+    # identity, sin and gelu_tanh activations (output ~ input), weight sharing making the scores coherent at init, both kinds of
     # dropout mask in one graph, an op whose input never changes
     "mlp2_identity": lambda: M.mlp(2, "identity"),
     "mlp2_sin": lambda: M.mlp(2, "sin"),
+    "mlp2_gelu_tanh": lambda: M.mlp(2, "gelu_tanh"),
     "mlp2_bounded_decay": lambda: M.mlp(2, "bounded_decay"),
     "mlp2_softplus": lambda: M.mlp(2, "softplus"),
     "mlp2_sqrt_softplus": lambda: M.mlp(2, "sqrt_softplus"),

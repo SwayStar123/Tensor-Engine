@@ -1,4 +1,17 @@
 # Done
+- **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
+  through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
+  with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
+  masks, rotary angles) are fixed tables; hand-written RMS norms and registry activation formulas canonicalise to the
+  identical op; activation options select registry entries (`gelu_tanh`; unknown options reject instead of silently
+  tracing the default); empty concat operands drop (KV cache); copies among features (`repeat_kv`); batch x position
+  flattening for row-wise maps (GPT-2's Conv1D via addmm); Dynamo-inlined Conv2d refolds to its module; one-element
+  buffers are scalar constants; integer-input feature maps (timestep embeddings) enter as stated dense inputs;
+  GroupNorm is a norm over a grouped `Reduction` (each channel group and the positions). The check
+  computes through explicit float casts in float64. Fixed: Dynamo `sym_size` reads were untracked runtime extents,
+  Dynamo value names collided with renamed inputs, a class token's concat extent read the patch count, a feature concat
+  of conv-layout tensors joined along the wrong axis, and a reshape after a pending transpose read the untransposed
+  tensor.
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and

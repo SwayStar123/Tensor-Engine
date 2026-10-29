@@ -16,21 +16,29 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Inp
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 
-def _statistic_axes(op, shape) -> tuple[int, ...]:
-    """The executed axes one statistic of the norm is computed over (`_normalise`)."""
-    reduction, n = op.attrs["over"], len(shape)
-    return tuple(range(n - len(reduction.extents), n)) if reduction.axes is None else reduction.axes
+def _per_statistic(op, t, reduce):
+    """``reduce(t, axes)`` (keepdim) over the entries of each statistic of ``t`` (shaped as the executed input, its
+    group split (`Reduction.split`) unflattened), broadcast back to ``t``'s shape."""
+    reduction = op.attrs["over"]
+    axes, split = reduction.executed(t.dim()), reduction.split(t.dim())
+    if split is None:
+        return reduce(t, axes).expand(t.shape)
+    axis, groups = split
+    grouped = t.unflatten(axis, (groups, -1))
+    return reduce(grouped, tuple(a + (a >= axis) for a in axes)).expand(grouped.shape).flatten(axis, axis + 1)
 
 
 def couples_slots(op) -> bool:
-    """Whether the statistic sums over batch or position entries (BatchNorm), so every slot reads every other."""
+    """Whether the statistic sums over batch or position entries (BatchNorm, GroupNorm), so slots read each other."""
     return any(isinstance(extent, Count) for extent in op.attrs["over"].extents)
 
 
 def _centred_single(op, shape) -> bool:
-    """A layer norm over one entry: x - mean(x) is the constant 0."""
-    import math
-    return op.attrs.get("norm_kind") == "layer" and math.prod(shape[a] for a in _statistic_axes(op, shape)) == 1
+    """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
+    reduction = op.attrs["over"]
+    entries = math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups
+    return op.attrs.get("norm_kind") == "layer" and entries == 1
+
 
 HAS_GAIN, L2 = Flag("has_param"), str_eq(Str("norm_kind"), "l2")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
@@ -110,7 +118,7 @@ class Norm(Primitive):
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", eps: float = 1e-12,
              constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False) -> Tensor:
         """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
-        positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped below at its eps (`F.normalize`) instead
+        positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped below at its eps (`F.normalize`) instead
         of eps added to its square."""
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
@@ -185,19 +193,21 @@ class Norm(Primitive):
 
     def constants(self, op, step):
         import torch
-        zero = _statistic_axes(op, step.shapes[0])
-        zero = (step.constants[0] == 0).all(zero, keepdim=True) | _centred_single(op, step.shapes[0])
+        zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
+            | _centred_single(op, step.shapes[0])
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     def demand(self, op, step, out):
         from .dependence import reduce_to
-        axes = _statistic_axes(op, step.shapes[0])
+
+        def every(t, axes):
+            return t.any(axes, keepdim=True)
         # each entry moves its statistic, which the whole group reads (a centred single entry is the constant 0)
-        read = out.any(axes, keepdim=True) & (not _centred_single(op, step.shapes[0]))
-        x = [read.expand(out.shape).clone()]
+        read = _per_statistic(op, out, every) & (not _centred_single(op, step.shapes[0]))
+        x = [read.clone()]
         if op.param is None:
             return x, None
-        gain = out & read & ~(step.constants[0] == 0).all(axes, keepdim=True)
+        gain = out & read & ~_per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True))
         if op.attrs.get("channel_axis") is not None:
             channel = op.attrs["channel_axis"] % out.dim()
             gain = gain.movedim(channel, -1).reshape(-1, out.shape[channel]).any(0).reshape(step.w_shape)
@@ -211,22 +221,26 @@ class Norm(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         if couples_slots(op):
-            return no_rule(op, "no bound derived: batch statistics couple the slots, whose count is not in the shape")
+            return no_rule(op, "no bound derived: its statistic sums over batch or position entries, coupling the "
+                               "slots, whose count is not in the shape")
         if op.attrs["over"].axes is None and feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
             return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
         # the normaliser (`lipschitz.normaliser`; mean removal first for layer, a projection) per normalised group,
         # output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
         c = abs(op.attrs.get("constant_gain", 1.0))
-        # (its groups are feature entries of one slot: the reduction holds no count)
-        unit = 1 / math.sqrt(ctx.numel(op.attrs["over"].extents)) if op.attrs["norm_kind"] == "l2" else 1.0
+        # (its groups are feature entries of one slot: the reduction holds no count); an l2 norm's output has unit l2
+        # norm per group, so RMS sqrt(groups / n) over the slot's n features
+        over = op.attrs["over"]
+        unit = math.sqrt(over.groups / ctx.numel(over.extents)) if op.attrs["norm_kind"] == "l2" else 1.0
         g = const(1.0) if weight is None else weight
         return OpBound(("rms",), (c * g * normaliser(op, _eps(op, ctx)),), c * g * unit,
                        weight=None if weight is None else const(c * unit))
 
     def normalised_rms(self, op, xs, w, ctx):
-        dims = _statistic_axes(op, xs[0].shape)
-        x = xs[0] - xs[0].mean(dims, keepdim=True) if op.attrs["norm_kind"] == "layer" else xs[0]
-        return x.pow(2).mean(dims).sqrt()
+        def mean(t, axes):
+            return t.mean(axes, keepdim=True)
+        x = xs[0] - _per_statistic(op, xs[0], mean) if op.attrs["norm_kind"] == "layer" else xs[0]
+        return _per_statistic(op, x.pow(2), mean).sqrt()
 
     def run(self, op, xs, w, ctx):
         return _normalise(op, xs[0], w, ctx)
@@ -343,23 +357,25 @@ def radial_share(op, x, ctx):
 def _feature_statistics(op) -> None:
     """Rules that read the statistic as one over the trailing feature dims (init prediction of rms / layer norms,
     first-step coefficients, the TP limit)."""
-    if op.attrs["over"].axes is not None:
-        raise NotImplementedError(f"norm {op.output.name} reduces executed axes {op.attrs['over']}, not its trailing "
-                                  "feature dims")
+    over = op.attrs["over"]
+    if over.axes is not None or over.groups != 1:
+        where = "" if over.axes is None else "executed axes "
+        raise NotImplementedError(f"norm {op.output.name} reduces {where}{over}, not its trailing feature dims as one "
+                                  "statistic")
 
 
 def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
-    dims = tuple(range(-len(reduction.extents), 0)) if reduction.axes is None else reduction.axes
-    return torch_ops.norm(x, dims, w, eps=_eps(op, ctx) if eps is None else eps,
+    return torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
                           kind=op.attrs.get("norm_kind", "rms"), clamp=op.attrs.get("clamp", False),
-                          channel_axis=op.attrs.get("channel_axis")) * op.attrs.get("constant_gain", 1.0)
+                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim())) \
+        * op.attrs.get("constant_gain", 1.0)
 
 
 def reduction_count(op, ctx) -> int:
-    """The number of entries the op's statistic sums over at ``ctx``'s shape (exact position counts)."""
-    extents = op.attrs["over"].extents
-    return ctx.numel([e for e in extents if isinstance(e, Dim)]) \
-        * math.prod(ctx.position_count(e.expr) for e in extents if not isinstance(e, Dim))
+    """The number of entries one statistic of the op sums over at ``ctx``'s shape (exact position counts)."""
+    over = op.attrs["over"]
+    return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
+        * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))

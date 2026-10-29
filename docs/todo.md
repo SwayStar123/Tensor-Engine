@@ -715,7 +715,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus records trace outcomes.
+    3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
+       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
+       ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
+       growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per
+       scale (reading HF's rotation as the rope primitive fails the float64 check by its float32 inv_freq); top-k MoE
+       written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
+       recognition; runtime-derived selectors (SD3's cropped position table); T5's
+       learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
+       (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim of its
+       own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it. GroupNorm (a grouped
+       `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or
+       Lipschitz bound (its statistic couples positions).
+       FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
+       rejects (Dynamo keeps the computation).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
@@ -763,7 +776,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        graph (`F.embedding` rejects layout views). `_load_check_parameters` reads `traced.transposed` by torch name,
        which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
        transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
-       Runtime key-padding and other runtime attention masks still need a stated visible-count law, a mask-kind rule
+       Masks built from shapes (position comparisons) are classified like fixed masks; runtime key-padding and other
+       data-dependent attention masks still need a stated visible-count law, a mask-kind rule
        and exact broadcast-gradient execution.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
