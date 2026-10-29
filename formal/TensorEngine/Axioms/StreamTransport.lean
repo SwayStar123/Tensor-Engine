@@ -9,11 +9,16 @@ namespace TensorEngine
 #print axioms stream_transport_perturbation_identity_holds
 #print axioms stream_transport_rotation_summation_identity_holds
 #print axioms stream_transport_doob_intervals_identity_holds
+#print axioms stream_transport_frame_change_identity_holds
+#print axioms stream_transport_scalar_mean_identity_holds
+#print axioms stream_transport_moving_frame_identity_holds
 #print axioms StreamTransport.seg_add_eq_sum_powerset
 #print axioms StreamTransport.norm_insertion_part_le
 #print axioms StreamTransport.norm_seg_add_le_exp
 #print axioms StreamTransport.norm_seg_add_interval_le
 #print axioms StreamTransport.lintegral_runMax_rpow_le
 #print axioms StreamTransport.lintegral_sup_interval_rpow_le
+#print axioms StreamTransport.lintegral_sup_interval_transport_le
+#print axioms StreamTransport.iIndepFun_reframe
 
 end TensorEngine
