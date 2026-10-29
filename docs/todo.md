@@ -380,8 +380,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          has it);
       4. the covariance spectra of activations and backward signals from the graph (a probe-measured input today,
          `SpectralProbe`; P2.12; probe-conditioned spectra are validation inputs only, never derived group constants);
-      5. first-step rules: fixed masks are covered by the visible-key matrix (independent rows); top-k needs its
-         selector-covariance law, sink attention its sink slot in the rows' moments and its parameter-gradient law. Feature concat needs size-weighted forward
+      5. first-step rules: single-part fixed masks are covered by the visible-key matrix (independent rows); joint
+         masks (scores joined along keys), rows with no visible key (the "blocks" keymask), appended keys and top-k
+         (needs its selector-covariance law) still reject, as does sink attention (needs its sink slot in the rows'
+         moments and its parameter-gradient law). Feature concat needs size-weighted forward
          marginal statistics and sliced backward statistics; position concat needs a joint cross-part-use law and changed
          position count. Pool likewise still
          needs output position-count propagation (T -> T // ratio while `StepConstants.uses` remains batch * seq_len).
@@ -695,8 +697,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
        (P0.10.3; `docs/done.md`). Open: first-step constants of appended key/value attention reject (the constant
        token's scores are not exchangeable with the projected keys': the rows need per-key score laws); top-k selector
-       covariance, and a static key axis of unknown size against a position-varying query. Fixed masks (rectangular
-       causal, unequal-length, windows; findings 2026-10-29) share the square law below, and its gaps. Square attention
+       covariance, and a static key axis of unknown size against a position-varying query; queries at another extent
+       than the loss length (the forward moments are taken at it) and independent score rows (soft cap) over unequal
+       query and key extents also reject. Single-part fixed masks (rectangular causal, unequal-length, windows; findings
+       2026-10-29) share the square law below, and its gaps. Square attention
        (findings 2026-10-24): the query side on correlated operands needs the
        law of the realised position correlations the keys share with the score gradient (E[R o (Pi R Pi)]; lookups and
        sharp attention repeat positions); W_q's between-sequence part at a skewed law is a 1/width term not modelled;
@@ -704,7 +708,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        here: ~1.5 points from the executed dO covariance through the transport, ~0.6 from score-scale mixing, executed
        score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but which also
        changes every forward attention moment; ~5 points unexplained); W_q's RMS is low at every T (0.85 / 0.80 /
-       0.77 at T = 4 / 8 / 16; trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79; the T = 8
+       0.764 at T = 4 / 8 / 16; trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777; the T = 8
        values are pinned, as are T = 16's, with W_v's between-sequence kernel there 22% off at a skewed law); the key
        side's same-row term beta Pi V Pi is exact only at uniform weights or exchangeable values (16% at score RMS 3);
        `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains

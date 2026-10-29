@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Attention's first-step statistics hold for any fixed mask](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-any-fixed-mask)
+- [Attention's first-step statistics hold for single-part fixed masks](findings_log.md#2026-10-29--attentions-first-step-statistics-hold-for-single-part-fixed-masks)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
@@ -219,13 +219,15 @@ Direct operand reads are classified from attained forward and change alternative
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of
-any fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square attention
-does (findings 2026-10-29); appended keys, top-k and sinks reject. In square attention (checked executed at width 8, T =
+a single-part fixed mask: rectangular causal, unequal-length and windowed attention match the executed signals as square
+attention does (findings 2026-10-29); joint masks (scores joined along keys), a row with no visible key (so block-causal
+"blocks"), appended keys, top-k, sinks, queries at another extent than the loss length, and independent score rows
+(soft-capped scores) over unequal query and key extents reject. In square attention (checked executed at width 8, T =
 4 and 8, causal and unmasked, Adam) the query and key gradients' position covariances are the softmax score rows' second
 moments (stated row law), not the query-axis loss kernel. Open: correlated operands (lookups, a second layer: the query
 side and W_v); W_q's between-sequence part at a skewed law, a 1/width term (0.10 at width 8); T = 16 degrades (pinned:
-W_q / W_v RMS 0.76 / 0.78; W_v's between-sequence kernel 22% off at a skewed law); W_q's RMS is low at every T (0.85 /
-0.80 / 0.77 at T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79).
+W_q / W_v RMS 0.764 / 0.777; W_v's between-sequence kernel 22% off at a skewed law); W_q's RMS is low at every T (0.85 /
+0.80 / 0.764 at T = 4 / 8 / 16, its trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.777).
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths.
 

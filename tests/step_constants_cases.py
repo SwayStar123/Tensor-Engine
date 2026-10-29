@@ -243,7 +243,7 @@ def _keymasked_attention(mode, **keymask):
 KEYMASK_BASE = {"positions": 4, "width": 8, "head_dim": 4, "classes": 3}
 
 
-def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
+def test_topk_rejects_and_a_fixed_window_has_first_step_constants():
     """A random top-k selection needs the selector-covariance law; a fixed window is one visibility matrix of the score-row
     law: its W_k gradient's covariance is the rows' (key 0, seen by the first two rows only, differs from the others)."""
     with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
@@ -277,6 +277,42 @@ def test_scores_joined_along_keys_are_rejected():
     g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
     with pytest.raises(NotImplementedError, match=r"scores joined along keys from several parts"):
         predict(g, ADAM, {"positions": 4, "width": 8, "head": 4, "classes": 3}, {"width": 1}, 2, 4)
+
+
+def _rectangular_attention(cap=False, query_extent=None, keys=6):
+    """Unmasked attention of ``query`` positions (extent ``query_extent`` if given) over ``keys`` memory positions; ``cap``: a
+    tanh soft cap on the scores before the softmax."""
+    g = Graph()
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    x = g.input("x", width, encoding="dense")
+    memory = g.input("memory", width, encoding="dense")
+    g.position_extents[("memory", 1)] = (keys, Mono())
+    count = ("input", "memory", 1)
+    if query_extent is not None:
+        x = g.input("query", width, encoding="dense")
+        g.position_extents[("query", 1)] = (query_extent, Mono())
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(memory, head, "W_k"), over=head, name="scores", key_count=count)
+    if cap:
+        scores = g.act(scores, "tanh", "capped")
+    probs = g.softmax(scores, "probs", mask="none", key_count=count)
+    g.loss(g.linear(g.attend(probs, g.linear(memory, head, "W_v"), "attended", key_count=count), classes, "W_out"))
+    return g
+
+
+def test_a_capped_score_needs_equal_query_and_key_extents():
+    """Without softmax row moments the key columns' mean square is the query rows' only for equal extents: a soft cap over
+    unequal ones is rejected, over equal ones it has constants."""
+    base = {"width": 8, "head": 8, "classes": 4}
+    with pytest.raises(NotImplementedError, match=r"4 queries and 12 keys.*not derived for unequal extents"):
+        predict(_rectangular_attention(cap=True, keys=12), ADAM, base, {}, 4, 4)
+    assert np.isfinite(predict(_rectangular_attention(cap=True, keys=4), ADAM, base, {}, 4, 4).backward["W_k"][-1])
+
+
+def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected():
+    """The forward moments are taken at the loss length: queries of another extent have no first step."""
+    base = {"width": 8, "head": 8, "classes": 4}
+    with pytest.raises(NotImplementedError, match=r"forward moments.*loss length 4.*queries have 6 positions"):
+        predict(_rectangular_attention(query_extent=6, keys=4), ADAM, base, {}, 4, 4)
 
 
 def test_sink_attention_has_no_first_step():
@@ -484,8 +520,8 @@ SIGNAL_CASES = {
     "window3_6q_4k": ({"mask": "none", "window": 3, "keys": 4}, ATTENTION_BASE, 6),
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget above the shipped T = 4 values (W_q 0.85,
-# the furthest), not derived. Open: W_q is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8 / 16, trend not resolved at
-# 3 SE), W_v falls with T (0.90 / 0.85 / 0.79); T = 8's W_q (0.799) is outside this budget, so T = 8 is pinned instead.
+# the furthest), not derived. Open: W_q is low at every T (0.85 / 0.80 / 0.764 at T = 4 / 8 / 16, trend not resolved at
+# 3 SE), W_v falls with T (0.90 / 0.85 / 0.777); T = 8's W_q (0.799) is outside this budget, so T = 8 is pinned instead.
 RMS_MODEL_ERROR = 0.20
 
 

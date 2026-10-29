@@ -155,7 +155,7 @@ class Attend(Primitive):
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
-        visible = first_step_visibility(op, mask, t, keys)
+        visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
         across = attend_across(visible, score_rms, value)
         probs, v = op.inputs
@@ -181,8 +181,9 @@ class Attend(Primitive):
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
             raw = attend_value_covariance(visible, score_rms, gu.within)
             scale = float(np.diag(raw).mean())
-            values = Uses(raw / max(scale, 1e-12),
-                          attend_between_sequence_covariance(visible, gu.across_matrix) / max(scale, 1e-12))
+            if scale <= 0:
+                raise UnsupportedFirstStepError(op.kind, op, "a value gradient with no energy carries no covariance")
+            values = Uses(raw / scale, attend_between_sequence_covariance(visible, gu.across_matrix) / scale)
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
                 positions=keys, loss_kernel=_transport_uses(g.loss_kernel, visible, score_rms, scale)))

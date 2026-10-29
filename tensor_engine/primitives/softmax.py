@@ -144,7 +144,7 @@ class Softmax(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx))
+        visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
         rows = build_score_rows(visible, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
 
         def backward(gp):
@@ -287,12 +287,17 @@ def build_score_rows(visible: np.ndarray, score_rms: float, row_energy) -> Score
     return ScoreRows(visible, beta, gamma)
 
 
-def first_step_visibility(op, mask: Visibility, queries: int, keys: int) -> np.ndarray:
-    """The (queries, keys) visible-key matrix of a fixed mask the score-row law (`SCORE_ROWS`) covers: one key set
-    whose every row sees a key."""
+def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:
+    """The (queries, keys) visible-key matrix of a single-part fixed mask (not joint) in which every query row sees a key,
+    the case the score-row law (`SCORE_ROWS`) covers."""
     if mask.mode == "joint":
         raise UnsupportedFirstStepError(op.kind, op, "scores joined along keys from several parts need each part's score "
                                                      "law (their keys are not exchangeable)")
+    if queries != seq_len:
+        raise UnsupportedFirstStepError(op.kind, op, f"the forward moments (`predict`) are taken at the loss length "
+                                                     f"{seq_len}, the queries have {queries} positions")
+    if mask.sink is not None:
+        raise UnsupportedFirstStepError(op.kind, op, "a sink slot: the rows do not sum to one over the visible keys")
     visible = mask.mask(queries, keys)
     empty = np.flatnonzero(~visible.any(axis=1))
     if empty.size:

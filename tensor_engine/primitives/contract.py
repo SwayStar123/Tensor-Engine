@@ -190,7 +190,7 @@ class Contract(Primitive):
         f = sc.ctx.factor(op)
         # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
         # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
-        # _QUERIES, independent keys); the position average of the row sums is that of the column sums
+        # _QUERIES, independent keys); the position average of the row sums is that of the column sums when queries == keys
         a, b = xs
         queries = sc.extent(a)
         keys = first_step_keys(op, sc, b)
@@ -221,12 +221,16 @@ class Contract(Primitive):
         def backward(g):
             rows = g.score_rows
             if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
+                if queries != keys:
+                    raise UnsupportedFirstStepError(
+                        op.kind, op, f"independent score rows with {queries} queries and {keys} keys: the key columns' mean "
+                                     "square is not derived for unequal extents")
                 sc.state(INDEPENDENT_ROWS)
                 return (passed(g, b, query_independent, sizes[0]),
                         replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
             # side against the queries' position covariance Q); no between-sequence part
-            for x in xs:        # i.i.d. scores at one RMS: every position of each operand has the same variance
+            for x in xs:        # the per-position variance the uses carry is equal (catches a constant part of a concat, e.g. an appended key)
                 variance = np.diag(sc.uses_of(x).within)
                 if not np.allclose(variance, variance.mean(), rtol=1e-9, atol=0.0):
                     raise UnsupportedFirstStepError(

@@ -43,6 +43,7 @@ OPEN_T16_VALUE_ACROSS = 0.217       # relative Frobenius distance of W_v's betwe
 
 
 def _parts(name, data, case=None):
+    # W_q's skewed between-sequence part is excluded: `test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term`
     if case == "T16" and name == "W_v" and data is SKEWED_TARGETS:
         return ("within",)
     return _query_parts(data) if name == "W_q" else ("within", "across")

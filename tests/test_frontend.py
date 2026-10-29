@@ -1119,11 +1119,12 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
     attend_op = next(op for op in attention_ops if op.kind == "attend")
     sc = StepContext(_context(3, extents, notes={softmax_op.output: (0.0, Visibility("none"))}), 2, 3)
     queries, source = Stat(1.0, positions=3), Stat(1.0, positions=keys)
-    _, key_grad = of(contract_op).first_step(contract_op, [queries, source], None, sc).backward(Stat(1.0))
-    assert key_grad.uses.within.tolist() == torch.eye(keys).tolist()        # on the source axis, not the queries
     rows = of(softmax_op).first_step(softmax_op, [queries], None, sc).backward(
         Stat(1.0, positions=3, key_uses=np.eye(keys)))[0].score_rows
     assert rows.visible.shape == (3, keys)
+    _, key_grad = of(contract_op).first_step(contract_op, [queries, source], None, sc).backward(
+        Stat(1.0, score_rows=rows))
+    assert key_grad.uses.within.shape == (keys, keys)        # on the source axis, not the queries
     kernel = Uses(np.eye(3), 0.0)
     _, value_grad = of(attend_op).first_step(attend_op, [Stat(1 / keys, positions=3), source], None, sc).backward(
         Stat(1.0, positions=3, loss_kernel=kernel))
@@ -3632,7 +3633,8 @@ def _projected_causal_model(query, key):
 @pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
 def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
     """Top-left aligned causal visibility over unequal extents: finite constants, the key and value gradients on the
-    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none."""
+    source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none. The
+    executed checks are in `tests/test_attention_mask_signals.py`."""
     import numpy as np
 
     from tensor_engine.primitives.softmax import SCORE_ROWS
@@ -3713,6 +3715,7 @@ def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
 
 
 def test_window_attention_has_first_step_constants():
+    """The executed checks are in `tests/test_attention_mask_signals.py`."""
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
