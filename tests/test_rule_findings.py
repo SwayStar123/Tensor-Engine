@@ -12,9 +12,9 @@
 4. Gain / lerp second-order (grown) terms are carried; each binds when its input changes by more than its init scale
    (muP logits under a logit scale, a lerp of two readouts). On the derivation grid only the logit scale's lr / decay
    change without them (pretrained_ngpt turns infeasible); hdit's lerp skip never binds (O(1) streams).
-5. Positions sum and batch noise: the engine's step averages a parameter's uses (the loss sums positions, the batch is
-   a mean); SGD's lr holds for it (coherent gradients P^0, incoherent P^-1/2: its noise sigma / sqrt(P_noise), `sde`'s
-   B^-1/2). A position-summed step is P times larger, which no rule carries. A positions axis grown with B counts the
+5. Positions sum and batch noise: the engine's step averages a parameter's uses (the mean loss's, as `validate` and
+   `step_constants` step; tensor gradients are the position-summed loss's); SGD's lr holds for it (coherent gradients
+   P^0, incoherent P^-1/2: its noise sigma / sqrt(P_noise), `sde`'s B^-1/2). A positions axis grown with B counts the
    noise twice (stated in `sde`).
 6. Batch / token eps: sqrt(v) ~ B^-1/2 with no D factor; Complete(d)P's sqrt(D / B) holds eps * lr fixed
    while the noise moves along D.
@@ -178,7 +178,7 @@ def _score_step(T: int, seed: int, optimizer, name: str) -> tuple[float, float, 
     opt = EngineOptimizer([g for g in groups if g["name"].startswith(name)])
     tokens, targets = torch.randint(0, 64, (1, T)), torch.randint(0, 64, (1, T))
     (y,), before = model(tokens, record=True)
-    torch.nn.functional.cross_entropy(y.reshape(-1, 64), targets.reshape(-1), reduction="sum").backward()
+    loss_fn([y], targets).backward()
     opt.step()
     with torch.no_grad():
         _, after = model(tokens, record=True)
@@ -209,7 +209,8 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, name, monkeypatch):
     the lr is derived from: sharp/spread output slope 0. The alternative (Delta s independent of v) is the softmax gain
     sqrt(S2 ratio), slope ~1/2 from the measured S2; the decision is at the midpoint, with the per-seed slopes' 2 SE.
     The weights' change grows (the per-entry rule under-estimates); saturated falls (lazy). The spread slope (Adam 0,
-    SGD +1/2 from the positions sum) is pinned only. W_v reads no softmax derivative: not a case."""
+    SGD -1/2: the use-mean step's incoherent cross-position term, item 5) is pinned only. W_v reads no softmax
+    derivative: not a case."""
     _, d, rules = _attention_rules(optimizer)
     assert rules[name].lr.get("seq") == 0 and "spread attention" in {s.name for s in d.stated}
     spread, sharp = (_regime(optimizer, name, gap, monkeypatch, 12) for gap in (0.0, 1.0))
@@ -222,7 +223,7 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, name, monkeypatch):
     upper = slopes.mean() + 2 * slopes.std(ddof=1) / math.sqrt(len(slopes))
     assert upper < alternative / 2, (slopes, alternative)
     assert _slope(_TS, saturated[:, 1] / mean_spread[:, 1]) < -1.25
-    assert abs(_slope(_TS, mean_spread[:, 1]) - (0.0 if optimizer is ADAM else 0.5)) < 0.2
+    assert abs(_slope(_TS, mean_spread[:, 1]) - (0.0 if optimizer is ADAM else -0.5)) < 0.2
 
 
 # ----- 2. contract backward at init -----------------------------------------------------------------------------------
@@ -880,31 +881,31 @@ _ATT_D = derive_for(_ATT, SGD)
 _ATT_RULES = parameterize(_ATT_D, SGD)
 
 
-def _sgd_attention_step(T: int, seed: int, reduction: str) -> float:
+def _sgd_attention_step(T: int, seed: int) -> float:
     """RMS attention-output change (queries >= T/2) after one EngineOptimizer SGD step of W_q alone at its derived
-    lr on the executed `attention_block`, random targets (the step's gradient is all noise)."""
+    lr on the executed `attention_block` (mean loss, `torch_model.loss_fn`), random targets (the step's gradient is all
+    noise)."""
     torch.manual_seed(seed)
     base = {"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8}
     model = GraphModel(_ATT, _ATT_D, _ATT_RULES, Shape(base, {"seq": T / 16, "width": 1}, {})).double()
     opt = EngineOptimizer([g for g in param_groups(model, 1e-2, optimizer=SGD) if g["name"].startswith("W_q")])
     tokens, targets = torch.randint(0, 64, (1, T)), torch.randint(0, 64, (1, T))
     (y,), before = model(tokens, record=True)
-    torch.nn.functional.cross_entropy(y.reshape(-1, 64), targets.reshape(-1), reduction=reduction).backward()
+    loss_fn([y], targets).backward()
     opt.step()
     with torch.no_grad():
         _, after = model(tokens, record=True)
     return float((after["attn"][0] - before["attn"][0])[:, T // 2:].pow(2).mean().sqrt())
 
 
-def test_sgd_attention_position_sum_is_the_incoherent_cross_term():
-    """Item 1's SGD +1/2 (output change vs T at the derived seq^0 lr, position-summed loss): the cross-position term
-    sqrt(P fan_in) of sum_p g_p x_p^T x_q, which dominates the self term fan_in at P = T > d_model (random targets: the
-    scores' gradient is incoherent over positions). The engine's use-mean step is that over T: T^-1/2, its noise."""
+def test_sgd_attention_use_mean_step_is_the_incoherent_cross_term():
+    """Item 1's SGD -1/2 (output change vs T at the derived seq^0 lr, the use-mean step): the cross-position term
+    sqrt(fan_in / P) of (1 / P) sum_p g_p x_p^T x_q, which dominates the self term fan_in / P at P = T > d_model (random
+    targets: the scores' gradient is incoherent over positions), i.e. the step's noise. A position-summed step would
+    give +1/2."""
     Ts = [64, 256, 1024]
-    mean = [np.mean([_sgd_attention_step(T, T + s, "mean") for s in range(3)]) for T in Ts]
-    total = [np.mean([_sgd_attention_step(T, T + s, "sum") for s in range(3)]) for T in Ts]
+    mean = [np.mean([_sgd_attention_step(T, T + s) for s in range(3)]) for T in Ts]
     assert abs(_slope(Ts, mean) + 0.5) < 0.1, _slope(Ts, mean)
-    assert abs(_slope(Ts, total) - 0.5) < 0.1, _slope(Ts, total)
 
 
 _SGD_POS_D = derive_for(_POS, SGD)
@@ -1064,14 +1065,14 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
     shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), shape)
-    opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS, optimizer=optimizer))
+    opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS / positions, optimizer=optimizer))
 
     def gradient(record: bool):
         inputs = validate._inputs(graph, shape, batch, positions)
         targets = torch.randint(0, validate._classes(graph, shape), (batch, positions))
         opt.zero_grad()
         logits, rec = model(None, inputs=inputs, record=record, retain_grad=record)
-        validate._objective(graph.loss_inputs[0], logits[0], targets, batch).backward()
+        validate._mean_loss(graph, logits, targets, batch)[0].backward()
         return rec
 
     before = model.params["W_out__0"].detach().clone()
