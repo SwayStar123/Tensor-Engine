@@ -18,8 +18,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "StreamTransport.seg_add_eq_sum_powerset", "StreamTransport.norm_insertion_part_le",
     "StreamTransport.norm_seg_add_le_exp", "StreamTransport.norm_seg_add_interval_le",
     "StreamTransport.lintegral_runMax_rpow_le", "StreamTransport.lintegral_sup_interval_rpow_le",
-    "StreamTransport.lintegral_sup_interval_transport_le", "StreamTransport.measure_inter_reframe",
-    "StreamTransport.iIndepFun_reframe", "StreamTransport.restrict_conj_fixReflection",
+    "StreamTransport.lintegral_sup_interval_transport_le", "StreamTransport.iIndepFun_reframe",
 )
 
 STREAM_TRANSPORT_PERTURBATION = Claim(
@@ -113,7 +112,8 @@ STREAM_TRANSPORT_MOVING_FRAME = Claim(
     used_by="research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Init suffix bound items 1 and 2)",
     statement=("Equivariant block model: weights W_j i.i.d. with an O(E)-invariant law; block map F, tangent map J "
                "(h ⊥ x implies F h w ⊥ J h w x) and frame rotation R (orthogonal, R h (F h w) h = F h w on the "
-               "sphere ||h|| = ||r e||, r != 0) all O(E)-equivariant; h_(j+1) = F h_j W_j, O_(j+1) = "
+               "sphere ||h|| = ||r e||, r != 0, so F preserves that sphere: the shipped stream only at stream "
+               "eps = 0, with R extended to antipodal pairs) all O(E)-equivariant; h_(j+1) = F h_j W_j, O_(j+1) = "
                "R(h_j, h_(j+1)) O_j from an orthogonal O_0 with O_0^T h_0 = r e; Q_j = O_j iota, iota an isometry "
                "of V onto e^⊥; J(r e, W_0) integrable; measurable maps, second-countable Borel operator spaces. "
                "Then the frame maps Ã_j = Q_(j+1)^T A_j Q_j (A_j = J h_j W_j) have one mean lam 1, and if "

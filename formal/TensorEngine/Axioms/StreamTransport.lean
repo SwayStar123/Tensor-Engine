@@ -19,8 +19,6 @@ namespace TensorEngine
 #print axioms StreamTransport.lintegral_runMax_rpow_le
 #print axioms StreamTransport.lintegral_sup_interval_rpow_le
 #print axioms StreamTransport.lintegral_sup_interval_transport_le
-#print axioms StreamTransport.measure_inter_reframe
 #print axioms StreamTransport.iIndepFun_reframe
-#print axioms StreamTransport.restrict_conj_fixReflection
 
 end TensorEngine

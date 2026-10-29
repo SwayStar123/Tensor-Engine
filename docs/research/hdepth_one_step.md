@@ -875,8 +875,9 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    block model whose weight law is `O(n)`-invariant and whose block map, tangent map and `R` are `O(n)`-equivariant,
    the `Ã_j` are i.i.d. with mean `λ I` and Doob over intervals holds for `||T_{m<-l}||` on `h_l^⊥`. Not proved for
    the shipped code: those hypotheses are tested (block and tangent maps, `R`), `R` must be extended to antipodal
-   pairs (`-I`, an equivariant choice; the code raises there, a null event), `h_0` is fixed (a random embedding needs
-   conditioning on it), and stream `ε = 0` (`R h = h'` needs `|h| = |h'|`).
+   pairs (`-I`, or the Householder reflection across `h^⊥`; the code raises there, a null event) and to zero
+   vectors, `F` to a zero pre-normalisation state (NaN in the code at `ε = 0`), `h_0` is fixed (a random embedding
+   needs conditioning on it), and stream `ε = 0` (`R h = h'` needs `|h| = |h'|`).
 2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
    `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
    `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:

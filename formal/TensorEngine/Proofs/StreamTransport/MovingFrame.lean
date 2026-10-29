@@ -20,11 +20,13 @@ noncomputable def frameMap (A : ℕ → E →L[ℝ] E) (Q : ℕ → V →L[ℝ] 
   adjoint (Q (j + 1)) ∘L A j ∘L Q j
 
 /-- An isometry (`Q^† Q = 1`) has norm at most `1`. -/
-lemma norm_le_one_of_isometry {Q : V →L[ℝ] E} (hQ : adjoint Q ∘L Q = 1) : ‖Q‖ ≤ 1 := by
-  have h := norm_adjoint_comp_self Q
-  rw [hQ] at h
-  nlinarith [norm_id_le (𝕜 := ℝ) (E := V), norm_nonneg Q, show ‖(1 : V →L[ℝ] V)‖ = ‖ContinuousLinearMap.id ℝ V‖
-    from rfl]
+lemma norm_le_one_of_isometry {Q : V →L[ℝ] E} (hQ : adjoint Q ∘L Q = 1) : ‖Q‖ ≤ 1 :=
+  opNorm_le_bound _ zero_le_one fun x => by rw [(Q.norm_map_iff_adjoint_comp_self.2 hQ) x, one_mul]
+
+/-- So does its adjoint. -/
+lemma norm_adjoint_le_one_of_isometry {Q : V →L[ℝ] E} (hQ : adjoint Q ∘L Q = 1) : ‖adjoint Q‖ ≤ 1 := by
+  rw [LinearIsometryEquiv.norm_map]
+  exact norm_le_one_of_isometry hQ
 
 variable {A : ℕ → E →L[ℝ] E} {Q : ℕ → V →L[ℝ] E}
 
@@ -60,7 +62,7 @@ theorem norm_seg_frameMap (hQ : ∀ j, adjoint (Q j) ∘L Q j = 1)
   obtain ⟨hrange, hseg⟩ := seg_frameMap_aux hQ hAQ l k
   set X := seg A l k ∘L Q l
   have hQn := norm_le_one_of_isometry (hQ (l + k))
-  have hQa : ‖adjoint (Q (l + k))‖ ≤ 1 := by rwa [LinearIsometryEquiv.norm_map]
+  have hQa := norm_adjoint_le_one_of_isometry (hQ (l + k))
   rw [hseg]
   refine le_antisymm ((opNorm_comp_le _ _).trans (by nlinarith [norm_nonneg X])) ?_
   calc ‖X‖ = ‖Q (l + k) ∘L (adjoint (Q (l + k)) ∘L X)‖ := by rw [hrange]
@@ -81,7 +83,7 @@ theorem norm_seg_frameMap_eq (hQ : ∀ j, adjoint (Q j) ∘L Q j = 1)
     simpa using congrArg (fun S => seg A (l + 1) b (S x)) (hAP l)
   set T := seg A l (1 + b)
   have hQn := norm_le_one_of_isometry (hQ l)
-  have hQa : ‖adjoint (Q l)‖ ≤ 1 := by rwa [LinearIsometryEquiv.norm_map]
+  have hQa := norm_adjoint_le_one_of_isometry (hQ l)
   refine le_antisymm ((opNorm_comp_le _ _).trans (by nlinarith [norm_nonneg T])) ?_
   calc ‖T‖ = ‖(T ∘L Q l) ∘L adjoint (Q l)‖ := by rw [comp_assoc, hT]
     _ ≤ ‖T ∘L Q l‖ * ‖adjoint (Q l)‖ := opNorm_comp_le _ _

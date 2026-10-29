@@ -205,12 +205,11 @@ theorem lintegral_sup_interval_block_transport_le {V : Type*} [NormedAddCommGrou
     ext x
     simp [frameMap, st, blockState, chainState, blockStep, adjoint_comp, ← star_eq_adjoint, mul_def]
   have hΨW : ∀ j, IdentDistrib (fun ω => Ψ (W' j ω)) (fun ω => Ψ (W 0 ω)) μ μ := fun j => (hlaw' j).comp hΨ
-  have hnorm1 : ∀ {U : E →L[ℝ] E}, U ∈ unitary (E →L[ℝ] E) → ‖star U‖ ≤ 1 := fun hU =>
-    norm_le_one_of_isometry (by
-      rw [← star_eq_adjoint, star_star, ← mul_def]
-      exact Unitary.mul_star_self_of_mem hU)
+  have hnorm1 : ∀ {U : E →L[ℝ] E}, U ∈ unitary (E →L[ℝ] E) → ‖star U‖ ≤ 1 := fun hU => by
+    rw [star_eq_adjoint]
+    exact norm_adjoint_le_one_of_isometry (by rw [← star_eq_adjoint, ← mul_def]; exact Unitary.star_mul_self_of_mem hU)
   have hιn : ‖ι‖ ≤ 1 := norm_le_one_of_isometry hι
-  have hιa : ‖adjoint ι‖ ≤ 1 := by rwa [LinearIsometryEquiv.norm_map]
+  have hιa := norm_adjoint_le_one_of_isometry hι
   have hΨle : ∀ w, ‖Ψ w‖ ≤ ‖J hs w‖ := fun w => by
     have h1 := hnorm1 (hRu hs (F hs w))
     calc ‖Ψ w‖ ≤ ‖adjoint ι‖ * (‖star (R hs (F hs w))‖ * ‖J hs w‖ * ‖ι‖) :=

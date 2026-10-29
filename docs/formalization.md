@@ -707,8 +707,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Φ(s_j, W_j) driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law.
   `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-suffix item 1),
   the Ã_j satisfy those hypotheses, so Doob holds for the block transports (`stream_transport_moving_frame`). Not
-  covered: that the shipped block meets the model (equivariance is tested; R is extended to antipodal pairs; h_0
-  fixed; stream ε = 0), the per-block moments (item 3) and anything trained
+  covered: that the shipped block meets the model (equivariance is tested; R is extended to antipodal pairs and
+  zero vectors, F to a zero pre-normalisation state; h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
