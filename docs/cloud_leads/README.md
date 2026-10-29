@@ -13,7 +13,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 12–17 | in progress; not part of train 3 |
 | 18 | after 19 merges (remove the lr-free research) |
 | 20 | test suite speed and memory; start now |
-| 21 | cross-architecture conversion API; start now |
+| 21 | settle the open rule findings (P2 items 13–15); start now, rule changes after 19 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
 
