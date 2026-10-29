@@ -742,7 +742,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   all general NETSOR⊤ (`GenX.rankStableG_of_momentFree`). The Adam limits use this through the frozen ideal program
   (inputs read the limit moments m*, `GenX.phiFrozen`): moment-free, so its master theorem needs no rank hypothesis
   (`GenX.good_frozen_of_jointPL`), with the moment program's limit rows (`GenX.thetaStar_frozen`; shared rows
-  `Degenerate/FrozenRows.lean`). `netsor_moment_master_stable` drops the rank hypothesis: φ mean-square stable (`MsStab`:
+  `Degenerate/FrozenRows.lean`); the executed-vs-frozen closeness is one theorem for programs whose inputs read
+  outer events (`GenX.rows_close`, `Degenerate/FrozenClose.lean`; `frozen_close` for moment-only inputs, as Muon's).
+  `netsor_moment_master_stable` drops the rank hypothesis: φ mean-square stable (`MsStab`:
   Lipschitz, sums, Lipschitz compositions, moment-continuous coefficients, products with a bounded stable factor), ψ
   with stable averages; conclusions for degree-1 test functions and every moment, via the frozen-moment program and
   `program_stability`. Not covered: an input that is a product of two unbounded G-vars (g·g′), degree > 1 tests in the

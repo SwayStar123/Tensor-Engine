@@ -14,7 +14,8 @@
   and iid network law (`attention_adam_avg_limit`, `attention_adam_network_law`). Piecewise programs: rank stability
   from `KinksOK` alone (`netsor_piecewise_rank_stable`), so batch ReLU SGD needs no `NonDegenerateG` and gets trained
   averages (`batch_relu_mlp_t_steps`, `batch_relu_trained_averages`, and under the network law); witness of a zero
-  pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). iid network laws for every MLP
+  pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). The five Adam closeness inductions (MLP, batch,
+  NormAdam, attention, ReLU) are instances of one generic theorem (`GenX.rows_close`, `Degenerate/FrozenClose.lean`). iid network laws for every MLP
   program on one transport (`netLawD_tendsto`); Monte Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
