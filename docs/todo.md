@@ -16,8 +16,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28). The exact norm min derives the
-   external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
+1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28, 2026-10-29). The exact norm min derives
+   the external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
    - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12
      within the hypotheses for every L ≥ 16 at n ≥ 32, and at n = 16 with window truncation), with explicit per-block
      constants up to quadrature error, and width-uniform up to n^{o(1)} at every stream ε (numerically useless). Open:

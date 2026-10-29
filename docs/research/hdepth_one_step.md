@@ -479,12 +479,11 @@ exact at n = 128 (`finite_width_offsets(L, 128)`; the covariances stay leading o
 - Tangent terms agree within 1.8 SE with the n = 128 moments (L = 16: −0.2, +0.2 SE). The gradient term is 7% (L = 4,
   1.3 SE) and 10% (L = 16, 3.7 SE) low: some gradient-side covariance is missing (candidates: the χ² of W_a^T on the
   branch path, the backward projection); not resolved.
-- The other replacements at L = 16 (same seeds): projections in the tangent −2.43±.06, in the gradient +3.81±.08;
-  the old groups reproduce the table above (5.57, 2.63, −0.73, 6.56).
+- The other replacements at L = 16 (same seeds): projections in the tangent −2.43±.06, in the gradient +3.81±.08.
 
 Not derived: the projections, the overlaps, the missing gradient-side term and the next order, so b as a whole is
-still not derived. Test: `test_finite_width_offsets_match_the_rms_replacements` (L = 4, 2000 seeds). Raw arrays:
-gitignored `results/kink/switch*` of the r3drift worktree.
+still not derived. Test: `test_finite_width_offsets_match_the_tangent_rms_replacements` (L = 4, 2000 seeds). Raw
+arrays: the gitignored `results/kink/switch*` of the measurement worktree.
 
 **lr non-linearity (derived 2026-10-28; same heuristic Z-dot framework, batch 1).**
 - Symmetry: flipping W_out flips every gradient, so the sign step maps λ to −λ; W_out's law is symmetric, so E m²
@@ -558,7 +557,7 @@ The n = 256 deviation at L = 4 is not seen at n = 512 or 1024 (a 2.7 SE fluctuat
 Dropping the noise or the Stein kink term moves k to −.205 / −.207 (L = 2), −.367 / −.295 (L = 3), −.458 / −.306
 (L = 4), at least 15 SE from the measurements. Test: `test_kink_coefficient_matches_a_finite_width_monte_carlo` (n = 256, 400 to 600 seeds).
 Reproduce: `symmetric_kink_fit(kink_samples(n, L, range(N), lrs), lrs)`; per-seed arrays in the gitignored
-`results/kink/` of the r3drift worktree.
+`results/kink/` of the measurement worktree.
 
 **The O(λ²) term j (2026-10-29; heuristic Z-dot, batch 1).** j = −(3/8)·slope² + j_flip + j_x:
 - Chord: h_L' = Norm(v_L'), so m² = 2 − 2/√(1 + x²) exactly, with x the tangent (gnomonic) displacement of the final
@@ -968,7 +967,7 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    | 128 | 1.024 (1.6e-32) | 1.006 | 35.5 | 0.040 | .032, 7.94, .030 | 5.7e3 | 35 | 6.9e4 |
 
    `Λ_2 = 1/2 - 1/n`. Complete up to quadrature error (checked by refinement, not bounded). `μ_2` and `λ` carry
-   only `O(c'^4)` remainders (and the `O(G_2/n)` term `c'M_3`), so `sup_L` is 12–20× `K_∞` (n = 16 untruncated
+   only `O(c'^4)` remainders (and the `O(G_2/n)` term `c'M_3`), so `sup_L` is 12–21× `K_∞` (n = 16 untruncated
    aside). `K_∞` grows like `16(n-1)` (Frobenius). Any proof through the endpoint second moment pays
    `μ_2^L <= E||T_{L<-0}||^2`, and the window enters `μ_2 - 1` at order `c'^2` (sketch: on the window `g` lies
    along one column of `W_b`, almost orthogonal to `h`). So at n = 16 the untruncated constant carries `e^{27}` from
@@ -1112,21 +1111,18 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    `C_Λ <= (16/9) max(1, 1/λ_0) max(1, λ^-(L-1))`, and `E||Ψ_(L<-0)||² <= w μ_0 μ̄^(L-1)`, where `w = n - 1`
    (Frobenius, conditional `E[Ψ^TΨ | r] = μ_2(r) I`) or the adapted product factor (width-uniform section below).
 
-   **Window truncation inside the theorem (proof, 2026-10-29).**
-   - *Event.* `B_j` = {block j has one active unit at `d_j`, and its pre-activation `(W_a d_j)_i < ε_b^{1/4}`}.
-     It is a function of the frame weights `ω_j` through `W_a` only, and free of `r_j` (the branch reads `r_j d_j`,
-     and ReLU patterns are scale-free).
-   - *Probability.* `P(B_j) <= p_w = √(2/π) n 2^-n ε_b^{1/4}`, so `P(∪_(j<L) B_j) <= L p_w`.
-   - *What survives conditioning on `∩ B_j^c`.* The ω_j stay i.i.d. (a product set), and `B_j` is invariant under
-     the frame rotations fixing `e_1`, the flip and `W_b -> QW_b`. So the Schur means, item 3.2's averages, the
-     mean-product peeling, Cairoli over windows and the deterministic radius item 2 hold unchanged.
-   - *Constants.* At `ε' = ε_b/r² <= 4ε_b`, off `B_j` the k = 1 part is
-     `<= ε'^2 n⁴/(R³V²) <= (ε'/ε_b)² √ε_b n⁴/V²` (`R >= √ε_b`). This is the truncated moment widened by `(ε'/ε_b)²`,
-     the same widening (P) applies. So every constant changes only through the moments: `truncated_moments`, then
-     `(1 - p_w)^-1`. That covers `G_2, H_2` (window removed) and with them `M_2–M_4, μ̄, μ_0, N², D², B_0`,
-     the budget, `C_1` and `C_2`. `Λ_2, Λ_4` do not depend on `g`.
-   - *Statement (`n >= 5`).* `P(sup > t) <= C_2^trunc/t² + C_1^trunc ε² + L p_w`. Uniformity in L is lost only
-     through `L p_w`: 1.95e-7 per block at n = 16 and 5.9e-12 at n = 32 (ε_b = 1e-12).
+   **Window truncation inside the theorem (proof, 2026-10-29).** As at ε = 0 (above), except:
+   - *Read at `d_j`.* `B_j` asks `(W_a d_j)_i < ε_b^{1/4}` for the one active unit: a function of `ω_j` through `W_a`,
+     free of `r_j` (ReLU patterns are scale-free), with `P(B_j) <= p_w = √(2/π) n 2^-n ε_b^{1/4}`.
+   - *Radius chain.* The ω_j stay i.i.d. on `∩ B_j^c` (a product set) and `B_j` is also invariant under the frame
+     rotations fixing `e_1` and `W_b -> QW_b`, so the Schur means, item 3.2's averages, the mean-product peeling,
+     Cairoli over windows and the radius item 2 hold unchanged.
+   - *Widening.* At `ε' = ε_b/r² <= 4ε_b` the k = 1 part off `B_j` is `<= ε'^2 n⁴/(R³V²) <= (ε'/ε_b)² √ε_b n⁴/V²`
+     (`R >= √ε_b`), the truncated moment widened by `(ε'/ε_b)²` as in (P). So every constant changes only through
+     `truncated_moments` and `(1 - p_w)^-1` (`G_2, H_2` and with them `M_2–M_4, μ̄, μ_0, N², D², B_0`, the budget,
+     `C_1`, `C_2`; `Λ_2, Λ_4` do not depend on `g`).
+   - *Statement (`n >= 5`).* `P(sup > t) <= C_2^trunc/t² + C_1^trunc ε² + L p_w`, uniform in L except through
+     `L p_w` (1.95e-7 per block at n = 16, 5.9e-12 at n = 32; ε_b = 1e-12).
 
    **Explicit ε_0 and the shipped 1e-12.** `C_1`, `C_2` and the conditions are explicit. The conditions are:
    - `ε <= 1e-3` (radius);
@@ -1267,8 +1263,7 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
   it is not (flip coupling, below: they fall more slowly than `O(c)`): ReLU patterns and Adam's sign-like step (shipped
   ε far below the gradient; at batch 1 the gradient is rank one, so whole rows flip) are Hölder-½ in their inputs. ReLU
   halves the exponent once more, so the suffix part of the sign average of `c O_j` is `O(c^(3/2))` per block and its
-  triangle-inequality sum grows like `L^(1/4)`. It is itself odd in the downstream signs, so it may still cancel, but
-  only a cancellation inside the mixed sign terms can show it; the norm-based second-order bounds do not (fixed-n
+  triangle-inequality sum grows like `L^(1/4)`. It is odd in the downstream signs, so it may still cancel (fixed-n
   routes, below).
 - `F_j`: flips selected by block `j`'s own update. Adam's first `W_a^j` step shifts pre-activation `i` by
   `-lr sign(b_i . u_j) ||h||_1 = O(c lambda)`, so `k = O(n c lambda)` units flip with `b_i` biased toward `u_j`; `b_i` and
@@ -1350,7 +1345,7 @@ The control reads −.47 to −.63: without the Hölder-½ loss the slope statis
 cotangent and updates fall more slowly at both widths (L-slopes −.15 to −.40, 3.2–4.8 SE): (a) is refuted for them. The
 trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted there.
 
-**Fixed-n routes (round 3, 2026-10-29; analysis, not a proof; `--second-order`, flip coupling's last two columns).**
+**Fixed-n routes (2026-10-29; analysis, not a proof; `--second-order`, flip coupling's last two columns).**
 - *Counting / Grönwall.* If `W_a^j` were independent of `(h_j, h'_j)`, Sheppard's formula would give
   `E|S_j| = n angle(h_j, h'_j)/π ≈ nδ/π` moved-input flips per block (δ the stream displacement RMS). Measured flips
   per block (they include `F_j`): seed means within 8% of nδ/π, within 3.5% from L = 1024 (n = 32 to L = 4096,
@@ -1400,12 +1395,12 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
   n = 64 (L = 64 / 256 / 1024, step 2): `B_1` full 1.39 / .82 / .93 (lr .05) and 6.51 / 4.44 / 4.56 (lr .5); cross
   ratio .08 / .04 / .04 (lr .05) and 2.39 / 2.20 / 2.48 (lr .5).
 
-  At lr .05 the cross ratio is a small positive excess (3-seed means .02–.17 over both widths, per-seed z −1.2 to 4.1),
-  not growing with L. At lr .5 it is a flat 1.8–2.5 (interpretation: a block-common component). The full-interval
-  `B_1` and the diagonal are flat to L = 4096 while `sum ||E_j||` grows 6.4× (lr .05; 7.1× at lr .5). The trained
-  supremum over all intervals (`run_case`, n = 32, L = 1024, 3 seeds) is 2.85 ± .53 at init, 2.76 ± .50 after two
-  steps at lr .05 and 1.76 ± .08 at lr .5 (L = 256: 3.47 / 3.55 / 2.37). No counterexample: none of these quantities
-  grows with L at fixed n (full interval to L = 4096, all intervals to L = 1024).
+  At lr .05 the cross ratio is a small positive excess (3-seed means .02–.17 over both widths, per-seed z −1.2 to 4.1);
+  at lr .5 it is 1.8–2.5 (interpretation: a block-common component). The trained supremum over all intervals
+  (`run_case`, n = 32, L = 1024, 3 seeds) is 2.85 ± .53 at init, 2.76 ± .50 after two steps at lr .05 and 1.76 ± .08
+  at lr .5 (L = 256: 3.47 / 3.55 / 2.37). None of the cross ratio, full-interval `B_1`, diagonal and trained supremum
+  grows with L at fixed n (full interval to L = 4096, all intervals to L = 1024), while `sum ||E_j||` grows 6.4×
+  (lr .05; 7.1× at lr .5): no counterexample.
 
 **Status (2026-10-28).**
 - *Exponents.* The α = ½ exponents enter through `|h'_m - h_m| <= K sum_l |own_l|` along the interpolation (Duhamel),
@@ -1427,21 +1422,17 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
 - *Branch RMS.* Its minimum over L blocks fails at fixed n (`n >~ log L`), but it enters each block's own change once,
   so the assumption now asks only for its block average.
 
-**Open.** (b) at fixed n, uniformly in L. (M1) as stated is refuted for the init suffix, the cotangent through it and
-the updates, and for the trained input only at n = 64 (flip coupling). Fixed-n counting fails (moved-input flips are
-`nδ/π` per block, so it needs `λ = O(n^-1 L^-1/2)`). The norm-based second-order bounds (sign-derivative norms,
-matrix Efron–Stein, de la Peña–Montgomery-Smith decoupling) do not close it (fixed-n routes, above; analysis, not a
-proof). The measured sign sensitivity of the insertions decays no faster than the `c^(1/2)` best case. What is needed
-is a cancellation of the mixed sign terms `E[D_j D_k <Y_j, Y_k>]`, a noise-sensitivity statement about threshold
-memberships along the trained path; hypercontractivity, exchangeable pairs or a direct second-moment computation may
-give it. Martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of
+**Open.** (b) at fixed n, uniformly in L: (M1) is refuted (flip coupling), and fixed-n counting and the norm-based
+second-order bounds do not close it: what is needed is a cancellation of the mixed sign terms `E[D_j D_k <Y_j, Y_k>]`
+(fixed-n routes, above). Martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of
 Pisier–Xu and Junge–Xu) need a filtration, and the insertion series has none (each term depends on its prefix and its
-suffix). The product bound's adapted version (`docs/papers/products_random_matrices.md`, Theorem 7.4) needs each factor measurable with respect to
-a filtration in depth, but backprop makes every trained factor depend on the later blocks. A route without the sign expansion is *robust transport*:
-bound the init weights' Jacobian products along every pseudo-orbit whose per-block weights stay in Adam's step box
-(`|ΔW|_max <= C_t lr`). Adam always stays in that box, so this is a property of the init alone. It meets the same
-moved-input flips, now placed adversarially, and is unproved. Also open: a proof for the base-lr interval (measured below); n > 256.
-n ≤ 256 shows no trend in `B_1` at L ≤ 64: consistent with, not evidence for, a width-first limit.
+suffix). The product bound's adapted version (`docs/papers/products_random_matrices.md`, Theorem 7.4) needs each factor
+measurable with respect to a filtration in depth, but backprop makes every trained factor depend on the later blocks. A
+route without the sign expansion is *robust transport*: bound the init weights' Jacobian products along every
+pseudo-orbit whose per-block weights stay in Adam's step box (`|ΔW|_max <= C_t lr`). Adam always stays in that box, so
+this is a property of the init alone. It meets the same moved-input flips, now placed adversarially, and is unproved.
+Also open: a proof for the base-lr interval (measured below); n > 256. n ≤ 256 shows no trend in `B_1` at L ≤ 64:
+consistent with, not evidence for, a width-first limit.
 
 **n = 256** (step 2, `B_1` max over intervals, mean ± sd over 3 seeds; nulls over seeds and draws; L = 256 not run: about
 4 h per seed from the L² interval cost, L = 16 took 1 min):
@@ -1479,19 +1470,17 @@ intervals (step 3 omitted from the table, in between); cells are `B_2/B_1` (sd o
 - *Widths.* n = 128, L = 16 (3 seeds): ratios within about 1 sd of n = 64 (crossings .46 / .29 / .22 / .18 at steps 1-4); n = 128,
   L = 64 at lr .158 (3 seeds; other lrs not run, about 25 min per cell on the loaded box): .35 / .52 / .69 / .78 for
   steps 1-4, against .41 / .61 / .77 / .87 at n = 64, about one sd lower (L = 64, lr .158 only).
-- *Null* (step 2, L = 16, n = 64, `B_2/B_1` only; mean ± sd over 3 seeds, 3 draws per seed; L = 64 not run; trained / sign
-  null / permuted null): lr .05 .36 ± .01 / .32 ± .04 / .34 ± .04; lr .158 .70 / .49 / .61; lr .5 1.34 / .68 / 1.10. At lr .05 the ratio is the null's
-  (set by the norms `||E_j||` alone, no evidence of structure); above it the trained excess over the sign null is the
-  block-common component of the lr .5 `B_1` table, and the sign null itself stays below 1 up to lr .5.
-- *Truncated series against the product.* `K` = initial product norm (2.6-4.5 over seeds at n = 64; max over intervals), `P` the
-  measured trained product (max over intervals, `run_case`'s statistic). `P < K + sum_(r<=4) B_r` in every cell and seed
-  (per-seed max `P / (K + sum B_r)` .76, at lr .05, step 1, L = 64), and `P < K + B_1` too (max ratio .81). It is no
-  proof: the sum stops at r = 4 and is not a bound for r < L; but it is not violated, and it is very loose where the
-  ratios exceed 1 (lr .5, step 4, L = 64: `P` 1.65 against `K + sum B_r` 65, as `P` falls with lr and steps while
-  `B_r` grows): it is a valid but useless bound there.
-- *Status.* Inside the ranges above (n = 64-128, L = 16-64, steps ≤ 4) `B_2/B_1` < 1 and the ratios fall through r = 4;
-  convergence of `sum B_r` is not established (the sum is still growing at r = 4 for lr .5, L = 64), nor are r > 4,
-  L = 256, n > 128 or more steps.
+- *Null.* `B_2/B_1` at step 2, L = 16, n = 64 (3 seeds × 3 draws; trained / sign / permuted) is .36 ± .01 / .32 ± .04 /
+  .34 ± .04 at lr .05, .70 / .49 / .61 at lr .158 and 1.34 / .68 / 1.10 at lr .5, so at lr .05 the ratio is the null's
+  (set by the norms `||E_j||` alone) and above it the trained excess over the sign null (itself below 1 up to lr .5)
+  is the block-common component of the lr .5 `B_1` table.
+- *Truncated series against the product.* With `K` the initial and `P` the trained product norm (max over intervals,
+  `run_case`'s statistic; `K` 2.6-4.5 over seeds), `P < K + B_1 <= K + sum_(r<=4) B_r` in every cell and seed (per-seed
+  max of `P/(K + sum B_r)` .76 at lr .05, step 1, L = 64, of `P/(K + B_1)` .81), which proves nothing (the sum stops at
+  r = 4) and is very loose where the ratios exceed 1 (lr .5, step 4, L = 64: `P` 1.65 against 65, as `P` falls with lr
+  and steps while `B_r` grows), so it is not violated but uninformative there.
+- *Status.* Inside the ranges above (n = 64-128, L = 16-64, steps ≤ 4, and lr below the crossings above) `B_2/B_1` < 1
+  and the ratios fall through r = 4.
 
 ## The L^-1/2 score read at α = ½ is real (2026-10-25)
 

@@ -8,6 +8,7 @@ import functools
 import itertools
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -401,40 +402,46 @@ def relu_flips(initial_model, model, initial_states, trained_states) -> int:
                zip(_patterns(initial_model, initial_states), _patterns(model, trained_states), strict=True))
 
 
-def _transported_step(model, x, initial_states, initial):
-    """The trained states, their rotations from the initial states, the trained tangent maps and their E_j."""
+def _path_maps(model, x):
+    """The stream states of ``model`` on ``x`` and its block tangent maps there."""
     with torch.no_grad():
         _, recorded = _forward(model, x, record=True)
-    trained_states = [state.detach() for state in _states(recorded)]
-    rotations = state_rotations(initial_states, trained_states)
-    trained = [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)]
-    return trained_states, rotations, trained, transported_perturbations(initial, trained, rotations)
-
-
-def _initial_maps(model, x):
-    _, recorded = _forward(model, x, record=True)
     states = [state.detach() for state in _states(recorded)]
     return states, [matrix.detach() for matrix in block_tangent_jacobians(model, states)]
 
 
+class TrainedStep(NamedTuple):
+    """One Adam step of the shipped alpha = 1/2 path next to its initial path; ``perturbations`` are the E_j."""
+    step: int
+    model: object
+    initial_model: object
+    initial_states: list
+    initial: list
+    trained_states: list
+    rotations: list
+    trained: list
+    perturbations: list
+
+
 def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int):
-    """Per Adam step of the shipped alpha = 1/2 path: (step, model, initial model, initial states, initial tangent maps,
-    trained states, rotations, transported perturbations E_j)."""
+    """A ``TrainedStep`` per Adam step 1..steps of the shipped alpha = 1/2 path."""
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
     initial_model = copy.deepcopy(model)
-    initial_states, initial = _initial_maps(model, x)
+    initial_states, initial = _path_maps(model, x)
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     for step in range(1, steps + 1):
         _step(model, x, optimizer)
-        trained_states, rotations, _, perturbations = _transported_step(model, x, initial_states, initial)
-        yield (step, model, initial_model, initial_states, initial, trained_states, rotations, perturbations)
+        trained_states, trained = _path_maps(model, x)
+        rotations = state_rotations(initial_states, trained_states)
+        yield TrainedStep(step, model, initial_model, initial_states, initial, trained_states, rotations, trained,
+                          transported_perturbations(initial, trained, rotations))
 
 
-def _flips_and_displacement(initial_model, model, initial_states, trained_states):
-    depth = len(initial_states) - 1
-    flips = relu_flips(initial_model, model, initial_states, trained_states) / depth
+def _flips_and_displacement(path: TrainedStep):
+    depth = len(path.initial_states) - 1
+    flips = relu_flips(path.initial_model, path.model, path.initial_states, path.trained_states) / depth
     displacement = sum(_ms((new - old).detach()) ** 0.5
-                       for old, new in zip(initial_states, trained_states)) / (depth + 1)
+                       for old, new in zip(path.initial_states, path.trained_states)) / (depth + 1)
     return flips, displacement
 
 
@@ -447,37 +454,31 @@ def run_insertion_case(width: int, depth: int, seed: int, base_lr: float, steps:
     sum ||E_j||, max and mean ||E_j|| sqrt(L), then the step's ReLU flips per block and mean stream displacement RMS."""
     generator = torch.Generator().manual_seed(seed)
     rows = []
-    for step, model, initial_model, initial_states, initial, trained_states, rotations, perturbations in (
-            _trained_paths(width, depth, seed, base_lr, steps)):
+    for path in _trained_paths(width, depth, seed, base_lr, steps):
         own = [matrix.detach() - base for matrix, base in
-               zip(block_tangent_jacobians(model, initial_states), initial, strict=True)]
-        variants = [("trained", 0, perturbations), ("own", 0, own),
-                    ("rotation", 0, rotation_drift(rotations, initial_states)),
-                    ("coherent", 0, coherent_control(perturbations, initial_states))]
+               zip(block_tangent_jacobians(path.model, path.initial_states), path.initial, strict=True)]
+        variants = [("trained", 0, path.perturbations), ("own", 0, own),
+                    ("rotation", 0, rotation_drift(path.rotations, path.initial_states)),
+                    ("coherent", 0, coherent_control(path.perturbations, path.initial_states))]
         for draw in range(draws):
             variants += [(name, draw, maps) for name, maps in
-                         insertion_nulls(perturbations, initial_states, generator).items()]
-        flips, displacement = _flips_and_displacement(initial_model, model, initial_states, trained_states)
+                         insertion_nulls(path.perturbations, path.initial_states, generator).items()]
+        flips, displacement = _flips_and_displacement(path)
         for name, draw, maps in variants:
-            maxima, full = insertion_norms(initial, maps, order)
+            maxima, full = insertion_norms(path.initial, maps, order)
             norms = torch.stack([torch.linalg.matrix_norm(matrix, ord=2) for matrix in maps])
-            rows.append((step, name, draw, *maxima, *full, float(norms.sum()), float(norms.max()) * depth ** 0.5,
+            rows.append((path.step, name, draw, *maxima, *full, float(norms.sum()), float(norms.max()) * depth ** 0.5,
                          float(norms.mean()) * depth ** 0.5, flips, displacement))
     return rows
 
 
-def run_series_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 4, order: int = 3):
+def run_series_case(width: int, depth: int, seed: int, base_lr: float, steps: int = 4, order: int = 4):
     """Per step 1..steps: the initial product max K, the trained product max, and the trained B_1..B_order (max over
     intervals), for the series bound K + sum_r B_r on the trained product."""
-    model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
-    initial_states, initial = _initial_maps(model, x)
-    base = _transport_statistics(initial)[0]
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     rows = []
-    for step in range(1, steps + 1):
-        _step(model, x, optimizer)
-        _, _, trained, perturbations = _transported_step(model, x, initial_states, initial)
-        rows.append((step, base, _transport_statistics(trained)[0], *insertion_norms(initial, perturbations, order)[0]))
+    for path in _trained_paths(width, depth, seed, base_lr, steps):
+        rows.append((path.step, _transport_statistics(path.initial)[0], _transport_statistics(path.trained)[0],
+                     *insertion_norms(path.initial, path.perturbations, order)[0]))
     return rows
 
 
@@ -510,17 +511,15 @@ def second_order_case(width: int, depth: int, seed: int, base_lr: float, steps: 
     mean stream displacement RMS."""
     generator = torch.Generator().manual_seed(seed)
     rows = []
-    for step, model, initial_model, initial_states, initial, trained_states, _, perturbations in (
-            _trained_paths(width, depth, seed, base_lr, steps)):
-        terms = full_insertions(initial, perturbations)
+    for path in _trained_paths(width, depth, seed, base_lr, steps):
+        terms = full_insertions(path.initial, path.perturbations)
         total = terms.sum(0)
         nulls = torch.tensor([sign_cross_ratio(terms, torch.randint(0, 2, (depth,), generator=generator) * 2.0 - 1)
                               for _ in range(draws)], dtype=D)
-        norms = torch.linalg.matrix_norm(torch.stack(perturbations), ord=2)
-        rows.append((step, float(torch.linalg.matrix_norm(total, ord=2)), float(total.norm()),
+        norms = torch.linalg.matrix_norm(torch.stack(path.perturbations), ord=2)
+        rows.append((path.step, float(torch.linalg.matrix_norm(total, ord=2)), float(total.norm()),
                      float(terms.square().sum()), sign_cross_ratio(terms), float(nulls.mean()), float(nulls.std()),
-                     float(norms.sum()),
-                     *_flips_and_displacement(initial_model, model, initial_states, trained_states)))
+                     float(norms.sum()), *_flips_and_displacement(path)))
     return rows
 
 
@@ -559,7 +558,7 @@ def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int,
     the earlier blocks' W_a, W_b update difference ||dW^+ - dW^-||_F / ||dW^+||_F; the fraction of those update entries
     whose sign differs; the earlier blocks' insertion change ||E^+ - E^-||_F / ||E^+||_F (E_j as in
     ``transported_perturbations``) and flip-set change sum_j |S_j^+ xor S_j^-| / sum_j |S_j^+|, S_j the units whose
-    pattern differs between the initial and the trained path; +inf if the plus copy has no flips but the minus copy
+    pattern differs between the initial and the trained path; +inf if only the minus copy has flips, NaN if neither
     has). With ``steps=0`` the three ratios are 0 / 0 = NaN. ``control``: GELU and linear-response Adam, smooth, so
     without the Hölder-½ loss of ReLU patterns and sign-like steps."""
     with smooth_activation() if control else contextlib.nullcontext():
@@ -595,9 +594,10 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
         perturbations = torch.stack(transported_perturbations(
             jacobians[:block], [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)],
             state_rotations(states[:block + 1], trained_states)))
+        patterns = _patterns(initial, states)
         flip_sets = torch.stack([old != new for old, new in zip(
-            _patterns(initial, states)[:block], _patterns(model, trained_states), strict=True)])
-        copies.append((states, _patterns(initial, states)[block + 1:], product, cotangent,
+            patterns[:block], _patterns(model, trained_states), strict=True)])
+        copies.append((states, patterns[block + 1:], product, cotangent,
                        trained_states[block], updates, perturbations, flip_sets))
     (plus_states, plus_patterns, plus_suffix, plus_cotangent, plus_input, plus_updates, plus_insertions,
      plus_flips), (minus_states, minus_patterns, minus_suffix, minus_cotangent, minus_input, minus_updates,
@@ -718,6 +718,14 @@ def print_series(widths, depths, seeds, base_lrs, steps, order):
             print(width, depth, base_lr, seed, step, " ".join(f"{v:.6g}" for v in values), flush=True)
 
 
+def print_second_order(widths, depths, seeds, base_lrs):
+    print("width depth lr seed step B1_full_op B1_full_frob diagonal cross_ratio null_cross_mean null_cross_sd "
+          "sum_E flips_per_block displacement_rms")
+    for width, depth, base_lr, seed in itertools.product(widths, depths, base_lrs, range(seeds)):
+        for step, *values in second_order_case(width, depth, seed, base_lr):
+            print(width, depth, base_lr, seed, step, " ".join(f"{v:.6g}" for v in values), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--widths", type=int, nargs="+", default=[32, 64, 128])
@@ -728,7 +736,7 @@ def main():
     parser.add_argument("--series", action="store_true",
                         help="the trained B_1..B_order and the product norm over --series-steps steps")
     parser.add_argument("--series-steps", type=int, default=4)
-    parser.add_argument("--series-order", type=int, default=3)
+    parser.add_argument("--series-order", type=int, default=4)
     parser.add_argument("--init-only", action="store_true",
                         help="init statistics of the moving-frame theorem and the two null products")
     parser.add_argument("--suffixes", action="store_true",
@@ -785,12 +793,7 @@ def main():
         print_series(args.widths, args.depths, args.seeds, args.base_lrs, args.series_steps, args.series_order)
         return
     if args.second_order:
-        print("width depth lr seed step B1_full_op B1_full_frob diagonal cross_ratio null_cross_mean null_cross_sd "
-              "sum_E flips_per_block displacement_rms")
-        for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs,
-                                                             range(args.seeds)):
-            for row in second_order_case(width, depth, seed, base_lr):
-                print(width, depth, base_lr, seed, row[0], " ".join(f"{v:.6g}" for v in row[1:]), flush=True)
+        print_second_order(args.widths, args.depths, args.seeds, args.base_lrs)
         return
     if args.insertion:
         print_insertions(args.widths, args.depths, args.seeds, args.base_lrs)

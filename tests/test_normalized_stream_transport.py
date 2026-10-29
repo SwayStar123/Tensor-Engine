@@ -312,8 +312,8 @@ def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
     second, = second_order_case(4, 3, 0, 0.05, steps=1, draws=4)
     trained = next(row for row in run_insertion_case(4, 3, 0, 0.05, steps=1, order=1, draws=1)
                    if row[1] == "trained")
-    *_, initial, _, _, perturbations = next(_trained_paths(4, 3, 0, 0.05, 1))
-    terms = full_insertions(initial, perturbations)
+    path = next(_trained_paths(4, 3, 0, 0.05, 1))
+    terms = full_insertions(path.initial, path.perturbations)
     generator = torch.Generator().manual_seed(0)
     nulls = [sign_cross_ratio(terms, torch.randint(0, 2, (3,), generator=generator) * 2.0 - 1) for _ in range(4)]
 
