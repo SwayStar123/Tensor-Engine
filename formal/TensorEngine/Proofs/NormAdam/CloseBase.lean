@@ -4,8 +4,8 @@
    A row functional q is evaluated on the executed rows (`eq`) and the ideal rows (`iq`); `CQ q` says they are close
    in mean square. The moment events μ_t, f_t, τ_t (event e, hosted by instruction e + 2) are the executed / ideal
    averages `momE` / `momI` of that instruction's moment summand; the executed event is `momE` (`aZ_mom`), the
-   frozen ideal event is the limit moment m* (`idZ_mom`), and `momI` converges (`momI_lim`). The outer events are close once the row coordinates they read are (`close_fwd_event`,
-   `close_bwd_event`). -/
+   frozen ideal event is the limit moment m* (`idZ_mom`), and `momI` converges (`momI_lim`). The outer events are
+   close once the row coordinates they read are (`close_fwd_event`, `close_bwd_event`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.IdealProg
@@ -20,7 +20,6 @@ noncomputable section
 namespace TensorEngine.Programs.NormAdamExec
 
 open Stab GenX Limits InProb
-open AdamMlp (GenPL)
 
 variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
 
@@ -113,7 +112,7 @@ lemma idZ_bwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   funext ξ
   exact AdamMlp.QG_congr t (fun s => by rw [AdamMlp.embB_iB, rowG_iB]) _
 
-/-! ### Row functionals pseudo-Lipschitz in the row and the events (`AdamMlp.GenPL`) -/
+/-! ### Row functionals pseudo-Lipschitz in the row and the events (`GenX.GenPL`) -/
 
 section Gen
 
@@ -151,13 +150,6 @@ lemma genPL_rowG (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z => rowG c t u z
 
 end Gen
 
-lemma genPL_col (s : ℕ) : GenPL fun u _ => u s := fun _ _ _ hU _ => hU s
-lemma genPL_ev (e : ℕ) : GenPL fun _ z => z e := fun _ _ _ _ hZ => hZ e
-lemma genPL_const (a : ℝ) : GenPL fun _ _ => a := fun _ _ _ _ _ => plx_const a
-lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
-    GenPL fun u z => q u z * q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).mul (hq' _ _ _ hU hZ)
-lemma genPL_comp {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) {g : ℝ → ℝ} (hg : Lip g) :
-    GenPL fun u z => g (q u z) := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).comp hg
 
 /-! ### Control of the ideal side -/
 

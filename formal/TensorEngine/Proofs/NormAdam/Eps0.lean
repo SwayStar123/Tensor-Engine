@@ -219,13 +219,6 @@ theorem norm_adam_eps0_limit (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm)
     exact sum_congr rfl fun i _ =>
       congrArg f (funext fun d => netQ_eq (scaleOK_clip (not_not.1 hWs)) (hsel d) _ i)
 
-/-- The pivots of every clipped program, under the conditions of `allPivots_star`. -/
-lemma allPivots_clip (hc : AdamMlp.Reg c.adam) (hε : 0 ≤ c.εNorm) (T : ℕ) (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
-    (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
-    (hdl : ∀ f, c.dl f ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
-    ∀ δ, 0 < δ → AllPivots (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) :=
-  fun _ hδ => allPivots_star (reg_clip hc hε hδ) T hη hγ hinj hdact hdact2 hdl hβ0 hβ1
-
 /-- tanh with the logistic loss meets every hypothesis of `norm_adam_eps0_limit` under hyperparameter ranges. -/
 lemma tanh_eps0_hyps {η β₁ β₂ εA εN γ ηG : ℝ} (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hεA : 0 < εA) :
     AdamMlp.Reg (tanhCfg η β₁ β₂ εA εN γ ηG).adam ∧

@@ -621,8 +621,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
 
 end Piv
 
-/-- **The pivots of every use of W for the consistent pair (Fstar, Gstar)**, the hypothesis of
-    `rankStable_of_pivots`. Hypotheses: Reg c; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant;
+/-- **The pivots of every use of W for the consistent pair (Fstar, Gstar)** are nonzero. Hypotheses: Reg c; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant;
     ℓ' never 0; 0 ≤ β₁ < 1. -/
 theorem allPivots_star {c : Cfg} (hc : Reg c) (T : ℕ) (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
     (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)

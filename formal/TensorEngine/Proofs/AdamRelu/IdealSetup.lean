@@ -207,7 +207,7 @@ lemma pwFun_eφ {a : ℕ} (ha : a < K T) : pwFun (eφ H) a = idPhi c T Fs Gs a :
   rw [(eφ_spec H ha.le).2.2, if_pos ha, rv_append]
   unfold idealPhi
   exact phiRow_congr a _ _ _ _ (fun _ _ => rfl) fun e he =>
-    idealZ_congr Fs Gs _ _ _ _ e (fun _ _ => rfl) fun b hb => (eg_momStar c T Fs Gs ha.le (by omega)).symm
+    idealZ_congr Fs Gs _ _ _ _ e (fun _ _ => rfl) fun b hb => (GenX.eg_momStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) ha.le (by omega)).symm
 
 lemma pwFun_eψ {b : ℕ} (hb : b ≤ K T) : pwFun (eψ H) b = idealPsi c Fs Gs b := by
   funext m u

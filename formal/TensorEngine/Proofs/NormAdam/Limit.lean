@@ -19,7 +19,6 @@ noncomputable section
 namespace TensorEngine.Programs.NormAdamExec
 
 open Stab GenX Limits InProb
-open AdamMlp (GenPL)
 
 /-- The trained row quantities: 0 = h1_t, 1 = x1_t (normalised activation), 2 = h2_t, 3 = v_t, 4 = δh2_t,
     5 = the gain g_t. -/

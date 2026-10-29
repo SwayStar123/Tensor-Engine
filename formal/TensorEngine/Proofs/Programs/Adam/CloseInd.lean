@@ -110,6 +110,7 @@ variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
   (hcons : Consistent c T Fs Gs)
 include hc hF hG hcons
 
+omit hc hF hG hcons in
 lemma rowF_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) (hx : CQ c T Fs Gs fun u z => x1 c u z t)
     (d : Fin (t + t + 1)) : CQ c T Fs Gs fun u z => rowF c t u z d := by
   unfold rowF
@@ -120,6 +121,7 @@ lemma rowF_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) (hx : CQ c T Fs G
   · simp only [if_pos h2]; exact (hS (d - t) (by omega)).2.1
   simp only [if_neg h2]; exact hx
 
+omit hc hF hG hcons in
 lemma rowG_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) (hd : CQ c T Fs Gs fun u z => dd c u z t)
     (d : Fin (t + t + 1)) : CQ c T Fs Gs fun u z => rowG c t u z d := by
   unfold rowG
@@ -130,6 +132,7 @@ lemma rowG_coord_close {t : ℕ} (hS : StepsClose c T Fs Gs t) (hd : CQ c T Fs G
   · simp only [if_pos h2]; exact (hS (d - t) (by omega)).2.1
   simp only [if_neg h2]; exact hd
 
+omit hcons in
 lemma step_h1 {t : ℕ} (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs Gs (fI t)) :
     CQ c T Fs Gs (fun u z => h1 c u z t) ∧ CQ c T Fs Gs (fun u z => x1 c u z t) := by
   obtain ⟨Bd, hBd⟩ := hc.dactB
@@ -160,7 +163,7 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
   obtain ⟨Bd, hBd⟩ := hc.dactB
   have hBd0 : 0 ≤ Bd := (abs_nonneg _).trans (hBd 0)
   have hz : CQ c T Fs Gs (fun _ z => z (3 * t)) :=
-    close_fwd_event hc hF hG hcons t (rowF_coord_close hc hF hG hcons hS hx.2)
+    close_fwd_event hc hF hG hcons t (rowF_coord_close hS hx.2)
   have hh2 : CQ c T Fs Gs (fun u z => h2 c u z t) :=
     CQ_sub (hcol (fI t) (by unfold fI oI; omega)) (CQ_const_mul hz c.η)
   have hv : CQ c T Fs Gs (fun u z => vv c u z t) := by
@@ -188,11 +191,11 @@ lemma steps_close : ∀ t ≤ T, ColsClose c T Fs Gs (fI t) → StepsClose c T F
   | succ t ih =>
       intro ht hcol
       have hS := ih (by omega) fun s hs => hcol s (by unfold fI at *; omega)
-      have hx := step_h1 hc hF hG hcons hS fun s hs => hcol s (by unfold fI at *; omega)
+      have hx := step_h1 hc hF hG hS fun s hs => hcol s (by unfold fI at *; omega)
       obtain ⟨hz, hh2, hv, hout, hgV, hdd⟩ := step_mid hc hF hG hcons (by omega) hS
         (fun s hs => hcol s (by unfold fI oI at *; omega)) hx
       have hzb : CQ c T Fs Gs (fun _ z => z (3 * t + 2)) :=
-        close_bwd_event hc hF hG hcons t (rowG_coord_close hc hF hG hcons hS hdd)
+        close_bwd_event hc hF hG hcons t (rowG_coord_close hS hdd)
       have hd1 : CQ c T Fs Gs (fun u z => d1 c u z t) :=
         CQ_sub (hcol (bI t) (by unfold bI fI; omega)) (CQ_const_mul hzb c.η)
       intro r hr
@@ -211,7 +214,7 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
     have hkt : k = fI t := by unfold fI; omega
     have hS := steps_close hc hF hG hcons t (by unfold K at hk; unfold fI at hkt; omega)
       fun s hs => hcol s (by omega)
-    exact (step_h1 hc hF hG hcons hS fun s hs => hcol s (by omega)).2
+    exact (step_h1 hc hF hG hS fun s hs => hcol s (by omega)).2
   by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
   · have he : (fun u z => phiRow c k u z) = fun u z => dd c u z ((k - 2) / 3) := by
       funext u z; unfold phiRow; rw [if_neg h0, if_pos h2]
@@ -220,7 +223,7 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
     have hkt : k = bI t := by unfold bI; omega
     have htT : t < T := by unfold K at hk; omega
     have hS := steps_close hc hF hG hcons t htT.le fun s hs => hcol s (by unfold fI at hs; omega)
-    have hx := step_h1 hc hF hG hcons hS fun s hs => hcol s (by unfold fI at hs; omega)
+    have hx := step_h1 hc hF hG hS fun s hs => hcol s (by unfold fI at hs; omega)
     exact (step_mid hc hF hG hcons htT.le hS (fun s hs => hcol s (by unfold oI at hs; omega)) hx).2.2.2.2.2
   · have he : (fun u z => phiRow c k u z) = fun _ _ => 1 := by
       funext u z; unfold phiRow; rw [if_neg h0, if_neg h2]
@@ -247,7 +250,7 @@ theorem gvars_close : ColsClose c T Fs Gs (K T) := by
 theorem out_close {t : ℕ} (ht : t ≤ T) : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws := by
   have hcols := gvars_close hc hF hG hcons
   have hS := steps_close hc hF hG hcons t ht fun s hs => hcols s (by unfold fI K at *; omega)
-  have hx := step_h1 hc hF hG hcons hS fun s hs => hcols s (by unfold fI K at *; omega)
+  have hx := step_h1 hc hF hG hS fun s hs => hcols s (by unfold fI K at *; omega)
   exact (step_mid hc hF hG hcons ht hS (fun s hs => hcols s (by unfold oI K at *; omega)) hx).2.2.2.1
 
 end Ind

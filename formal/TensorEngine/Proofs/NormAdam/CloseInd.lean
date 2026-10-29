@@ -21,7 +21,6 @@ noncomputable section
 namespace TensorEngine.Programs.NormAdamExec
 
 open Stab GenX Limits InProb
-open AdamMlp (GenPL)
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 

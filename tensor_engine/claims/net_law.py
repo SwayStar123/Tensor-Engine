@@ -206,26 +206,13 @@ ADAM_MLP_T_STEPS_NETWORK_LAW = Claim(
     used_by="the limit of `adam_mlp_t_steps_limit` for the network's own iid-Gaussian initialization",
     statement=("The conclusions of `adam_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), W (n × n), "
                "v (n) with iid N(0, 1) entries (`netLawD 2`) and zero Adam moments (`AdamMlp.networkState`), trained on "
-               "x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypothesis (`Reg c`; no pivot condition). Then the output converges in probability to E[v*_t act(h2*_t)] and every degree-1 "
+               "x0 = (1, 0) by t ≤ T executed μP Adam steps. Same hypothesis (`Reg c`; no pivot condition). Then the "
+               "output converges in probability to E[v*_t act(h2*_t)] and every degree-1 "
                "pseudo-Lipschitz average of h1_t, act(h1_t), h2_t, v_t, δh2_t (`stateQ`) converges to its limit "
-               "expectation. Non-vacuity: `adam_mlp_tanh_network_law`."),
+               "expectation. Non-vacuity: `adam_mlp_tanh_logistic` (tanh meets `Reg`)."),
     terms=(),
     lean_identity=f"""
 ∀ (c : {_A}Cfg) (T : ℕ), {_A}Reg c →{_ADAM_NETLAW}
-""",
-)
-
-ADAM_MLP_TANH_NETWORK_LAW = Claim(
-    name="adam_mlp_tanh_network_law",
-    used_by="non-vacuity of `adam_mlp_t_steps_network_law`",
-    statement=("For tanh with the logistic loss (`AdamMlp.tanhCfg`), every η and β₁, 0 < β₂ < 1, ε > 0, for "
-               "every T: from iid N(0, 1) initial weights (`netLawD 2`) and zero moments, the executed output after "
-               "t ≤ T μP Adam steps and every degree-1 pseudo-Lipschitz average of the trained quantities converge "
-               "in probability to their limits (`Reg` holds, `adam_mlp_tanh_logistic`)."),
-    terms=(),
-    lean_identity=f"""
-∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
-  let c := {_A}tanhCfg η β₁ β₂ e0{_ADAM_NETLAW}
 """,
 )
 
@@ -271,26 +258,10 @@ NORM_MLP_ADAM_T_STEPS_NETWORK_LAW = Claim(
                "x1_t, h2_t, v_t, δh2_t and the gain g_t (`NormAdamExec.stateQ`) converges to its limit expectation. "
                "Proof: U's second column is unused at x0 (`NormAdamExec.run_replace_second`), the run is measurable, and the read-off "
                "of four distinct program blocks pushes the array law to `netLawD 2` (`netLaw_tendsto_cols`). "
-               "Non-vacuity: `norm_mlp_adam_tanh_network_law`."),
+               "Non-vacuity: `norm_mlp_adam_tanh_logistic`."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), Programs.AdamMlp.Reg c.adam → 0 < c.εNorm →{_NORM_NETLAW}
-""",
-)
-
-NORM_MLP_ADAM_TANH_NETWORK_LAW = Claim(
-    name="norm_mlp_adam_tanh_network_law",
-    used_by="non-vacuity of `norm_mlp_adam_t_steps_network_law`",
-    statement=("For tanh with the logistic loss (`NormAdamExec.tanhCfg`), every η, β₁, γ and gain learning rate "
-               "η_G, 0 < β₂ < 1, ε_Adam > 0, ε_norm > 0, for every T: "
-               "from iid N(0, 1) initial weights (`netLawD 2`), gain γ and zero "
-               "moments, the executed output of the RMS-normalised MLP after t ≤ T μP Adam steps and every degree-1 "
-               "pseudo-Lipschitz average of its trained quantities converge in probability to their limits "
-               "(`Reg` holds, `norm_mlp_adam_tanh_logistic`)."),
-    terms=(),
-    lean_identity=f"""
-∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA → 0 < εN →
-  let c := {_N}tanhCfg η β₁ β₂ εA εN γ ηG{_NORM_NETLAW}
 """,
 )
 
@@ -306,25 +277,10 @@ NORM_MLP_ADAM_EPS0_NETWORK_LAW = Claim(
                "pseudo-Lipschitz average of the trained quantities (`stateQ`) after t ≤ T executed μP Adam steps "
                "converge in probability to the limit of `clip c δ`. Proof: the transport of "
                "`norm_mlp_adam_t_steps_network_law` (`NormAdamExec.out_netLaw`, `avg_netLaw`) applied to "
-               "`norm_mlp_adam_eps0_limit`. Non-vacuity: `norm_mlp_adam_tanh_eps0_network_law`."),
+               "`norm_mlp_adam_eps0_limit`. Non-vacuity: `norm_mlp_adam_tanh_eps0`."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ), {EPS0_HYPS}
-  {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
-""",
-)
-
-NORM_MLP_ADAM_TANH_EPS0_NETWORK_LAW = Claim(
-    name="norm_mlp_adam_tanh_eps0_network_law",
-    used_by="non-vacuity of `norm_mlp_adam_eps0_network_law`",
-    statement=("For tanh with the logistic loss (`NormAdamExec.tanhCfg`), every η, β₁, γ and gain learning rate "
-               "η_G, 0 < β₂ < 1, ε_Adam > 0, ε_norm ≥ 0 (ε_norm = 0 included), every T: the "
-               "conclusion of `norm_mlp_adam_eps0_network_law` (hypotheses discharged as in "
-               "`norm_mlp_adam_tanh_eps0`)."),
-    terms=(),
-    lean_identity=f"""
-∀ (η β₁ β₂ εA εN γ ηG : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < εA → 0 ≤ εN →
-  let c := {_N}tanhCfg η β₁ β₂ εA εN γ ηG
   {EPS0_FLOOR}{_norm_netlaw(_NCLIP)}
 """,
 )
@@ -601,11 +557,8 @@ CLAIMS: tuple[Claim, ...] = (
     NETWORK_INITIAL_WEIGHTS_WITH_UNUSED_COLUMN,
     NETSOR_MLP_T_STEPS_NETWORK_LAW,
     ADAM_MLP_T_STEPS_NETWORK_LAW,
-    ADAM_MLP_TANH_NETWORK_LAW,
     NORM_MLP_ADAM_T_STEPS_NETWORK_LAW,
-    NORM_MLP_ADAM_TANH_NETWORK_LAW,
     NORM_MLP_ADAM_EPS0_NETWORK_LAW,
-    NORM_MLP_ADAM_TANH_EPS0_NETWORK_LAW,
     NORM_MLP_T_STEPS_NETWORK_LAW,
     NORM_MLP_TANH_NETWORK_LAW,
     ADAM_RELU_T_STEPS_NETWORK_LAW,

@@ -28,7 +28,7 @@ include hc hF hG
 
 /-- A row functional that is pseudo-Lipschitz through the events is a pseudo-Lipschitz function of the Gaussian row
     ξ at the limit rows (`uStar`, `zStar`). -/
-lemma limit_row_pl (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : AdamMlp.GenPL q) :
+lemma limit_row_pl (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenX.GenPL q) :
     ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => q (AdamMlp.uStar c T Fs Gs ξ) (AdamMlp.zStar c T Fs Gs ξ)) L p :=
   (hq _ _ _ (AdamMlp.plx_uStar hc T hF hG) (AdamMlp.plx_zStar hc T hF hG)).pl
 

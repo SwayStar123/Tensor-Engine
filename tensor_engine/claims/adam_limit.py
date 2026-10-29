@@ -140,8 +140,9 @@ ADAM_MLP_T_STEPS_LIMIT = Claim(
              "learning) is checked numerically, not proved"),
     statement=(_NET + " Hypotheses: act, act', ℓ' Lipschitz; act and act' bounded (tanh with the logistic loss); "
                "0 < β₂ < 1; ε > 0 (`AdamMlp.Reg`). NO pivot or rank condition (zero limit pivots, e.g. of the "
-               "transposed uses when the limit backward signals are dependent, are allowed). Then (1) the executed output on x0 after t ≤ T steps converges in probability to "
-               "E[v*_t act(h2*_t)] over the limit rows (`uStar`, `zStar` of the ideal program; ξ ~ N(0, I_K)); (2) "
+               "transposed uses when the limit backward signals are dependent, are allowed). Then (1) the executed "
+               "output on x0 after t ≤ T steps converges in probability to E[v*_t act(h2*_t)] over the limit rows "
+               "(`uStar`, `zStar` of the ideal program; ξ ~ N(0, I_K)); (2) "
                "every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed NETWORK's trained quantities "
                "q ∈ {h1_t = netH1, act(h1_t), h2_t = netH2, v_t, δh2_t = netDelta2 : t ≤ T} after t executed steps "
                "(`netQ`, equal to the rows of `Xexec` by `adam_mlp_t_steps_executed`) converges in probability to "
@@ -151,12 +152,13 @@ ADAM_MLP_T_STEPS_LIMIT = Claim(
                "limit moments m* in place of their own (`GenX.phiFrozen`): it is moment-free, hence rank stable "
                "(`GenX.rankStableG_of_momentFree`) and obeys the master theorem with no pivot hypothesis "
                "(`GenX.good_frozen_of_jointPL`), with the limit rows of the moment program "
-               "(`GenX.thetaStar_frozen`). Both run on the same matrices; by induction over the instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "
+               "(`GenX.thetaStar_frozen`). Both run on the same matrices; by induction over the instructions every "
+               "input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "
                "of the Gaussian matrices ≤ 8): row functions are Lipschitz compositions, products of a bounded "
-               "factor with one whose ideal version has a bounded fourth moment, the random scalars ℓ'(f_t) converging "
-               "to ℓ'(m*_(oI t)) (the executed output converges to m* by induction, `mStar_oI`), and each outer "
-               "average is close to the same average over the ideal rows (deterministic bound with mean squares "
-               "only) which is close to its limit Fs_t / Gs_t of the row (`Outer.outer_lln`). No hypothesis on β₁; "
+               "factor with one whose ideal version has a bounded fourth moment, the random scalars ℓ'(f_t) "
+               "converging to ℓ'(m*_(oI t)) (the executed output converges to m* by induction, `mStar_oI`), and "
+               "each outer average is close to the same average over the ideal rows (deterministic bound with mean "
+               "squares only) which is close to its limit Fs_t / Gs_t of the row (`Outer.outer_lln`). No hypothesis on β₁; "
                "ε → 0 (pure sign) is excluded (ε > 0 makes Adam's update Lipschitz in the gradient history). Not "
                "covered: test functions of degree > 1 (`adam_net_avg_degree`)."),
     terms=(),
@@ -195,8 +197,7 @@ PIVOT = """Programs.cholRec (Programs.cls (Programs.AdamMlp.aMat T) Programs.Ada
 ADAM_TRANSPOSED_PIVOTS = Claim(
     name="adam_transposed_pivots",
     used_by=("structure of the limit of `adam_mlp_t_steps_limit` (which needs no pivots): the limit backward "
-             "signals δh2*_t (t < T) are linearly independent in L², so the moment-reading ideal program is rank "
-             "stable (with `adam_mlp_tanh_logistic`)"),
+             "signals δh2*_t (t < T) are linearly independent in L² (with `adam_mlp_tanh_logistic`)"),
     statement=("For the ideal Adam program of the consistent pair (`adam_outer_consistent`), every transposed use "
                "bI t (t < T) of W has a nonzero limit pivot, under: `Reg c`; η ≠ 0; act injective; act' never 0 and "
                "not constant; ℓ' never 0; 0 ≤ β₁ < 1 (`AdamMlp.pivot_bI_star`, Adam/Pivots.lean). Proof (the "
@@ -216,43 +217,19 @@ ADAM_TRANSPOSED_PIVOTS = Claim(
 
 ADAM_MLP_TANH_LOGISTIC = Claim(
     name="adam_mlp_tanh_logistic",
-    used_by=("non-vacuity of `adam_mlp_t_steps_limit`: for tanh with the logistic loss the infinite-width limit of "
-             "T executed μP Adam steps holds for every η and β₁ when 0 < β₂ < 1, ε > 0; and of "
-             "`adam_transposed_pivots`"),
+    used_by=("non-vacuity of `adam_mlp_t_steps_limit` and `adam_mlp_t_steps_network_law` (tanh with the logistic "
+             "loss, every η and β₁) and of `adam_transposed_pivots`"),
     statement=("Configuration c = (tanh, 1 − tanh², ℓ' of the logistic loss ℓ(f) = log(1 + e^(−f)) "
-               "(`GenX.dlogistic`), η, β₁, β₂, ε) with 0 < β₂ < 1, ε > 0 (`AdamMlp.tanhCfg`): "
-               "`Reg c` holds (tanh, tanh', ℓ' Lipschitz, |tanh| ≤ 1, |tanh'| ≤ 1); if also η ≠ 0 and 0 ≤ β₁ < 1, "
-               "every transposed pivot is nonzero (`adam_transposed_pivots`: tanh injective, tanh' > 0 and not "
-               "constant, ℓ' < 0); and, for every T, every η and every β₁, the executed output of the network after t ≤ T μP Adam steps (`adam_mlp_t_steps_executed`) "
-               "converges in probability to E[v*_t tanh(h2*_t)] over the limit rows of the ideal program, and every "
-               "degree-1 pseudo-Lipschitz average of the network's trained quantities converges "
-               "(`adam_mlp_t_steps_limit`). The network is initialized "
-               "from the program's Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: "
-               "`adam_mlp_tanh_network_law`."),
+               "(`GenX.dlogistic`), η, β₁, β₂, ε) with 0 < β₂ < 1, ε > 0 (`AdamMlp.tanhCfg`): `Reg c` holds (tanh, "
+               "tanh', ℓ' Lipschitz, |tanh| ≤ 1, |tanh'| ≤ 1), so the limits of `adam_mlp_t_steps_limit` hold for "
+               "every η and β₁ (for Lean's update; it is torch's when 1 − β₁^t ≠ 0); if also η ≠ 0 and "
+               "0 ≤ β₁ < 1, every transposed pivot is nonzero (`adam_transposed_pivots`: tanh injective, tanh' > 0 "
+               "and not constant, ℓ' < 0)."),
     terms=(),
     lean_identity="""
 ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
   let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
-  Programs.AdamMlp.Reg c ∧ (η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → ∀ t < T, """ + PIVOT + """) ∧
-  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |Programs.GenX.netOut c.act
-        (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
-        (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
-        (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).v Programs.AdamMlp.x0
-      - ∫ ξ, Programs.AdamMlp.vv c (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
-            (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ) t
-          * c.act (Programs.AdamMlp.h2 c
-            (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
-            (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ) t)
-          ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0)) ∧
-  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
-        Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i) / n
-      - ∫ ξ, f (fun d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2
-            (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
-            (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ))
-          ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0))
+  Programs.AdamMlp.Reg c ∧ (η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → ∀ t < T, """ + PIVOT + """)
 """,
 )
 

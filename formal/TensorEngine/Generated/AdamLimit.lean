@@ -85,7 +85,7 @@ def adam_mlp_t_steps_limit_identity : Prop :=
             ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0))
 
 /-- For the ideal Adam program of the consistent pair (`adam_outer_consistent`), every transposed use bI t (t < T) of W has a nonzero limit pivot, under: `Reg c`; η ≠ 0; act injective; act' never 0 and not constant; ℓ' never 0; 0 ≤ β₁ < 1 (`AdamMlp.pivot_bI_star`, Adam/Pivots.lean). Proof (the argument of `netsor_mlp_t_steps` for SGD): bI 0 and fI 0 are first uses of their class (`GenX.pivot_first_ne`: the limit input is nonzero somewhere); from step 1 on they are later-use pivots (`netsor_later_use_pivot`): the forward input x1_t depends on the Gaussian coordinate of the transposed use bI (t − 1) through h1_t (act injective, act' ≠ 0, and Adam's update separates g from −g in its newest gradient entry when 0 ≤ β₁ < 1, `piv_adS_flip`), and the transposed input δh2_t depends on that of the forward use fI t through act'(h2_t) (act' not constant, v_t ≠ 0 at a row with large v_0).
-    Used by: structure of the limit of `adam_mlp_t_steps_limit` (which needs no pivots): the limit backward signals δh2*_t (t < T) are linearly independent in L², so the moment-reading ideal program is rank stable (with `adam_mlp_tanh_logistic`). -/
+    Used by: structure of the limit of `adam_mlp_t_steps_limit` (which needs no pivots): the limit backward signals δh2*_t (t < T) are linearly independent in L² (with `adam_mlp_tanh_logistic`). -/
 def adam_transposed_pivots_identity : Prop :=
   ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → c.η ≠ 0 → Function.Injective c.act →
     (∀ x, c.dact x ≠ 0) → (∃ y1 y2, c.dact y1 ≠ c.dact y2) → (∀ f, c.dl f ≠ 0) → 0 ≤ c.β₁ → c.β₁ < 1 →
@@ -97,8 +97,8 @@ def adam_transposed_pivots_identity : Prop :=
             (Programs.AdamMlp.idealPsi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T)) (Programs.AdamMlp.K T)
             (Programs.AdamMlp.bI t))) (Programs.AdamMlp.bI t) (Programs.AdamMlp.bI t) ≠ 0
 
-/-- Configuration c = (tanh, 1 − tanh², ℓ' of the logistic loss ℓ(f) = log(1 + e^(−f)) (`GenX.dlogistic`), η, β₁, β₂, ε) with 0 < β₂ < 1, ε > 0 (`AdamMlp.tanhCfg`): `Reg c` holds (tanh, tanh', ℓ' Lipschitz, |tanh| ≤ 1, |tanh'| ≤ 1); if also η ≠ 0 and 0 ≤ β₁ < 1, every transposed pivot is nonzero (`adam_transposed_pivots`: tanh injective, tanh' > 0 and not constant, ℓ' < 0); and, for every T, every η and every β₁, the executed output of the network after t ≤ T μP Adam steps (`adam_mlp_t_steps_executed`) converges in probability to E[v*_t tanh(h2*_t)] over the limit rows of the ideal program, and every degree-1 pseudo-Lipschitz average of the network's trained quantities converges (`adam_mlp_t_steps_limit`). The network is initialized from the program's Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: `adam_mlp_tanh_network_law`.
-    Used by: non-vacuity of `adam_mlp_t_steps_limit`: for tanh with the logistic loss the infinite-width limit of T executed μP Adam steps holds for every η and β₁ when 0 < β₂ < 1, ε > 0; and of `adam_transposed_pivots`. -/
+/-- Configuration c = (tanh, 1 − tanh², ℓ' of the logistic loss ℓ(f) = log(1 + e^(−f)) (`GenX.dlogistic`), η, β₁, β₂, ε) with 0 < β₂ < 1, ε > 0 (`AdamMlp.tanhCfg`): `Reg c` holds (tanh, tanh', ℓ' Lipschitz, |tanh| ≤ 1, |tanh'| ≤ 1), so the limits of `adam_mlp_t_steps_limit` hold for every η and β₁ (for Lean's update; it is torch's when 1 − β₁^t ≠ 0); if also η ≠ 0 and 0 ≤ β₁ < 1, every transposed pivot is nonzero (`adam_transposed_pivots`: tanh injective, tanh' > 0 and not constant, ℓ' < 0).
+    Used by: non-vacuity of `adam_mlp_t_steps_limit` and `adam_mlp_t_steps_network_law` (tanh with the logistic loss, every η and β₁) and of `adam_transposed_pivots`. -/
 def adam_mlp_tanh_logistic_identity : Prop :=
   ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
     let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
@@ -108,25 +108,6 @@ def adam_mlp_tanh_logistic_identity : Prop :=
           (Programs.GenX.thetaStarG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1)
             (Programs.AdamMlp.idealPhi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T))
             (Programs.AdamMlp.idealPsi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T)) (Programs.AdamMlp.K T)
-            (Programs.AdamMlp.bI t))) (Programs.AdamMlp.bI t) (Programs.AdamMlp.bI t) ≠ 0) ∧
-    (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |Programs.GenX.netOut c.act
-          (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
-          (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
-          (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).v Programs.AdamMlp.x0
-        - ∫ ξ, Programs.AdamMlp.vv c (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
-              (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ) t
-            * c.act (Programs.AdamMlp.h2 c
-              (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
-              (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ) t)
-            ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0)) ∧
-    (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-      Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
-      Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
-          Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i) / n
-        - ∫ ξ, f (fun d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2
-              (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
-              (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ))
-            ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0))
+            (Programs.AdamMlp.bI t))) (Programs.AdamMlp.bI t) (Programs.AdamMlp.bI t) ≠ 0)
 
 end TensorEngine

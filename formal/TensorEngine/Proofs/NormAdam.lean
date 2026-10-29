@@ -39,19 +39,15 @@ theorem norm_mlp_adam_pivots_identity_holds : norm_mlp_adam_pivots_identity := b
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_tanh_logistic_identity_holds : norm_mlp_adam_tanh_logistic_identity := by
-  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA hεN c
-  have hc : Reg c := reg_tanhCfg hb2 hb2' hεA hεN
-  exact ⟨hc.adam, fun hη hγ hb0 hb1 => allPivots_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
-    fun t ht ε hε => norm_adam_out_limit hc ht ε hε,
-    fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc sel hsel hf ε hε⟩
+  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA c
+  exact ⟨Programs.AdamMlp.reg_tanhCfg hb2 hb2' hεA,
+    fun hεN hη hγ hb0 hb1 => allPivots_tanhCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN⟩
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_sigmoid_logistic_identity_holds : norm_mlp_adam_sigmoid_logistic_identity := by
-  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA hεN c
-  have hc : Reg c := reg_sigmoidCfg hb2 hb2' hεA hεN
-  exact ⟨hc.adam, fun hη hγ hb0 hb1 => allPivots_sigmoidCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN,
-    fun t ht ε hε => norm_adam_out_limit hc ht ε hε,
-    fun sel hsel f L hf ε hε => norm_adam_net_avg_limit hc sel hsel hf ε hε⟩
+  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA c
+  exact ⟨(reg_sigmoidCfg (η := η) (β₁ := β₁) (εN := 1) (γ := γ) (ηG := ηG) hb2 hb2' hεA one_pos).adam,
+    fun hεN hη hγ hb0 hb1 => allPivots_sigmoidCfg (ηG := ηG) T hη hγ hb0 hb1 hb2 hb2' hεA hεN⟩
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_eps0_limit_identity_holds : norm_mlp_adam_eps0_limit_identity := by
@@ -61,15 +57,9 @@ theorem norm_mlp_adam_eps0_limit_identity_holds : norm_mlp_adam_eps0_limit_ident
   obtain ⟨hμ, hbad, hout, havg⟩ := h δ hδ hδδ₀
   exact ⟨hμ, hbad, fun t ht ε hε => hout t ht ε hε, fun sel hsel f L hf ε hε => havg sel hsel hf ε hε⟩
 
-theorem norm_mlp_adam_eps0_pivots_identity_holds : norm_mlp_adam_eps0_pivots_identity := by
-  intro c T hc hε hη hγ hinj hd hd2 hdl hb0 hb1
-  exact Programs.NormAdamExec.allPivots_clip hc hε T hη hγ hinj hd hd2 hdl hb0 hb1
-
 theorem norm_mlp_adam_tanh_eps0_identity_holds : norm_mlp_adam_tanh_eps0_identity := by
-  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA hεN c
-  obtain ⟨hc, hact⟩ := Programs.NormAdamExec.tanh_eps0_hyps (η := η) (β₁ := β₁) (εN := εN) (γ := γ) (ηG := ηG)
-    hb2 hb2' hεA
-  exact norm_mlp_adam_eps0_limit_identity_holds c T hc hεN hact
+  intro η β₁ β₂ εA εN γ ηG T hb2 hb2' hεA c
+  exact Programs.NormAdamExec.tanh_eps0_hyps hb2 hb2' hεA
 
 theorem norm_mlp_adam_moments_executed_identity_holds : norm_mlp_adam_moments_executed_identity := by
   intro c n S₀ h₀ t

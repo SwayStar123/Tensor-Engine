@@ -5,7 +5,7 @@
    and ideal events, the executed Adam run), `Congr` (causality), `Exec` (the run IS the executed program),
    `AdamMap` (adS bounded and Lipschitz), `IdealPL` (pseudo-Lipschitz calculus; the ideal program is NETSOR⊤+),
    `Prob` / `VecClose` / `OuterClose` (convergence in probability, mean-square closeness, outer averages),
-   `MomLLN` (LLN with empirical moments), `ThetaCongr` / `OuterDefs` / `Consistent` (the limit outer functions),
+   `ThetaCongr` / `OuterDefs` / `Consistent` (the limit outer functions),
    `IdealProg` (the frozen ideal program at width n, LLN for its rows with no rank hypothesis), `CloseBase` /
    `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems), `Pivots` (the transposed
    pivots are nonzero), `TanhAdam` (tanh with the logistic loss). -/
@@ -43,9 +43,6 @@ theorem adam_transposed_pivots_identity_holds : adam_transposed_pivots_identity 
 
 theorem adam_mlp_tanh_logistic_identity_holds : adam_mlp_tanh_logistic_identity := by
   intro η β₁ β₂ e0 T hb2 hb2' he c
-  have hc := Programs.AdamMlp.reg_tanhCfg (η := η) (β₁ := β₁) hb2 hb2' he
-  exact ⟨hc, fun hη hb0 hb1 => Programs.AdamMlp.pivots_tanhCfg T hη hb0 hb1 hb2 hb2' he,
-    fun t ht ε hε => Programs.AdamMlp.adam_out_limit hc ht ε hε,
-    fun sel hsel f L hf ε hε => Programs.AdamMlp.adam_net_avg_limit hc sel hsel hf ε hε⟩
+  exact ⟨Programs.AdamMlp.reg_tanhCfg hb2 hb2' he, fun hη hb0 hb1 => Programs.AdamMlp.pivots_tanhCfg T hη hb0 hb1 hb2 hb2' he⟩
 
 end TensorEngine

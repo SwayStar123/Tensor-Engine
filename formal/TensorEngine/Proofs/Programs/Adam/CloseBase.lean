@@ -109,8 +109,6 @@ section Ideal
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
 
-lemma genPL_col (s : ℕ) : GenPL fun u _ => u s := fun _ _ _ hU _ => hU s
-lemma genPL_ev (e : ℕ) : GenPL fun _ z => z e := fun _ _ _ _ hZ => hZ e
 lemma genPL_h1 (hc : Reg c) (t : ℕ) : GenPL fun u z => h1 c u z t := fun _ _ _ hU hZ =>
   plx_h1 hc hU (E := 3 * t) (fun e _ => hZ e) t le_rfl
 lemma genPL_x1 (hc : Reg c) (t : ℕ) : GenPL fun u z => x1 c u z t := fun _ _ _ hU hZ =>
@@ -129,10 +127,6 @@ lemma genPL_rowF (hc : Reg c) (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z =>
   fun _ _ _ hU hZ => plx_rowF hc hU hZ t d
 lemma genPL_rowG (hc : Reg c) (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z => rowG c t u z d :=
   fun _ _ _ hU hZ => plx_rowG hc hU hZ t d
-lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
-    GenPL fun u z => q u z * q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).mul (hq' _ _ _ hU hZ)
-lemma genPL_comp {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) {g : ℝ → ℝ} (hg : Lip g) :
-    GenPL fun u z => g (q u z) := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).comp hg
 
 include hc hF hG
 

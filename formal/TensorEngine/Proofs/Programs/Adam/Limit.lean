@@ -64,7 +64,7 @@ lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 5) : CQ c T (Fstar c T) (G
   have hcons := consistent_star c T
   have hcols := gvars_close hc hF hG hcons
   have hS := steps_close hc hF hG hcons t ht fun s hs => hcols s (by unfold fI K at *; omega)
-  have hx := step_h1 hc hF hG hcons hS fun s hs => hcols s (by unfold fI K at *; omega)
+  have hx := step_h1 hc hF hG hS fun s hs => hcols s (by unfold fI K at *; omega)
   have hm := step_mid hc hF hG hcons ht hS (fun s hs => hcols s (by unfold oI K at *; omega)) hx
   fin_cases k
   · exact hx.1

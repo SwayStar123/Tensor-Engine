@@ -33,13 +33,6 @@ abbrev idG : Fin n → Fin (K T) → ℝ := GenX.gvarsT (aMat T) aTr (idX c T Fs
 abbrev idA (i : Fin n) : ℕ → ℝ := eg (idG c T Fs Gs Ws i)
 abbrev idZ (i : Fin n) : ℕ → ℝ := idealZ c Fs Gs (idA c T Fs Gs Ws i) (mStar c T Fs Gs)
 
-/-- The frozen moments are the stored limit moments. -/
-lemma eg_momStar {k b : ℕ} (hk : k ≤ K T) (hb : b < k) :
-    eg (fun b' : Fin k => GenX.momStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) b') b
-      = mStar c T Fs Gs b := by
-  rw [AdamMlp.eg_fin _ hb]
-  exact (GenX.pg_star4_eq _ _ _ _ _ (lt_of_lt_of_le hb hk)).symm
-
 lemma xin_ideal {k : ℕ} (hk : k < K T) (j : Fin n) :
     GenX.xin (idX c T Fs Gs) (GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n k Ws) k j
       = phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j) := by
@@ -49,7 +42,7 @@ lemma xin_ideal {k : ℕ} (hk : k < K T) (j : Fin n) :
   unfold idealPhi
   have hu : ∀ b < k, eg (fun c' => idG c T Fs Gs Ws j (Fin.castLE hk.le c')) b = idA c T Fs Gs Ws j b :=
     fun b hb => eg_castLE' hk.le _ hb
-  have hm := fun b (hb : b < k) => eg_momStar c T Fs Gs hk.le hb
+  have hm := fun b (hb : b < k) => GenX.eg_momStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hk.le hb
   refine phiRow_congr k _ _ _ _ hu fun e he => ?_
   exact idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))
 
@@ -84,7 +77,7 @@ lemma mStar_psi {k : ℕ} (hk : k < K T) :
   refine h.trans (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
   have hu : ∀ b < k, eg (fun c' : Fin k => GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T)
       (thStar c T Fs Gs) ξ (Fin.castLE hk.le c')) b = uStar c T Fs Gs ξ b := fun b hb => eg_castLE' hk.le _ hb
-  have hm := fun b (hb : b < k) => eg_momStar c T Fs Gs hk.le hb
+  have hm := fun b (hb : b < k) => GenX.eg_momStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hk.le hb
   exact psiRow_congr k _ _ _ _ hu fun e he =>
     idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))
 
@@ -94,20 +87,9 @@ lemma mStar_psi {k : ℕ} (hk : k < K T) :
 theorem ideal_rows_lln {D : ℕ} (q : Fin D → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : ∀ d, GenPL (q d))
     (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ} (hf : PseudoLipschitz f Lf pf) :
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f (fun d => q d (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))) / n)
-      (∫ ξ, f (fun d => q d (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T))) := by
-  have hU : ∀ b, Plx fun v : Fin (K T) → ℝ => eg v b := fun b => by
-    by_cases hb : b < K T
-    · simp only [eg, dif_pos hb]
-      exact plx_coord _
-    · simp only [eg, dif_neg hb]
-      exact plx_const 0
-  have hH : Plx fun v : Fin (K T) → ℝ => f fun d => q d (eg v) (idealZ c Fs Gs (eg v) (mStar c T Fs Gs)) :=
-    AdamMlp.Plx.comp_vec hf fun d => hq d _ _ _ hU (plx_idealZ hc hF hG hU fun _ => plx_const _)
-  obtain ⟨L, p, hpl⟩ := hH.pl
-  have h := (GenX.good_frozen_of_jointPL (aMat T) aTr (fun _ => 1) (jointPL_idealPsi hc hF hG)
-    (GenX.jointPL_phiFrozen_of _ _ _ (jointPL_idealPhi hc hF hG)) le_rfl).2 _ L p hpl
-  unfold zStar uStar
-  exact h
+      (∫ ξ, f (fun d => q d (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T))) :=
+  GenX.frozen_rows_lln (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG) (jointPL_idealPsi hc hF hG)
+    (fun u => idealZ c Fs Gs u (mStar c T Fs Gs)) (fun _ hU => plx_idealZ hc hF hG hU fun _ => plx_const _) q hq f hf
 
 end LLN
 
