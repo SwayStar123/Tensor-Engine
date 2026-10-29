@@ -152,13 +152,13 @@ class Norm(Primitive):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
 
     def sum_rule(self, op, d):
-        """The statistics over the normalised dims: a mean square of nonnegative terms (aligned), for a LayerNorm the
-        mean of zero-mean iid coordinates (`LAYER_NORM_IID`); backward, the radial projection sum_i x_i (gain g)_i (and
-        a LayerNorm's mean of gain g, `backward_coherence`); a gain's weight gradient."""
-        if couples_slots(op):
-            raise NotImplementedError(f"norm {op.output.name}: batch-position statistics have no declared sum length")
+        """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
+        square of nonnegative terms (aligned), a LayerNorm's mean of zero-mean iid entries (`LAYER_NORM_IID`);
+        backward, the radial projection sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence`
+        (its aligned reading bounds any sum; its init one is `weight_gradient`'s over batch entries); a gain's weight
+        gradient."""
         size, layer = op.attrs["over"].size, op.attrs.get("norm_kind", "rms") == "layer"
-        sums = (Accumulation("mean", size, rules.init_gain(size)),) if layer else ()
+        sums = (Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_IID,)),) if layer else ()
         sums += (Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)),)
         x = op.inputs[0]
         if x.producer is not None and d.grad.get(x.name) is not None:     # a graph input's gradient is not formed

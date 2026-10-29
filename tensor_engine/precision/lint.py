@@ -1,30 +1,32 @@
 """`lint`'s precision checks: the four analyses' exponents against a run's number formats (`Precision`).
 
 Findings are base-free: exponents and format constants only. A crossing size needs base values, which the analyses'
-own calls take (named in each fix).
+own calls take (named in each fix). Each check is per coordinate axis, not per ray: B^-1 D grows along tokens although
+it is flat on the fixed-steps ray. A ValueError from an analysis (e.g. an inconsistent sum declaration) propagates: it
+is an engine bug, not a property of the model, so it never becomes an unchecked finding.
 """
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from functools import cache
 
+from ..assumptions import TRAINED_GAIN_READING
 from ..exponents import Mono
-from ..formats import Format
+from ..findings import Finding, upstream_params
+from ..formats import FP32, Format
 from ..parameterize import Gauge, MultiplierFree
 from ..sde import Undetermined
 from .accumulation import Rounding, gain_fraction, op_errors
 from .quantity import Open
 from .range import ZERO_INIT, Kind, stored_tensors
 from .rounding import rounding_noise
-from .stagnation import fixes, ratio
+from .stagnation import DOMINANT_PART, STEP_SCALE, fixes, ratio
 
-if TYPE_CHECKING:
-    from ..lint import Finding
-
-STATE = "state the assumption the reason names (`Assumptions`, `TrainingScale`)"
-WEIGHT_KINDS = (Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT, Kind.UPDATE)
+UNCHECKED = "precision unchecked"
+WEIGHT_KINDS = (Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT, Kind.UPDATE)     # an update is applied in the weights' format
 
 
 @dataclass(frozen=True)
@@ -32,34 +34,34 @@ class Precision:
     """The number formats a run uses, for `lint`'s precision checks (exponents only; crossing sizes need base values in
     the analyses' own calls)."""
     weights: Format                         # stored weights and their updates
-    tensors: Format                         # stored activations, backward tensors, gradients, Adam's v
+    tensors: Format                         # stored activations, backward tensors, gradients
     accumulator: Format | None = None       # the sums', rounding to nearest; None: not checked (kernels: mostly fp32)
     rounding: Rounding = Rounding.NEAREST   # of the weight update
     gauge: Gauge = MultiplierFree()         # the multiplier placement the stored tensors follow
+    moments: Format | None = None           # Adam's v; None: ``tensors``
 
 
 def findings(d, optimizer, training, precision: Precision) -> list[Finding]:
     """The precision findings of the derivation ``d`` under ``optimizer`` and ``training`` (None: no batch, tokens)."""
-    from ..lint import Finding      # here: importing `tensor_engine.lint` first would shadow the package's `lint`
-    items = _range(d, optimizer, training, precision)
-    if precision.rounding == Rounding.NEAREST:
+    upstream = cache(lambda tensor: upstream_params(d.graph, tensor))
+    items = _range(d, optimizer, training, precision, upstream)
+    stochastic = precision.rounding == Rounding.STOCHASTIC
+    if not stochastic:
         items += _stagnation(d, optimizer, training, precision.weights)
-    elif training is None:
-        items.append(("unchecked", (), "rounding: stochastic rounding is weighed against the batch noise, which needs "
-                      "a training scale", "not checked", "pass training= (a `TrainingScale`)"))
-    else:
+    elif training is not None:
         items += _rounding(d, optimizer, training, precision.weights)
     if precision.accumulator is not None:
-        items += _accumulation(d, precision.accumulator)
+        items += _accumulation(d, precision.accumulator, upstream)
     if training is None:
-        checked = "range" if precision.rounding == Rounding.STOCHASTIC else "stagnation, range"
-        items.append(("unchecked", (), f"{checked}: no training scale, so batch and tokens are not checked",
-                      "not checked along batch or tokens", "pass training= (a `TrainingScale`)"))
-    grouped: dict[tuple[str, str, str, str], set[str]] = {}
-    for kind, params, reason, scaling, fix in items:
-        grouped.setdefault((kind, reason, scaling, fix), set()).update(params)
-    return [Finding(kind, tuple(sorted(params)), reason, scaling, fix)
-            for (kind, reason, scaling, fix), params in grouped.items()]
+        checked = "range" if stochastic else "stagnation, range"
+        items.append((UNCHECKED, (), f"{checked}: no training scale, so batch and tokens are not checked"
+                      + ("; rounding: weighed against the batch noise, so not checked at all" if stochastic else ""),
+                      "not checked along batch or tokens", "pass training= (a `TrainingScale`)", ()))
+    grouped: dict[tuple, set[str]] = {}
+    for kind, params, *rest in items:
+        grouped.setdefault((kind, *rest), set()).update(params)
+    return [Finding(kind, tuple(sorted(params)), reason, scaling, fix, assumes)
+            for (kind, reason, scaling, fix, assumes), params in grouped.items()]
 
 
 def _along(exponent: Mono, sign: int) -> list[str]:
@@ -67,21 +69,25 @@ def _along(exponent: Mono, sign: int) -> list[str]:
 
 
 def _unchecked(analysis: str, params, why: Undetermined | Open) -> tuple:
-    if isinstance(why, Open):
+    if isinstance(why, Open):       # an open schedule axis
         axes = ", ".join(sorted(why.axes))
-        return "unchecked", params, f"{analysis}: {axes}: {why.why.reason}", f"not checked along {axes}", STATE
-    return "unchecked", params, f"{analysis}: {why.reason}", "not checked", STATE
+        return (UNCHECKED, params, f"{analysis}: {axes}: {why.why.reason}", f"not checked along {axes}",
+                "state the `TrainingScale` assumption the reason names", ())
+    return (UNCHECKED, params, f"{analysis}: {why.reason}", "not checked",
+            "resolve the undetermined exponent the reason names", ())
 
 
-def _binades(fmt: Format) -> str:
-    """The format's dynamic range overflow / smallest normal, in binades."""
-    return f"{math.log2(fmt.overflow) - math.log2(fmt.normal):.1f}"
+def _binades(fmt: Format) -> float:
+    """W: the binades between the normal boundary and overflow."""
+    return math.log2(fmt.overflow) - math.log2(fmt.normal)
 
 
 def _stagnation(d, optimizer, training, fmt: Format) -> list[tuple]:
-    fix = "; ".join(f.name for f in fixes(fmt)) + "; sizes: `precision.stagnation.stagnation` with base RMS values"
+    kept = [f.name for f in fixes(fmt) if f.bound is None or f.bound < fmt.unit_roundoff / 2]
+    fix = "; ".join(kept) + "; sizes: `precision.stagnation.stagnation` with base RMS values"
+    own = (DOMINANT_PART,) + ((STEP_SCALE,) if training is not None else ())
     items = []
-    for name, (quantity, _) in ratio(d, optimizer, training).items():
+    for name, (quantity, assumes) in ratio(d, optimizer, training).items():
         if isinstance(quantity, Undetermined):
             items.append(_unchecked("stagnation", (name,), quantity))
             continue
@@ -91,38 +97,42 @@ def _stagnation(d, optimizer, training, fmt: Format) -> list[tuple]:
         if shrinking:
             items.append(("stagnation", (name,), f"the stored step shrinks against the weight: in {fmt.name} "
                           f"(u = 2^-{fmt.significand_bits}) entries stall once |step| < u|w|/2",
-                          f"step / weight RMS like {quantity.exponent}, shrinking along {', '.join(shrinking)}", fix))
+                          f"step / weight RMS like {quantity.exponent}, shrinking along {', '.join(shrinking)}", fix,
+                          own + assumes))
     return items
 
 
 def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
+    fix = ("fp32 master weights or a format with more significand bits" if fmt.significand_bits <
+           FP32.significand_bits else "a format with more significand bits (the bound scales with u)")
     items = []
     for name, record in rounding_noise(d, optimizer, training, fmt).items():
         exponents = record.exponents
         if isinstance(exponents, Undetermined):
             items.append(_unchecked("rounding", (name,), exponents))
             continue
-        small, large = exponents
-        growing = sorted(axis for axis in small.axes & large.axes if min(small.get(axis), large.get(axis)) > 0)
+        small, large, opened = exponents
+        if opened:
+            items.append(_unchecked("rounding", (name,), opened))
+        growing = sorted(axis for axis in small.axes & large.axes - (opened.axes if opened else frozenset())
+                         if min(small.get(axis), large.get(axis)) > 0)
         if growing:
-            items.append(("rounding", (name,), f"stochastic rounding in {fmt.name} outgrows the batch noise: its "
-                          "variance bound min(2u|W||step|, u^2 |W|^2) over the batch diffusion grows",
+            items.append(("rounding", (name,), f"stochastic rounding in {fmt.name} is growing against the batch "
+                          "noise: its variance bound min(2u|W||step|, u^2 |W|^2) over the batch diffusion grows",
                           f"bound like min({small}, {large}), growing along {', '.join(growing)}",
-                          "fp32 master weights or a format with more significand bits; sizes: "
-                          "`RoundingNoise.crossings` with base values"))
+                          f"{fix}; sizes: `RoundingNoise.crossings` with base values", record.assumes))
     return items
 
 
-def _range(d, optimizer, training, precision: Precision) -> list[tuple]:
-    from ..lint import _upstream_params
+def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple]:
     tensors, _ = stored_tensors(d, optimizer, precision.gauge, training)
     stored = {t.key: t for t in tensors}
     items, regimes = [], {}
     for t in tensors:
-        params = (t.param,) if t.param else _upstream_params(d.graph, t.name)
+        params = (t.param,) if t.param else upstream(t.name)
         what = f"range ({t.kind.value} entries, {t.regime.value})"
         if isinstance(t.rms, Undetermined):
-            if t.rms != Undetermined(ZERO_INIT):     # exact zeros are in every format's range
+            if t.rms != ZERO_INIT:     # exact zeros are in every format's range
                 items.append(_unchecked(what, params, t.rms))
             continue
         if t.open:
@@ -131,60 +141,84 @@ def _range(d, optimizer, training, precision: Precision) -> list[tuple]:
             continue     # a unit multiplier: the stored weight itself
         entries = t.rms * t.power
         if entries.powers:
-            fmt = precision.weights if t.kind in WEIGHT_KINDS else precision.tensors
-            regimes.setdefault((t.kind, params, fmt, entries), []).append(t.regime.value)
-    for (kind, params, fmt, entries), regime in regimes.items():
+            fmt = (precision.weights if t.kind in WEIGHT_KINDS else
+                   precision.moments or precision.tensors if t.kind is Kind.SECOND_MOMENT else precision.tensors)
+            key = t.kind, params, fmt, entries, t.assumes
+            regimes.setdefault(key, {}).setdefault(t.regime.value, set()).add(t.name)
+    for (kind, params, fmt, entries, assumes), by_regime in regimes.items():
+        width = _binades(fmt)
         toward = [f"toward {end} along {', '.join(axes)}"
                   for end, axes in (("overflow", _along(entries, 1)), ("underflow", _along(entries, -1))) if axes]
-        items.append(("range", params, f"stored {kind.value} entries ({', '.join(dict.fromkeys(regime))}) drift: a "
-                      f"scale fixed at the base holds them in {fmt.name} over at most {_binades(fmt)} binades "
-                      "(overflow / smallest normal)",
-                      f"entries like {entries}: {'; '.join(toward)}",
+        bound = ", ".join(f"2^{width / abs(p):.1f} along {axis}" for axis, p in entries.powers)
+        names = ", ".join(sorted(set().union(*by_regime.values())))
+        items.append(("range", params, f"stored {kind.value} entries ({', '.join(by_regime)}) of {names} drift: a "
+                      f"scale fixed at the base holds them in {fmt.name} over at most {width:.1f} binades (between "
+                      "the normal boundary and overflow)",
+                      f"entries like {entries}: {'; '.join(toward)}; out of any fixed scale within a size ratio of "
+                      f"{bound}",
                       "a per-tensor scale that follows the exponent (or a gauge that removes it), or a wider-range "
-                      "format; sizes: `precision.range.crossings` with base RMS values"))
+                      "format; sizes: `precision.range.crossings` with base RMS values", assumes))
     return items + _loss_scale(tensors, precision.tensors)
 
 
 def _loss_scale(tensors, fmt: Format) -> list[tuple]:
-    """One loss scale shared by every group: its window closes along an axis the loss-scaled tensors spread along."""
+    """One loss scale shared by every group: its window closes along an axis the loss-scaled tensors spread along. The
+    groups off the power most of them share are the problem (all, when no power is the most common)."""
     scaled = [t for t in tensors if t.loss_scaled and isinstance(t.rms, Mono)]
+    width = _binades(fmt)
     items = []
     for axis in sorted(set().union(*(t.rms.axes for t in scaled))):
         members = [t for t in scaled if not (t.open and axis in t.open.axes)]     # open ones: unchecked in `_range`
+        if not members:
+            continue
         powers: dict[str | None, list[Fraction]] = {}
         for t in members:
             powers.setdefault(t.param, []).append(t.rms.get(axis))
         every = [p for group in powers.values() for p in group]
-        if max(every) == min(every):
+        spread = max(every) - min(every)
+        if not spread:
             continue
-        kept = tuple(sorted(group for group, p in powers.items() if group is not None and max(p) == min(p)))
-        fix = ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep the named groups' windows open"
-               if kept else "no group's own window stays open: per-tensor scales or a wider-range format")
-        items.append(("range", kept, f"one loss scale shared by every group: its window in {fmt.name} is at most "
-                      f"{_binades(fmt)} binades wide and closes as the loss-scaled tensors spread apart",
-                      f"their powers along {axis} span {min(every)} to {max(every)}", fix))
+        counts = Counter(every).most_common()
+        common = counts[0][0] if len(counts) == 1 or counts[0][1] > counts[1][1] else None
+        off = tuple(sorted(g for g, p in powers.items() if g is not None and (common is None or set(p) != {common})))
+        label = {g: g or "the tensors of no parameter" for g in powers}
+        flat = [label[g] for g in sorted(powers, key=str) if max(powers[g]) == min(powers[g])]
+        loose = [label[g] for g in sorted(powers, key=str) if max(powers[g]) != min(powers[g])]
+        fix = (f"per-group loss scales (`precision.range.loss_scale(group=...)`) keep {', '.join(flat)} open"
+               + (f", not {', '.join(loose)} (their own powers spread: per-tensor scales)" if loose else "")
+               if flat else "no group's own window stays open: per-tensor scales or a wider-range format")
+        unowned = sorted({t.name for t in members if t.param is None})
+        assumes = tuple(dict.fromkeys(a for t in members for a in t.assumes))
+        items.append(("range", off, f"one loss scale shared by every group: its window in {fmt.name} is at most "
+                      f"{width:.1f} binades wide and closes as the loss-scaled tensors spread apart"
+                      + (f"; tensors of no parameter: {', '.join(unowned)}" if unowned else ""),
+                      f"their powers along {axis} span {min(every)} to {max(every)}: closed within a size ratio of "
+                      f"2^{width / spread:.1f}", fix, assumes))
     return items
 
 
-def _accumulation(d, fmt: Format) -> list[tuple]:
-    from ..lint import _upstream_params
+def _accumulation(d, fmt: Format, upstream) -> list[tuple]:
+    t = fmt.significand_bits
+    fix = ("an fp32 accumulator" if t < FP32.significand_bits else
+           "pairwise (tree) summation: a term meets about log2 K roundings, not up to K (`docs/papers/higham_mary.md`)")
     items, errors = [], []
     for op in d.graph.ops:
         try:
             errors += op_errors(d, op, fmt, Rounding.NEAREST)
         except NotImplementedError as error:
-            items.append(("unchecked", _upstream_params(d.graph, op.output.name), f"accumulation: {error}",
+            items.append((UNCHECKED, upstream(op.output.name), f"accumulation: {error}",
                           f"{op.output.name}'s sums not checked", "declare the primitive's sums "
-                          "(`Primitive.accumulations`)"))
+                          "(`Primitive.accumulations`)", ()))
     for e in errors:
         if not _along(e.sum.length, 1):
             continue
         rho, why = gain_fraction(e.sum.gain, e.sum.length)
-        swamps = (f"round to nearest swamps a typical term from K = 2^{Fraction(fmt.significand_bits) / rho}"
-                  if rho is not None else f"swamping: {why}")
-        items.append(("accumulation", _upstream_params(d.graph, e.op),
-                      f"{e.sum.what} sums of K terms in a {fmt.name} accumulator (u = 2^-{fmt.significand_bits}): "
-                      f"relative error u K^(1/2) rms (mean-independent rounding), u K worst; {swamps}",
-                      f"K like {e.sum.length}",
-                      "an fp32 accumulator; sizes: `AccumulationError.breaks` with base lengths"))
+        upper = " at the read gain (an upper bound: earliest onsets)" if TRAINED_GAIN_READING in e.stated else ""
+        swamps = (f"round to nearest may swamp a typical term from K = 2^{Fraction(t) / rho}, surely from "
+                  f"2^{Fraction(t + 1) / rho}{upper}" if rho is not None else f"swamping: {why}")
+        items.append(("accumulation", upstream(e.op),
+                      f"{e.sum.what} sums of K terms in a {fmt.name} accumulator (u = 2^-{t}): relative error "
+                      f"u K^(1/2) rms, u K worst; {swamps}",
+                      f"K like {e.sum.length}", f"{fix}; sizes: `AccumulationError.breaks` with base lengths",
+                      e.stated))
     return items

@@ -845,10 +845,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         instead of n^-1/2); validate update / trained rows on a trained run; the fraction check sees finite-size
         exponent corrections (up to ~15%) and is reported, not asserted.
       - Accumulation: declare the sums of position_reduce, feature_reduce, pool, spatial_pool, mix, route, sink_softmax,
-        delta_rule, shortconv, depth_read, depth_push, hyper_residual, sinkhorn, grouped, a batch-statistics norm, the
-        normalised residual and a trainable lookup's scatter (`accumulation_errors` raises on them; `lint` reports each
-        such op unchecked); measure the trained gains (contract, attend, softmax / norm / residual gradients, expand);
-        the residual depth gain reaches slope ~0.65, not its declared 1, in short training; cross-attention query count.
+        delta_rule, shortconv, depth_read, depth_push, hyper_residual, sinkhorn, grouped, the normalised residual and
+        a trainable lookup's scatter (`accumulation_errors` raises on them; `lint` reports each such op unchecked);
+        measure the trained gains (contract, attend, softmax / norm / residual gradients, expand; a batch-statistics
+        norm's sums over batch entries read the feature sums' coherence); the residual depth gain reaches slope ~0.65,
+        not its declared 1, in short training; cross-attention query count.
+      - `lint` does not report `stagnation.schedule_tail` (the last T% of a schedule that stalls): it needs base values.
     - **Pathwise precision effects (cloud task 17).**
       - exact arithmetic is an unstated assumption of the exact-zero / deadlock / onset claims; rounding-seeded escape
         takes ln(1/u)/λ;

@@ -55,7 +55,7 @@ _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
          "optimizer_response_fraction": ("probes", "optimizer_response_fraction"),
          "codegen": ("codegen", None), "validate": ("validate", None),
          "lipschitz": ("lipschitz", None),
-         "lint": ("lint", "lint"), "Finding": ("lint", "Finding"),
+         "lint": ("lint", "lint"), "Finding": ("findings", "Finding"),
          "Precision": ("precision.lint", "Precision")}
 
 

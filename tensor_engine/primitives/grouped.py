@@ -35,6 +35,7 @@ class Grouped(Linear):
 
     claims = ("LINEAR_BACKWARD_RANDOM", SPARSE_ALIGNED_SUM.name.upper())  # plus the linear map's per-member claims
     assumes = (ALIGNED_MEMBERS,)
+    sums = "its sums (per member, and a broadcast use's input gradient over the members)"
 
     builders = ("grouped", "grouped_conv")
 
@@ -68,8 +69,6 @@ class Grouped(Linear):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    sums = "its sums (per member, and a broadcast use's input gradient over the members)"
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
     def backward(self, op, xs, g, p, factor, a):

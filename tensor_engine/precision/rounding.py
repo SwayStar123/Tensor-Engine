@@ -18,7 +18,7 @@ from ..exponents import Mono
 from ..formats import Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity, monomial, scheduled
+from .quantity import Open, Quantity, monomial, scheduled
 from .stagnation import INDEPENDENT_STEP, StepLaw
 
 NORMAL_RANGE = Stated("normal-range storage", "For the bound: stored weights and their stepped values are normal "
@@ -139,14 +139,15 @@ class RoundingNoise:
         return w + du - s * 2, w * 2 - s * 2
 
     @property
-    def exponents(self) -> tuple[Mono, Mono] | Undetermined:
-        """Exponents at constant lr of the ratio bound in the small-update (|Δ| < u|W|/2) and large-update regimes;
-        undetermined when an input is, or is open along some axis."""
+    def exponents(self) -> tuple[Mono, Mono, Open | None] | Undetermined:
+        """Exponents at constant lr of the ratio bound in the small-update (|Δ| < u|W|/2) and large-update regimes,
+        and the axes an input is open along (the pieces have no part along them); undetermined when an input is."""
         known = self._known()
         if isinstance(known, Undetermined):
             return known
-        opened = next((part.open for part in known if part.open), None)
-        return opened.why if opened else self._pieces(known)
+        opened = [part.open for part in known if part.open]
+        axes = frozenset().union(*(o.axes for o in opened))
+        return *self._pieces(known), Open(axes, opened[0].why) if opened else None
 
     def variance(self, ratios: Mapping[str, float], lr_scale: float = 1.0, law: StepLaw | None = None) -> float:
         """Per-entry SR variance at the sizes and lr scale: the bound, or its expectation under ``law``

@@ -231,7 +231,11 @@ def test_undetermined_schedule_keeps_width():
     base = {"W_h1": (0.05, 1e-4, 3e-4)}
     record = rounding_noise(d, ADAM, TrainingScale(), BF16, base=base)["W_h1"]
     determined = rounding_noise(d, ADAM, WEAK, BF16, base=base)["W_h1"]
-    assert record.update.open.axes == {"batch", "tokens"} and isinstance(record.exponents, Undetermined)
+    small, large, opened = record.exponents
+    assert record.update.open.axes == opened.axes == {"batch", "tokens"}
+    assert not (small.axes | large.axes) & opened.axes      # the open factor is left out of the pieces
+    assert (small.get("width"), large.get("width")) == tuple(p.get("width") for p in determined.exponents[:2])
+    assert determined.exponents[2] is None
     assert record.crossings("width", 64) == determined.crossings("width", 64) != ()
     assert record.crossings("tokens", 1e6) is None and record.crossings("batch", 32) is None
     wide = {"width": 2, "batch": 1, "tokens": 1}
@@ -257,7 +261,7 @@ def test_ratio_exponents_on_model_zoo(graph, optimizer):
     for name, record in records.items():
         r = d.params[name]
         weight = d.scales[name].grown if r.sigma is None else r.sigma.max(d.scales[name].grown)
-        assert record.exponents == (weight - r.mu, (weight - r.mu) * 2 + D - B)
+        assert record.exponents == (weight - r.mu, (weight - r.mu) * 2 + D - B, None)
         assert record.crossings("width", 64) is None
 
 
@@ -266,7 +270,7 @@ BASE = {"width": 1, "batch": 1, "tokens": 1}
 
 def test_mup_hidden_matrix_values_and_crossings():
     record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (0.05, 1e-4, 3e-4)})["W_h1"]
-    assert record.exponents == (Mono.of(width="1/2"), Mono.of(width=1, tokens=1, batch=-1))
+    assert record.exponents == (Mono.of(width="1/2"), Mono.of(width=1, tokens=1, batch=-1), None)
     u = 2.0 ** -8
     small, large = 2 * u * 0.05 * 1e-4 / 9e-8, (u * 0.05 / 3e-4) ** 2
     assert record.ratio(BASE) == pytest.approx(min(small, large), rel=1e-12)

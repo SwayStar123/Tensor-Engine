@@ -9,32 +9,14 @@ analyses' findings (`precision.lint`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING
+from dataclasses import fields
 
 from .assumptions import Assumptions
 from .calculus import ADAM
 from .exponents import ray_label
+from .findings import KINDS, Finding, upstream_params
+from .precision.lint import Precision, findings
 from .sde import Undetermined
-
-if TYPE_CHECKING:
-    from .precision.lint import Precision
-
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined", "stagnation", "range", "accumulation",
-         "rounding")      # by severity
-
-
-@dataclass(frozen=True)
-class Finding:
-    kind: str                       # one of `KINDS`
-    params: tuple[str, ...]         # the affected parameters
-    reason: str                     # the structural reason
-    scaling: str                    # how it behaves along the scaling axes
-    fix: str                        # the design change that removes it
-
-    def __str__(self) -> str:
-        return (f"[{self.kind}] {', '.join(self.params) or '-'}: {self.reason}; scaling: {self.scaling}; "
-                f"fix: {self.fix}")
 
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
@@ -57,9 +39,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
              *_lazy(graph, derivation), *_undetermined(rules)]
     if precision is not None:
-        from .precision.lint import findings
         found += findings(derivation, optimizer, training, precision)
-    return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
+    return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason, f.scaling))
 
 
 FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
@@ -123,7 +104,7 @@ def _vanishing(graph, derivation) -> list[Finding]:
     for read, ray in derivation.regimes().items():
         if ray in (None, "unknown"):
             continue
-        params = (read.tensor,) if read.parameter else _upstream_params(graph, read.tensor)
+        params = (read.tensor,) if read.parameter else upstream_params(graph, read.tensor)
         if read.ratio:      # a diagnostic: the tensor's init part against its trained part (e.g. head collapse)
             reason = f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its trained scale"
             fix = (f"a diagnostic, not a failure: training dominates the init part of {read.tensor!r}; grow the axes "
@@ -141,7 +122,7 @@ def _lazy(graph, derivation) -> list[Finding]:
     by_change: dict[str, list[str]] = {}
     for tensor, change in derivation.lazy().items():
         by_change.setdefault(str(change), []).append(tensor)
-    return [Finding("lazy", tuple(sorted(set().union(*(_upstream_params(graph, t) for t in tensors)))),
+    return [Finding("lazy", tuple(sorted(set().union(*(upstream_params(graph, t) for t in tensors)))),
                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
                     "(init, at most 1)",
                     f"changes like {change} per step",
@@ -161,17 +142,3 @@ def _undetermined(rules) -> list[Finding]:
                     "state the assumption the reason names (`Assumptions`, `TrainingScale`)")
             for (coefficient, reason), names in by_reason.items()]
 
-
-def _upstream_params(graph, tensor: str) -> tuple[str, ...]:
-    """The parameters of the nearest parameterised ops upstream of ``tensor`` (its own producer's, if it has one)."""
-    found, stack, seen = set(), [graph.tensors[tensor]], set()
-    while stack:
-        t = stack.pop()
-        if t.producer is None or t.name in seen:
-            continue
-        seen.add(t.name)
-        if t.producer.param is not None:
-            found.add(t.producer.param.name)
-        else:
-            stack.extend(t.producer.inputs)
-    return tuple(sorted(found))

@@ -97,7 +97,7 @@ def test_mlp_exponents_by_hand():
     assert mup[Kind.BACKWARD, "h1", TRAINED].rms == -N
     assert (Kind.BACKWARD, "x", TRAINED) not in mup                     # a data input has no computed gradient
     # a zero-init bias: exact zeros at init, its accumulated O(1) updates once trained
-    assert mup[Kind.WEIGHT, "b_h1", INIT].rms == Undetermined(ZERO_INIT)
+    assert mup[Kind.WEIGHT, "b_h1", INIT].rms == ZERO_INIT
     assert mup[Kind.WEIGHT, "b_h1", TRAINED].rms == Mono()
 
 

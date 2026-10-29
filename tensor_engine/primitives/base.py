@@ -157,6 +157,7 @@ class Primitive:
     layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
     elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
+    sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
@@ -501,8 +502,6 @@ class Primitive:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
-
-    sums: Sums | str | None = None    # stated by every primitive; a str names the sums not declared yet (they raise)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``

@@ -37,7 +37,7 @@ MEAN_LOSS = Stated(
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
     "(`TrainingScale.moments`).")
 EMPTY = "the format's window is empty at these rates: no scale keeps the tensor in range"
-ZERO_INIT = "zero init: the entries are exact zeros at init"
+ZERO_INIT = Undetermined("zero init: the entries are exact zeros at init")
 _LAW = NormalDist()
 
 
@@ -86,6 +86,7 @@ class Stored:
     param: str | None = None      # the parameter whose op reads or makes it
     power: int = 1
     open: Open | None = None      # axes its exponent is undetermined along (`Quantity.open`)
+    assumes: tuple[Stated, ...] = ()    # what its exponent rests on (the entry laws apart)
 
     @property
     def key(self) -> tuple[Kind, str, Regime]:
@@ -109,11 +110,11 @@ def _times(*factors: Mono | Undetermined) -> Mono | Undetermined:
 
 
 def _stored(name: str, kind: Kind, regime: Regime, rms: Mono | Undetermined, factor: Mono | Undetermined,
-            axes, power: int = 1) -> Stored:
+            axes, assumes: tuple[Stated, ...], power: int = 1) -> Stored:
     """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`)."""
     q = scheduled(rms, factor, axes)
-    return (Stored(name, kind, regime, q, name, power) if isinstance(q, Undetermined)
-            else Stored(name, kind, regime, q.exponent, name, power, q.open))
+    return (Stored(name, kind, regime, q, name, power, assumes=assumes) if isinstance(q, Undetermined)
+            else Stored(name, kind, regime, q.exponent, name, power, q.open, assumes))
 
 
 def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -129,10 +130,10 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     (`ScheduleExponents.update`) along batch and tokens; an undetermined schedule leaves those axes open
     (`Stored.open`). Frozen parameters have no gradient, update or v."""
     stated = [GAUSSIAN_ENTRIES, READOUT_ENTRIES]
-    per_token = Mono()
+    per_token, loss = Mono(), ()
     if training is not None:
         stated.append(MEAN_LOSS)
-        per_token = -B
+        per_token, loss = -B, (MEAN_LOSS,)
     readers = {op.output.name: op.param.name for op in d.graph.ops if op.param is not None}
     out = []
     for name, scale in d.forward.items():
@@ -142,13 +143,14 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, monomial(trained, f"{name}: trained scale"),
                               readers.get(name)))
         if d.grad.get(name) is not None and d.graph.tensors[name].producer is not None:
-            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, readers.get(name)))
+            out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, readers.get(name),
+                              assumes=loss))
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     for name, r in d.params.items():
         alpha = monomial(gauge.multiplier(r), f"{name}: multiplier")
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
         trained = d.scales[name].trained
-        effective = {Regime.INIT: Undetermined(ZERO_INIT) if r.sigma is None else r.sigma,
+        effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma,
                      Regime.TRAINED: Undetermined("no init or accumulated scale derived") if trained is None
                      else monomial(trained, f"{name}: trained weight")}
         for regime, scale in effective.items():
@@ -156,13 +158,14 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
         if not r.param.trainable:
             continue
-        batch, step, axes = Mono(), Mono(), ()
+        batch, step, axes, moments, schedule = Mono(), Mono(), (), (), ()
         if name in schedules:
             s = schedules[name]
             group = training[name] if isinstance(training, Mapping) else training
             _, b, dominance, error = group.moments(batch=B + s.exposure.scale, tokens=D + s.exposure.scale,
                                                    require_first=False)
             batch, step, axes = Undetermined(error) if error else b, s.update, s.axes
+            moments, schedule = (*loss, dominance), s.assumes
             stated += [dominance, *s.assumes]
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
@@ -170,12 +173,12 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         keeps_v = optimizer.second_moment_normalised(r.param, r.geometry)
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
-            out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes))
+            out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments))
             if keeps_v:
-                out.append(_stored(name, Kind.SECOND_MOMENT, regime, stored_grad, batch, axes, power=2))
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, stored_grad, batch, axes, moments, power=2))
         if keeps_v:
             stated.append(INSTANTANEOUS_SQUARE)
-        out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes))
+        out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))
     return tuple(out), tuple(dict.fromkeys(stated))
 
 
