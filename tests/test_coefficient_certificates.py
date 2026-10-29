@@ -180,7 +180,8 @@ def test_the_box_contains_the_executed_defaults(name):
 # 1 is tight. Before the sqrt normal form and the x / (x + eps) rewrite, 39 of the 83 coefficients had slack above 10 and
 # the worst (mu[ln_mlp], mu[W_o]) 1e12: the interval product decorrelated sqrt(x) sqrt(x), x (x + eps)^-1 and the
 # (1 - 1/V) factors of the loss gradient. The remaining slack is the factor (V - 1) / V^2 over classes in [2, 2^16]
-# (a factor 2) and the Gaussian-moment atoms' brackets over a wide variance range (silu, gelu: up to 13).
+# (a factor 2), the Gaussian-moment atoms' brackets over a wide variance range (silu, gelu: up to 13) and mu[W_o]'s
+# Adam pairing quotient 1 / (1/P + 2 r/P + r^2/P) (13).
 MAX_SLACK = 20
 
 
@@ -350,19 +351,19 @@ EXPECTED = {
     # a readout through a relu layer (Gaussian-CDF / orthant atoms) or an increasing smooth one (tanh, sigmoid under Adam):
     # the step-1 change of the readout's input rotated by its init weight (test_claims_coefficients.py)
     "MlpSgd": MLP_ALL | {"sigma[W_out]"},
-    "MlpAdam": (MLP_ALL - {"mu[W_in]"}) | {"sigma[W_out]"},
+    "MlpAdam": MLP_ALL | {"sigma[W_out]"},
     "MlpMuon": MLP_ALL | {"sigma[W_out]"},
-    "MlpTanhAdam": (MLP_ALL - {"mu[W_in]"}) | {"sigma[W_out]"},
+    "MlpTanhAdam": MLP_ALL | {"sigma[W_out]"},
     "MlpSiluSgd": MLP_ALL | {"sigma[W_out]"},
     "MlpSigmoidMuon": MLP_ALL | {"sigma[W_out]"},
-    "MlpGeluAdam": (MLP_ALL - {"mu[W_in]"}) | {"sigma[W_out]"},
+    "MlpGeluAdam": MLP_ALL | {"sigma[W_out]"},
     # the final block's MLP and W_o (gradient through the final norm and the residual stream), the fixed-dim qk-norms' init
     # scale, the scores' multiplier (the scores reach Theta(1)); not the parameters upstream of attention (attention backward,
     # 7), nor the depth multipliers (2: they bind through the depth-alignment assumption)
     "DeepTransformerAdam": {"sigma[embed]", "sigma[ln_attn]", "sigma[W_q]", "sigma[W_k]", "sigma[W_v]", "sigma[W_o]",
                             "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]",
                             "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[ln_mlp]", "mu[W_up]",
-                            "mu[W_down]", "alpha[scores]"},
+                            "mu[W_down]", "mu[W_o]", "alpha[scores]"},
 }
 
 
@@ -378,14 +379,26 @@ def test_reasons_for_what_is_not_certified():
     assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
     for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
         assert "attention backward is not read" in dt[target], target
-    assert "Adam pairing bracket is not positive" in dt["mu[W_o]"]
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
-    # The generic Adam positivity rule also rejects the first matrix of these three MLPs over the full constants box.
     assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
-                       "mu[W_o]", "alpha[res_attn]", "alpha[res_mlp]"}
-    assert {n for n, _ in reasons} == {"DeepTransformerAdam", "MlpAdam", "MlpTanhAdam", "MlpGeluAdam"}
-    assert all("Adam pairing bracket is not positive" in reasons[name, "mu[W_in]"]
-               for name in ("MlpAdam", "MlpTanhAdam", "MlpGeluAdam"))
+                       "alpha[res_attn]", "alpha[res_mlp]"}
+    assert {n for n, _ in reasons} == {"DeepTransformerAdam"}
+
+
+@pytest.mark.parametrize("name, target", [("MlpAdam", "mu[W_in]"), ("MlpTanhAdam", "mu[W_in]"),
+                                          ("MlpGeluAdam", "mu[W_in]"), ("DeepTransformerAdam", "mu[W_o]")])
+def test_adam_targets_closed_by_the_cauchy_schwarz_pairing(name, target):
+    """These rows were open under <G, U> >= ||G||_1 - nnz eps; s^2 / (s + nz eps) certifies them with no Adam side
+    condition, citing the pairing claim, and W_o's input reading the attention forward claims and value independence."""
+    _, _, tgts, _ = CERTS[name]
+    t = next(t for t in tgts if t.target == target)
+    assert t.certified and t.step == 1 and not t.exact
+    assert {"first_step_descent", "adam_first_step_pairing", "linear_backward_random"} <= set(t.cites)
+    assert {"vanishing_logits", "gradient_independence", "one_sample_one_position"} <= set(t.assumptions)
+    assert all("depth reverse-triangle" in e.label for e in t.entries if e.side)
+    if target == "mu[W_o]":
+        assert {"attend_mean_plus_noise", "attend_noise_lower"} <= set(t.cites)
+        assert {"value_independence", "gp_limit"} <= set(t.assumptions)
 
 
 def test_report_lists_every_target():
@@ -561,7 +574,7 @@ def test_gelu_mlp_uses_the_mean_abs_reading():
     by = {t.target: t for t in tgts}
     assert "act_abs_mean" in by["mu[W_out]"].cites
     assert "act_abs_mean" not in by["sigma[W_h1]"].cites
-    assert "Adam pairing bracket is not positive" in by["mu[W_in]"].reason
+    assert by["mu[W_in]"].certified and "act_gelu_backward_lower" in by["mu[W_in]"].cites
     # the elementary suprema (also the readout's Taylor remainder, sup |gelu''| <= 4/5) are proved: no assumption left
     assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified)
     assert "activation_derivative_sups" in by["sigma[W_out]"].cites
@@ -939,9 +952,10 @@ def test_transformer_forward_jacobians_prevent_a_false_fresh_weight_certificate(
     assert isinstance(bwd["stream"], cc.Unavailable)               # the attention path: no reading
 
 
-def test_w_o_uniform_stream_terms_make_the_adam_bracket_genuinely_negative():
-    """The former positive result dropped depth-uniform terms from the final-stream denominator."""
-    _, d, _, _ = CERTS["DeepTransformerAdam"]
+def test_w_o_adam_certificate_holds_where_the_subtraction_bound_is_negative():
+    """At this corner k E|delta| E|x| - eps < 0 (the subtraction pairing bound fails), while s^2 / (s + eps) stays
+    positive and the certified tree there lies above its claimed lower enclosure."""
+    _, d, tgts, cert = CERTS["DeepTransformerAdam"]
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
@@ -950,8 +964,7 @@ def test_w_o_uniform_stream_terms_make_the_adam_bracket_genuinely_negative():
     x = fwd[op.inputs[0].name]
     assert isinstance(delta, cc.Reading) and isinstance(x, cc.Reading)
 
-    names = set(cc.thetas(delta.abs.e)) | set(cc.thetas(x.abs.e))
-    corner = {name: float(cc.BOXES[cc.kind_of(name)][0]) for name in names}
+    corner = {name: float(cc.BOXES[cc.kind_of(name)][0]) for name in cert.names}
     corner.update({
         "blocks": 1024.0, "classes[vocab]": 2.0, "eps": 1e-8, "eps_norm": 1e-12,
         "gain[ln_attn]": 0.5, "gain[ln_f]": 0.5, "gain[ln_mlp]": 2.0, "keys": 65536.0,
@@ -959,18 +972,25 @@ def test_w_o_uniform_stream_terms_make_the_adam_bracket_genuinely_negative():
         "std[W_v]": 0.5, "std[embed]": 2.0, "std[unembed]": 0.5,
     })
     signal = cc.value(delta.abs.e, corner) * cc.value(x.abs.e, corner)
-    bracket = signal - corner["eps"]
-    assert signal == pytest.approx(2.361087843576742e-9)
-    assert bracket == pytest.approx(-7.638912156423258e-9)
+    assert signal == pytest.approx(2.3018844104546246e-9)
+    assert signal - corner["eps"] == pytest.approx(-7.698115589545376e-9)
+    assert signal ** 2 / (signal + corner["eps"]) == pytest.approx(4.3072e-10, rel=1e-4)
+    t = next(t for t in tgts if t.target == "mu[W_o]")
+    expr, (lo, _) = next((e, claimed) for label, e, claimed in cert.coefs if label == t.entries[0].label)
+    assert cc.value(expr, corner) >= lo > 0
 
 
-def test_adam_pairing_rejects_a_nonpositive_equal_exponent_bracket_without_provenance_citations():
-    signal = cc.Q(cc.lit(Fraction(1, 2)))
-    damp = cc.Q(cc.lit(1))
-    coefficient, bracket = cc._pairing(cc.C(1), cc.C(1), cc.C(1), signal, cc.C(1), cc.C(1), damp, cc.C(1))
-    assert coefficient is None
-    assert bracket is not None
-    assert cc.value(bracket.e, {}) == Fraction(-1, 2)
+def test_adam_pairing_bracket_by_exponent_case():
+    """s^2 / (s + nz eps): equal exponents keep the exact quotient (positive even where s < eps), a dominated eps
+    drops out, a dominating eps leaves no coefficient (the step is not at s's scale)."""
+    from tensor_engine import Mono
+    one, signal = cc.C(1), cc.Q(cc.lit(Fraction(1, 2)))
+    width = Mono.of(width=1)
+    assert cc.value(cc._pairing(one, one, one, signal, one, one, cc.C(1), one).e, {}) == pytest.approx(1 / 36)
+    assert cc.value(cc._pairing(one, one, one, signal, one, one, cc.Q(cc.lit(1), -width), one).e, {}) == pytest.approx(1 / 4)
+    assert cc._pairing(one, one, one, signal, one, one, cc.Q(cc.lit(1), width), one) is None
+
+
 
 
 @pytest.mark.parametrize("head_dim", [1, 4, 16])

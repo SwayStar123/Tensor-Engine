@@ -88,8 +88,10 @@ def files() -> dict[Path, str]:
 
 def sampled_minimum(expr, names, box, samples: int = 200, seed: int = 0) -> float:
     """The smallest float value of ``expr`` over the box's corners (all of them for up to 8 constants, else 256 random
-    ones) and ``samples`` random points (log-uniform for a constant spanning a decade). An upper bound of the true
-    minimum, so lower / sampled <= 1 is exact and the certified lower end is tight when it is close to 1."""
+    ones) and ``samples`` random points (log-uniform for a constant spanning a decade), then refined by moving one
+    constant at a time to a box end while that lowers it (a random corner rarely hits the minimum of many constants).
+    An upper bound of the true minimum, so lower / sampled <= 1 is exact and the certified lower end is tight when it
+    is close to 1."""
     from tensor_engine.claims.coefficient_certificates import value
     rng = random.Random(seed)
     ends = [(float(box[n][0]), float(box[n][1])) for n in names]
@@ -106,7 +108,15 @@ def sampled_minimum(expr, names, box, samples: int = 200, seed: int = 0) -> floa
             else:
                 point[n] = rng.uniform(lo, hi)
         points.append(point)
-    return min(value(expr, p) for p in points)
+    best = min(points, key=lambda p: value(expr, p))
+    improved = True
+    while improved:
+        improved = False
+        for n, end in itertools.product(names, (0, 1)):
+            moved = {**best, n: ends[names.index(n)][end]}
+            if value(expr, moved) < value(expr, best):
+                best, improved = moved, True
+    return value(expr, best)
 
 
 def tightness(name: str, samples: int = 200):
