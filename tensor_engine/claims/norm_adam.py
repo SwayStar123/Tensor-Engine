@@ -84,12 +84,13 @@ _TANH_C = f"let c := {P}.tanhCfg η β₁ β₂ εA εN γ ηG"
 
 _NET = ("Network (`Programs.NormAdam`, configuration `Cfg` = (act, act', ℓ', η, β₁, β₂, ε_Adam, ε_norm, γ, η_G)): "
         "x ↦ f = ⟨v, act(W x1/√n)⟩_n with x1 = `Ops.rmsnormGain ε_norm g` of act(U x) (`NormAdam.x1N`, `h2N`, "
-        "`outN`: readout multiplier 1/n, the engine's pre-norm placement), U : n × 2, W : n × n, v : n and the "
+        "`outN`: `NormNet`'s network at the state's gain, readout multiplier 1/n, the engine's pre-norm placement), U : n × 2, W : n × n, v : n and the "
         "per-coordinate gain g : n (initial value γ) trained on x0 = (1, 0) by T steps of the shipped Adam with the "
         "μP learning rates and epsilons of `adam_mlp_t_steps_limit` (lr η, eps ε_Adam/n on U and v; lr η/√n, eps "
         "ε_Adam/(n√n) on W) and lr η_G, eps ε_Adam/n on g (`NormAdam.step`, `NormAdam.run`; η_G = 0 is a frozen gain), "
-        "the gradients `NormAdam.gradU/W/V/G` being the coordinate derivatives of ℓ(f(x0)) through the executed norm "
-        "backward `Ops.rmsnormGainVjp` when act' and ℓ' are the derivatives (`norm_mlp_adam_gradient_is_derivative`).")
+        "the gradients `NormAdam.gradU/W/V/G` being `NormNet`'s at the state's gain, hence the coordinate derivatives "
+        "of ℓ(f(x0)) through the executed norm backward `Ops.rmsnormGainVjp` when act' and ℓ' are the derivatives "
+        "(`norm_mlp_gradient_is_derivative` at gain g).")
 
 _PROG = ("The executed program `NormAdamExec.Xexec` (`K T = 5T + 5` instructions; matrix 0 = W_0, used forward on "
          "x1_t at `fI t`, t ≤ T, and transposed on δh2_t at `bI t`, t < T; every other instruction has its own matrix "
@@ -386,34 +387,6 @@ NORM_MLP_ADAM_GRADIENT_FACTORIZATION = Claim(
 """,
 )
 
-NORM_MLP_ADAM_GRADIENT_IS_DERIVATIVE = Claim(
-    name="norm_mlp_adam_gradient_is_derivative",
-    used_by=("`norm_mlp_adam_t_steps_executed`: the Adam step uses the backward formulas `NormAdam.gradU/W/V/G` "
-             "(δh2, δx1 = `Ops.linearT`, dA = `Ops.rmsnormGainVjp`); this is that they are the gradient of ℓ ∘ f, the "
-             "gain's included"),
-    statement=("For act differentiable with derivative act' and ℓ differentiable with derivative ℓ' (every point), "
-               "every width n and every state S of the network of `norm_mlp_adam_t_steps_executed`: the derivative "
-               "at 0 of t ↦ ℓ(f(x0)) with one coordinate of a parameter shifted by t is the formula: ∂/∂v_i = "
-               "ℓ'(f) act(h2_i)/n (`gradV`), ∂/∂W_ij = δh2_i x1_j/(n√n) (`gradW`), ∂/∂g_j = δx1_j rms(a)_j/n "
-               "(`gradG`) and, for n > 0 and ms(a) + ε_norm > 0, ∂/∂U_ij = act'(h1_i) dA_i x0_j/n (`gradU`). Proof: "
-               "x1 = g ⊙ rms(a), so the network is `norm_mlp_gradient_is_derivative`'s with gain 1 and matrix "
-               "W diag g (`NormAdam.outN_eq_net`); the gain's shift is differentiated directly. Deterministic."),
-    terms=(),
-    lean_identity="""
-∀ (c : Programs.NormAdam.Cfg) (ℓ : ℝ → ℝ), (∀ x, HasDerivAt c.act (c.dact x) x) → (∀ f, HasDerivAt ℓ (c.dl f) f) →
-  ∀ {n : ℕ} (S : Programs.NormAdam.Net n),
-  (∀ i, HasDerivAt (fun t => ℓ (Programs.NormAdam.outN c { S with v := fun k => S.v k + if k = i then t else 0 }))
-      (Programs.NormAdam.gradV c S i) 0) ∧
-  (∀ i j, HasDerivAt (fun t => ℓ (Programs.NormAdam.outN c
-      { S with W := fun k l => S.W k l + if k = i ∧ l = j then t else 0 })) (Programs.NormAdam.gradW c S i j) 0) ∧
-  (∀ j, HasDerivAt (fun t => ℓ (Programs.NormAdam.outN c { S with g := fun k => S.g k + if k = j then t else 0 }))
-      (Programs.NormAdam.gradG c S j) 0) ∧
-  (0 < n → 0 < Ops.meanSquare n (Programs.NormAdam.actN c S) + c.εNorm → ∀ (i : Fin n) (j : Fin 2),
-    HasDerivAt (fun t => ℓ (Programs.NormAdam.outN c
-      { S with U := fun k l => S.U k l + if k = i ∧ l = j then t else 0 })) (Programs.NormAdam.gradU c S i j) 0)
-""",
-)
-
 CLAIMS: tuple[Claim, ...] = (
     NORM_MLP_ADAM_T_STEPS_EXECUTED,
     NORM_MLP_ADAM_OUTER_CONSISTENT,
@@ -426,7 +399,6 @@ CLAIMS: tuple[Claim, ...] = (
     NORM_MLP_ADAM_MOMENTS_EXECUTED,
     NORM_MLP_ADAM_PARAMETERS_EXECUTED,
     NORM_MLP_ADAM_GRADIENT_FACTORIZATION,
-    NORM_MLP_ADAM_GRADIENT_IS_DERIVATIVE,
 )
 
 __all__ = claim_exports(globals())

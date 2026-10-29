@@ -6,7 +6,7 @@ loss, trained on x0 = (1, 0) by T SGD steps with learning rate eta n on U, W, v 
   * `norm_mlp_t_steps_executed`: the program (G-vars by the executed op on W_0, moments by the exact averages) IS the
     network trained by torch autograd (outputs f_t, norm output, the gradient arriving at / leaving the norm); the Lean
     gradient formulas (`netGradUN` ... with the closed-form norm backward `Ops.rmsnormVjp`) are autograd's;
-  * `norm_mlp_gradient_is_derivative`: the same (the U-gradient goes through the norm);
+  * `norm_mlp_gradient_is_derivative`: the same at any gain g (the U-gradient goes through the norm), with dL/dg;
   * the engine's muP SGD rules for the same graph (derive_for, a norm between the activation and the hidden matrix) are this
     network in another gauge (same run), and its norm rules are the limit statements: output exponent 0 (gain), backward
     exponent g + gain − x;
@@ -237,14 +237,16 @@ def test_program_is_executed_sgd():
 
 
 def test_gradient_formulas_are_autograd():
-    """`norm_mlp_gradient_is_derivative`: dL/dv_i = l'(f) act(h2_i)/n, dL/dW_ij = delta h2_i x1_j/(n sqrt n), dL/dU_i =
-    act'(h1_i) dA_i x_0/n, dA = `Ops.rmsnormGainVjp` (u/r - a <u, a>/(n r^3), u = gain * delta x1), against autograd."""
+    """`norm_mlp_gradient_is_derivative` at a non-constant gain g: dL/dv_i = l'(f) act(h2_i)/n, dL/dW_ij = delta h2_i
+    x1_j/(n sqrt n), dL/dU_i = act'(h1_i) dA_i x_0/n, dA = `Ops.rmsnormGainVjp` (u/r - a <u, a>/(n r^3), u = g * delta x1),
+    dL/dg_j = delta x1_j rms(a)_j/n, against autograd."""
     n = 64
     gen = torch.Generator().manual_seed(4)
-    U, W, v = (torch.randn(n, generator=gen, dtype=D).requires_grad_(True),
-               torch.randn(n, n, generator=gen, dtype=D).requires_grad_(True),
-               torch.randn(n, generator=gen, dtype=D).requires_grad_(True))
-    f, a, x1 = _network(U, W, v, n)
+    U, W, v, gn = (torch.randn(n, generator=gen, dtype=D).requires_grad_(True),
+                   torch.randn(n, n, generator=gen, dtype=D).requires_grad_(True),
+                   torch.randn(n, generator=gen, dtype=D).requires_grad_(True),
+                   (1 + 0.5 * torch.randn(n, generator=gen, dtype=D)).requires_grad_(True))
+    f, a, x1 = _network(U, W, v, n, gain=gn)
     loss = torch.nn.functional.softplus(-f)
     loss.backward()
     fd = float(f.detach())
@@ -253,17 +255,18 @@ def test_gradient_formulas_are_autograd():
         h1 = U
         ah = torch.tanh(h1)
         r = math.sqrt(float((ah ** 2).mean()) + EPS)
-        x1_ = GAMMA * ah / r
+        x1_ = gn * ah / r
         h2 = (W @ x1_) / math.sqrt(n)
         delta2 = dl * v * (1 - torch.tanh(h2) ** 2)
         dx1 = (delta2 @ W) / math.sqrt(n)
-        uu = GAMMA * dx1
+        uu = gn * dx1
         dA = uu / r - ah * float((uu * ah).mean()) / r ** 3
         gv = dl * torch.tanh(h2) / n
         gW = torch.outer(delta2, x1_) / (n * math.sqrt(n))
         gU = (1 - ah ** 2) * dA / n
+        gG = dx1 * (ah / r) / n
     assert torch.allclose(v.grad, gv, atol=1e-12) and torch.allclose(W.grad, gW, atol=1e-12)
-    assert torch.allclose(U.grad, gU, atol=1e-12)
+    assert torch.allclose(U.grad, gU, atol=1e-12) and torch.allclose(gn.grad, gG, atol=1e-12)
 
 
 def test_engine_sgd_rules_are_this_network():

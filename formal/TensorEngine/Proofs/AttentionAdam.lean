@@ -1,5 +1,6 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
+import TensorEngine.Proofs.AttentionAdam.Corner
 import TensorEngine.Proofs.AttentionAdam.Limit
 
 namespace TensorEngine
@@ -55,12 +56,17 @@ theorem attention_adam_step1_limit_identity_holds : attention_adam_step1_limit_i
 
 theorem attention_adam_step2_pivots_identity_holds : attention_adam_step2_pivots_identity :=
   ⟨fun _ _ _ _ hc hη hβ0 hβ1 hdl hlast hK hfo => Programs.AttentionAdam.Prog.pivot_bo_succ hc hη hβ0 hβ1 hdl hlast hK hfo,
-    fun _ _ _ hc hη hβ0 hβ1 hβk hK hbo hk1 hrel =>
-      Programs.AttentionAdam.Prog.pivot_fo2 hc hη hβ0 hβ1 hβk hK hbo hk1 hrel⟩
+    fun _ _ _ hc hη hK hbo hrel => Programs.AttentionAdam.Prog.pivot_fo2 hc hη hK hbo hrel⟩
 
 theorem attention_adam_step2_limit_identity_holds : attention_adam_step2_limit_identity :=
-  ⟨Programs.AttentionAdam.Prog.step2_witness, fun _ hc hx hη hβ0 hβ1 hβk hk hk1 hrel t ht =>
-    Programs.AttentionAdam.Prog.limits_step2 hc hx hη hβ0 hβ1 hβk hk hk1 hrel t ht⟩
+  ⟨Programs.AttentionAdam.Prog.step2_witness, fun _ hc hx hη hβ0 hβ1 hk hrel t ht =>
+    Programs.AttentionAdam.Prog.limits_step2 hc hx hη hβ0 hβ1 hk hrel t ht⟩
+
+theorem attention_adam_step2_relation_identity_holds : attention_adam_step2_relation_identity :=
+  ⟨fun _ _ _ _ hc h => Programs.AttentionAdam.Prog.structRel_of_perp hc h,
+    fun _ _ _ hc hb0 hb1 hβk hk1 h => Programs.AttentionAdam.Prog.perpRel_of_structRel_two hc hb0 hb1 hβk hk1 h,
+    fun _ _ _ γ hc hβ h01 hk hγ0 hw => Programs.AttentionAdam.Prog.structRel_corner hc hβ h01 hk γ hγ0 hw,
+    Programs.AttentionAdam.Prog.corner_witness⟩
 
 theorem attention_adam_step2_witness_identity_holds : attention_adam_step2_witness_identity :=
   ⟨fun _ _ hc hx hβ0 hβ1 hT h => Programs.AttentionAdam.Prog.out10_sign hc hx hβ0 hβ1 hT h,

@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — The degenerate W_O relation can involve earlier steps; a zero step-2 pivot forces it
+
+Refines 2026-10-28. At step 2 a zero W_O pivot forces an exact identity between the step-2 W_V events of a token
+combination and those of earlier steps (`pivot_fo2`; `StructRel` now allows earlier-step inputs), so the dichotomy of
+`attention_adam_limit` is exhaustive at T = 2 except where that identity holds at the limit moments but on no
+neighbourhood. The identity is orthogonality to every k_r except in the β₁ = 0, ⟨k_0, k_1⟩ = 0 corner, where Adam's
+two-entry update is odd in its newest entry and A_2p − Σ γ A_2p' is a combination of A_10 and V_0· without being
+orthogonal (`structRel_corner`; shown at a moment vector, not at a limit). The corner is codimension one, so a limit in
+it generically falls in the uncovered case.
+
 ## 2026-10-28 — Multi-position Adam attention is rank stable in probability: degenerate W_O inputs are exact locally
 
 The zero step-t W_O pivots of the 2026-10-26 entry are structural: the step-t W_V events are E[F(k_0·ξ, …,

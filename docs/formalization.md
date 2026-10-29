@@ -963,7 +963,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   step). Not covered: ε = 0 for t ≥ 1, trained gain, relu
 - [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network with a trained RMSNorm gain (init γ, Adam
   lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an outer-event GenX program at every width
-  (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_adam_gradient_is_derivative`); consistent
+  (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent
   outer functions; output and degree-1 averages (incl. the gain) converge under nonzero forward and transposed W
   pivots; pivots discharged for γ ≠ 0 when η_G = 0 or act has a zero (a proof device: the base row freezes the newest
   gain update); tanh + logistic needs only hyperparameter ranges, any η_G (`norm_mlp_adam_tanh_logistic`). iid network
@@ -1144,7 +1144,8 @@ T2 (attention):
   the limit of outputs, scores, attention weights and attendBackP for every S and T (`attention_adam_limit`). For S ≥ 2
   a step-1 W_O pivot is 0 in the limit (`attention_adam_step1_pivot_vanishes`), so rank stability comes from
   `GenX.rankStableG_of_localRel`: a zero-pivot use whose input is, near the limit moments, an exact combination of earlier
-  inputs (`StructRel`: w_p − Σ_(p'<p) γ_p' w_p' ⊥ every k_r) has a zero empirical pivot with probability → 1. Hypothesis
+  inputs (`StructRel`: the step-t W_V events of w_p − Σ_(p'<p) γ_p' w_p' are a combination of earlier steps'; e.g.
+  w_p − Σ γ_p' w_p' ⊥ every k_r) has a zero empirical pivot with probability → 1. Hypothesis
   per step-t ≥ 1 W_O use: a nonzero pivot or `StructRel` near the limit; discharged at T = 1 when x_0·k_0 ≠ 0
   (`attention_adam_step1_limit`), at every T for position-0 loss (`attention_adam_pos0_limit`), and at T = 2
   wherever StructRel fails at the limit moments (`attention_adam_step2_limit`, `newDir`, `pivot_fo2`); step-0 limit

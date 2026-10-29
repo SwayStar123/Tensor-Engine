@@ -228,27 +228,27 @@ def norm_mlp_t_steps_network_law_identity : Prop :=
     let μs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.muI T t)
     let τs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.tauI T t)
     let υs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.upI T t)
-    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Programs.NormNet.netOutN act ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1
+    Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Programs.NormNet.netOutN act ε (fun _ => γ) (Programs.NormNet.runN act dact dl ε η γ θ t).2.1
         (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0])
       (Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.oI T t)) ∧
     Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
         (Programs.NormNet.netAN act (Programs.NormNet.runN act dact dl ε η γ θ t).1 ![1, 0])) μs ∧
     Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
-        (Programs.NormNet.netX1 act ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
+        (Programs.NormNet.netX1 act ε (fun _ => γ) (Programs.NormNet.runN act dact dl ε η γ θ t).1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
     Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n (fun j => γ *
-        Programs.NormNet.netDx1N act dact dl ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0] j)) υs ∧
+        Programs.NormNet.netDx1N act dact dl ε (fun _ => γ) (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0] j)) υs ∧
     Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => (∑ j, γ *
-        Programs.NormNet.netDx1N act dact dl ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0] j
+        Programs.NormNet.netDx1N act dact dl ε (fun _ => γ) (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0] j
         * Programs.NormNet.netAN act (Programs.NormNet.runN act dact dl ε η γ θ t).1 ![1, 0] j) / n) τs ∧
     Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
-        (Programs.NormNet.netDAN act dact dl ε γ (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0]))
+        (Programs.NormNet.netDAN act dact dl ε (fun _ => γ) (Programs.NormNet.runN act dact dl ε η γ θ t).2.1 (Programs.NormNet.runN act dact dl ε η γ θ t).1 (Programs.NormNet.runN act dact dl ε η γ θ t).2.2 ![1, 0]))
       (Programs.NormNet.dAStar ε υs τs μs)
 
 /-- For tanh with the logistic loss, every η, γ, norm eps ε > 0 and T: from iid N(0, 1) initial weights (`netLawD 2`), the executed output of the RMS-normalised MLP after t ≤ T μP SGD steps converges in probability to its limit moment. No hypothesis beyond ε > 0 (`norm_mlp_tanh_logistic` discharges the rest).
     Used by: non-vacuity of `norm_mlp_t_steps_network_law`. -/
 def norm_mlp_tanh_network_law_identity : Prop :=
   ∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
-    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ζ ≤ |Programs.NormNet.netOutN Real.tanh ε γ (Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t).2.1
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ζ ≤ |Programs.NormNet.netOutN Real.tanh ε (fun _ => γ) (Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t).2.1
         (Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t).1 (Programs.NormNet.runN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic ε η γ θ t).2.2 ![1, 0]
       - Programs.NormNet.momStarN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε)
         η γ T (Programs.NormNet.oI T t)|}) Filter.atTop (nhds 0)

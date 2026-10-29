@@ -1,9 +1,7 @@
 /- The executed Adam state of the normalised MLP with a trained RMSNorm gain.
 
-   Forward at x0 through the executed ops: h1 = `netH1 U x0`, a = act(h1), x1 = `Ops.rmsnormGain ε_norm g a` (g the
-   per-coordinate gain, a parameter), h2 = `Ops.linear (1/√n) W x1`, f = `Ops.linear (1/n) [v] act(h2)`; backward
-   (n times the gradients): δh2 = ℓ'(f) v act'(h2), δx1 = `Ops.linearT (1/√n) W δh2`, dA = `Ops.rmsnormGainVjp`.
-   Adam trains U, W, v and g; the gain starts at γ with learning rate ηG (ηG = 0: a frozen gain). -/
+   The network and its gradients are `NormNet`'s (`NormLimit/NetDefs.lean`) at x0 with the per-coordinate gain g a
+   parameter. Adam trains U, W, v and g; the gain starts at γ with learning rate ηG (ηG = 0: a frozen gain). -/
 import TensorEngine.Proofs.NormLimit.NetDefs
 import TensorEngine.Proofs.Programs.Adam.Defs
 
@@ -47,20 +45,20 @@ variable (c : Cfg) {n : ℕ}
 
 abbrev x0 : Fin 2 → ℝ := ![1, 0]
 
-/-- a = act(h1). -/
-abbrev actN (S : Net n) : Fin n → ℝ := NormNet.netAN c.act S.U x0
-def x1N (S : Net n) : Fin n → ℝ := Ops.rmsnormGain c.εNorm S.g (actN c S)
-def h2N (S : Net n) : Fin n → ℝ := Ops.linear (1 / Real.sqrt n) S.W (x1N c S)
-def outN (S : Net n) : ℝ := Ops.linear (1 / (n : ℝ)) (fun _ : Fin 1 => S.v) (fun i => c.act (h2N c S i)) 0
-def delta2N (S : Net n) : Fin n → ℝ := fun i => c.dl (outN c S) * S.v i * c.dact (h2N c S i)
-def dx1N (S : Net n) : Fin n → ℝ := Ops.linearT (1 / Real.sqrt n) S.W (delta2N c S)
-def dAN (S : Net n) : Fin n → ℝ := Ops.rmsnormGainVjp c.εNorm S.g (dx1N c S) (actN c S)
+/-! The network quantities at the state: `NormNet`'s with gain g. -/
 
-def gradU (S : Net n) (i : Fin n) (j : Fin 2) : ℝ :=
-  1 / (n : ℝ) * (c.dact (GenX.netH1 S.U x0 i) * dAN c S i) * x0 j
-def gradW (S : Net n) (i j : Fin n) : ℝ := 1 / (n : ℝ) * delta2N c S i * x1N c S j * (1 / Real.sqrt n)
-def gradV (S : Net n) (i : Fin n) : ℝ := c.dl (outN c S) * (1 / (n : ℝ)) * c.act (h2N c S i)
-def gradG (S : Net n) (i : Fin n) : ℝ := 1 / (n : ℝ) * dx1N c S i * Ops.rmsnorm c.εNorm (actN c S) i
+abbrev actN (S : Net n) : Fin n → ℝ := NormNet.netAN c.act S.U x0
+abbrev x1N (S : Net n) : Fin n → ℝ := NormNet.netX1 c.act c.εNorm S.g S.U x0
+abbrev h2N (S : Net n) : Fin n → ℝ := NormNet.netH2N c.act c.εNorm S.g S.W S.U x0
+abbrev outN (S : Net n) : ℝ := NormNet.netOutN c.act c.εNorm S.g S.W S.U S.v x0
+abbrev delta2N (S : Net n) : Fin n → ℝ := NormNet.netDelta2N c.act c.dact c.dl c.εNorm S.g S.W S.U S.v x0
+abbrev dx1N (S : Net n) : Fin n → ℝ := NormNet.netDx1N c.act c.dact c.dl c.εNorm S.g S.W S.U S.v x0
+abbrev dAN (S : Net n) : Fin n → ℝ := NormNet.netDAN c.act c.dact c.dl c.εNorm S.g S.W S.U S.v x0
+
+abbrev gradU (S : Net n) : Fin n → Fin 2 → ℝ := NormNet.netGradUN c.act c.dact c.dl c.εNorm S.g S.W S.U S.v x0
+abbrev gradW (S : Net n) : Fin n → Fin n → ℝ := NormNet.netGradWN c.act c.dact c.dl c.εNorm S.g S.W S.U S.v x0
+abbrev gradV (S : Net n) : Fin n → ℝ := NormNet.netGradVN c.act c.dl c.εNorm S.g S.W S.U S.v x0
+abbrev gradG (S : Net n) : Fin n → ℝ := NormNet.netGradGN c.act c.dact c.dl c.εNorm S.g S.W S.U S.v x0
 
 /-- One shipped-Adam step, with the μP learning rates and epsilons of `AdamMlp.step` and, for the gain, learning
     rate ηG and epsilon ε_Adam/n. -/

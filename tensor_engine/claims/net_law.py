@@ -360,20 +360,20 @@ NORM_MLP_T_STEPS_NETWORK_LAW = Claim(
   let μs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.muI T t)
   let τs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.tauI T t)
   let υs := Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.upI T t)
-  Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Programs.NormNet.netOutN act ε γ {_NRUN_SGD}.2.1
+  Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Programs.NormNet.netOutN act ε (fun _ => γ) {_NRUN_SGD}.2.1
       {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0])
     (Programs.NormNet.momStarN act dact dl (Programs.NormNet.sN ε) η γ T (Programs.NormNet.oI T t)) ∧
   Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
       (Programs.NormNet.netAN act {_NRUN_SGD}.1 ![1, 0])) μs ∧
   Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
-      (Programs.NormNet.netX1 act ε γ {_NRUN_SGD}.1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
+      (Programs.NormNet.netX1 act ε (fun _ => γ) {_NRUN_SGD}.1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
   Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n (fun j => γ *
-      Programs.NormNet.netDx1N act dact dl ε γ {_NRUN_SGD}.2.1 {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0] j)) υs ∧
+      Programs.NormNet.netDx1N act dact dl ε (fun _ => γ) {_NRUN_SGD}.2.1 {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0] j)) υs ∧
   Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => (∑ j, γ *
-      Programs.NormNet.netDx1N act dact dl ε γ {_NRUN_SGD}.2.1 {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0] j
+      Programs.NormNet.netDx1N act dact dl ε (fun _ => γ) {_NRUN_SGD}.2.1 {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0] j
       * Programs.NormNet.netAN act {_NRUN_SGD}.1 ![1, 0] j) / n) τs ∧
   Programs.CvP (fun n => Programs.GenX.netLawD 2 n) (fun n θ => Ops.meanSquare n
-      (Programs.NormNet.netDAN act dact dl ε γ {_NRUN_SGD}.2.1 {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0]))
+      (Programs.NormNet.netDAN act dact dl ε (fun _ => γ) {_NRUN_SGD}.2.1 {_NRUN_SGD}.1 {_NRUN_SGD}.2.2 ![1, 0]))
     (Programs.NormNet.dAStar ε υs τs μs)
 """,
 )
@@ -390,7 +390,7 @@ NORM_MLP_TANH_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (η γ ε : ℝ) (T : ℕ), 0 < ε → ∀ t ≤ T, ∀ (ζ : ℝ), 0 < ζ →
-  Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ζ ≤ |Programs.NormNet.netOutN Real.tanh ε γ {_NRUN_TANH}.2.1
+  Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ζ ≤ |Programs.NormNet.netOutN Real.tanh ε (fun _ => γ) {_NRUN_TANH}.2.1
       {_NRUN_TANH}.1 {_NRUN_TANH}.2.2 ![1, 0]
     - Programs.NormNet.momStarN Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic (Programs.NormNet.sN ε)
       η γ T (Programs.NormNet.oI T t)|}}) Filter.atTop (nhds 0)

@@ -24,34 +24,35 @@ open GenX
 
 section Replace
 
-variable (act dact dl : ℝ → ℝ) (ε γ : ℝ) {n : ℕ} (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ) (v z : Fin n → ℝ)
+variable (act dact dl : ℝ → ℝ) (ε : ℝ) {n : ℕ} (g : Fin n → ℝ) (W : Fin n → Fin n → ℝ) (U : Fin n → Fin 2 → ℝ)
+  (v z : Fin n → ℝ)
 
 lemma netAN_replace_second : netAN act (replaceSecond U z) ![1, 0] = netAN act U ![1, 0] := by
   funext i
   simp only [netAN, netH1_replace_second]
 
-lemma netX1_replace_second : netX1 act ε γ (replaceSecond U z) ![1, 0] = netX1 act ε γ U ![1, 0] := by
+lemma netX1_replace_second : netX1 act ε g (replaceSecond U z) ![1, 0] = netX1 act ε g U ![1, 0] := by
   simp only [netX1, netAN_replace_second]
 
-lemma netH2N_replace_second : netH2N act ε γ W (replaceSecond U z) ![1, 0] = netH2N act ε γ W U ![1, 0] := by
+lemma netH2N_replace_second : netH2N act ε g W (replaceSecond U z) ![1, 0] = netH2N act ε g W U ![1, 0] := by
   simp only [netH2N, netX1_replace_second]
 
 lemma netOutN_replace_second :
-    netOutN act ε γ W (replaceSecond U z) v ![1, 0] = netOutN act ε γ W U v ![1, 0] := by
+    netOutN act ε g W (replaceSecond U z) v ![1, 0] = netOutN act ε g W U v ![1, 0] := by
   simp only [netOutN, netH2N_replace_second]
 
 lemma netDelta2N_replace_second :
-    netDelta2N act dact dl ε γ W (replaceSecond U z) v ![1, 0] = netDelta2N act dact dl ε γ W U v ![1, 0] := by
+    netDelta2N act dact dl ε g W (replaceSecond U z) v ![1, 0] = netDelta2N act dact dl ε g W U v ![1, 0] := by
   unfold netDelta2N
   rw [netOutN_replace_second, netH2N_replace_second]
 
 lemma netDx1N_replace_second :
-    netDx1N act dact dl ε γ W (replaceSecond U z) v ![1, 0] = netDx1N act dact dl ε γ W U v ![1, 0] := by
+    netDx1N act dact dl ε g W (replaceSecond U z) v ![1, 0] = netDx1N act dact dl ε g W U v ![1, 0] := by
   unfold netDx1N
   rw [netDelta2N_replace_second]
 
 lemma netDAN_replace_second :
-    netDAN act dact dl ε γ W (replaceSecond U z) v ![1, 0] = netDAN act dact dl ε γ W U v ![1, 0] := by
+    netDAN act dact dl ε g W (replaceSecond U z) v ![1, 0] = netDAN act dact dl ε g W U v ![1, 0] := by
   unfold netDAN
   rw [netDx1N_replace_second, netAN_replace_second]
 
@@ -67,9 +68,9 @@ variable (act dact dl : ℝ → ℝ) (ε η γ : ℝ) {n : ℕ}
 def runN (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :
     ℕ → (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)
   | 0 => θ
-  | t + 1 => (netStepUN act dact dl ε γ η (runN θ t).2.1 (runN θ t).1 (runN θ t).2.2 ![1, 0],
-      netStepWN act dact dl ε γ η (runN θ t).2.1 (runN θ t).1 (runN θ t).2.2 ![1, 0],
-      netStepVN act dl ε γ η (runN θ t).2.1 (runN θ t).1 (runN θ t).2.2 ![1, 0])
+  | t + 1 => (netStepUN act dact dl ε (fun _ => γ) η (runN θ t).2.1 (runN θ t).1 (runN θ t).2.2 ![1, 0],
+      netStepWN act dact dl ε (fun _ => γ) η (runN θ t).2.1 (runN θ t).1 (runN θ t).2.2 ![1, 0],
+      netStepVN act dl ε (fun _ => γ) η (runN θ t).2.1 (runN θ t).1 (runN θ t).2.2 ![1, 0])
 
 lemma stateN_eq_runN (s : ℝ → ℝ) (T : ℕ) (Ws : Idx (kN T + 1) n → ℝ) (t : ℕ) :
     stateN act dact dl s ε η γ T Ws t = runN act dact dl ε η γ ((fun i => ![RwN act dact dl s η γ T Ws i 0, 0]),
@@ -150,34 +151,40 @@ theorem normNet_limits_netLaw {act dact dl : ℝ → ℝ} {B : ℝ} (ha : Lip ac
     let μs := momStarN act dact dl (sN ε) η γ T (muI T t)
     let τs := momStarN act dact dl (sN ε) η γ T (tauI T t)
     let υs := momStarN act dact dl (sN ε) η γ T (upI T t)
-    CvP (fun n => netLawD 2 n) (fun n θ => netOutN act ε γ (runN act dact dl ε η γ θ t).2.1
+    CvP (fun n => netLawD 2 n) (fun n θ => netOutN act ε (fun _ => γ) (runN act dact dl ε η γ θ t).2.1
         (runN act dact dl ε η γ θ t).1 (runN act dact dl ε η γ θ t).2.2 ![1, 0])
       (momStarN act dact dl (sN ε) η γ T (oI T t)) ∧
     CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (netAN act (runN act dact dl ε η γ θ t).1 ![1, 0])) μs ∧
-    CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (netX1 act ε γ (runN act dact dl ε η γ θ t).1 ![1, 0]))
-      (γ ^ 2 * (μs / (μs + ε))) ∧
+    CvP (fun n => netLawD 2 n)
+      (fun n θ => Ops.meanSquare n (netX1 act ε (fun _ => γ)
+        (runN act dact dl ε η γ θ t).1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
     CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (fun j => γ *
-        netDx1N act dact dl ε γ (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1
+        netDx1N act dact dl ε (fun _ => γ) (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1
           (runN act dact dl ε η γ θ t).2.2 ![1, 0] j)) υs ∧
     CvP (fun n => netLawD 2 n) (fun n θ => (∑ j, γ *
-        netDx1N act dact dl ε γ (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1
+        netDx1N act dact dl ε (fun _ => γ) (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1
           (runN act dact dl ε η γ θ t).2.2 ![1, 0] j * netAN act (runN act dact dl ε η γ θ t).1 ![1, 0] j) / n) τs ∧
-    CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (netDAN act dact dl ε γ (runN act dact dl ε η γ θ t).2.1
-        (runN act dact dl ε η γ θ t).1 (runN act dact dl ε η γ θ t).2.2 ![1, 0])) (dAStar ε υs τs μs) := by
+    CvP (fun n => netLawD 2 n) (fun n θ => Ops.meanSquare n (netDAN act dact dl ε (fun _ => γ)
+        (runN act dact dl ε η γ θ t).2.1 (runN act dact dl ε η γ θ t).1 (runN act dact dl ε η γ θ t).2.2 ![1, 0]))
+      (dAStar ε υs τs μs) := by
   obtain ⟨-, h1, h2, h3, h4, h5, h6, -⟩ := normNet_executed_limits ha hd hB hl hε η γ T htT
   have ha' := ha.continuous.measurable
   have hd' := hd.continuous.measurable
   have hl' := hl.continuous.measurable
   have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
-  refine ⟨cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t (fun n S => netOutN act ε γ S.2.1 S.1 S.2.2 ![1, 0]) ?_ ?_ h1,
+  refine ⟨cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
+      (fun n S => netOutN act ε (fun _ => γ) S.2.1 S.1 S.2.2 ![1, 0]) ?_ ?_ h1,
     cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t (fun n S => Ops.meanSquare n (netAN act S.1 ![1, 0])) ?_ ?_ h2,
-    cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t (fun n S => Ops.meanSquare n (netX1 act ε γ S.1 ![1, 0])) ?_ ?_ h3,
     cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
-      (fun n S => Ops.meanSquare n (fun j => γ * netDx1N act dact dl ε γ S.2.1 S.1 S.2.2 ![1, 0] j)) ?_ ?_ h4,
+      (fun n S => Ops.meanSquare n (netX1 act ε (fun _ => γ) S.1 ![1, 0])) ?_ ?_ h3,
     cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
-      (fun n S => (∑ j, γ * netDx1N act dact dl ε γ S.2.1 S.1 S.2.2 ![1, 0] j * netAN act S.1 ![1, 0] j) / n) ?_ ?_ h5,
+      (fun n S => Ops.meanSquare n (fun j => γ * netDx1N act dact dl ε (fun _ => γ) S.2.1 S.1 S.2.2 ![1, 0] j))
+      ?_ ?_ h4,
     cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
-      (fun n S => Ops.meanSquare n (netDAN act dact dl ε γ S.2.1 S.1 S.2.2 ![1, 0])) ?_ ?_ h6⟩
+      (fun n S => (∑ j, γ * netDx1N act dact dl ε (fun _ => γ) S.2.1 S.1 S.2.2 ![1, 0] j * netAN act S.1 ![1, 0] j) / n)
+      ?_ ?_ h5,
+    cvP_netLaw_of_stateN ha' hd' hl' _ ε η γ T t
+      (fun n S => Ops.meanSquare n (netDAN act dact dl ε (fun _ => γ) S.2.1 S.1 S.2.2 ![1, 0])) ?_ ?_ h6⟩
   all_goals first
     | (intro n S z
        simp only [netOutN_replace_second, netAN_replace_second, netX1_replace_second, netDx1N_replace_second,

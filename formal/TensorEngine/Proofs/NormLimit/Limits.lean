@@ -47,22 +47,22 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
     let τs := momStarN act dact dl (sN ε) η γ T (tauI T t)
     let υs := momStarN act dact dl (sN ε) η γ T (upI T t)
     0 ≤ μs ∧
-    CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => netOutN act ε γ
+    CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => netOutN act ε (fun _ => γ)
         (stateN act dact dl (sN ε) ε η γ T Ws t).2.1 (stateN act dact dl (sN ε) ε η γ T Ws t).1
         (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0]) (momStarN act dact dl (sN ε) η γ T (oI T t)) ∧
     CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => Ops.meanSquare n
         (netAN act (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0])) μs ∧
     CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => Ops.meanSquare n
-        (netX1 act ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
+        (netX1 act ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0])) (γ ^ 2 * (μs / (μs + ε))) ∧
     CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => Ops.meanSquare n (fun j => γ *
-        netDx1N act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
+        netDx1N act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
           (stateN act dact dl (sN ε) ε η γ T Ws t).1 (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0] j)) υs ∧
     CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => (∑ j, γ *
-        netDx1N act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
+        netDx1N act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
           (stateN act dact dl (sN ε) ε η γ T Ws t).1 (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0] j
         * netAN act (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0] j) / n) τs ∧
     CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => Ops.meanSquare n
-        (netDAN act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
+        (netDAN act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
           (stateN act dact dl (sN ε) ε η γ T Ws t).1 (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0]))
       (dAStar ε υs τs μs) ∧
     momStarN act dact dl (sN ε) η γ T (dI T t) = dAStar ε υs τs μs ∧
@@ -86,7 +86,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
   have hid := fun {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ) =>
     stateN_identity (scaleOK_sN act dact dl ε η γ T Ws) htT
   -- finite-width facts about the executed quantities
-  have e_out : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), netOutN act ε γ
+  have e_out : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), netOutN act ε (fun _ => γ)
       (stateN act dact dl (sN ε) ε η γ T Ws t).2.1 (stateN act dact dl (sN ε) ε η γ T Ws t).1
       (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0] = MoN act dact dl (sN ε) η γ T Ws (oI T t) :=
     fun Ws => (hid Ws).1
@@ -94,7 +94,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
       (netAN act (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0]) = MoN act dact dl (sN ε) η γ T Ws (muI T t) :=
     fun Ws => (hid Ws).2.2.2.2.2.2.2.2
   have e_x1 : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), Ops.meanSquare n
-      (netX1 act ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0])
+      (netX1 act ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0])
       = γ ^ 2 * (MoN act dact dl (sN ε) η γ T Ws (muI T t) / (MoN act dact dl (sN ε) η γ T Ws (muI T t) + ε)) := by
     intro n Ws
     have h := (rms_norm_output_identity_holds n ε γ
@@ -102,7 +102,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
     rw [e_mu] at h
     exact h
   have e_up : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), Ops.meanSquare n (fun j => γ *
-      netDx1N act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
+      netDx1N act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
         (stateN act dact dl (sN ε) ε η γ T Ws t).1 (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0] j)
       = MoN act dact dl (sN ε) η γ T Ws (upI T t) := by
     intro n Ws
@@ -111,7 +111,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [(hid Ws).2.2.2.2.2.2.1 j, sq]
   have e_tau : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), (∑ j, γ *
-      netDx1N act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
+      netDx1N act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
         (stateN act dact dl (sN ε) ε η γ T Ws t).1 (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0] j
       * netAN act (stateN act dact dl (sN ε) ε η γ T Ws t).1 ![1, 0] j) / n
       = MoN act dact dl (sN ε) η γ T Ws (tauI T t) := by
@@ -122,7 +122,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [(hid Ws).2.2.2.2.2.2.1 j, invN_a hI]
   have e_dA : ∀ {n : ℕ} (Ws : Idx (kN T + 1) n → ℝ), Ops.meanSquare n
-      (netDAN act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
+      (netDAN act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
         (stateN act dact dl (sN ε) ε η γ T Ws t).1 (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0])
       = MoN act dact dl (sN ε) η γ T Ws (dI T t) := by
     intro n Ws
@@ -159,7 +159,7 @@ theorem normNet_executed_limits (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dac
     · unfold dAStar
       ring
   have h_dA : CvP (fun n => matsLaw (kN T + 1) n) (fun n Ws => Ops.meanSquare n
-      (netDAN act dact dl ε γ (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
+      (netDAN act dact dl ε (fun _ => γ) (stateN act dact dl (sN ε) ε η γ T Ws t).2.1
         (stateN act dact dl (sN ε) ε η γ T Ws t).1 (stateN act dact dl (sN ε) ε η γ T Ws t).2.2 ![1, 0]))
       (dAStar ε υs τs μs) :=
     CvP.congr (fun n Ws => (ms_dA_formula act dact dl ε η γ T Ws hε htT).symm) h_form
