@@ -77,10 +77,10 @@ def test_rmsnorm_lipschitz_is_sharp():
     eps = 1e-2
     for scale in (1e-3, 1e-1, 1.0, 30.0):
         x, y = (scale * torch.randn(200, 64, generator=gen, dtype=D) for _ in range(2))
-        ratio = _ms(torch_ops.norm(x, 1, eps=eps) - torch_ops.norm(y, 1, eps=eps)) / (_ms(x - y) / eps)
+        ratio = _ms(torch_ops.norm(x, (-1,), eps=eps) - torch_ops.norm(y, (-1,), eps=eps)) / (_ms(x - y) / eps)
         assert float(ratio.max()) <= 1 + 1e-12, scale
     tiny = 1e-4 * torch.randn(2, 64, generator=gen, dtype=D)
-    ratio = _ms(torch_ops.norm(tiny[:1], 1, eps=eps) - torch_ops.norm(tiny[1:], 1, eps=eps)) / (_ms(tiny[0] - tiny[1]) / eps)
+    ratio = _ms(torch_ops.norm(tiny[:1], (-1,), eps=eps) - torch_ops.norm(tiny[1:], (-1,), eps=eps)) / (_ms(tiny[0] - tiny[1]) / eps)
     assert 0.999 < float(ratio) <= 1 + 1e-12
 
 
@@ -106,10 +106,10 @@ def _attn(x, p, H, eps, kappa, qk=None):
     """The executed pre-norm causal attention sublayer (shipped ops) on x (T, n), head h the coordinates h*D .. h*D + D - 1;
     `qk`: QK-norm's eps (gains p["gq"], p["gk"] over the head dimension), None for plain attention."""
     Tn, n = x.shape
-    u = torch_ops.norm(x[None], 1, gain=p["g"], eps=eps)
+    u = torch_ops.norm(x[None], (-1,), gain=p["g"], eps=eps)
     q, k, v = (torch_ops.linear(u, p[w], 1, 1).reshape(1, Tn, H, n // H) for w in "qkv")
     if qk is not None:
-        q, k = torch_ops.norm(q, 1, gain=p["gq"], eps=qk), torch_ops.norm(k, 1, gain=p["gk"], eps=qk)
+        q, k = torch_ops.norm(q, (-1,), gain=p["gq"], eps=qk), torch_ops.norm(k, (-1,), gain=p["gk"], eps=qk)
     z = attend(causal_softmax(torch_ops.contract(q, k, 1, kappa)), v).reshape(1, Tn, n)
     return torch_ops.linear(z, p["o"], 1, 1)[0]
 
@@ -229,7 +229,7 @@ def test_attention_local_channel_reads_the_qk_gain_step():
 def _qknorm(x, gain, H, eps):
     """`qkNorm`: the executed rmsnormGain on every head's D coordinates of x (..., n)."""
     n = x.shape[-1]
-    return torch_ops.norm(x.reshape(*x.shape[:-1], H, n // H), 1, gain=gain, eps=eps).reshape(x.shape)
+    return torch_ops.norm(x.reshape(*x.shape[:-1], H, n // H), (-1,), gain=gain, eps=eps).reshape(x.shape)
 
 
 def test_qk_norm_feature_constants_are_sharp():
@@ -260,7 +260,7 @@ ACTS = {"relu": (torch.relu, 1.0), "gelu": (torch.nn.functional.gelu, 1.25)}
 
 def _mlp(x, p, eps, act):
     """The executed pre-norm MLP on every token of x (T, n): W_down act(W_up rmsnormGain(x))."""
-    u = torch_ops.norm(x, 1, gain=p["g"], eps=eps)
+    u = torch_ops.norm(x, (-1,), gain=p["g"], eps=eps)
     return torch_ops.linear(act(torch_ops.linear(u, p["a"], 1, 1)), p["b"], 1, 1)
 
 

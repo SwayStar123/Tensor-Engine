@@ -40,7 +40,7 @@ def _adam_moments(g: str, m: str, v: str) -> str:
 RANK_ONE_FROBENIUS = Claim(
     name="rank_one_frobenius",
     used_by=("calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam "
-             "(lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F)"),
+             "(lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F)"),
     statement=("A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m with RMS alpha and "
                "b in R^n with RMS beta, has entries of RMS alpha*beta and squared Frobenius norm "
                "||G||_F^2 = sum_ij (a_i b_j)^2 = m n (alpha beta)^2 (exact). With m = N^fan_out, n = N^fan_in "
@@ -66,6 +66,7 @@ SPECTRAL_ENTRY_SCALE = Claim(
     name="spectral_entry_scale",
     used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the "
              "rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), "
+             "dual.Dual.entry (singular values `dual_step`'s), "
              "calculus.Kronecker.entry (full rank: singular values s^(1-2e)), calculus.Rotated.entry "
              "(two-sided SOAP, full rank: U V^T)"),
     statement=("A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns "
@@ -126,6 +127,44 @@ SPECTRAL_ENTRY_SCALE = Claim(
 ∀ (N s r fi fo : ℝ), 0 < N →
   Real.sqrt (N ^ r * (N ^ s) ^ 2 / (N ^ fi * N ^ fo))
     = N ^ ({c0_sing} * s + {c0_rank} * r + {c0_fan_in} * fi + {c0_fan_out} * fo)
+""",
+)
+
+DUAL_STEP = Claim(
+    name="dual_step",
+    used_by=("dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the "
+             "singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale)"),
+    statement=("A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U diag(s) "
+               "V^T (U, V orthonormal columns, s >= 0) and D = sqrt(m / n) U V^T. Exact: (a) RMS(D x) <= RMS(x) for every "
+               "x, with equality on V's column span, so D has unit RMS→RMS norm; (b) <G, D>_F = sqrt(m / n) sum_k s_k; "
+               "(c) every D' with RMS(D' x) <= RMS(x) for all x has <G, D'>_F <= sqrt(m / n) sum_k s_k: D is the "
+               "steepest-descent direction at unit norm. Exponent reading: its singular values are sqrt(m / n); with "
+               "m = N^fan_out and n = N^fan_in, sing = (fan_out - fan_in) / 2. The vector blocks of a `ParamNorm` are "
+               "this formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = 1), a sign (m = n = 1). "
+               "Stated, not proved here: a norm that is the max over independent blocks (diag indices, a stack's "
+               "members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's RMS) has its dual "
+               "block by block. "
+               "About the mathematical step; the executed `dual.Dual` reaches a matrix block's polar factor by "
+               "Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector blocks exactly."),
+    terms=((("fan_out", F(1, 2)), ("fan_in", F(-1, 2))),),
+    lean_identity="""
+∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),
+  0 < m → 0 < n → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →
+  (∀ x : Fin n → ℝ,
+    (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) ∧
+  (∀ y : Fin r → ℝ,
+    (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec (V.mulVec y) i) ^ 2) / m
+      = (∑ j, (V.mulVec y j) ^ 2) / n) ∧
+  ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
+      * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
+    = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
+  ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k, 0 ≤ s k) →
+    (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k
+""",
+    lean_scaling="""
+∀ (N fo fi : ℝ), 0 < N →
+  Real.sqrt (N ^ fo / N ^ fi) = N ^ ({c0_fan_out} * fo + {c0_fan_in} * fi)
 """,
 )
 
@@ -377,7 +416,8 @@ ADAM_DAMPING = Claim(
 ORTHOGONAL_DAMPING = Claim(
     name="orthogonal_damping",
     used_by=("calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), "
-             "calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F)"),
+             "calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's "
+             "G / (||G||_F + eps))"),
     statement=("The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under "
                "G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); "
                "||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, "
@@ -601,7 +641,7 @@ ROTATED_DAMPING = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    RANK_ONE_FROBENIUS, SPECTRAL_ENTRY_SCALE, FLAT_SINGULAR_VALUE, GRAM_EIGENVALUE, KRONECKER_RANK_ONE,
+    RANK_ONE_FROBENIUS, SPECTRAL_ENTRY_SCALE, DUAL_STEP, FLAT_SINGULAR_VALUE, GRAM_EIGENVALUE, KRONECKER_RANK_ONE,
     KRONECKER_SINGULAR_MAP, ADAM_STEP_BOUND, SIGN_STEP, SGD_MOMENTUM, ADAM_DAMPING, ORTHOGONAL_DAMPING,
     KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE, ROTATED_DAMPING,
 )

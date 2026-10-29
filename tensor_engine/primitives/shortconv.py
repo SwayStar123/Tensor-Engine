@@ -21,6 +21,7 @@ from ..capture import averaged
 from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound, least
 from .base import Primitive, weight_std
 
 TAP_INDEPENDENCE = Stated(
@@ -91,6 +92,9 @@ class ShortConv(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):
         return xs[0]               # dw[c, j] = g_t[c] x_{t-j}[c] per position
 
+    def param_roles(self, op):
+        return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
+
     def carried(self, op):
         return op.inputs           # per channel
 
@@ -112,6 +116,33 @@ class ShortConv(Primitive):
         if op.param.zero_init:
             return xs[0]
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # R = max_c sqrt(K) ||w_c||_2 (the taps' rows norm): |y_t[c]| <= ||w_c|| ||x_{t-K+1..t}[c]|| <= R max |x|, and
+        # sum_c y_t[c]^2 <= sum_c ||w_c||^2 sum_j x_{t-j}[c]^2 <= R^2 / K sum_j ||x_{t-j}||^2 <= R^2 C RMS(x)^2;
+        # linear in w alike, with the taps' change
+        x = xs[0]
+        reach = least(x.size_in("rms"), x.size_in("max"))
+        return OpBound(("rms",), (weight,), weight * reach, weight=reach, also={"max": weight * x.size_in("max")})
+
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        reached, nonzero = step.nonzero(0).clone(), step.nonzero(0)
+        for j in range(1, step.w_shape[-1]):
+            reached[:, j:] |= nonzero[:, :-j]
+        return zero_unless(reached, step.out_shape)
+
+    def demand(self, op, step, out):
+        # y_t = sum_j w_j x_{t-j} per channel: position s feeds the outputs s .. s + K - 1, tap j is read where a
+        # demanded output meets a not-exactly-zero input j positions back
+        import torch
+        reach, nonzero = out.clone(), step.nonzero(0)
+        taps = []
+        for j in range(step.w_shape[-1]):
+            if j:
+                reach[:, :-j] |= out[:, j:]
+            taps.append((out[:, j:] & nonzero[:, :nonzero.shape[1] - j]).flatten(0, 1).any(0))
+        return [reach], torch.stack(taps, -1)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

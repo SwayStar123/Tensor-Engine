@@ -18,11 +18,13 @@ from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const
 from .base import Primitive
+from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
 
 
-class DepthPush(Primitive):
+class DepthPush(Gather, Primitive):
     kind = "depth_push"
     affine = True
     first_step_excluded = (
@@ -99,6 +101,12 @@ class DepthPush(Primitive):
         return provenance.par_merge(xs[0], xs[1])
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # the entries side by side: the largest slot's norm is the larger of the two (at most their sum)
+        stack, entry = (x.size_in("rms") for x in xs)
+        return OpBound(("rms", "rms"), (const(1.0), const(1.0)), stack + entry,
+                       also={"max": xs[0].size_in("max") + xs[1].size_in("max")})
+
     def run(self, op, xs, w, ctx):
         return depth_push(xs[0], xs[1])
 

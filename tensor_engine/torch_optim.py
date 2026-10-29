@@ -10,6 +10,9 @@ are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads *
 matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
 the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
+``constraint`` (default None): "stiefel" (a per-matrix sphere whose matrix keeps all singular values equal, retracted by
+the polar factor; the group's parameters are projected onto it when the group is added, so the model starts on it) or
+"spectral_ball" (raw steps, singular values clipped at the init's spectral norm; weight decay allowed).
 `update_config` gives these from the engine descriptor (the side from the graph's structure,
 `torch_bridge.stream_sides`).
 
@@ -36,6 +39,9 @@ from .sde import TrainingScale, anytime, schedule
 from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, lag_correlation,
                    momentum_filter, sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
+
+
+CONSTRAINTS = (None, "stiefel", "spectral_ball")
 
 
 def momentum_walk(t: int, beta: float) -> float:
@@ -68,7 +74,8 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     config = {"transform": transform, "direction": transform.name, "side": side}
     if manifold is None:
         return {**config, "sphere": False, "per": "matrix", "step": "raw"}
-    return {**config, "sphere": True, "per": manifold.per.value, "step": manifold.step.value}
+    config |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
+    return config if manifold.constraint is None else {**config, "constraint": manifold.constraint}
 
 
 class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
@@ -140,7 +147,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                  r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0,
                  window: int | None = None, check_every: int | None = None, score_clip=None):
         self.score_clip = score_clip
-        defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
+        defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
                         memory_clocks=None, gradient_coupled_l2=False)
         super().__init__(groups, defaults)
@@ -157,6 +164,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.beta_duration_rules.append(schedule(data, execution_scale, betas=group["betas"]))
         self.lr_free = lr_free
         if lr_free:
+            constrained = [g.get("name", i) for i, g in enumerate(self.param_groups) if g["constraint"]]
+            if constrained:
+                raise ValueError(f"lr_free's walk nulls are derived for the plain sphere; groups {constrained} are "
+                                 "constrained (stiefel / spectral_ball)")
             self.ratios = [g["lr"] for g in self.param_groups]
             self.weight_decays = [g["weight_decay"] for g in self.param_groups]
             self.anchors = [(p, p.detach().clone()) for g in self.param_groups if g["sphere"] for p in g["params"]]
@@ -250,6 +261,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             group["step"] = ManifoldStep(group["step"]).value
         super().add_param_group(group)
         group = self.param_groups[-1]
+        self._validate_constraint(group)
         group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
@@ -259,6 +271,28 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     else group["transform"].memory_class)
         group["memory_class"] = resolved.value
         self._validate_decay(group)
+        if group["constraint"] == "stiefel":
+            self._project_stiefel(group)
+
+    @staticmethod
+    def _validate_constraint(group):
+        name, constraint = group.get("name", ""), group["constraint"]
+        if constraint not in CONSTRAINTS:
+            raise ValueError(f"param group {name!r}: unknown constraint {constraint!r}")
+        if constraint == "stiefel" and not (group["sphere"] and group["per"] == "matrix"):
+            raise ValueError(f"param group {name!r}: stiefel needs sphere=True and per='matrix'")
+        if constraint == "spectral_ball" and (group["sphere"] or group["step"] != "raw"):
+            raise ValueError(f"param group {name!r}: spectral_ball needs sphere=False and step='raw'")
+
+    @torch.no_grad()
+    def _project_stiefel(self, group):
+        """Put every member matrix on its manifold: the init is a Gaussian, not on it."""
+        for p in group["params"]:
+            members, rows = self._members(group, p)
+            for m in p.view(members, rows, -1):
+                if not m.norm() > 0:
+                    raise ValueError(f"param group {group.get('name', '')!r}: stiefel needs a nonzero init")
+                self._retract(m, group, {"radius": m.norm().clone()})
 
     @staticmethod
     def _validate_decay(group):
@@ -536,7 +570,14 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         return m.norm(dim=1 if side == "in" else 0, keepdim=True)
 
     def _retract(self, m: torch.Tensor, group, state) -> None:
-        if group["sphere"]:
+        if group["constraint"] == "stiefel":
+            u, _, vh = torch.linalg.svd(m, full_matrices=False)
+            m.copy_(state["radius"] / math.sqrt(min(m.shape)) * (u @ vh))
+        elif group["constraint"] == "spectral_ball":
+            if torch.linalg.matrix_norm(m, ord=2) > state["radius"]:
+                u, s, vh = torch.linalg.svd(m, full_matrices=False)
+                m.copy_((u * s.clamp(max=state["radius"])) @ vh)
+        elif group["sphere"]:
             m.mul_(state["radius"] / self._norms(m, group["per"], group["side"]).clamp_min(1e-12))
 
     def _retract_like(self, group, p: torch.Tensor, x: torch.Tensor) -> None:
@@ -552,7 +593,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def _members(group, p) -> tuple[int, int]:
         """(members, rows) of a parameter as the optimizer sees it: its ``group_ndim`` leading dims stack independent
         members (each its own matrix: orthogonalised, normalised and kept on its sphere on its own; 1 for a single
-        matrix), the next ``out_ndim`` are a member's rows (its fan-out)."""
+        matrix), the next ``out_ndim`` are a member's rows (`calculus.Transform.stored_rows`; a 1-d parameter is one
+        row)."""
         if "member_shape" in group:
             return group["member_shape"]
         stacked = group.get("group_ndim", 0)
@@ -576,7 +618,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     if group["gradient_coupled_l2"]:
                         grad = grad.add(p, alpha=group["weight_decay"])
                     else:
-                        p.mul_(1 - group["lr"] * group["weight_decay"])
+                        keep = 1 - group["lr"] * group["weight_decay"]
+                        if keep <= 0 and group["constraint"] == "spectral_ball" and not self.state[p]:
+                            raise ValueError(f"param group {group.get('name', '')!r}: lr * weight_decay >= 1 erases "
+                                             "the init, whose spectral norm is the ball's radius")
+                        p.mul_(keep)
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
                     self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
@@ -595,6 +641,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             state["t"] = 0
             if sphere:
                 state["radius"] = self._norms(matrix, per, side).clone()
+            elif group["constraint"] == "spectral_ball":
+                # the init's norm: `_step` has already applied the decay factor
+                state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / (1 - group["lr"] * group["weight_decay"])
         state["t"] += 1
         u = self._direction(group, state, grad.reshape(matrix.shape))
         matrix.sub_(u, alpha=group["lr"])

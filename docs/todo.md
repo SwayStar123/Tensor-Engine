@@ -666,7 +666,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        a lineage-overlap detector that rejects them is the small next step. Exact treatment needs stochastic source
        correlations, position-dependent variance and nonmatching coordinate maps.
        Remove opt-outs after exact execution is supported.
-       Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
+       Open rejections of norms over executed axes: their TP limit (physical-axis l2, BatchNorm), the init prediction
+       and first-step coefficients of BatchNorm (rms / layer over executed axes), the TP limit of a clamped l2 whose
+       clamp may bind, `F.normalize` over a position axis without runtime lineage (unknown count), and first-step
+       coefficients of any l2 norm.
        Selection first-step coefficients reject: the sparse gradient moments (a selection's gradient is zero off its
        support) are not derived for index-table multiplicity (duplicate indices) or for a selection overlapping another
        consumer of its source. Backward is derived (injective selections, from the logical size ratio).
@@ -699,10 +702,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
-       gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
-       rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
-       (rejects), and a static key axis of unknown size against a position-varying query;
+       (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, sliding-window and
+       appended key/value attention reject (`require_square_first_step`): they need the cross-position between-sequence
+       covariance of the k/v projections' gradients and the source-axis Jacobian transport, followed by executed
+       calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
+       position-varying query. Square attention (findings 2026-10-24): the query side on correlated operands needs the
+       law of the realised position correlations the keys share with the score gradient (E[R o (Pi R Pi)]; lookups and
+       sharp attention repeat positions); W_q's between-sequence part at a skewed law is a 1/width term not modelled;
+       W_v is 11-18% off on correlated operands and 8% at T = 4 (hypothesis, from an independent review, not re-measured
+       here: ~1.5 points from the executed dO covariance through the transport, ~0.6 from score-scale mixing, executed
+       score kurtosis 7.0 against the engine's Gaussian 3, which a fan-in-derived scale mixture would give but which also
+       changes every forward attention moment; ~5 points unexplained); W_q's RMS is low at every T (0.85 / 0.80 /
+       0.77 at T = 4 / 8 / 16; trend not resolved at 3 SE) and W_v's falls with T (0.90 / 0.85 / 0.79; the T = 8
+       values are pinned); T = 16 at a skewed law is not in the test suite (degrades); the key
+       side's same-row term beta Pi V Pi is exact only at uniform weights or exchangeable values (16% at score RMS 3);
+       `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
+       of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,
+       T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need
+       several draws or a larger K;
        position and feature maxima (a growing-count maximum depends on the input tail law, none is stated;
        fixed-count winner-dependent backward and TP rules are missing), growing-count scaling rules
        outside feature and position sum/mean reductions, growing-position parameter-gradient lineage (until tracked,
@@ -722,9 +739,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
-       mutation), and MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention
-       masks still need a stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
+       embedding `max_norm` where the ball binds or, at p = inf, may bind (the clipped table's scale law is not derived;
+       Θ(1) table entries (μP init or Adam updates) bind any fixed radius at a growing width) and in the Tensor
+       Programs limit, and MultiheadAttention averaged returned weights.
+       `F.linear(x, W.t())` with `check=False` reads the layout view as the stored weight and builds a silently wrong
+       graph (`F.embedding` rejects layout views). `_load_check_parameters` reads `traced.transposed` by torch name,
+       which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
+       transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
+       Runtime key-padding and other runtime attention masks still need a stated visible-count law, a mask-kind rule
+       and exact broadcast-gradient execution.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
@@ -801,15 +824,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Real architectures are held-out checks, run unchanged after the analysis is built: MMDiT's last joint block
         (text queries dead, text keys and values live), CLS / pooled readouts, causal last-position readouts, register
         tokens, unrouted experts.
+      - Done for every primitive (part 1, `liveness.py`, `lint.py`). Open: gathers' index maps are evaluated by
+        running the op on integer labels (exact for a copy and checked by a permuted relabelling, but not a declared
+        rule; a declared map would duplicate each op's executor); deadness is checked at one executed size; a
+        hand-built graph needs `sizes=` consistent with its reshapes (the graph holds growth, not base sizes);
+        cancellations beyond `onset.invariant_params` and identical operands are not seen (e.g. a doubly stochastic
+        mixing of identical streams); the frontend refuses runtime position extents (`x[:, t.shape[1]:]`) and
+        constant-zero padding (`torch.zeros`, `F.pad` on features).
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
-    - orthogonal init as an init law (exact top singular value instead of a Gaussian's expected one);
-    - a normalised-update gauge as the safe default (robust when the stated alignment / coherence assumptions fail),
-      with the plain derived exponents as the expert mode;
-    - a release README section in the style of Modula's "golden rules": the assumptions in plain language, then
-      what they imply for width, depth and attention;
-    - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
-      spectral-norm ball);
+    - a normalised-update default: rejected as a global default (findings 2026-10-23 "A normalised-update default
+      buys maximality, not safety"); open as a per-transform step (normalised SGD, declared non-worst-case update
+      structures) with the duality-based optimizer below;
+    - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
+    - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
+      (Modula's manifold Muon, a tangent-space dual ascent) is open;
     - **Precision theory (2026-10-25; cloud task 16).** Number formats as rules. Format constants (max, min, u)
       against each tensor's scaling exponents give, per group:
       - update stagnation under low-precision weights (per width / depth / schedule tail);
@@ -824,15 +853,22 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - hypothesis: under μP, function-space divergence between precisions is O(n^-1/2);
       - the run-to-run noise floor for the JUPITER protocol.
     - **superset of Modula (2026-10-23).** Missing today:
-      - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
-        input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,
-        sign for vectors. Execute steepest descent under that norm in `EngineOptimizer`, with engine-derived per-group
-        scales in place of Modula's mass and sensitivity. Any architecture, no per-layer choice.
-      - *Lipschitz certificates.* Per-primitive sensitivity bounds composed over the graph give input- and
-        weight-Lipschitz constants under the derived norms. They are exact under projected weights, and a stated
-        function of the weight norms otherwise. The composition is Lean-checked.
-      - *Modula as a reference.* Record Modula's mass / sensitivity update scales in `tests/references.py` and explain
-        every mismatch with the engine. Its masses are tuned O(1) constants, so they correspond to our base constants.
+      - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
+        max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. A packed bias
+        with sliced uses is refused (each slice is its own block). Width transfer of one base lr under DUAL is
+        validated only by CPU conformance; a GPU lr sweep is not packaged. Grouped W_o's 4-16 head crossover is
+        unexplained, steeper under DUAL through the lookup's column step (findings 2026-10-23). Lr-free nulls assume
+        dense pure-noise gradients; a lookup on a sphere (Sphere(DUAL)) gets column-sparse ones, not modelled.
+      - *Lipschitz certificates* (`lipschitz`, done). Open:
+        - transformers' certificates grow with the number of heads (worst-case inputs concentrate in one head,
+          `findings_log.md` 2026-10-24); a typical-input certificate would need a stated alignment premise;
+        - Sinkhorn's 4^iters (a contraction argument needs more than the bound algebra's sums, products, min and max);
+        - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
+          norms, position sums (the constant is the reduced count, which the certificate's context does not carry);
+          no finite bound: top-k routing and key masks;
+        - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.
+        - `projected_norms` does not read a `max_norm` table's radius (its columns' norm is at most the radius at every
+          step), so such a table stays measured.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 

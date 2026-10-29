@@ -8,6 +8,7 @@ import torch
 
 from tensor_engine import newton_schulz, walk
 from tensor_engine import sampled_map
+from tensor_engine.dual import Dual
 from tensor_engine.torch_optim import momentum_walk, orthogonalise
 from tensor_engine.torch_precond import transform_named
 
@@ -78,6 +79,27 @@ def test_derived_walk_matches_simulation(direction, shape, per, side):
     derived = walk.noise_walk(*shape, g, WINDOWS)
     for w in WINDOWS:
         assert derived[w] == pytest.approx(simulated[w], rel=0.025), w
+
+
+# resolved DUAL steps (no bare by-name variant: `dual.Dual`): length-4 columns and rows, whose stated linear map is ~5%
+# off, on spheres large enough for the walk model (at 4 x 64 Muon and Adam are off by ~4% too), and a matrix
+DUAL_CASES = [(Dual(kind="columns"), (4, 1024)), (Dual(kind="rows"), (1024, 4)), (Dual(kind="spectral"), (64, 64))]
+
+
+@pytest.mark.parametrize("transform,shape", DUAL_CASES, ids=lambda v: getattr(v, "kind", str(v)))
+def test_derived_dual_walk_matches_simulation(transform, shape, monkeypatch):
+    """The derived walk matches the simulated one; for the vector kinds only through the map measured from their
+    stateless step (`Dual.null_map_sampler`): the stated linear map alone misses it."""
+    g = dict(transform=transform, sphere=True, per="matrix", step="normalized", side="in")
+    simulated = simulate(shape, g, WINDOWS)
+    derived = walk.noise_walk(*shape, g, WINDOWS)
+    for w in WINDOWS:
+        assert derived[w] == pytest.approx(simulated[w], rel=0.025), w
+    if transform.kind != "spectral":
+        monkeypatch.setattr(sampled_map, "_NULL_MAPS", {})          # the maps are cached per transform and shape
+        monkeypatch.setattr(Dual, "null_map_sampler", lambda self: None)
+        stated = walk.noise_walk(*shape, g, WINDOWS)
+        assert max(abs(stated[w] / simulated[w] - 1) for w in WINDOWS) > 0.025
 
 
 @pytest.mark.parametrize("direction,shape,per,side", [c for c in CASES if c[0] != "muon"])

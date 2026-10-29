@@ -27,6 +27,8 @@ import torch
 import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
+from .init_law import InitLaw
+from .norm_ball import is_column_lookup, renorm
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
@@ -85,8 +87,10 @@ class _Params(torch.nn.ParameterDict):
 
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
-                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
-        """``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
+                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
+                 init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """``init_law``: how random parameters are drawn (`init_law`).
+        ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
         (activations, attention's average) are also divided by their theoretical init RMS for unit inputs
@@ -95,6 +99,7 @@ class GraphModel(torch.nn.Module):
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
         shape.validate(graph)
+        self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
 
         def validate_lineage(value, op):
@@ -154,6 +159,7 @@ class GraphModel(torch.nn.Module):
         # ops whose largest |output| per feature coordinate (e.g. per head) training forwards record, (op, layer) ->
         # tensor over the output's feature dims (`score_clip.ScoreClip` adds its scores and reads them after a step)
         self.track: set[Op] = set()
+        self.tape: list | None = None       # a list: each executed (op, layer, inputs, output) is appended (`liveness`)
         self.output_max: dict[tuple[Op, int], torch.Tensor] = {}
 
     @property
@@ -165,8 +171,9 @@ class GraphModel(torch.nn.Module):
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
-                           position_extents=self.graph.position_extents, constant=self.numeric_constant,
-                           buffer=lambda name: self.fixed_buffer(name, 0))
+                           ratios=self.shape.ratios, position_extents=self.graph.position_extents,
+                           constant=self.numeric_constant,
+                           buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -208,7 +215,7 @@ class GraphModel(torch.nn.Module):
         return weight_std(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
-                      with_rho: bool = False, make_unit: bool = False):
+                      with_rho: bool = False, make_unit: bool = False, batch: int | None = None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
         inputs, i.i.d. scores). Each tensor also carries its cross-position correlation rho, which
@@ -217,9 +224,10 @@ class GraphModel(torch.nn.Module):
         ``input_rho``: the chance two positions hold the same token (default 1/vocab, random tokens).
         ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
         ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
-        predicted output is exactly unit (unit scaling's op constants).
+        predicted output is exactly unit (unit scaling's op constants). ``batch``: the sequences (needed by a
+        reduction over the batch axis).
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
-        ctx = replace(self.ctx, seq_len=seq_len, notes={})
+        ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={})
         state: dict[Tensor, Moments] = {}
         out: dict[str, list] = {}
 
@@ -346,20 +354,27 @@ class GraphModel(torch.nn.Module):
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
+    def used_parameter(self, op: Op, layer: int):
+        """The op's parameter at ``layer`` as the op uses it: multiplier x stored, then any parameter map."""
+        w = self.params[self._key(op, layer)] * self.use_multiplier(op)
+        if op.attrs.get("parameter_detached"):
+            w = w.detach()
+        return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
+
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            w = self.params[self._key(op, layer)] * self.use_multiplier(op)
-            if op.attrs.get("parameter_detached"):
-                w = w.detach()
-            if "parameter_map" in op.attrs:
-                w = op.attrs["parameter_map"].apply(w)
+            if op.param.ball is not None and is_column_lookup(op):
+                renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
+            w = self.used_parameter(op, layer)
         ctx = replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer))
         out = of(op).run(op, xs, w, ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
         values[op.output] = out
+        if self.tape is not None:
+            self.tape.append((op, layer, xs, out))
         if op in self.track and self.training:
             lead = out.dim() - len(op.output.dims)       # batch and position dims (scores: batch, query, key)
             self.output_max[(op, layer)] = out.detach().abs().amax(dim=tuple(range(lead)))

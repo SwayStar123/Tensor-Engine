@@ -6,17 +6,19 @@ explained deviations are listed per case (EXPECTED) with the reason; anything el
 rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import Graph, Mono, derive, parameterize
+from tensor_engine import DUAL, Graph, Mono, derive, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
+from tensor_engine.graph import Count
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 
@@ -109,13 +111,17 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
-@pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
-def test_mlp_width(opt):
-    """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
+@pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
+                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal")],
+                         ids=lambda v: getattr(v, "name", v))
+def test_mlp_width(opt, init_law):
+    """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
+    DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
-    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02)."""
+    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). Orthogonal init changes no exponent
+    (`init_law`)."""
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4)
+                         batch=1, seq=1, seeds=4, init_law=init_law)
     assert measured(checks) == expected_quantities(mlp())
     assert off(checks, 0.15) == []
 
@@ -130,19 +136,24 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_transformer_width(opt):
+ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow)]
+
+
+@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
+@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
+def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
     # the head's per-step change approaches its width-independent limit only from below at these
     # small widths (as the MLP's W_out does, flat by width ~1000)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert off(checks, 0.3, expected={("delta", "unembed")}) == []
 
 
-def test_transformer_depth():
+@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
+def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=4)
+                         base_depth={"stream": 2}, batch=2, seq=8, seeds=4, init_law=init_law)
     # the stream's total per-step change decays with depth: propagated changes add incoherently while
     # the engine bounds them as coherent (docs/findings.md, depth coherence)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
@@ -173,6 +184,66 @@ def test_frontend_conv2d_padding_mode_conformance(padding_mode):
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
         assert off(checks[axis], 0.3) == []
+
+
+def _physical_l2(dim):
+    """A projection followed by ``F.normalize`` over physical axis ``dim`` (0: batch, 1: position), with the module
+    class and its example inputs."""
+    class PhysicalL2(nn.Module):
+        def __init__(self, batch=4, position=4):
+            super().__init__()
+            self.batch = batch
+            self.position = position
+            self.projection = nn.Linear(3, 4, bias=False)
+
+        def forward(self, x):
+            return torch.nn.functional.normalize(self.projection(x), dim=dim)
+
+    def example(model):
+        count = model.batch * model.position * 3
+        return (torch.linspace(-1.0, 1.0, count).reshape(model.batch, model.position, 3),)
+
+    return PhysicalL2, example
+
+
+def _l2_checks(module, example, traced, axis):
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        module, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    return {key: next(check for check in checks[axis] if (check.quantity, check.name) == key)
+            for key in (("forward", _l2_norm(traced).output.name), ("grad", _l2_norm(traced).output.name))}
+
+
+def _l2_norm(traced):
+    return next(op for op in traced.graph.ops if op.kind == "norm" and op.attrs["norm_kind"] == "l2")
+
+
+@pytest.mark.parametrize(("axis", "dim"), (("batch", 0), ("position", 1)))
+def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
+    """A traced physical-axis L2 norm has one entry scale as the reduced count to -1/2."""
+    module, example = _physical_l2(dim)
+    traced = trace(module, example, None, {"x": "BTF"}, axes={axis: (4, 8)}, check=True)
+    checks = _l2_checks(module, example, traced, axis)
+    name = _l2_norm(traced).output.name
+    assert checks["forward", name].engine == pytest.approx(-0.5)
+    assert abs(checks["forward", name].error) < 0.15
+    assert abs(checks["grad", name].error) < 0.15
+
+
+@pytest.mark.parametrize(("axis", "dim", "wrong_count"),
+                         (("batch", 0, Mono.of(position=1)),
+                          ("position", 1, Mono.of(batch=1))))
+def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_count):
+    """The measured scale exposes a count taken from the other axis (swapped reduced axis), not an arbitrary one."""
+    module, example = _physical_l2(dim)
+    traced = trace(module, example, None, {"x": "BTF"},
+                   axes={"batch": (4, 8), "position": (4, 8)}, check=True)
+    normalized = _l2_norm(traced)
+    correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
+    assert normalized.attrs["over"].size == correct_count
+    normalized.attrs["over"] = replace(normalized.attrs["over"], extents=(Count(wrong_count),))
+    assert _l2_checks(module, example, traced, axis)["forward", normalized.output.name].exceeds(0.15)
 
 
 def test_attention_sequence_gradients():

@@ -5,20 +5,13 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 
 | Task | State / depends on |
 |---|---|
-| 1 | done (#27, merged 2026-10-25) |
-| 2, 3, 4, 5, 7 | PRs open (#23–#26, #28–#32); landing together through 9 |
-| 9 | integration train for those PRs; start now |
-| 6 | start now (1 has merged); needs Lean |
-| 8 | after 9 merges (needs `lint()`) |
-| 10 | frontend reach for real HF models; start now; merge master again after 9 lands |
-| 11 | paper references; start now; no overlap |
-| 12 | TP Master Theorem (Lean); start now; stay out of `Rules/` (task 6) |
-| 13 | Adam feature learning + gain lr (theory/Lean); start now |
-| 14 | normalised-stream leftovers (theory); start now |
-| 15 | TP limit calculator follow-ups; start now |
-| 16 | precision theory (formats as rules; stagnation, stochastic rounding, range, accumulation) + lint checks; start now |
-| 17 | pathwise precision: seeded instabilities (exact-arithmetic assumption), compounding bias, width-tamed divergence, JUPITER noise floor; start now |
-| 18 | remove the lr-free research (public release = transfer only); after 9 merges |
+| 1 | done (#27) |
+| 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
+| 6, 10, 11 | PRs open (#16, #38, #36, #34); landing together through 19 |
+| 19 | integration train 3; start now |
+| 8 | start now (`lint()` is on master) |
+| 12–17 | in progress; not part of train 3 |
+| 18 | after 19 merges (remove the lr-free research) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

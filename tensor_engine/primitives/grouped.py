@@ -20,7 +20,7 @@ from ..assumptions import GradientScale, Stated
 from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
-from .linear import Linear, sparse_grown
+from .linear import Linear, sparse_grown, spatial
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",
@@ -91,16 +91,48 @@ class Grouped(Linear):
     def carried(self, op):
         return ()                           # a new coordinate space per member
 
+    def constants(self, op, step):
+        if "kernel" in op.attrs:
+            from .dependence import convolution_constants
+            return convolution_constants(step, **spatial(op, step.ctx))
+        import math
+        from .dependence import zero_unless
+        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
+        G = math.prod(step.w_shape[:n_group])
+        x = step.nonzero(0)
+        lead = step.out_shape[:len(step.out_shape) - n_group - n_out]
+        if op.attrs["batched"]:     # a member's outputs are zero where its own input is
+            reached = x.reshape(*lead, G, -1).any(-1)
+        else:
+            reached = x.reshape(*lead, -1).any(-1, keepdim=True).expand(*lead, G)
+        return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
+
+    def demand(self, op, step, out):
+        from .dependence import convolution, einsum
+        if "kernel" in op.attrs:
+            x, w = convolution(step, out, **spatial(op, step.ctx))
+            return [x], w.reshape(step.w_shape)
+        # y[..., g, o] = sum_i W[g, o, i] x[..., (g,) i] (`torch_ops.grouped`): every output of a member reads every
+        # input feature it multiplies; W[g, o, i] is read where a demanded output meets an input not an exact zero
+        import math
+        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
+        G, O = math.prod(step.w_shape[:n_group]), math.prod(step.w_shape[n_group:n_group + n_out])
+        y = out.reshape(*out.shape[:out.dim() - n_group - n_out], G, O)
+        x = step.nonzero(0)
+        if op.attrs["batched"]:
+            x = x.reshape(*x.shape[:x.dim() - n_group - n_in], G, -1)
+            read, w = y.any(-1, keepdim=True).expand(x.shape), einsum("...go,...gi->goi", y, x)
+        else:
+            x = x.reshape(*x.shape[:x.dim() - n_in], -1)
+            read, w = y.any((-2, -1))[..., None].expand(x.shape), einsum("...go,...i->goi", y, x)
+        return [read.reshape(step.shapes[0])], w.reshape(step.w_shape)
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         if "kernel" in op.attrs:
             from .. import torch_ops
-            spatial = op.attrs.get("spatial")
-            if spatial is None:
-                raise NotImplementedError(f"grouped convolution {op.output.name}: spatial attributes were not recorded")
-            spatial = {key: ctx.size(value) if isinstance(value, Dim) else value
-                       for key, value in spatial.items()}
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
+            attrs = spatial(op, ctx)
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
         from .. import torch_ops
         p = op.param
         return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),

@@ -13,16 +13,22 @@ have the same geometry as trained ones.
 A lookup reads ONE column per example (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
 orientation has its gradient on the selected columns only: its fan-in as an operator is the single column read
 (`ParamGeometry.read_fan_in`, ONE), whether or not the one-hot dim grows. The optimizer calculus and the fan-in
-predicates read that; the stored shape is still `fan_in`. torch-free.
+predicates read that; the stored shape is still `fan_in`.
+
+Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off the same uses:
+every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). torch-free.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from itertools import groupby
 
 from .exponents import ONE, Mono
-from .graph import Graph
+from .graph import Graph, Param, total_size
 
 LOOKUP_ENCODINGS = ("one_hot", "position_index")     # inputs a matrix reads by column lookup (`Graph.input`)
+PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
 def is_lookup_input(t) -> bool:
@@ -32,19 +38,160 @@ def is_lookup_input(t) -> bool:
 
 
 @dataclass(frozen=True)
+class ParamNorm:
+    """The norm a parameter's update is measured in, read off how its uses apply it (`Primitive.param_roles`): the
+    largest over its "diag" indices of one block's operator norm from its "in" axes (ℓ1 for a one-hot input, whose axes
+    then index blocks like diag ones; else RMS) to its "out" axes (RMS). ``kind``:
+
+    * "spectral" (in and out axes): sqrt(fan_in / fan_out) ||W||_op;
+    * "columns" (out axes only: an added vector, a lookup's columns): the largest column's RMS;
+    * "rows" (RMS in axes only, a scalar per index): the largest sqrt(fan_in) ||w_row||_2;
+    * "sign" (neither: entrywise): max |w|;
+    * None: uses that disagree (a tied embedding and head), sliced uses or no use; ``reason`` says which.
+
+    Growth does not choose the norm (along a fixed axis norms agree up to constants); ``fan_in`` / ``fan_out`` are one
+    block's. ``rows``: leading stored axes (after a stack's members) forming the executed view's rows; ``flipped``: the
+    view holds the block transposed."""
+    kind: str | None
+    reason: str
+    fan_in: Mono = ONE
+    fan_out: Mono = ONE
+    rows: int = 0
+    flipped: bool = False
+
+
+# runs of roles (after a stack's members) -> (kind, flipped, whether the first run is the view's rows); a lookup's in
+# axes already read as diag. A single vector (one run) is viewed as one row, (1, its size), as every 1-d parameter is.
+_LAYOUTS = {(): ("sign", False, False), ("diag",): ("sign", False, False),
+            ("out",): ("columns", True, False), ("out", "diag"): ("columns", False, True),
+            ("diag", "out"): ("columns", True, True),
+            ("in",): ("rows", False, False), ("diag", "in"): ("rows", False, True), ("in", "diag"): ("rows", True, True),
+            ("out", "in"): ("spectral", False, True), ("in", "out"): ("spectral", True, True)}
+_REASONS = {"spectral": "{names} map RMS[{fan_in}] to RMS[{fan_out}] through it: the RMS→RMS operator norm "
+                         "sqrt(fan_in / fan_out) ||W||_op",
+            "columns": "{names} write its RMS[{fan_out}] columns{lookup}: the largest column's RMS "
+                        "(the ℓ1→RMS operator norm)",
+            "rows": "{names} sum each row against an RMS[{fan_in}] input into a scalar: the largest "
+                    "sqrt(fan_in) ||w_row||_2",
+            "sign": "{names} apply it entrywise, one scalar per index: max |w| (ℓ∞)"}
+
+
+def _use_read(op, lookup: bool) -> tuple[tuple[str, ...], str]:
+    """(the stored axes' roles in one use, a one-hot input's in axes read as diag; the use's input norm)."""
+    from .primitives import of
+    roles = tuple(of(op).param_roles(op))
+    if len(roles) != len(op.param.shape) or not set(roles) <= set(PARAM_ROLES):
+        raise ValueError(f"{op.kind} {op.output.name}: parameter roles {roles} for stored axes {op.param.shape}")
+    lookup = lookup and "in" in roles
+    return (tuple("diag" if lookup and role == "in" else role for role in roles), "ℓ1" if lookup else "RMS")
+
+
+def _param_norm(param: Param, uses: list[tuple]) -> ParamNorm:
+    """``uses``: (op, whether it reads a one-hot input)."""
+    if not uses:
+        return ParamNorm(None, "no use applies it")
+    sliced = [op.output.name for op, _ in uses if op.attrs.get("param_slice") is not None]
+    if sliced:
+        return ParamNorm(None, f"{', '.join(sliced)} use slices of it, each its own block: no executed layout")
+    reads = {_use_read(op, lookup): op for op, lookup in uses}
+    names = ", ".join(f"{op.kind} {op.output.name}" for op, _ in uses)
+    if len(reads) > 1:
+        found = "; ".join(f"{op.kind} {op.output.name} as {roles} ({norm})" for (roles, norm), op in reads.items())
+        return ParamNorm(None, f"its uses read different blocks ({found}): their max has no closed-form dual")
+    ((roles, input_norm),) = reads
+    return _block_norm(param, roles, input_norm, names)
+
+
+def use_norm(op) -> ParamNorm:
+    """The norm one use applies its parameter (or, sliced, its slice) in: `ParamNorm` of that use alone. The norm
+    `lipschitz` measures the use's weight in (`Primitive.weight_norm`)."""
+    lookup = any(is_lookup_input(t) for t in op.inputs)
+    return _block_norm(op.param, *_use_read(op, lookup), f"{op.kind} {op.output.name}")
+
+
+def _blocks(norm: ParamNorm, members: int, w):
+    """``w`` (torch, laid out as the parameter's shape: ``members`` stack axes first) as (members, view rows, view
+    cols): the executed view `calculus.Dual` steps."""
+    rows = math.prod(w.shape[members:members + norm.rows]) if norm.rows else 1
+    return w.reshape(math.prod(w.shape[:members]), rows, -1)
+
+
+def _vector_axis(norm: ParamNorm) -> int:
+    """The view axis holding a "columns" norm's out vectors or a "rows" norm's in vectors (`calculus.Dual.direction`)."""
+    return 1 if (norm.kind == "columns") != norm.flipped else 2
+
+
+def norm_value(norm: ParamNorm, members: int, w) -> float:
+    """``w`` (torch) in ``norm``, the largest over its blocks (`_blocks`)."""
+    import torch
+    if norm.kind is None:
+        raise ValueError(f"no norm: {norm.reason}")
+    m = _blocks(norm, members, w)
+    if norm.kind == "sign":
+        return m.abs().max().item()
+    if norm.kind == "spectral":
+        rows, cols = m.shape[1:]
+        return math.sqrt(rows / cols if norm.flipped else cols / rows) * torch.linalg.matrix_norm(m, ord=2).max().item()
+    axis = _vector_axis(norm)
+    if norm.kind == "columns":
+        return m.pow(2).mean(axis).sqrt().max().item()
+    return (m.pow(2).sum(axis) * m.shape[axis]).sqrt().max().item()
+
+
+def block_shape(norm: ParamNorm, members: int, shape) -> tuple[int, int, int]:
+    """(blocks, rows, cols) of `_blocks`'s view of a tensor of ``shape``."""
+    rows = math.prod(shape[members:members + norm.rows]) if norm.rows else 1
+    return math.prod(shape[:members]), rows, math.prod(shape[members:]) // rows
+
+
+def spectral_factor(norm: ParamNorm, members: int, shape) -> float:
+    """c with `norm_value` <= c times the largest spectral norm of the blocks of a tensor of ``shape``: an entry, a
+    column or a row is at most the spectral norm in l2."""
+    if norm.kind is None:
+        raise ValueError(f"no norm: {norm.reason}")
+    _, rows, cols = block_shape(norm, members, shape)
+    if norm.kind == "sign":
+        return 1.0
+    if norm.kind == "spectral":
+        return math.sqrt(rows / cols if norm.flipped else cols / rows)
+    length = rows if _vector_axis(norm) == 1 else cols
+    return length ** -0.5 if norm.kind == "columns" else length ** 0.5
+
+
+def _block_norm(param: Param, roles: tuple[str, ...], input_norm: str, names: str) -> ParamNorm:
+    """The norm of uses applying ``param``'s stored axes as ``roles`` to an ``input_norm`` input."""
+    members = len(param.group_dims)
+    rest, dims = roles[members:], param.shape[members:]
+    runs = [(role, len(list(run))) for role, run in groupby(rest)]
+    layout = _LAYOUTS.get(tuple(role for role, _ in runs))
+    if roles[:members] != ("diag",) * members or layout is None:
+        return ParamNorm(None, f"{names} apply its stored axes as {roles}: no executed layout of that block")
+    kind, flipped, first_rows = layout
+
+    def size(role):
+        return total_size(tuple(d for d, r in zip(dims, rest) if r == role))
+    fan_in, fan_out = (ONE, ONE) if kind == "sign" else (size("in"), size("out"))
+    lookup = ", one per one-hot index read" if input_norm == "ℓ1" else " with no input side"
+    reason = f"{kind}: " + _REASONS[kind].format(names=names, fan_in=fan_in, fan_out=fan_out, lookup=lookup)
+    return ParamNorm(kind, reason, fan_in, fan_out, runs[0][1] if first_rows else 0, flipped)
+
+
+@dataclass(frozen=True)
 class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
     ``lookup_only``: every use is a column lookup in the stored orientation; ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses) in its gradient, as an
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
-    assumption, giving the rank cap R of a flat update (`calculus.Orthogonal(rank="auto")`)."""
+    assumption, giving the rank cap R of a flat update (`calculus.Orthogonal(rank="auto")`). ``norm``: its
+    `ParamNorm` (None only for a geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
     vector: bool = False
     lookup_only: bool = False
     uses: Mono = ONE
+    norm: ParamNorm | None = None
 
     @property
     def read_fan_in(self) -> Mono:
@@ -70,9 +217,12 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     from .primitives import of
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, Mono] = {}          # per parameter: the hard outer-product terms its gradient sums over
+    applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     for op in graph.ops:
         if op.param is None:
             continue
+        lookup = any(is_lookup_input(t) for t in op.inputs)
+        applied.setdefault(op.param.name, []).append((op, lookup))
         count = op.attrs.get("uses", ONE)
         if not ONE.le(count):
             raise ValueError(
@@ -89,9 +239,10 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             )
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
-        uses.setdefault(op.param.name, []).append(stored and any(is_lookup_input(t) for t in op.inputs))
+        uses.setdefault(op.param.name, []).append(stored and lookup)
     return {name: ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
-                                p.is_matrix and bool(uses.get(name)) and all(uses[name]), counts.get(name, ONE))
+                                p.is_matrix and bool(uses.get(name)) and all(uses[name]), counts.get(name, ONE),
+                                _param_norm(p, applied.get(name, [])))
             for name, p in graph.params.items()}
 
 

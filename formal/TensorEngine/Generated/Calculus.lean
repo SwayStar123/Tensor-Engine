@@ -7,7 +7,7 @@ import TensorEngine.OpsReal
 namespace TensorEngine
 
 /-- A rank-one block G = a b^T (a gradient delta x^T of one example), a in R^m with RMS alpha and b in R^n with RMS beta, has entries of RMS alpha*beta and squared Frobenius norm ||G||_F^2 = sum_ij (a_i b_j)^2 = m n (alpha beta)^2 (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). Statement about the mathematical matrix a b^T (Mathlib `Matrix.vecMulVec`), not an executable op; the engine's assumption that the gradient is rank-one-like is a hypothesis of the rule, not of this identity.
-    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam (lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F).
+    Used by: calculus.Orthogonal.eps (the quantity Muon's damping is added to, ||G||_F), calculus.Kronecker._lam (lambda = ||G||_F^2), calculus.Grafted.eps (||Q2(G)||_F), dual.Dual.eps (each block's ||G||_F).
     Read by (generated): calculus._frobenius. -/
 def rank_one_frobenius_identity : Prop :=
   ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ) (α β : ℝ),
@@ -21,7 +21,7 @@ def rank_one_frobenius_scaling : Prop :=
       = N ^ ((1 : ℝ) * g + ((1 : ℝ) / 2) * fi + ((1 : ℝ) / 2) * fo)
 
 /-- A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns (U^T U = V^T V = 1) has ||Q||_F^2 = sum_k sigma_k^2 (exact); for equal singular values s it is r s^2, so the RMS of the m n entries is s sqrt(r / (m n)). Muon's Q = U V^T has s = 1; the 'flat' assumption of the rule is that the entries are all of this RMS scale (the identity fixes only the RMS). With m = N^fan_out, n = N^fan_in, r = N^rank and s = N^sing the entry exponent is sing + (rank - fan_in - fan_out)/2: for r = min(fan_in, fan_out) this is sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + fan_out)/2. For r = min(R, min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing in r, so it is the min of this reading at rank = R and at rank = min(fan_in, fan_out): the rule applies the claim to each and takes the min (one power law when R and the fans are ordered on every axis, else an Envelope). About the mathematical matrix (Mathlib `Matrix`), not an executable op. Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, k Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1: (a) for t in [0, 1], min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100): below the band the orbit grows geometrically, between 3x and 3.4445x per step, so a small singular value comes out as Theta(t) times a k-dependent constant, not 1; (b) explicit step count: if 3^k t_min >= 17/25 (k >= log_3(17/(25 t_min))), every t in [t_min, 1] ends in the band [17/25, 121/100] (k = 5: t_min = 7/2500, `newton_schulz_band`); (c) for the executed output O of g = U diag(s) V^T (orthonormal columns, s >= 0, eps >= 0) and 3^k t_min >= 17/25: (17/25)^2 #{i : s_i > 0, s_i >= t_min (||s||_2 + eps)} <= ||O||_F^2 <= (121/100)^2 #{i : s_i != 0}; (d) the honest condition on the normalisation: s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number of singular values, s_max >= all of them). Normalisation alone guarantees no t_min > 0: t_i <= s_i / ||s||_2 can be arbitrarily small, and for r comparable singular values t ~ r^-1/2. So the s = 1 reading of the rule (sing = 0) holds within [0.68, 1.21] for the singular values with s_i / s_max >= t_min (sqrt(r) + eps / s_max); with the fixed k = 5 a flat spectrum is covered for r <= (2500/7)^2 ~ 1.3e5 (proved; ~4e5 numerically), while for r -> infinity at fixed k the output singular values are <= 3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count is a finite-width approximation of the polar factor).
-    Used by: calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), calculus.Kronecker.entry (full rank: singular values s^(1-2e)), calculus.Rotated.entry (two-sided SOAP, full rank: U V^T).
+    Used by: calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), dual.Dual.entry (singular values `dual_step`'s), calculus.Kronecker.entry (full rank: singular values s^(1-2e)), calculus.Rotated.entry (two-sided SOAP, full rank: U V^T).
     Read by (generated): calculus._spectral_entry. -/
 def spectral_entry_scale_identity : Prop :=
   (∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ),
@@ -53,9 +53,32 @@ def spectral_entry_scale_scaling : Prop :=
     Real.sqrt (N ^ r * (N ^ s) ^ 2 / (N ^ fi * N ^ fo))
       = N ^ ((1 : ℝ) * s + ((1 : ℝ) / 2) * r + ((-1 : ℝ) / 2) * fi + ((-1 : ℝ) / 2) * fo)
 
+/-- A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U diag(s) V^T (U, V orthonormal columns, s >= 0) and D = sqrt(m / n) U V^T. Exact: (a) RMS(D x) <= RMS(x) for every x, with equality on V's column span, so D has unit RMS→RMS norm; (b) <G, D>_F = sqrt(m / n) sum_k s_k; (c) every D' with RMS(D' x) <= RMS(x) for all x has <G, D'>_F <= sqrt(m / n) sum_k s_k: D is the steepest-descent direction at unit norm. Exponent reading: its singular values are sqrt(m / n); with m = N^fan_out and n = N^fan_in, sing = (fan_out - fan_in) / 2. The vector blocks of a `ParamNorm` are this formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = 1), a sign (m = n = 1). Stated, not proved here: a norm that is the max over independent blocks (diag indices, a stack's members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's RMS) has its dual block by block. About the mathematical step; the executed `dual.Dual` reaches a matrix block's polar factor by Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector blocks exactly.
+    Used by: dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale).
+    Read by (generated): dual.Dual.entry. -/
+def dual_step_identity : Prop :=
+  ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),
+    0 < m → 0 < n → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →
+    (∀ x : Fin n → ℝ,
+      (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) ∧
+    (∀ y : Fin r → ℝ,
+      (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec (V.mulVec y) i) ^ 2) / m
+        = (∑ j, (V.mulVec y j) ^ 2) / n) ∧
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
+        * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
+      = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
+    ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k, 0 ≤ s k) →
+      (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
+      ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k
+
+/-- Exponent reading of `dual_step_identity` (coefficients generated from the engine). -/
+def dual_step_scaling : Prop :=
+  ∀ (N fo fi : ℝ), 0 < N →
+    Real.sqrt (N ^ fo / N ^ fi) = N ^ (((1 : ℝ) / 2) * fo + ((-1 : ℝ) / 2) * fi)
+
 /-- If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values equal, the 'comparable singular values' assumption), then s = ||G||_F / sqrt(r) (exact; this is `spectral_entry_scale` read the other way). Exponent: sing = frob - rank/2. The equal-singular-value hypothesis is an assumption of the rule: the identity says nothing about a general spectrum. About the mathematical matrix, not an executable op.
     Used by: calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values), calculus.Orthogonal.entry (linear branch: the values of G / ||G||_F).
-    Read by (generated): calculus.Orthogonal.entry, calculus._singular. -/
+    Read by (generated): calculus.Orthogonal.entry, calculus._singular, calculus._check_spectral_cap. -/
 def flat_singular_value_identity : Prop :=
   ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : ℝ),
     0 < r → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →
@@ -202,8 +225,8 @@ def adam_damping_scaling : Prop :=
         ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 
 /-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent for a rank-one G is `rank_one_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
-    Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F).
-    Read by (generated): calculus.Orthogonal.eps. -/
+    Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's G / (||G||_F + eps)).
+    Read by (generated): calculus.Orthogonal.eps, dual.Dual.eps. -/
 def orthogonal_damping_identity : Prop :=
   ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (c ε : ℝ), 0 < c → 0 ≤ ε →
     ∀ i j, c * G i j / (Real.sqrt (∑ i', ∑ j', (c * G i' j') ^ 2) + c * ε)

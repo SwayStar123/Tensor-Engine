@@ -14,6 +14,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
+from ..lipschitz import OpBound, const, normaliser
 from .base import POSITION, Primitive, mix, passes
 
 
@@ -164,6 +165,9 @@ class Residual(Primitive):
             copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE, noise=ONE), a, op)
         return rules._sum(factor, activation)
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
+
     def carried(self, op):
         return op.inputs
 
@@ -204,7 +208,40 @@ class Residual(Primitive):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
 
+    def constants(self, op, step):
+        x, branch = step.constants
+        return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
+
+    def demand(self, op, step, out):
+        from .dependence import pointwise, reduce_to
+        if not _normalized(op):
+            return pointwise(step, out), None
+        # the renormalisation over the stream's features makes each output read the whole position
+        features = tuple(range(-len(op.output.dims), 0))
+        position = out.any(features, keepdim=True).expand(out.shape)
+        moved = (step.constants[1] - step.constants[0] != 0) & (not step.same(0, 1))   # the step multiplies branch - x
+        return pointwise(step, position), reduce_to(position & moved, step.w_shape)
+
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return not _normalized(op)     # entrywise; the normalised variant normalises the trailing axes
+
+    def lipschitz(self, op, xs, weight, ctx):
+        x, b = (t.size_in("rms") for t in xs)
+        k = abs(ctx.factor(op))
+        if not _normalized(op):
+            return OpBound(("rms", "rms"), (const(1.0), const(k)), x + k * b)
+        # h = x + k a (b - x), then h / sqrt(ms(h) + eps) (`torch_ops.normalized_residual`, `lipschitz.normaliser`),
+        # whose output has RMS at most 1
+        from ..torch_ops import NORMALIZED_EPS
+        renorm = normaliser(op, NORMALIZED_EPS)
+        return OpBound(("rms", "rms"), ((1 + k * weight) * renorm, k * weight * renorm), const(1.0),
+                       weight=k * (x + b) * renorm)
+
+    def normalised_rms(self, op, xs, w, ctx):
+        x, b = xs
+        return (x + ctx.factor(op) * w * (b - x)).pow(2).mean(tuple(range(-len(op.output.dims), 0))).sqrt()
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if _normalized(op):

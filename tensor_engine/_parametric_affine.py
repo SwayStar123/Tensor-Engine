@@ -147,7 +147,7 @@ def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...],
     if not result.optimal or result.x is None or result.dual is None:
         raise ValueError("strict-feasibility LP did not have a finite optimum")
     point = rational_point(rows, {}, result.x)
-    dual = exact_dual(rows, dimensions + 1, set(), margin, result.dual[:len(rows)])
+    dual = exact_dual(rows, (), {margin: Fraction(1)}, result.dual[:len(rows)])
     bound = sum(value * rows[row][1] for row, value in dual.items())
     if point[margin] > 0:
         return True

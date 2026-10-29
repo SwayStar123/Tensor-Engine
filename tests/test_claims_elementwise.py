@@ -748,7 +748,7 @@ def test_residual_stack_of_mlp_blocks(prenorm):
         for _ in range(L):
             w1 = torch.randn(d_ff, d, generator=gen, dtype=torch.float64) / math.sqrt(d)
             w2 = torch.randn(d, d_ff, generator=gen, dtype=torch.float64) / math.sqrt(d_ff)
-            u = torch_ops.norm(h, 1) if prenorm else h
+            u = torch_ops.norm(h, (-1,)) if prenorm else h
             b = torch_ops.linear(torch_ops.act(torch_ops.linear(u, w1, 1, 1), "relu"), w2, 1, 1)
             bs.append(b)
             h = torch_ops.residual(h, b, a)
