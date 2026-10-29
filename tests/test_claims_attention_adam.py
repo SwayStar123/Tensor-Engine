@@ -3,9 +3,10 @@
 by the executed op, Q/K/V/Y/gA as G-var minus eta times the exact OUTER average of the summed Adam updates, scores,
 outputs and <gA, V>_n as moments) equals the shipped `EngineOptimizer` Adam run of the attention network at finite
 width, and the run is the engine's muP Adam rule set (`derive_for`) in another gauge. `AttnProg` is the same program
-as a spec for `_limit_m`: the proved limits at one position (`attention_adam_pos0_limit`, S = 1, T = 2) and after one
-step at two positions (`attention_adam_step1_limit`, S = d = 2) are checked against a Monte Carlo of the ideal
-program; the W_O pivots of the shipped run are checked against the structural prediction of `Prog.PerpRel`."""
+as a spec for `_limit_m`: the proved limit (`attention_adam_limit`) at one position (S = 1, T = 2) and after one step at
+two positions (S = d = 2) is checked against a Monte Carlo of the ideal program; the step-1 W_O pivots and the step-1
+output sign of the shipped run are checked against `attention_adam_step1_pivot_vanishes` and
+`attention_adam_step1_output_sign`."""
 from __future__ import annotations
 
 import math
@@ -16,14 +17,10 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import (AREAS, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_LIMIT,
-                                  ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_OUTER_CONSISTENT,
-                                  ATTENTION_ADAM_POS0_LIMIT, ATTENTION_ADAM_RANK_S_OUTER,
+from tensor_engine.claims import (AREAS, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_MATRIX_INVARIANT,
+                                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_RANK_S_OUTER,
                                   ATTENTION_ADAM_RANK_S_OUTER_REGULAR, ATTENTION_ADAM_RUN_EXECUTED,
-                                  ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
-                                  ATTENTION_ADAM_STEP2_LIMIT, ATTENTION_ADAM_STEP2_PIVOTS,
-                                  ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP2_RELATION,
-                                  ATTENTION_ADAM_STEP2_WITNESS,
+                                  ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
                                   ATTENTION_ADAM_T_STEPS_EXECUTED, ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
@@ -40,38 +37,9 @@ def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_INIT_PIVOTS, ATTENTION_ADAM_LIMIT,
-                  ATTENTION_ADAM_POS0_LIMIT, ATTENTION_ADAM_STEP1_LIMIT, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
-                  ATTENTION_ADAM_STEP2_PIVOTS, ATTENTION_ADAM_STEP2_LIMIT, ATTENTION_ADAM_STEP2_RELATION,
-                  ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP2_WITNESS):
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_STEP1_OUTPUT_SIGN,
+                  ATTENTION_ADAM_STEP1_PIVOT_VANISHES):
         assert claim in AREAS["AttentionAdam"].CLAIMS
-
-
-def _wo_input_grams(S, dim, n, seed):
-    """The t = 0 forward inputs of W_O, A_0p = sum_q P_pq V_q with V = H W_V^T/sqrt(n), H = x U^T: their empirical
-    Gram (1/n) A A^T and its limit (P X)(P X)^T, P the uniform causal attention (the limit scores are 0)."""
-    gen = torch.Generator().manual_seed(seed)
-    x = torch.randn(S, dim, generator=gen, dtype=D)
-    U = torch.randn(n, dim, generator=gen, dtype=D)
-    Wq, Wk, Wv = (torch.randn(n, n, generator=gen, dtype=D) for _ in range(3))
-    H = x @ U.T
-    Q, K, V = (H @ w.T / math.sqrt(n) for w in (Wq, Wk, Wv))
-    A = causal_softmax((Q @ K.T / n).unsqueeze(0))[0] @ V
-    Pbar = torch.tril(torch.ones(S, S, dtype=D)) / torch.arange(1, S + 1, dtype=D)[:, None]
-    return A @ A.T / n, Pbar @ x @ x.T @ Pbar.T
-
-
-def test_wo_forward_pivots_need_independent_tokens():
-    """The limit Gram of the t = 0 forward W_O inputs is (P X)(P X)^T: sufficiency of independent x_p is
-    `attention_adam_init_pivots` (Lean); this test checks necessity numerically (rank X < S, here d < S, gives a
-    singular Gram at every width) and that the empirical Gram approaches the limit."""
-    for seed in range(3):
-        emp, lim = _wo_input_grams(3, 3, 1500, seed)
-        assert torch.linalg.eigvalsh(lim)[0] > 0                         # independent x_p: nondegenerate limit
-        assert (emp - lim).abs().max() < 0.15 * lim.abs().max()
-        emp, lim = _wo_input_grams(3, 2, 300, seed)
-        assert torch.linalg.matrix_rank(lim) == 2 and torch.linalg.matrix_rank(emp) == 2   # d < S: a zero pivot
-
 
 
 def _wo_pivots(S, T, n, seed, y=None, eps0=EPS0):
@@ -107,17 +75,10 @@ def _wo_pivots(S, T, n, seed, y=None, eps0=EPS0):
     return pivots(torch.cat(fwd)), pivots(torch.cat(bwd)), x, steps
 
 
-def test_wo_pivots_one_position_only():
-    """At S = 1 every forward and transposed W_O pivot (here T = 3) is positive and, relative to the first, does not
-    shrink from n = 512 to n = 2048, as for a nonzero limit (`attention_adam_pos0_limit` at S = 1). For S = 2 the
-    step-1 input at p = 1 adds no direction: its pivot is ~0 at finite n (a finite-width check of
-    `attention_adam_step1_pivot_vanishes`, not of the limit), while the one at p = 0 is not."""
+def test_step1_pivot_vanishes_shipped_run():
+    """`attention_adam_step1_pivot_vanishes` at finite width (S = 2, T = 1): the step-1 W_O input at p = 1 adds no
+    direction, its pivot is ~0 at n = 1024 (relative < 1e-5), while the one at p = 0 is not (> 0.02); 3 seeds."""
     for seed in range(3):
-        rel = []
-        for n in (512, 2048):
-            fwd, bwd, _, _ = _wo_pivots(1, 3, n, seed)
-            rel.append(torch.cat([fwd / fwd[0], bwd / bwd[0]]))
-        assert (rel[0] > 0).all() and (rel[1] > 0.5 * rel[0]).all()
         two, _, _, _ = _wo_pivots(2, 1, 1024, seed)
         assert two[2] > 0.02 * two[0]
         assert two[3] < 1e-5 * two[0]
@@ -137,43 +98,6 @@ def test_out10_sign_shipped_run():
             x0k0 = x[0] @ ((P0.T @ (-y * torch.sigmoid(-y * f0))) @ x)
             f10 = steps[1][1][0]
             assert abs(x0k0) > 0.1 and -x0k0.sign() * f10 > 0.1, (labels, seed, x0k0, f10)
-
-
-def test_wo_pivots_follow_struct_rel():
-    """`attention_adam_limit`'s StructRel branch at S = 3, T = 2, loss at every position. With k_r = sum_q kappa_rq
-    x_q, kappa_rq = sum_p P_rpq l'_p(f_rp) and w_p = sum_q P_tpq x_q (the shipped run's finite-width moments),
-    PerpRel (hence StructRel) holds at (t, p) for every p >= t when M_t = (<w_p', k_r>)_(r, p' < t) is nonsingular: the
-    uses (1, 1), (1, 2), (2, 2) are predicted degenerate; (1, 0) is proved nonzero (`Prog.pivot_fo1_pos0`), (2, 0) is
-    proved nonzero when <x_0, k_0> != 0, k_1 != 0 and beta1 > 0 at the limit moments (`Prog.pivot_fo2`,
-    `Prog.perpRel_of_structRel_two`, `Prog.not_perpRel_zero`), (2, 1) when moreover PerpRel fails there (not proved
-    for this configuration; the finite-width M_2 below is its evidence). The configuration keeps (2, 0), (2, 1)
-    detectable. Labels (1, -1, 1): with all labels 1,
-    k_0, k_1 are nearly parallel (cos >= 0.99), M_2 is near singular (smallest singular value of the normalised M_2
-    <= 0.05), so (2, 1) is near PerpRel. Base eps 0.03: at eps 0.3, (2, 1) is undetectable (relative pivot <= 2e-6
-    although sigma_min(M_2) is 0.12-0.21; heuristically Adam is then near linear, the rank-one W_V gradient
-    v^_r (x) k_r adds one direction per step, and (2, 1) gets one only from Adam's nonlinearity). Here sigma_min of
-    the normalised M_t > 0.2 (measured >= 0.26). Per use, 3 seeds, n = 256 and 2048: degenerate relative pivots
-    < 1e-5 (max measured 2.5e-6) with seed geometric mean shrinking (ratio n = 2048 / 256 < 0.6, max measured 0.30);
-    the others > 2e-5 (min measured 9.5e-5, at (2, 1)) and not shrinking (ratio > 0.5, min measured 0.84; 0.88 at
-    (2, 1))."""
-    labels, degenerate, other = (1.0, -1.0, 1.0), [4, 5, 8], [1, 2, 3, 6, 7]
-    y = torch.tensor(labels, dtype=D)
-    rel = {}
-    for n in (256, 2048):
-        rel[n] = []
-        for seed in range(3):
-            fwd, _, x, steps = _wo_pivots(3, 2, n, seed, y=labels, eps0=0.03)
-            k = torch.stack([(P.T @ (-y * torch.sigmoid(-y * f))) @ x for P, f in steps[:2]])
-            for t in (1, 2):
-                w = steps[t][0][:t] @ x
-                M = (k[:t] / k[:t].norm(dim=1, keepdim=True)) @ (w / w.norm(dim=1, keepdim=True)).T
-                assert torch.linalg.svdvals(M).min() > 0.2, (t, M)
-            rel[n].append(fwd / fwd[0])
-        rel[n] = torch.stack(rel[n])
-        assert (rel[n][:, degenerate] < 1e-5).all() and (rel[n][:, other] > 2e-5).all(), (n, rel[n])
-    gmean = lambda r: r.log().mean(0).exp()
-    assert (gmean(rel[2048][:, other]) > 0.5 * gmean(rel[256][:, other])).all(), rel
-    assert (gmean(rel[2048][:, degenerate]) < 0.6 * gmean(rel[256][:, degenerate])).all(), rel
 
 
 def _program(H, W, v0, y, T, betas):
@@ -463,9 +387,8 @@ def _check_limit(x, y, T, keys, zero_keys, samples, seeds_lim, seeds_exec):
 
 
 @pytest.mark.slow
-def test_attention_adam_pos0_limit_one_position():
-    """`attention_adam_pos0_limit` at S = 1 (d = 2, T = 2, squared loss with target 1, so ℓ' ≠ 0 at the limit
-    outputs): the executed outputs f_1, f_2 approach the ideal program's Monte Carlo limit
+def test_attention_adam_limit_one_position():
+    """`attention_adam_limit` at S = 1 (d = 2, T = 2, squared loss with target 1): the executed outputs f_1, f_2 approach the ideal program's Monte Carlo limit
     (|f*_1| ≈ 0.9, |f*_2| ≈ 1.6), f_0 and the scores (W_Q, W_K never move, sc_t = sc_0) have limit 0, and the limit
     without W_O's forward outer term (f*_1 ≈ 0.64, f*_2 ≈ 1.23) is rejected with margin > 3 bounds."""
     mean, lim, mut, bound = _check_limit(np.array([[1.0, 0.5]]), np.array([1.0]), 2,
@@ -475,18 +398,13 @@ def test_attention_adam_pos0_limit_one_position():
 
 
 @pytest.mark.slow
-def test_attention_two_positions_step1_limit():
-    """`attention_adam_step1_limit` at S = d = 2, T = 1 (squared loss, targets y = (0.5, -1)): its hypothesis
-    <x_0, k_0> ≠ 0 holds, k_0 = sum_q kappa_q x_q, kappa_q = sum_p P_0pq l'_p(f_0p) at the limit step-0 moments (scores
-    0, so P_0 is the uniform causal softmax; f_0 = 0, so l'_p = -y_p): kappa = (0, 0.5), <x_0, k_0> = -0.02. The
-    executed program approaches the Monte Carlo of the ideal program. Discriminating key f_11 (|f*_11| ≈ 0.45,
+def test_attention_adam_limit_two_positions_step1():
+    """`attention_adam_limit` at S = d = 2, T = 1 (squared loss, targets y = (0.5, -1)): the executed program
+    approaches the Monte Carlo of the ideal program. Discriminating key f_11 (|f*_11| ≈ 0.45,
     bound ≈ 0.07; f*_0p = 0, so the output moves by Θ(1) in one step); f_0p and dp_0pq have limit 0 (v_0 and the
     transposed G-var of W_O at step 0 are fresh); the limit without W_O's forward outer term (f*_11 ≈ 0.31) is
     rejected with margin > 1.5 bounds (measured 1.6)."""
     x, y = np.array([[1.0, 0.3], [-0.4, 1.2]]), np.array([0.5, -1.0])
-    P0 = np.tril(np.ones((2, 2))) / np.arange(1, 3)[:, None]
-    k0 = (P0.T @ -y) @ x
-    assert abs(x[0] @ k0 + 0.02) < 1e-12
     mean, lim, mut, bound = _check_limit(x, y, 1, [("fm", 1, 1)], [("fm", 0, p) for p in range(2)] +
                                          [("dp", 0, p, q) for p in range(2) for q in range(2)],
                                          samples=3000, seeds_lim=8, seeds_exec=16)

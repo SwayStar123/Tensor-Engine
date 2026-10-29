@@ -32,8 +32,6 @@ variable (c : Cfg S d) (T : ℕ)
 /-- The limit token at p on the Gaussian row: H_p = x_p·ξ. -/
 def hTok (p : Fin S) : (Fin (K S d T) → ℝ) → ℝ := eTok S T (c.x p)
 
-lemma plx_hTok (p : Fin S) : Plx (hTok c T p) := plx_eTok S T _
-
 /-- **The W_V outer functions**: G_q,t(a) = E[Uf_t(a ⊙ H) H_q], Uf_t the accumulated Adam update of the history
     a_(r,p) H_p. -/
 lemma Ostar_fwd_t (q : Fin S) (t : ℕ) (a : Fin (t * S) → ℝ) :
@@ -64,21 +62,6 @@ def attnW (m : ℕ → ℝ) (t : ℕ) (p q : Fin S) : ℝ := causalSoftmaxRow p 
 
 /-- κ_r,q = Σ_p P_r,pq ℓ'_p(f_rp): the step-r W_V gradient at position q is κ_r,q (W_O,rᵀ v_r/√n) (times H_q). -/
 def kapW (m : ℕ → ℝ) (r : ℕ) (q : Fin S) : ℝ := ∑ p, attnW (d := d) m r p q * c.dl p (m (idx (.fm r p : Slot S d)))
-
-lemma attnW_congr {m m' : ℕ → ℝ} {e t : ℕ} (h : Agree (base S d e) m m') (ht : 7 + 10 * t < e) :
-    attnW (S := S) (d := d) m t = attnW (S := S) (d := d) m' t := by
-  funext p q
-  unfold attnW
-  congr 1
-  funext k
-  exact h.slot _ (by simp only [Slot.major]; omega)
-
-lemma kapW_congr {m m' : ℕ → ℝ} {e r : ℕ} (h : Agree (base S d e) m m') (hr : 10 + 10 * r < e) :
-    kapW c m r = kapW c m' r := by
-  funext q
-  unfold kapW
-  rw [attnW_congr h (by omega)]
-  exact sum_congr rfl fun p _ => by rw [h.slot (.fm r p) (by simp only [Slot.major]; omega)]
 
 lemma z_fm {m : ℕ → ℝ} {t : ℕ} (v : ℕ → ℝ) (p : Fin S) :
     idealZ c (Ostar c T) v m (idx (.fm t p : Slot S d)) = m (idx (.fm t p : Slot S d)) := by
@@ -132,10 +115,5 @@ lemma row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : �
   have hiu : i < u := hi.trans j.isLt
   simp only [eg, hiu, ↓reduceDIte]
   exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
-
-lemma row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
-    pRow c T u (Function.update ξ j x) j = pRow c T u ξ j + GenX.pg (pTh c T u) 0 j j * (x - ξ j) := by
-  simp only [eg, j.isLt, ↓reduceDIte]
-  exact zG_update_self _ _ _ _ _ ξ j x
 
 end TensorEngine.Programs.AttentionAdam.Prog

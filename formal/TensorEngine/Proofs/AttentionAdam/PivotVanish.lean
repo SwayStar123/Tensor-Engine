@@ -47,10 +47,6 @@ lemma emb_inj (T : ℕ) : Function.Injective fun b : Fin d => (⟨idx (.emb b : 
     have := idx_inj (congrArg Fin.val h)
     simpa using this
 
-lemma eTok_add_smul (v w : Fin d → ℝ) (r : ℝ) (ξ : Fin (K S d T) → ℝ) :
-    eTok S T (fun b => v b + r * w b) ξ = eTok S T v ξ + r * eTok S T w ξ := by
-  simp only [eTok, add_mul, sum_add_distrib, mul_sum, mul_assoc]
-
 variable {T}
 
 /-- **Projecting w onto v**: E[f(k·ξ) w·ξ] = l E[f(k·ξ) v·ξ] when w − l v ⊥ every k_i. -/
