@@ -244,10 +244,10 @@ INDEPENDENT_CONFINEMENT_RATIOS = Stated(
 # formalization")
 SPREAD_ATTENTION = Stated(
     "spread attention",
-    "attention weights are spread over the keys: K_eff = 1 / sum_k p_k^2 is Theta(keys) (score range O(1), as at init), "
-    "so the weights are ~1/keys and the softmax derivative's exponent is v - keys; sharp heads or sinks (a ln keys "
-    "lead: K_eff ~ O(1)) make these readings under-estimate, but through attend (Cov_p, bounded by its aligned reading) "
-    "score lrs hold in exponent, Adam and SGD, unless 1 - max p -> 0 (lazy)")
+    "K_eff = 1 / sum_k p_k^2 is Theta(keys) (score range O(1), as at init): weights ~1/keys, softmax derivative "
+    "exponent v - keys; with K_eff = O(1) (sharp heads, sinks) these per-entry readings under-estimate, but W_q / W_k "
+    "lrs still hold (attend reads Cov_p(ds, v), bounded by the aligned reading; Adam, SGD checked) unless 1 - max p "
+    "-> 0 (lazy)")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",

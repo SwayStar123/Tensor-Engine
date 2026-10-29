@@ -2,7 +2,8 @@
 
 1. Softmax derivative: the -keys exponent holds for a bounded score range; sharp attention (K_eff ~ O(1)) breaks the
    per-entry reading, but through attend the change is a p-covariance bounded by the aligned reading, so the W_q / W_k
-   lrs hold (Adam and SGD). Stated in `SPREAD_ATTENTION`.
+   lrs hold (Adam and SGD, 12 seeds: sharp/spread output slope separates from the sqrt(S2) alternative at 2 SE).
+   Stated in `SPREAD_ATTENTION`.
 2. Contract backward at init: the beta reading is exact for repeated content; keys and values read from one input of
    width D add T_eff / D to the query gradient's mean square. The training reading bounds it; only
    `gradient_scale=INIT` derivations emit it (stated in `Contract.assumes`).
@@ -145,7 +146,8 @@ def _attention_rules(optimizer):
 
 def _sharpen(monkeypatch, gap: float) -> None:
     """Offset key 0's score by gap * ln(visible keys) in every row of every executed softmax (scores laid out
-    (batch, queries, keys, ...))."""
+    (batch, queries, keys, ...)). The offset is a constant, not a function of any parameter: it moves p, not the
+    gradients' paths."""
     run = Softmax.run
 
     def offset(self, op, xs, w, ctx):
@@ -179,33 +181,40 @@ def _score_step(T: int, seed: int, optimizer, name: str) -> tuple[float, float, 
     return dp, dout, float(p[:, rows].pow(2).sum(2).mean())
 
 
-def _regime(optimizer, name: str, gap: float, monkeypatch) -> np.ndarray:
-    """`_score_step` at T = 64, 256, 1024 (three seeds each, averaged): rows (dp, dout, sum p^2) per T."""
+def _regime(optimizer, name: str, gap: float, monkeypatch, seeds: int) -> np.ndarray:
+    """`_score_step` per T in `_TS` and seed (paired across gaps): (T, seed, (dp, dout, sum p^2))."""
     _sharpen(monkeypatch, gap)
-    r = np.array([[_score_step(T, seed, optimizer, name) for seed in (T, T + 1, T + 2)] for T in _TS]).mean(1)
+    r = np.array([[_score_step(T, 1000 * seed + T, optimizer, name) for seed in range(seeds)] for T in _TS])
     monkeypatch.undo()
     return r
 
 
-_TS = [64, 256, 1024]
+_TS = [32, 64, 128, 256, 512, 1024]
 
 
 @pytest.mark.parametrize("optimizer,name", [(ADAM, "W_q"), (ADAM, "W_k"), (SGD, "W_q"), (SGD, "W_k")],
                          ids=["adam-W_q", "adam-W_k", "sgd-W_q", "sgd-W_k"])
 def test_sharp_attention_keeps_the_score_lrs(optimizer, name, monkeypatch):
-    """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp, sum p^2 ~0.2; saturated). Sharp/spread: the weights' change
-    grows (the per-entry rule under-estimates), the output change does not (Cov_p(ds, v) through attend), far below the
-    independent-v gain sqrt(S2 ratio) (alternative); saturated falls (lazy). Adam: output slope 0; SGD: +1/2 for both
-    regimes (its gradient sums the T positions, todo P2.13), not a softmax effect. W_v reads no softmax derivative: not a case."""
+    """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp, sum p^2 ~0.2; saturated). Delta out_i = Cov_p(Delta s_i, v)
+    <= (Var_p Delta s_i Var_p v)^1/2, and a row's gradient mass sum_k |dL/ds_ik| = E_p|g_i . (v_k - out_i)| does not grow
+    with sharpness, so neither W_q's nor W_k's step (key 0's self term q_i q_i^T included) exceeds the aligned reading
+    the lr is derived from: sharp/spread output slope 0. The alternative (Delta s independent of v) is the softmax gain
+    sqrt(S2 ratio), slope ~1/2 from the measured S2; the decision is at the midpoint, with the per-seed slopes' 2 SE.
+    The weights' change grows (the per-entry rule under-estimates); saturated falls (lazy). The spread slope (Adam 0,
+    SGD +1/2 from the positions sum) is pinned only. W_v reads no softmax derivative: not a case."""
     _, d, rules = _attention_rules(optimizer)
     assert rules[name].lr.get("seq") == 0 and "spread attention" in {s.name for s in d.stated}
-    spread, sharp, saturated = (_regime(optimizer, name, gap, monkeypatch) for gap in (0.0, 1.0, 3.0))
-    assert spread[-1, 2] < 0.01 and sharp[:, 2].min() > 0.1 and saturated[:, 2].min() > 0.99
-    assert _slope(_TS, sharp[:, 0] / spread[:, 0]) > 0.3
-    out = sharp[:, 1] / spread[:, 1]
-    assert _slope(_TS, out) < 0.3 and out[-1] < 0.5 * math.sqrt(sharp[-1, 2] / spread[-1, 2]), out
-    assert _slope(_TS, saturated[:, 1] / spread[:, 1]) < -1.25
-    assert abs(_slope(_TS, spread[:, 1]) - (0.0 if optimizer is ADAM else 0.5)) < 0.2
+    spread, sharp = (_regime(optimizer, name, gap, monkeypatch, 12) for gap in (0.0, 1.0))
+    saturated = _regime(optimizer, name, 3.0, monkeypatch, 3).mean(1)
+    assert spread[-1, :, 2].mean() < 0.01 and sharp[:, :, 2].min() > 0.1 and saturated[:, 2].min() > 0.99
+    mean_spread, mean_sharp = spread.mean(1), sharp.mean(1)
+    assert _slope(_TS, mean_sharp[:, 0] / mean_spread[:, 0]) > 0.3
+    alternative = _slope(_TS, np.sqrt(mean_sharp[:, 2] / mean_spread[:, 2]))
+    slopes = np.array([_slope(_TS, sharp[:, i, 1] / spread[:, i, 1]) for i in range(spread.shape[1])])
+    upper = slopes.mean() + 2 * slopes.std(ddof=1) / math.sqrt(len(slopes))
+    assert upper < alternative / 2, (slopes, alternative)
+    assert _slope(_TS, saturated[:, 1] / mean_spread[:, 1]) < -1.25
+    assert abs(_slope(_TS, mean_spread[:, 1]) - (0.0 if optimizer is ADAM else 0.5)) < 0.2
 
 
 # ----- 2. contract backward at init -----------------------------------------------------------------------------------
