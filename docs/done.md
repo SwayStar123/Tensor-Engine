@@ -6,7 +6,8 @@
   fp16 loss-scale windows, fixed-scale fp8 drift, MX), `accumulation` (`Primitive.accumulations`; u sqrt(K), u K and
   round-to-nearest swamping). New Lean-proved claims `sde_filtered_noise`, `sde_step_rms`, `sde_step_diffusion`; SGD's
   batch / duration lr fixed (heavy-ball gain). CPU validation in `experiments/precision_*.py` (3 seeds); paper notes
-  Higham-Mary, Connolly-Higham-Mary, MX. Not yet in `lint()`.
+  Higham-Mary, Connolly-Higham-Mary, MX. In `lint(..., precision=Precision(...))` as base-free findings
+  (stagnation, range, accumulation, rounding; unchecked where an analysis cannot run).
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and

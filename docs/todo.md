@@ -832,7 +832,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
       (Modula's manifold Muon, a tangent-space dual ascent) is open;
     - **Precision theory, open (task 16; built in `tensor_engine/precision/`, see done.md).**
-      - Wire the four analyses into `lint()` once task 9 lands (task 8's precision-range check reads `precision.range`).
+      - `lint`'s accumulation check is unchecked for a whole model when one primitive's sums are undeclared (a trainable
+        lookup's weight gradient, every primitive whose `Primitive.sums` names some): declare them, so GPT-style models
+        are checked.
       - Stagnation: batch / tokens / depth crossings are checked only on shipped transforms with synthetic gradients,
         not as stored-weight stalls on a model; the experiment uses first steps (width axis only). SGD's step-law shape
         changes with width below about 1024, so a base-width law misses by 0.01-0.02 (experiment `KNOWN_GAPS`).
@@ -874,7 +876,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - `projected_norms` does not read a `max_norm` table's radius (its columns' norm is at most the radius at every
           step), so such a table stays measured.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
-        soundness (unit-scaling gauge; precision analyses in `precision/`, lint wiring pending).
+        soundness (unit-scaling gauge; precision analyses in `precision/`, reported by `lint`).
 
 11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
     checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have

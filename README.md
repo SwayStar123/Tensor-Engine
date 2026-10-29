@@ -225,6 +225,11 @@ checked against autograd), and a traced module's parameters its forward never re
 makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
 tensors that do not learn; undetermined coefficients.
 
+`lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
+adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
+fixed scale or a shared loss scale, growing sums in a low-precision accumulator, stochastic-rounding noise outgrowing the
+batch noise. Crossing sizes need base values, in the analyses' own calls (`tensor_engine.precision`).
+
 ### Geometry and lr-free training
 
 Geometry is three independent choices (`geometry.py`):

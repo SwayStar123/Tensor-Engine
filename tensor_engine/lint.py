@@ -4,18 +4,24 @@ Sources, most severe first: a graph liveness could not execute, parameters (or s
 loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
 degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
-coefficients the theory leaves undetermined (`parameterize`).
+coefficients the theory leaves undetermined (`parameterize`); then, given a run's number formats, the precision
+analyses' findings (`precision.lint`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING
 
 from .assumptions import Assumptions
 from .calculus import ADAM
 from .exponents import ray_label
 from .sde import Undetermined
 
-KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+if TYPE_CHECKING:
+    from .precision.lint import Precision
+
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined", "stagnation", "range", "accumulation",
+         "rounding")      # by severity
 
 
 @dataclass(frozen=True)
@@ -32,13 +38,13 @@ class Finding:
 
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
-         seq: int | None = None, derivation=None) -> list[Finding]:
+         seq: int | None = None, derivation=None, precision: Precision | None = None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
     small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim overrides,
     which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
-    those sizes."""
+    those sizes. ``precision``: the run's number formats, checked against the exponents (`precision.lint`)."""
     from .parameterize import parameterize
     from .solve import derive_for
     graph = getattr(model, "graph", model)
@@ -50,6 +56,9 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     rules = parameterize(derivation, optimizer, training=training)
     found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
              *_lazy(graph, derivation), *_undetermined(rules)]
+    if precision is not None:
+        from .precision.lint import findings
+        found += findings(derivation, optimizer, training, precision)
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 

@@ -74,12 +74,12 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING,) if nearest else ())
     if not nearest:
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
-    rho, why = _gain_fraction(gain, k)
+    rho, why = gain_fraction(gain, k)
     swamping = Quantity(gain, None if base is None or rho is None else u * base ** float(rho))
     return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, None if base is None else why)
 
 
-def _gain_fraction(gain: Scale, k: Mono) -> tuple[Fraction | None, str | None]:
+def gain_fraction(gain: Scale, k: Mono) -> tuple[Fraction | None, str | None]:
     """rho with gain = rho K, which gives |result| / |term| = K0^rho at the base; else None and why."""
     if not k.powers:
         return None, "a fixed-size sum: its gain's base value is not determined by exponents"
