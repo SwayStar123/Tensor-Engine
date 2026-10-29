@@ -1,5 +1,6 @@
 """Sequence-length axis: attention averaging over T key positions (the muS observation)."""
 import pytest
+import torch
 
 from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 
@@ -47,3 +48,20 @@ def test_norm_on_attention_output_gives_unit_scale_without_laziness():
 def test_fully_correlated_values_need_no_correction():
     d = derive(attention_block("scaled", unit=True), Assumptions(value_independence="0"))
     assert d.factors["attn_scale"] == Mono() and d.lazy() == {}
+
+
+def test_attention_sequence_exponents_hold_on_the_shipped_path():
+    """GraphModel + EngineOptimizer under the beta = 1/2 coefficients: W_v / W_o init, attention output and its
+    one-step change follow the derived seq powers (finite-size slack 0.1; the pre-split coefficients give -1/4 for the
+    attention output)."""
+    from experiments.attn_seq_nonlazy import slope, stats
+    seqs = [16, 256]
+    previous = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        runs = [[stats(s, seed, 1, 1e-3, 0.5) for seed in range(2)] for s in seqs]
+    finally:
+        torch.set_default_dtype(previous)
+    for key, want in {"W_v init std": -1 / 4, "W_o init std": 1 / 2, "rms attn": -1 / 2, "d attn": -1 / 2}.items():
+        got, _ = slope(seqs, [[r[key] for r in rs] for rs in runs])
+        assert got == pytest.approx(want, abs=0.1), key
