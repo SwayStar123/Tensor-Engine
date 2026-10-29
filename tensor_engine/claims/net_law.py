@@ -9,7 +9,7 @@ from .norm_adam import EPS0_FLOOR, EPS0_HYPS
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet",
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
-                "TensorEngine.Proofs.NetLaw.MuonBatch",
+                "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -462,9 +462,8 @@ MUON_BATCH_NETWORK_LAW = Claim(
                "the iid NETWORK law: U (n × d), W (n × n), v (n) "
                "independent with iid N(0, 1) entries (`GenX.netLawD`), Muon buffer 0, trained on the batch by t ≤ T "
                "executed steps (`MuonBatch.muRunD`: μP SGD on U and v, Muon on W, from any weights). Hypotheses of "
-               "`muon_batch_dependent` (`MuonBatch.FwdCond`: a nonsingular input Gram with act injective, or "
-               "ridge-separated inputs; act, act', ℓ'_b Lipschitz, act bounded, act' never 0 and not constant, ℓ'_b "
-               "never 0 for b < B, η ≠ 0, ε0 ≥ 0, μ ≠ −1; non-vacuity: `muon_batch_witness`). Then the "
+               "`muon_batch_limit` (B ≥ 1; act, act', ℓ'_b Lipschitz; act' bounded; ε0 ≥ 0; ε0 > 0 or τ*_w > 0 for "
+               "w < T; no pivot, rank or input condition; non-vacuity: `muon_batch_witness`). Then the "
                "output on every training input converges in probability to the limit moment, and the averages of "
                "Lipschitz φ of h1, h2 on x_b and of the readout weights (`MuonBatch.trainQD`) converge to their "
                "limits. Proof: the program's "
@@ -473,10 +472,8 @@ MUON_BATCH_NETWORK_LAW = Claim(
     terms=(),
     lean_identity=muon_batch_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-  0 < C.B → §FwdCond C act dact →
-  Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
-  (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
-  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
+  0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
+  (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) →
   ∀ t ≤ C.T, ∀ b < C.B,
   (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun n => Programs.GenX.netLawD C.d n {θ | ε ≤
       |BatchLimit.netOut act """ + _MRUND + """.2.1 """ + _MRUND + """.1 """ + _MRUND + """.2.2.1 (C.x b)
@@ -491,30 +488,45 @@ MUON_BATCH_NETWORK_LAW = Claim(
 
 _M = "Programs.GenX.Muon."
 _MRUN = f"({_M}muRun μ ks act dact dl η lam ε0 θ t)"
+_MMS = f"{_M}muMomStar T μ ks ({_M}nzExec ε0) act dact dl η lam"
+_MPHI = f"{_M}muPhi T μ ks ({_M}nzExec ε0) act dact dl η lam"
+_MPSI = f"{_M}muPsi T μ ks ({_M}nzExec ε0) act dact dl η lam"
 
 MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="muon_mlp_t_steps_network_law",
-    used_by="the output limit of `muon_mlp_t_steps_limit` for the network's own iid-Gaussian initialization",
-    statement=("The output conclusion of `muon_mlp_t_steps_limit` under the iid NETWORK law: initial U (n × 2), "
-               "W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), Muon buffer 0, trained on x0 = (1, 0) by t ≤ T "
-               "executed steps (`Muon.muRun`: μP SGD on U and v, Muon on W). Same hypotheses (act, act', ℓ' "
-               "Lipschitz; act injective and bounded; act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; "
-               "μ ≠ −1). Then the output converges in probability to the limit moment f*_t. Non-vacuity (second "
-               "conjunct): tanh with the logistic loss satisfies every activation and loss hypothesis."),
+    used_by=("the output limit of `muon_mlp_t_steps_limit` and the trained averages of `muon_mlp_trained_averages` "
+             "for the network's own iid-Gaussian initialization"),
+    statement=("The output conclusion of `muon_mlp_t_steps_limit` and the conclusion of `muon_mlp_trained_averages` "
+               "under the iid NETWORK law: initial U (n × 2), W (n × n), v (n) with iid N(0, 1) entries (`netLawD 2`), "
+               "Muon buffer 0, trained on x0 = (1, 0) by t ≤ T executed steps (`Muon.muRun`: μP SGD on U and v, Muon on "
+               "W). Same hypotheses (act, act', ℓ' Lipschitz; act' bounded; ε0 ≥ 0; ε0 > 0 or τ*_w > 0 for w < T; no "
+               "pivot condition). Then the output converges in probability to the limit moment f*_t, and the averages "
+               "of Lipschitz φ of h1, h2 and of the readout weights (`Muon.trainQD`) converge to their limits. Proof: "
+               "U's second column is unused (`muRun_replace_second`), the program's first two G-vars are the Gaussian "
+               "columns of its blocks 1 and 2, and the run is measurable (`netLaw_tendsto_cols`). Non-vacuity (second "
+               "conjunct): tanh with the logistic loss satisfies every activation and loss hypothesis (ε0 > 0 needs no "
+               "condition on the limit)."),
     terms=(),
     lean_identity=f"""
 (∀ (T : ℕ) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ),
-  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
-  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
-  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →
+  (0 < ε0 ∨ ∀ w < T, 0 < {_M}tauM T μ ({_MMS}) w) →
+  ∀ t ≤ T,
+  (∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤ |Programs.GenX.netOut act {_MRUN}.2.1 {_MRUN}.1
-        {_MRUN}.2.2.1 ![1, 0] - {_M}muMomStar T μ ks ({_M}nzExec ε0) act dact dl η lam (Programs.GenX.outIdx T t)|}})
+        {_MRUN}.2.2.1 ![1, 0] - {_MMS} (Programs.GenX.outIdx T t)|}})
+      Filter.atTop (nhds 0)) ∧
+  ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤
+        |(∑ i, φ ({_M}trainQD μ ks act dact dl η lam ε0 θ k t i)) / n
+          - ∫ ξ, φ ({_M}trainM T μ ks ({_M}nzExec ε0) act dact dl η lam k t
+              (Programs.eg (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) ({_MPHI})
+                (Programs.GenX.tK T) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+                  ({_MPHI}) ({_MPSI}) (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ)) ({_MMS}))
+            ∂(Programs.stdPi (Programs.GenX.tK T))|}})
       Filter.atTop (nhds 0)) ∧
 (Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
-  Programs.GenX.Lip Programs.GenX.dlogistic ∧ Function.Injective Real.tanh ∧ (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧
-  (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧ (∀ f, Programs.GenX.dlogistic f ≠ 0) ∧
-  (∃ B : ℝ, ∀ x, |Real.tanh x| ≤ B))
+  Programs.GenX.Lip Programs.GenX.dlogistic ∧ (∃ B : ℝ, ∀ x, |1 - Real.tanh x ^ 2| ≤ B))
 """,
 )
 
@@ -545,6 +557,47 @@ NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_AP = "Programs.AttentionAdam.Prog"
+_ANET = f"({_AP}.netRun c θ t).weights ({_AP}.attnTok c.x θ)"
+
+
+def _attn_tends(obs: str, lim: str) -> str:
+    """Convergence in probability under the iid attention law."""
+    return (f"Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {{θ | ε ≤ |{obs}\n      - {lim}|}}) "
+            "Filter.atTop (nhds 0)")
+
+
+ATTENTION_ADAM_NETWORK_LAW = Claim(
+    name="attention_adam_network_law",
+    used_by="the limits of `attention_adam_limit` and `attention_adam_avg_limit` for the network's own iid init",
+    statement=("The conclusions of `attention_adam_limit` and `attention_adam_avg_limit` under the iid NETWORK "
+               "law: W_Q, W_K, W_V, W_O (n × n), the embedding U (n × d; tokens H_p = Σ_c x_pc u_c, "
+               "`AttentionAdam.Prog.attnTok`) and the readout v (n) independent with iid N(0, 1) entries "
+               "(`GenX.attnLawD`) and zero Adam moments, trained by t ≤ T steps of the same μP Adam run "
+               "(`AttentionAdam.Prog.netRun`). Same hypothesis (`Prog.Reg c`; no pivot condition). Then the outputs, "
+               "scores and attention weights (t ≤ T) and attendBackP (t < T) converge in probability to their limits, "
+               "and every degree-1 pseudo-Lipschitz average of the fields (`Prog.fldW`: Q, K, V, A, Y, v, and n "
+               "times the backward signals for t < T) converges to its expectation over the limit rows."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S d : ℕ}} (c : {_AP}.Cfg S d) (T : ℕ), {_AP}.Reg c →
+  (∀ t ≤ T,
+    (∀ p, ∀ ε : ℝ, 0 < ε → {_attn_tends(f"Programs.AttnNet.nF {_ANET} p", f"{_AP}.momLim c T (.fm t p)")}) ∧
+    (∀ p q, ∀ ε : ℝ, 0 < ε →
+      {_attn_tends(f"Programs.AttnNet.nSc {_ANET} p q", f"{_AP}.momLim c T (.sc t p q)")}) ∧
+    (∀ p q, ∀ ε : ℝ, 0 < ε → {_attn_tends(f"Programs.AttnNet.nP {_ANET} p q",
+      f"Ops.causalSoftmaxRow p (fun k => {_AP}.momLim c T (.sc t p k)) q")}) ∧
+    (t < T → ∀ p q, ∀ ε : ℝ, 0 < ε →
+      {_attn_tends(f"Programs.AttnNet.bPm c.dl {_ANET} p q", f"{_AP}.momLim c T (.dp t p q)")})) ∧
+  ∀ {{D : ℕ}} (sel : Fin D → {_AP}.Fld × ℕ × Fin S), (∀ k, (sel k).1.InRange T (sel k).2.1) →
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {{θ | ε ≤ |(∑ i, f fun k =>
+        {_AP}.fldW c ({_AP}.netRun c θ (sel k).2.1).weights ({_AP}.attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n
+      - ∫ ξ, f (fun k => {_AP}.fldR c (sel k).1 (sel k).2.1 (sel k).2.2 ({_AP}.uStar c T ({_AP}.Ostar c T) ξ)
+        ({_AP}.zStar c T ({_AP}.Ostar c T) ξ)) ∂(Programs.stdPi ({_AP}.K S d T))|}}) Filter.atTop (nhds 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NETWORK_UNUSED_INPUT_COLUMN,
     NETWORK_UNUSED_INPUT_COLUMN_RUN,
@@ -567,5 +620,6 @@ CLAIMS: tuple[Claim, ...] = (
     MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
+    ATTENTION_ADAM_NETWORK_LAW,
 )
 __all__ = claim_exports(globals())

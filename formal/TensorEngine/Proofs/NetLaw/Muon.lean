@@ -1,6 +1,7 @@
-/- The iid network law for T executed Muon steps (`GenX.Muon`, μP SGD on U and v): the output limit of
-   `muon_mlp_t_steps_limit` holds when U (n × 2), W (n × n), v (n) have iid N(0, 1) entries and the Muon buffer starts
-   at 0 (`netLawD 2`), not only when they are read from the program's arrays (`muState`).
+/- The iid network law for T executed Muon steps (`GenX.Muon`, μP SGD on U and v): the output and trained-quantity
+   limits of `muon_mlp_t_steps_limit` and `muon_mlp_trained_averages` hold when U (n × 2), W (n × n), v (n) have iid
+   N(0, 1) entries and the Muon buffer starts at 0 (`netLawD 2`), not only when they are read from the program's
+   arrays (`muState`).
 
    * `muRun`: the executed training from any initial weights; `muState` is `muRun` from the program's arrays;
    * U's second column is unused (x0 = (1, 0)): replacing it changes nothing else (`muRun_replace_second`);
@@ -8,7 +9,8 @@
    * the run is measurable in the weights (`measurable_muRun`; Newton–Schulz is a polynomial map after the
      Frobenius normalisation); then `netLaw_tendsto_cols`. -/
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.Programs.Muon.TauPos
+import TensorEngine.Proofs.Programs.Muon.FrozenLimit
+import TensorEngine.Proofs.Programs.Muon.Pivots
 
 open MeasureTheory Filter Topology Finset
 
@@ -150,17 +152,34 @@ lemma muRw_eq_gaussianColumn (T : ℕ) (Ws : Idx (tK T + 1) n → ℝ) :
     rw [muG_col T μ ks (nzExec ε0) act dact dl η lam Ws (show 1 < tK T by have := tK_ge T; omega) i]
     simp [tTr, tMat_one, muPhi_lt_two, gaussianColumn]
 
+/-- The trained quantities of the run from any weights (those of `trainQ`). -/
+def trainQD (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (k : Fin 3) (t : ℕ) (i : Fin n) : ℝ :=
+  ![netH1 (muRun μ ks act dact dl η lam ε0 θ t).1 ![1, 0] i,
+    netH2 act (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1 ![1, 0] i,
+    (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 i] k
+
+lemma trainQD_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (z : Fin n → ℝ)
+    (k : Fin 3) (t : ℕ) (i : Fin n) :
+    trainQD μ ks act dact dl η lam ε0 (replaceSecond θ.1 z, θ.2) k t i = trainQD μ ks act dact dl η lam ε0 θ k t i := by
+  obtain ⟨hrest, hU⟩ := muRun_replace_second μ ks act dact dl η lam ε0 θ z t
+  fin_cases k <;> simp [trainQD, hU, congrArg (fun p => p.1) hrest, congrArg (fun p => p.2.1) hrest, netH2,
+    netH1_replace_second]
+
+variable {μ ks act dact dl η lam ε0}
+
+variable {B : ℝ} (ha : Lip act) (hd : Lip dact) (hdB : ∀ x, |dact x| ≤ B) (hl : Lip dl) (hε : 0 ≤ ε0) {T : ℕ}
+  (hτ : 0 < ε0 ∨ ∀ w < T, 0 < tauM T μ (muMomStar T μ ks (nzExec ε0) act dact dl η lam) w)
+include ha hd hdB hl hε hτ
+
 /-- **iid network law: the executed output after t ≤ T Muon steps converges in probability** to the limit moment
-    f*_t when U, W, v have iid N(0, 1) entries (`netLawD 2`), under the hypotheses of `muon_exec_limit_full`. -/
-theorem muon_out_limit_netLaw {T : ℕ} (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hε : 0 ≤ ε0) (hη : η ≠ 0)
-    (hinj : Function.Injective act) (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2)
-    (hdl : ∀ f, dl f ≠ 0) (hbd : ∃ B, ∀ x, |act x| ≤ B) (hμ : μ ≠ -1) {t : ℕ} (ht : t ≤ T) :
+    f*_t when U, W, v have iid N(0, 1) entries (`netLawD 2`), under the hypotheses of `muon_frozen_limit`. -/
+theorem muon_out_limit_netLaw {t : ℕ} (ht : t ≤ T) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤ |netOut act
         (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1
         (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]
       - muMomStar T μ ks (nzExec ε0) act dact dl η lam (outIdx T t)|}) atTop (𝓝 0) := by
   have h3 := three_lt_tK T
-  have hlim := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ).2.2.2 t ht
+  have hlim := (muon_frozen_limit ha hd hdB hl hε hτ).2.2 t ht
   refine netLaw_tendsto_cols h3
     (fun n θ => netOut act (muRun μ ks act dact dl η lam ε0 θ t).2.1 (muRun μ ks act dact dl η lam ε0 θ t).1
       (muRun μ ks act dact dl η lam ε0 θ t).2.2.1 ![1, 0]) (fun n => ?_) (fun n θ z => ?_)
@@ -176,6 +195,32 @@ theorem muon_out_limit_netLaw {T : ℕ} (ha : Lip act) (hd : Lip dact) (hl : Lip
     simp only [hU, congrArg (fun p => p.1) hrest, congrArg (fun p => p.2.1) hrest, netOut_replace_second]
   · refine fun ε hε => (hlim ε hε).congr fun n => ?_
     simp only [muState_eq_muRun]
+    rfl
+
+/-- **iid network law: the trained-quantity averages of T Muon steps converge in probability** (`trained_avg_limit`
+    from iid N(0, 1) weights and buffer 0). -/
+theorem muon_avg_netLaw {t : ℕ} (ht : t ≤ T) (k : Fin 3) {φ : ℝ → ℝ} (hφ : Lip φ) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤
+      |(∑ i, φ (trainQD μ ks act dact dl η lam ε0 θ k t i)) / n
+        - ∫ ξ, φ (trainM T μ ks (nzExec ε0) act dact dl η lam k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
+            (muPhi T μ ks (nzExec ε0) act dact dl η lam) (tK T)
+            (thetaStarG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks (nzExec ε0) act dact dl η lam)
+              (muPsi T μ ks (nzExec ε0) act dact dl η lam) (tK T) (tK T)) ξ))
+            (muMomStar T μ ks (nzExec ε0) act dact dl η lam)) ∂(Programs.stdPi (tK T))|}) atTop (𝓝 0) := by
+  have h3 := three_lt_tK T
+  have hlim := trained_avg_limit ha hd hdB hl hε hτ ht k hφ
+  refine netLaw_tendsto_cols h3 (fun n θ => (∑ i, φ (trainQD μ ks act dact dl η lam ε0 θ k t i)) / n) (fun n => ?_)
+    (fun n θ z => by simp only [trainQD_replace_second])
+    (fun n Ws i k => muRw T μ ks (nzExec ε0) act dact dl η lam Ws i k)
+    (fun n Ws => (muRw_eq_gaussianColumn μ ks act dact dl η lam ε0 T Ws).1)
+    (fun n Ws => (muRw_eq_gaussianColumn μ ks act dact dl η lam ε0 T Ws).2) ?_
+  · have hm := measurable_muRun μ ks act dact dl η lam ε0 (n := n) ha.continuous hd.continuous hl.continuous t
+    have ha' := ha.continuous.measurable
+    have hp := hφ.continuous.measurable
+    refine (Finset.measurable_sum _ fun i _ => hp.comp ?_).div_const _
+    fin_cases k <;> simp only [trainQD, netH2, netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum] <;> fun_prop
+  · refine fun ε hε => (hlim ε hε).congr fun n => ?_
+    simp only [trainQ, trainQD, muState_eq_muRun]
     rfl
 
 end TensorEngine.Programs.GenX.Muon

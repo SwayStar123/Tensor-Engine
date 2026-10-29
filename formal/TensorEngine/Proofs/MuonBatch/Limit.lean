@@ -238,7 +238,7 @@ lemma exec_clip_event (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ b,
       ∀ b < C.lay.tK, muMo C μ ks (nzExec ε0) act dact dl η lam Ws b
         = muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws b := by
     intro n Ws hWs
-    refine Muon.gvarsT_moment_congr C.lay.tMat C.lay.tTr (fun _ => 1) _ _ _ _ C.lay.tK Ws fun k hk u => ?_
+    refine gvarsT_moment_congr C.lay.tMat C.lay.tTr (fun _ => 1) _ _ _ _ C.lay.tK Ws fun k hk u => ?_
     have hc : ∀ w < C.lay.stepOf k / C.B,
         coreB C μ ks (nzClip κ ε0) (eg fun b : Fin k => muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws b) w
           = coreB C μ ks (nzExec ε0) (eg fun b : Fin k => muMo C μ ks (nzClip κ ε0) act dact dl η lam Ws b) w := by

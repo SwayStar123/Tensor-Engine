@@ -203,9 +203,8 @@ RESIDUAL_T_STEPS_LIMIT = Claim(
         "probability to the limit moment `momStar … (iO t)`. Width n → ∞ at FIXED depth L and fixed c, η's (depth "
         "statements are about this limit's dependence on L, not a double limit). Proof: the program's inputs are mean-"
         "square stable at every moment vector (`msStab_val`, `msStab_rPhi`, by induction over (step, slot): sums, "
-        "Lipschitz compositions, moment-continuous coefficients, products with the bounded act'), its moment "
-        "nonlinearity is jointly pseudo-Lipschitz (`plx_val`, `jointPL_rPsi`), so the NETSOR⊤+ master theorem for stable "
-        "programs (`netsor_moment_master_stable`) applies; (3) is (2) with `residual_t_steps_executed` (the output is a "
+        "Lipschitz compositions, moment-continuous coefficients, products with the bounded act'), and its moment nonlinearity has stable averages (`avgStab_rPsi`), so the "
+        "NETSOR⊤+ master theorem for stable programs (`netsor_moment_master_stable`) applies; (3) is (2) with `residual_t_steps_executed` (the output is a "
         "moment). Gaussian weights, square blocks, no rate, no explicit limit value (the limit row map is the abstract "
         "TP4 one); depth-uniformity of the limit is `residual_step_depth_uniform`. Witness: tanh and the logistic loss "
         "meet every hypothesis (`tanh_logistic_regular`), for every L and T."),

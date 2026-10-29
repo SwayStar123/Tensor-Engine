@@ -1,13 +1,12 @@
 /- The limit of T executed batch Muon steps with the clip internal to the proof, and nondegeneracy.
 
    Inside the proof κ is any positive number below every τ*_w (w < T, `tau_exec_pos`): the clipped program
-   (normalisation 1/(√max(τ, κ) + ε0)) then has the same limit as the executed one (`thetaStarG_congr`: the two agree
+   (normalisation 1/(√max(τ, κ) + ε0)) then has the same limit as the executed one (`thetaStarG_congr_at`: the two agree
    at the limit moments), it is nondegenerate (`mu_nonDegenerate`), and `muon_exec_limit` transfers its limit to the
    executed program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Limit
 import TensorEngine.Proofs.MuonBatch.Pivots
-import TensorEngine.Proofs.Programs.Muon.LimCongr
 
 set_option linter.deprecated false
 
@@ -18,7 +17,7 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open Limits (PseudoLipschitz)
-open TensorEngine.Programs.GenX.Muon (nzExec nzClip lip_nzClip thetaStarG_congr)
+open TensorEngine.Programs.GenX.Muon (nzExec nzClip lip_nzClip)
 
 section Nondeg
 
@@ -114,7 +113,7 @@ lemma theta_clip_eq (hB : 0 < C.B) (κ : ℝ) {k : ℕ} (hk : k ≤ C.lay.tK)
         (muPsi C μ ks (nzClip κ ε0) act dact dl η lam) C.lay.tK k
       = thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzExec ε0) act dact dl η lam)
         (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK k :=
-  thetaStarG_congr C.lay.tMat C.lay.tTr (fun _ => 1) C.lay.tK k fun a ha u =>
+  thetaStarG_congr_at C.lay.tMat C.lay.tTr (fun _ => 1) C.lay.tK k fun a ha u =>
     clip_agree hB κ (lt_of_lt_of_le ha hk) (hc a ha) u
 
 lemma zG_clip_eq (hB : 0 < C.B) (κ : ℝ) {k : ℕ} (hk : k ≤ C.lay.tK)
@@ -126,7 +125,7 @@ lemma zG_clip_eq (hB : 0 < C.B) (κ : ℝ) {k : ℕ} (hk : k ≤ C.lay.tK)
         (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks (nzExec ε0) act dact dl η lam)
           (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK k) := by
   rw [theta_clip_eq hB κ hk hc]
-  refine (Muon.zG_congr_phi C.lay.tMat C.lay.tTr (fun _ => 1) _ fun a ha u => ?_).symm
+  refine (zG_congr_phi C.lay.tMat C.lay.tTr (fun _ => 1) _ fun a ha u => ?_).symm
   have hm : (fun b : Fin a => pg (thetaStarG C.lay.tMat C.lay.tTr (fun _ => 1)
       (muPhi C μ ks (nzExec ε0) act dact dl η lam) (muPsi C μ ks (nzExec ε0) act dact dl η lam) C.lay.tK k) 4 b b)
       = ME a := funext fun b => pg_thetaStarGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) _ _ ha.le 4 b.isLt b.isLt

@@ -8,7 +8,7 @@ import math
 
 import torch
 
-from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW,
+from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ATTENTION_ADAM_NETWORK_LAW,
                                   ADAM_BATCH_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   MUON_BATCH_NETWORK_LAW,
@@ -52,6 +52,9 @@ def test_claims_registered():
         assert "Programs.GenX.netLawD 2 n" in claim.lean_identity
     for claim in d_column:
         assert "Programs.GenX.netLawD" in claim.lean_identity and "Programs.matsLaw" not in claim.lean_identity
+    assert ATTENTION_ADAM_NETWORK_LAW in AREAS["NetLaw"].CLAIMS
+    assert "Programs.GenX.attnLawD" in ATTENTION_ADAM_NETWORK_LAW.lean_identity
+    assert "Programs.matsLaw" not in ATTENTION_ADAM_NETWORK_LAW.lean_identity
 
 
 def test_adam_run_from_iid_weights_is_the_shipped_optimizer():

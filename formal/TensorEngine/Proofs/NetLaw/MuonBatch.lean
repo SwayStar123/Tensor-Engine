@@ -83,17 +83,16 @@ variable {C μ ks act dact dl η lam ε0}
 
 /-- **iid network law: the executed outputs of T batch Muon steps converge in probability** to the limit moments, on
     every training input, from iid N(0, 1) weights (`netLawD`) and buffer 0, under the hypotheses of
-    `muon_exec_limit_full`. -/
-theorem muon_batch_out_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hε : 0 ≤ ε0) (hB : 0 < C.B)
-    (hin : FwdCond C act dact) (hη : η ≠ 0) (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0)
-    (hbd : ∃ B, ∀ x, |act x| ≤ B) (hμ : μ ≠ -1) {t : ℕ} (ht : t ≤ C.T) {b : ℕ} (hb : b < C.B) :
+    `muon_frozen_limit`. -/
+theorem muon_batch_out_netLaw (ha : Lip act) (hd : Lip dact) {Bd : ℝ} (hdB : ∀ x, |dact x| ≤ Bd) (hl : ∀ b, Lip (dl b))
+    (hε : 0 ≤ ε0) (hτ : 0 < ε0 ∨ ∀ w < C.T, 0 < tauB C μ (muMomStar C μ ks (nzExec ε0) act dact dl η lam) w)
+    (hB : 0 < C.B) {t : ℕ} (ht : t ≤ C.T) {b : ℕ} (hb : b < C.B) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD C.d n {θ | ε ≤
       |BatchLimit.netOut act (muRunD C μ ks act dact dl η lam ε0 θ t).2.1 (muRunD C μ ks act dact dl η lam ε0 θ t).1
           (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 (C.x b)
         - muMomStar C μ ks (nzExec ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b))|}) atTop (𝓝 0) := by
   have hK' := d_lt_tK C
-  have h := (muon_exec_limit_full (ks := ks) (lam := lam) ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ).2.2.2
-    t ht b hb
+  have h := (muon_frozen_limit ha hd hdB hl hε hτ hB).2.2 t ht b hb
   refine netLawD_tendsto_std hK'
     (fun n θ => BatchLimit.netOut act (muRunD C μ ks act dact dl η lam ε0 θ t).2.1
       (muRunD C μ ks act dact dl η lam ε0 θ t).1 (muRunD C μ ks act dact dl η lam ε0 θ t).2.2.1 (C.x b))
@@ -106,9 +105,9 @@ theorem muon_batch_out_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (d
 
 /-- **iid network law: the trained-quantity averages of T batch Muon steps converge in probability**
     (`trained_avg_limit` from iid N(0, 1) weights and buffer 0). -/
-theorem muon_batch_avg_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hε : 0 ≤ ε0) (hB : 0 < C.B)
-    (hin : FwdCond C act dact) (hη : η ≠ 0) (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2)
-    (hdl : ∀ b < C.B, ∀ f, dl b f ≠ 0) (hbd : ∃ B, ∀ x, |act x| ≤ B) (hμ : μ ≠ -1) {t : ℕ} (ht : t ≤ C.T) {b : ℕ}
+theorem muon_batch_avg_netLaw (ha : Lip act) (hd : Lip dact) {Bd : ℝ} (hdB : ∀ x, |dact x| ≤ Bd) (hl : ∀ b, Lip (dl b))
+    (hε : 0 ≤ ε0) (hτ : 0 < ε0 ∨ ∀ w < C.T, 0 < tauB C μ (muMomStar C μ ks (nzExec ε0) act dact dl η lam) w)
+    (hB : 0 < C.B) {t : ℕ} (ht : t ≤ C.T) {b : ℕ}
     (hb : b < C.B) (k : Fin 3) {φ : ℝ → ℝ} (hφ : Lip φ) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD C.d n {θ | ε ≤
       |(∑ i, φ (trainQD C μ ks act dact dl η lam ε0 θ k t b i)) / n
@@ -127,6 +126,6 @@ theorem muon_batch_avg_netLaw (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (d
     fin_cases k <;> simp only [trainQD, BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum] <;>
       fun_prop
   · simpa only [trainQ, trainQD, muState_eq] using
-      trained_avg_limit ha hd hl hε hB hin hη hdact hdact2 hdl hbd hμ ht hb k hφ
+      trained_avg_limit ha hd hdB hl hε hτ hB ht hb k hφ
 
 end TensorEngine.Programs.GenX.MuonBatch

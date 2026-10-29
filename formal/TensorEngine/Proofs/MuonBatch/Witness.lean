@@ -1,7 +1,7 @@
-/- Non-vacuity of `muon_batch_limit`: for every number of steps T and every batch size B ≥ 1 there is a configuration
+/- Non-vacuity of `muon_batch_pivots`: for every number of steps T and every batch size B ≥ 1 there is a configuration
    (the B standard basis vectors of ℝ^B as inputs: Gram matrix = identity) whose Gram matrix is nonsingular, and tanh
-   with the logistic loss satisfies the activation hypotheses (round 2's `tanh_logistic_hyps`, `tanh_logistic_T_hyps`).
-   Non-vacuity of `muon_batch_dependent`: d = 1 and the inputs x_b = (b + 1) for every B (`depCfg`). -/
+   with the logistic loss satisfies the activation hypotheses (round 2's `tanh_logistic_hyps`, `tanh_logistic_T_hyps`);
+   for its RidgeSep branch, d = 1 and the inputs x_b = (b + 1) for every B (`depCfg`). -/
 import TensorEngine.Proofs.AdamBatch.Ridge
 import TensorEngine.Proofs.MuonBatch.Defs
 

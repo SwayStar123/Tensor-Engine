@@ -122,8 +122,7 @@ BATCH_MLP_T_STEPS_FREE = Claim(
                "parameters). Proof: the recursively defined inputs h1_s, h2_s, v_s, δh2_s and the moments are "
                "mean-square stable at every moment vector (`BatchLimit.Cfg.msStab_tPhi`, `avgStab_tPsi`, by "
                "induction over the sub-steps: sums of Lipschitz compositions, continuous coefficients times a "
-               "bounded stable factor), the moments are jointly pseudo-Lipschitz (`jointPL_tPsi`), so "
-               "`netsor_moment_master_stable` applies. Restricted to test functions of degree 1 (|f(u) − f(u')| ≤ "
+               "bounded stable factor), so `netsor_moment_master_stable` applies. Restricted to test functions of degree 1 (|f(u) − f(u')| ≤ "
                "L (1 + ‖u‖ + ‖u'‖) ‖u − u'‖). Gaussian weights, square n × n matrices; no rate."),
     terms=(),
     lean_identity="""
@@ -176,7 +175,7 @@ BATCH_MLP_TRAINED_AVERAGES = Claim(
                "`Programs.GenX.zG K θ*`, ξ ~ N(0, I_K)) and the limit moments m* = `Cfg.mStar` (= `Cfg.momLim`). "
                "Proof: the executed quantities are exactly h1F, h2F, vF of the program's rows and moments "
                "(`batch_mlp_t_steps_executed`); these are mean-square stable (`msStab_h1F` etc.), so "
-               "φ ∘ (h1F, h2F, vF) has stable averages, and `BatchLimit.master_frozen_avg` (the proof of "
+               "φ ∘ (h1F, h2F, vF) has stable averages, and `GenX.master_frozen_avg` (the proof of "
                "`netsor_moment_master_stable`, ending with `AvgStab` of this nonlinearity applied to the frozen "
                "program's rows, whose master theorem holds for every pseudo-Lipschitz test function) gives the limit. "
                "Why not a degree-1 pseudo-Lipschitz test of the G-vars: h1F etc. also read the (random) moments, and "

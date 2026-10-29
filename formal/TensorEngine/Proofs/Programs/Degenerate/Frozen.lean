@@ -5,15 +5,18 @@
    hence rank stable (`rankStableG_of_momentFree`), so its master theorem holds at every stage (`good_frozen`); and
    F has the SAME limit as the original program P (`thetaStar_frozen`: the limit parameters coincide, since P's
    limit row map reads the moments from the limit parameters, which are m*). P and F run on the same matrices; if
-   along F's arrays the inputs are mean-square stable (`StabAlong`), the moments have stable averages
-   (`AvgStabAlong`) and F's moment averages converge, the program stability theorem (`Stab.gvars_msClose'`,
-   operator-norm bound discharged) keeps every G-var of P within o(1) of F's in mean square, by induction over
-   instructions with the moments (`frozen_close`); test averages of degree 1 transfer (`Stab.avg_limit_transfer`).
-   `MsStab` / `AvgStab` give the stability along every good array, and F's arrays are good. -/
+   the inputs are stable along F's arrays (`StabAlong`), the moments have stable averages (`AvgStabAlong`) and F's
+   moment averages converge, the program stability theorem (`Stab.gvars_msClose'`, operator-norm bound discharged)
+   keeps every G-var of P within o(1) of F's in mean square, by induction over instructions with the moments
+   (`frozen_close`); test averages of degree 1 transfer (`Stab.avg_limit_transfer`). `MsStab` / `AvgStab` give the
+   stability along every good array, and F's arrays are good (`frozen_close_stab`). The moment maps need no joint
+   regularity: F's G-vars read ψ only through inputs that ignore it, so F is also the frozen program of ψ frozen at m*
+   (`psiFrozen`), which is jointly pseudo-Lipschitz when each ψ_b(m*; ·) is (`good_frozen`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.Programs.General.X.MCalc
+import TensorEngine.Proofs.Programs.General.X.Congr
 import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -140,23 +143,64 @@ theorem thetaStar_frozen : ∀ k, k ≤ K →
 
 end SameLimit
 
+/-! ### Freezing the moment maps -/
+
+section FrozenPsi
+
+variable {K : ℕ}
+
+/-- The frozen moment maps (horizon K): ψ_b at the limit moments. -/
+def psiFrozen (K : ℕ) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun b _ u =>
+  if b ≤ K then ψ b (fun c : Fin b => momStar mat tr σ φ ψ K c) u else 0
+
+lemma thetaStar_psiFrozen {k : ℕ} (hk : k ≤ K) :
+    thetaStarG mat tr σ φ (psiFrozen mat tr σ φ ψ K) K k = thetaStarG mat tr σ φ ψ K k :=
+  thetaStarG_congr_at mat tr σ K k fun a ha u => ⟨rfl, by
+    have hm : (fun b : Fin a => pg (thetaStarG mat tr σ φ ψ K a) 4 b b) = fun b : Fin a => momStar mat tr σ φ ψ K b :=
+      funext fun b => pg_star4_eq mat tr σ φ ψ b.isLt
+    rw [hm]
+    simp only [psiFrozen, if_pos (ha.trans_le hk).le]⟩
+
+lemma momStar_psiFrozen {b : ℕ} (hb : b ≤ K) :
+    momStar mat tr σ φ (psiFrozen mat tr σ φ ψ K) K b = momStar mat tr σ φ ψ K b := by
+  have hm : (fun c : Fin b => pg (thetaStarG mat tr σ φ ψ K b) 4 c c) = fun c : Fin b => momStar mat tr σ φ ψ K c :=
+    funext fun c => pg_star4_eq mat tr σ φ ψ c.isLt
+  unfold momStar
+  rw [thetaStar_psiFrozen mat tr σ φ ψ hb, hm]
+  simp only [psiFrozen, if_pos hb]
+
+lemma phiFrozen_psiFrozen : phiFrozen mat tr σ φ (psiFrozen mat tr σ φ ψ K) K = phiFrozen mat tr σ φ ψ K := by
+  funext a m u
+  unfold phiFrozen
+  split_ifs with ha
+  · simp only [momStar_psiFrozen mat tr σ φ ψ (Nat.lt_trans (Fin.isLt _) ha).le]
+  · rfl
+
+end FrozenPsi
+
 /-! ### The frozen program obeys the master theorem at every stage -/
 
 variable {φ ψ}
 
+/-- A map pseudo-Lipschitz in the row where it is not 0, and independent of the moments, is jointly
+    pseudo-Lipschitz. -/
+lemma jointPL_of_pl {P : ℕ → Prop} [DecidablePred P] {g : (k : ℕ) → (Fin k → ℝ) → ℝ}
+    (h : ∀ a, P a → ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (g a) L p) :
+    JointPL fun a (_ : Fin a → ℝ) u => if P a then g a u else 0 := by
+  intro a
+  by_cases ha : P a
+  · obtain ⟨L, p, h⟩ := h a ha
+    have : Plx fun v : Fin (a + a) → ℝ => g a (fun c => v (Fin.natAdd a c)) :=
+      LocPL.comp_pl h (F := fun c _ v => v (Fin.natAdd a c)) fun c => plx_coord _
+    obtain ⟨L', p', h'⟩ := this.pl
+    exact ⟨L', p', fun u v => by simpa only [jointPL_apply, if_pos ha] using h' u v⟩
+  · exact ⟨0, 0, fun u v => by simp [ha]⟩
+
 /-- A program pseudo-Lipschitz in the row at the limit moments freezes to a jointly pseudo-Lipschitz program. -/
 lemma jointPL_phiFrozen_of_pl {K : ℕ}
     (h : ∀ a < K, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)) L p) :
-    JointPL (phiFrozen mat tr σ φ ψ K) := by
-  intro a
-  by_cases ha : a < K
-  · obtain ⟨L, p, h⟩ := h a ha
-    have : Plx fun v : Fin (a + a) → ℝ => φ a (fun c : Fin a => momStar mat tr σ φ ψ K c)
-        (fun c => v (Fin.natAdd a c)) :=
-      LocPL.comp_pl h (F := fun c _ v => v (Fin.natAdd a c)) fun c => plx_coord _
-    obtain ⟨L', p', h'⟩ := this.pl
-    exact ⟨L', p', fun u v => by simpa only [phiFrozen, if_pos ha] using h' u v⟩
-  · exact ⟨0, 0, fun u v => by simp [phiFrozen, ha]⟩
+    JointPL (phiFrozen mat tr σ φ ψ K) :=
+  jointPL_of_pl (P := (· < K)) h
 
 lemma jointPL_phiFrozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c)) :
     JointPL (phiFrozen mat tr σ φ ψ K) :=
@@ -200,11 +244,19 @@ theorem good_frozen_of_jointPL (hψ : JointPL ψ) {K : ℕ} (hφF : JointPL (phi
     rw [hT, hZ] at h
     exact h
 
-theorem good_frozen (hψ : JointPL ψ) {K : ℕ}
-    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c)) {k : ℕ} (hk : k ≤ K) :
+/-- The frozen program obeys the master theorem at every stage, for stable inputs and moment maps
+    pseudo-Lipschitz in the row at the limit moments (no joint regularity in the moments). -/
+theorem good_frozen {K : ℕ} (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) {k : ℕ} (hk : k ≤ K) :
     Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
-      (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) :=
-  good_frozen_of_jointPL mat tr σ hψ (jointPL_phiFrozen mat tr σ hφS) hk
+      (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) := by
+  have hψF : JointPL (psiFrozen mat tr σ φ ψ K) := jointPL_of_pl (P := (· ≤ K)) fun b hb => (hψS b hb).1
+  have hφF : JointPL (phiFrozen mat tr σ φ (psiFrozen mat tr σ φ ψ K) K) := by
+    rw [phiFrozen_psiFrozen]
+    exact jointPL_phiFrozen mat tr σ hφS
+  have h := good_frozen_of_jointPL mat tr σ hψF hφF hk
+  rw [phiFrozen_psiFrozen, thetaStar_psiFrozen mat tr σ φ ψ hk] at h
+  exact h
 
 /-! ### Closeness to the frozen program -/
 
@@ -295,11 +347,25 @@ lemma frozen_mom_lln {K b : ℕ}
   funext c
   exact (pg_star4_eq mat tr σ φ ψ c.isLt).symm
 
+/-- `frozen_close` for stable nonlinearities: the frozen arrays are good, so the stability along them holds. -/
+lemma frozen_close_stab {K : ℕ}
+    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
+    (∀ c : Fin K, Stab.MsToZero (fun n Ws i =>
+      gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i c - gvarsT mat tr (xM σ φ ψ) n K Ws i c)) ∧
+    ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b)
+      (momStar mat tr σ φ ψ K b) :=
+  frozen_close mat tr σ
+    (fun b hb => frozen_mom_lln mat tr σ (good_frozen mat tr σ hφS hψS hb)
+      (LocPL.of_pl (hψS b hb).1.choose_spec.choose_spec))
+    (fun k hk => (hφS k hk).2 _ _ (good_frozen mat tr σ hφS hψS hk.le))
+    fun b hb => (hψS b hb).2 _ _ (good_frozen mat tr σ hφS hψS hb)
+
 /-! ### The main theorem -/
 
 /-- **Master theorem for NETSOR⊤+ with mean-square stable nonlinearities, no rank hypothesis.** Test functions of
     degree 1 (pseudo-Lipschitz with p = 1) and every moment. -/
-theorem netsorGenM_master_frozen (hψ : JointPL ψ) {K : ℕ}
+theorem netsorGenM_master_frozen {K : ℕ}
     (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
     (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
@@ -308,14 +374,120 @@ theorem netsorGenM_master_frozen (hψ : JointPL ψ) {K : ℕ}
     (∀ b ≤ K, ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
           - momStar mat tr σ φ ψ K b|}) atTop (𝓝 0)) := by
-  have hGood : ∀ k ≤ K, Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
-      (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) := fun k hk => good_frozen mat tr σ hψ hφS hk
-  obtain ⟨hcl, hmom⟩ := frozen_close mat tr σ
-    (fun b hb => frozen_mom_lln mat tr σ (hGood b hb) (LocPL.of_pl (hψS b hb).1.choose_spec.choose_spec))
-    (fun k hk => (hφS k hk).2 _ _ (hGood k hk.le)) (fun b hb => (hψS b hb).2 _ _ (hGood b hb))
-  refine ⟨fun f L hf ε hε => ?_, fun b hb ε hε => hmom b hb ε hε⟩
-  have h2 := (hGood K le_rfl).2 (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq
+  obtain ⟨hcl, hm⟩ := frozen_close_stab mat tr σ hφS hψS
+  have hG := good_frozen mat tr σ hφS hψS (le_refl K)
+  refine ⟨fun f L hf ε hε => ?_, fun b hb ε hε => hm b hb ε hε⟩
   exact Stab.avg_limit_transfer (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n K Ws) hcl
-    _ h2 hf _ ((hGood K le_rfl).2 f L 1 hf) ε hε
+    _ (hG.2 (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq) hf _ (hG.2 f L 1 hf) ε hε
+
+/-- **Averages of nonlinearities of the moments and the row**: for F with stable averages at the limit moments,
+    (1/n) Σ_i F(m; g_i) → E F(m*; Z) in probability, m the empirical moments. -/
+theorem master_frozen_avg {K : ℕ}
+    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c))
+    {F : (Fin K → ℝ) → (Fin K → ℝ) → ℝ} (hF : AvgStab F (fun c : Fin K => momStar mat tr σ φ ψ K c)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, F
+        (fun c : Fin K => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
+      - ∫ ξ, F (fun c : Fin K => momStar mat tr σ φ ψ K c)
+          (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
+  obtain ⟨hcl, hm⟩ := frozen_close_stab mat tr σ hφS hψS
+  have hG := good_frozen mat tr σ hφS hψS (le_refl K)
+  have hA := hF.2 _ _ hG (fun n Ws => gvarsT mat tr (xM σ φ ψ) n K Ws)
+    (fun n Ws (c : Fin K) => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) hcl fun c => hm c c.isLt.le
+  exact CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => sub_add_cancel _ _)
+    (hA.add (hG.cvp (LocPL.of_pl hF.1.choose_spec.choose_spec))))
+
+/-! ### Moment maps cut at the horizon
+
+The moment map at the horizon K (and beyond) is read by no instruction; cutting it to 0 changes no G-var, no moment
+below K and no limit, so the master theorems hold without its stability. -/
+
+/-- The moment maps cut to 0 from the horizon K on. -/
+def psiCut (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=
+  fun b m u => if b < K then ψ b m u else 0
+
+section Cut
+
+variable {K : ℕ}
+
+lemma thetaStar_psiCut {k : ℕ} (hk : k ≤ K) :
+    thetaStarG mat tr σ φ (psiCut ψ K) K k = thetaStarG mat tr σ φ ψ K k :=
+  thetaStarG_congr_at mat tr σ K k fun a ha _ => ⟨rfl, (if_pos (lt_of_lt_of_le ha hk)).symm⟩
+
+lemma momStar_psiCut {b : ℕ} (hb : b < K) : momStar mat tr σ φ (psiCut ψ K) K b = momStar mat tr σ φ ψ K b := by
+  unfold momStar
+  rw [thetaStar_psiCut mat tr σ hb.le]
+  simp only [psiCut, if_pos hb]
+
+lemma momStar_psiCut_vec {k : ℕ} (hk : k ≤ K) :
+    (fun c : Fin k => momStar mat tr σ φ (psiCut ψ K) K c) = fun c : Fin k => momStar mat tr σ φ ψ K c :=
+  funext fun c => momStar_psiCut mat tr σ (lt_of_lt_of_le c.isLt hk)
+
+lemma gvarsT_psiCut {n : ℕ} (Ws : Idx M n → ℝ) :
+    gvarsT mat tr (xM σ φ (psiCut ψ K)) n K Ws = gvarsT mat tr (xM σ φ ψ) n K Ws ∧
+      ∀ b < K, momF (psiCut ψ K) (gvarsT mat tr (xM σ φ (psiCut ψ K)) n K Ws) b
+        = momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b :=
+  gvarsT_moment_congr mat tr σ φ ψ φ (psiCut ψ K) K Ws fun _ hk _ => ⟨rfl, (if_pos hk).symm⟩
+
+lemma avgStab_psiCut (hψS : ∀ b < K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
+    ∀ b ≤ K, AvgStab (psiCut ψ K b) (fun c : Fin b => momStar mat tr σ φ (psiCut ψ K) K c) := by
+  intro b hb
+  rcases hb.lt_or_eq with hb | rfl
+  · rw [momStar_psiCut_vec mat tr σ hb.le]
+    exact avgStab_congr (hψS b hb) fun _ _ => (if_pos hb).symm
+  · exact avgStab_congr avgStab_const_zero fun _ _ => (if_neg (lt_irrefl _)).symm
+
+lemma phiS_psiCut (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c)) :
+    ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ (psiCut ψ K) K c) := fun k hk => by
+  simpa only [momStar_psiCut_vec mat tr σ hk.le] using hφS k hk
+
+/-- `netsorGenM_master_frozen` with no condition on the moment map at the horizon; moments below it. -/
+theorem netsorGenM_master_frozen_lt
+    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b < K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
+    (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
+          - ∫ ξ, f (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0)) ∧
+    (∀ b < K, ∀ ε : ℝ, 0 < ε →
+      Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
+          - momStar mat tr σ φ ψ K b|}) atTop (𝓝 0)) := by
+  have h := netsorGenM_master_frozen mat tr σ (ψ := psiCut ψ K) (phiS_psiCut mat tr σ hφS)
+    (avgStab_psiCut mat tr σ hψS)
+  have hg : ∀ n (Ws : Idx M n → ℝ), gvarsT mat tr (xM σ φ (psiCut ψ K)) n K Ws = gvarsT mat tr (xM σ φ ψ) n K Ws :=
+    fun n Ws => (gvarsT_psiCut mat tr σ Ws).1
+  refine ⟨fun f L hf ε hε => ?_, fun b hb ε hε => ?_⟩
+  · have h1 := h.1 f L hf ε hε
+    simp only [hg, thetaStar_psiCut mat tr σ (le_refl K)] at h1
+    exact h1
+  · rw [← momStar_psiCut mat tr σ hb]
+    refine (h.2 b hb.le ε hε).congr' (Eventually.of_forall fun n => ?_)
+    congr 1
+    ext Ws
+    simp only [Set.mem_setOf_eq]
+    rw [(gvarsT_psiCut mat tr σ Ws).2 b hb]
+
+/-- `master_frozen_avg` with no condition on the moment map at the horizon. -/
+theorem master_frozen_avg_lt
+    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
+    (hψS : ∀ b < K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c))
+    {F : (Fin K → ℝ) → (Fin K → ℝ) → ℝ} (hF : AvgStab F (fun c : Fin K => momStar mat tr σ φ ψ K c)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, F
+        (fun c : Fin K => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
+      - ∫ ξ, F (fun c : Fin K => momStar mat tr σ φ ψ K c)
+          (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
+  intro ε hε
+  have h := master_frozen_avg mat tr σ (ψ := psiCut ψ K) (phiS_psiCut mat tr σ hφS) (avgStab_psiCut mat tr σ hψS)
+    (F := F) (by simpa only [momStar_psiCut_vec mat tr σ (le_refl K)] using hF) ε hε
+  rw [momStar_psiCut_vec mat tr σ (le_refl K), thetaStar_psiCut mat tr σ (le_refl K)] at h
+  refine h.congr' (Eventually.of_forall fun n => ?_)
+  congr 1
+  ext Ws
+  simp only [Set.mem_setOf_eq]
+  have hm : (fun c : Fin K => momF (psiCut ψ K) (gvarsT mat tr (xM σ φ (psiCut ψ K)) n K Ws) c)
+      = fun c : Fin K => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c :=
+    funext fun c => (gvarsT_psiCut mat tr σ Ws).2 c c.isLt
+  rw [hm, (gvarsT_psiCut mat tr σ Ws).1]
+
+end Cut
 
 end TensorEngine.Programs.GenX

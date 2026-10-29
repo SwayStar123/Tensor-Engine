@@ -2,11 +2,9 @@
    φ(first layer), φ(second layer) or φ(readout weight) of the executed network on a fixed input after t batch SGD
    steps converges in probability to the Gaussian expectation of φ of the corresponding limit expression.
 
-   The frozen-program closeness of `netsorGenM_master_frozen` (`frozen_close`, `Programs/Degenerate/Frozen.lean`)
-   controls the actual program's G-vars against the frozen program's, whose master theorem holds for every
-   pseudo-Lipschitz test function (`Good`); `master_frozen_avg` applies `AvgStab` of an arbitrary nonlinearity
-   F(m; u) of the moments and the last row to that closeness (the first layer etc. are such functions of the
-   row and the moments, `Cfg.h1F`, `h2F`, `vF`; they are not degree-1 pseudo-Lipschitz functions of the row alone). -/
+   By `GenX.master_frozen_avg` (`Programs/Degenerate/Frozen.lean`): averages of an arbitrary nonlinearity F(m; u) of the
+   moments and the row with stable averages converge (the first layer etc. are such functions of the row and the
+   moments, `Cfg.h1F`, `h2F`, `vF`; they are not degree-1 pseudo-Lipschitz functions of the row alone). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.BatchLimit.Limit
 
@@ -19,33 +17,6 @@ namespace TensorEngine.BatchLimit
 open TensorEngine.Programs
 open TensorEngine.Programs.GenX
 open Limits (PseudoLipschitz)
-
-section Generic
-
-variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-  (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
-
-/-- **Averages of nonlinearities of the moments and the row** (hypotheses of `netsorGenM_master_frozen`): for F with stable
-    averages at the limit moments, (1/n) Σ_i F(m; g_i) → E F(m*; Z) in probability, m the empirical moments. -/
-theorem master_frozen_avg (hψ : JointPL ψ) {K : ℕ}
-    (hφS : ∀ k < K, MsStab (φ k) (fun c : Fin k => momStar mat tr σ φ ψ K c))
-    (hψS : ∀ b ≤ K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c))
-    {F : (Fin K → ℝ) → (Fin K → ℝ) → ℝ} (hF : AvgStab F (fun c : Fin K => momStar mat tr σ φ ψ K c)) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, F
-        (fun c : Fin K => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n
-      - ∫ ξ, F (fun c : Fin K => momStar mat tr σ φ ψ K c)
-          (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) := by
-  have hGood : ∀ k ≤ K, Good (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
-      (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) := fun k hk => good_frozen mat tr σ hψ hφS hk
-  obtain ⟨hcl, hmom⟩ := frozen_close mat tr σ
-    (fun b hb => frozen_mom_lln mat tr σ (hGood b hb) (LocPL.of_pl (hψS b hb).1.choose_spec.choose_spec))
-    (fun k hk => (hφS k hk).2 _ _ (hGood k hk.le)) (fun b hb => (hψS b hb).2 _ _ (hGood b hb))
-  have hA := hF.2 _ _ (hGood K le_rfl) (fun n Ws => gvarsT mat tr (xM σ φ ψ) n K Ws)
-    (fun n Ws (c : Fin K) => momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) c) hcl (fun c => hmom c c.isLt.le)
-  have hL := (hGood K le_rfl).cvp (LocPL.of_pl hF.1.choose_spec.choose_spec)
-  exact CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => sub_add_cancel _ _) (hA.add hL))
-
-end Generic
 
 namespace Cfg
 
@@ -92,7 +63,6 @@ theorem avg_limit_gen {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : ∀ x, 
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n {Ws | ε ≤ |(∑ i, φ (Q (c.tRw Ws i)
         (eg fun b : Fin c.K => momF c.tPsi (c.tG Ws) b))) / n
       - ∫ ξ, φ (Q (eg (c.zRow ξ)) c.mStar) ∂(stdPi c.K)|}) atTop (𝓝 0) := by
-  have hψ := jointPL_tPsi (c := c) ha hd hl
   have hφS : ∀ k < c.K, MsStab (c.tPhi k) (fun b : Fin k => momStar c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K b) :=
     fun k _ => msStab_tPhi ha hd hB (fun b => (hl b).continuous) _
   have hψS : ∀ b ≤ c.K, AvgStab (c.tPsi b)
@@ -100,7 +70,7 @@ theorem avg_limit_gen {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : ∀ x, 
     fun b _ => avgStab_tPsi ha hd hB (fun b => (hl b).continuous) _
   have hF := avgStab_phi_Q (c := c) (B := B) hφ Q hQ
     (fun b : Fin c.K => momStar c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi c.K b)
-  exact master_frozen_avg c.tMat c.tTr (fun _ => 1) c.tPhi c.tPsi hψ hφS hψS
+  exact master_frozen_avg c.tMat c.tTr (fun _ => 1) hφS hψS
     (F := fun (m u : Fin c.K → ℝ) => φ (Q (eg u) (eg m))) hF
 
 /-- **The empirical distribution of the trained first layer, second layer and readout weights of the EXECUTED network

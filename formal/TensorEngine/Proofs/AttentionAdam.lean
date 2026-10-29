@@ -1,7 +1,6 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
 import TensorEngine.Proofs.AttentionAdam.OutOne
-import TensorEngine.Proofs.AttentionAdam.Limit
 
 namespace TensorEngine
 
@@ -40,6 +39,10 @@ theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_co
 theorem attention_adam_limit_identity_holds : attention_adam_limit_identity := by
   intro S d c T hc t ht
   exact Programs.AttentionAdam.Prog.limits hc t ht
+
+theorem attention_adam_avg_limit_identity_holds : attention_adam_avg_limit_identity := by
+  intro S d c T hc D sel hsel f L hf
+  exact Programs.AttentionAdam.Prog.net_avg_limit hc sel hsel hf
 
 theorem attention_adam_step1_output_sign_identity_holds : attention_adam_step1_output_sign_identity :=
   ⟨Programs.AttentionAdam.Prog.out10_witness,

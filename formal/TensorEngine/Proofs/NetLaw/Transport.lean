@@ -2,7 +2,8 @@
    iid N(0, 1)): an observable of the network weights that converges in probability when the weights are read from
    distinct Gaussian blocks of the program's array (`blockNetworkD`) converges in probability under `netLawD`, since
    the read-off pushes the array law forward to `netLawD` exactly (`matsLaw_map_blockNetworkD`: normalised row sums
-   of disjoint coordinate sets, `Blocks.map_sel_sum_var`). -/
+   of disjoint coordinate sets, `Blocks.map_sel_sum_var`) and a pushforward transports such limits
+   (`tendsto_of_map_eq`). -/
 import TensorEngine.Proofs.Blocks.Iid
 import TensorEngine.Proofs.NetLaw.Lemmas
 import TensorEngine.Proofs.Programs.InProb.Prob
@@ -22,6 +23,27 @@ def netLawD (d n : ℕ) : Measure ((Fin n → Fin d → ℝ) × (Fin n → Fin n
 def blockNetworkD {M n d : ℕ} (Ws : Idx M n → ℝ) (w₀ wv : Fin M) (wU : Fin d → Fin M) :
     (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) :=
   (fun i j => gaussianColumn Ws (wU j) i, blk Ws w₀, gaussianColumn Ws wv)
+
+/-- Two probability measures on a subsingleton space agree (the width-0 case of the read-off laws). -/
+lemma probMeasure_eq_of_subsingleton {α : Type*} [MeasurableSpace α] [Subsingleton α] (μ ν : Measure α)
+    [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] : μ = ν := by
+  ext s -
+  rcases s.eq_empty_or_nonempty with rfl | hs
+  · simp
+  · rw [Subsingleton.eq_univ_of_nonempty hs, measure_univ, measure_univ]
+
+/-- **Transport of convergence in probability**: along a measurable read-off R of the program's array that pushes
+    the array law forward to μ, a limit of a measurable observable of R holds under μ. -/
+theorem tendsto_of_map_eq {M : ℕ} {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] {μ : ∀ n, Measure (α n)}
+    {R : ∀ n, (Idx M n → ℝ) → α n} (hR : ∀ n, Measurable (R n)) (hmap : ∀ n, (matsLaw M n).map (R n) = μ n)
+    (F : ∀ n, α n → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (R n Ws) - L|}) atTop (𝓝 0)) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => μ n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) := by
+  intro ε hε
+  refine (h ε hε).congr' (Eventually.of_forall fun n => ?_)
+  dsimp only
+  rw [← hmap n, Measure.map_apply (hR n) (measurableSet_le measurable_const (((hF n).sub_const _).abs))]
+  rfl
 
 section Law
 
@@ -98,13 +120,8 @@ lemma selD_disjoint (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv
 theorem matsLaw_map_blockNetworkD (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv)
     (h0v : w₀ ≠ wv) : (matsLaw M n).map (fun Ws => blockNetworkD Ws w₀ wv wU) = netLawD d n := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
-  · have : IsProbabilityMeasure ((matsLaw M 0).map (fun Ws => blockNetworkD Ws w₀ wv wU)) :=
-      inferInstance
-    have : IsProbabilityMeasure (netLawD d 0) := by unfold netLawD Limits.weightLaw; infer_instance
-    ext s -
-    rcases s.eq_empty_or_nonempty with rfl | hs
-    · simp
-    · rw [Subsingleton.eq_univ_of_nonempty hs, measure_univ, measure_univ]
+  · have : IsProbabilityMeasure (netLawD d 0) := by unfold netLawD Limits.weightLaw; infer_instance
+    exact probMeasure_eq_of_subsingleton _ _
   have hsum := Blocks.map_sel_sum_var (selD w₀ wv wU) (selD_card hn) (selD_disjoint hU h0 hv h0v)
   have e : (fun Ws => blockNetworkD Ws w₀ wv wU) =
       shapeD ∘ fun (x : Idx M n → ℝ) k => (∑ a ∈ selD w₀ wv wU k, x a) / Real.sqrt (selD w₀ wv wU k).card := by
@@ -120,14 +137,9 @@ theorem netLawD_tendsto (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀)
     (F : ∀ n, (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hF : ∀ n, Measurable (F n)) {L : ℝ}
     (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |F n (blockNetworkD Ws w₀ wv wU) - L|}) atTop
       (𝓝 0)) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) := by
-  intro ε hε
-  refine (h ε hε).congr' (Eventually.of_forall fun n => ?_)
-  dsimp only
-  rw [← matsLaw_map_blockNetworkD hU h0 hv h0v,
-    Measure.map_apply (measurable_blockNetworkD w₀ wv wU)
-      (measurableSet_le measurable_const (((hF n).sub_const _).abs))]
-  rfl
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n θ - L|}) atTop (𝓝 0) :=
+  tendsto_of_map_eq (fun _ => measurable_blockNetworkD w₀ wv wU) (fun _ => matsLaw_map_blockNetworkD hU h0 hv h0v)
+    F hF h
 
 /-- The standard read-off: W = block 0, U's column j = block j + 1, v = block d + 1. -/
 noncomputable def stdNetworkD (hM : d + 1 < M) (Ws : Idx M n → ℝ) :

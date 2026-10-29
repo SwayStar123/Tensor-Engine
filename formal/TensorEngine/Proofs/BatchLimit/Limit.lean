@@ -40,7 +40,7 @@ theorem limit_free {B : ℝ} (ha : Lip c.act) (hd : Lip c.dact) (hB : ∀ x, |c.
     (∀ b ≤ c.K, ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw (c.K + 1) n
       {Ws | ε ≤ |momF c.tPsi (c.tG Ws) b - c.momLim b|}) atTop (𝓝 0)) := by
   have h := Programs.GenX.netsorGenM_master_frozen c.tMat c.tTr (fun _ => 1)
-    (jointPL_tPsi (c := c) ha hd hl) (K := c.K)
+    (K := c.K)
     (fun k _ => msStab_tPhi ha hd hB (fun b => (hl b).continuous) _)
     (fun b _ => avgStab_tPsi ha hd hB (fun b => (hl b).continuous) _)
   exact ⟨h.1, fun b hb ε hε => h.2 b hb ε hε⟩

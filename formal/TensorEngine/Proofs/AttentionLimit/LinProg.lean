@@ -211,21 +211,6 @@ lemma avgStab_psi (ha : ∀ a a', PlT N fun mt => sp.pa a mt a') (hb : ∀ a a',
   | none => exact avgStab_const_zero
   | some a => exact avgStab_mul (msStab_lev (c := sp.pa a) (ha a) m0) (msStab_lev (c := sp.pb a) (hb a) m0)
 
-lemma plx_lev {c : (Tag → ℝ) → Tag → ℝ} (hc : ∀ a, PlT N fun mt => c mt a) (k : ℕ) :
-    Plx fun v : Fin (k + k) → ℝ => lev N (c fun a => eg (fun b : Fin k => v (Fin.castAdd k b)) (N.idx a))
-      (fun b : Fin k => v (Fin.natAdd k b)) := by
-  unfold lev
-  exact Plx.sum' univ fun a _ => (hc a k).mul (plx_eg_right _)
-
-lemma jointPL_psi (ha : ∀ a a', PlT N fun mt => sp.pa a mt a') (hb : ∀ a a', PlT N fun mt => sp.pb a mt a') :
-    JointPL (pPsi N sp) := by
-  intro k
-  apply Plx.pl
-  unfold pPsi
-  cases hl : N.lab k with
-  | none => exact plx_const 0
-  | some a => exact (plx_lev (c := sp.pa a) (ha a) k).mul (plx_lev (c := sp.pb a) (hb a) k)
-
 end Stab
 
 /-! ### The limit theorem -/
@@ -256,7 +241,7 @@ theorem linprog_limit (hR : Regular (N := N) sp) :
       Tendsto (fun n => matsLaw (nMat N W) n {Ws | ε ≤ |GenX.momF (pPsi N sp) (pG N sp Ws) b
           - GenX.momStar (pMat N sp) (pTr N sp) (fun _ => 1) (pPhi N sp) (pPsi N sp) (nIns N) b|}) atTop (𝓝 0)) := by
   have h := netsorGenM_master_frozen (pMat N sp) (pTr N sp) (fun _ => 1)
-    (jointPL_psi (N := N) sp hR.pa hR.pb) (K := nIns N)
+    (K := nIns N)
     (fun k _ => msStab_phi sp hR.cst hR.inp _)
     (fun b _ => avgStab_psi sp hR.pa hR.pb _)
   exact h
