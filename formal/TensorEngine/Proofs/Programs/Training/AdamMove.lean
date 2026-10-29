@@ -8,7 +8,9 @@
    every hidden-gradient coordinate is `H_s c_j` (`c_j = x_j/√d`, `H_s` common), so the first moments are `M c_j` and
    the pre-activation step is `−η (M/(1−β₁^(t+1))) Σ_j c_j²/D_j`, `D_j > 0`. Per step: 0 ≤ β₂ < 1 with β₁ = 0 if
    β₂ = 0 (at β₂ = 0 < β₁ the step m̂/(|g| + ε) has no R-uniform bound for a linear tail (readout gradient ∝ R),
-   `AdamDrift`; bounded activations need no such condition, `SlowTail`); cumulative: 0 < β₂ < 1.
+   `AdamDrift`, and for ReLU the iff fails there, `relu_adam_moving_event_counterexample_beta2_zero`; bounded
+   activations need no such condition, `SlowTail`); cumulative: 0 < β₂ < 1 (ReLU: 0 ≤ β₂ < 1,
+   `relu_adam_cumulative_moving_event_iff`).
    Positive measure only, possibly exponentially small: no bound uniform in `t` (a flat-loss example with no uniform
    floor, E_t/E_1 → 0, is external and unverified). -/
 import TensorEngine.Proofs.Programs.Training.ActTail
@@ -251,7 +253,8 @@ theorem adam_cumulative_moving_event_iff {φ φ' : ℝ → ℝ} {η ε β₁ β�
 
 /-- ReLU: the `(t+1)`-th Adam step moves the hidden feature on a positive-measure set exactly when `θ t ≠ 0` or
     (`β₁ > 0` and an earlier `θ q ≠ 0`) (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step,
-    β₁ = 0 if β₂ = 0; possibly exponentially small, no bound uniform in `t`). -/
+    β₁ = 0 if β₂ = 0, which is necessary: `relu_adam_moving_event_counterexample_beta2_zero`; possibly exponentially
+    small, no bound uniform in `t`). -/
 theorem relu_adam_moving_event_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hβ₁₂ : β₂ = 0 → β₁ = 0)
     (θ : ℕ → ℝ) (t : ℕ) :
@@ -281,15 +284,6 @@ theorem gelu_adam_moving_event_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
       Ops.gelu (hu (rsA Ops.gelu Gelu.geluD η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} ↔
       (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) :=
   adam_moving_event_iff tailAct_gelu hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t
-
-/-- ReLU: after `t` Adam steps the hidden feature differs from its initial value on a positive-measure set exactly
-    when some `θ q ≠ 0`, `q < t` (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step; possibly
-    exponentially small, no bound uniform in `t`). -/
-theorem relu_adam_cumulative_moving_event_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hη : 0 < η)
-    (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
-    0 < stdPi (d + 1) {r | Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε β₁ β₂ 1 (fun _ => x) t θ r).u x) ≠
-      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)} ↔ ∃ q < t, θ q ≠ 0 :=
-  adam_cumulative_moving_event_iff tailAct_relu hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
 
 /-- SiLU: after `t` Adam steps the hidden feature differs from its initial value on a positive-measure set exactly
     when some `θ q ≠ 0`, `q < t` (one hidden layer, any `d`, batch 1, the same input `x ≠ 0` at every step; possibly

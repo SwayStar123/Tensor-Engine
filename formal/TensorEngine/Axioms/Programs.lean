@@ -312,6 +312,11 @@ namespace TensorEngine
 #print axioms Programs.Training.hardSigmoid_adam_moving_event_iff_of_window
 #print axioms Programs.Training.relu6_adam_moving_event_counterexample
 #print axioms Programs.Training.relu6_adam_moving_event_iff_fails
+#print axioms Programs.Training.rsA_flip
+#print axioms Programs.Training.adam_cumulative_moving_event_iff_flat_left
+#print axioms Programs.Training.flatEdge_relu_flip
+#print axioms Programs.Training.relu_adam_moving_event_counterexample_beta2_zero
+#print axioms Programs.Training.relu_adam_moving_event_iff_fails_beta2_zero
 #print axioms Programs.cholRec_cvp_deg
 #print axioms Programs.gs_bilin0
 #print axioms Programs.pivot_zero_of_span
