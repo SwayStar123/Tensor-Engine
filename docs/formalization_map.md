@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (10836 of 141480 lines); **claim-count share: 22%** (135 of 600 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33579 of 141480 lines).
+- **single-source (claims the engine reads): 8%** (10836 of 141995 lines); **claim-count share: 22%** (135 of 600 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33579 of 141995 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 31%; 32% including TP. Generated Lean is not counted in those hand-written shares: 27047 lines, of which 17248 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,13 +65,13 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 10521 | 7.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 33579 | 23.7% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 33579 | 23.6% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 51 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 6270 | 4.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 47632 | 33.7% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 41512 | 29.3% | none (research) |
+| extra | 48160 | 33.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 41499 | 29.2% | none (research) |
 | unreached | 1141 | 0.8% | none (no root uses it) |
 
 ### Per area
@@ -80,7 +80,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 28846 | 1% | extra | 0 / 35 | - | 766 (0) |
+| Programs | 29373 | 1% | extra | 0 / 35 | - | 766 (0) |
 | Blocks | 14169 | 0% | extra | 0 / 40 | - | 506 (0) |
 | RuleCheck | 12848 | 99% | rule model | 0 / 6 | - | 56 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
@@ -107,8 +107,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Schedules | 1465 | 46% | cited | 10 / 18 | calculus, sde, walk | 263 (0) |
 | Coefficients | 1366 | 0% | cited | 0 / 17 | - | 880 (764) |
 | Limits | 1344 | 2% | extra | 0 / 3 | tp | 43 (0) |
-| TrainingNoAtom | 1300 | 0% | extra | 0 / 7 | - | 126 (0) |
 | ActLower | 1295 | 0% | cited | 0 / 9 | - | 129 (0) |
+| TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
 | StepConstants | 1073 | 98% | rule | 9 / 9 | primitives, step_constants | 124 (0) |
 | shared: Attention, AttnBall, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules | 1065 | 46% | extra | - | - | 0 (0) |
 | StableDegree | 966 | 0% | research | 0 / 8 | - | 158 (0) |
@@ -187,7 +187,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 7 / 13 | 28 / 66 |
 | TrainedStack | 10 / 22 | 34 / 133 |
 
-505 of 2234 theorem roots.
+505 of 2244 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -213,6 +213,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - copy deviation — conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name: `copies.COPY_DEVIATION`
 - cotangent mean share — conditional modelling assumption — the cotangent position mean can vanish or decay with width: `capture.COTANGENT_MEAN_SHARE`
 - coupled L2 force balance — conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory): `sde.COUPLED_L2_BALANCE`
+- damped normalisation floor — conditional modelling assumption — the filtered gradient staying above Muon's damping is a trained-weight property, the damping part of attained step magnitude (docs/research/gain_cotangent_nondegeneracy.md): `capture.NORMALISATION_FLOOR`
 - damping_above_roundoff — conditional modelling assumption — floating-point roundoff and damping are executor choices: `calculus.DAMPING_ABOVE_ROUNDOFF`
 - declared transform response — conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived: `sde.DECLARED_RESPONSE`
 - depth coherence policy — conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split: `assumptions.DEPTH_COHERENCE`, `nondegeneracy.DEPTH_COHERENCE`, `primitives.depth_push.DEPTH_COHERENCE`, `primitives.hyper_residual.DEPTH_COHERENCE`, `primitives.residual.DEPTH_COHERENCE`
