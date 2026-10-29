@@ -889,8 +889,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        - `B > 1`: no common gradient direction, so no iff in θ alone; the six-input batch counterexample's
          population cancellation as an exact every-step width-limit invariant (the finite-width regression reports
          only fitted slopes);
-       - activations without a linear tail (tanh, sigmoid, relu6, sin, ...): the far-tail event needs `φ(z)/z → 1`,
-         `φ' → 1` (`TailAct`; softplus, hardswish, identity satisfy it but have no Lean op);
+       - bounded activations (`SlowTail`: tanh, sigmoid): per-step iff and executed run proved; cumulative only
+         sufficient (slope `S_t ≠ 0`); the iff needs a nonvanishing argument on `S_t = I_t = 0` (nonempty for
+         t ≥ 5, where simulation still moves). Not covered: relu6, hardsigmoid (flat tails; events at the kink
+         scale ≪ ε/η), sin (no tail limit);
+       - `β₂ = 0 < β₁`: the step m̂/(|g| + ε) has no gradient-free bound, so the far-row argument fails; the
+         cumulative iffs and the ReLU no-atom bound also keep `β₂ > 0` (executed limits hold for `0 ≤ β₂ < 1`);
+       - L4 is an open neighbourhood, not a box with a probability constant: the constant would be exponentially
+         small, and every statement uses positivity only;
        - any uniform-in-t floor needs a coercivity or persistent-innovation condition (external, unverified
          flat-loss example with `E_t / E_1 → 0`); TP IVb's false Lemma 3.1.5 cannot supply it (`docs/papers/tp4b.md`
          9a). The certified event is in the far tail: positivity only, no constant.
