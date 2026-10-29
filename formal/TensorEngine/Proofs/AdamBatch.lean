@@ -53,7 +53,11 @@ theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_ze
         (Programs.AdamBatch.bI c.B d 0 b) := fun c T hc b hb h0 =>
     Programs.AdamBatch.bI0_pivot_zero hc (Programs.AdamBatch.outerPL_star T hc).1
       (Programs.AdamBatch.outerPL_star T hc).2 hb h0
-  refine ⟨fun c T hc b hb h0 => not_not.1 (neg c T hc b hb h0), ?_, ?_, ?_, ?_⟩
+  refine ⟨fun c T hc b hb => ⟨?_, fun h0 => not_not.1 (neg c T hc b hb h0)⟩, ?_, ?_, ?_, ?_⟩
+  · rw [← Programs.AdamBatch.fLim_eq hc (Programs.AdamBatch.outerPL_star T hc).1
+      (Programs.AdamBatch.outerPL_star T hc).2 (Nat.zero_le T) hb]
+    exact Programs.AdamBatch.mom_out0 hc (Programs.AdamBatch.outerPL_star T hc).1
+      (Programs.AdamBatch.outerPL_star T hc).2 hb (by simp [Programs.AdamBatch.oI, Programs.AdamBatch.bI])
   · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn hb2 hb2' he
     have hreg := Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he
     exact ⟨Programs.AdamBatch.dedup_tanh_agg hB hB' σ s ys xs η β₁ β₂ e0 hmap hsgn, hreg, fun u hu hcan T =>
@@ -67,10 +71,18 @@ theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_ze
     have h1 := Programs.AdamBatch.aggTanhCfg_dl_zero (B := 3) two_pos (fun b => if b = 0 then 0 else 1)
       (fun b => if b = 2 then (-1 : ℝ) else 1) (fun _ => 1) Programs.AdamBatch.depXs η β₁ β₂ e0 (u := 1)
       (by norm_num [Finset.sum_filter, Finset.sum_range_succ])
-    refine ⟨Programs.AdamBatch.dedup_tanh_agg three_pos two_pos _ _ _ _ η β₁ β₂ e0 hmap hsgn, hreg, ?_, h1,
-      not_not.1 (neg _ T hreg 1 one_lt_two h1)⟩
-    norm_num [Programs.AdamBatch.aggTanhCfg, Programs.GenX.ylogistic, Programs.GenX.dlogistic, Finset.sum_filter,
-      Finset.sum_range_succ]
+    have h0 : (Programs.AdamBatch.aggTanhCfg 3 two_pos (fun b => if b = 0 then 0 else 1)
+        (fun b => if b = 2 then (-1 : ℝ) else 1) (fun _ => 1) Programs.AdamBatch.depXs η β₁ β₂ e0).dl 0 0 ≠ 0 := by
+      norm_num [Programs.AdamBatch.aggTanhCfg, Programs.GenX.ylogistic, Programs.GenX.dlogistic, Finset.sum_filter,
+        Finset.sum_range_succ]
+    exact ⟨Programs.AdamBatch.dedup_tanh_agg three_pos two_pos _ _ _ _ η β₁ β₂ e0 hmap hsgn, hreg, h0, h1,
+      not_not.1 (neg _ T hreg 1 one_lt_two h1),
+      Programs.AdamBatch.bI00_pivot_ne hreg (Programs.AdamBatch.outerPL_star T hreg).1
+        (Programs.AdamBatch.outerPL_star T hreg).2 (fun z => by
+          have := Real.tanh_lt_one z
+          have := Real.neg_one_lt_tanh z
+          show 1 - Real.tanh z ^ 2 ≠ 0
+          nlinarith) h0⟩
   · intro d B B' hB hB' σ s ys xs η β₁ β₂ e0 T hmap hsgn hle hx hη hb0 hb1 hb2 hb2' he c hfl
     have hfl' := dl_fLim (Programs.AdamBatch.reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hb2 hb2' he)
       hfl

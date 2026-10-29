@@ -71,18 +71,8 @@ lemma piv_gram_one {k : ℕ} (hk : k < d + 1) :
 lemma piv_first {k : ℕ} (hk : k < d + 1) : ∀ s < k, cls (aMat c.B d T) (aTr d) s ≠ cls (aMat c.B d T) (aTr d) k := by
   intro s hs hc
   obtain ⟨hm, -⟩ := (cls_eq_iff (aMat c.B d T) (aTr d)).1 hc
-  have h1 : (aMat c.B d T s : ℕ) = s + 1 := by
-    unfold aMat
-    rw [if_neg (by unfold IsW; omega)]
-    simp only
-    unfold K
-    omega
-  have h2 : (aMat c.B d T k : ℕ) = k + 1 := by
-    unfold aMat
-    rw [if_neg (by unfold IsW; omega)]
-    simp only
-    unfold K
-    omega
+  have h1 := aMat_val_init (B := c.B) (T := T) (show s < d + 1 by omega)
+  have h2 := aMat_val_init (B := c.B) (T := T) hk
   have := congrArg Fin.val hm
   omega
 

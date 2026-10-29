@@ -54,6 +54,21 @@ lemma isW_fI (t b : ℕ) : IsW d (fI B d t b) := by unfold IsW fI; omega
 lemma isW_bI (t b : ℕ) : IsW d (bI B d t b) := by unfold IsW bI; omega
 lemma aMat_fI (t b : ℕ) : aMat B d T (fI B d t b) = 0 := by unfold aMat; rw [if_pos (isW_fI t b)]
 lemma aMat_bI (t b : ℕ) : aMat B d T (bI B d t b) = 0 := by unfold aMat; rw [if_pos (isW_bI t b)]
+/-- The first d + 1 instructions have their own matrices k + 1. -/
+lemma aMat_val_init {k : ℕ} (hk : k < d + 1) : (aMat B d T k : ℕ) = k + 1 := by
+  unfold aMat
+  rw [if_neg (by unfold IsW; omega)]
+  simp only
+  unfold K
+  omega
+
+/-- The uses of W come after the first d + 1 instructions. -/
+lemma le_of_aMat_zero {k : ℕ} (h : aMat B d T k = 0) : d + 1 ≤ k := by
+  by_contra hk
+  have := aMat_val_init (B := B) (T := T) (show k < d + 1 by omega)
+  rw [h] at this
+  simp at this
+
 lemma aTr_fI (t b : ℕ) : aTr d (fI B d t b) = false := by unfold aTr fI; simp
 lemma aTr_bI (t b : ℕ) : aTr d (bI B d t b) = true := by unfold aTr bI; simp; omega
 

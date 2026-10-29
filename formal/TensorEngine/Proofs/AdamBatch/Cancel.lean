@@ -15,7 +15,7 @@
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.AdamBatch.DedupThm
 import TensorEngine.Proofs.AdamBatch.LimOut
-import TensorEngine.Proofs.Programs.OddGauss
+import TensorEngine.Proofs.Programs.General.RowBasic
 
 open MeasureTheory Finset
 
@@ -36,26 +36,6 @@ lemma idealZ_eF0 (u m : ℕ → ℝ) {b : ℕ} (hb : b < c.B) : idealZ c Fs Gs u
   congr 1
   funext i
   exact (IsEmpty.false i).elim
-
-/-- The uses of W come after the first d + 1 instructions. -/
-lemma le_of_aMat_zero {B T k : ℕ} (h : aMat B d T k = 0) : d + 1 ≤ k := by
-  by_contra hk
-  unfold aMat at h
-  rw [if_neg (by unfold IsW; omega)] at h
-  have h1 := congrArg Fin.val h
-  change min (k + 1) (K B d T) = 0 at h1
-  unfold K at h1
-  omega
-
-lemma eg_flipA_ne {k : ℕ} (r : Fin k) (ξ : Fin k → ℝ) {s : ℕ} (hs : s ≠ r) :
-    eg (Programs.flipA {r} ξ) s = eg ξ s := by
-  unfold eg
-  split_ifs with h
-  · simp only [Programs.flipA, Finset.mem_singleton, Fin.ext_iff, hs, ↓reduceIte]
-  · rfl
-
-lemma eg_continuous {k : ℕ} (s : ℕ) : Continuous fun ξ : Fin k → ℝ => eg ξ s := by
-  by_cases h : s < k <;> simp only [eg, h, ↓reduceDIte] <;> fun_prop
 
 /-- The input of a step-0 forward use: x1_(0,b) = act(Σ_j x_b,j ξ_j), the first-layer coordinates only. -/
 lemma inp_fI0 {u b : ℕ} (hb : b < c.B) (hk : fI c.B d 0 b < u) (ξ : Fin u → ℝ) :
@@ -90,7 +70,7 @@ lemma cxU_fI0 {u b t : ℕ} (hb : b < c.B) (hk : fI c.B d 0 b < u) (ht : d ≤ t
       = fun ζ => ζ r * c.act (∑ j : Fin d, c.xs b j * eg ζ j) from
     funext fun ζ => by rw [inp_fI0 hb hk, show eg ζ t = ζ r from dif_pos htu]]
   refine Programs.integral_odd_zero {r} ((continuous_apply r).mul (hc.act.continuous.comp
-    (continuous_finsetSum _ fun j _ => continuous_const.mul (eg_continuous j)))) fun ζ => ?_
+    (continuous_finsetSum _ fun j _ => continuous_const.mul (continuous_eg j)))) fun ζ => ?_
   have hj : ∀ j : Fin d, eg (Programs.flipA {r} ζ) j = eg ζ j := fun j =>
     eg_flipA_ne r ζ (by simp only [r]; omega)
   simp only [hj]
@@ -151,9 +131,9 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
       (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) ξ)) = G from funext hrow]
   have hLc : Continuous L := by
     simp only [hL]
-    refine (continuous_finsetSum _ fun s _ => ?_).add (continuous_const.mul (eg_continuous _))
+    refine (continuous_finsetSum _ fun s _ => ?_).add (continuous_const.mul (continuous_eg _))
     split_ifs
-    · exact continuous_const.mul (eg_continuous _)
+    · exact continuous_const.mul (continuous_eg _)
     · exact continuous_const
   refine Programs.integral_odd_zero {r0} ((continuous_apply r0).mul (hc.act.continuous.comp
     (hLc.sub continuous_const))) fun ξ => ?_
@@ -174,6 +154,28 @@ theorem bI0_pivot_zero (hF : OuterPL Fs) (hG : OuterPL Gs) {b : ℕ} (hb : b < c
   rw [Finset.univ_eq_empty, Finset.sum_empty, piv_inp, phiRow_bI c hb]
   unfold dd
   rw [idealZ_eO _ _ hb, mom_out0 hc hF hG hb hou, h0, zero_mul, zero_mul]
+
+/-- **Otherwise the first transposed pivot is nonzero** (act' never 0): bI(0, 0) is the first use of its class, and
+    its limit input ℓ'_0(0) v_0 act'(h2) is nonzero at a row with v_0 = 1 (`GenX.pivot_first_ne`). -/
+theorem bI00_pivot_ne (hF : OuterPL Fs) (hG : OuterPL Gs) (hd : ∀ z, c.dact z ≠ 0) (h0 : c.dl 0 0 ≠ 0) :
+    pPiv c T Fs Gs (bI c.B d 0 0) := by
+  set u := bI c.B d 0 0 with hu
+  have huv : u = d + 3 := by simp only [hu, bI]; omega
+  have hou : oI c.B d 0 0 < u := by simp only [hu, oI, bI]; omega
+  have hfirst : ∀ t < u, cls (aMat c.B d T) (aTr d) t ≠ cls (aMat c.B d T) (aTr d) u := fun t ht h => by
+    have htr := ((cls_eq_iff _ _).1 h).2
+    rw [hu, aTr_bI] at htr
+    unfold aTr at htr
+    simp only [decide_eq_true_eq] at htr
+    omega
+  refine GenX.pivot_first_ne _ _ _ _ _ (jointPL_idealPhi hc hF hG) hfirst (fun i => if (i : ℕ) = d then 1 else 0) ?_
+  rw [piv_inp, phiRow_bI c c.Bpos]
+  unfold dd
+  rw [idealZ_eO _ _ c.Bpos, mom_out0 hc hF hG c.Bpos hou]
+  unfold vv
+  simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
+  rw [piv_row_first c T Fs Gs (by omega) (by omega)]
+  exact mul_ne_zero (mul_ne_zero h0 (by simp)) (hd _)
 
 /-! ### Classes whose signed labels cancel -/
 

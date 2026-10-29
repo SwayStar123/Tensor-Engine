@@ -146,11 +146,16 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
 """),
 )
 
-TRANSPOSED_PIVOT = lean_ns("""Programs.cholRec (Programs.cls (§aMat c.B d T) (§aTr d))
-        (Programs.GenX.gramG (§aMat c.B d T) (§aTr d) (fun _ => 1) (§idealPhi c (§Fstar c T) (§Gstar c T)) (§bI c.B d t b)
-          (Programs.GenX.thetaStarG (§aMat c.B d T) (§aTr d) (fun _ => 1) (§idealPhi c (§Fstar c T) (§Gstar c T))
-            (§idealPsi c (§Fstar c T) (§Gstar c T)) (§K c.B d T) (§bI c.B d t b)))
-        (§bI c.B d t b) (§bI c.B d t b) ≠ 0""")
+def _pivot(use: str, d: str = "d", rel: str = "≠ 0") -> str:
+    """The limit pivot of instruction `use` of the ideal program (dimension d) compared with 0."""
+    return lean_ns(f"""Programs.cholRec (Programs.cls (§aMat c.B {d} T) (§aTr {d}))
+        (Programs.GenX.gramG (§aMat c.B {d} T) (§aTr {d}) (fun _ => 1) (§idealPhi c (§Fstar c T) (§Gstar c T)) ({use})
+          (Programs.GenX.thetaStarG (§aMat c.B {d} T) (§aTr {d}) (fun _ => 1) (§idealPhi c (§Fstar c T) (§Gstar c T))
+            (§idealPsi c (§Fstar c T) (§Gstar c T)) (§K c.B {d} T) ({use})))
+        ({use}) ({use}) {rel}""")
+
+
+TRANSPOSED_PIVOT = _pivot("§bI c.B d t b")
 
 _LIMIT = lean_ns("""
   (∀ t : ℕ, t ≤ T → ∀ b < c.B, ∀ ε : ℝ, 0 < ε →
@@ -213,7 +218,7 @@ _OUT_STAR = lean_ns("""∫ ξ, §vv c (§uStar c T (§Fstar c T) (§Gstar c T) �
       * c.act (§h2 c (§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T) (§Gstar c T) ξ) t b)
       ∂(Programs.stdPi (§K c.B d T))""")
 _DL_STAR = "(∀ t : ℕ, t ≤ T → ∀ b < c.B, c.dl b (" + _OUT_STAR + ") ≠ 0)"
-_FPIV = TRANSPOSED_PIVOT.replace("§bI c.B d t b", "§fI c.B d t b").replace("Programs.AdamBatch.bI c.B d t b", "Programs.AdamBatch.fI c.B d t b")
+_FPIV = _pivot("§fI c.B d t b")
 
 ADAM_BATCH_PIVOTS = Claim(
     name="adam_batch_pivots",
@@ -517,29 +522,24 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
 _AGG = lean_ns("(§aggTanhCfg B hB' σ s ys xs η β₁ β₂ e0)")
 
 
-def _zero_pivot(b: str) -> str:
-    """The limit pivot of the step-0 transposed use bI 0 b is 0."""
-    return TRANSPOSED_PIVOT.replace("Programs.AdamBatch.bI c.B d t b", f"Programs.AdamBatch.bI c.B d 0 {b}").replace(
-        "≠ 0", "= 0")
-
-
 ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
     name="adam_batch_cancel_pivot_zero",
     used_by=("the boundary of `adam_batch_tanh_weighted_limit`: a class whose signed labels cancel makes the pivot "
              "hypothesis of `adam_batch_limit` fail; inconsistent classes that do not "
              "cancel are covered when the aggregated derivative avoids 0 at the limit outputs (witnessed for small η)"),
-    statement=("(1) For every configuration with `Reg c` and every class b < B whose loss derivative vanishes at 0, the "
-               "limit pivot of the step-0 transposed use bI 0 b of W is 0, for every T (`bI0_pivot_zero`): the step-0 "
-               "limit output f*_(0,b) = E[v_0 act(Z_(0,b) − η F_(0,b))] is 0, since the Ż coefficients of the forward "
-               "use fI 0 b on the earlier transposed uses vanish (its input reads the first-layer coordinates only, "
-               "`cxU_fI0`) and the integrand is odd in v_0, so the limit input ℓ'_b(f*_(0,b)) v_0 act'(h2) is "
-               "identically 0. (2) Every signed "
+    statement=("(1) For every configuration with `Reg c`, every T and every class b < B, the step-0 limit output "
+               "f*_(0,b) = E[v_0 act(h2*_(0,b))] is 0 (`mom_out0`: the Ż coefficients of the forward use fI 0 b on the "
+               "earlier transposed uses vanish, since its input reads the first-layer coordinates only, `cxU_fI0`, so "
+               "the integrand is odd in v_0); hence if ℓ'_b(0) = 0 the limit input ℓ'_b(f*_(0,b)) v_0 act'(h2) of the "
+               "step-0 transposed use bI 0 b is identically 0 and its limit pivot is 0 (`bI0_pivot_zero`). "
+               "(2) Every signed "
                "expanded tanh / logistic batch (input s_b x_(σ b), s_b ∈ {1, −1, 0}, label y_b; labels not required "
                "consistent) deduplicates exactly to `aggTanhCfg`, class u with the loss derivative "
                "(B' / B) Σ_(σ b = u) ℓ'_(s_b y_b)(f), regular for 0 < β₂ < 1, ε > 0. If class u cancels "
                "(Σ_(σ b = u) s_b y_b = 0), the bI 0 u pivot of `aggTanhCfg` is 0, in the given class order. "
                "(3) Non-vacuity at a class u ≠ 0 after a non-cancelling class: (x_0, 1), (x_1, 1), (−x_1, 1), "
-               "x_u = u + 1 ∈ ℝ¹ (ℓ̃'_0(0) ≠ 0, class 1 cancels). (4) If every aggregated "
+               "x_u = u + 1 ∈ ℝ¹: class 1 cancels and its bI 0 1 pivot is 0, while class 0 has ℓ̃'_0(0) ≠ 0 and a "
+               "nonzero bI 0 0 pivot (`bI00_pivot_ne`). (4) If every aggregated "
                "class derivative is nonzero at the limit outputs E[v*_t tanh(h2*_(t,u))] (t ≤ T), all pivots of "
                "`aggTanhCfg` are nonzero and the expanded batch's executed output on sample b converges in probability "
                "to s_b times the aggregated limit at σ b (nonzero inputs pairwise distinct up to sign, any rank, "
@@ -549,20 +549,21 @@ ADAM_BATCH_CANCEL_PIVOT_ZERO = Claim(
                "(`abs_outLim_le`), so the derivative avoids 0 there."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → ∀ b < c.B, c.dl b 0 = 0 →
-  """) + _zero_pivot("b") + lean_ns(""") ∧
+(∀ {d : ℕ} (c : §Cfg d) (T : ℕ), §Reg c → ∀ b < c.B,
+  """) + _OUT_STAR.replace(") t\n", ") 0\n").replace(") t b)", ") 0 b)") + lean_ns(""" = 0 ∧ (c.dl b 0 = 0 →
+    """) + _pivot("§bI c.B d 0 b", rel="= 0") + lean_ns(""")) ∧
 (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
   (η β₁ β₂ e0 : ℝ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → 0 < β₂ → β₂ < 1 → 0 < e0 →
   §Dedup (§expCfg hB σ s ys xs η β₁ β₂ e0) """) + _AGG + lean_ns(""" σ s ∧ §Reg """) + _AGG + lean_ns(""" ∧
     ∀ u < B', ∑ b ∈ (Finset.range B).filter (fun b => σ b = u), s b * ys b = 0 →
       ∀ T : ℕ, let c := """) + _AGG + lean_ns("""
-      """) + _zero_pivot("u").replace("\n", "\n    ") + lean_ns(""") ∧
+      """) + _pivot("§bI c.B d 0 u", rel="= 0").replace("\n", "\n    ") + lean_ns(""") ∧
 (§SignDistinct 2 §depXs ∧ ∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
   let σ : ℕ → ℕ := fun b => if b = 0 then 0 else 1
   let s : ℕ → ℝ := fun b => if b = 2 then -1 else 1
   let c := §aggTanhCfg 3 two_pos σ s (fun _ => 1) §depXs η β₁ β₂ e0
   §Dedup (§expCfg three_pos σ s (fun _ => 1) §depXs η β₁ β₂ e0) c σ s ∧ §Reg c ∧ c.dl 0 0 ≠ 0 ∧ c.dl 1 0 = 0 ∧
-    """) + _zero_pivot("1").replace(" d T)", " 1 T)").replace("aTr d)", "aTr 1)").replace("c.B d 0 1", "c.B 1 0 1") + lean_ns(""") ∧
+    """) + _pivot("§bI c.B 1 0 1", "1", "= 0") + " ∧\n    " + _pivot("§bI c.B 1 0 0", "1") + lean_ns(""") ∧
 (∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ : ℕ → ℕ) (s ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
   (η β₁ β₂ e0 : ℝ) (T : ℕ), (∀ b < B, σ b < B') → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → B' ≤ B →
   §SignDistinct B' xs → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 →
