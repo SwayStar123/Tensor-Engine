@@ -1,5 +1,5 @@
 /- Congruence of NETSOR⊤+ programs (same matrices, transposes, σ): two programs whose input and moment maps agree at
-   the limit moments of the first have the same limit row map and limit parameters (`thetaStarG_congr`); two whose
+   the limit moments of the first have the same limit row map and limit parameters (`thetaStarG_congr_at`); two whose
    maps agree at the first's realised moments have the same G-vars and moments (`gvarsT_moment_congr`). Pure algebra
    on the definitions of `MDefs.lean`. -/
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
@@ -9,7 +9,7 @@ open MeasureTheory Finset
 
 noncomputable section
 
-namespace TensorEngine.Programs.GenX.Muon
+namespace TensorEngine.Programs.GenX
 
 section Limit
 
@@ -58,7 +58,7 @@ lemma gramG_congr_phi {k : ℕ} (θ : ParG k) (h : AgreeAt φ φ' θ k) :
   rw [zG_congr_phi mat tr σ θ fun a ha u => h a ha.le u]
   simp only [inpM_congr_phi σ θ h]
 
-lemma newRowStar_congr {K k : ℕ} (θ : ParG k) (h : AgreeAt φ φ' θ k)
+lemma newRowStar_congr_at {K k : ℕ} (θ : ParG k) (h : AgreeAt φ φ' θ k)
     (hψ : ∀ u : Fin k → ℝ, ψ k (fun b : Fin k => pg θ 4 b b) u = ψ' k (fun b : Fin k => pg θ 4 b b) u) :
     newRowStar mat tr σ φ ψ K k θ = newRowStar mat tr σ φ' ψ' K k θ := by
   have hs : stG mat tr σ φ k θ = stG mat tr σ φ' k θ := stG_congr_phi mat tr σ k θ fun a ha u => h a ha.le u
@@ -70,7 +70,7 @@ lemma newRowStar_congr {K k : ℕ} (θ : ParG k) (h : AgreeAt φ φ' θ k)
 
 /-- **Limit congruence.** If φ' and ψ' agree with φ and ψ at the limit moments of the first program at every stage
     a < k, the two programs have the same limit parameters at stage k. -/
-theorem thetaStarG_congr (K : ℕ) : ∀ k, (∀ a < k, ∀ u : Fin a → ℝ,
+theorem thetaStarG_congr_at (K : ℕ) : ∀ k, (∀ a < k, ∀ u : Fin a → ℝ,
       φ a (fun b : Fin a => pg (thetaStarG mat tr σ φ ψ K a) 4 b b) u
           = φ' a (fun b : Fin a => pg (thetaStarG mat tr σ φ ψ K a) 4 b b) u ∧
         ψ a (fun b : Fin a => pg (thetaStarG mat tr σ φ ψ K a) 4 b b) u
@@ -78,7 +78,7 @@ theorem thetaStarG_congr (K : ℕ) : ∀ k, (∀ a < k, ∀ u : Fin a → ℝ,
     thetaStarG mat tr σ φ' ψ' K k = thetaStarG mat tr σ φ ψ K k
   | 0, _ => rfl
   | k + 1, h => by
-      have ih := thetaStarG_congr K k fun a ha u => h a (ha.trans (Nat.lt_succ_self k)) u
+      have ih := thetaStarG_congr_at K k fun a ha u => h a (ha.trans (Nat.lt_succ_self k)) u
       show growP (thetaStarG mat tr σ φ' ψ' K k) (newRowStar mat tr σ φ' ψ' K k (thetaStarG mat tr σ φ' ψ' K k))
         = growP (thetaStarG mat tr σ φ ψ K k) (newRowStar mat tr σ φ ψ K k (thetaStarG mat tr σ φ ψ K k))
       rw [ih]
@@ -90,7 +90,7 @@ theorem thetaStarG_congr (K : ℕ) : ∀ k, (∀ a < k, ∀ u : Fin a → ℝ,
         exact (h a (Nat.lt_succ_of_le ha) u).1
       have hN : newRowStar mat tr σ φ ψ K k (thetaStarG mat tr σ φ ψ K k)
           = newRowStar mat tr σ φ' ψ' K k (thetaStarG mat tr σ φ ψ K k) :=
-        newRowStar_congr (φ' := φ') (ψ' := ψ') mat tr σ (K := K) _ hA fun u => by
+        newRowStar_congr_at (φ' := φ') (ψ' := ψ') mat tr σ (K := K) _ hA fun u => by
           rw [hstage k le_rfl]
           exact (h k (Nat.lt_succ_self k) u).2
       rw [hN]
@@ -169,4 +169,4 @@ theorem gvarsT_moment_congr
 
 end Congr
 
-end TensorEngine.Programs.GenX.Muon
+end TensorEngine.Programs.GenX

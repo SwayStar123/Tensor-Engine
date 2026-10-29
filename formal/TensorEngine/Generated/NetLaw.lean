@@ -290,7 +290,7 @@ def muon_mlp_t_steps_network_law_identity : Prop :=
     ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
       Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤
           |(∑ i, φ (Programs.GenX.Muon.trainQD μ ks act dact dl η lam ε0 θ k t i)) / n
-            - ∫ ξ, φ (Programs.GenX.Muon.trainM T μ ks act dact dl η lam (Programs.GenX.Muon.nzExec ε0) k t
+            - ∫ ξ, φ (Programs.GenX.Muon.trainM T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam k t
                 (Programs.eg (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam)
                   (Programs.GenX.tK T) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
                     (Programs.GenX.Muon.muPhi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.Muon.muPsi T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ)) (Programs.GenX.Muon.muMomStar T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam))

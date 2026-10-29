@@ -3,6 +3,7 @@
    (`continuousAt_coreIter`). The executed nz(τ) = 1/(√τ + ε0) is continuous everywhere for ε0 > 0 and at every
    τ > 0 for ε0 ≥ 0 (`continuousAt_nzExec`). -/
 import Mathlib.Topology.Instances.Matrix
+import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.Programs.Muon.Core
 
 open Matrix Filter Topology
@@ -55,6 +56,16 @@ lemma continuousAt_coreIter {X : Type*} [TopologicalSpace X] (ks : ℕ) {nz : �
       (nsCore Ops.nsA Ops.nsB Ops.nsC y.1 y.2.1)^[ks] y.2.2)
     (f := fun x => (P x, Q x, nz (gramTr (P x) (Q x) C) • C))
     (continuous_nsIter _ _ _ ks).continuousAt (hP.continuousAt.prodMk (hQ.continuousAt.prodMk hs))
+
+/-- A sum of core entries times moments, with Gram matrices continuous in the moments: a coefficient continuous at
+    m0 when nz is continuous at τ(m0). -/
+lemma continuousAt_coreIterSum {k : ℕ} (ks : ℕ) {nz : ℝ → ℝ} {P Q : (Fin k → ℝ) → Matrix (Fin K) (Fin K) ℝ}
+    (hP : Continuous P) (hQ : Continuous Q) (C : Matrix (Fin K) (Fin K) ℝ) {m0 : Fin k → ℝ}
+    (hnz : ContinuousAt nz (gramTr (P m0) (Q m0) C)) (i j : Fin K → Fin K) (idx : Fin K → ℕ) :
+    ContinuousAt (fun m => ∑ s, coreIter ks nz (P m) (Q m) C (i s) (j s) * eg m (idx s)) m0 :=
+  tendsto_finset_sum _ fun s _ =>
+    ((continuous_apply (j s)).continuousAt.comp ((continuous_apply (i s)).continuousAt.comp
+      (continuousAt_coreIter ks hP hQ C hnz))).mul (continuous_eg _).continuousAt
 
 /-- The executed normalisation is continuous at τ when ε0 > 0, or when τ > 0 and ε0 ≥ 0. -/
 lemma continuousAt_nzExec {ε0 τ : ℝ} (hε : 0 ≤ ε0) (h : 0 < ε0 ∨ 0 < τ) : ContinuousAt (nzExec ε0) τ := by

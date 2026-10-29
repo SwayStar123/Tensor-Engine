@@ -138,6 +138,16 @@ def muState (ε0 : ℝ) :
       (netStepU act dact dl η S.2.1 S.1 S.2.2.1 ![1, 0], (muonStep μ ks lam ε0 S.2.1 G S.2.2.2).1,
        netStepV act dl η S.2.1 S.1 S.2.2.1 ![1, 0], (muonStep μ ks lam ε0 S.2.1 G S.2.2.2).2)
 
+/-- The trained quantities after t steps as row functions: 0 = h1, 1 = h2, 2 = the readout weights. -/
+def trainM (k : Fin 3) (t : ℕ) (u m : ℕ → ℝ) : ℝ :=
+  ![h1M T μ ks nz act dact η lam u m t, h2M T μ ks nz act dact dl η lam u m t, vM T μ ks nz act dact dl η lam u m t] k
+
+/-- The executed network's trained quantities after t steps at neuron i. -/
+def trainQ (ε0 : ℝ) (k : Fin 3) (t : ℕ) (i : Fin n) : ℝ :=
+  ![netH1 (muState T μ ks act dact dl η lam Ws ε0 t).1 ![1, 0] i,
+    netH2 act (muState T μ ks act dact dl η lam Ws ε0 t).2.1 (muState T μ ks act dact dl η lam Ws ε0 t).1 ![1, 0] i,
+    (muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 i] k
+
 end Exec
 
 /-! ### The clipped normalisation, the Frobenius moment τ_w and the limit moments -/

@@ -6,6 +6,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.MuonBatch.Dedup
 import TensorEngine.Proofs.BatchLimit.TanhLogistic
+import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.FrozenLimit
 import TensorEngine.Proofs.Programs.Signs
 
@@ -64,8 +65,9 @@ variable {C : Cfg} {B : ℕ} {σ mult : ℕ → ℕ} {s : ℕ → ℝ} {ys κ : 
   (hκ : ∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b))
   (hfiber : ∀ u < C.B, ((range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u)
   (hmult : ∀ u < C.B, 0 < mult u) (hB : 0 < C.B) (hε : 0 ≤ ε0)
-  (hτ : 0 < ε0 ∨ ∀ w < C.T, 0 < tauB C μ (muMomStar C μ ks (nzExec ε0) Real.tanh (fun y => 1 - Real.tanh y ^ 2)
-    (fun u f => (C.B : ℝ) * mult u / B * ylogistic (κ u) f) η lam) w)
+  (hτ : 0 < ε0 ∨ (∀ w < C.T, 0 < tauB C μ (muMomStar C μ ks (nzExec ε0) Real.tanh (fun y => 1 - Real.tanh y ^ 2)
+    (fun u f => (C.B : ℝ) * mult u / B * ylogistic (κ u) f) η lam) w) ∨
+    (AdamBatch.SignDistinct C.B C.x ∧ (∀ u < C.B, κ u ≠ 0) ∧ η ≠ 0 ∧ μ ≠ -1))
 include hmap hsgn hκ hfiber hmult hB hε hτ
 
 /-- **Signed expanded batches, tanh, logistic loss: the batch Muon limit of the weighted distinct batch.** Sample b
@@ -73,7 +75,9 @@ include hmap hsgn hκ hfiber hmult hB hε hτ
     s_b y_b of a class agree (= κ_u), class u has m_u ≥ 1 samples with s_b ≠ 0 (any distinct inputs, any rank). The
     executed output on sample b after t ≤ T steps converges in
     probability to s_b times the limit moment, at the class σ b, of the distinct batch with labels κ_u and loss
-    derivatives weighted by B_C m_u / B (a zero sample's output is 0 at every width). -/
+    derivatives weighted by B_C m_u / B (a zero sample's output is 0 at every width). For ε0 = 0 the limit Frobenius
+    moments of the weighted distinct batch must be positive: assumed, or proved for distinct inputs nonzero and pairwise
+    distinct up to sign with κ_u ≠ 0, η ≠ 0, μ ≠ −1 (`tau_exec_pos`, the forward pivots by `ridgeSep_tanh`). -/
 theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B) (ε : ℝ) (hε' : 0 < ε) :
     Tendsto (fun n => Programs.matsLaw ((expCfg C B σ s).lay.tK + 1) n
       {Ws | ε ≤ |BatchLimit.netOut Real.tanh (muState (expCfg C B σ s) μ ks Real.tanh (fun y => 1 - Real.tanh y ^ 2)
@@ -93,7 +97,21 @@ theorem muon_tanh_weighted_output_limit {t b : ℕ} (ht : t ≤ C.T) (hb : b < B
     exact mul_le_mul_of_nonneg_left (hL f f') (abs_nonneg _)
   have hagg := agg_fibers s (fun b => ylogistic (ys b)) (fun u => ylogistic (κ u)) hmap
     (fun b hb h0 f => by rw [ylogistic_smul, hκ b hb h0]) hfiber
-  exact muon_exp_output_limit lip_tanh lip_dtanh BatchLimit.dtanh_bdd hl hε hτ hB hle hagg (fun b hb z => tanh_sign (hsgn b hb) z)
+  have hτ' : 0 < ε0 ∨ ∀ w < C.T, 0 < tauB C μ (muMomStar C μ ks (nzExec ε0) Real.tanh
+      (fun y => 1 - Real.tanh y ^ 2) (fun u f => (C.B : ℝ) * mult u / B * ylogistic (κ u) f) η lam) w := by
+    rcases hτ with h | h | ⟨hx, hκ0, hη, hμ⟩
+    · exact Or.inl h
+    · exact Or.inr h
+    obtain ⟨-, hd, hd2, -, hbd⟩ := tanh_logistic_T_hyps
+    have hdl : ∀ u < C.B, ∀ f, (C.B : ℝ) * mult u / B * ylogistic (κ u) f ≠ 0 := fun u hu f => by
+      have : (0 : ℝ) < mult u := by exact_mod_cast hmult u hu
+      have : (0 : ℝ) < C.B := by exact_mod_cast hB
+      have : (0 : ℝ) < B := by exact_mod_cast lt_of_lt_of_le hB hle
+      exact mul_ne_zero (by positivity) (ylogistic_ne_zero (hκ0 u hu) f)
+    exact Or.inr (tau_exec_pos (ks := ks) (lam := lam) lip_tanh lip_dtanh hl hε hB
+      (Or.inr ⟨AdamBatch.ridgeSep_tanh C.x hx, hasDerivAt_tanh⟩) hη hd hd2 hdl hbd hμ)
+  exact muon_exp_output_limit lip_tanh lip_dtanh BatchLimit.dtanh_bdd hl hε hτ' hB hle hagg
+    (fun b hb z => tanh_sign (hsgn b hb) z)
     (fun b hb h0 z => dtanh_sign (hsgn b hb) h0 z) ht hb ε hε'
 
 end Tanh

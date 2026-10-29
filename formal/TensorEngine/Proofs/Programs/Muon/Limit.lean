@@ -8,7 +8,7 @@
    the clipped program's limit (`muon_exec_limit`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Muon.Exec
-import TensorEngine.Proofs.Programs.Muon.LimCongr
+import TensorEngine.Proofs.Programs.General.X.Congr
 import TensorEngine.Proofs.Programs.Muon.PL
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology Matrix

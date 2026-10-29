@@ -19,7 +19,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "MuonLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.FrozenLimit",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.Defs",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NETWORK = ("Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_executed`): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n "
@@ -128,12 +128,18 @@ _ZROW = ("Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ =
 _HYPS = """Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 →
   (0 < ε0 ∨ ∀ w < T, 0 < Programs.GenX.Muon.tauM T μ (""" + _MS + """) w) →"""
 
-_HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded; ε0 ≥ 0; and ε0 > 0 or τ*_w > 0 for every w < T, "
+_HYPS_TEXT = ("Hypotheses: act, act' (dact), ℓ' (dl) Lipschitz; act' bounded (needed for the stability of the backward "
+              "inputs ℓ'(f) v act'(h2); the pivot route did not need it, so an unbounded Lipschitz act' is covered only "
+              "by `muon_mlp_t_steps_pivots`); ε0 ≥ 0; and ε0 > 0 or τ*_w > 0 for every w < T, "
               "where τ*_w = `tauM T μ muMomStar w` = tr(C_wᵀ P*_w C_w Q*_w) is the limit of n ‖N_w‖_F² for the Nesterov "
               "input N_w, computed from the executed program's limit moments (`Programs.GenX.Muon.muMomStar` with nz = "
               "`nzExec ε0`): the executed normalisation τ ↦ 1/(√τ + ε0) is then continuous at every τ*_w the program reads "
               "(`continuousAt_nzExec`). For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under "
-              "`muon_mlp_t_steps_pivots`. NO pivot, injectivity or nondegeneracy condition, any μ and η.")
+              "`muon_mlp_t_steps_pivots`. The condition is needed: with the squared loss and target 0, f*_0 = 0 and τ*_0 = 0, "
+              "and at ε0 = 0 Muon normalises the vanishing gradient, so W moves by Θ(1) along the random sign of f_0 and "
+              "f_1 does not concentrate (tests/test_claims_muon_limit.py::test_tau_condition_is_needed_at_eps0_zero). NO "
+              "pivot, injectivity or nondegeneracy condition, any μ and η (act = silu, not injective, is checked against "
+              "the shipped optimizer).")
 
 _FROZEN_PROOF = ("Proof: Muon's core R_w is continuous in the moments wherever nz is continuous at τ_w "
                  "(`continuousAt_coreIter`: Newton–Schulz is a polynomial), so the program's inputs are mean-square "
@@ -210,8 +216,8 @@ MUON_MLP_TRAINED_AVERAGES = Claim(
   """ + _HYPS + """
   ∀ t ≤ T, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤
-        |(∑ i, φ (Programs.GenX.Muon.trainQ T μ ks act dact dl η lam ε0 Ws k t i)) / n
-          - ∫ ξ, φ (Programs.GenX.Muon.trainM T μ ks act dact dl η lam (Programs.GenX.Muon.nzExec ε0) k t
+        |(∑ i, φ (Programs.GenX.Muon.trainQ T μ ks act dact dl η lam Ws ε0 k t i)) / n
+          - ∫ ξ, φ (Programs.GenX.Muon.trainM T μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam k t
               (Programs.eg (""" + _ZROW + """)) (""" + _MS + """)) ∂(Programs.stdPi (Programs.GenX.tK T))|})
       Filter.atTop (nhds 0)
 """,
@@ -219,8 +225,8 @@ MUON_MLP_TRAINED_AVERAGES = Claim(
 
 MUON_MLP_T_STEPS_PIVOTS = Claim(
     name="muon_mlp_t_steps_pivots",
-    used_by=("the pivot structure of the Muon program (no limit needs it): τ*_w > 0, which `muon_mlp_t_steps_limit` "
-             "takes for ε0 = 0, and test functions of every degree"),
+    used_by=("the pivot structure of the Muon program (no ε0 > 0 limit needs it): τ*_w > 0, which "
+             "`muon_mlp_t_steps_limit` takes for ε0 = 0, and test functions of every degree"),
     statement=("For the program of `muon_mlp_t_steps_limit`, under: act, act', ℓ' Lipschitz; act injective and bounded; "
                "act' never 0 and not constant; ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1 (round 2's hypotheses of "
                "`netsor_mlp_t_steps`; tanh with the logistic loss satisfies them, `tanh_logistic_T_hyps`). (1) τ*_w > 0 "
@@ -235,7 +241,7 @@ MUON_MLP_T_STEPS_PIVOTS = Claim(
                "proof device, `nzClip`), which is jointly pseudo-Lipschitz and NONDEGENERATE "
                "(`Programs.GenX.Muon.muon_nonDegenerate`, round 2's later-use pivot argument: Muon's terms in h1 and h2 "
                "involve only earlier G-vars and the moments); it has the same limit as the executed program (the two agree "
-               "at the limit moments, `thetaStarG_congr`) and the same G-vars on the event {τ̂_w ≥ κ for all w < T}, whose "
+               "at the limit moments, `GenX.thetaStarG_congr_at`) and the same G-vars on the event {τ̂_w ≥ κ for all w < T}, whose "
                "probability → 1."),
     terms=(),
     lean_identity="""

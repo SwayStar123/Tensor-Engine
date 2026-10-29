@@ -20,21 +20,14 @@ section Stab
 variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
   {k : ℕ} {m0 : Fin k → ℝ}
 
-lemma continuousAt_coreB {w : ℕ} (hnz : ContinuousAt nz (tauB C μ (eg m0) w)) (s r : Fin ((w + 1) * C.B)) :
-    ContinuousAt (fun m : Fin k → ℝ => coreB C μ ks nz (eg m) w s r) m0 := by
-  have hP : Continuous fun m : Fin k → ℝ => gdB C (eg m) ((w + 1) * C.B) :=
-    continuous_pi fun r => continuous_pi fun s => continuous_eg _
-  have hQ : Continuous fun m : Fin k → ℝ => gxB C (eg m) ((w + 1) * C.B) :=
-    continuous_pi fun r => continuous_pi fun s => continuous_eg _
-  have h := Muon.continuousAt_coreIter ks hP hQ (nestB C μ w ((w + 1) * C.B)) hnz
-  exact (continuous_apply r).continuousAt.comp ((continuous_apply s).continuousAt.comp h)
-
 /-- A sum of core entries times moments: a coefficient continuous at m0. -/
 lemma continuousAt_coreSum {w : ℕ} (hnz : ContinuousAt nz (tauB C μ (eg m0) w))
     (i j : Fin ((w + 1) * C.B) → Fin ((w + 1) * C.B)) (idx : Fin ((w + 1) * C.B) → ℕ) :
     ContinuousAt (fun m : Fin k → ℝ => ∑ s : Fin ((w + 1) * C.B), coreB C μ ks nz (eg m) w (i s) (j s)
       * eg m (idx s)) m0 :=
-  tendsto_finset_sum _ fun s _ => (continuousAt_coreB hnz (i s) (j s)).mul (continuous_eg _).continuousAt
+  Muon.continuousAt_coreIterSum ks (P := fun m => gdB C (eg m) ((w + 1) * C.B))
+    (Q := fun m => gxB C (eg m) ((w + 1) * C.B)) (continuous_pi fun _ => continuous_pi fun _ => continuous_eg _)
+    (continuous_pi fun _ => continuous_pi fun _ => continuous_eg _) (nestB C μ w ((w + 1) * C.B)) hnz i j idx
 
 variable {B : ℝ} (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B) {W : ℕ}
   (hnz : ∀ w < W, ContinuousAt nz (tauB C μ (eg m0) w))

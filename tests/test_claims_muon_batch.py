@@ -286,8 +286,7 @@ def test_muon_batch_limit_numeric():
     """muon_batch_limit (T = 2, B = 2): the outputs f_(t,b), ⟨x_0, x_1⟩, ⟨δ_0, δ_1⟩ and the Frobenius moments τ_0, τ_1
     approach the limit row map (errors shrink with the width); the pivots NonDegenerateG needs (every use of W but the
     last) and τ*_w are positive (`muon_batch_pivots`, proved for a nonsingular Gram matrix); the limit update's singular
-    values lie
-    in the Newton-Schulz band; with identical inputs (singular Gram matrix) the pivot of the second forward use is
+    values lie in the Newton-Schulz band; with identical inputs (singular Gram matrix) the pivot of the second forward use is
     zero."""
     T, B = T_B, B_B
     prog, fns = _prog_batch()

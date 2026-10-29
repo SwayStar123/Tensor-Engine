@@ -140,11 +140,13 @@ _HYPS = lean_ns("""0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact 
   (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) →""")
 
 _HYPS_TEXT = ("Hypotheses: B ≥ 1; act, act' (dact), every ℓ'_b (dl b) Lipschitz (for every b; only b < B are read, so this "
-              "is no restriction); act' bounded; ε0 ≥ 0; and ε0 > 0 or τ*_w > 0 for every w < T, where τ*_w = "
+              "is no restriction); act' bounded (needed for the stability of the backward inputs; the pivot route did not "
+              "need it, so an unbounded Lipschitz act' is covered only by `muon_batch_pivots`); ε0 ≥ 0; and ε0 > 0 or τ*_w > 0 for every w < T, where τ*_w = "
               "`tauB C μ muMomStar w` = tr(C_wᵀ P*_w C_w Q*_w) is the limit of n ‖N_w‖_F² for the Nesterov input N_w, "
               "computed from the executed program's limit moments (`muMomStar` with nz = `nzExec ε0`): the executed "
               "normalisation τ ↦ 1/(√τ + ε0) is then continuous at every τ*_w the program reads (`continuousAt_nzExec`). "
-              "For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under `muon_batch_pivots`. NO "
+              "For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under `muon_batch_pivots`, and some "
+              "condition is needed (at B = 1: `muon_mlp_t_steps_limit`'s squared-loss example). NO "
               "pivot, rank or input condition: repeated, linearly dependent, zero and antipodal inputs and B > d are all "
               "covered, any μ and η.")
 
@@ -242,8 +244,8 @@ MUON_BATCH_TRAINED_AVERAGES = Claim(
 
 MUON_BATCH_PIVOTS = Claim(
     name="muon_batch_pivots",
-    used_by=("the pivot structure of the batch Muon program (no limit needs it): τ*_w > 0, which `muon_batch_limit` "
-             "takes for ε0 = 0, and test functions of every degree"),
+    used_by=("the pivot structure of the batch Muon program (no ε0 > 0 limit needs it): τ*_w > 0, which "
+             "`muon_batch_limit` takes for ε0 = 0, and test functions of every degree"),
     statement=("For the program of `muon_batch_limit`, under the input condition `MuonBatch.FwdCond` (the Gram matrix "
                "K = (⟨x_a, x_b⟩)_(a,b<B) of the training inputs nonsingular and act injective; or act' the derivative of "
                "act and separating the inputs, `AdamBatch.RidgeSep act' x B`, any rank, so d < B is allowed) and act, "
@@ -430,14 +432,16 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
                "s_b x_(σ b) (s_b ∈ {1, −1, 0}: a copy, an antipodal copy or a zero input; `expCfg C B σ s`) and label y_b, "
                "whose signed labels agree on each class (s_b y_b = κ_(σ b) when s_b ≠ 0), every class u < B_C "
                "with m_u ≥ 1 samples of nonzero sign (unequal m_u allowed), tanh with the logistic loss ℓ'_b = y_b "
-               "dlogistic(y_b ·) (`ylogistic`), ε0 ≥ 0 and (ε0 > 0 or τ*_w > 0 for w < T of the weighted distinct batch), "
-               "any T, ks, λ, μ, η. The executed output of the expanded "
+               "dlogistic(y_b ·) (`ylogistic`), ε0 ≥ 0 and one of: ε0 > 0; τ*_w > 0 for w < T of the weighted distinct batch; "
+               "the distinct inputs nonzero and pairwise distinct up to sign (`AdamBatch.SignDistinct`), κ_u ≠ 0, η ≠ 0, "
+               "μ ≠ −1 (then τ*_w > 0 by `tau_exec_pos`, the forward pivots by `ridgeSep_tanh`, as in `muon_batch_pivots`); "
+               "any T, ks, λ, μ, η otherwise. The executed output of the expanded "
                "batch on its sample b after t ≤ T executed Muon steps converges in probability to s_b times the limit "
                "moment, at the class σ b, of the distinct batch with labels κ_u and loss derivatives weighted by "
                "B_C m_u / B (deduplication: `muon_batch_repeated` (1), with s_b ylogistic(y_b)(s_b f) = ylogistic(κ_u)(f); a "
                "zero sample's output is 0 at every width; the distinct batch's limit: `muon_batch_limit`, tanh' bounded "
                "by 1). Coverage: every tanh / logistic batch whose signed labels s_b y_b are equal on each ±-class, of any "
-               "rank. Example (second conjunct): for every T, the inputs (1), (2) of ℝ¹ (`depCfg T 2`, B_C = 2 > d = 1, "
+               "rank, at ε0 > 0; at ε0 = 0 when τ*_w > 0 (e.g. sign-distinct distinct inputs with nonzero labels). Example (second conjunct): for every T, the inputs (1), (2) of ℝ¹ (`depCfg T 2`, B_C = 2 > d = 1, "
                "singular distinct Gram matrix) with the four samples of `signed_fibers_witness` (σ = 0, 0, 0, 1; signs 1, "
                "−1, 0, 1; labels 1, −1, 1, 1; multiplicities 2, 1). Not covered in closed form: inconsistent signed labels "
                "in a class (no aggregated loss derivative; the expanded batch's own limit is `muon_batch_limit`). The "
@@ -448,8 +452,9 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
   (∀ b < B, σ b < C.B) → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
   (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
   (∀ u < C.B, 0 < mult u) → 0 < C.B → 0 ≤ ε0 →
-  (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) """ + _TANH + """
-    (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (κ u) f) η lam) w) →
+  (0 < ε0 ∨ (∀ w < C.T, 0 < §tauB C μ (§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) """ + _TANH + """
+    (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (κ u) f) η lam) w) ∨
+    (Programs.AdamBatch.SignDistinct C.B C.x ∧ (∀ u < C.B, κ u ≠ 0) ∧ η ≠ 0 ∧ μ ≠ -1)) →
   ∀ t ≤ C.T, ∀ b < B, ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw ((§expCfg C B σ s).lay.tK + 1) n {Ws | ε ≤
         |BatchLimit.netOut Real.tanh """ + _EXP + """.2.1 """ + _EXP + """.1

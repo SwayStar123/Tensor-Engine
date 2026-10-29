@@ -14,7 +14,10 @@ float64 on CPU:
     inputs and Muon's change of the hidden pre-activation approach the Monte Carlo limit row map, errors shrinking like
     n^-1/2 (program runs up to n = 2048, and the shipped optimizer up to n = 1024); the pivots and τ*_w (proved
     nonzero and positive in Lean, `muon_mlp_t_steps_pivots`) are positive; the limit update's singular values lie in the
-    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028.
+    Newton-Schulz band, the second one at step 1 only because the input's (0.0084) exceeds the threshold 0.0028; beyond
+    the old pivot hypotheses, act = silu (not injective): the shipped optimizer's outputs approach the program's limit and
+    a mutated limit is rejected; the ε0 = 0 condition is needed: with τ*_0 = 0 (squared loss, target 0) f_1 keeps a
+    random sign and does not concentrate at ε0 = 0, while at ε0 > 0 it does.
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v. What the limit says about the
 engine's rules: proved, the training converges to a width-independent limit; checked numerically (not proved), Muon's
@@ -49,6 +52,12 @@ def _fns(lib):
     return tanh, (lambda v: 1 - tanh(v) ** 2), (lambda f: -1.0 / (1.0 + math.exp(f)))
 
 
+def _fns_silu(lib):
+    """act = silu (not injective: outside the old pivot hypotheses), act' bounded, logistic loss as in `_fns`."""
+    sig = torch.sigmoid if lib is torch else (lambda v: 1.0 / (1.0 + np.exp(-v)))
+    return (lambda v: v * sig(v)), (lambda v: sig(v) * (1 + v * (1 - sig(v)))), (lambda f: -1.0 / (1.0 + math.exp(f)))
+
+
 def _ns_core(P, Q, R, steps=KS):
     """`nsCore` iterated: R ← a R + (b S + (c S) S) R, S = R Q Rᵀ P."""
     a, b, c = NEWTON_SCHULZ
@@ -72,10 +81,10 @@ def _grams(m, w, lay):
     return P, Q, C
 
 
-def _core(m, w, lay):
+def _core(m, w, lay, eps0=EPS0):
     """The core R_w (`Programs.GenX.Muon.core`) and τ_w = tr(Cᵀ P̂ C Q̂) (`tauM`) from the moments m."""
     P, Q, C = _grams(m, w, lay)
-    return _core_iter(P, Q, C), float(np.trace(C.T @ P @ C @ Q))
+    return _core_iter(P, Q, C, eps0), float(np.trace(C.T @ P @ C @ Q))
 
 
 def _psd_sqrt(S):
@@ -84,7 +93,7 @@ def _psd_sqrt(S):
     return v @ np.diag(np.sqrt(np.clip(e, 0, None))) @ v.T
 
 
-def _prog_muon(T=T_MU):
+def _prog_muon(T=T_MU, _fns=_fns, eps0=EPS0, lam=LAM):
     """The Muon program (`muPhi`, `muPsi` with `h1M`, `h2M`, `vM`, `d2M`, nz = nzExec ε0): layout of `tMat`, `tTr`."""
     lay = _tsteps_layout(T)
     K, pos, step = lay["K"], lay["pos"], lay["step"]
@@ -100,18 +109,18 @@ def _prog_muon(T=T_MU):
         prev = h1(g, m, s, lib)
         corr = 0 * g[0]
         for w in range(s):
-            R = _core(m, w, lay)[0]
+            R = _core(m, w, lay, eps0)[0]
             for r in range(w + 1):
                 corr = corr + sum(R[q, r] * m[lay["q"](q, s)] for q in range(w + 1)) * act(h1(g, m, r, lib))
-        return prev - ETA * (g[lay["b"](s)] - LAM * corr) * dact(prev)
+        return prev - ETA * (g[lay["b"](s)] - lam * corr) * dact(prev)
 
     def h2(g, m, t, lib):
         corr = 0 * g[0]
         for w in range(t):
-            R = _core(m, w, lay)[0]
+            R = _core(m, w, lay, eps0)[0]
             for s in range(w + 1):
                 corr = corr + sum(R[s, r] * m[lay["p"](r, t)] for r in range(w + 1)) * d2(g, m, s, lib)
-        return g[lay["f"](t)] - LAM * corr
+        return g[lay["f"](t)] - lam * corr
 
     def vt(g, m, t, lib):
         act, _, dl = _fns(lib)
@@ -144,10 +153,10 @@ def _prog_muon(T=T_MU):
     return (mat, tr, (1.0,) * K, inputs, moments), dict(h2=h2, lay=lay)
 
 
-def _run_muon(T, n, gen, keep=False):
+def _run_muon(T, n, gen, keep=False, fns=_fns):
     """The executed program at width n: W (the one reused n x n matrix) through `torch_ops.linear`; g0, g1 ~ N(0, I_n)
     (the law of A1/√n); placeholder G-vars (never read) left at 0."""
-    prog, _ = _prog_muon(T)
+    prog, _ = _prog_muon(T, fns)
     mat, tr, sig, inputs, _ = prog
     K = len(mat)
     w = torch.randn(n, n, generator=gen, dtype=D)
@@ -165,23 +174,27 @@ def _run_muon(T, n, gen, keep=False):
     return (g, m, w) if keep else (g, m)
 
 
-def _train_shipped(g0, v0, w0, T):
+def _logistic(f):
+    return torch.nn.functional.softplus(-f)
+
+
+def _train_shipped(g0, v0, w0, T, act=torch.tanh, loss=_logistic, eps0=EPS0):
     """T steps of the shipped EngineOptimizer: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on U, v (lr η n)."""
     n = g0.shape[0]
     U, v, W = (x.clone().requires_grad_(True) for x in (g0, v0, w0))
     opt = EngineOptimizer([
-        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0 / math.sqrt(n), momentum=MU),
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=eps0 / math.sqrt(n), momentum=MU),
         dict(params=[U, v], lr=ETA * n, direction="sgd", betas=(0.0, 0.0))])
     outs, dh2 = [], None
     for t in range(T + 1):
-        h2 = torch_ops.linear(torch.tanh(U), W, 1, 1, factor=1 / math.sqrt(n))
-        f = (v * torch.tanh(h2)).sum() / n
+        h2 = torch_ops.linear(act(U), W, 1, 1, factor=1 / math.sqrt(n))
+        f = (v * act(h2)).sum() / n
         outs.append(float(f.detach()))
         if t == 1:          # Muon's change of h2 on the current input: W_1 x_1/√n - W_0 x_1/√n
-            dh2 = (h2 - torch_ops.linear(torch.tanh(U), w0, 1, 1, factor=1 / math.sqrt(n))).detach()
+            dh2 = (h2 - torch_ops.linear(act(U), w0, 1, 1, factor=1 / math.sqrt(n))).detach()
         if t < T:
             opt.zero_grad()
-            torch.nn.functional.softplus(-f).backward()
+            loss(f).backward()
             opt.step()
     return outs, dh2
 
@@ -316,3 +329,47 @@ def test_muon_limit_numeric():
             runs.append(_train_shipped(g[0], g[1], w, T)[0])
         err_shipped.append(np.sqrt(np.mean((np.array(runs) - targets[:T + 1]) ** 2)))
     assert err_shipped[-1] < 0.05 and err_shipped[-1] < err_shipped[0], err_shipped
+
+
+def test_non_injective_activation_limit_shipped():
+    """muon_mlp_t_steps_limit beyond the old pivot hypotheses: act = silu (not injective, act' bounded), ε0 > 0. The
+    shipped optimizer's outputs approach the program's limit (errors shrink with n) and are rejected by a mutated
+    limit (Muon's lr 2λ in the program)."""
+    T = T_MU
+    act = torch.nn.functional.silu
+    targets = np.array([_limit_m(_prog_muon(T, _fns_silu)[0], samples=200_000)[3][_tsteps_layout(T)["out"](t)]
+                        for t in range(T + 1)])
+    mutant = np.array([_limit_m(_prog_muon(T, _fns_silu, lam=2 * LAM)[0], samples=200_000)[3][_tsteps_layout(T)["out"](t)]
+                       for t in range(T + 1)])
+    assert abs(targets[T] - targets[0]) > 0.02                             # the output moves along training
+    errs = []
+    for width in (256, 1024):
+        gen = torch.Generator().manual_seed(1700 + width)
+        runs = []
+        for _ in range(4):
+            g, _, w = _run_muon(T, width, gen, keep=True, fns=_fns_silu)
+            runs.append(_train_shipped(g[0], g[1], w, T, act=act)[0])
+        errs.append(np.sqrt(np.mean((np.array(runs) - targets) ** 2)))
+    err_mut = np.sqrt(np.mean((np.array(runs) - mutant) ** 2))
+    assert errs[-1] < 0.05 and errs[-1] < errs[0], errs
+    assert err_mut > 3 * errs[-1], (err_mut, errs)
+
+
+def test_tau_condition_is_needed_at_eps0_zero():
+    """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0: with the squared loss and target 0, f*_0 = 0, so the
+    gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
+    f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
+    n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 30
+    shows the concentration at these widths."""
+    rms = {}
+    for width in (256, 1024):
+        gen = torch.Generator().manual_seed(2024)
+        nets = [_run_muon(1, width, gen, keep=True) for _ in range(6)]
+        for e in (0.0, 30.0):
+            f1 = np.array([_train_shipped(g[0], g[1], w, 1, loss=lambda f: 0.5 * f ** 2, eps0=e)[0][1]
+                           for g, _, w in nets])
+            rms[width, e] = float(np.sqrt(np.mean(f1 ** 2)))
+            if e == 0.0:
+                assert np.abs(f1).min() > 0.1 and f1.min() < 0 < f1.max(), (width, f1)
+    assert rms[1024, 0.0] > 0.9 * rms[256, 0.0], rms                    # does not concentrate
+    assert rms[1024, 30.0] < 0.7 * rms[256, 30.0] and rms[1024, 30.0] < 0.4 * rms[1024, 0.0], rms

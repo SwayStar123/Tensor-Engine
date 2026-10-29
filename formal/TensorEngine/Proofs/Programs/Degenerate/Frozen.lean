@@ -15,7 +15,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.Programs.General.X.MCalc
-import TensorEngine.Proofs.Programs.Muon.LimCongr
+import TensorEngine.Proofs.Programs.General.X.Congr
 import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -154,7 +154,7 @@ def psiFrozen (K : ℕ) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → 
 
 lemma thetaStar_psiFrozen {k : ℕ} (hk : k ≤ K) :
     thetaStarG mat tr σ φ (psiFrozen mat tr σ φ ψ K) K k = thetaStarG mat tr σ φ ψ K k :=
-  Muon.thetaStarG_congr mat tr σ K k fun a ha u => ⟨rfl, by
+  thetaStarG_congr_at mat tr σ K k fun a ha u => ⟨rfl, by
     have hm : (fun b : Fin a => pg (thetaStarG mat tr σ φ ψ K a) 4 b b) = fun b : Fin a => momStar mat tr σ φ ψ K b :=
       funext fun b => pg_star4_eq mat tr σ φ ψ b.isLt
     rw [hm]
@@ -387,7 +387,7 @@ variable {K : ℕ}
 
 lemma thetaStar_psiCut {k : ℕ} (hk : k ≤ K) :
     thetaStarG mat tr σ φ (psiCut ψ K) K k = thetaStarG mat tr σ φ ψ K k :=
-  Muon.thetaStarG_congr mat tr σ K k fun a ha _ => ⟨rfl, (if_pos (lt_of_lt_of_le ha hk)).symm⟩
+  thetaStarG_congr_at mat tr σ K k fun a ha _ => ⟨rfl, (if_pos (lt_of_lt_of_le ha hk)).symm⟩
 
 lemma momStar_psiCut {b : ℕ} (hb : b < K) : momStar mat tr σ φ (psiCut ψ K) K b = momStar mat tr σ φ ψ K b := by
   unfold momStar
@@ -402,7 +402,7 @@ lemma gvarsT_psiCut {n : ℕ} (Ws : Idx M n → ℝ) :
     gvarsT mat tr (xM σ φ (psiCut ψ K)) n K Ws = gvarsT mat tr (xM σ φ ψ) n K Ws ∧
       ∀ b < K, momF (psiCut ψ K) (gvarsT mat tr (xM σ φ (psiCut ψ K)) n K Ws) b
         = momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b :=
-  Muon.gvarsT_moment_congr mat tr σ φ ψ φ (psiCut ψ K) K Ws fun _ hk _ => ⟨rfl, (if_pos hk).symm⟩
+  gvarsT_moment_congr mat tr σ φ ψ φ (psiCut ψ K) K Ws fun _ hk _ => ⟨rfl, (if_pos hk).symm⟩
 
 lemma avgStab_psiCut (hψS : ∀ b < K, AvgStab (ψ b) (fun c : Fin b => momStar mat tr σ φ ψ K c)) :
     ∀ b ≤ K, AvgStab (psiCut ψ K b) (fun c : Fin b => momStar mat tr σ φ (psiCut ψ K) K c) := by

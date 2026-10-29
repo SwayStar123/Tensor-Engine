@@ -17,7 +17,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonBatch
 import TensorEngine.Proofs.MuonBatch.DedupThm
-import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.Grad
 
 set_option linter.deprecated false

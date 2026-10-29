@@ -202,7 +202,7 @@ theorem muon_out_limit_netLaw {t : ℕ} (ht : t ≤ T) :
 theorem muon_avg_netLaw {t : ℕ} (ht : t ≤ T) (k : Fin 3) {φ : ℝ → ℝ} (hφ : Lip φ) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n {θ | ε ≤
       |(∑ i, φ (trainQD μ ks act dact dl η lam ε0 θ k t i)) / n
-        - ∫ ξ, φ (trainM T μ ks act dact dl η lam (nzExec ε0) k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
+        - ∫ ξ, φ (trainM T μ ks (nzExec ε0) act dact dl η lam k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
             (muPhi T μ ks (nzExec ε0) act dact dl η lam) (tK T)
             (thetaStarG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks (nzExec ε0) act dact dl η lam)
               (muPsi T μ ks (nzExec ε0) act dact dl η lam) (tK T) (tK T)) ξ))

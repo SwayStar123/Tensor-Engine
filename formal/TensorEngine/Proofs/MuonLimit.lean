@@ -6,10 +6,11 @@
    the program's G-vars and moments), `Exec` (the program IS the executed training), `PL` (joint pseudo-Lipschitz
    regularity; the clipped normalisation), `Cont` / `Stab` (continuity of the core; mean-square stability),
    `FrozenLimit` (the limit with no pivot condition, the trained averages), `Limit` (the limit of the clipped
-   program), `Pivots` (nondegeneracy), `LimCongr` (equal limits, programs agreeing at the realised moments), `Final`
+   program), `Pivots` (nondegeneracy), `Final`
    (the clip internal), `TauGen` / `TauPos` (τ*_w > 0). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonLimit
+import TensorEngine.Proofs.Programs.Muon.FrozenLimit
 import TensorEngine.Proofs.Programs.Muon.TauPos
 
 open MeasureTheory ProbabilityTheory

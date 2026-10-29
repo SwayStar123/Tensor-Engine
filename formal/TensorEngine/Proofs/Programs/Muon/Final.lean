@@ -4,7 +4,7 @@
    moments) are positive for 1 ≤ w < T; τ*_0 > 0 is proved (`tau0_pos`), and every τ*_w > 0 in `TauPos.lean`
    (`tau_exec_pos`), which removes the hypothesis (`muon_exec_limit_full`). Inside the proof κ is any positive number
    below every τ*_w: the clipped program (normalisation 1/(√max(τ, κ) + ε0)) then has the same limit as the executed
-   one (`thetaStarG_congr`: the two agree at the limit moments), it is nondegenerate (`muon_nonDegenerate`, round 2's
+   one (`thetaStarG_congr_at`: the two agree at the limit moments), it is nondegenerate (`muon_nonDegenerate`, round 2's
    act hypotheses), and `muon_exec_limit` transfers its limit to the executed program. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -64,7 +64,7 @@ lemma theta_clip_eq (κ : ℝ) {k : ℕ} (hk : k ≤ tK T) (hc : ∀ a < k, ∀ 
         (muPsi T μ ks (nzClip κ ε0) act dact dl η lam) (tK T) k
       = thetaStarG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks (nzExec ε0) act dact dl η lam)
         (muPsi T μ ks (nzExec ε0) act dact dl η lam) (tK T) k :=
-  thetaStarG_congr (tMat T) (tTr T) (fun _ => 1) (tK T) k fun a ha u =>
+  thetaStarG_congr_at (tMat T) (tTr T) (fun _ => 1) (tK T) k fun a ha u =>
     clip_agree κ (lt_of_lt_of_le ha hk) (hc a ha) u
 
 lemma zG_clip_eq (κ : ℝ) {k : ℕ} (hk : k ≤ tK T) (hc : ∀ a < k, ∀ w < stepOf T a, κ ≤ tauM T μ MS w) :

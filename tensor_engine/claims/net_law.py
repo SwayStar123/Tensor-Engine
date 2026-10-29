@@ -520,7 +520,7 @@ MUON_MLP_T_STEPS_NETWORK_LAW = Claim(
   ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {{θ | ε ≤
         |(∑ i, φ ({_M}trainQD μ ks act dact dl η lam ε0 θ k t i)) / n
-          - ∫ ξ, φ ({_M}trainM T μ ks act dact dl η lam ({_M}nzExec ε0) k t
+          - ∫ ξ, φ ({_M}trainM T μ ks ({_M}nzExec ε0) act dact dl η lam k t
               (Programs.eg (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) ({_MPHI})
                 (Programs.GenX.tK T) (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
                   ({_MPHI}) ({_MPSI}) (Programs.GenX.tK T) (Programs.GenX.tK T)) ξ)) ({_MMS}))

@@ -52,21 +52,9 @@ lemma nz_cont_stage (hε : 0 ≤ ε0) (hτ : 0 < ε0 ∨ ∀ w < T, 0 < tauM T �
       omega
     exact (bS_le_bS (T := T) hw).trans (bS_stepOf_le h2k)
 
-variable (T μ ks act dact dl η lam) in
-/-- The trained quantities after t steps as row functions: 0 = h1, 1 = h2, 2 = the readout weights. -/
-def trainM (nz : ℝ → ℝ) (k : Fin 3) (t : ℕ) (u m : ℕ → ℝ) : ℝ :=
-  ![h1M T μ ks nz act dact η lam u m t, h2M T μ ks nz act dact dl η lam u m t, vM T μ ks nz act dact dl η lam u m t] k
-
-variable (T μ ks act dact dl η lam ε0) in
-/-- The executed network's trained quantities after t steps at neuron i. -/
-def trainQ {n : ℕ} (Ws : Idx (tK T + 1) n → ℝ) (k : Fin 3) (t : ℕ) (i : Fin n) : ℝ :=
-  ![netH1 (muState T μ ks act dact dl η lam Ws ε0 t).1 ![1, 0] i,
-    netH2 act (muState T μ ks act dact dl η lam Ws ε0 t).2.1 (muState T μ ks act dact dl η lam Ws ε0 t).1 ![1, 0] i,
-    (muState T μ ks act dact dl η lam Ws ε0 t).2.2.1 i] k
-
 lemma trainM_congr (nz : ℝ → ℝ) (k : Fin 3) {t : ℕ} (ht : t ≤ T) {u u' m m' : ℕ → ℝ}
     (hu : ∀ i < tK T, u i = u' i) (hm : ∀ c < tK T, m c = m' c) :
-    trainM T μ ks act dact dl η lam nz k t u m = trainM T μ ks act dact dl η lam nz k t u' m' := by
+    trainM T μ ks nz act dact dl η lam k t u m = trainM T μ ks nz act dact dl η lam k t u' m' := by
   have hp : T < bsz T := by
     unfold bsz
     omega
@@ -122,15 +110,15 @@ theorem muon_frozen_limit :
     φ(h1), φ(h2) or φ(v) after t steps converges in probability to E φ(trainM) at the limit row and moments. -/
 theorem trained_avg_limit {t : ℕ} (ht : t ≤ T) (k : Fin 3) {φ : ℝ → ℝ} (hφ : Lip φ) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => Programs.matsLaw (tK T + 1) n {Ws | ε ≤
-      |(∑ i, φ (trainQ T μ ks act dact dl η lam ε0 Ws k t i)) / n
-        - ∫ ξ, φ (trainM T μ ks act dact dl η lam (nzExec ε0) k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
+      |(∑ i, φ (trainQ T μ ks act dact dl η lam Ws ε0 k t i)) / n
+        - ∫ ξ, φ (trainM T μ ks (nzExec ε0) act dact dl η lam k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
             (muPhi T μ ks (nzExec ε0) act dact dl η lam) (tK T)
             (thetaStarG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks (nzExec ε0) act dact dl η lam)
               (muPsi T μ ks (nzExec ε0) act dact dl η lam) (tK T) (tK T)) ξ)) MS) ∂(stdPi (tK T))|})
       atTop (𝓝 0) := by
   have hnz := nz_cont (k := tK T) hε hτ (le_refl T) fun w hw =>
     (bS_le_bS (T := T) (show w + 1 ≤ T + 1 by omega)).trans (le_of_eq rfl)
-  have hQ : MsStab (fun m u : Fin (tK T) → ℝ => trainM T μ ks act dact dl η lam (nzExec ε0) k t (eg u) (eg m))
+  have hQ : MsStab (fun m u : Fin (tK T) → ℝ => trainM T μ ks (nzExec ε0) act dact dl η lam k t (eg u) (eg m))
       (MK (tK T)) := by
     fin_cases k
     · exact msStab_h1M ha hd hdB hnz t ht
@@ -138,28 +126,28 @@ theorem trained_avg_limit {t : ℕ} (ht : t ≤ T) (k : Fin 3) {φ : ℝ → ℝ
     · exact msStab_vM ha hd hdB hnz hl.continuous t ht
   have h := master_frozen_avg_lt (tMat T) (tTr T) (fun _ => 1) (K := tK T)
     (fun k hk => (msStab_stage ha hd hdB hl hε hτ hk).1) (fun b hb => (msStab_stage ha hd hdB hl hε hτ hb).2)
-    (F := fun m u => φ (trainM T μ ks act dact dl η lam (nzExec ε0) k t (eg u) (eg m)))
+    (F := fun m u => φ (trainM T μ ks (nzExec ε0) act dact dl η lam k t (eg u) (eg m)))
     (avgStab_congr (avgStab_mul (msStab_comp hφ hQ) (msStab_const 1)) fun _ _ => mul_one _)
   intro ε hε'
-  have hlim : ∀ ξ, trainM T μ ks act dact dl η lam (nzExec ε0) k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
+  have hlim : ∀ ξ, trainM T μ ks (nzExec ε0) act dact dl η lam k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
       (muPhi T μ ks (nzExec ε0) act dact dl η lam) (tK T)
       (thetaStarG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks (nzExec ε0) act dact dl η lam)
         (muPsi T μ ks (nzExec ε0) act dact dl η lam) (tK T) (tK T)) ξ)) (eg (MK (tK T)))
-      = trainM T μ ks act dact dl η lam (nzExec ε0) k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
+      = trainM T μ ks (nzExec ε0) act dact dl η lam k t (eg (zG (tMat T) (tTr T) (fun _ => 1)
           (muPhi T μ ks (nzExec ε0) act dact dl η lam) (tK T)
           (thetaStarG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks (nzExec ε0) act dact dl η lam)
             (muPsi T μ ks (nzExec ε0) act dact dl η lam) (tK T) (tK T)) ξ)) MS := fun ξ =>
     trainM_congr _ k ht (fun _ _ => rfl) fun c hc => dif_pos hc
   simp only [hlim] at h
-  have hsum : ∀ n (Ws : Idx (tK T + 1) n → ℝ), (∑ i, φ (trainM T μ ks act dact dl η lam (nzExec ε0) k t
+  have hsum : ∀ n (Ws : Idx (tK T + 1) n → ℝ), (∑ i, φ (trainM T μ ks (nzExec ε0) act dact dl η lam k t
       (muRw T μ ks (nzExec ε0) act dact dl η lam Ws i)
       (eg fun c : Fin (tK T) => muMo T μ ks (nzExec ε0) act dact dl η lam Ws c)))
-      = ∑ i, φ (trainQ T μ ks act dact dl η lam ε0 Ws k t i) := fun n Ws => by
+      = ∑ i, φ (trainQ T μ ks act dact dl η lam Ws ε0 k t i) := fun n Ws => by
     obtain ⟨-, h1, h2, hv⟩ := muState_out (T := T) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl)
       (η := η) (lam := lam) (ε0 := ε0) (Ws := Ws) ht
     refine Finset.sum_congr rfl fun i _ => congrArg φ ?_
-    have hrow : trainQ T μ ks act dact dl η lam ε0 Ws k t i
-        = trainM T μ ks act dact dl η lam (nzExec ε0) k t (muRw T μ ks (nzExec ε0) act dact dl η lam Ws i)
+    have hrow : trainQ T μ ks act dact dl η lam Ws ε0 k t i
+        = trainM T μ ks (nzExec ε0) act dact dl η lam k t (muRw T μ ks (nzExec ε0) act dact dl η lam Ws i)
             (muMo T μ ks (nzExec ε0) act dact dl η lam Ws) := by
       fin_cases k
       · exact h1 i
