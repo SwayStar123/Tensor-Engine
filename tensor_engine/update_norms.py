@@ -138,9 +138,9 @@ class UnitRMS(Transform):
     def resolved(self, geometry):
         return dataclasses.replace(self, inner=self.inner.resolved(geometry))
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
-        u = self.inner.execute(g, state, t, betas, eps)
+        u = self.inner.execute(g, state, t, betas, eps, weight=weight)
         if self.by == "shape":
             rho = self.inner.full_rank_rms(*g.shape)
         else:
@@ -274,7 +274,7 @@ class Balanced(Transform):
             update = update / update.norm(dim=1 - k % 2, keepdim=True).clamp_min(1e-30)
         return update * update.shape[1] ** 0.5
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
         if "m" not in state:

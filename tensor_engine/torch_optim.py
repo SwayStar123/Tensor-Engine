@@ -645,15 +645,17 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 # the init's norm: `_step` has already applied the decay factor
                 state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / (1 - group["lr"] * group["weight_decay"])
         state["t"] += 1
-        u = self._direction(group, state, grad.reshape(matrix.shape))
+        u = self._direction(group, state, grad.reshape(matrix.shape), matrix)
         matrix.sub_(u, alpha=group["lr"])
         self._retract(matrix, group, state)
 
-    def _direction(self, group, state, g: torch.Tensor) -> torch.Tensor:
+    def _direction(self, group, state, g: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
         """The update direction (per unit lr; sphere-normalised if the group's step is) of one (rows, cols) matrix
-        gradient g at step state["t"] (already incremented); the transform keeps its moments in ``state``."""
+        gradient g of the stored matrix ``weight`` at step state["t"] (already incremented); the transform keeps its
+        moments in ``state``."""
         rows = g.shape[0]
-        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group["eps"])
+        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group["eps"],
+                                       weight=weight.reshape(rows, -1))
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
         return u

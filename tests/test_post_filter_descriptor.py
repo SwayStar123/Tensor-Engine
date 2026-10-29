@@ -10,6 +10,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Ide
                                     Orthogonal, Rotated, Sphere, Transform)
 from tensor_engine.dual import Dual
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.relative import Relative
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from tensor_engine.model_zoo.models import mlp
@@ -18,7 +19,7 @@ from tensor_engine.model_zoo.models import mlp
 def _execute(transform, gradient, states, step, beta):
     """Execute a shipped transform."""
     transform = calculus.with_settings(transform, momentum=beta)
-    return transform.execute(gradient, states, step, (beta, 0.99), 1e-8)
+    return transform.execute(gradient, states, step, (beta, 0.99), 1e-8, weight=torch.ones_like(gradient))
 
 
 def _stationary_update_energy(transform, beta, normalise=False):
@@ -48,7 +49,8 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
                   Grafted(Orthogonal(), Orthogonal()),
                   Grafted(Identity(memory_class="fixed"), Identity(memory_class="fixed")), UnitRMS(),
                   UnitRMS(Identity(memory_class="fixed"), by="actual"), Balanced(),
-                  Dual(kind="spectral")]
+                  Dual(kind="spectral"), Relative(Identity(memory_class="fixed")),
+                  Relative(Identity(), normalised=False)]
     calculus_classes = {
         cls for _, cls in inspect.getmembers(calculus, inspect.isclass)
         if cls.__module__ == calculus.__name__ and issubclass(cls, Transform) and cls is not Transform
@@ -124,6 +126,7 @@ def test_declared_output_homogeneity_matches_executed_gradient_scaling(transform
     factor = 7.0
     degree = sum(transform.output_homogeneity)
     damping_degree = 0 if transform.damping_homogeneity is None else sum(transform.damping_homogeneity)
-    base = transform.execute(gradient, {}, 1, (0.8, 0.95), 1e-6)
-    scaled = transform.execute(factor * gradient, {}, 1, (0.8, 0.95), 1e-6 * factor ** damping_degree)
+    weight = torch.randn(4, 4, dtype=torch.double)
+    base = transform.execute(gradient, {}, 1, (0.8, 0.95), 1e-6, weight=weight)
+    scaled = transform.execute(factor * gradient, {}, 1, (0.8, 0.95), 1e-6 * factor ** damping_degree, weight=weight)
     torch.testing.assert_close(scaled, base * factor ** degree, rtol=2e-5, atol=2e-7)

@@ -149,6 +149,9 @@ class Optimizer:
         radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
         validate these predictions; they do not select a constant for this theory-only engine.
         """
+        from .sde import Undetermined
+        if isinstance(lr, Undetermined):       # (a weight-relative step without a weight scale, `Chain.lr`)
+            return lr
         radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
         ratio = r.mu - r.sigma if radius == "init" and r.sigma is not None else ONE
@@ -270,6 +273,7 @@ class Transform:
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
     normalises_after_filter = False  # the direction is normalised after its momentum filter
+    weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
     # Exponents (first moment, root second moment) of the transform output scale.
@@ -324,9 +328,10 @@ class Transform:
         matrix it executes on (`torch_bridge`; ``transposed``: stored (in, out)): its out dims (in dims)."""
         return len(param.in_dims if transposed else param.out_dims)
 
-    def execute(self, g, state: dict, t: int, betas, eps: float):
+    def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
-        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's."""
+        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
+        matrix the step updates (read by a weight-relative step, `relative.Relative`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def limit_rule(self):
@@ -433,7 +438,7 @@ class Identity(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
         if "m" not in state:
@@ -552,7 +557,7 @@ class Elementwise(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 
@@ -748,7 +753,7 @@ class Orthogonal(Transform):
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 
         from .newton_schulz import orthogonalise
@@ -923,7 +928,7 @@ class Kronecker(Transform):
         vals, vecs = torch.linalg.eigh(stat + eps * eye)
         return (vecs * vals.clamp_min(eps).pow(-power)) @ vecs.T
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 
@@ -1083,7 +1088,7 @@ class Rotated(Transform):
         return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread,
                                    decay=decay)
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         import torch
 
@@ -1146,6 +1151,10 @@ class Grafted(Transform):
     @property
     def normalises_after_filter(self):
         return self.norm.normalises_after_filter
+
+    @property
+    def weight_relative(self):
+        return self.norm.weight_relative
 
     @property
     def second_moment_normalised(self):
@@ -1224,13 +1233,13 @@ class Grafted(Transform):
     def vectors(self):
         return self.norm.vectors()
 
-    def execute(self, g, state, t, betas, eps):
+    def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
         # Execution has no parameter exponents, so compare the component rules on independent symbolic axes.
         self._shared_damping(Mono.of(graft_gradient=1), Mono.of(graft_fan_in=1),
                              Mono.of(graft_fan_out=1))
-        norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps)
-        direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps)
+        norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
+        direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
         requested_norm = norm.norm()
         direction_norm = direction.norm()
         if direction_norm == 0:
@@ -1367,10 +1376,17 @@ class Chain(Optimizer):
     def lr(self, r, alpha):
         """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
         above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
-        the update the rules ask for; a normalised step does not depend on it."""
+        the update the rules ask for; a normalised step does not depend on it. A weight-relative step's entry is per
+        unit of the stored weight's scale, which is subtracted too (`relative.weight_scale`; undetermined without one)."""
         transform = self._for(r.param, r.geometry)
         degree = self.noise_powers(r.param, r.geometry)[0]
-        return (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
+        lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None))
+        if not transform.weight_relative:
+            return lr
+        from .relative import weight_scale
+        from .sde import Undetermined
+        scale = weight_scale(r, alpha)
+        return scale if isinstance(scale, Undetermined) else lr - scale
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
@@ -1624,4 +1640,4 @@ class Sphere(Assignment):
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
-from . import dual, update_norms  # noqa: E402,F401
+from . import dual, relative, update_norms  # noqa: E402,F401
