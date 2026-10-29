@@ -25,7 +25,7 @@ import torch
 
 from experiments.tp_frozen_order import OUT, adapters, hand, pretraining_rules
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
-from tensor_engine.tp.compare import FEWER, convention, engine_orders, particle_noise, tp_orders, verdicts
+from tensor_engine.tp.compare import convention, engine_orders, particle_noise, tp_orders, verdicts
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Saturated
 
@@ -60,8 +60,8 @@ def arms(opt) -> dict:
     }
 
 
-def limit_model(d, opt, seed: int, tokens, targets, pre_targets, base, base_depth, lr, pre_steps, virtual: int = 64,
-                sample: int = 1024):
+def limit_model(d, opt, seed: int, tokens, targets, pre_targets, base, base_depth, lr, pre_steps, virtual: int,
+                sample: int):
     """The fine-tuning graph's limit: the pretrained base is trained first (its pretraining rules, adapters held),
     then frozen (`experiments.tp_frozen_order.limit_model` with eps -> 0)."""
     rules = parameterize(d, opt)
@@ -80,33 +80,32 @@ def limit_model(d, opt, seed: int, tokens, targets, pre_targets, base, base_dept
 
 
 def trace_orders(d, opt, opt_name, seed, steps, pre_steps, fewer: int = 1) -> list:
-    """`tp_orders` of the fine-tuning limit at 64 particles per unit width and a 1024-coordinate sample, over ``fewer``."""
+    """`tp_orders` of the fine-tuning limit at `LimitModel`'s default particle counts over ``fewer``."""
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     pre_targets = torch.tensor([[5], [6], [0], [3]])
     base, base_depth = {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}
     model = limit_model(d, opt, seed, tokens, targets, pre_targets, base, base_depth, LR[opt_name], pre_steps,
-                        64 // fewer, 1024 // fewer)
+                        LimitModel.VIRTUAL // fewer, LimitModel.SAMPLE // fewer)
     return tp_orders(model.train(tokens, targets, steps), steps)
 
 
 def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dict:
-    """Per arm, the verdict rows of the limit, each marked noise where ``pairs`` seed pairs at the full and a `FEWER`-th of
-    the particles tell the particle error to dominate it (`compare.particle_noise`): the Z-dot estimates of the frozen
-    base's Gaussian matrices leave an O(1) Monte Carlo term, which hides a real r^-1/2 change (a lazy arm's)."""
+    """Per arm, the verdict rows of the limit, each marked noise where ``pairs`` seed pairs tell the particle error to
+    dominate it (`compare.particle_noise`): the Z-dot estimates of the frozen base's Gaussian matrices leave an O(1)
+    Monte Carlo term, which hides a real r^-1/2 change (a lazy arm's)."""
     opt = OPTS[opt_name]
     out = {}
     for label, d in arms(opt).items():
         info = {"issues": [str(i) for i in d.issues], "lazy": {k: str(v) for k, v in d.lazy().items()},
                 "params": {k: (str(r.sigma), str(r.mu)) for k, r in d.params.items() if r.mu is not None}}
         try:
-            full = [trace_orders(d, opt, opt_name, seed + k, steps, pre_steps) for k in range(pairs)]
-            fewer = [trace_orders(d, opt, opt_name, seed + pairs + k, steps, pre_steps, FEWER) for k in range(pairs)]
+            main = trace_orders(d, opt, opt_name, seed, steps, pre_steps)
+            other = lambda s, fewer: trace_orders(d, opt, opt_name, s, steps, pre_steps, fewer)  # noqa: E731
+            flagged, _ = particle_noise(main, other, seed, pairs)
         except (Saturated, RuntimeError) as e:     # a tensor outgrows what the limit can hold (a bounded map, the logits)
             out[label] = {**info, "rows": [], "blew_up": str(e)}
             continue
-        seeds = [{(q, n, t): (e, c) for q, n, t, e, c in rows} for rows in full[1:] + fewer]
-        flagged, _ = particle_noise(full[0], seeds[:pairs - 1], seeds[pairs - 1:], FEWER)
-        rows = [r for r in verdicts(full[0], engine_orders(d), flagged) if not convention(r, d.graph)
+        rows = [r for r in verdicts(main, engine_orders(d), flagged) if not convention(r, d.graph)
                 and r.name != "stream"]
         out[label] = {**info, "rows": [(r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
                                         None if r.tp is None else str(r.tp), r.coef, r.verdict) for r in rows]}
@@ -136,12 +135,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--opts", nargs="+", default=["adam"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 100, 200])
-    ap.add_argument("--pairs", type=int, default=16, help="seed pairs of the particle-noise test per seed: a seed s uses "
-                    "s .. s + 2 pairs - 1, so the --seeds must lie at least 2 pairs apart to stay independent")
+    ap.add_argument("--pairs", type=int, default=16,
+                    help="seed pairs of the particle-noise test: a seed s uses s .. s + 2 pairs - 1")
     ap.add_argument("--steps", type=int, default=5)
     ap.add_argument("--pre-steps", type=int, default=3)
     ap.add_argument("--threads", type=int, default=2)
     args = ap.parse_args()
+    seeds = sorted(args.seeds)
+    if any(b - a < 2 * args.pairs for a, b in zip(seeds, seeds[1:])):
+        ap.error(f"--seeds {args.seeds} share runs: they must lie at least 2 * --pairs = {2 * args.pairs} apart")
     torch.set_num_threads(args.threads)
     OUT.mkdir(parents=True, exist_ok=True)
     for opt_name in args.opts:

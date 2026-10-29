@@ -172,8 +172,8 @@ class GrownMatrix:
     def act(self, x: Series, transpose: bool) -> Series:
         """W x (or W^T x) for x a series of (coords, columns) arrays. The Gaussian's variance ratio and Z-dot factor
         (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
-        r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot r^((p_in - p_out) / 2)
-        (p: a side's number of growing dims)."""
+        r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot
+        r^((p_in - p_out) / 2) (p: a side's number of growing dims)."""
         out = Series()
         if self.gauss is not None:
             skew = Fraction(self.grow_out - self.grow_in, 2)
@@ -245,10 +245,13 @@ class LimitModel:
     `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
     mean-field network, every mask replaced by its mean)."""
 
+    VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
+
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
-                 dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
+                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
+                 seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
+                 test_updates: bool = False):
         if any(p.ball is not None for p in graph.params.values()):
             raise NotImplementedError("a parameter with a norm ball: the limit does not execute the forward-time "
                                       "renormalisation")

@@ -245,7 +245,8 @@ OLD_NOISE = "noise (shrinks like N^-1/2)"      # the uncalibrated 1.4x rule's la
 # keeps since the record was made.
 REGENERATED_TP = {"lora/sgd": {("delta", "y", 1), ("delta", "W_out", 1), ("delta", "y", 2), ("delta", "W_out", 2)}}
 # Still recorded under the old rule: a re-run needs 16 seed pairs of ~7-minute transformer runs per entry.
-STALE_NOISE = {"tied_unit_logits/sgd": {("delta", "unembed", 2)}, "transformer_tied_head/sgd": {("delta", "unembed", 2)}}
+STALE_NOISE = {"tied_unit_logits/sgd": {("delta", "unembed", 2)},
+               "transformer_tied_head/sgd": {("delta", "unembed", 2)}}
 
 
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if "tp" in DERIVED[k]])
@@ -324,8 +325,8 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
     """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
     differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused) and the derived
     reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / the known
-    zero-from-step-2 notes fails; without the particle-noise test, whose seed pairs would multiply the run's cost, no row
-    is excused as noise)."""
+    zero-from-step-2 notes fails; without the particle-noise test, whose seed pairs would multiply the run's cost, no
+    row is excused as noise)."""
     case = {c.name: c for c in P.CASES}[name]
     from tensor_engine import Assumptions
     rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), robust=0, **({"virtual": 64, "sample": 256}

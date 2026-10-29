@@ -32,10 +32,12 @@ A second test reads whole rows (`compare`'s ``robust``): is a row's leading term
 mean-square coefficient at N particles has E q(N) = theta + w / N + O(1 / N^2) (theta the limit's, 0 for a residue).
 The null is a resolved term, theta >= w / N (a smaller theta is not told from a residue at this N by any test). Over K
 independent seed pairs at N and N / lam, L = (lam + 1) q(N) - 2 q(N / lam) has E L = (lam - 1)(theta - w / N); the row
-is particle error when L's one-sided Student t falls below the t_(K-1) quantile at ALPHA / (rows tested). Conditions:
-independent seeds, L near Gaussian (an approximation for few-entry rows), and the O(1 / N^2) term negligible (at lam = 4
-a positive u / N^2 adds -27 u / N^2 to E L: anti-conservative; the LoRA calibration in `test_tp_limit` bounds the
-shipped rate).
+is particle error when L's one-sided Student t falls below the t_(K-1) quantile at ALPHA / (rows tested). The level is
+approximate: it assumes independent seeds, L near Gaussian and the O(1 / N^2) term negligible (at lam = 4 a positive
+u / N^2 adds -27 u / N^2 to E L: anti-conservative). At a boundary row of the shipped path (`test_tp_limit`, dropout
+residue plus theta = w / N) u / N^2 is under 1% of w / N and the rate is 4 of 60 at nominal 0.05, but t is wider
+than Student's (sd 1.35, not 1.07, mostly its upper tail); the level at the per-row quantile ALPHA / (rows tested) is
+not measured.
 """
 from __future__ import annotations
 
@@ -55,19 +57,23 @@ def threshold(tests: int, alpha: float) -> float:
     return math.sqrt(2 * math.log(2 * max(tests, 1) / alpha))
 
 
-def particle_dominated(full: list[float], fewer: list[float], lam: float, tests: int, alpha: float = ALPHA) -> bool:
-    """Whether the particle error is told to dominate a row's term (module docstring): ``full`` and ``fewer`` its
-    coefficients over independent seeds at N and N / ``lam`` particles, ``tests`` the rows tested with it."""
+def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
+    """The Student t of L (module docstring) over seed pairs: ``full`` and ``fewer`` a row's coefficients over
+    independent seeds at N and N / ``lam`` particles (-infinity for a negative mean the seeds agree on exactly)."""
     stats = [(lam + 1) * a * a - 2 * b * b for a, b in zip(full, fewer, strict=True)]
     k = len(stats)
     if k < 2:
         raise ValueError("the particle-noise test needs at least two seed pairs")
     mean = sum(stats) / k
-    if mean >= 0:
-        return False
     spread = math.sqrt(sum((x - mean) ** 2 for x in stats) / (k - 1))
-    # a negative mean the seeds agree on exactly (no spread) has t = -infinity
-    return spread == 0 or mean / (spread / math.sqrt(k)) < -student.ppf(1 - alpha / tests, k - 1)
+    if spread == 0:
+        return -math.inf if mean < 0 else math.inf if mean > 0 else 0.0
+    return mean / (spread / math.sqrt(k))
+
+
+def particle_dominated(full: list[float], fewer: list[float], lam: float, tests: int, alpha: float = ALPHA) -> bool:
+    """Whether the particle error is told to dominate a row's term (`particle_t`), ``tests`` the rows tested with it."""
+    return particle_t(full, fewer, lam) < -student.ppf(1 - alpha / tests, len(full) - 1)
 
 
 def resolution_floor(z: float, terms: int) -> float:
