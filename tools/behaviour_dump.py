@@ -49,6 +49,7 @@ def derivation() -> str:
     from tensor_engine import rules, sde
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
+    from tensor_engine.update_norms import Clipped
     from tests.derivation_grid import ASSUMPTIONS, FULL_ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
     def show(d):
@@ -94,7 +95,7 @@ def derivation() -> str:
     # the optimizer calculus on its own
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),
-                  "adafactor": Elementwise(power=2, moment="factored", clip=1.0),
+                  "adafactor": Clipped(Elementwise(power=2, moment="factored")),
                   "adam_mini": Elementwise(moment="block"), "muon": Orthogonal(), "muon1": Orthogonal("one"),
                   "sh": Kronecker(0.25, 0.25), "sh2": Kronecker(0.5, 0.5), "shfull": Kronecker(0.25, 0.25, rank="full"),
                   "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),

@@ -11,6 +11,7 @@ from tensor_engine.calculus import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD,
                                    Orthogonal, Rotated)
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.update_norms import Clipped
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 
@@ -344,7 +345,8 @@ def test_every_transform_states_its_vector_rule():
     from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
     adam = Elementwise()
     assert SGD.vectors == Identity() and ADAM.vectors == adam and LION.vectors == Elementwise(damped=False)
-    assert ADAFACTOR.vectors == ADAFACTOR.transform and ADAM_MINI.vectors == ADAM_MINI.transform
+    assert ADAFACTOR.vectors == Clipped(Elementwise(power=2, moment="factored"), 1.0)
+    assert ADAM_MINI.vectors == Elementwise(moment="block")
     assert MUON.vectors == Elementwise(memory_class="fixed")
     assert SHAMPOO.vectors == SOAP.vectors == adam
     assert Grafted(Identity(), Kronecker()).vectors() == Identity()
@@ -524,7 +526,8 @@ def test_executed_transforms_come_from_the_transform_classes():
     from tensor_engine.calculus import Elementwise, Grafted, Kronecker, executed_transforms
     from tensor_engine.torch_precond import KINDS
     assert KINDS == tuple(t.name for t in executed_transforms()) == (
-        "sgd", "adam", "lion", "adafactor", "adam_mini", "muon", "shampoo", "soap", "muon_rms", "balanced")
+        "sgd", "adam", "lion", "adafactor", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap", "muon_rms",
+        "adafactor_clipped", "balanced")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))

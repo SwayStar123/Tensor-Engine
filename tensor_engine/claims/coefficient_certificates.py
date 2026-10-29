@@ -1373,7 +1373,7 @@ def _transform(optimizer, op: Op, graph: Graph) -> str | Unavailable:
     if optimizer.manifold_for(param, geometry) is None:
         if isinstance(transform, Identity):
             return "sgd"
-        if isinstance(transform, Elementwise) and transform.damped and transform.power == 1 and transform.entrywise:
+        if isinstance(transform, Elementwise) and transform.damped and transform.entrywise:
             return "adam"
         if isinstance(transform, Orthogonal):
             return "muon"

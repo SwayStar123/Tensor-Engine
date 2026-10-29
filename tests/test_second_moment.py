@@ -7,13 +7,16 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, Mono, derive_for, parameterize
-from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, UPDATE_CLIPPING, Elementwise,
-                                    SecondMoment)
+from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, Assignment, Chain, Mono, derive_for, parameterize
+from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, Elementwise, SecondMoment,
+                                    executed_transforms)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
 
 BETAS = (0.9, 0.99)
 FACTORED = Elementwise(power=2, moment="factored")
@@ -91,15 +94,43 @@ def test_update_clipping_caps_the_step_rms():
     RMS 1, so the published d = 1 leaves it as it is."""
     gen = torch.Generator().manual_seed(4)
     g = torch.randn(8, 8, generator=gen, dtype=torch.double)
-    big = Elementwise(power=2, moment="factored", clip=0.5).execute(g, {}, 1, BETAS, 1e-30)
+    big = Clipped(FACTORED, 0.5).execute(g, {}, 1, BETAS, 1e-30)
     assert big.pow(2).mean().sqrt().item() == pytest.approx(0.5, rel=1e-12)
     unclipped = FACTORED.execute(g, {}, 1, BETAS, 1e-30)
-    torch.testing.assert_close(Elementwise(power=2, moment="factored", clip=10.0).execute(g, {}, 1, BETAS, 1e-30),
-                               unclipped)
+    torch.testing.assert_close(Clipped(FACTORED, 10.0).execute(g, {}, 1, BETAS, 1e-30), unclipped)
     _, _, one = _rank_one(8, 8)
     torch.testing.assert_close(ADAFACTOR.transform.execute(one, {}, 1, BETAS, 1e-30),
                                FACTORED.execute(one, {}, 1, BETAS, 1e-30))
-    assert UPDATE_CLIPPING in ADAFACTOR.transform.assumes and UPDATE_CLIPPING not in FACTORED.assumes
+    assert ADAFACTOR.transform == Clipped(FACTORED, 1.0) and UPDATE_CLIPPING in ADAFACTOR.transform.assumes
+
+
+def test_only_adam_and_lion_are_plain_torch_steps():
+    """Per-entry statistics with eps on g^2, a clip (an RMS over the matrix), factored and block estimators are not a
+    torch Adam step: not entrywise, so no rule of theirs is a plain step (codegen would emit AdamW for it)."""
+    plain = (Elementwise(), Elementwise(damped=False))
+    engine_only = (Elementwise(power=2), Clipped(Elementwise()), FACTORED, Elementwise(moment="rows"),
+                   Elementwise(moment="columns"), Elementwise(moment="block"))
+    assert all(t.entrywise for t in plain) and not any(t.entrywise for t in engine_only)
+    for transform in plain + engine_only:
+        opt = Chain(transform)
+        rules = parameterize(derive_for(mlp(), opt), opt)
+        assert all(rule.plain_step is transform.entrywise for rule in rules.values()), transform
+    with pytest.raises(NotImplementedError):
+        Elementwise(power=2).limit_rule()
+    names = [t.name for t in executed_transforms()]
+    assert len(names) == len(set(names)) and Elementwise(power=2).name == "adam_power2"
+    with pytest.raises(ValueError, match="undamped"):
+        Elementwise(damped=False, power=2)
+
+
+def test_unresolved_blocks_do_not_execute():
+    """Adam-mini's "block" is read off a parameter: unresolved, it neither executes nor transposes."""
+    block = Elementwise(moment="block")
+    assert not block.executable
+    with pytest.raises(ValueError, match="resolve"):
+        block.execute(torch.ones(2, 3), {}, 1, BETAS, 1e-8)
+    with pytest.raises(ValueError, match="resolve"):
+        block.transposed()
 
 
 @pytest.mark.parametrize("transform", [FACTORED, Elementwise(moment="rows"), Elementwise()], ids=lambda t: t.moment)
@@ -107,15 +138,18 @@ def test_normalised_sum_over_uses_is_diluted_like_a_sign_step(transform):
     """The "sign" structure's gain law max(n - P/2, n/2) (exponents) for each estimator, measured on the executed first
     step: G = sum over P independent uses of delta_u x_u^T with n = 2048 inputs, so n^2 / P >> n and the RMS gain of the
     step on a use's own input falls like P^-1/2."""
-    n, rows = 2048, 32
+    n, rows, seeds = 2048, 32, 4
     gen = torch.Generator().manual_seed(5)
     uses = (2, 8, 32)
     gains = []
     for p in uses:
-        delta = torch.randn(p, rows, generator=gen, dtype=torch.double)
-        x = torch.randn(p, n, generator=gen, dtype=torch.double)
-        step = transform.execute(delta.T @ x, {}, 1, (0.0, 0.99), 1e-300)
-        gains.append(((step @ x.T).pow(2).mean() / x.pow(2).mean()).sqrt().item())
+        squares = []
+        for _ in range(seeds):
+            delta = torch.randn(p, rows, generator=gen, dtype=torch.double)
+            x = torch.randn(p, n, generator=gen, dtype=torch.double)
+            step = transform.execute(delta.T @ x, {}, 1, (0.0, 0.99), 1e-300)
+            squares.append(((step @ x.T).pow(2).mean() / x.pow(2).mean()).item())
+        gains.append(math.sqrt(sum(squares) / seeds))
     slope = np.polyfit(np.log(uses), np.log(gains), 1)[0]
     assert slope == pytest.approx(-0.5, abs=0.06), (gains, slope)
 
@@ -135,16 +169,25 @@ def test_lookup_blocks_are_columns(vocab):
 
 
 def test_adam_mini_blocks_follow_the_parameter_structure():
-    """Blocks per output coordinate, per one-hot index where a use reads the input by lookup (an embedding, a tied
-    embedding-head), the whole vector for a gain; a table stored transposed swaps the side. Not by name."""
-    for graph in (deep_transformer(modern=True), deep_transformer(tied=True)):
+    """The paper's partition (adam_mini_complete_form.tex:41-69) on the zoo transformers, from structure: per token
+    for the embedding (a lookup: columns of its (d_model, vocab) view) and the tied embedding-head, per output neuron
+    (rows) for value, attn.proj, the MLP and the untied head (per token too: its rows are the vocabulary), one block for
+    a gain (a (1, n) row); stored transposed, (vocab, d_model), the embedding's tokens are the rows."""
+    rows, columns = SecondMoment.ROWS, SecondMoment.COLUMNS
+    expected = {"modern": {"embed": columns, "W_v": rows, "W_o": rows, "W_up": rows, "W_down": rows, "unembed": rows,
+                           "ln_f": rows, "q_norm": rows},
+                "tied": {"embed": columns, "W_v": rows, "W_o": rows, "ln_f": rows}}
+    for kind, graph in (("modern", deep_transformer(modern=True)), ("tied", deep_transformer(tied=True))):
         geometry = param_geometry(graph)
-        for name, param in graph.params.items():
-            moment = ADAM_MINI.transform_for(param, geometry[name]).moment
-            lookup = geometry[name].input_norm == "ℓ1" and param.is_matrix
-            assert moment is (SecondMoment.COLUMNS if lookup else SecondMoment.ROWS), (name, moment)
-        assert any(geometry[name].input_norm == "ℓ1" for name in graph.params)
-    assert Elementwise(moment="columns").transposed() == Elementwise(moment="rows")
+        for name, moment in expected[kind].items():
+            assert ADAM_MINI.transform_for(graph.params[name], geometry[name]).moment is moment, (kind, name)
+    graph = deep_transformer(modern=True)
+    embed = graph.params["embed"]
+    stored = _stored_update_config(ADAM_MINI, embed, param_geometry(graph)["embed"], "in", True)
+    assert stored["transform"].moment is rows and stored["out_ndim"] == len(embed.in_dims)
+    table = torch.randn(5, 3, dtype=torch.double)          # (d_model, vocab) gradient; its transpose as stored
+    torch.testing.assert_close(stored["transform"].execute(table.T, {}, 1, BETAS, 0.0),
+                               Elementwise(moment="columns").execute(table, {}, 1, BETAS, 0.0).T)
     assert FACTORED.transposed() == FACTORED
     assert BLOCK_SECOND_MOMENT in ADAM_MINI.transform.assumes and FACTORED_SECOND_MOMENT in FACTORED.assumes
 
@@ -160,6 +203,27 @@ def test_rules_keep_adams_exponents():
                 assert rule.lr == adam[name].lr, (opt.name, name)
                 assert rule.eps == adam[name].eps * eps_power, (opt.name, name)
                 assert not rule.plain_step, (opt.name, name)
+
+
+def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
+    """A gain vector in one block steps by g / RMS(g), whose gain sqrt(numel) ||g|| and size sqrt(numel) are closed form
+    (one sequence of one position; at batch 2 x 4 positions the transformer's step constants fail before any transform,
+    an act_corr rho of 1 + 2e-16, Adam too); Adam-mini's matrix blocks and Adafactor on several uses have none, and the
+    composition says so instead of guessing."""
+    graph = deep_transformer(modern=True)
+    mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
+    steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed).params
+    gains = [step for step in steps.values() if not step.law.matrix]
+    assert gains and all(step.transform == "adam_mini_rows" for step in gains)
+    for step in gains:
+        numel = step.law.numel
+        assert step.response.fro == pytest.approx(math.sqrt(numel), rel=1e-12)
+        assert step.response.gain == pytest.approx(math.sqrt(numel * step.law.grad_f2()), rel=1e-12)
+    build, base = MODELS["mlp"]
+    with pytest.raises(NotImplementedError, match="(rows|columns) second moment"):
+        step_constants(_model(build(), ADAM_MINI, base), ADAM_MINI, batch=2, seq_len=4)
+    with pytest.raises(NotImplementedError, match="factored second moment"):      # several uses: no sign step
+        step_constants(_model(build(), ADAFACTOR, base), ADAFACTOR, batch=2, seq_len=4)
 
 
 def _model(graph, optimizer, base):

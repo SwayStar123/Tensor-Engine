@@ -481,9 +481,9 @@ FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
     "Adafactor's V = R C^T / sum R equals G o G exactly for a rank-one gradient (G o G is rank one), so its step is "
     "Adam's sign outer product there. For a gradient of several uses it is the two-sided diagonal rescaling "
-    "D_r G D_c (rank kept, unlike Adam's entrywise division): its entries are O(1) when no row or column carries a "
-    "vanishing share of the squared gradient, and its action on an input is diluted by the uses as a sign step's "
-    "(a normalised sum over P uses acts with n / sqrt(P) + sqrt(n)), with constants the engine does not derive.")
+    "D_r G D_c (rank kept, unlike Adam's entrywise division). Heuristic, not derived: its entries are O(1) when no "
+    "row or column carries a vanishing share of the squared gradient, and its action on an input is diluted by the "
+    "uses as a sign step's (a normalised sum over P independent uses acts with n / sqrt(P) + sqrt(n)).")
 BLOCK_SECOND_MOMENT = Stated(
     "second-moment blocks are dense",
     "Adam-mini's step m / sqrt(mean over the block of g^2) has O(1) entries when the gradient is dense on each block. "
@@ -492,11 +492,6 @@ BLOCK_SECOND_MOMENT = Stated(
     "read column). The paper's per-head blocks of query and key are not derived: they need the score's contraction "
     "axis, which the parameter's geometry does not carry; for comparable signals within a head they change constants "
     "only.")
-UPDATE_CLIPPING = Stated(
-    "update clipping changes no exponent",
-    "U / max(1, RMS(U) / d) multiplies the step by a factor in [d / RMS(U), 1], Theta(1) while RMS(U) = Theta(1) "
-    "(exactly 1 for a rank-one gradient's factored or sign step at its first update, so d >= 1 does not bind there). "
-    "The batch/duration response is the unclipped transform's, exact only where the clip does not bind.")
 
 
 @dataclass(frozen=True)
@@ -505,20 +500,19 @@ class Elementwise(Transform):
     entries are O(1). ``moment``: the estimator V's geometry (`SecondMoment`): per entry (Adam), factored (Adafactor,
     Shazeer & Stern 2018, Alg. 4), or per block (Adam-mini, Zhang et al. 2025; "block" derives its blocks from the
     parameter). ``power``: the power of g its damping is added to (1: sqrt(V) + eps; 2: Adafactor's eps1, added to
-    g^2 before the statistics). ``clip``: Adafactor's update clipping U / max(1, RMS(U) / clip) (None: off).
-    ``damped=False``: sign descent and Lion (executed as Lion, entrywise). Vectors run the same transform (as a
-    (1, n) row: factored, its statistics are the unfactored ones exactly; per row, one block).
+    g^2 before the statistics). ``damped=False``: sign descent and Lion (executed as Lion). Vectors run the same
+    transform (as a (1, n) row: factored, its statistics are the unfactored ones exactly; per row, one block).
 
     Every estimator keeps Adam's exponents: the step is degree-0 homogeneous (`ADAM_STEP_BOUND`'s scaling reading),
     eps tracks g^power, and the update is sign-like ("sign" structure): on a rank-one gradient G = delta x^T the
     factored step is sign(delta) sign(x)^T and the row-block step sign(delta) x^T / RMS(x); on a sum over P uses
     both are normalised sums whose coherent part is diluted by P (`FACTORED_SECOND_MOMENT`, `BLOCK_SECOND_MOMENT`).
-    Only the per-entry estimator is entrywise (a plain torch step)."""
+    Only Adam and Lion are entrywise (a plain torch step): per-entry statistics with eps on g^2 are not torch's Adam.
+    "block" executes only once resolved against a parameter (`resolved`)."""
     power: int = 1
     damped: bool = True
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
-    clip: float | None = None
     structure = Structure.SIGN
 
     def __post_init__(self):
@@ -534,16 +528,14 @@ class Elementwise(Transform):
             object.__setattr__(self, "moment", SecondMoment(self.moment))
         except ValueError:
             raise ValueError(f"Elementwise moment {self.moment!r}: one of {[m.value for m in SecondMoment]}") from None
-        if not self.damped and self.moment is not SecondMoment.ENTRY:
-            raise ValueError(f"transform {self.name}: an undamped (sign) step has no second moment to shape")
         if self.power not in (1, 2):
             raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
-        if self.clip is not None and self.clip <= 0:
-            raise ValueError(f"Elementwise clip {self.clip}: a positive threshold d")
+        if not self.damped and (self.moment is not SecondMoment.ENTRY or self.power != 1):
+            raise ValueError("an undamped (sign) step has no second moment to shape and no damping to place")
 
     @property
     def entrywise(self):
-        return self.moment is SecondMoment.ENTRY
+        return self.moment is SecondMoment.ENTRY and self.power == 1
 
     @property
     def null_from_start(self):
@@ -580,7 +572,7 @@ class Elementwise(Transform):
             assumptions += (FACTORED_SECOND_MOMENT,)
         elif self.moment is not SecondMoment.ENTRY:
             assumptions += (BLOCK_SECOND_MOMENT,)
-        return assumptions + ((UPDATE_CLIPPING,) if self.clip is not None else ())
+        return assumptions
 
     def assumptions_for(self, first_update: int | None) -> tuple:
         if first_update == 1:
@@ -589,16 +581,22 @@ class Elementwise(Transform):
 
     @property
     def name(self):
+        """By estimator, with the damping's place when it is not the published one (Adafactor: g^2; else sqrt(V))."""
         if not self.damped:
             return "lion"
-        return {SecondMoment.ENTRY: "adam", SecondMoment.FACTORED: "adafactor"}.get(self.moment, "adam_mini")
+        names = {SecondMoment.ENTRY: "adam", SecondMoment.FACTORED: "adafactor", SecondMoment.BLOCK: "adam_mini",
+                 SecondMoment.ROWS: "adam_mini_rows", SecondMoment.COLUMNS: "adam_mini_columns"}
+        published = 2 if self.moment is SecondMoment.FACTORED else 1
+        return names[self.moment] + ("" if self.power == published else f"_power{self.power}")
 
-    executable = True
+    @property
+    def executable(self):
+        return self.moment is not SecondMoment.BLOCK
 
     @classmethod
     def variants(cls):
-        # Adafactor as published (Alg. 4 with its proposed d = 1); its relative step size is a separate wrapper
-        return cls(), cls(damped=False), cls(power=2, moment="factored", clip=1.0), cls(moment="block")
+        # Adafactor's estimator unclipped (`update_norms.Clipped` adds the clip); no relative step size is modelled here
+        return (cls(), cls(damped=False), cls(power=2, moment="factored"), cls(moment="rows"), cls(moment="columns"))
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         """Adam-mini's blocks: one per output coordinate (a row: every entry of it shares the backward signal), or one
@@ -609,8 +607,13 @@ class Elementwise(Transform):
         return dataclasses.replace(self, moment=SecondMoment.COLUMNS if lookup else SecondMoment.ROWS)
 
     def transposed(self):
+        self._resolved()
         swap = {SecondMoment.ROWS: SecondMoment.COLUMNS, SecondMoment.COLUMNS: SecondMoment.ROWS}
         return dataclasses.replace(self, moment=swap[self.moment]) if self.moment in swap else self
+
+    def _resolved(self) -> None:
+        if self.moment is SecondMoment.BLOCK:
+            raise ValueError(f"transform {self.name}: its blocks are read off a parameter; resolve it first (`resolved`)")
 
     def entry(self, g, fi, fo):
         # degree-0 homogeneous whatever the estimator (the claim's scaling reading; its O(1) bound is per entry, the
@@ -644,7 +647,6 @@ class Elementwise(Transform):
             state["r"].mul_(b2).add_(square.sum(1), alpha=1 - b2)
             state["c"].mul_(b2).add_(square.sum(0), alpha=1 - b2)
             return torch.outer(state["r"], state["c"]) / state["r"].sum()
-        # an unresolved "block" (no parameter to read) is a matrix with dense inputs: per row
         axis = 0 if self.moment is SecondMoment.COLUMNS else 1
         return state["v"].mul_(b2).add_(square.mean(axis, keepdim=True), alpha=1 - b2)
 
@@ -664,6 +666,7 @@ class Elementwise(Transform):
     def execute(self, g, state, t, betas, eps):
         import torch
 
+        self._resolved()
         b1, b2 = betas
         if "m" not in state:
             self._new_state(g, state)
@@ -678,22 +681,26 @@ class Elementwise(Transform):
             v_correction = _bias_correction(state, "v", b2)
             root = (v / v_correction).sqrt()
             update = (state["m"] / m_correction) / (root + eps if self.power == 1 else root)
-        if self.clip is not None:
-            update = update / (update.pow(2).mean().sqrt() / self.clip).clamp_min(1.0)
         return update
 
     def limit_rule(self):
-        if not (self.damped and self.power == 1 and self.moment is SecondMoment.ENTRY):
+        if not (self.damped and self.entrywise):
             raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
 
     def _sign_first_step(self, law) -> bool:
-        """Whether the first step is the sign of the gradient: per entry (at eps = 0, Lion always), or factored on a
-        rank-one gradient (one use, or a vector: its statistics are the unfactored ones)."""
+        """Whether the first step is the sign of the gradient: per entry (at eps = 0, Lion always), factored on a
+        rank-one gradient (one use, or a vector: its statistics are the unfactored ones), or a vector's column blocks."""
+        if self.moment in (SecondMoment.ENTRY, SecondMoment.COLUMNS) and not law.matrix:
+            return True
         if self.moment is SecondMoment.ENTRY:
             return True
         return self.moment is SecondMoment.FACTORED and (law.uses == 1 or not law.matrix)
+
+    def _whole_vector(self, law) -> bool:
+        """A vector's row block is the whole vector: the first step is g / RMS(g) (at eps = 0)."""
+        return self.moment is SecondMoment.ROWS and not law.matrix
 
     def first_step(self, law):
         """The sign step's first step (`_sign_first_step`): the gain is ||G||_1 and the step has one unit entry per
@@ -701,21 +708,27 @@ class Elementwise(Transform):
         damping that is not small against the gradient only lowers it (`positions_step_bound`). In the epsilon-dominant
         linearisation, `positions_linear_step` gives the same relative 1/P_eff coherent term, while the total second
         moment also carries w/eps^2. The engine makes that factor exponent zero only because `eps` tracks the gradient
-        scale (`Elementwise.eps`). Block steps and factored steps on several uses have no closed form here."""
+        scale (`Elementwise.eps`). A vector in one block steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as
+        sqrt(numel E ||g||_F^2) (an upper bound by Jensen, exact as the entries' squares concentrate), the size
+        sqrt(numel). Block steps on matrices and factored steps on several uses have no closed form here."""
+        from .step_constants import StepResponse
+        if self._whole_vector(law):
+            return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
         if not self._sign_first_step(law):
             raise NotImplementedError(f"first-step coefficients of transform {self} ({self.moment.value} second "
                                       f"moment) on a gradient of {law.uses} uses")
-        from .step_constants import StepResponse
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
     def action_ratio(self, law):
         """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
         sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average over
         independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) / K) (a lookup: 1;
-        a damped Adam step only lowers it). The factored step is the sign step on one use; otherwise it and the block
-        steps have no rule here."""
+        a damped Adam step only lowers it). The factored step is the sign step on one use; a vector in one block is a
+        scalar rescaling of g, SGD's ratio; otherwise the factored and block steps have no rule here."""
         if law.x is None:
             return 1.0
+        if self._whole_vector(law):
+            return Identity().action_ratio(law)
         if not self._sign_first_step(law):
             raise NotImplementedError(f"action ratio of transform {self} ({self.moment.value} second moment) on "
                                       f"{law.uses} uses")
@@ -1500,7 +1513,6 @@ class Chain(Optimizer):
 SGD = Chain(Identity(), "sgd")
 ADAM = Chain(Elementwise(), "adam")
 LION = Chain(Elementwise(damped=False), "lion")       # also sign descent: same rules
-ADAFACTOR = Chain(Elementwise(power=2, moment="factored", clip=1.0), "adafactor")
 ADAM_MINI = Chain(Elementwise(moment="block"), "adam_mini")
 MUON = Chain(Orthogonal(), "muon")
 SHAMPOO = Chain(Kronecker(0.25, 0.25), "shampoo")
@@ -1747,3 +1759,9 @@ class Sphere(Assignment):
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
 from . import dual, update_norms  # noqa: E402,F401
+
+# Adafactor (Shazeer & Stern 2018, Alg. 4) with its proposed d = 1. It differs from the paper's box: the group's
+# beta1 momentum runs before the normalisation (the box has none; the clip then acts on m_hat / sqrt(V), not on the
+# unfiltered U), beta2 is fixed with Adam's bias correction instead of 1 - t^-0.8, and the relative step size is not
+# modelled (lr is absolute).
+ADAFACTOR = Chain(update_norms.Clipped(Elementwise(power=2, moment="factored"), 1.0), "adafactor")

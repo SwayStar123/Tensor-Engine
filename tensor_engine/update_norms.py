@@ -11,6 +11,8 @@
   gamma for every update). The published form is a fixed per-shape rescaling of the inner transform, so it keeps
   Muon's rank-independent lr; the actual form makes the step's effect depend on the gradient's rank (its entries are
   pinned to gamma while the action's gain still moves with the rank).
+* `Clipped(inner, d)`: Adafactor's update clipping U / max(1, RMS(U) / d) (Shazeer & Stern 2018, Sec. 6) over any
+  transform: a factor in [d / RMS(U), 1] on each step, which changes no exponent while RMS(U) = Theta(1).
 * `Balanced`: DeepSeek-V4.1-Flash's Sinkhorn-balanced update (embeddings, head, Engram tables): Nesterov momentum,
   rows with norm <= tau * mean row norm zeroed, K alternating row / column l2 normalisations (rows first and last),
   times sqrt(row length) (unit row RMS). A diagonal rescaling of its input (rank preserved), unit-RMS rows,
@@ -166,6 +168,104 @@ class UnitRMS(Transform):
     def correlation_map(self, rows, cols):
         # the walk takes unit steps (`walk.py`), invisible to a positive rescaling of each step: exact for both modes
         return self.inner.correlation_map(rows, cols)
+
+    def null_map_sampler(self):
+        return self.inner.null_map_sampler()
+
+
+UPDATE_CLIPPING = Stated(
+    "update clipping changes no exponent",
+    "U / max(1, RMS(U) / d) multiplies the step by a factor in [d / RMS(U), 1], Theta(1) while RMS(U) = Theta(1) "
+    "(exactly 1 for a rank-one gradient's factored or sign step at its first update, so d >= 1 does not bind there). "
+    "Where it binds the step is RMS-normalised after its filter; the batch/duration response is the unclipped "
+    "transform's, exact only where the clip does not bind.")
+
+
+def _inner(name: str) -> property:
+    """A wrapper's property read from its inner transform."""
+    return property(lambda self: getattr(self.inner, name))
+
+
+@dataclass(frozen=True)
+class Clipped(Transform):
+    """Update clipping: Q'(G) = Q(G) / max(1, RMS(Q(G)) / d), the RMS over the executed matrix (or vector). Exponents,
+    structure, eps, filter and memory are the inner transform's (`UPDATE_CLIPPING`); vectors run the inner's vector rule
+    clipped (Adafactor clips vectors too). Not entrywise: the factor reads the whole matrix."""
+    inner: Transform = Elementwise(power=2, moment="factored")
+    d: float = 1.0
+
+    def __post_init__(self):
+        if self.d <= 0:
+            raise ValueError(f"Clipped d={self.d}: a positive threshold")
+
+    @property
+    def name(self):
+        return f"{self.inner.name}_clipped"
+
+    @classmethod
+    def variants(cls):
+        return (cls(),)                 # Adafactor's estimator with its proposed d = 1
+
+    memory_class = _inner("memory_class")
+    spectral = _inner("spectral")
+    executable = _inner("executable")
+    second_moment_normalised = _inner("second_moment_normalised")
+    output_homogeneity = _inner("output_homogeneity")
+    damping_homogeneity = _inner("damping_homogeneity")
+    normalises_after_filter = _inner("normalises_after_filter")
+    structure = _inner("structure")
+    cap = _inner("cap")
+    null_from_start = _inner("null_from_start")
+    stationary_response_degree = _inner("stationary_response_degree")
+
+    @property
+    def assumes(self):
+        return self.inner.assumes + (UPDATE_CLIPPING,)
+
+    def assumptions_for(self, first_update):
+        return self.inner.assumptions_for(first_update) + (UPDATE_CLIPPING,)
+
+    def entry(self, g, fi, fo):
+        return self.inner.entry(g, fi, fo)
+
+    def eps(self, g, fi, fo):
+        return self.inner.eps(g, fi, fo)
+
+    def below_damping_degree(self):
+        return self.inner.below_damping_degree()     # below its damping the step is small: the clip does not bind
+
+    def vectors(self):
+        return dataclasses.replace(self, inner=self.inner.vectors())
+
+    def transposed(self):
+        return dataclasses.replace(self, inner=self.inner.transposed())
+
+    def resolved(self, geometry):
+        return dataclasses.replace(self, inner=self.inner.resolved(geometry))
+
+    def execute(self, g, state, t, betas, eps):
+        u = self.inner.execute(g, state, t, betas, eps)
+        return u / (u.pow(2).mean().sqrt() / self.d).clamp_min(1.0)
+
+    def first_step(self, law):
+        """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
+        from .step_constants import StepResponse
+        inner = self.inner.first_step(law)
+        rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
+        factor = min(1.0, self.d / rms) if rms > 0 else 1.0
+        return StepResponse(factor * inner.gain, factor * inner.fro)
+
+    def action_ratio(self, law):
+        return self.inner.action_ratio(law)          # a ratio to ||dW||_F^2: blind to a positive rescaling
+
+    def momentum_filter(self, betas):
+        return self.inner.momentum_filter(betas)
+
+    def correlation_map(self, rows, cols):
+        return self.inner.correlation_map(rows, cols)    # the walk takes unit steps: blind to the rescaling
+
+    def early_steps(self, betas):
+        return self.inner.early_steps(betas)
 
     def null_map_sampler(self):
         return self.inner.null_map_sampler()
