@@ -4,7 +4,8 @@
    error. For any scores, sum_k dS_k^2 <= (max_k p_k)^2 sum_k v_k^2 and >= (min_k p_k)^2 sum_k (v_k - vbar)^2,
    so a bounded score range (|s_k - s_j| <= 2M) gives the -keys exponent with constants e^{+-4M}. The rule
    assumes spread attention; sharp attention needs a score range growing like log K, which exponents do not
-   see (scores stay "O(1)" in exponent), and then the derivative is O(v), not O(v / K).
+   see (scores stay "O(1)" in exponent), and then the derivative is O(v), not O(v / K). Under sharp attention the
+   W_q / W_k lrs still hold (through attend: Cov_p, bounded by the aligned reading; Adam and SGD executed).
 2. contract backward at init (value_independence beta < 1): a stated assumption. The beta model is right
    for repeated content (keys equal for repeated tokens, so dS repeats with them); a common part constant
    over the keys is annihilated exactly by the softmax's zero row sums (the rule over-estimates by
@@ -25,21 +26,22 @@
 - batch/token eps vs Complete(d)P: sqrt(v) ~ B^-1/2 with no D factor; their sqrt(D / B) is an underived table entry.
 CPU, float64, fixed seeds.
 """
-from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.primitives.attend import attend
 
 import math
 from fractions import Fraction
+from functools import lru_cache
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import (ADAM, EngineOptimizer, Graph, Mono, TrainingScale, derive_for, parameterize, rules as R,
+from tensor_engine import (ADAM, SGD, EngineOptimizer, Graph, Mono, TrainingScale, derive_for, parameterize, rules as R,
                            torch_ops)
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import GAIN_DELTA
-from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.primitives.gain import Gain
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
@@ -56,7 +58,7 @@ def _gen(seed: int) -> torch.Generator:
     return torch.Generator().manual_seed(seed)
 
 
-# ----- 1. softmax derivative ------------------------------------------------------------------------------------
+# ----- 1. softmax derivative (and under sharp attention) ----------------------------------------------------------
 
 def _softmax_vjp(s: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Backward map of causal_softmax for one batch of rows (torch autograd), (T, T) -> (T, T)."""
@@ -116,6 +118,99 @@ def test_sharp_attention_breaks_inverse_keys():
         jv = p * (v - (p * v).sum())
         ys.append(float(jv.pow(2).mean().sqrt() / v.pow(2).mean().sqrt()))
     assert abs(_slope(Ks, ys)) < 0.05
+
+
+def test_softmax_derivative_gain_is_set_by_effective_keys():
+    """sum_k (J v)_k^2 = sum_k p_k^2 (v_k - <p, v>)^2, so for v with i.i.d. entries of variance 1 independent of p,
+    E sum (J v)^2 = S2 - 2 S3 + S2^2 (S_n = sum p^n): the per-entry gain RMS(J v) / RMS(v) is ~ (S2 / K)^(1/2), i.e.
+    K^-1 when spread (S2 ~ 1/K, the rule) and K^-1/2 at a Theta(1) top weight (S2 = Theta(1))."""
+    Ks, samples = [64, 256, 1024], 4000
+    for gap, slope in ((0.0, -1.0), (1.0, -0.5)):       # top key's score lead: gap * ln K (p_top -> 1/2 at gap 1)
+        ys = []
+        for K in Ks:
+            s = torch.zeros(samples, 1, K, dtype=DT)
+            s[..., 0] = gap * math.log(K)
+            s.requires_grad_(True)
+            p = softmax(s, "none")                                     # the executed softmax, every key visible
+            v = torch.randn(samples, 1, K, generator=_gen(K), dtype=DT)
+            (jv,) = torch.autograd.grad(p, s, v)
+            s2, s3 = p.detach()[0, 0].pow(2).sum(), p.detach()[0, 0].pow(3).sum()
+            measured = float(jv.pow(2).sum(2).mean())
+            assert abs(measured / float(s2 - 2 * s3 + s2 ** 2) - 1) < 0.1, (gap, K)
+            ys.append(math.sqrt(measured / K))
+        assert abs(_slope(Ks, ys) - slope) < 0.05, (gap, _slope(Ks, ys))
+
+
+@lru_cache(maxsize=None)
+def _attention_rules(optimizer):
+    graph = attention_block()
+    d = derive_for(graph, optimizer)
+    return graph, d, parameterize(d, optimizer)
+
+
+def _sharpen(monkeypatch, gap: float) -> None:
+    """Offset key 0's score by gap * ln(visible keys) in every row of every executed softmax (scores laid out
+    (batch, queries, keys, ...))."""
+    run = Softmax.run
+
+    def offset(self, op, xs, w, ctx):
+        s = xs[0]
+        bias = torch.zeros(s.shape[1:3], dtype=s.dtype)
+        bias[:, 0] = gap * torch.log(torch.arange(1, s.shape[1] + 1, dtype=s.dtype))
+        return run(self, op, [s + bias.view(1, *bias.shape, *[1] * (s.dim() - 3))], w, ctx)
+    monkeypatch.setattr(Softmax, "run", offset)
+
+
+def _score_step(T: int, seed: int, optimizer, name: str) -> tuple[float, float, float]:
+    """One step of parameter ``name`` alone at its derived lr on the executed `attention_block` (causal, T positions),
+    over the queries with >= T/2 visible keys: per-entry RMS change of the weights, RMS change of the attention output,
+    mean sum_k p_k^2."""
+    graph, d, rules = _attention_rules(optimizer)
+    torch.manual_seed(seed)
+    base = {"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8}
+    model = GraphModel(graph, d, rules, Shape(base, {"seq": T / 16, "width": 1}, {})).double()
+    groups = param_groups(model, 1e-2, 1e-12, optimizer=optimizer)
+    opt = EngineOptimizer([g for g in groups if g["name"].startswith(name)])
+    tokens, targets = torch.randint(0, 64, (1, T)), torch.randint(0, 64, (1, T))
+    (y,), before = model(tokens, record=True)
+    torch.nn.functional.cross_entropy(y.reshape(-1, 64), targets.reshape(-1), reduction="sum").backward()
+    opt.step()
+    with torch.no_grad():
+        _, after = model(tokens, record=True)
+    p, rows = before["probs"][0], slice(T // 2, T)
+    visible = torch.ones(T, T, dtype=torch.bool).tril().view(1, T, T, 1).expand_as(p)[:, rows]
+    dp = float((after["probs"][0] - p)[:, rows][visible].pow(2).mean().sqrt())
+    dout = float((after["attn"][0] - before["attn"][0])[:, rows].pow(2).mean().sqrt())
+    return dp, dout, float(p[:, rows].pow(2).sum(2).mean())
+
+
+def _regime(optimizer, name: str, gap: float, monkeypatch) -> np.ndarray:
+    """`_score_step` at T = 64, 256, 1024 (three seeds each, averaged): rows (dp, dout, sum p^2) per T."""
+    _sharpen(monkeypatch, gap)
+    r = np.array([[_score_step(T, seed, optimizer, name) for seed in (T, T + 1, T + 2)] for T in _TS]).mean(1)
+    monkeypatch.undo()
+    return r
+
+
+_TS = [64, 256, 1024]
+
+
+@pytest.mark.parametrize("optimizer,name", [(ADAM, "W_q"), (ADAM, "W_k"), (SGD, "W_q"), (SGD, "W_k")],
+                         ids=["adam-W_q", "adam-W_k", "sgd-W_q", "sgd-W_k"])
+def test_sharp_attention_keeps_the_score_lrs(optimizer, name, monkeypatch):
+    """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp, sum p^2 ~0.2; saturated). Sharp/spread: the weights' change
+    grows (the per-entry rule under-estimates), the output change does not (Cov_p(ds, v) through attend), far below the
+    independent-v gain sqrt(S2 ratio) (alternative); saturated falls (lazy). Adam: output slope 0; SGD: +1/2 for both
+    regimes (its gradient sums the T positions, todo P2.13), not a softmax effect. W_v reads no softmax derivative: not a case."""
+    _, d, rules = _attention_rules(optimizer)
+    assert rules[name].lr.get("seq") == 0 and "spread attention" in {s.name for s in d.stated}
+    spread, sharp, saturated = (_regime(optimizer, name, gap, monkeypatch) for gap in (0.0, 1.0, 3.0))
+    assert spread[-1, 2] < 0.01 and sharp[:, 2].min() > 0.1 and saturated[:, 2].min() > 0.99
+    assert _slope(_TS, sharp[:, 0] / spread[:, 0]) > 0.3
+    out = sharp[:, 1] / spread[:, 1]
+    assert _slope(_TS, out) < 0.3 and out[-1] < 0.5 * math.sqrt(sharp[-1, 2] / spread[-1, 2]), out
+    assert _slope(_TS, saturated[:, 1] / spread[:, 1]) < -1.25
+    assert abs(_slope(_TS, spread[:, 1]) - (0.0 if optimizer is ADAM else 0.5)) < 0.2
 
 
 # ----- 2. contract backward at init -----------------------------------------------------------------------------
