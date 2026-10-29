@@ -529,24 +529,27 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + 
   is rejected (χ² 203 on 4 dof); a depth-constant k (−0.43) is only weakly disfavoured (χ² 8.0 on 3 dof, p = 0.045), so
   the depth dependence of k is not itself established.
 - r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with j from "The O(λ²) term j" below (j_x measured) every depth
-  is within 1.4 SE (Σz² 5.7 on 7 dof). The O(|λ|³) term is left out (about 0.003 at λ = 0.05 if as at L = 2). The
-  fitted j agree with the derived ones (−4.19, −3.19, −2.65, −2.44) within 0.8 SE, though a fit linear in λ is biased
-  by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same seeds and models.
+  is within 1.4 SE (Σz² 5.5 on 7 dof). This confirms k and the chord term only: j_flip and j_x nearly cancel at every
+  L ≥ 16 (chord alone: Σz² 7.7; chord + j_flip without j_x: 15.0). The agreement holds only up to omitted terms of
+  1–2 SE each: the O(|λ|³) term (about 0.003 at λ = 0.05 if as at L = 2) and the O(1/n) shift of k at n = 128
+  (about 0.0025). The fitted j agree with the derived ones (−4.19, −3.19, −2.65, −2.44) within 0.8 SE, though a fit
+  linear in λ is biased by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same
+  seeds and models.
 - Reproduce: `kink_fit(paired_movements(128, L, range(N), rates), rates)` with N = 128 (64 at L = 1024); raw arrays in
   the gitignored `results/lr2/` of the drift2 worktree.
 
 **Independent check of k with N ≠ 0 (2026-10-29).** `sign_step_movements` takes the exact first sign step of an
-n-wide model at any lr of either sign (equal to `movement_profile` to 1e-11; a negative lr is the step with W_out
-flipped, so E m² is unchanged) and shares no code with the recursion. On `init_parameters` models `kink_samples` and
-`symmetric_kink_fit` fit y = (E[m²(λ) + m²(−λ)]/(2 E m0²) − 1)/(2λ) = k + (k²/2 + j)λ + O(λ²) as a quadratic over
-λ = .0025, .005, .01, .02, .04 (GLS, seed bootstrap; the ±λ average cancels the odd terms; m0 from `linear_movement`).
-Seed batches of 400 have sd .042, .054, .064 against mean bootstrap SE .041, .054, .058 at L = 2, 3, 4. The λ² term
-of y is needed: a linear fit moves k by −0.02 and j by +1.4 at L = 2.
+n-wide model at any lr of either sign (equal to `movement_profile` to 1e-11 here, tested to 1e-10; a negative lr is
+the step with W_out flipped, so E m² is unchanged) and shares no code with the recursion. On `init_parameters` models
+`kink_samples` and `symmetric_kink_fit` fit y = (E[m²(λ) + m²(−λ)]/(2 E m0²) − 1)/(2λ) = k + (k²/2 + j)λ + O(λ²) as a
+quadratic over λ = .0025, .005, .01, .02, .04 (GLS, seed bootstrap; the ±λ average cancels the odd terms; m0 from
+`linear_movement`). Seed batches of 400 have sd .042, .054, .068 against mean bootstrap SE .041, .054, .059 at
+L = 2, 3, 4 (13% low at L = 4). The λ² term of y is needed: a linear fit moves k by −0.02 and j by +1.4 at L = 2.
 
 | L | 2 | 3 | 4 |
 |---|---|---|---|
 | k recursion | −.413 | −.662 | −.763 |
-| n = 256, 4000 seeds | −.405±.013 (z +0.6) | −.656±.017 (+0.4) | −.817±.020 (−2.7) |
+| n = 256, 4000 seeds | −.405±.013 (z +0.6) | −.656±.017 (+0.4) | −.817±.020 (−2.7; SE 13% up: −2.4) |
 | n = 512, 2000 seeds | −.409±.012 (+0.3) | — | −.764±.018 (−0.0) |
 | n = 1024, 1000 seeds | — | — | −.781±.017 (−1.1) |
 
@@ -573,18 +576,21 @@ Reproduce: `symmetric_kink_fit(kink_samples(n, L, range(N), lrs), lrs)`; per-see
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | −(3/8)slope² | −2.117 | −4.556 | −5.771 | −6.031 | −4.230 | −3.507 | −3.051 | −2.763 | −2.576 | −2.452 | −2.369 |
 | j_flip | .032 | .104 | .329 | .523 | .544 | .423 | .346 | .298 | .268 | .249 | .236 |
-| j_x | −.196 | −.1±.07 | −.36±.07 | −.78±.06 | −.5±.1 | −.56±.09 | −.48±.07 | −.38±.06 | −.34±.07 | −.45±.13 | −.31±.12 |
-| j | −2.281 | −4.55 | −5.80 | −6.29 | −4.19 | −3.64 | −3.19 | −2.84 | −2.65 | −2.65 | −2.44 |
+| j_x | −.196 | −.1±.07 | −.36±.07 | −.63±.05 | −.5±.1 | −.56±.09* | −.48±.07 | −.38±.06* | −.34±.07* | −.45±.13* | −.31±.12* |
+| j | −2.281 | −4.55 | −5.80 | −6.14 | −4.19 | −3.64 | −3.19 | −2.84 | −2.65 | −2.65 | −2.44 |
 
-- j_x widths and seeds: L = 2, 4, 16 fitted a + b/n or averaged over n = 256 to 2048 (25 to 200 seeds; at L = 2 and 16
-  the width trend is not resolved, hence the wider error); L = 3 n = 1024, 2048; L = 64 n = 256 to 1024; L = 32, 128
-  n = 512; L ≥ 256 n = 256 (6 to 12 seeds).
+- j_x = `flip_free_remainder(kink_samples(n, L, range(N), [.0025], flips=False), .0025, L)`: the flip-free ratio's
+  λ² coefficient plus (3/8)·slope² with the width-limit slope, so it carries the width's O(1/n) shift, about
+  −100/n at L = 4 (n = 256, 512, 1024: −1.04±.03, −.80±.04, −.74±.05; 4000, 1000, 300 seeds; a + b/n over these and
+  n = 2048 gives −.63±.05, χ² 1.7/2). L = 2, 16: a + b/n or the mean over n = 256–2048 (trend unresolved, wider
+  error); L = 3: n = 1024, 2048; L = 64: n = 256–1024, no visible trend. *: one width only (n = 512 at L = 32, 128;
+  256 at L ≥ 256, 6–12 seeds), finite-width values with an unquantified bias of the order of their error or more.
 - The exact one-layer step (L = 1) has j = −2.2813, the closed forms' −2.1175 − 0.1961 + 0.0325 = −2.2811 (tested).
   At L ≥ 2 j_flip is not separately checked: the full Monte Carlo j (n = 256, 4000 seeds: −5.6±0.8, −7.4±1.0,
   −5.6±1.1 at L = 2, 3, 4; n = 512: −4.9±0.7, —, −7.3±1.1) agrees with the j row taken at the same width within
-  1.6 SE, but its SE exceeds j_flip.
+  1.6 SE, but its SE exceeds j_flip, so j_flip is not checkable at this seed count.
 - Depth limit: −(3/8)·2.4111² = −2.180, j_flip → 0.21 (recursion at L = 256, 1024, 4096 extrapolated); j_x at
-  L ≥ 128 is −0.3 to −0.45, its limit is not resolved.
+  L ≥ 128 is −0.3 to −0.45 at one finite width, its limit is not resolved.
 
 **Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
 

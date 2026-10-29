@@ -433,8 +433,8 @@ def _one_layer_flip_free_movement(lr):
 
 
 def test_flip_curvature_is_the_one_layer_gap_between_the_exact_and_flip_free_steps():
-    """At L = 1 (N = 0, c = 0) the flips' lr^2 term is the kinks' square plus the mean-relu shift (+0.0326 of the
-    +0.0325); the flip-free j is the final normalisation's -(3/8) slope^2 = -2.1175 and -0.1961 more."""
+    """At L = 1 (N = 0, c = 0) the flips' lr^2 term (+0.0325) is almost all the mean-relu shift (+0.0326; the kinks'
+    square adds -0.0002); the flip-free j is the final normalisation's -(3/8) slope^2 = -2.1175 and -0.1961 more."""
     slope = experiment.movement_slope_recursion(1)[-1]
     lrs = np.array([1e-3, 2e-3, 3e-3])
     k, j = _lr_coefficients(_one_layer_movement, slope, lrs)
@@ -465,7 +465,7 @@ def test_sign_step_movements_is_the_shipped_first_step():
     params = experiment.parameters(experiment.build_case(n, depth, seed, "alpha_half")[0])
     for lr in (0.05, 0.3):
         assert experiment.sign_step_movements(params, depth, [lr])[0] == pytest.approx(
-            experiment.movement_profile(n, depth, seed, lr)[-1], rel=1e-9)
+            experiment.movement_profile(n, depth, seed, lr)[-1], rel=1e-10)
     flipped = params | {"W_out__0": -params["W_out__0"]}
     assert experiment.sign_step_movements(params, depth, [-0.3]) == pytest.approx(
         experiment.sign_step_movements(flipped, depth, [0.3]), rel=1e-12)
@@ -481,7 +481,9 @@ def test_init_parameters_have_the_build_case_layout_and_law():
     assert {name: value.shape for name, value in drawn.items()} == {name: value.shape for name, value in built.items()}
     assert all(torch.equal(drawn[f"step__{l}"], built[f"step__{l}"]) for l in range(2))
     weights = experiment.init_parameters(512, 1, 3)["W_a__0"]
-    assert float(weights.std()) * 512 ** 0.5 == pytest.approx(1, abs=0.01)   # sd of the estimate: 0.0014
+    built = experiment.parameters(experiment.build_case(512, 1, 3, "alpha_half")[0])
+    for matrix in (weights, built["W_a__0"], built["W_b__0"]):
+        assert float(matrix.std()) * 512 ** 0.5 == pytest.approx(1, abs=0.01)   # sd of the estimate: 0.0014
     assert not torch.equal(weights, experiment.init_parameters(512, 1, 4)["W_a__0"])
 
 
@@ -489,7 +491,8 @@ def test_init_parameters_have_the_build_case_layout_and_law():
 def test_kink_coefficient_matches_a_finite_width_monte_carlo(depth, seeds):
     """The recursion's k at N != 0, c != 0 against the exact first step of n = 256 networks (``sign_step_movements``,
     shares no code with the recursion), +-lr averaged, fitted as a quadratic in lr. The bootstrap SE (0.04 to 0.05) is
-    calibrated: seed batches of 400 at L = 2, 3, 4 have sd 0.042, 0.054, 0.064 against mean SE 0.041, 0.054, 0.058.
+    calibrated at L = 2, 3: seed batches of 400 have sd 0.042, 0.054 against mean SE 0.041, 0.054; at L = 4 the SE runs
+    about 13% low (batch sd 0.068 against 0.059).
     At 4000 seeds n = 256 gives z +0.6, +0.4, -2.7 at L = 2, 3, 4; n = 512 and 1024 give -0.0 and -1.1 at L = 4.
     Dropping either kink term moves k by 0.2 to 0.46, at least 4 SE here."""
     fit = experiment.symmetric_kink_fit(experiment.kink_samples(256, depth, range(seeds), LRS), LRS)
@@ -509,28 +512,26 @@ def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, see
         experiment.linear_movement(params, depth, ("width",))
 
 
-def test_finite_width_offsets_match_the_rms_replacements():
-    """The layer-local delta method against ``linear_movement``'s RMS replacements, n = 128, L = 4, 2000 seeds; branch
-    factor moments exact at n = 128 (leading order is 7% to 9% lower), covariances at leading order. At 4000 seeds the
-    measured drops 9.9 +- 0.5, 1.70 +- 0.08, 3.7 +- 0.3 stand +1.0, +1.3, +1.8 SE above (the gradient term is 10% low at
-    L = 16, 3.7 SE: a missing gradient-side covariance). The gradient's stream RMS
-    rescales every lower gradient, so its replacement changes no sign."""
+def test_finite_width_offsets_match_the_tangent_rms_replacements():
+    """The layer-local delta method against ``linear_movement``'s tangent RMS replacements, n = 128, L = 4, 2000 seeds;
+    branch factor moments exact at n = 128 (leading order is 7% lower), covariances at leading order. At 4000 seeds the
+    drops 9.9 +- 0.5 and 3.7 +- 0.3 stand +1.0 and +1.8 SE above. The gradient's branch term is not asserted: it is 7%
+    to 10% low (1.3 SE at L = 4, 3.7 SE at L = 16; docs/research/hdepth_one_step.md). The gradient's stream RMS rescales
+    every lower gradient, so its replacement changes no sign."""
     n, depth, seeds = 128, 4, 2000
-    cases = {"branch_tangent": ("branch_rms", "tangent"), "branch_gradient": ("branch_rms", "gradient"),
-             "stream_tangent": ("stream_rms", "tangent"), "stream_gradient": ("stream_rms", "gradient")}
+    cases = {"branch_tangent": ("branch_rms", "tangent"), "stream_tangent": ("stream_rms", "tangent"),
+             "stream_gradient": ("stream_rms", "gradient")}
     moves = np.zeros((len(cases) + 1, seeds))
     for seed in range(seeds):
         params = experiment.init_parameters(n, depth, seed)
         moves[0, seed] = experiment.linear_movement(params, depth)[-1]
         for row, (name, where) in enumerate(cases.values(), 1):
             moves[row, seed] = experiment.linear_movement(params, depth, (name,), (where,))[-1]
-    drops = n * (moves[0] ** 2 - moves[1:] ** 2) / experiment.movement_slope_recursion(depth)[-1] ** 2
+    assert np.array_equal(moves[0], moves[3])
+    drops = n * (moves[0] ** 2 - moves[1:3] ** 2) / experiment.movement_slope_recursion(depth)[-1] ** 2
     predicted = experiment.finite_width_offsets(depth, n)
-    for name, drop in zip(cases, drops, strict=True):
-        if name == "stream_gradient":
-            assert np.array_equal(moves[0], moves[4])
-        else:
-            assert abs(drop.mean() - predicted[name]) < 3 * drop.std(ddof=1) / seeds ** 0.5, name
+    for name, drop in zip(("branch_tangent", "stream_tangent"), drops, strict=True):
+        assert abs(drop.mean() - predicted[name]) < 3 * drop.std(ddof=1) / seeds ** 0.5, name
 
 
 def test_kink_fit_recovers_the_kink_and_curvature_coefficients():

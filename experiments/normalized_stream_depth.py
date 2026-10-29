@@ -309,7 +309,8 @@ def kink_samples(n: int, depth: int, seeds: Iterable[int], lrs: Sequence[float],
 def symmetric_kink_fit(samples: np.ndarray, lrs: Sequence[float], resamples: int = 1000, seed: int = 0) -> dict:
     """Fit y(lr) = (E[m^2(lr) + m^2(-lr)] / (2 E m0^2) - 1) / (2 lr) = k + (k^2/2 + j) lr + O(lr^2), for
     m = |lr| slope (1 + k |lr| + j lr^2 + ...), as a quadratic in lr by GLS on the seed-bootstrap covariance of the y
-    (``kink_samples`` rows). Averaging +-lr cancels the odd terms in expectation (flipping W_out flips lr)."""
+    (``kink_samples`` rows). Averaging +-lr cancels the odd terms in expectation (flipping W_out flips lr). j_se is the
+    SE of the lr coefficient; k's uncertainty in k^2/2 is neglected (about 0.5% of it)."""
     lrs = np.asarray(lrs, dtype=float)
     count = len(lrs)
 
@@ -326,6 +327,15 @@ def symmetric_kink_fit(samples: np.ndarray, lrs: Sequence[float], resamples: int
     covariance = np.linalg.inv(design.T @ weight @ design)
     (k, slope, _), (k_se, slope_se, _) = covariance @ design.T @ weight @ y, np.sqrt(np.diag(covariance))
     return {"k": float(k), "k_se": float(k_se), "j": float(slope - k * k / 2), "j_se": float(slope_se)}
+
+
+def flip_free_remainder(samples: np.ndarray, lr: float, depth: int) -> tuple[float, float]:
+    """j_x and its delta-method SE from ``kink_samples(n, depth, seeds, [lr], flips=False)``: the lr^2 coefficient of
+    E m^2 / E m0^2 over the +-lr average, (R - 1) / (2 lr^2), plus (3/8) slope^2 with the width-limit slope
+    (``movement_slope_recursion``); at finite n it carries that width's O(1/n) shift."""
+    ratio, error = ratio_of_means((samples[1] + samples[2]) / 2, samples[0])
+    slope = movement_slope_recursion(depth)[-1]
+    return float((ratio - 1) / (2 * lr * lr) + 3 / 8 * slope ** 2), float(error / (2 * lr * lr))
 
 
 def paired_movements(n: int, depth: int, seeds: Iterable[int], base_lrs: Sequence[float]) -> np.ndarray:
@@ -597,13 +607,13 @@ def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-
         return sum(i * j * variance(layer, **{x: i * step, y: j * step}) for i in (1, -1) for j in (1, -1)) / (
             4 * step * step)
 
-    mean, var = _branch_factor_moments(width)
+    mean, second = _branch_factor_moments(width)
     covariances = {"noise": -1 / 4, "gamma": -1 / 2, "sign": -3 / 2}
     drops = dict.fromkeys(("branch_tangent", "branch_gradient", "stream_tangent"), 0.0)
     for layer in range(depth):
         both = derivative(layer, "branch", "backward")
-        for name, own, other in (("branch_tangent", "branch", "backward"), ("branch_gradient", "backward", "branch")):
-            drops[name] += (mean * derivative(layer, own) + var * (derivative(layer, own, own) / 2 + both)
+        for name, own in (("branch_tangent", "branch"), ("branch_gradient", "backward")):
+            drops[name] += (mean * derivative(layer, own) + second * (derivative(layer, own, own) / 2 + both)
                             + sum(c * derivative(layer, own, x) for x, c in covariances.items())
                             - (derivative(layer, own, "backward") + (own == "backward") * derivative(layer, own)) / 4)
         drops["stream_tangent"] += (3 / 8 * tilt * derivative(layer, "stream")
