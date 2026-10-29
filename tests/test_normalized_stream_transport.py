@@ -357,25 +357,31 @@ def test_series_case_matches_insertion_case_and_bounds_a_short_product_exactly()
 
 
 def test_init_block_tangent_maps_are_rotation_equivariant():
-    """The moving-frame theorem's premise: rotating every weight by Q rotates states and tangent maps by Q."""
+    """The moving-frame theorem's premise: rotating every weight by an orthogonal Q (proper or improper) rotates
+    states and tangent maps by Q."""
     model, x, _, _ = build_case(6, 3, 4, "alpha_half", 0.05)
-    rotation, _ = torch.linalg.qr(torch.randn(6, 6, generator=torch.Generator().manual_seed(0), dtype=x.dtype))
-    rotated = copy.deepcopy(model)
-    with torch.no_grad():
-        for name, value in rotated.params.items():
-            if name.startswith(("W_e", "W_b")):
-                value.copy_(rotation @ value)
-            elif name.startswith("W_a"):
-                value.copy_(value @ rotation.T)
     _, recorded = _forward(model, x, record=True)
-    _, rotated_recorded = _forward(rotated, x, record=True)
-    states, rotated_states = _states(recorded), _states(rotated_recorded)
+    states = _states(recorded)
+    rotation, _ = torch.linalg.qr(torch.randn(6, 6, generator=torch.Generator().manual_seed(0), dtype=x.dtype))
+    improper = rotation @ torch.diag(torch.tensor([-1.0, 1, 1, 1, 1, 1], dtype=x.dtype))
+    assert float(torch.linalg.det(rotation) * torch.linalg.det(improper)) < 0
 
-    for state, rotated_state in zip(states, rotated_states, strict=True):
-        assert torch.allclose(rotated_state.reshape(-1), rotation @ state.reshape(-1), rtol=1e-12, atol=1e-12)
-    for jacobian, rotated_jacobian in zip(block_tangent_jacobians(model, states),
-                                          block_tangent_jacobians(rotated, rotated_states), strict=True):
-        assert torch.allclose(rotated_jacobian, rotation @ jacobian @ rotation.T, rtol=1e-10, atol=1e-12)
+    for u in (rotation, improper):
+        rotated = copy.deepcopy(model)
+        with torch.no_grad():
+            for name, value in rotated.params.items():
+                if name.startswith(("W_e", "W_b")):
+                    value.copy_(u @ value)
+                elif name.startswith("W_a"):
+                    value.copy_(value @ u.T)
+        _, rotated_recorded = _forward(rotated, x, record=True)
+        rotated_states = _states(rotated_recorded)
+
+        for state, rotated_state in zip(states, rotated_states, strict=True):
+            assert torch.allclose(rotated_state.reshape(-1), u @ state.reshape(-1), rtol=1e-12, atol=1e-12)
+        for jacobian, rotated_jacobian in zip(block_tangent_jacobians(model, states),
+                                              block_tangent_jacobians(rotated, rotated_states), strict=True):
+            assert torch.allclose(rotated_jacobian, u @ jacobian @ u.T, rtol=1e-10, atol=1e-12)
 
 
 def test_minimal_rotation_is_the_plane_rotation_between_two_directions():
@@ -390,6 +396,21 @@ def test_minimal_rotation_is_the_plane_rotation_between_two_directions():
     assert torch.allclose(rotation @ complement, complement, atol=1e-12)
     with pytest.raises(ValueError, match="antipodal"):
         _minimal_rotation(left, -2 * left)
+
+
+def test_minimal_rotation_is_orthogonally_equivariant_and_maps_the_state():
+    """The Lean frame model's hypotheses on R (`stream_transport_moving_frame`): R(Uh, Uh') = U R(h, h') U^T for
+    every orthogonal U (reflections included), and R(h, h') h = h' when |h| = |h'|."""
+    generator = torch.Generator().manual_seed(2)
+    left, right = torch.randn(2, 5, generator=generator, dtype=torch.float64)
+    right = right * left.norm() / right.norm()
+    orthogonal, _ = torch.linalg.qr(torch.randn(5, 5, generator=generator, dtype=torch.float64))
+    reflection = torch.eye(5, dtype=torch.float64) - 2 * torch.outer(left, left) / left.square().sum()
+
+    for u in (orthogonal, reflection):
+        assert torch.allclose(_minimal_rotation(u @ left, u @ right), u @ _minimal_rotation(left, right) @ u.T,
+                              atol=1e-12)
+    assert torch.allclose(_minimal_rotation(left, right) @ left, right, atol=1e-12)
 
 
 def _init_maps(model, x):
