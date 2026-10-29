@@ -18,8 +18,8 @@
 * `PostSecondMoment(inner, block, beta)`: the inner transform's output divided by the root of a running second moment
   of that output, averaged over a block of entries (each entry, or each output coordinate's fan-in vector, NorMuon's
   neuron): degree-0 homogeneous, O(1) entries whatever the inner's scale. Its eps tracks the inner's entries.
-  NorMuon and AdaMuon are compositions (`NORMUON`, `ADAMUON`): Muon (AdaMuon: of Sign(M)), this normaliser, then
-  ``UnitRMS(by="actual")`` (their 0.2 sqrt(mn) / ||O||_F).
+  NorMuon and AdaMuon are compositions (`NORMUON`, `ADAMUON`): Muon (AdaMuon: `SignOrthogonal`, of Sign(M)), this
+  normaliser, then ``UnitRMS(by="actual")`` (their 0.2 sqrt(mn) / ||O||_F).
 * `clip_factor` / `score_clip_factors`: QK-Clip's factor on a bilinear score from the score's trained scale
   (`claims.QK_CLIP`); the executed clip is `score_clip.ScoreClip`.
 
@@ -301,6 +301,96 @@ class Balanced(Transform):
         return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)
 
 
+SIGN_FULL_RANK = Stated(
+    "sign_full_rank",
+    "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions as soon as M holds two or more rank-one "
+    "terms (several uses, or a momentum history): Sign mixes them into a kernel matrix whose many modes Newton-Schulz "
+    "lifts (participation 0.4 n to 0.55 n for two terms at n = 64, 256, tests/test_update_norms.py; still growing at "
+    "n = 1024). Derived only while those modes stay above Newton-Schulz's linear crossover: past it the lifted count "
+    "saturates at a width-independent constant, where the flat full-rank rule (emitted at every width) is open. A "
+    "full-rank noise-dominated M gives a sign matrix spread by universality.")
+SIGN_RANK_ONE_STEP = Stated(
+    "sign_rank_one_step",
+    "While M is exactly rank one (one use and an empty momentum: the first step of a one-use run, or no momentum) "
+    "Newton-Schulz of Sign(M) is the rank-one sign outer product, which acts aligned on its input: above the flat "
+    "full-rank rule by the gain ratio (tests/test_conformance.py FIRST_STEP_EXPECTED). The rank follows the uses only "
+    "at zero momentum.")
+SIGN_SHARED_INPUT = Stated(
+    "sign_shared_input",
+    "An input component shared by the momentum's terms (a non-zero-mean activation, e.g. relu's) is acted on "
+    "coherently by the spread Sign step, which the flat full-rank rule undercounts (measured: hidden deltas above it "
+    "on relu inputs, none on zero-mean sin inputs; tests/test_update_norms.py). Muon's action-ratio correction is not "
+    "derived for Sign.")
+SIGN_CORRELATION_MAP = Stated(
+    "sign_correlation_map",
+    "The Sign step's walk reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map on the sign "
+    "matrices, which share the Gaussian spectrum only by universality; the confinement null measures the executed "
+    "map (`null_map_sampler`).")
+
+
+@dataclass(frozen=True)
+class SignOrthogonal(Orthogonal):
+    """AdaMuon's direction: Newton-Schulz of Sign(M) (adamuon sec/1.intro.tex:37). Sign(M) has unit entries, so the
+    damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
+    it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
+    spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless there is one use and no momentum; a growing rank
+    cap R is refused (Sign does not keep it). Not a variant on its own (`ADAMUON`)."""
+    spectral = False                # Sign(M) mixes M's singular directions
+    damping_homogeneity = (0, 0)
+
+    def __post_init__(self):
+        super().__post_init__()
+        if isinstance(self.rank, Mono) and self.rank != ONE:
+            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or 'auto'")
+
+    @classmethod
+    def variants(cls):
+        return ()
+
+    @property
+    def name(self):
+        return "sign_muon"
+
+    @property
+    def assumes(self):
+        regime = () if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
+        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, *Orthogonal(rank="one").assumes)
+
+    def resolved(self, geometry):
+        if self.rank != "auto":
+            return self
+        one = ONE.max(geometry.uses) == ONE and self.momentum == 0
+        return dataclasses.replace(self, rank="one" if one else "full")
+
+    def eps(self, g, fi, fo):
+        return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
+
+    def below_damping_degree(self):
+        return None
+
+    def execute(self, g, state, t, betas, eps):
+        from .newton_schulz import orthogonalise
+        return orthogonalise(self._momentum(g, state).sign(), eps=eps)
+
+    def limit_rule(self):
+        raise NotImplementedError("limit of Newton-Schulz of Sign(M): not derived")
+
+    def first_step(self, law):
+        raise NotImplementedError("first-step coefficients of Newton-Schulz of Sign(M): not derived")
+
+    def action_ratio(self, law):
+        raise NotImplementedError("action ratio of Newton-Schulz of Sign(M): not derived (`SIGN_SHARED_INPUT`)")
+
+    def correlation_map(self, rows, cols):
+        import numpy as np
+        f = super().correlation_map(rows, cols)
+        return lambda rho: f(2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0)))     # `SIGN_CORRELATION_MAP`
+
+    def null_map_sampler(self):
+        from .newton_schulz import orthogonalise
+        return lambda g: orthogonalise(g.sign())
+
+
 POST_MOMENT_SHARED_DAMPING = Stated(
     "post_moment_shared_damping",
     "One damping scalar serves a second-moment-normalised update and its inner transform (an optimizer group has one "
@@ -317,7 +407,13 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "entry_moments_spread",
     "An entrywise second-moment-normalised flat update Q / sqrt(V) is a sign-like matrix with O(1) entries spread "
     "over min(fan_in, fan_out) directions: its part linear in Q is flat and its remainder full rank, as for a sign "
-    "matrix (calculus.SIGN_FULL_RANK).")
+    "matrix (`SIGN_FULL_RANK`).")
+ENTRY_REWEIGHT_ALIGNED = Stated(
+    "entry_reweight_aligned",
+    "An entrywise second-moment normalisation of an aligned (rank-one-like) Q is rank one only when Q's entries share "
+    "one magnitude (Newton-Schulz of a rank-one Sign(M): V is then a scalar); otherwise it is read as aligned because "
+    "a positive reweighting acts on the input Q was built from as a sum of positive terms. Its action on other inputs "
+    "is not derived.")
 
 
 @dataclass(frozen=True)
@@ -325,7 +421,9 @@ class PostSecondMoment(Transform):
     """Q'(G) = Q(G) / (sqrt(V) + eps), V <- beta V + (1 - beta) mean_block(Q(G)^2) (zero-initialised, no bias
     correction, as NorMuon and AdaMuon publish it). ``block`` in the (fan_out, fan_in) view: "entry" (AdaMuon), "in"
     (one block per output coordinate, its fan-in vector: NorMuon's neuron), "out" (per input coordinate); `transposed`
-    swaps "in" and "out". ``beta``: the EMA's decay; None shares the inner filter's (AdaMuon's one beta).
+    swaps "in" and "out". ``beta``: the EMA's decay, its own constant (NorMuon's beta2 = 0.95), not the param group's
+    betas; None shares the inner filter's (AdaMuon's one beta). The group's one eps serves both this damping and the
+    inner's (the papers' Newton-Schulz has none of its own; `POST_MOMENT_SHARED_DAMPING`).
 
     Exponents: entries O(1), exponent 0, whatever the inner's scale (|u| <= sqrt(V / (1 - beta)) per block, and
     degree-0 homogeneous); eps tracks sqrt(V), the inner's entry scale (gradient-free for Muon: 1/sqrt(max(fan_in,
@@ -385,6 +483,8 @@ class PostSecondMoment(Transform):
         own = (POST_MOMENT_SHARED_DAMPING,)
         if self.inner.structure == Structure.FLAT:
             own += (ENTRY_MOMENTS_SPREAD if self.block == "entry" else BLOCK_MOMENTS_COMPARABLE,)
+        elif self.block == "entry":
+            own += (ENTRY_REWEIGHT_ALIGNED,)
         return tuple(dict.fromkeys(self.inner.assumptions_for(first_update) + own))
 
     def entry(self, g, fi, fo):
@@ -396,8 +496,13 @@ class PostSecondMoment(Transform):
         return own if inner is None else mono_min((own, inner))
 
     def below_damping_degree(self):
-        # as the gradient falls, the inner's damping (or its own degree) shrinks its output and sqrt(V) follows it
-        return self.inner.below_damping_degree() or sum(self.inner.output_homogeneity) or None
+        # as the gradient falls, the inner's damping (or its own degree) shrinks its output and sqrt(V) follows it;
+        # an inner output of degree 0 never falls below eps (None)
+        damped = self.inner.below_damping_degree()
+        if damped is not None:
+            return damped
+        degree = sum(self.inner.output_homogeneity)
+        return degree if degree != 0 else None
 
     def vectors(self):
         return self.inner.vectors()
@@ -435,9 +540,10 @@ class PostSecondMoment(Transform):
 
 # NorMuon (normuon main.tex:271-289): EMA momentum, NS5, per-neuron second moment (beta2 = 0.95, main.tex:385), 0.2
 # sqrt(mn) / ||O||_F. AdaMuon (adamuon sec/1.intro.tex:26-44): heavy-ball momentum, NS(Sign(M)), entrywise second
-# moment with Muon's beta, the same alignment. Both orthogonalise without Nesterov; the rank follows the uses.
+# moment with Muon's beta, the same alignment. Both orthogonalise without Nesterov; the rank is derived ("auto").
+# The executed composites share the group's one eps between Newton-Schulz and the normaliser.
 NORMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(rank="auto", nesterov=False), "in"), 0.2, by="actual")
-ADAMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(rank="auto", nesterov=False, sign=True), "entry", beta=None), 0.2,
+ADAMUON_STEP = UnitRMS(PostSecondMoment(SignOrthogonal(rank="auto", nesterov=False), "entry", beta=None), 0.2,
                        by="actual")
 NORMUON = Chain(NORMUON_STEP, "normuon")
 ADAMUON = Chain(ADAMUON_STEP, "adamuon")

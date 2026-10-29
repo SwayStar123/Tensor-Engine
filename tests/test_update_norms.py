@@ -16,11 +16,10 @@ from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, e
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.calculus import SIGN_FULL_RANK, SIGN_RANK_ONE_MOMENTUM
-from tensor_engine.exponents import mono_min
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
-                                        ENTRY_MOMENTS_SPREAD, NORMUON, POST_MOMENT_SHARED_DAMPING, Balanced,
-                                        PostSecondMoment, UnitRMS, clip_factor, score_clip_factors)
+                                        ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON, POST_MOMENT_SHARED_DAMPING,
+                                        SIGN_FULL_RANK, SIGN_RANK_ONE_STEP, SIGN_SHARED_INPUT, Balanced,
+                                        PostSecondMoment, SignOrthogonal, UnitRMS, clip_factor, score_clip_factors)
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -356,7 +355,7 @@ def test_post_moment_rank_one_gradients_give_rank_one_steps():
                                                                                       dtype=torch.double)
         g = a @ b
         row = PostSecondMoment(inner, "in").execute(g, states["normuon"], t, (0.9, 0.99), 1e-12)
-        signed = PostSecondMoment(dataclasses.replace(inner, sign=True), "entry", beta=None).execute(
+        signed = PostSecondMoment(SignOrthogonal(rank="one", momentum=0.0, nesterov=False), "entry", beta=None).execute(
             g, states["adamuon"], t, (0.9, 0.99), 1e-12)
         free = unsigned.execute(g, states["unsigned"], t, (0.9, 0.99), 1e-12)
         outer = a.sign() @ b.sign()
@@ -396,28 +395,51 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
     sizes = (32, 64, 128, 256)
     for rank, inner_slope, momentum in (("full", -0.5, 0.95), ("one", -1.0, 0.0)):
         for block, sign in (("in", False), ("entry", True)):
-            t = PostSecondMoment(Orthogonal(rank=rank, sign=sign, momentum=momentum), block)
+            t = PostSecondMoment((SignOrthogonal if sign else Orthogonal)(rank=rank, momentum=momentum), block)
             entries, roots = _post_moment_sizes(t, rank, sizes)
             assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
             assert _slope(sizes, roots) == pytest.approx(inner_slope, abs=0.05), (rank, block, roots)
-            g_, fan = Mono.of(gradient=1), n
-            assert t.entry(g_, fan, fan) == ONE
-            assert t.eps(g_, fan, fan) == (n * F(inner_slope) if sign else mono_min((n * F(inner_slope),
-                                                                                    Orthogonal().eps(g_, fan, fan))))
+            assert t.entry(Mono.of(gradient=1), n, n) == ONE
+
+
+@pytest.mark.parametrize("inner", [Orthogonal(), Orthogonal(rank="one"), SignOrthogonal()], ids=str)
+def test_post_moment_shared_eps_exceeds_neither_damped_quantity(inner):
+    """`POST_MOMENT_SHARED_DAMPING`: on every ray the shared eps is at most the root second moment (the inner's entry
+    scale) and at most the inner's damped quantity, and equals the smaller (no smaller guard than needed). The
+    gradient of a residual-branch hidden matrix, n^-1 L^-1, makes Muon's ||M||_F the smaller along depth."""
+    t = PostSecondMoment(inner, "in")
+    g, fan = Mono.of(width=-1, depth=-1), Mono.of(width=1)
+    eps, own, damped = t.eps(g, fan, fan), inner.entry(g, fan, fan), inner.eps(g, fan, fan)
+    assert eps.le(own) and eps.le(damped)
+    for ray in ({"width": 1}, {"depth": 1}, {"width": 1, "depth": 1}, {"width": 1, "depth": 3}):
+        assert eps.at(ray) == min(own.at(ray), damped.at(ray))
 
 
 def test_sign_spreads_a_momentum_of_rank_one_gradients():
-    """`SIGN_RANK_ONE_MOMENTUM`: once the momentum holds two rank-one terms, Sign(M) is no longer rank one and
-    Newton-Schulz spreads it, so AdaMuon's sqrt(V) follows full-rank entries (n^-1/2), not the rank-one n^-1 the rule
-    reads; NorMuon's (no sign) stays rank one."""
+    """`SIGN_FULL_RANK`: once the momentum holds two rank-one terms, Sign(M) is no longer rank one and Newton-Schulz
+    spreads it, so AdaMuon's sqrt(V) follows full-rank entries (n^-1/2), not the rank-one n^-1; NorMuon's (no sign)
+    stays rank one. Hence "auto" resolves Sign-Muon to "full" unless there is no momentum."""
     sizes = (32, 64, 128, 256)
-    _, signed = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one", sign=True), "entry"), "one", sizes)
+    _, signed = _post_moment_sizes(PostSecondMoment(SignOrthogonal(rank="one"), "entry"), "one", sizes)
     _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "in"), "one", sizes)
     assert _slope(sizes, signed) > -0.6 and _slope(sizes, unsigned) == pytest.approx(-1.0, abs=0.05)
-    assert SIGN_RANK_ONE_MOMENTUM in Orthogonal(rank="one", sign=True).assumes
     geometry = param_geometry(mlp())["W_h1"]
-    assert Orthogonal(rank="auto", sign=True).resolved(geometry).rank == "full"
-    assert Orthogonal(rank="auto", sign=True, momentum=0.0).resolved(geometry).rank == "one"
+    assert SignOrthogonal(rank="auto").resolved(geometry).rank == "full"
+    assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "one"
+    assert SIGN_RANK_ONE_STEP in SignOrthogonal(rank="one").assumes and SIGN_RANK_ONE_STEP in SignOrthogonal().assumes
+    assert {SIGN_FULL_RANK, SIGN_SHARED_INPUT} <= set(SignOrthogonal().assumes)
+
+
+def test_sign_of_two_rank_one_terms_spreads_over_about_half_the_directions():
+    """The measurement `SIGN_FULL_RANK` quotes: Newton-Schulz of Sign(a1 b1^T + 0.95 a2 b2^T) has participation ratio
+    (sum s^2)^2 / sum s^4 of 0.4 n to 0.55 n at n = 64 and 256, not rank one or two."""
+    from tensor_engine.newton_schulz import orthogonalise
+    gen = torch.Generator().manual_seed(0)
+    for size in (64, 256):
+        m = sum(0.95 ** k * torch.randn(size, 1, generator=gen, dtype=torch.double)
+                @ torch.randn(1, size, generator=gen, dtype=torch.double) for k in range(2))
+        s = torch.linalg.svdvals(orthogonalise(m.sign()))
+        assert 0.4 < (s.square().sum() ** 2 / s.pow(4).sum()).item() / size < 0.55
 
 
 def test_post_moment_rules_and_settings():
@@ -429,8 +451,8 @@ def test_post_moment_rules_and_settings():
     assert PostSecondMoment(Orthogonal(rank=rank), "in").structure == "flat"
     with pytest.raises(ValueError, match="rank-capped"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
-    with pytest.raises(ValueError, match="sign=True"):
-        Orthogonal(rank=rank, sign=True)
+    with pytest.raises(ValueError, match="no rank cap"):
+        SignOrthogonal(rank=rank)
     with pytest.raises(ValueError):
         PostSecondMoment(block="row")
     assert PostSecondMoment(block="in").transposed() == PostSecondMoment(block="out")
@@ -439,12 +461,16 @@ def test_post_moment_rules_and_settings():
         PostSecondMoment(Elementwise()).memory_class
     assert transform_named("muon_in_moment_rms") == NORMUON.transform
     assert transform_named("sign_muon_entry_moment_rms") == ADAMUON.transform
-    full = PostSecondMoment(Orthogonal(sign=True))
+    full = PostSecondMoment(SignOrthogonal())
     assert SIGN_FULL_RANK in full.assumes and ENTRY_MOMENTS_SPREAD in full.assumes
     assert BLOCK_MOMENTS_COMPARABLE in PostSecondMoment(block="in").assumes
     assert POST_MOMENT_SHARED_DAMPING in NORMUON.transform.assumes
-    assert ENTRY_MOMENTS_SPREAD not in PostSecondMoment(Orthogonal(rank="one")).assumes
-    assert Orthogonal(sign=True).below_damping_degree() is None and Orthogonal().below_damping_degree() == 1
+    aligned = PostSecondMoment(Orthogonal(rank="one")).assumes
+    assert ENTRY_MOMENTS_SPREAD not in aligned and ENTRY_REWEIGHT_ALIGNED in aligned
+    assert SignOrthogonal().below_damping_degree() is None and Orthogonal().below_damping_degree() == 1
+    assert PostSecondMoment(SignOrthogonal()).below_damping_degree() is None
+    assert PostSecondMoment(Orthogonal()).below_damping_degree() == 1
+    assert SignOrthogonal().damping_homogeneity == (0, 0) and not SignOrthogonal().spectral
     assert Orthogonal(nesterov=False).momentum_filter(None) == (1.0, 1.0, 0.95)
 
 
@@ -465,7 +491,7 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
 def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
     """At step 4 the momentum holds four terms: NorMuon follows its rank-one (aligned) rules, AdaMuon's spread
-    Sign(M) its flat full-rank ones (`calculus.SIGN_FULL_RANK`)."""
+    Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.validate import conformance, expected_quantities, measured
     checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},

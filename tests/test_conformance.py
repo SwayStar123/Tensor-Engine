@@ -112,7 +112,7 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
 
 
 # Explained first-step deviations. AdaMuon: one use, no momentum history yet, so Sign(M) is exactly rank one and acts
-# aligned, above the flat full-rank rule its training steps follow (`calculus.SIGN_RANK_ONE_MOMENTUM`)
+# aligned, above the flat full-rank rule its training steps follow (`update_norms.SIGN_RANK_ONE_STEP`)
 FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_h1", "b_h1", "h1", "W_out", "b_out")}}
 
 
@@ -128,9 +128,9 @@ def test_mlp_width(opt, init_law):
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, init_law=init_law)
     assert measured(checks) == expected_quantities(mlp())
-    expected = FIRST_STEP_EXPECTED.get(opt.name, set())
-    assert off(checks, 0.15, expected) == []
-    assert all(c.exceeds(0.15) and c.measured > c.engine for c in checks if (c.quantity, c.name) in expected)
+    deviating = [c for c in checks if c.exceeds(0.15)]
+    assert {(c.quantity, c.name) for c in deviating} == FIRST_STEP_EXPECTED.get(opt.name, set())
+    assert all(c.measured > c.engine for c in deviating)
 
 
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
