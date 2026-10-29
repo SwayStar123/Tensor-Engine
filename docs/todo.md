@@ -839,7 +839,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - accumulation error (Higham–Mary √K·u, a stated assumption).
       Crossings are evaluated at the user's base constants. The results become lint checks.
       Pathwise effects (cloud task 17; findings 2026-10-29). Open:
-      - seeded escape (`seeded`): derive the product pair and its Jacobian from graph rules (the SGD-onset item above);
+      - seeded escape (`seeded`): the product pair is verified from the graph (`product_pair`: consecutive bilinear
+        uses); a nonlinearity between the factors gives the Jacobian a nonzero diagonal, so MLP / transformer up-down
+        pairs have no escape rule yet (extend to block Jacobians, the SGD-onset item above);
         λ for degree-0 transforms (Adam, sign, Muon: their response to a ~u gradient difference is a noise statistic);
         the sparse-seed regime (bf16 round-to-nearest storage); the escape-time K dependence is 1.4× the √K
         prediction; the seed law of tree / split-K reductions; escape times as `lint()` findings;
