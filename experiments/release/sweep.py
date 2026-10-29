@@ -267,12 +267,12 @@ def run_name(c):
         suffix += f"-{c['transfer_source']}"
     if c.get("bench"):
         suffix += (
-            f"-e{c['experts']}-B{c['batch_seqs']}-n{c['nodes']}"
+            f"-e{c['experts']}-n{c['nodes']}"
             f"-ckpt{int(c['act_ckpt'])}-micro{c['micro_seqs']}"
         )
         if c.get("dense_moe_benchmark"):
             suffix += "-dense"
-    return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}{suffix}"
+    return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}-B{c['batch_seqs']}{suffix}"
 
 
 def _results(root):

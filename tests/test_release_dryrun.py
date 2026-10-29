@@ -79,7 +79,7 @@ def test_hard_kill_resume_repeats_only_the_records_after_its_checkpoint(dry):
     for arch in ("llama", "deepseek"):
         assert report["exits"][f"dryrun-kill-{arch}"] == [dryrun.KILLED, 0]
         killed = dryrun.records(root, f"dryrun-kill-{arch}")
-        full = dryrun.records(root, f"smoke-{arch}-sp-d64-L2-lr-10.0-s1")
+        full = dryrun.records(root, f"smoke-{arch}-sp-d64-L2-lr-10.0-s1-B8")
         assert _deduplicated(killed) == full
 
 
