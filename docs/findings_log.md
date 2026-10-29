@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Init transport constants are tight enough to read; width-uniform at stream eps > 0 too
+
+Refines 2026-10-28 "Init transport is proved at fixed width with explicit constants". Under the W_b flip μ₂ and λ
+are even in c', and left-Haar averaging over W_b gives exact second moments, so the per-block remainders are
+O(c'⁴) (μ₂ keeps one O(G₂/n) c'³ term) and λ's no longer sees the branch derivative. At n = 32 the proved
+E sup_(l<m) ||T||² over all L drops from 4.8e21 to 2.2e4 (K_∞ 1.5e3), and the shipped stream ε = 1e-12 meets the
+ε > 0 hypotheses for every L ≥ 16 (ε₀ ≈ 1e-8; L ≥ 16 also at n = 64, 128 and at n = 16 with window truncation, now
+written out at a cost L·p_w); C₂ is explicit (~1e8). At L = 256 the proved per-block bounds are within 1.3× of the
+measured moments. The width-uniform n^o(1) constant now holds at stream ε > 0 too: a conditional-moment form of the
+adapted product bound of Huang, Niles-Weed, Tropp and Ward (`docs/papers/products_random_matrices.md`, Thm 7.4 and
+our extension in its section 9b); it stays numerically useless (v ≈ 300–870). Explicit constants need n ≥ 4.
+
 ## 2026-10-28 — Init transport is proved at fixed width with explicit constants; width-uniform up to n^o(1)
 
 Supersedes the scope lines of 2026-10-25 "Init suffix transport is bounded in depth at fixed width" and 2026-10-27.

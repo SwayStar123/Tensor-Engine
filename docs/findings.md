@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Init transport constants are tight enough to read; width-uniform at stream eps > 0 too](findings_log.md#2026-10-29--init-transport-constants-are-tight-enough-to-read-width-uniform-at-stream-eps--0-too)
 - [Init transport is proved at fixed width with explicit constants; width-uniform up to n^o(1)](findings_log.md#2026-10-28--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1)
 - [Trained transport: the decoupling lemma fails; the transport assumption is one clause](findings_log.md#2026-10-28--trained-transport-the-decoupling-lemma-fails-the-transport-assumption-is-one-clause)
 - [The alpha-half lr non-linearity is a |lr| kink from ReLU mask flips](findings_log.md#2026-10-28--the-alpha-half-lr-non-linearity-is-a-lr-kink-from-relu-mask-flips)
@@ -302,10 +303,11 @@ Subdominant initialization exponents remain free, while an alternative that rais
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
 the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init the
-bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for L ≥ 115–118 at n ≥ 32,
-121 at n = 16 with window truncation) and width-uniform up to n^o(1) at stream ε = 0; the trained case is open, its
+bound is proved at fixed n with explicit constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16 at n ≥ 32,
+and at n = 16 with window truncation) and width-uniform up to n^o(1) at every stream ε; the trained case is open, its
 decoupling lemma refuted
-([log](findings_log.md#2026-10-28--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1),
+([log](findings_log.md#2026-10-29--init-transport-constants-are-tight-enough-to-read-width-uniform-at-stream-eps--0-too),
+[log](findings_log.md#2026-10-28--init-transport-is-proved-at-fixed-width-with-explicit-constants-width-uniform-up-to-no1),
 [log](findings_log.md#2026-10-28--trained-transport-the-decoupling-lemma-fails-the-transport-assumption-is-one-clause),
 [log](findings_log.md#2026-10-25--relu-flips-break-lr-proportional-block-perturbations-weighted-insertions-stay-depth-bounded)).
 

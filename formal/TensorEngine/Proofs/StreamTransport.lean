@@ -11,7 +11,7 @@ theorem stream_transport_rotation_summation_identity_holds : stream_transport_ro
   fun A W n => StreamTransport.rotation_summation_by_parts A W n
 
 theorem stream_transport_doob_intervals_identity_holds : stream_transport_doob_intervals_identity := by
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ hA hind hint hlam hmean L
-  exact StreamTransport.lintegral_sup_interval_sq_le_of_iIndep hA hind hint hlam hmean L
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ hA hind hint hlam hmean _ hp L
+  exact StreamTransport.lintegral_sup_interval_rpow_le_of_iIndep hA hind hint hlam hmean hp L
 
 end TensorEngine
