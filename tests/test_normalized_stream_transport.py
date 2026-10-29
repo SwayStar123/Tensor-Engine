@@ -1,7 +1,9 @@
 import copy
+import dataclasses
 import functools
 import itertools
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -45,16 +47,17 @@ from experiments.normalized_stream_transport import (
     _transport_statistics,
     algebraic_change,
     block_tangent_jacobians,
-    branch_eps,
     coherent_control,
     coupled_insertion_change,
     flip_coupling,
     frame_samples,
     frame_scalars,
     full_insertions,
+    init_measurement,
     init_statistics,
     insertion_norms,
     insertion_nulls,
+    main,
     mean_map_scale,
     measure_model,
     moving_frame_maps,
@@ -84,7 +87,15 @@ from tensor_engine import torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
 
-def test_transport_measurement_reports_path_and_positive_denominators():
+@pytest.fixture(scope="module")
+def shipped_moments():
+    """``branch_derivative_moments`` at the shipped branch eps 1e-12, once per (width, lower) in this module."""
+    return functools.cache(lambda width, lower=False: branch_derivative_moments(width, 1e-12, lower=lower))
+
+
+def test_transport_measurement_measures_the_init_and_the_interpolated_adam_path():
+    """Rows are ``measure_model`` at init, then at t = 0, 1/2, 1 between consecutive Adam iterates (the first step's
+    recomputed here by hand); consecutive segments share their endpoint."""
     rows = run_case(4, 2, 0, 0.05)
 
     assert [(step, t) for step, t, *_ in rows] == [
@@ -92,6 +103,16 @@ def test_transport_measurement_reports_path_and_positive_denominators():
         (1, 0.0), (1, 0.5), (1, 1.0),
         (2, 0.0), (2, 0.5), (2, 1.0),
     ]
+    initial_model, model, _, _ = _trained_point(4, 2, 0, 0.05)
+    midpoint = copy.deepcopy(initial_model)
+    with torch.no_grad():
+        for name, value in midpoint.params.items():
+            value.copy_((initial_model.params[name] + model.params[name]) / 2)
+    x = torch.ones(1, 1, 1, dtype=torch.float64)
+    for row, point in ((rows[0], initial_model), (rows[2], midpoint), (rows[3], model)):
+        assert row[2:] == pytest.approx(dataclasses.astuple(measure_model(point, x)), rel=1e-10)
+    assert rows[1][2:] == pytest.approx(rows[0][2:], rel=1e-12)
+    assert rows[4][2:] == pytest.approx(rows[3][2:], rel=1e-12)
     for _, _, transport, median, full_maximum, growth, branch_rms, pre_rms in rows:
         assert transport > 0
         assert 0 < median <= full_maximum <= transport
@@ -408,11 +429,28 @@ def test_coupled_insertion_change_matches_an_independent_recomputation():
     assert rotated[9] > 0 and plain[9] > 0  # flip sets do change at lr .5
 
 
+def _record_activations(monkeypatch, probe):
+    """Make the probe's optimizer steps first record which activation the forward applies to its pre-activations."""
+    activations = []
+    step = probe.train_step
+
+    def recording(model, x, optimizer, **kwargs):
+        _, recorded = forward(model, x, record=True)
+        pre, act = recorded["W_a"][0], recorded["act"][0]
+        activations.append("gelu" if torch.allclose(act, torch.nn.functional.gelu(pre))
+                           else "relu" if torch.equal(act, torch.relu(pre)) else "other")
+        return step(model, x, optimizer, **kwargs)
+
+    monkeypatch.setattr(probe, "train_step", recording)
+    return activations
+
+
 def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypatch):
     import experiments.normalized_stream_transport as probe
 
     shipped = torch_ops.ACTIVATIONS["relu"]
     seen = []
+    activations = _record_activations(monkeypatch, probe)
 
     def recording(groups, **kwargs):
         seen.append(({group["name"]: (group["lr"], group["eps"]) for group in groups},
@@ -423,8 +461,11 @@ def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypat
     _, _, groups, _ = build_case(6, 4, 0, "alpha_half", 0.05)
     for linear_adam, gelu in ((True, False), (False, True)):
         seen.clear()
-        coupled_insertion_change(6, 4, 0, 0.05, 2, linear_adam=linear_adam, gelu=gelu)
+        activations.clear()
+        (rotated, plain), = coupled_insertion_change(6, 4, 0, 0.05, 2, linear_adam=linear_adam, gelu=gelu)
         assert len(seen) == 3  # uncoupled, rotated, plain
+        assert activations == ["gelu" if gelu else "relu"] * 3
+        assert math.isnan(rotated[-1]) == math.isnan(plain[-1]) == gelu   # no ReLU flip sets without the kink
         for scaled, activation in seen:
             assert activation is (torch.nn.functional.gelu if gelu else shipped)
             for name, (lr, eps) in scaled.items():
@@ -451,14 +492,30 @@ def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
     assert second[3] > 0 and second[6] > 0
 
 
-def test_run_insertion_case_reports_every_variant_and_finite_diagnostics():
-    rows = run_insertion_case(4, 3, 0, 0.05, steps=1, draws=2)
+def test_run_insertion_case_rows_are_each_variants_insertion_norms_and_the_path_diagnostics():
+    """Every variant in order; the deterministic ones recomputed from the path: B1/B2 (max, full), sum ||E_j||, max and
+    mean ||E_j|| sqrt(L), ReLU flips per block and the mean stream displacement RMS."""
+    width, depth = 4, 3
+    rows = run_insertion_case(width, depth, 0, 0.05, steps=1, draws=2)
 
     assert [(step, name, draw) for step, name, draw, *_ in rows] == [
         (1, "trained", 0), (1, "own", 0), (1, "rotation", 0), (1, "coherent", 0),
         (1, "sign", 0), (1, "permuted", 0), (1, "sign", 1), (1, "permuted", 1)]
+    path = next(_trained_paths(width, depth, 0, 0.05, 1))
+    flips = relu_flips(path.initial_model, path.model, path.initial_states, path.trained_states) / depth
+    displacement = sum(float((new - old).square().mean().sqrt())
+                       for old, new in zip(path.initial_states, path.trained_states, strict=True)) / (depth + 1)
+    own = [matrix.detach() - base for matrix, base in
+           zip(block_tangent_jacobians(path.model, path.initial_states), path.initial, strict=True)]
+    variants = {"trained": path.perturbations, "own": own,
+                "rotation": rotation_drift(path.rotations, path.initial_states),
+                "coherent": coherent_control(path.perturbations, path.initial_states)}
+    for (_, name, _, *values), maps in zip(rows, variants.values(), strict=False):
+        maxima, full = insertion_norms(path.initial, maps, 2)
+        norms = [_norm(matrix) for matrix in maps]
+        assert values == pytest.approx([*maxima, *full, sum(norms), max(norms) * depth ** 0.5,
+                                        sum(norms) / depth * depth ** 0.5, flips, displacement], rel=1e-10), name
     for _, _, _, *values in rows:
-        assert len(values) == 9
         assert all(math.isfinite(value) and value >= 0 for value in values)
     assert rows[0][3] > 0
 
@@ -681,10 +738,12 @@ def test_flip_coupling_control_scales_eps_and_lr_and_restores_relu(monkeypatch):
         return EngineOptimizer(groups, **kwargs)
 
     monkeypatch.setattr(probe, "EngineOptimizer", recording)
+    activations = _record_activations(monkeypatch, probe)
     values = flip_coupling(6, 4, 0, 0.05, 2, control=True)
     _, _, groups, _ = build_case(6, 4, 0, "alpha_half", 0.05)
 
-    assert all(math.isfinite(value) for value in values)
+    assert activations == ["gelu"] * 4      # two copies, two steps
+    assert all(math.isnan(value) == (index in (2, 9)) for index, value in enumerate(values))   # no ReLU flips
     assert torch_ops.ACTIVATIONS["relu"] is shipped
     assert len(seen) == 2
     for name, (lr, eps) in seen[0].items():
@@ -706,11 +765,12 @@ def test_flip_coupling_reports_flips_and_trained_coupling_at_an_interior_block()
 
 
 def test_flip_coupling_suffix_change_matches_an_autograd_jacobian_of_the_suffix():
-    width, depth, block = 6, 5, 2
+    width, depth, block = 4, 4, 1             # a two-block suffix
     suffix_op, suffix_frob, *_ = flip_coupling(width, depth, 1, 0.05, block, steps=0)
     suffixes, trajectories = [], []
+    built, x, _, _ = build_case(width, depth, 1, "alpha_half", 0.05)
     for sign in (1.0, -1.0):
-        model, x, _, _ = build_case(width, depth, 1, "alpha_half", 0.05)
+        model = copy.deepcopy(built)
         with torch.no_grad():
             model.params[f"W_b__{block}"].mul_(sign)
         _, recorded = forward(model, x, record=True)
@@ -731,6 +791,7 @@ def test_flip_coupling_suffix_change_matches_an_autograd_jacobian_of_the_suffix(
 
     assert suffix_op == pytest.approx(_norm(change), rel=1e-9)
     assert suffix_frob == pytest.approx(float(change.norm()) / width ** 0.5, rel=1e-9)
+    assert suffix_op > 1e-3
 
 
 def _closed_forms(values, cp, width):
@@ -892,11 +953,13 @@ def test_left_rotation_of_w_b_rotates_the_branch_and_its_derivative():
     assert abs(float(plain[FRAME_COLUMNS.index("a")])) > 1e-3
 
 
-def test_branch_derivative_moments_match_the_shipped_branch():
+def test_branch_derivative_moments_match_the_shipped_branch(monkeypatch):
     """The quadrature over the (k, R, V) reduction against shipped-block samples at a branch eps where the k = 1
     window carries over a quarter of E|g|^2; the first-moment bound covers the sampled E|g|."""
     width, eps = 4, 1e-2
-    with branch_eps(eps):
+    shipped = torch_ops.norm
+    with monkeypatch.context() as patch:   # every shipped norm at eps (the norm primitive passes its own eps=)
+        patch.setattr(torch_ops, "norm", lambda *args, **kwargs: shipped(*args, **{**kwargs, "eps": eps}))
         rows = frame_samples(width, 16, 30, 0)
     moments = branch_derivative_moments(width, eps)
     g2, g = rows[:, SAMPLE_COLUMNS.index("g2")], rows[:, SAMPLE_COLUMNS.index("g")]
@@ -908,7 +971,7 @@ def test_branch_derivative_moments_match_the_shipped_branch():
     assert float(g.mean()) + 4 * float(g.std()) / len(g) ** 0.5 < moments["first"]
 
 
-def test_operator_bound_covers_the_shipped_branch_jacobian():
+def test_operator_bound_covers_the_shipped_branch_jacobian(shipped_moments):
     """E||Db P_h||^2 from the shipped branch's full Jacobian at random sphere states stays below the k >= 2 part of
     ``operator`` (main part and the rank-one part without the k = 1 window, joined by Minkowski)."""
     width, depth = 16, 16
@@ -924,7 +987,7 @@ def test_operator_bound_covers_the_shipped_branch_jacobian():
                 state.reshape(-1))
             values.append(float(torch.linalg.matrix_norm(jacobian.detach() @ _tangent(state.reshape(-1)), ord=2)) ** 2)
     sample = torch.tensor(values)
-    moments = branch_derivative_moments(width, 1e-12)
+    moments = shipped_moments(width)
     # n = 16, not 8: at n = 8 the k <= 2 patterns (P(k = 1) = 2^-5) give a heavy-tailed sample whose SE is useless;
     # at n = 16, P(k = 1) = 2^-12 and the window is not sampled.
     bulk = (moments["operator_main"] ** 0.5 + (moments["operator_tail"] - moments["operator_window"]) ** 0.5) ** 2
@@ -945,22 +1008,46 @@ def test_product_operator_covers_sampled_gaussian_products_and_beats_gordon_squa
     assert _product_operator(16, 1) == 0.0
 
 
-def test_operator_variance_covers_the_shipped_moving_frame_maps():
+def test_operator_variance_covers_the_shipped_moving_frame_maps(shipped_moments):
     """P_op on the shipped path: the sampled ||Ã_j - lambda I||^2/c'^2 (lambda by the trace) stays below
     operator_variance/c'^2 (truncated moments: the window is not sampled), and within a factor 8 of it."""
     width, depth = 16, 16
     sample = torch.cat([operator_deviations(width, depth, seed) for seed in range(3)])
-    truncated, _ = truncated_moments(branch_derivative_moments(width, 1e-12), width, 1e-12)
+    truncated, _ = truncated_moments(shipped_moments(width), width, 1e-12)
     cp = 1 / (depth ** 0.5 - 1)
     bound = operator_variance(width, cp, truncated) / cp ** 2
     assert float(sample.mean()) + 4 * float(sample.std()) / len(sample) ** 0.5 < bound < 8 * float(sample.mean())
 
 
-def test_one_active_unit_window_grows_like_eps_to_the_minus_half():
+def test_operator_deviations_are_each_moving_frame_maps_distance_to_the_mean_scalar():
+    """P_op samples: ||Ã_j - lambda I||^2 / c'^2 with lambda the stack's mean tr Ã_j / (n - 1), the operator norm taken
+    here from the largest eigenvalue of the Gram matrix."""
+    width, depth = 6, 9
+    model, x, _, _ = build_case(width, depth, 2, "alpha_half")
+    maps = _init_maps(model, x)[1]
+    scale = sum(float(torch.trace(matrix)) for matrix in maps) / (depth * (width - 1))
+    eye = torch.eye(width - 1, dtype=torch.float64)
+    gram_maxima = [float(torch.linalg.eigvalsh((matrix - scale * eye).T @ (matrix - scale * eye)).max())
+                   for matrix in maps]
+    cp = depth ** -0.5 / (1 - depth ** -0.5)
+    assert operator_deviations(width, depth, 2).tolist() == pytest.approx([value / cp ** 2 for value in gram_maxima],
+                                                                          rel=1e-9)
+
+
+def test_init_measurement_rows_are_the_init_statistics_and_the_null_maxima():
+    rows = list(init_measurement([5], [3, 4], 2))
+    assert [row[:3] for row in rows] == [(5, depth, seed) for depth in (3, 4) for seed in range(2)]
+    model, x, _, _ = build_case(5, 4, 1, "alpha_half")
+    nulls = [_transport_statistics(null_maps(5, 4, 1, kind))[0] for kind in ("ginibre", "fixed_step")]
+    assert rows[-1][3:] == pytest.approx((*init_statistics(model, x), *nulls), rel=1e-12)
+    assert rows[0][3:] != pytest.approx(rows[-1][3:], rel=1e-3)
+
+
+def test_one_active_unit_window_grows_like_eps_to_the_minus_half(shipped_moments):
     """E[|g|^2; k = 1] -> 2^-n E sqrt(chi^2_n) (3 pi / 8) / sqrt(2 pi eps) as eps -> 0: at the shipped 1e-12 it makes
     E|g|^2 about 29 at n = 16 and is below 1e-3 at n = 32; the lower and upper sums bracket the limit."""
-    small, larger = (branch_derivative_moments(width, 1e-12) for width in (16, 32))
-    lower = branch_derivative_moments(16, 1e-12, lower=True)
+    small, larger = (shipped_moments(width) for width in (16, 32))
+    lower = shipped_moments(16, lower=True)
     root_mean = math.sqrt(2) * math.exp(math.lgamma(8.5) - math.lgamma(8))
     limit = 1e6 * 2.0 ** -16 * root_mean * 3 * math.pi / 8 / math.sqrt(2 * math.pi)
 
@@ -969,12 +1056,13 @@ def test_one_active_unit_window_grows_like_eps_to_the_minus_half():
     assert larger["window"] < 1e-3 and larger["square"] < 1.2
 
 
-def test_branch_moment_sums_bracket_the_moments_and_keep_the_rare_patterns():
+def test_branch_moment_sums_bracket_the_moments_and_keep_the_rare_patterns(shipped_moments):
     """The left-edge (upper) and right-edge (lower) Riemann sums of every moment differ by under 3%, and the
-    k = 1, 2 patterns are integrated even at n = 128."""
-    upper = branch_derivative_moments(16, 1e-12)
-    lower = branch_derivative_moments(16, 1e-12, lower=True)
-    wide = branch_derivative_moments(128, 1e-12)
+    k = 1, 2 patterns are integrated even at n = 128 (which patterns are skipped does not depend on the grid, so a
+    coarse one checks it)."""
+    upper = shipped_moments(16)
+    lower = shipped_moments(16, lower=True)
+    wide = branch_derivative_moments(128, 1e-12, points=(200, 100, 20, 60))
 
     for key in ("square", "square_tail", "operator_main", "operator_tail", "window", "two"):
         assert lower[key] <= upper[key] < 1.03 * lower[key]
@@ -1005,11 +1093,11 @@ def test_skipped_pattern_bound_covers_the_quadrature():
         assert float((r_mass @ value).sum()) <= bound[key]
 
 
-def test_truncated_moments_remove_the_window():
+def test_truncated_moments_remove_the_window(shipped_moments):
     """The window's k = 1 part (all rank-one: operator_window = (n-1) window) is replaced by its off-window bound, and
     every moment is conditioned by 1/(1 - p_w); H_2 recombines its parts by Minkowski."""
     width, eps = 16, 1e-12
-    moments = branch_derivative_moments(width, eps)
+    moments = shipped_moments(width)
     truncated, probability = truncated_moments(moments, width, eps)
     tail = width / 2 ** width * eps ** 0.5 * width ** 4 / ((width - 2) * (width - 4))
 
@@ -1024,8 +1112,8 @@ def test_truncated_moments_remove_the_window():
     assert truncated["operator"] < moments["operator"] / 30
 
 
-def test_widened_moments_grow_only_the_eps_squared_parts():
-    moments = branch_derivative_moments(16, 1e-12)
+def test_widened_moments_grow_only_the_eps_squared_parts(shipped_moments):
+    moments = shipped_moments(16)
     wide = widened(moments, 2.0)
     assert wide["square"] == pytest.approx(moments["square"] + 3 * moments["square_tail"])
     assert wide["operator"] == pytest.approx((moments["operator_main"] ** 0.5 + 2 * moments["operator_tail"] ** 0.5)
@@ -1089,9 +1177,9 @@ def test_embedding_probability_is_the_chi2_law_of_the_renormalised_radius():
     assert embedding_probability(16, 1e-12) < 1e-40 < embedding_probability(16, 1e-6)
 
 
-def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit():
+def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit(shipped_moments):
     width = 32
-    moments = branch_derivative_moments(width, 1e-12)
+    moments = shipped_moments(width)
     depth = 64
     cp = 1 / 7
     bounds = per_block_bounds(width, cp, moments)
@@ -1125,9 +1213,9 @@ def test_width_factor_is_the_smaller_of_frobenius_and_the_optimised_product_boun
     assert width_factor(10 ** 60, 2.0) / width_factor(10 ** 30, 2.0) < 1e9
 
 
-def test_operator_constant_is_the_operator_variance_over_c2_lambda2():
+def test_operator_constant_is_the_operator_variance_over_c2_lambda2(shipped_moments):
     width, depth = 32, 64
-    moments = branch_derivative_moments(width, 1e-12)
+    moments = shipped_moments(width)
     cp = 1 / 7
     bounds = per_block_bounds(width, cp, moments)
     lam = 1 - cp ** 2 * (bounds["Lambda2"] + cp ** 2 * bounds["Lambda4"])
@@ -1135,10 +1223,10 @@ def test_operator_constant_is_the_operator_variance_over_c2_lambda2():
         operator_variance(width, cp, moments) * depth / lam ** 2)
 
 
-def test_shipped_stream_eps_satisfies_the_theorem_conditions_from_l_star():
+def test_shipped_stream_eps_satisfies_the_theorem_conditions_from_l_star(shipped_moments):
     """The doc's claim at n = 32: every condition of the stream eps > 0 theorem holds at 1e-12 from L = 16 on (start
     radius r_0 in [1 - sqrt(eps), 1]), with eps_0 about 2e-6; C2 is the stated closed form."""
-    moments = branch_derivative_moments(32, 1e-12)
+    moments = shipped_moments(32)
     scan = stream_eps_scan(32, moments)
     at = stream_eps_bounds(32, 16, 1e-12, moments)
 
@@ -1155,7 +1243,7 @@ def test_shipped_stream_eps_satisfies_the_theorem_conditions_from_l_star():
     assert exact["C2"] <= tail["C2"] < 1.1 * exact["C2"]
 
 
-def test_proved_per_block_bounds_cover_the_shipped_moments():
+def test_proved_per_block_bounds_cover_the_shipped_moments(shipped_moments):
     """mu_2 - 1 <= c'^2 (M2 + c' M3 + c'^2 M4) and lambda - 1 >= -c'^2 (Lambda2 + c'^2 Lambda4) on shipped samples,
     split into its two proved parts: the sampled c'^2 coefficients match the exact Haar averages
     M2 = G2 (1 - 1/n) - E beta2 (1 - 3/n) and -(1/2 - 1/n) E beta2 (E beta2 = 1 up to 2^-n at branch eps 1e-12), and
@@ -1163,9 +1251,36 @@ def test_proved_per_block_bounds_cover_the_shipped_moments():
     width, depth = 32, 64
     (_, _, second, coefficient, square_rest, mean_rest), (upper, lower) = per_block_measurement(
         width, depth, 0, rows=256)
-    exact = per_block_bounds(width, 0.0, branch_derivative_moments(width, 1e-12))
+    exact = per_block_bounds(width, 0.0, shipped_moments(width))
 
     assert abs(second[0] - exact["M2"]) < 4 * second[1]
     assert abs(coefficient[0] + exact["Lambda2"]) < 4 * coefficient[1] + 2.0 ** -width
     assert square_rest[0] + 4 * square_rest[1] <= upper - exact["M2"]
     assert mean_rest[0] - 4 * mean_rest[1] >= lower + exact["Lambda2"]
+
+
+TINY = ["--widths", "4", "--depths", "2", "--seeds", "1", "--base-lrs", "0.05"]
+
+
+@pytest.mark.parametrize("mode, rows", [
+    ([], 7), (["--insertion"], 20), (["--series", "--series-steps", "1", "--series-order", "2"], 1),
+    (["--init-only"], 1), (["--suffixes"], 1), (["--per-block"], 1), (["--operator"], 1),
+    (["--stream-eps", "0.01", "0"], 2), (["--flip-coupling", "--control"], 1), (["--second-order"], 2),
+    (["--rotation-coupling", "--gelu"], 2),
+])
+def test_main_runs_each_mode_on_a_tiny_stack(monkeypatch, capsys, mode, rows):
+    """One header, then every row with one field per header column."""
+    monkeypatch.setattr(sys, "argv", ["normalized_stream_transport", *TINY, *mode])
+    main()
+    header, *lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == rows
+    assert all(len(line.split()) == len(header.split()) for line in lines), header
+
+
+@pytest.mark.parametrize("mode", [["--control"], ["--insertion", "--control"], ["--gelu"],
+                                  ["--flip-coupling", "--linear-adam"], ["--series-order", "2"],
+                                  ["--insertion", "--series"]])
+def test_main_rejects_options_without_their_mode(monkeypatch, mode):
+    monkeypatch.setattr(sys, "argv", ["normalized_stream_transport", *TINY, *mode])
+    with pytest.raises(SystemExit):
+        main()
