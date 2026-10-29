@@ -2,7 +2,7 @@
 no Lean run. The roots cover every claim, a line counts for the best bridge of the roots that use it, and every Lean
 file of the project is attributed to an area."""
 from tensor_engine.claims import AREAS
-from tests.lean_runner import failure, lake
+from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tools.solver_certificates import CERTIFIED
@@ -141,7 +141,7 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}:" in text
 
 
-@pytest.mark.lean
+@requires_lean
 def test_lean_model_classifier_rejects_types_and_claims_but_follows_predicates(tmp_path):
     import os
     import subprocess
