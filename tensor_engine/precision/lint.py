@@ -3,9 +3,9 @@
 Findings are base-free: exponents and format constants only. A crossing size needs base values, which the analyses'
 own calls take (named in each fix). Each check is per coordinate axis, not per ray: B^-1 D grows along tokens although
 it is flat on the fixed-steps ray. A ValueError from an analysis (e.g. an inconsistent sum declaration) propagates: it
-is an engine bug or an inconsistent graph declaration (e.g. undeclared uses), not a property of the model, so it never
-becomes an unchecked finding. A range bound past 2^63 is left out, and a finding with no other is dropped: no
-int64-indexed axis reaches it (`MAX_AXIS_BINADES`).
+is an engine bug or an inconsistent graph declaration (e.g. declared uses fewer than a statistic's terms), not a
+property of the model, so it never becomes an unchecked finding. An axis whose range bound is past 2^63 is left out of
+the bound, and a finding with no reachable axis is dropped: no int64-indexed axis reaches it (`MAX_AXIS_BINADES`).
 """
 from __future__ import annotations
 
@@ -136,7 +136,7 @@ def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
 def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple]:
     tensors, _ = stored_tensors(d, optimizer, precision.gauge, training)
     stored = {t.key: t for t in tensors}
-    items, groups = [], {}
+    items, rows = [], {}
     for t in tensors:
         params = (t.param,) if t.param else upstream(t.name)
         what = f"range ({t.kind.value} entries, {t.regime.value})"
@@ -157,12 +157,14 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             fmt = precision.moments or precision.tensors
         else:
             fmt = precision.tensors
-        owners, regimes, unowned = groups.setdefault((t.kind, fmt, entries, t.assumes), (set(), set(), set()))
+        rows.setdefault((t.kind, fmt, entries, t.assumes, t.name, t.param, params), set()).add(t.regime)
+    groups = {}     # one finding per (kind, format, entries, assumes) and the regimes each tensor has them in
+    for (kind, fmt, entries, assumes, name, param, params), regimes in rows.items():
+        owners, unowned = groups.setdefault((kind, fmt, entries, assumes, frozenset(regimes)), (set(), set()))
         owners.update(params)
-        regimes.add(t.regime)
-        if t.param is None:
-            unowned.add(t.name)
-    for (kind, fmt, entries, assumes), (params, regimes, unowned) in groups.items():
+        if param is None:
+            unowned.add(name)
+    for (kind, fmt, entries, assumes, regimes), (params, unowned) in groups.items():
         width = _binades(fmt)
         reach = {axis: width / abs(p) for axis, p in entries.powers if width / abs(p) <= MAX_AXIS_BINADES}
         if not reach:
@@ -172,7 +174,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             axes = [axis for axis in _along(entries, sign) if axis in reach]
             if axes:
                 toward.append(f"toward {end} along {', '.join(axes)}")
-        bound = ", ".join(f"2^{ratio:.1f} along {axis}" for axis, ratio in reach.items())
+        bound = ", ".join(f"2^{size:.1f} along {axis}" for axis, size in reach.items())
         when = ", ".join(r.value for r in Regime if r in regimes)
         items.append(("range", tuple(sorted(params)), f"stored {kind.value} entries ({when}) drift: a scale fixed at "
                       f"the base holds them in {fmt.name} over at most {width:.1f} binades (between the normal "
