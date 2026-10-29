@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Muon limits need no pivot condition; with a vanishing gradient Gram, ε0 concentrates the output only slowly](findings_log.md#2026-10-29--muon-limits-need-no-pivot-condition-with-a-vanishing-gradient-gram-ε0-concentrates-the-output-only-slowly)
 - [Adam limits need no rank stability: compare with the frozen ideal program](findings_log.md#2026-10-29--adam-limits-need-no-rank-stability-compare-with-the-frozen-ideal-program)
 - [The degenerate W_O relation can involve earlier steps; a zero step-2 pivot forces it (superseded 2026-10-29)](findings_log.md#2026-10-29--the-degenerate-w_o-relation-can-involve-earlier-steps-a-zero-step-2-pivot-forces-it)
 - [Multi-position Adam attention is rank stable in probability: degenerate W_O inputs are exact locally (superseded 2026-10-29)](findings_log.md#2026-10-28--multi-position-adam-attention-is-rank-stable-in-probability-degenerate-w_o-inputs-are-exact-locally)

@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Muon limits need no pivot condition; with a vanishing gradient Gram, ε0 concentrates the output only slowly
+
+The frozen route carries over to Muon: its Newton–Schulz core is continuous in the moments where the normaliser is
+(`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their
+outputs and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under
+act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
+`muon_mlp_trained_averages`). The alternative is needed: with squared loss and target 0, τ*_0 = 0 and at ε0 = 0 the
+shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms not shrinking from n = 256 to 1024). ε0 > 0 is
+a limit statement only: Newton–Schulz amplifies small singular values up to a^ks ≈ 485× before ε0/√n dominates, so
+f_1 ≈ ±0.16 at ε0 = 0.05 and ±0.2 at ε0 = 1 still at n = 4096; only ε0 = 30 concentrates at these widths
+(`test_tau_condition_is_needed_at_eps0_zero`). Heuristic reading: concentration needs ε0/√n above the scale of the
+gradient's fluctuation, so at a degenerate limit gradient the shipped ε0 does not make finite-width Muon
+deterministic.
+
 ## 2026-10-29 — Adam limits need no rank stability: compare with the frozen ideal program
 
 Supersedes the framing of the 2026-10-26, 2026-10-28 and 2026-10-29 pivot entries: no pivot, `StructRel` or input

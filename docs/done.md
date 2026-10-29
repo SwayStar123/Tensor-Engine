@@ -9,8 +9,10 @@
   step-1 attention pivot, the step-1 attention output sign. NormNet's gain is a vector with its derivative. Attention
   step 2 for any tokens and target, one head (`attention_step2_tokens`) or H heads with a trained embedding
   (`heads_step2_tokens`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
-  inputs (signed dedup). iid network laws for every MLP program on one transport (`netLawD_tendsto`); batch Muon
-  trained averages; Monte Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
+  inputs (signed dedup). Muon limits on the same frozen route: no pivot or input condition (ε0 > 0 or τ*_w > 0),
+  batch and B = 1 trained averages (`muon_batch_limit`, `muon_mlp_trained_averages`). Attention Adam row averages
+  and iid network law (`attention_adam_avg_limit`, `attention_adam_network_law`). iid network laws for every MLP
+  program on one transport (`netLawD_tendsto`); Monte Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model

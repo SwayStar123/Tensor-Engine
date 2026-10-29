@@ -901,18 +901,20 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Newton–Schulz on A C Bᵀ stays A R Bᵀ with R computed from the Gram moments only (`muon_orthogonalise_core`)
 - [x] Executed Muon (free path, momentum, Nesterov) on W, μP SGD on U, v, batch 1, T steps = a NETSOR⊤+ program
   (`muon_mlp_t_steps_executed`)
-- [x] Limit (`muon_mlp_t_steps_limit`): round 2's act conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1, nothing on the limit; τ*_w > 0
-  and `NonDegenerateG` of a clipped program proved; executed outputs, moments and averages converge. Matches the
+- [x] Limit (`muon_mlp_t_steps_limit`, task 12): act, act', ℓ' Lipschitz, act' bounded, ε0 > 0 or τ*_w > 0; no pivot
+  condition (frozen route: Muon's core is continuous in the moments, `Muon/Cont.lean`, so the program is mean-square
+  stable at the limit moments). Trained averages of h1, h2, v (`muon_mlp_trained_averages`). The pivot route stays as
+  `muon_mlp_t_steps_pivots` (round 2's act conditions, η ≠ 0, μ ≠ −1: τ*_w > 0, every-degree averages). Matches the
   engine's Muon μP exponents (lr and ε width-independent in the multiplier-free gauge). Caveat: the band [0.68, 1.21]
   needs each normalised singular value ≥ 0.0028; at step 1 of the test configuration the second is 0.0084, and
   aligned gradients or longer horizons can leave a direction below the band (engine finding 2)
 - [x] Round 4, batch B ≥ 1 (`claims/muon_batch.py`): executed Muon (Nesterov) on W, μP SGD on U, v, batch-mean gradient,
   every width (`muon_batch_executed`; `muon_orthogonalise_core` with (w+1)B columns), gradients (`muon_batch_gradient`);
-  limit under round 3's act conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1 and a NONSINGULAR input Gram (so d ≥ B): τ*_w > 0, moments,
-  averages and outputs converge (`muon_batch_limit`; new generic pivot lemmas `pivot_ne_of_shift`, `exists_coords`);
-  witness for every B, T (`muon_batch_witness`). Dependent inputs and B > d (task 12): `muon_batch_dependent` (ridge
-  relation at Z exactly, since U takes SGD steps; witness `depCfg`, singular Gram); zero and antipodal inputs with consistent signed
-  labels: `muon_batch_tanh_weighted`. Newton–Schulz band caveat as above
+  limit for any inputs (rank, B > d, repeats) under the hypotheses of `muon_mlp_t_steps_limit` (`muon_batch_limit`,
+  task 12, frozen route), trained averages (`muon_batch_trained_averages`); the pivot route under `FwdCond`
+  (nonsingular Gram or ridge separation) stays as `muon_batch_pivots`; witness for every B, T (`muon_batch_witness`);
+  zero and antipodal inputs with consistent signed labels in closed form: `muon_batch_tanh_weighted`. Newton–Schulz
+  band caveat as above
 - [x] Round 6 (T3), repeated inputs (`muon_batch_repeated`): the m-fold repeated batch has the executed state of the distinct batch
   (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Takes `FwdCond`
   (nonsingular Gram or ridge separation). Unequal multiplicities: `muon_batch_tanh_weighted` (output; MuonBatch takes per-sample ℓ'_b).
@@ -920,7 +922,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 7/2500}; exact trace
   identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
   `muon_batch_limit`'s (w+1)B columns.
-- [x] iid-network-law corollary, output only (`muon_mlp_t_steps_network_law`, tanh witness)
+- [x] iid-network-law corollaries, outputs and trained averages (`muon_mlp_t_steps_network_law`, `muon_batch_network_law`)
 
 ## L4 — rates (`claims/rates.py`)
 - [x] MLP at init, one fixed input, Lipschitz φ (relu, tanh, gelu, ...), Gaussian weights, no biases:
@@ -985,8 +987,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
   late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: outputs, scores, attention weights and
   attendBackP converge for every S, d, T, tokens and Lipschitz loss under `Prog.Reg` alone (`attention_adam_limit`, T2
-  below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: Adam
-  row averages; S → ∞ (the −keys reading assumes spread attention); several heads with a
+  below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
   trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
@@ -1143,7 +1144,9 @@ T2 (attention):
   ideal program (inputs read the limit moments `Prog.mStar`), moment-free and so with no rank hypothesis
   (`Prog.good_all`). The moment-reading ideal program is not rank stable for S ≥ 2: a step-1 W_O pivot is 0 in the
   limit (`attention_adam_step1_pivot_vanishes`). Sign law: η⟨x_0, k_0⟩ f*_10 < 0, witnessed at every S
-  (`attention_adam_step1_output_sign`). Caveats: ε > 0; degree-1 tests and moments; no row averages.
+  (`attention_adam_step1_output_sign`). Row averages of every executed field, Q/K/V/A/Y/v and n·backward signals
+  (`attention_adam_avg_limit`), and both under the iid network law (`attention_adam_network_law`, `attnLawD`).
+  Caveats: ε > 0; degree-1 tests and moments.
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).

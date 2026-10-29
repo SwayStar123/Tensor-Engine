@@ -142,13 +142,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0) and attention (every S, d, T, Lipschitz
-     loss; `attention_adam_limit`). Open: attention Adam row averages (only outputs, scores, attention weights and
-     attendBackP are stated; `Prog.good_all` gives the column closeness);
+     loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`);
+   - Muon limits need no pivot or input condition either (frozen route; act, act', ℓ' Lipschitz, act' bounded,
+     ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. Open: ε0 = 0 without τ*_w > 0 (Newton–Schulz
+     is discontinuous at a vanishing Gram; findings 2026-10-29);
    - batch pivots, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
      zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
-     Muon with inconsistent signed labels (`muon_batch_tanh_weighted` excludes them: Muon's limit keeps its input
-     condition). ReLU batches remain excluded (`KinksOK` fails for repeated inputs);
+     ReLU batches remain excluded (`KinksOK` fails for repeated inputs);
    - Adam + ReLU (`adam_relu_*`): the limit still goes through `NonDegenerateG` and the no-atom conditions (discharged
      for the single-input MLP, `adam_relu_t_steps_limit_momentum`); neither the frozen route nor the existing
      piecewise master theorem removes them. Missing: no-atom of h1*, h2* without
@@ -168,8 +169,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - iid-network-law corollaries: done for every MLP program (SGD, Adam, Muon, ReLU SGD, Adam+ReLU momentum, NormAdam,
      batch SGD/Adam/Muon/ReLU SGD; `netLawD_tendsto`, `netLawD_tendsto_std`, `netLaw_tendsto_cols`). Open: batch ReLU SGD
      transfers the output only (missing: an array-side trained-average law for relu, i.e. the piecewise master theorem
-     with empirical moments in the test function); B = 1 Muon transfers the output only (`muon_mlp_t_steps_network_law`;
-     missing: its trained-quantity averages, as `muon_batch_trained_averages` gives for batches);
+     with empirical moments in the test function);
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
