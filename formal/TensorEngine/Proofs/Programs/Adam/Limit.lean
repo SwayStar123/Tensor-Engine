@@ -97,17 +97,9 @@ theorem adam_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (
     (hf : PseudoLipschitz f L 1) :
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => trainQ c (sel d).1 (sel d).2 (aA c T Ws i) (aZ c T Ws i)) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
-        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
-  have hF := (outerPL_star T hc).1
-  have hG := (outerPL_star T hc).2
-  have hq : ∀ d, GenPL (trainQ c (sel d).1 (sel d).2) := fun d => genPL_trainQ hc _ _
-  have hlim := ideal_rows_lln hc T hF hG (fun d => trainQ c (sel d).1 (sel d).2) hq f hf
-  have hsq := ideal_rows_lln hc T hF hG (fun d => trainQ c (sel d).1 (sel d).2) hq _ pseudoLipschitz_normSq
-  exact avg_limit_transfer
-    (G := fun n Ws i d => trainQ c (sel d).1 (sel d).2 (idA c T (Fstar c T) (Gstar c T) Ws i)
-      (idZ c T (Fstar c T) (Gstar c T) Ws i))
-    (G' := fun n Ws i d => trainQ c (sel d).1 (sel d).2 (aA c T Ws i) (aZ c T Ws i))
-    (fun d => msToZero_comm.1 (trained_close hc (hsel d) (sel d).1)) _ hsq hf _ hlim
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
+  (rowsLLN hc T (outerPL_star T hc).1 (outerPL_star T hc).2).avg_transfer (fun d => genPL_trainQ hc _ _)
+    (fun d => trained_close hc (hsel d) (sel d).1) hf
 
 /-- **The network's own trained quantities**: every degree-1 pseudo-Lipschitz average of netH1, act(netH1), netH2,
     v, netDelta2 after t ≤ T executed Adam steps converges in probability to its expectation over the limit rows. -/

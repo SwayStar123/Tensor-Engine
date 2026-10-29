@@ -2,7 +2,6 @@
    inputs of each family are linear in the Gaussian row with coefficients outside the span of the earlier ones
    (`pivot_of_family`). -/
 import TensorEngine.Proofs.AttentionAdam.Consistent
-import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.General.X.MLinPivot
 
 open MeasureTheory Finset

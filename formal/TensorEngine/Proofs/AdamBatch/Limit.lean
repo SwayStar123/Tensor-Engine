@@ -113,18 +113,9 @@ theorem adam_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : �
     ToConst (M := K c.B d T + 1)
       (fun n Ws => (∑ i, f fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (aA c T Ws i) (aZ c T Ws i)) / n)
       (∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
-        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))) := by
-  have hF := (outerPL_star T hc).1
-  have hG := (outerPL_star T hc).2
-  have hq : ∀ e, GenPL (trainQ c (sel e).1 (sel e).2.1 (sel e).2.2) := fun e => genPL_trainQ hc _ _ (hselB e)
-  have hlim := ideal_rows_lln hc T hF hG (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2) hq f hf
-  have hsq := ideal_rows_lln hc T hF hG (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2) hq _
-    pseudoLipschitz_normSq
-  exact avg_limit_transfer
-    (G := fun n Ws i e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (idA c T (Fstar c T) (Gstar c T) Ws i)
-      (idZ c T (Fstar c T) (Gstar c T) Ws i))
-    (G' := fun n Ws i e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (aA c T Ws i) (aZ c T Ws i))
-    (fun e => msToZero_comm.1 (trained_close hc (hsel e) (hselB e) (sel e).1)) _ hsq hf _ hlim
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))) :=
+  (rowsLLN hc T (outerPL_star T hc).1 (outerPL_star T hc).2).avg_transfer (fun e => genPL_trainQ hc _ _ (hselB e))
+    (fun e => trained_close hc (hsel e) (hselB e) (sel e).1) hf
 
 /-- **The network's own trained quantities**: every degree-1 pseudo-Lipschitz average of BatchLimit.netH1, act(BatchLimit.netH1), BatchLimit.netH2, v,
     BatchLimit.netDelta2 (on the training inputs x_b) after t ≤ T executed Adam steps converges in probability to its

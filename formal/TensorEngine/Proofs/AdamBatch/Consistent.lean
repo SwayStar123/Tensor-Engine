@@ -10,8 +10,10 @@
    instructions an event reads depends only on the earlier outer functions (`star_agree`, from
    `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
 import TensorEngine.Proofs.AdamBatch.OuterDefs
-import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 import TensorEngine.Proofs.Programs.Adam.OuterRec
+import TensorEngine.Proofs.Programs.Adam.ThetaCongr
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
+import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 
@@ -261,15 +263,8 @@ section Reg
 variable {c : Cfg d} (hc : Reg c) (T : ℕ) {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs)
 include hc hF hG
 
-lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b := by
-  unfold uStar eg
-  by_cases hK : b < K c.B d T
-  · simp only [dif_pos hK]
-    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
-      (jointPL_idealPhi hc hF hG) (thStar c T Fs Gs) (Programs.pseudoLipschitz_coord ⟨b, hK⟩))
-    exact LocPL.of_pl hpl
-  · simp only [dif_neg hK]
-    exact plx_const 0
+lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b :=
+  plx_eg_zG (aMat c.B d T) (aTr d) (fun _ => 1) (jointPL_idealPhi hc hF hG) _ b
 
 lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
   plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)
@@ -284,13 +279,13 @@ lemma PhiG_pl (t b : ℕ) (hb : b < c.B) (e : Fin (t * c.B + t * c.B + 1)) :
   (plx_rowG hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t b hb e).pl
 
 lemma Fform_pl (t b : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiF_pl hc T hF hG t b)
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiF_pl hc T hF hG t b)
   obtain ⟨B, L, -, hQ⟩ := regular_QF hc t
   have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiF c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
 
 lemma Gform_pl (t b : ℕ) (hb : b < c.B) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiG_pl hc T hF hG t b hb)
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiG_pl hc T hF hG t b hb)
   obtain ⟨B, L, -, hQ⟩ := regular_QG hc t
   have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiG c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩

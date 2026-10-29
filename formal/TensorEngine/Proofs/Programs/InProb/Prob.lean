@@ -169,6 +169,9 @@ lemma bddInProb_pow {Z : RV M} (hZ : BddInProb Z) (h0 : ∀ n Ws, 0 ≤ Z n Ws) 
 /-- Convergence in probability to a constant c: Y − c → 0. -/
 def ToConst (Y : RV M) (c : ℝ) : Prop := ToZero fun n Ws => Y n Ws - c
 
+lemma toConst_const (c : ℝ) : ToConst (M := M) (fun _ _ => c) c := by
+  simpa [ToConst] using toZero_zero (M := M)
+
 lemma ToConst.bdd {Y : RV M} {c : ℝ} (h : ToConst Y c) : BddInProb Y := bddInProb_of_tendsto c h
 
 lemma ToConst.abs_bdd {Y : RV M} {c : ℝ} (h : ToConst Y c) : BddInProb fun n Ws => |Y n Ws| := by

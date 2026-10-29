@@ -218,17 +218,9 @@ theorem fld_avg_limit {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : �
     ToConst (M := K S d T + 4)
       (fun n Ws => (∑ i, f fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (aA c T Ws i) (aZ c T Ws i)) / n)
       (∫ ξ, f (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (uStar c T (Ostar c T) ξ)
-        (zStar c T (Ostar c T) ξ)) ∂(stdPi (K S d T))) := by
-  have hO := outerPL_star T hc
-  have hq : ∀ k, GenPL (fldR c (sel k).1 (sel k).2.1 (sel k).2.2) := fun k => genPL_fldR hc _ _ _
-  have hlim := ideal_rows_lln hc T hO (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2) hq f hf
-  have hsq := ideal_rows_lln hc T hO (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2) hq _
-    pseudoLipschitz_normSq
-  exact avg_limit_transfer
-    (G := fun n Ws i k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (idA c T (Ostar c T) Ws i)
-      (idZ c T (Ostar c T) Ws i))
-    (G' := fun n Ws i k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (aA c T Ws i) (aZ c T Ws i))
-    (fun k => msToZero_comm.1 (CQ_fldR hc hO (consistent_star c T) (hsel k) _)) _ hsq hf _ hlim
+        (zStar c T (Ostar c T) ξ)) ∂(stdPi (K S d T))) :=
+  (rowsLLN hc T (outerPL_star T hc)).avg_transfer (fun k => genPL_fldR hc _ _ _)
+    (fun k => CQ_fldR hc (outerPL_star T hc) (consistent_star c T) (hsel k) _) hf
 
 /-- **The network's own fields**: every degree-1 pseudo-Lipschitz average of Q, K, V, A, Y, v (t ≤ T) and of n times
     the backward signals (t < T) of the executed network converges in probability to its expectation over the

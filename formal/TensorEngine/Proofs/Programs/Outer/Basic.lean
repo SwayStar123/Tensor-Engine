@@ -7,9 +7,8 @@
    * a limit law written as ν.map Φ: a measure ν on a measurable space and a map Φ : Ω → ℝ^K with
      (hΦ)   Φ is a.e.-measurable for ν,
      (hmom) ξ ↦ (1 + ‖Φ ξ‖)² is ν-integrable (finite second moment of the limit rows);
-     for a master-theorem limit, ν = N(0, I_D) (`stdPi D`) and Φ the limit row map: see `outer_lln_gauss`,
-     which derives (hΦ) and (hmom) from continuity and polynomial growth of Φ, and `outer_lln_gauss_pl`, from
-     every coordinate of Φ being pseudo-Lipschitz;
+     for a master-theorem limit, ν = N(0, I_D) (`stdPi D`) and Φ the limit row map: `gauss_row_regular` derives
+     (hΦ) and (hmom) from every coordinate of Φ being pseudo-Lipschitz (`outer_lln_gauss_pl`);
    * (hR) the law of large numbers the master theorems provide, restricted to degree 1: for every f
      pseudo-Lipschitz of degree 1 (any constant; `Limits.PseudoLipschitz f L 1`, sup norm),
      (1/n) Σ_i f(R_i) − ∫ f(Φ ξ) dν → 0 in probability (matsLaw-measure of {ε ≤ |…|} → 0 for every ε > 0).
@@ -260,23 +259,24 @@ lemma integrable_moment_of_growth {D : ℕ} (Φ : (Fin D → ℝ) → Fin K → 
   rw [abs_of_nonneg (by positivity), pow_mul', ← mul_pow]
   exact pow_le_pow_left₀ (by positivity) h2 2
 
-/-- `outer_lln` for a master-theorem limit: ν = N(0, I_D) (`stdPi D`) and Φ continuous with polynomial growth
-    ‖Φ ξ‖ ≤ C (1 + ‖ξ‖)^q (e.g. the limit row map `GenX.zG …`, continuous by `GenX.continuous_zGM`). The
-    hypotheses (hΦ), (hmom) of `outer_lln` are derived. -/
-theorem outer_lln_gauss {M D : ℕ} (Φ : (Fin D → ℝ) → Fin K → ℝ) (hΦc : Continuous Φ) {C : ℝ} {q : ℕ}
-    (hΦg : ∀ ξ, ‖Φ ξ‖ ≤ C * (1 + ‖ξ‖) ^ q)
-    (R : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin K → ℝ)
-    (hR : ∀ (f : (Fin K → ℝ) → ℝ) (Lf : ℝ), PseudoLipschitz f Lf 1 → ∀ ε : ℝ, 0 < ε →
-      Tendsto (fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (R n Ws i)) / n - ∫ ξ, f (Φ ξ) ∂(stdPi D)|})
-        atTop (nhds 0))
-    (Q : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) {B L : ℝ} (hQ : Regular Q B L) :
-    Stab.MsToZero (fun n Ws i => (∑ j, Q (R n Ws i) (R n Ws j)) / n - outerLim (stdPi D) Φ Q (R n Ws i)) := by
-  exact outer_lln (stdPi D) Φ hΦc.measurable.aemeasurable (integrable_moment_of_growth Φ hΦc hΦg) R hR Q hQ
+/-- A Gaussian limit row map with pseudo-Lipschitz coordinates is continuous with a finite second moment. -/
+lemma gauss_row_regular {D : ℕ} (Φ : (Fin D → ℝ) → Fin K → ℝ)
+    (hΦ : ∀ k, ∃ (LΦ : ℝ) (pΦ : ℕ), PseudoLipschitz (fun ξ => Φ ξ k) LΦ pΦ) :
+    Continuous Φ ∧ Integrable (fun ξ => (1 + ‖Φ ξ‖) ^ 2) (stdPi D) := by
+  choose LΦ pΦ hpl using hΦ
+  have hc : Continuous Φ := continuous_pi fun k => (hpl k).continuous
+  refine ⟨hc, integrable_moment_of_growth Φ hc (C := ∑ k, (|Φ 0 k| + |LΦ k|)) (q := ∑ k, (pΦ k + 1)) fun ξ => ?_⟩
+  have h1 : 1 ≤ 1 + ‖ξ‖ := by linarith [norm_nonneg ξ]
+  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun k => ?_
+  rw [Real.norm_eq_abs]
+  refine ((hpl k).growth ξ).trans ?_
+  gcongr
+  · exact Finset.single_le_sum (f := fun k => |Φ 0 k| + |LΦ k|) (fun _ _ => by positivity) (Finset.mem_univ k)
+  · exact Finset.single_le_sum (f := fun k => pΦ k + 1) (fun _ _ => Nat.zero_le _) (Finset.mem_univ k)
 
-/-- `outer_lln_gauss` when every coordinate of the limit row map Φ is pseudo-Lipschitz (any constant and degree,
-    per coordinate; the form in which the master theorems provide it: each coordinate of `GenX.zG … θ*` is, by
-    `LocPL.pl_at` of `GenX.locPL_comp_zGM` applied to a coordinate projection); continuity and polynomial growth
-    of Φ are derived. -/
+/-- `outer_lln` for a master-theorem limit whose row map Φ has pseudo-Lipschitz coordinates (any constant and
+    degree, per coordinate; the form in which the master theorems provide it: each coordinate of `GenX.zG … θ*` is,
+    by `LocPL.pl_at` of `GenX.locPL_comp_zGM` applied to a coordinate projection). -/
 theorem outer_lln_gauss_pl {M D : ℕ} (Φ : (Fin D → ℝ) → Fin K → ℝ)
     (hΦ : ∀ k, ∃ (LΦ : ℝ) (pΦ : ℕ), PseudoLipschitz (fun ξ => Φ ξ k) LΦ pΦ)
     (R : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin K → ℝ)
@@ -285,16 +285,8 @@ theorem outer_lln_gauss_pl {M D : ℕ} (Φ : (Fin D → ℝ) → Fin K → ℝ)
         atTop (nhds 0))
     (Q : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) {B L : ℝ} (hQ : Regular Q B L) :
     Stab.MsToZero (fun n Ws i => (∑ j, Q (R n Ws i) (R n Ws j)) / n - outerLim (stdPi D) Φ Q (R n Ws i)) := by
-  choose LΦ pΦ hpl using hΦ
-  have hc : Continuous Φ := continuous_pi fun k => (hpl k).continuous
-  refine outer_lln_gauss Φ hc (C := ∑ k, (|Φ 0 k| + |LΦ k|)) (q := ∑ k, (pΦ k + 1)) (fun ξ => ?_) R hR Q hQ
-  have h1 : 1 ≤ 1 + ‖ξ‖ := by linarith [norm_nonneg ξ]
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun k => ?_
-  rw [Real.norm_eq_abs]
-  refine ((hpl k).growth ξ).trans ?_
-  gcongr
-  · exact Finset.single_le_sum (f := fun k => |Φ 0 k| + |LΦ k|) (fun _ _ => by positivity) (Finset.mem_univ k)
-  · exact Finset.single_le_sum (f := fun k => pΦ k + 1) (fun _ _ => Nat.zero_le _) (Finset.mem_univ k)
+  obtain ⟨hc, hmom⟩ := gauss_row_regular Φ hΦ
+  exact outer_lln (stdPi D) Φ hc.measurable.aemeasurable hmom R hR Q hQ
 
 /-- Deterministic row bound (every width n, every row i, every array): with A = (1/n) Σ_j (1 + ‖R_j‖)² and
     Ω̄ = ∫ (1 + ‖Φ ξ‖)² dν, |y_i| ≤ B A and |y_i − F(R_i)| ≤ B (A + Ω̄), y_i = (1/n) Σ_j Q(R_i, R_j),

@@ -21,72 +21,15 @@ open Stab GenX Limits InProb
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 
-/-! ### The calculus on row functionals -/
-
-section Calc
-
-lemma CQ_add {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hq' : CQ c T Fs Gs q') :
-    CQ c T Fs Gs fun u z => q u z + q' u z :=
-  close_add (X := eq c T q) (X' := iq c T Fs Gs q) (Y := eq c T q') (Y' := iq c T Fs Gs q') hq hq'
-
-lemma CQ_sub {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hq' : CQ c T Fs Gs q') :
-    CQ c T Fs Gs fun u z => q u z - q' u z :=
-  close_sub (X := eq c T q) (X' := iq c T Fs Gs q) (Y := eq c T q') (Y' := iq c T Fs Gs q') hq hq'
-
-lemma CQ_const_mul {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (a : ℝ) :
-    CQ c T Fs Gs fun u z => a * q u z :=
-  close_const_mul (X := eq c T q) (X' := iq c T Fs Gs q) hq a
-
-lemma CQ_comp {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) {g : ℝ → ℝ} (hg : Lip g) :
-    CQ c T Fs Gs fun u z => g (q u z) := by
-  obtain ⟨L, -, hL⟩ := hg
-  exact close_lip (X := eq c T q) (X' := iq c T Fs Gs q) hq hL
-
-lemma CQ_vec {t : ℕ} {Q : Fin t → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r, CQ c T Fs Gs (Q r)) {g : (Fin t → ℝ) → ℝ}
-    {L : ℝ} (hg : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) : CQ c T Fs Gs fun u z => g fun r => Q r u z :=
-  close_vec_lip (X := fun r => eq c T (Q r)) (X' := fun r => iq c T Fs Gs (Q r)) h hg
-
-lemma CQ_sum {t : ℕ} {Q : Fin t → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r, CQ c T Fs Gs (Q r)) :
-    CQ c T Fs Gs fun u z => ∑ r, Q r u z := by
-  have hg : ∀ x y : Fin t → ℝ, |(∑ r, x r) - ∑ r, y r| ≤ t * ‖x - y‖ := by
-    intro x y
-    rw [← sum_sub_distrib]
-    refine (abs_sum_le_sum_abs _ _).trans ?_
-    calc ∑ r, |x r - y r| ≤ ∑ _r : Fin t, ‖x - y‖ := sum_le_sum fun r _ => by
-          rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (x - y) r
-      _ = t * ‖x - y‖ := by simp
-  exact CQ_vec h (g := fun x => ∑ r, x r) hg
-
-lemma CQ_col (s : ℕ) (h : Close (fun n (Ws : Idx (K T + 1) n → ℝ) i => aA c T Ws i s)
-    (fun n Ws i => idA c T Fs Gs Ws i s)) : CQ c T Fs Gs fun u _ => u s := h
-
-lemma CQ_const (a : ℝ) : CQ c T Fs Gs fun _ _ => a := close_refl _
-
-variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
-include hc hF hG
-
-lemma CQ_mul_bdd {q r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hr : CQ c T Fs Gs r) (hqPL : GenPL q)
-    {B : ℝ} (hB : 0 ≤ B) (hrB : ∀ u z, |r u z| ≤ B) : CQ c T Fs Gs fun u z => q u z * r u z :=
-  close_mul_bdd (X := eq c T q) (X' := iq c T Fs Gs q) (Y := eq c T r) (Y' := iq c T Fs Gs r) hq hr hB
-    (fun _ _ _ => hrB _ _) (fun _ _ _ => hrB _ _) (bdd4_iq hc hF hG q hqPL)
-
 /-- Multiplication by ℓ'(f_t), a scalar of the step (t ≤ T). -/
-lemma CQ_dl_mul {t : ℕ} (ht : t ≤ T) (hout : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws)
-    {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPL : GenPL q) :
-    CQ c T Fs Gs fun u z => c.dl (z (3 * t + 1)) * q u z := by
-  obtain ⟨L, hL0, hL⟩ := hc.dl
-  have hm : ToZero (M := K T + 1) fun n Ws => outE c T t n Ws - mStar c T Fs Gs (oI t) := by
+lemma CQ_dl_mul (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t : ℕ} (ht : t ≤ T)
+    (hout : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
+    (hq : CQ c T Fs Gs q) (hqPL : GenPL q) : CQ c T Fs Gs fun u z => c.dl (z (3 * t + 1)) * q u z := by
+  have hm : ToConst (outE c T t) (mStar c T Fs Gs (oI t)) := by
     rw [mStar_oI hc hF hG ht]
     exact ToConst.of_toZero (fI_lim hc hF hG t) hout
-  have hα : ToZero (M := K T + 1) fun n Ws => c.dl (outE c T t n Ws) - c.dl (mStar c T Fs Gs (oI t)) :=
-    toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hm L)
-  have h := close_smul (α := fun n Ws => c.dl (outE c T t n Ws)) (α' := fun _ _ => c.dl (mStar c T Fs Gs (oI t)))
-    (X := eq c T q) (X' := iq c T Fs Gs q) hα (bddInProb_const _) hq (msBdd_iq hc hF hG q hqPL)
-  refine close_of_eq ?_ ?_ h
-  · funext n Ws i; show c.dl (aZ c T Ws i (3 * t + 1)) * _ = _; rw [aZ_out']
-  · funext n Ws i; show c.dl (idZ c T Fs Gs Ws i (3 * t + 1)) * _ = _; rw [idZ_out Ws i t]
-
-end Calc
+  exact (rowsLLN hc T hF hG).rowClose_mul_lip hq hqPL hm (fun _ Ws i => aZ_out' Ws i t)
+    (fun _ Ws i => idZ_out Ws i t) hc.dl
 
 /-! ### The induction -/
 
@@ -148,11 +91,11 @@ lemma step_h1 {t : ℕ} (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs G
           funext u z; exact h1_succ c u z t
         rw [he]
         obtain ⟨L, -, hL⟩ := adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c) (t + 1)
-        refine CQ_sub (hS t (Nat.lt_succ_self t)).1 (CQ_const_mul (CQ_vec (fun r => ?_) hL) _)
+        refine rowClose_sub (hS t (Nat.lt_succ_self t)).1 (rowClose_const_mul (rowClose_vec (fun r => ?_) hL) _)
         have hr := hS r (by have := r.isLt; omega)
-        exact CQ_mul_bdd hc hF hG hr.2.2.2.2.2.1 (CQ_comp hr.1 hc.dact) (genPL_d1 hc r) hBd0
+        exact (rowsLLN hc T hF hG).rowClose_mul_bdd hr.2.2.2.2.2.1 (rowClose_comp hr.1 hc.dact) (genPL_d1 hc r) hBd0
           fun u z => hBd _
-  exact ⟨hh, CQ_comp hh hc.act⟩
+  exact ⟨hh, rowClose_comp hh hc.act⟩
 
 lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : ColsClose c T Fs Gs (oI t))
     (hx : CQ c T Fs Gs (fun u z => h1 c u z t) ∧ CQ c T Fs Gs (fun u z => x1 c u z t)) :
@@ -165,22 +108,23 @@ lemma step_mid {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Co
   have hz : CQ c T Fs Gs (fun _ z => z (3 * t)) :=
     close_fwd_event hc hF hG hcons t (rowF_coord_close hS hx.2)
   have hh2 : CQ c T Fs Gs (fun u z => h2 c u z t) :=
-    CQ_sub (hcol (fI t) (by unfold fI oI; omega)) (CQ_const_mul hz c.η)
+    rowClose_sub (hcol (fI t) (by unfold fI oI; omega)) (rowClose_const_mul hz c.η)
   have hv : CQ c T Fs Gs (fun u z => vv c u z t) := by
-    refine CQ_sub (hcol 1 (by unfold oI; omega)) (CQ_const_mul (CQ_sum fun s => ?_) c.η)
+    refine rowClose_sub (hcol 1 (by unfold oI; omega)) (rowClose_const_mul (rowClose_sum fun s => ?_) c.η)
     obtain ⟨L, -, hL⟩ := adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c) (s + 1)
-    exact CQ_vec (fun r => (hS r (by have := r.isLt; have := s.isLt; omega)).2.2.2.2.2.2.1) hL
+    exact rowClose_vec (fun r => (hS r (by have := r.isLt; have := s.isLt; omega)).2.2.2.2.2.2.1) hL
+  have ha : CQ c T Fs Gs (fun u z => c.act (h2 c u z t)) := rowClose_comp hh2 hc.act
   have hout : ToZero (fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws) :=
     avg_close (X := eq c T fun u z => vv c u z t) (X' := iq c T Fs Gs fun u z => vv c u z t)
       (Y := eq c T fun u z => c.act (h2 c u z t)) (Y' := iq c T Fs Gs fun u z => c.act (h2 c u z t))
-      hv (CQ_comp hh2 hc.act) (msBdd_iq hc hF hG _ (genPL_vv hc t)) (fun _ _ _ => hBa _)
+      hv ha ((rowsLLN hc T hF hG).msBdd (genPL_vv hc t)) (fun _ _ _ => hBa _)
   have hgV : CQ c T Fs Gs (fun u z => gV c u z t) :=
-    CQ_dl_mul hc hF hG ht hout (CQ_comp hh2 hc.act) (genPL_comp (genPL_h2 hc t) hc.act)
+    CQ_dl_mul hc hF hG ht hout ha (genPL_comp (genPL_h2 hc t) hc.act)
   have hdd : CQ c T Fs Gs (fun u z => dd c u z t) := by
     have he : (fun u z => dd c u z t) = fun u z => c.dl (z (3 * t + 1)) * (vv c u z t * c.dact (h2 c u z t)) := by
       funext u z; unfold dd; ring
     rw [he]
-    exact CQ_dl_mul hc hF hG ht hout (CQ_mul_bdd hc hF hG hv (CQ_comp hh2 hc.dact) (genPL_vv hc t) hBd0
+    exact CQ_dl_mul hc hF hG ht hout ((rowsLLN hc T hF hG).rowClose_mul_bdd hv (rowClose_comp hh2 hc.dact) (genPL_vv hc t) hBd0
       fun u z => hBd _) (genPL_mul (genPL_vv hc t) (genPL_comp (genPL_h2 hc t) hc.dact))
   exact ⟨hz, hh2, hv, hout, hgV, hdd⟩
 
@@ -197,7 +141,7 @@ lemma steps_close : ∀ t ≤ T, ColsClose c T Fs Gs (fI t) → StepsClose c T F
       have hzb : CQ c T Fs Gs (fun _ z => z (3 * t + 2)) :=
         close_bwd_event hc hF hG hcons t (rowG_coord_close hS hdd)
       have hd1 : CQ c T Fs Gs (fun u z => d1 c u z t) :=
-        CQ_sub (hcol (bI t) (by unfold bI fI; omega)) (CQ_const_mul hzb c.η)
+        rowClose_sub (hcol (bI t) (by unfold bI fI; omega)) (rowClose_const_mul hzb c.η)
       intro r hr
       rcases (show r < t ∨ r = t by omega) with h | rfl
       · exact hS r h
@@ -227,24 +171,12 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
     exact (step_mid hc hF hG hcons htT.le hS (fun s hs => hcol s (by unfold oI at hs; omega)) hx).2.2.2.2.2
   · have he : (fun u z => phiRow c k u z) = fun _ _ => 1 := by
       funext u z; unfold phiRow; rw [if_neg h0, if_neg h2]
-    rw [he]; exact CQ_const 1
+    rw [he]; exact rowClose_const 1
 
 /-- **Every G-var of the executed program is close to the ideal one.** -/
-theorem gvars_close : ColsClose c T Fs Gs (K T) := by
-  have h := gvars_msClose' (aMat T) aTr (Xexec c) (idX c T Fs Gs) (K T) fun k hk hprev => by
-    have hcol : ColsClose c T Fs Gs k := fun s hs => by
-      have := hprev ⟨s, by omega⟩ hs
-      refine close_of_eq ?_ ?_ this <;> funext n Ws i
-      · show eg _ s = _; simp only [eg, dif_pos (show s < K T by omega)]
-      · show eg _ s = _; simp only [eg, dif_pos (show s < K T by omega)]
-    have hin := input_close hc hF hG hcons hk hcol
-    refine close_of_eq ?_ ?_ hin
-    · funext n Ws j; exact (xin_Xexec c T Ws hk.le j)
-    · funext n Ws j; exact (xin_ideal c T Fs Gs Ws hk j)
-  intro s hs
-  refine close_of_eq ?_ ?_ (h ⟨s, hs⟩) <;> funext n Ws i
-  · show eg _ s = _; simp only [eg, dif_pos hs]
-  · show eg _ s = _; simp only [eg, dif_pos hs]
+theorem gvars_close : ColsClose c T Fs Gs (K T) :=
+  rows_close (aMat T) aTr (phiRow c) (fun Ws _ hk j => xin_Xexec c T Ws hk.le j)
+    (fun Ws _ hk j => xin_ideal c T Fs Gs Ws hk j) fun _ hk hcol => input_close hc hF hG hcons hk hcol
 
 /-- **The executed output moments approach the ideal ones.** -/
 theorem out_close {t : ℕ} (ht : t ≤ T) : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws := by

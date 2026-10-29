@@ -11,6 +11,8 @@
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
+import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
+import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
 
@@ -197,15 +199,8 @@ section Reg
 variable {c : Cfg} (hc : Reg c) (T : ℕ) {Fs Gs : OuterFns} (hF : OuterPL Fs) (hG : OuterPL Gs)
 include hc hF hG
 
-lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b := by
-  unfold uStar eg
-  by_cases hK : b < K T
-  · simp only [dif_pos hK]
-    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs)
-      (jointPL_idealPhi hc hF hG) (thStar c T Fs Gs) (Programs.pseudoLipschitz_coord ⟨b, hK⟩))
-    exact LocPL.of_pl hpl
-  · simp only [dif_neg hK]
-    exact plx_const 0
+lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b :=
+  plx_eg_zG (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG) _ b
 
 lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
   plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)
@@ -218,13 +213,13 @@ lemma PhiG_pl (t : ℕ) (d : Fin (t + t + 1)) : ∃ (L : ℝ) (p : ℕ), PseudoL
   (plx_rowG hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t d).pl
 
 lemma Fform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t) L 0 := by
-  obtain ⟨hcont, hmom⟩ := gauss_row_regular _ (PhiF_pl hc T hF hG t)
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiF_pl hc T hF hG t)
   obtain ⟨B, L, -, hQ⟩ := regular_QF hc t
   have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiF c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
 
 lemma Gform_pl (t : ℕ) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t) L 0 := by
-  obtain ⟨hcont, hmom⟩ := gauss_row_regular _ (PhiG_pl hc T hF hG t)
+  obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular _ (PhiG_pl hc T hF hG t)
   obtain ⟨B, L, -, hQ⟩ := regular_QG hc t
   have h1 := Outer.outerLim_pl (stdPi (K T)) (PhiG c T Fs Gs t) hcont.measurable.aemeasurable hmom hQ
   exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩

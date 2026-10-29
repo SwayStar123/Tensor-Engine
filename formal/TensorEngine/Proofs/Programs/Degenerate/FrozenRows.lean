@@ -34,7 +34,38 @@ lemma eg_momStar {K k b : ℕ} (hk : k ≤ K) (hb : b < k) :
   simp only [eg, dif_pos hb]
   exact (pg_star4_eq mat tr σ φ ψ (lt_of_lt_of_le hb hk)).symm
 
+/-- The input map φ_k(m; u) = Φ_k(u, Ev(u, m)) of a row functional Φ_k of the row and its events Ev(u, m), the row
+    and the moments extended by 0. -/
+abbrev rowPhi (Φ : ℕ → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (Ev : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ) :
+    (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u => Φ k (eg u) (Ev (eg u) (eg m))
+
+/-- The inputs of the frozen program of `rowPhi Φ Ev` are Φ_k of its rows and their events at the limit moments m*,
+    when Φ_k(u, Ev(u, m)) reads only the row and the moments below k. -/
+lemma xin_frozen_rowPhi (Φ : ℕ → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (Ev : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ) {K k : ℕ} (hk : k < K)
+    {mS : ℕ → ℝ} (hm : ∀ b < K, mS b = pg (thetaStarG mat tr σ (rowPhi Φ Ev) ψ K K) 4 b b)
+    (hc : ∀ u u' m m' : ℕ → ℝ, (∀ b < k, u b = u' b) → (∀ b < k, m b = m' b) → Φ k u (Ev u m) = Φ k u' (Ev u' m'))
+    {n : ℕ} (Ws : Idx M n → ℝ) (j : Fin n) :
+    xin (xM σ (phiFrozen mat tr σ (rowPhi Φ Ev) ψ K) ψ)
+        (gvarsT mat tr (xM σ (phiFrozen mat tr σ (rowPhi Φ Ev) ψ K) ψ) n k Ws) k j
+      = σ k * Φ k (eg (gvarsT mat tr (xM σ (phiFrozen mat tr σ (rowPhi Φ Ev) ψ K) ψ) n K Ws j))
+          (Ev (eg (gvarsT mat tr (xM σ (phiFrozen mat tr σ (rowPhi Φ Ev) ψ K) ψ) n K Ws j)) mS) := by
+  rw [xin_xM_gvarsT mat tr Ws _ _ _ hk.le j]
+  simp only [phiFrozen, hk, ↓reduceIte]
+  congr 1
+  refine hc _ _ _ _ (fun b hb => ?_) fun b hb => (eg_momStar mat tr σ _ ψ hk.le hb).trans (hm b (hb.trans hk)).symm
+  simp only [eg, hb, hb.trans hk, ↓reduceDIte]
+  rfl
+
 variable {φ ψ}
+
+/-- The coordinates of the limit row map of a jointly pseudo-Lipschitz program are pseudo-Lipschitz. -/
+lemma plx_eg_zG (hφ : JointPL φ) {K : ℕ} (θ : ParG K) (b : ℕ) : Plx fun ξ => eg (zG mat tr σ φ K θ ξ) b := by
+  by_cases hK : b < K
+  · simp only [eg, dif_pos hK]
+    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM mat tr σ φ hφ θ (Programs.pseudoLipschitz_coord ⟨b, hK⟩))
+    exact LocPL.of_pl hpl
+  · simp only [eg, dif_neg hK]
+    exact plx_const 0
 
 /-- **LLN for row functionals of a frozen program's rows**: if the events Z are pseudo-Lipschitz in the row, then for
     `GenPL` functionals q_e and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i, Z(row i))) → E f(q(limit row, Z(limit row))),

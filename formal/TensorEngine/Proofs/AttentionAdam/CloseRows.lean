@@ -3,7 +3,7 @@
    `Good B`: the G-var columns and the events below index B are close (`CQ`) and the moments below B converge
    together. Under `Good (base m)` every row function reading below major m is close: sums, Lipschitz maps of
    histories (Adam), and products of a row with a close random scalar (the attention weights, the score signals and
-   the loss derivatives at the outputs, functions of the moments: `CQ_mul_scl`). -/
+   the loss derivatives at the outputs, functions of the moments: `GenX.RowsLLN.rowClose_mul_scl`). -/
 import TensorEngine.Proofs.AttentionAdam.Close
 
 open MeasureTheory Finset
@@ -15,54 +15,6 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 open Stab GenX Limits InProb Ops
 
 variable {S d : ℕ} {c : Cfg S d} {T : ℕ} {Of : OuterFns S}
-
-/-! ### The calculus on row functionals -/
-
-section Calc
-
-lemma CQ_add {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Of q) (hq' : CQ c T Of q') :
-    CQ c T Of fun u z => q u z + q' u z :=
-  close_add (X := eq c T q) (X' := iq c T Of q) (Y := eq c T q') (Y' := iq c T Of q') hq hq'
-
-lemma CQ_sub {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Of q) (hq' : CQ c T Of q') :
-    CQ c T Of fun u z => q u z - q' u z :=
-  close_sub (X := eq c T q) (X' := iq c T Of q) (Y := eq c T q') (Y' := iq c T Of q') hq hq'
-
-lemma CQ_const_mul {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Of q) (a : ℝ) : CQ c T Of fun u z => a * q u z :=
-  close_const_mul (X := eq c T q) (X' := iq c T Of q) hq a
-
-lemma CQ_vec {t : ℕ} {Q : Fin t → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r, CQ c T Of (Q r)) {g : (Fin t → ℝ) → ℝ}
-    {L : ℝ} (hg : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) : CQ c T Of fun u z => g fun r => Q r u z :=
-  close_vec_lip (X := fun r => eq c T (Q r)) (X' := fun r => iq c T Of (Q r)) h hg
-
-lemma CQ_fsum {ι : Type*} (s : Finset ι) {Q : ι → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r ∈ s, CQ c T Of (Q r)) :
-    CQ c T Of fun u z => ∑ r ∈ s, Q r u z := by
-  classical
-  induction s using Finset.induction_on with
-  | empty =>
-      simp only [Finset.sum_empty]
-      exact close_refl _
-  | insert j s hj ih =>
-      simp_rw [Finset.sum_insert hj]
-      exact CQ_add (h j (mem_insert_self j s)) (ih fun r hr => h r (mem_insert_of_mem hr))
-
-lemma CQ_sum {ι : Type*} [Fintype ι] {Q : ι → (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (h : ∀ r, CQ c T Of (Q r)) :
-    CQ c T Of fun u z => ∑ r, Q r u z :=
-  CQ_fsum _ fun r _ => h r
-
-/-- A row times a close random scalar read from the events. -/
-lemma CQ_mul_scl {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Of q) (hqM : MsBdd (iq c T Of q))
-    {σ : (ℕ → ℝ) → ℝ} {α α' : RV (K S d T + 4)} (hα : SCl α α')
-    (he : ∀ n (Ws : Idx (K S d T + 4) n → ℝ) i, σ (aZ c T Ws i) = α n Ws)
-    (hi : ∀ n (Ws : Idx (K S d T + 4) n → ℝ) i, σ (idZ c T Of Ws i) = α' n Ws) :
-    CQ c T Of fun u z => σ z * q u z := by
-  refine close_of_eq ?_ ?_ (close_scl hα hq hqM)
-  · funext n Ws i
-    exact congrArg (· * _) (he n Ws i)
-  · funext n Ws i
-    exact congrArg (· * _) (hi n Ws i)
-
-end Calc
 
 /-! ### Everything below an index is close -/
 
@@ -100,22 +52,22 @@ lemma Good.scl {B : ℕ} (h : Good c T Of B) {s : Slot S d} (hs : IsMom s) (hsB 
 
 omit hc hO in
 lemma CQ_hR {m : ℕ} (hG : Good c T Of (base S d m)) (hm : 1 ≤ m) (p : Fin S) : CQ c T Of fun u _ => hR c u p :=
-  CQ_sum fun a => CQ_const_mul (hG.slot_col _ (by simp only [Slot.major]; omega)) _
+  rowClose_sum fun a => rowClose_const_mul (hG.slot_col _ (by simp only [Slot.major]; omega)) _
 
 omit hc hO in
 lemma CQ_xR {t : ℕ} (hG : Good c T Of (base S d (7 + 10 * t))) (μ : Fin 3) (p : Fin S) :
     CQ c T Of fun u z => xR c u z μ t p :=
-  CQ_sub (hG.slot_col _ (by major_tac)) (CQ_const_mul (hG.slot_ev _ (by major_tac)) _)
+  rowClose_sub (hG.slot_col _ (by major_tac)) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _)
 
 lemma CQ_aR {t : ℕ} (hG : Good c T Of (base S d (8 + 10 * t))) (p : Fin S) :
     CQ c T Of fun u z => aR c u z t p :=
-  CQ_sum fun q => CQ_mul_scl (CQ_xR (hG.below (by omega)) 2 q) (msBdd_iq hc hO _ (genPL_xR 2 t q))
+  rowClose_sum fun q => (rowsLLN hc T hO).rowClose_mul_scl (CQ_xR (hG.below (by omega)) 2 q) (genPL_xR 2 t q)
     (SCl_P (fun k => hG.scl trivial (idx_lt_base_of (by simp only [Slot.major]; omega))) q)
     (fun _ Ws i => pR_aZ Ws i t p q) (fun _ Ws i => pR_idZ Ws i t p q)
 
 omit hc hO in
 lemma CQ_yR {t : ℕ} (hG : Good c T Of (base S d (10 + 10 * t))) (p : Fin S) : CQ c T Of fun u z => yR c u z t p :=
-  CQ_sub (hG.slot_col _ (by major_tac)) (CQ_const_mul (hG.slot_ev _ (by major_tac)) _)
+  rowClose_sub (hG.slot_col _ (by major_tac)) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _)
 
 omit hO in
 /-- The loss derivative at an output is a close scalar. -/
@@ -127,19 +79,19 @@ lemma Good.scl_dl {t : ℕ} (hG : Good c T Of (base S d (11 + 10 * t))) (p : Fin
 lemma CQ_dl_mul {t : ℕ} (hG : Good c T Of (base S d (11 + 10 * t))) (p : Fin S)
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Of q) (hqPL : GenPL q) :
     CQ c T Of fun u z => c.dl p (fR (d := d) z t p) * q u z :=
-  CQ_mul_scl hq (msBdd_iq hc hO q hqPL) (hG.scl_dl hc p)
+  (rowsLLN hc T hO).rowClose_mul_scl hq hqPL (hG.scl_dl hc p)
     (fun _ Ws i => by rw [fR, aZ_mom (s := Slot.fm t p) trivial])
     (fun n Ws i => by
       rw [fR, idZ_mom c T Of Ws (s := Slot.fm t p) trivial i]
       rfl)
 
 lemma CQ_gvR {r : ℕ} (hG : Good c T Of (base S d (11 + 10 * r))) : CQ c T Of fun u z => gvR c u z r :=
-  CQ_sum fun p => CQ_dl_mul hc hO hG p (CQ_yR (hG.below (by omega)) p) (genPL_yR r p)
+  rowClose_sum fun p => CQ_dl_mul hc hO hG p (CQ_yR (hG.below (by omega)) p) (genPL_yR r p)
 
 lemma CQ_vR {t : ℕ} (hG : Good c T Of (base S d (4 + 10 * t))) : CQ c T Of fun u z => vR c u z t := by
-  refine CQ_sub (hG.slot_col _ (by simp only [Slot.major]; omega)) (CQ_const_mul (CQ_sum fun s => ?_) _)
+  refine rowClose_sub (hG.slot_col _ (by simp only [Slot.major]; omega)) (rowClose_const_mul (rowClose_sum fun s => ?_) _)
   obtain ⟨L, -, hL⟩ := AdamMlp.adS_lip hc.β₂pos hc.β₂lt hc.εpos (c := c.adam) (s + 1)
-  refine CQ_vec (fun r => ?_) hL
+  refine rowClose_vec (fun r => ?_) hL
   have := r.isLt
   have := s.isLt
   exact CQ_gvR hc hO (hG.below (by omega))
@@ -151,7 +103,7 @@ lemma CQ_gyR {t : ℕ} (hG : Good c T Of (base S d (11 + 10 * t))) (p : Fin S) :
 lemma CQ_gAR {t : ℕ} (hG : Good c T Of (base S d (13 + 10 * t))) (p : Fin S) :
     CQ c T Of fun u z => gAR c u z t p :=
   CQ_dl_mul hc hO (hG.below (by omega)) p
-    (CQ_sub (hG.slot_col _ (by major_tac)) (CQ_const_mul (hG.slot_ev _ (by major_tac)) _))
+    (rowClose_sub (hG.slot_col _ (by major_tac)) (rowClose_const_mul (hG.slot_ev _ (by major_tac)) _))
     (genPL_sub (genPL_col _) (genPL_mul (genPL_const _) (genPL_ev _)))
 
 section Signals
@@ -166,19 +118,19 @@ lemma SCl_dS_step (p q : Fin S) : SCl (dSE c T t p q) (dSI c T Of t p q) :=
 
 lemma CQ_dS_mul (p q : Fin S) {r : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hr : CQ c T Of r) (hrPL : GenPL r) :
     CQ c T Of fun u z => dSR (d := d) z t p q * r u z :=
-  CQ_mul_scl hr (msBdd_iq hc hO r hrPL) (SCl_dS_step hG p q)
+  (rowsLLN hc T hO).rowClose_mul_scl hr hrPL (SCl_dS_step hG p q)
     (fun _ Ws i => dSR_aZ Ws i t p q) (fun _ Ws i => dSR_idZ Ws i t p q)
 
 lemma CQ_gVR (q : Fin S) : CQ c T Of fun u z => gVR c u z t q :=
-  CQ_sum fun p => CQ_mul_scl (CQ_gAR hc hO (hG.below (by omega)) p) (msBdd_iq hc hO _ (genPL_gAR hc t p))
+  rowClose_sum fun p => (rowsLLN hc T hO).rowClose_mul_scl (CQ_gAR hc hO (hG.below (by omega)) p) (genPL_gAR hc t p)
     (SCl_P (fun k => hG.scl trivial (idx_lt_base_of (by simp only [Slot.major]; omega))) q)
     (fun _ Ws i => pR_aZ Ws i t p q) (fun _ Ws i => pR_idZ Ws i t p q)
 
 lemma CQ_gQR (p : Fin S) : CQ c T Of fun u z => gQR c u z t p :=
-  CQ_sum fun k => CQ_dS_mul hc hO hG p k (CQ_xR (hG.below (by omega)) 1 k) (genPL_xR 1 t k)
+  rowClose_sum fun k => CQ_dS_mul hc hO hG p k (CQ_xR (hG.below (by omega)) 1 k) (genPL_xR 1 t k)
 
 lemma CQ_gKR (q : Fin S) : CQ c T Of fun u z => gKR c u z t q :=
-  CQ_sum fun p => CQ_dS_mul hc hO hG p q (CQ_xR (hG.below (by omega)) 0 p) (genPL_xR 0 t p)
+  rowClose_sum fun p => CQ_dS_mul hc hO hG p q (CQ_xR (hG.below (by omega)) 0 p) (genPL_xR 0 t p)
 
 lemma CQ_lft (μ : Fin 4) (p : Fin S) : CQ c T Of fun u z => lft c u z μ t p := by
   fin_cases μ
