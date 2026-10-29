@@ -18,13 +18,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28). The exact norm min derives the
    external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
-   - Init transport: proved at fixed n (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 within
-     the hypotheses for L ≥ 115–118 at n ≥ 32, 121 at n = 16 with window truncation), with explicit per-block
-     constants up to quadrature error; width-uniform up to n^{o(1)} at stream ε = 0. Open: the stream ε > 0
-     width-uniform constant; for ε > 0 an expectation bound on G^c and ε of order one (the shipped failure-probability
-     bound reaches 3.4e-3 at n = 128); truncation written out inside the ε > 0 theorem; tighter item-3 remainders
-     (the proved sup over L is astronomically loose); general-p Doob in Lean (p = 2 done) and item 1's moving-frame
-     reduction in Lean.
+   - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12
+     within the hypotheses for every L ≥ 16 at n ≥ 32, and at n = 16 with window truncation), with explicit per-block
+     constants up to quadrature error, and width-uniform up to n^{o(1)} at every stream ε (numerically useless). Open:
+     for ε > 0 an expectation bound on G^c and ε of order one; the start block and drift bounds bind ε₀, Gordon's
+     bound on H₂ binds κ (20–40× loose); item 1's moving-frame reduction in Lean.
    - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
      refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step), so
      the proof needs a second-order cancellation argument; no filtration exists for martingale tools. A Θ(1) linear

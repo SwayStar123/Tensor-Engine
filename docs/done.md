@@ -1,8 +1,8 @@
 # Done
 - **P0.1 normalised-stream task 14 (2026-10-25, completed 2026-10-28).** The L^-1/2 score read is a forced corner, not
   a gauge artifact. Init transport is proved at fixed n (stream ε = 0, explicit constants up to quadrature error;
-  stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 at L ≥ 115–118, n ≥ 32, and at L ≥ 121, n = 16 with
-  window truncation; `experiments/normalized_stream_constants.py`) and width-uniform up to n^o(1) at stream ε = 0;
+  stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 at every L ≥ 16 for n ≥ 32, and for n = 16 with window
+  truncation; `experiments/normalized_stream_constants.py`) and width-uniform up to n^o(1) at every stream ε;
   Lean proves Doob over intervals (p = 2), the perturbation expansion and the rotation summation by parts
   (`StreamTransport`). The trained decoupling lemma is refuted by a calibrated flip-coupling probe, and
   `NORMALIZED_STREAM_TRANSPORT` is one clause. The α = ½ drift has a first-order closed form and |λ| kink (heuristic
