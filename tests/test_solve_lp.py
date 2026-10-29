@@ -215,7 +215,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
-        assert "HiGHS Infeasible; stability constraints are infeasible" in conflicts[ray]
+        assert "HiGHS Infeasible; stability constraints are infeasible" in str(conflicts[ray])
     else:
         assert conflicts == {} and set(unmet) == {ray}
         assert unmet[ray] == ("order solution kept: the enforced solution still violates non_lazy (the desiderata are "
