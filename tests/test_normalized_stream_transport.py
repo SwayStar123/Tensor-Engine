@@ -13,12 +13,15 @@ from experiments.normalized_stream_constants import (
     _skipped_bound,
     branch_derivative_moments,
     init_suffix_bound,
+    operator_constant,
+    operator_variance,
     per_block_bounds,
     stream_eps_bounds,
     stream_eps_scan,
     stream_eps_tail,
     suffix_scan,
     truncated_moments,
+    width_factor,
 )
 from experiments.normalized_stream_depth import _block_values, _forward, _states, build_case
 from experiments.normalized_stream_transport import (
@@ -574,6 +577,117 @@ def test_second_order_coefficients_are_the_exact_expansion():
     assert torch.allclose(gaps[1], gaps[0] / 10, rtol=0.05, atol=1e-6)
 
 
+def _even_parts(values, cp, width):
+    """Items 3.3-3.4: the exact even parts in c' of W/N' and of <Re, Ae> = f P_1 + f^2 P_2 (f = N'^-1/2), and the
+    three remainder terms T_A, T_B, T_C of <Re, Ae> past its c'^2 coefficient."""
+    a, rho, beta2, sigma, tau, nu, g2 = (values[key] for key in FRAME_COLUMNS[2:])
+    q = (beta2 - rho ** 2).sqrt()
+    p, along, t = sigma / (width ** 0.5 * q), (nu - rho * tau) / (width ** 0.5 * q), tau / width ** 0.5
+    u = 1 + cp ** 2 * beta2
+    x = 2 * cp * rho / u
+    phi, psi = ((1 + x) ** -0.5 + (1 - x) ** -0.5) / 2, ((1 + x) ** -0.5 - (1 - x) ** -0.5) / 2
+    d2, d4 = 2 * beta2 - 4 * rho ** 2, beta2 ** 2
+    product = 1 + cp ** 2 * d2 + cp ** 4 * d4
+    kappa2 = p ** 2 * beta2 - 2 * rho * (rho * p ** 2 + p * along) + rho * p * along - q * p * t
+    kappa4 = (rho * p * along - q * p * t) * beta2
+    rational = (p ** 2 + cp ** 2 * kappa2 + cp ** 4 * kappa4) / product
+    second = g2 - beta2 - 4 * rho * (a - rho)
+    coefficient = (3 * rho ** 2 - beta2) / 2 - a * rho - sigma ** 2 / (2 * width) - sigma * tau / width
+    quadratic = kappa2 - p ** 2 * d2
+    return {"ratio": 1 + cp ** 2 * (second + cp ** 2 * (g2 - beta2) * beta2) / product,
+            "mean": u ** -0.5 * ((1 - p ** 2) * phi + cp * (a - p * along) * psi) + rational,
+            "coefficient": coefficient,
+            "A": u ** -0.5 * (1 - p ** 2) * phi - (1 - p ** 2) * (1 - cp ** 2 * beta2 / 2 + 1.5 * cp ** 2 * rho ** 2),
+            "B": cp * (a - p * along) * (u ** -0.5 * psi + cp * rho),
+            "C": cp ** 4 * (kappa4 - p ** 2 * d4 - quadratic * (d2 + cp ** 2 * d4)) / product,
+            "C_even": cp ** 4 * (-p ** 2 * d4 - (p ** 2 * (2 * rho ** 2 - beta2)) * (d2 + cp ** 2 * d4)) / product,
+            "p": p, "along": along, "rho": rho, "beta2": beta2, "g": g2.sqrt(), "a": a}
+
+
+def _admissible_scalars(width, count, generator):
+    """Random frame scalars on the whole constraint set |rho| <= beta <= 1, |e| = 1, e ⊥ h (|g| unbounded)."""
+    def draw(*shape):
+        return torch.rand(*shape, generator=generator, dtype=torch.float64)
+
+    beta2 = draw(count)
+    rho = (2 * draw(count) - 1) * beta2.sqrt()
+    q = (beta2 - rho ** 2).sqrt()
+    p = 2 * draw(count) - 1
+    along, t, rest = (3 * torch.randn(3, count, generator=generator, dtype=torch.float64))
+    sigma = width ** 0.5 * q * p
+    a = p * along + (1 - p ** 2).sqrt() * rest
+    return {"a": a, "rho": rho, "beta2": beta2, "sigma": sigma, "tau": width ** 0.5 * t,
+            "nu": width ** 0.5 * (q * along + rho * t), "g2": along ** 2 + t ** 2 + rest ** 2 + draw(count)}
+
+
+def test_even_parts_and_remainder_terms_are_exact_and_satisfy_their_pointwise_bounds():
+    """Items 3.3-3.4 on shipped frame scalars and on the whole constraint set: (F(c') + F(-c'))/2 equals the closed
+    even forms, T_A + T_B + T_C is the remainder past the c'^2 coefficient, T_A >= -(15/4) c'^4 rho^2 beta2 (1-p^2),
+    |T_B| <= c'^4 |g||rho| (3/2 + (5/2)/(1-4c'^2)), and T_C's even part >= -c'^4 (8+2c'^2) p^2 rho^2/(1-c'^2)^2,
+    where "even" is under the reflection of W_b across e^⊥ (a, sigma -> -a, -sigma), which makes T_B odd."""
+    width = 8
+    samples = [_frame_values(width, 16, layer)[0] for layer in range(3)]
+    samples.append(_admissible_scalars(width, 4000, torch.Generator().manual_seed(0)))
+    for values, cp in itertools.product(samples, (1 / 3, 1 / 7, 0.45)):
+        square, mean, _ = _closed_forms(values, cp, width)
+        mirrored, mirrored_mean, _ = _closed_forms(values, -cp, width)
+        parts = _even_parts(values, cp, width)
+
+        def ratio(c, values=values):
+            return (1 + 2 * c * values["a"] + c ** 2 * values["g2"]) / (
+                1 + 2 * c * values["rho"] + c ** 2 * values["beta2"])
+
+        assert torch.allclose((ratio(cp) + ratio(-cp)) / 2, parts["ratio"], rtol=1e-12, atol=1e-12)
+        assert torch.allclose((mean + mirrored_mean) / 2, parts["mean"], rtol=1e-12, atol=1e-12)
+        assert torch.allclose(parts["mean"] - 1 - cp ** 2 * parts["coefficient"],
+                              parts["A"] + parts["B"] + parts["C"], rtol=1e-10, atol=1e-12)
+        reflected = _even_parts({**values, "a": -values["a"], "sigma": -values["sigma"]}, cp, width)
+        assert torch.allclose(reflected["A"], parts["A"], rtol=1e-12, atol=1e-15)
+        assert torch.allclose(reflected["B"], -parts["B"], rtol=1e-12, atol=1e-15)
+        assert torch.allclose((reflected["C"] + parts["C"]) / 2, parts["C_even"], rtol=1e-10, atol=1e-15)
+        rho2 = parts["rho"] ** 2
+        assert bool((parts["A"] >= -3.75 * cp ** 4 * rho2 * parts["beta2"] * (1 - parts["p"] ** 2) - 1e-15).all())
+        assert bool(((parts["a"] - parts["p"] * parts["along"]).abs() <= parts["g"] + 1e-12).all())
+        assert bool((parts["B"].abs() <= cp ** 4 * parts["g"] * parts["rho"].abs()
+                     * (1.5 + 2.5 / (1 - 4 * cp ** 2)) + 1e-15).all())
+        assert bool((parts["C_even"] >= -cp ** 4 * (8 + 2 * cp ** 2) * parts["p"] ** 2 * rho2
+                     / (1 - cp ** 2) ** 2 - 1e-15).all())
+
+
+def test_left_rotation_of_w_b_rotates_the_branch_and_its_derivative():
+    """The Haar step of items 3.3-3.4: W_b -> Q W_b leaves the init law invariant and maps b -> Q b, g -> Q g, so
+    a, sigma, tau, rho rotate with Q while beta, |g|, nu stay; the reflection across e^⊥ negates a and sigma only."""
+    width, depth, layer = 8, 4, 1
+    model, _, _, _ = build_case(width, depth, 0, "alpha_half")
+    generator = torch.Generator().manual_seed(3)
+    states, tangents = sphere_tangents(width, 1, generator)
+    rotation, _ = torch.linalg.qr(torch.randn(width, width, generator=generator, dtype=torch.float64))
+
+    def branch(model):
+        def outputs(state):
+            return _block_values(model, layer, state.reshape(1, 1, width))["branch_norm"].reshape(width)
+        with stream_eps(0.0), torch.no_grad():
+            return torch.func.jvp(outputs, (states[0],), (tangents[0],))
+
+    before = branch(model)
+    reflection = torch.eye(width, dtype=torch.float64) - 2 * torch.outer(tangents[0], tangents[0])
+    for matrix in (rotation, reflection):
+        rotated = copy.deepcopy(model)
+        with torch.no_grad():
+            rotated.params[f"W_b__{layer}"].copy_(matrix @ rotated.params[f"W_b__{layer}"])
+        for value, rotated_value in zip(before, branch(rotated), strict=True):
+            assert torch.allclose(rotated_value, matrix @ value, rtol=1e-12, atol=1e-12)
+    plain = frame_scalars(model, layer, states, tangents)[0]
+    with torch.no_grad():
+        model.params[f"W_b__{layer}"].copy_(reflection @ model.params[f"W_b__{layer}"])
+    reflected = frame_scalars(model, layer, states, tangents)[0]
+    signs = {"a": -1, "rho": 1, "beta2": 1, "sigma": -1, "tau": 1, "nu": 1, "g2": 1}
+    for key, sign in signs.items():
+        index = FRAME_COLUMNS.index(key)
+        assert float(reflected[index]) == pytest.approx(sign * float(plain[index]), rel=1e-10, abs=1e-12)
+    assert abs(float(plain[FRAME_COLUMNS.index("a")])) > 1e-3
+
+
 def test_branch_derivative_moments_match_the_shipped_branch():
     """The quadrature over the (k, R, V) reduction against shipped-block samples at a branch eps where the k = 1
     window carries over a quarter of E|g|^2; the first-moment bound covers the sampled E|g|."""
@@ -634,11 +748,20 @@ def test_branch_moment_quadrature_is_stable_under_refinement_and_keeps_the_rare_
 
 
 def test_skipped_pattern_bound_covers_the_quadrature():
-    radius, weights = _chi2_log_grid(3, -75, 6000)
-    variance, variance_weights = _chi2_log_grid(16, math.log(16) - 14, 800)
-    s2 = np.outer(radius, variance) / 16 ** 2 + 1e-12
-    square = 2 * 15 / (16 ** 2 * s2) + 1e-24 * (variance[None, :] + 2) / (16 ** 2 * s2 ** 3)
-    assert float((np.outer(weights, variance_weights) * square).sum()) <= _skipped_bound(16, 3)["square"]
+    """At k = 3 (the largest skipped bound per unit probability) the quadrature of E[|g|^2 | k] and of the operator
+    bound's integrand stays below ``_skipped_bound``."""
+    width, k = 16, 3
+    radius, weights = _chi2_log_grid(k, -75, 6000)
+    variance, variance_weights = _chi2_log_grid(width, math.log(width) - 14, 800)
+    s2 = np.outer(radius, variance) / width ** 2 + 1e-12
+    tail = 1e-24 * (variance[None, :] + k - 1) / (width ** 2 * s2 ** 3)
+    square = (k - 1) * (width - 1) / (width ** 2 * s2) + tail
+    gordon_in = ((k ** 0.5 + (width - 1) ** 0.5) ** 2 + 1) / width
+    gordon_out = ((width ** 0.5 + (k - 1) ** 0.5) ** 2 + 1) / width
+    operator = 2 * gordon_out * gordon_in / s2 + 4 * width * gordon_in * tail
+    bound = _skipped_bound(width, k)
+    for value, key in ((square, "square"), (operator, "operator")):
+        assert float((np.outer(weights, variance_weights) * value).sum()) <= bound[key]
 
 
 def test_truncated_moments_remove_the_window():
@@ -657,37 +780,72 @@ def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit():
     depth = 64
     cp = 1 / 7
     bounds = per_block_bounds(width, cp, moments)
-    growth = depth * cp ** 2 * (bounds["M2"] + cp * bounds["M3"])
-    shrink = cp ** 2 * (bounds["Lambda2"] + cp * bounds["Lambda3"])
-    doob = 16 * (width - 1) * math.exp(growth + 2 * depth * shrink / (1 - shrink))
+    growth = cp ** 2 * (bounds["M2"] + cp * bounds["M3"] + cp ** 2 * bounds["M4"])
+    shrink = cp ** 2 * (bounds["Lambda2"] + cp ** 2 * bounds["Lambda4"])
+    factor = width_factor(width, depth * operator_variance(width, cp, moments) / (1 + growth))
+    doob = 16 * factor * math.exp(depth * growth + 2 * depth * shrink / (1 - shrink))
     scan = suffix_scan(width, moments)
 
+    assert factor == width - 1
     assert init_suffix_bound(width, depth, moments) == pytest.approx(
-        min(doob, (width - 1) * depth * (depth + 1) / 2 * math.exp(growth)))
+        min(doob, (width - 1) * depth * (depth + 1) / 2 * math.exp(depth * growth)))
     assert 1 < init_suffix_bound(width, 10 ** 12, moments) / scan["K_inf"] < 1.01
     assert init_suffix_bound(width, scan["L0"], moments) <= 2 * scan["K_inf"] < init_suffix_bound(
         width, scan["L0"] - 1, moments)
 
 
+def test_width_factor_is_the_smaller_of_frobenius_and_the_optimised_product_bound():
+    """min(n - 1, min_(p >= 2) e^((p-1) v) (n-1)^(2/p)) against a grid over p; the product bound wins only once
+    log n is large against v (about 8 v), and at fixed v it is n^o(1)."""
+    for width, variance in ((32, 0.05), (10 ** 6, 0.3), (10 ** 30, 2.0), (32, 400.0)):
+        log_d = math.log(width - 1)
+        grid = min((p - 1) * variance + 2 * log_d / p for p in np.linspace(2, 400, 400001))
+        assert math.log(width_factor(width, variance)) == pytest.approx(min(log_d, grid), rel=1e-6)
+    assert width_factor(32, 400.0) == 31 and width_factor(10 ** 30, 2.0) < 1e-3 * 10 ** 30
+    assert width_factor(10 ** 60, 2.0) / width_factor(10 ** 30, 2.0) < 1e9
+
+
+def test_operator_constant_is_the_operator_variance_over_c2_lambda2():
+    width, depth = 32, 64
+    moments = branch_derivative_moments(width, 1e-12)
+    cp = 1 / 7
+    bounds = per_block_bounds(width, cp, moments)
+    lam = 1 - cp ** 2 * (bounds["Lambda2"] + cp ** 2 * bounds["Lambda4"])
+    assert operator_constant(width, depth, moments) == pytest.approx(
+        operator_variance(width, cp, moments) * depth / lam ** 2)
+
+
 def test_shipped_stream_eps_satisfies_the_theorem_conditions_from_l_star():
-    """The doc's claim at n = 32: every condition of the stream eps > 0 theorem holds at 1e-12 from L_* = 118 on
-    (start radius r_0 in [1/2, 1] included); just below it the crude lower bound on lambda(r_0) is not positive."""
+    """The doc's claim at n = 32: every condition of the stream eps > 0 theorem holds at 1e-12 from L = 16 on (start
+    radius r_0 in [1/2, 1] included), with eps_0 about 1e-8; C2 is the stated closed form."""
     moments = branch_derivative_moments(32, 1e-12)
     scan = stream_eps_scan(32, moments)
-    at, below = (stream_eps_bounds(32, depth, 1e-12, moments) for depth in (118, 117))
+    at = stream_eps_bounds(32, 16, 1e-12, moments)
 
-    assert scan["L_star"] == 118
+    assert scan["L_star"] == 16
     assert at["budget"] <= 0.25 and at["lambda"] > 0 and at["lambda0"] > 0 and at["merge"] <= 0.5
-    assert below["lambda0"] <= 0 < below["lambda"]
-    assert scan["eps0_star"] > 1e-12
+    assert 1e-9 < scan["eps0_star"] < 1e-7
+    assert not stream_eps_bounds(32, 16, 10 * scan["eps0_star"], moments)["budget"] <= 0.25
+    c_lambda = 16 / 9 * max(1, 1 / at["lambda0"]) * max(1, at["lambda"] ** -15)
+    assert at["C2"] == pytest.approx(256 * c_lambda ** 2 * at["width"] * at["mu0"] * at["mu"] ** 15)
+    assert at["width"] == 31
     # Beyond the dense range the monotone tail bound holds and is close to the exact value at its start.
     tail, exact = (bound(32, 2001, 1e-12, moments) for bound in (stream_eps_tail, stream_eps_bounds))
     assert exact["budget"] <= tail["budget"] < 1.1 * exact["budget"] and tail["budget"] <= 0.25
+    assert exact["C2"] <= tail["C2"] < 1.1 * exact["C2"]
 
 
 def test_proved_per_block_bounds_cover_the_shipped_moments():
-    """mu_2 - 1 <= c'^2 (M2 + c' M3) and lambda - 1 >= -c'^2 (Lambda2 + c' Lambda3) on shipped samples (4 SE)."""
-    (square, mean, *_), (upper, lower) = per_block_measurement(32, 64, 0, rows=128)
+    """mu_2 - 1 <= c'^2 (M2 + c' M3 + c'^2 M4) and lambda - 1 >= -c'^2 (Lambda2 + c'^2 Lambda4) on shipped samples,
+    split into its two proved parts: the sampled c'^2 coefficients match the exact Haar averages
+    M2 = G2 (1 - 1/n) - E beta2 (1 - 3/n) and -(1/2 - 1/n) E beta2 (E beta2 = 1 up to 2^-n at branch eps 1e-12), and
+    the paired remainders (small SE) stay within c' M3 + c'^2 M4 and c'^2 Lambda4 (4 SE)."""
+    width, depth = 32, 64
+    (_, _, second, coefficient, square_rest, mean_rest), (upper, lower) = per_block_measurement(
+        width, depth, 0, rows=128)
+    exact = per_block_bounds(width, 0.0, branch_derivative_moments(width, 1e-12))
 
-    assert square[0] + 4 * square[1] <= upper
-    assert mean[0] - 4 * mean[1] >= lower
+    assert abs(second[0] - exact["M2"]) < 4 * second[1]
+    assert abs(coefficient[0] + exact["Lambda2"]) < 4 * coefficient[1] + 2.0 ** -width
+    assert square_rest[0] + 4 * square_rest[1] <= upper - exact["M2"]
+    assert mean_rest[0] - 4 * mean_rest[1] >= lower + exact["Lambda2"]

@@ -135,8 +135,8 @@ def init_statistics(model, x):
     minimum branch RMS.
 
     ``frobenius_drift`` sums ||A_j||_F^2 / (n - 1) - 1 (the direction-averaged |A_j v|^2 - 1); ``mean_map`` is the
-    product of tr(Ã_j) / (n - 1) over the moving-frame maps; ``operator_variance`` sums ||Ã_j - λ I||^2 / λ^2 with the
-    large-n mean λ(c), one sample of the product bound's accumulated relative variance v."""
+    product of tr(Ã_j) / (n - 1) over the moving-frame maps; ``operator_variance`` sums ||Ã_j - λ I||^2 / λ^2 with
+    the large-n mean λ(c), one sample of the product bound's accumulated relative variance v."""
     _, recorded = _forward(model, x, record=True)
     states = _states(recorded)
     jacobians = block_tangent_jacobians(model, states)
@@ -247,11 +247,9 @@ def frame_scalars(model, layer: int, states: torch.Tensor, tangents: torch.Tenso
 
 def frame_samples(width: int, depth: int, draws: int, seed: int, batch: int = 32) -> torch.Tensor:
     """I.i.d. per-block samples of ``frame_scalars``, ``second_order_coefficients`` and |g| (columns
-    ``SAMPLE_COLUMNS``) at the shipped c = depth^-1/2.
-
-    Weights are redrawn by ``redraw_init``. Each row
-    averages one weight draw of one block over ``batch`` random (h, e) and over the antithetic pair W_b, -W_b (the
-    flip leaves the init law invariant and cancels the first-order term)."""
+    ``SAMPLE_COLUMNS``) at the shipped c = depth^-1/2, weights redrawn by ``redraw_init``. Each row averages one
+    weight draw of one block over ``batch`` random (h, e) and over the antithetic pair W_b, -W_b (the flip leaves
+    the init law invariant and cancels the first-order term)."""
     model, _, _, _ = build_case(width, depth, seed, "alpha_half")
     generator = torch.Generator().manual_seed(seed)
     rows = []
@@ -262,8 +260,8 @@ def frame_samples(width: int, depth: int, draws: int, seed: int, batch: int = 32
             pair = []
             for _ in range(2):
                 values = frame_scalars(model, layer, states, tangents)
-                pair.append(torch.cat([values, second_order_coefficients(values, width), values[:, FRAME_COLUMNS.index("g2"), None].sqrt()],
-                                      1).mean(0))
+                norm = values[:, FRAME_COLUMNS.index("g2"), None].sqrt()
+                pair.append(torch.cat([values, second_order_coefficients(values, width), norm], 1).mean(0))
                 with torch.no_grad():
                     model.params[f"W_b__{layer}"].neg_()
             rows.append((pair[0] + pair[1]) / 2)
@@ -573,7 +571,7 @@ def per_block_measurement(width: int, depth: int, seed: int, rows: int = 512, ep
     """Measured per-block moments at c' = c/(1-c), each (mean, SE) over i.i.d. rows: (mu_2 - 1)/c'^2,
     (lambda - 1)/c'^2, the exact c'^2 coefficients M2, Lambda2 and the paired remainders (mu_2 - 1)/c'^2 - M2,
     (lambda - 1)/c'^2 - Lambda2 (O(c'^2) if the expansion is right: the flip makes mu_2 and lambda even in c');
-    then the proved M2 + c' M3 and -(Lambda2 + c' Lambda3) at branch ``eps`` (the shipped 1e-12)."""
+    then the proved M2 + c' M3 + c'^2 M4 and -(Lambda2 + c'^2 Lambda4) at branch ``eps`` (the shipped 1e-12)."""
     c = depth ** -0.5
     cp = c / (1 - c)
     samples = frame_samples(width, depth, max(1, rows // depth), seed)
@@ -582,7 +580,8 @@ def per_block_measurement(width: int, depth: int, seed: int, rows: int = 512, ep
     measured = [square, mean, column["M2"], column["Lambda2"], square - column["M2"], mean - column["Lambda2"]]
     bounds = per_block_bounds(width, cp, branch_derivative_moments(width, eps))
     return ([(float(value.mean()), float(value.std() / len(value) ** 0.5)) for value in measured],
-            (bounds["M2"] + cp * bounds["M3"], -bounds["Lambda2"] - cp * bounds["Lambda3"]))
+            (bounds["M2"] + cp * bounds["M3"] + cp ** 2 * bounds["M4"],
+             -bounds["Lambda2"] - cp ** 2 * bounds["Lambda4"]))
 
 
 def operator_deviations(width: int, depth: int, seed: int) -> torch.Tensor:
