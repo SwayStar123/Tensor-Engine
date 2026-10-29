@@ -1,4 +1,9 @@
 # Done
+- **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
+  routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes` in
+  Python, read whole by the generated Lean: decision B), with residual's grown-map response as a rule-set branch
+  (`Require.bound` for its row on the stream change). GroupNorm is a grouped `Reduction`; `gelu_tanh` has a derived
+  Lipschitz constant (1.129); Modula's code-measured `dual_step` records stay outside `PAPER_CLAIM_RECORDS`.
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
   through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
   with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
@@ -12,6 +17,9 @@
   Dynamo value names collided with renamed inputs, a class token's concat extent read the patch count, a feature concat
   of conv-layout tensors joined along the wrong axis, and a reshape after a pending transpose read the untransposed
   tensor.
+- **Paper references sourced (2026-10-25).** All 205 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
+  depth-coherence claims as checked quotes); `UNSOURCED_PAPER_CLAIMS` is gone. New records: spectral parametrization,
+  Moonlight's and Jordan's Muon, Modula, nGPT. New notes: Lion, Adafactor, Shampoo, Hyper-Connections, mHC.
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and

@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
+
+All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
+claims as quoted sentences naming the category; numbers a binding needs from their own anchored line); none is left
+unsourced. Sourcing dropped what the papers do not state: Complete(d)P's QK-norm lr (no table row; its QK-norm ε cell is
+depth-only, width part constant, as recorded), Yao et al.'s own-update coherence (implicit in the limit's drift term,
+never stated) and the `None` (no claim) depth entries. New records agree with the engine: the spectral parametrization
+(all eight init / SGD-lr cells), Modula's Linear step scale, 1/L residual block and 1/d_Q attention, nGPT's α ~
+1/n_layers, Jordan's Muon sqrt(max(1, A/B)) on hidden matrices. Disagreements, each a differing desideratum rather than an engine bug:
+- Moonlight scales Muon's step by 0.2·√max(A,B) at an lr shared with AdamW to match AdamW's update RMS; at fixed lr the
+  hidden step's spectral norm grows as n^½ (engine n^0). The paper tunes lr per size and claims no width transfer;
+  Qiu et al. measure that it does not transfer (`docs/papers/precond_transfer.md:209`).
+- nGPT stores each scaling vector at s_scale = 1/√d_model "so it is updated with the same effective learning rate as
+  other normalized parameters" ([tex:285]): its effective lr is √d_model times the matrices'. The engine's ratio is n: a
+  matrix entry acts through fan_in aligned inputs, a vector entry through one.
+- Adafactor (`docs/papers/adafactor.md` 9b): the engine models it entrywise (Adam with ε₁ on g²). The paper factors
+  the second moment (equal to the entrywise one only for rank-one V), steps relative to RMS(X) with an ε₂ floor and
+  clips the update by its RMS. The derived exponents are Adam's, which holds only under those simplifications; they
+  are now stated with every Adafactor rule (`ADAFACTOR_ENTRYWISE`).
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections

@@ -192,7 +192,18 @@ Setup details not in the TeX: architecture sizes (widths/depths per transfer gri
 
 Compared with `docs/research/complete_d_p.md` (note) and `tests/references.py`.
 
-2. **`docs/research/complete_d_p.md`, content "| Hidden biases / norms (incl. QK-norm) | ×1 | ×m_L^{α−1} |"** lists "Hidden biases / norms (incl. QK-norm)" for the LR row. The paper's table has no QK-norm row for LR, init or WD (only $\epsilon$, [tab:48]); including QK-norm in the hidden biases/norms LR row is the note's inference. `COMPLETE_D_P_TRANSFORMER` in `tests/references.py` (q_norm LR width factor 1) is consistent with it.
+2. **`docs/research/complete_d_p.md`, content "| Hidden biases / norms (incl. QK-norm) | ×1 | ×m_L^{α−1} |"** lists "Hidden biases / norms (incl. QK-norm)" for the LR row. The paper's table has no QK-norm row for LR, init or WD (only $\epsilon$, [tab:48]); including QK-norm in the hidden biases/norms LR row is the note's inference. `COMPLETE_D_P_TRANSFORMER` in `tests/references.py` therefore records no q_norm LR; its q_norm $\epsilon$ is the width part of [tab:48] (no $m_N$ factor), argued at [app:168-169].
 3. **`docs/research/complete_d_p.md`, content "This is Euler–Maruyama for dΘ_t = −(1/(ησ))(g + λσΘ_t)dt + dW_t with step η² (θ_k ≈ Θ_{kη²})."** writes the SDE as $d\Theta_t=-\frac1{\eta\sigma}(\dots)dt+dW_t$; the paper prints no minus sign [cdp:98] (the note silently corrected it; see 9a item 2). `docs/research/complete_d_p.md`, content "the paper prints $k' = \kappa k — clearly a typo" correctly flags $k'=\kappa k$ as a typo (9a item 1).
 4. **`docs/research/complete_d_p.md`, content "From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ κ^{-1/2}."**: "From Malladi et al.: $1-\beta\propto\kappa$, and $\epsilon\propto\sigma\propto\kappa^{-1/2}$." These batch rules for $\epsilon$ and $\beta$ are not derived in this paper's text (9a item 5); they are consistent with the table [tab:47, tab:58]. `docs/research/complete_d_p.md`, content "The paper does not derive the $\epsilon$ or $\beta$ batch rules" acknowledges that only the table states them.
 5. **`docs/research/complete_d_p.md`, content "init variance × c², LR × c, ε × c."**: "(multiplier $c$) $\equiv$ (init std $\times c$, LR $\times c$, $\epsilon\times c$)". The paper's wording is init variance $\times m_N^{2\gamma}$, LR $\times m_N^\gamma$, $\epsilon\times m_N$ [app:182]; the note's version assumes the $\epsilon$ factor is $m_N^\gamma$ (9a item 3).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`complete_d_p/sections/appendix.tex`:
+
+```tex
+As such, we effectively have that the gradient with respect to the width-shared parameters is also $\Theta(1)$ with width. % [app:168]
+The scale of the AdamW $\epsilon$ should match the scale of the gradient \citep{yang2023tensorprogramsivbadaptive}, and so we have that the AdamW $\epsilon$ parameter for the width-shared multipliers should also be scaled as $\Theta(1)$ with width. % [app:169]
+```

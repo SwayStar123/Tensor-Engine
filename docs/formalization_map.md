@@ -201,6 +201,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 - LayerNorm iid coordinates — conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1): `assumptions.LAYER_NORM_IID`, `primitives.norm.LAYER_NORM_IID`
 - Simple GIA Check — conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern: `assumptions.SIMPLE_GIA_CHECK`, `primitives.linear.SIMPLE_GIA_CHECK`
+- adafactor_entrywise — modelling simplification — Adafactor's factored moment, relative step and clipping are not derived: `assumptions.ADAFACTOR_ENTRYWISE`, `calculus.ADAFACTOR_ENTRYWISE`
 - adam_eps_above_noise — conditional numerical regime — finite-width gradient noise can exceed Adam's damping: `assumptions.ADAM_EPS_ABOVE_NOISE`, `calculus.ADAM_EPS_ABOVE_NOISE`
 - aligned head change — conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants: `assumptions.ALIGNED_HEAD_CHANGE`, `primitives.attend.ALIGNED_HEAD_CHANGE`
 - aligned members — conditional modelling assumption — routed members' update directions depend on training data and state: `primitives.grouped.ALIGNED_MEMBERS`, `primitives.grouped.Grouped.assumes`
