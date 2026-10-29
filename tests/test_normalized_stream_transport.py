@@ -623,12 +623,12 @@ def _admissible_scalars(width, count, generator):
 def test_even_parts_and_remainder_terms_are_exact_and_satisfy_their_pointwise_bounds():
     """Items 3.3-3.4 on shipped frame scalars and on the whole constraint set: (F(c') + F(-c'))/2 equals the closed
     even forms, T_A + T_B + T_C is the remainder past the c'^2 coefficient, T_A >= -(15/4) c'^4 rho^2 beta2 (1-p^2),
-    |T_B| <= c'^4 |g||rho| (3/2 + (5/2)/(1-4c'^2)), and T_C's even part >= -c'^4 (8+2c'^2) p^2 rho^2/(1-c'^2)^2,
-    where "even" is under the reflection of W_b across e^⊥ (a, sigma -> -a, -sigma), which makes T_B odd."""
+    T_B is odd (mean 0) and T_C's even part >= -c'^4 (8+2c'^2) p^2 rho^2/(1-c'^2)^2, where odd and even are under
+    the reflection of W_b across e^⊥ (a, sigma -> -a, -sigma)."""
     width = 8
     samples = [_frame_values(width, 16, layer)[0] for layer in range(3)]
     samples.append(_admissible_scalars(width, 4000, torch.Generator().manual_seed(0)))
-    for values, cp in itertools.product(samples, (1 / 3, 1 / 7, 0.45)):
+    for values, cp in itertools.product(samples, (1 / 3, 1 / 7, 0.45, 2 / 3)):     # 2/3: start block at L = 16
         square, mean, _ = _closed_forms(values, cp, width)
         mirrored, mirrored_mean, _ = _closed_forms(values, -cp, width)
         parts = _even_parts(values, cp, width)
@@ -648,8 +648,6 @@ def test_even_parts_and_remainder_terms_are_exact_and_satisfy_their_pointwise_bo
         rho2 = parts["rho"] ** 2
         assert bool((parts["A"] >= -3.75 * cp ** 4 * rho2 * parts["beta2"] * (1 - parts["p"] ** 2) - 1e-15).all())
         assert bool(((parts["a"] - parts["p"] * parts["along"]).abs() <= parts["g"] + 1e-12).all())
-        assert bool((parts["B"].abs() <= cp ** 4 * parts["g"] * parts["rho"].abs()
-                     * (1.5 + 2.5 / (1 - 4 * cp ** 2)) + 1e-15).all())
         assert bool((parts["C_even"] >= -cp ** 4 * (8 + 2 * cp ** 2) * parts["p"] ** 2 * rho2
                      / (1 - cp ** 2) ** 2 - 1e-15).all())
 
@@ -794,6 +792,11 @@ def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit():
         width, scan["L0"] - 1, moments)
 
 
+def test_per_block_bounds_need_width_four():
+    with pytest.raises(ValueError, match="width >= 4"):
+        per_block_bounds(3, 0.1, branch_derivative_moments(4, 1e-2))
+
+
 def test_width_factor_is_the_smaller_of_frobenius_and_the_optimised_product_bound():
     """min(n - 1, min_(p >= 2) e^((p-1) v) (n-1)^(2/p)) against a grid over p; the product bound wins only once
     log n is large against v (about 8 v), and at fixed v it is n^o(1)."""
@@ -842,7 +845,7 @@ def test_proved_per_block_bounds_cover_the_shipped_moments():
     the paired remainders (small SE) stay within c' M3 + c'^2 M4 and c'^2 Lambda4 (4 SE)."""
     width, depth = 32, 64
     (_, _, second, coefficient, square_rest, mean_rest), (upper, lower) = per_block_measurement(
-        width, depth, 0, rows=128)
+        width, depth, 0, rows=256)
     exact = per_block_bounds(width, 0.0, branch_derivative_moments(width, 1e-12))
 
     assert abs(second[0] - exact["M2"]) < 4 * second[1]

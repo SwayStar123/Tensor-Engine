@@ -110,6 +110,8 @@ def per_block_bounds(width: int, cp: float, moments: dict[str, float], eta: floa
     lambda >= 1 - c'^2 (Lambda2 + c'^2 Lambda4), from the exact even parts in c' (the W_b flip) and the left-Haar
     averages over W_b -> Q W_b; |d lambda/d c'| <= c' slope, and |lambda(c', eps') - lambda(c', eps)| <=
     eta c'^2 scale for a branch eps' in [eps, eps (1-eta)^-2]."""
+    if width < 4:
+        raise ValueError("the per-block bounds need width >= 4")
     n, g1, g2, beta2 = width, moments["first"], moments["square"], 1 - moments["defect"]
     f0, f1, f2, c1, c2, s1 = frame_function_bounds(cp)
     kink = f2 + 2 * f1 * c1 + f0 * c2
@@ -121,8 +123,7 @@ def per_block_bounds(width: int, cp: float, moments: dict[str, float], eta: floa
     return {
         "M2": g2 * (1 - 1 / n) - beta2 * (1 - 3 / n),
         "M3": (g2 + beta2) * (4 + 6 * cp + 4 * cp ** 2 + cp ** 3) / (n * (1 + cp) ** 4),   # (1 - (1+c')^-4)/c'
-        "M4": (max(0.0, 4 / n - 1) * g2 + 1 + cp ** 2
-               + square * (3 * (g2 + 1) + 4 * (2 + cp ** 2) * (1 + g1))),
+        "M4": 1 + cp ** 2 + square * (3 * (g2 + 1) + 4 * (2 + cp ** 2) * (1 + g1)),
         "Lambda2": 0.5 - 1 / n,
         "Lambda4": 15 / (4 * n) + (8 + 2 * cp ** 2) / (n * (n - 1) * (1 - cp ** 2) ** 2),
         "slope": kink + g1 * (f0 + f1 + cp * f0 ** 3 + cosine + f0 ** 2 + sine),
