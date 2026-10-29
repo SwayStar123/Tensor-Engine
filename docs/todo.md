@@ -28,8 +28,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
      refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step);
      fixed-n counting needs λ = O(n⁻¹L^-1/2) (moved-input flips ≈ nδ/π per block); the norm-based second-order bounds
-     do not close it, and no filtration exists for martingale tools. Open: cancellation of the mixed sign terms (a
-     noise-sensitivity statement) or robust transport over Adam's step box. Measured: full-interval B_1 and the cross
+     do not close it, and no filtration exists for martingale tools. The exchangeable-pair bootstrap fails too: a rotation
+     coupling (proved law-preserving, exact at init) makes the trained-input dependence Lipschitz, but the rest of the
+     coupled change falls like L^-0.34 against L^-0.61 with GELU under either Adam (6 seeds, one block): the ReLU flip
+     sets. Open: a signed bound (the flips changed by the coupling correlate with X_j only at O(c x_j m)) or robust
+     transport over Adam's step box. Measured: full-interval B_1 and the cross
      ratio flat to L = 4096 (n = 32). A Θ(1) linear
      response at Θ(1) lr also needs a second-order bound (B_2 > B_1 at lr .5) or the non-cancellation assumptions.
      Measured (not a bound): B_2/B_1 < 1 for lr below about .31 / .23 / .18 at steps 2 / 3 / 4 (n = 64, L = 16–64),

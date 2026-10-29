@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Exchangeable pairs for trained transport: the ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--exchangeable-pairs-for-trained-transport-the-relu-flip-sets-leave-a-square-root-coupling)
 - [The alpha-half O(lr^2) bookkeeping checks out exactly in lr](findings_log.md#2026-10-29--the-alpha-half-olr2-bookkeeping-checks-out-exactly-in-lr)
 - [Init transport constants are within a few times of the measured moments](findings_log.md#2026-10-29--init-transport-constants-are-within-a-few-times-of-the-measured-moments)
 - [The alpha-half O(lr^2) term is the normalisation's chord; the kink matches exact finite-width steps](findings_log.md#2026-10-29--the-alpha-half-olr2-term-is-the-normalisations-chord-the-kink-matches-exact-finite-width-steps)

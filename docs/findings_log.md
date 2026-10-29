@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Exchangeable pairs for trained transport: the ReLU flip sets leave a square-root coupling
+
+Refines 2026-10-28 "Trained transport: the decoupling lemma fails". A rotation coupling (flip W_b at block j,
+rotate every later block by the minimal rotation between the two block-(j+1) states) is a law-preserving
+involution that makes every later init quantity exactly conjugate (proof). On the shipped one-step path (n = 32,
+j = L/2, 6 seeds, L = 64 to 1024) the trained input then moves O(c), but the rest of the coupled change of the
+insertion sum falls only like L^-0.34 ± .04 with ReLU against L^-0.61 with GELU, under either Adam (3.2–3.3 Welch SE):
+ReLU threshold noise sensitivity (≈ the square root of the flip-set change; the asymptotic −1/4 is a heuristic), not
+Adam's sign step. Norm bounds therefore lose about L^(1/4); a signed bound is needed.
+
 ## 2026-10-29 — The alpha-half O(lr^2) bookkeeping checks out exactly in lr
 
 Refines 2026-10-29 "The alpha-half O(lr^2) term is the normalisation's chord". An exact-in-λ evaluator of the
