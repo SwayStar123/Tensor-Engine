@@ -44,7 +44,8 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
 - **Batch / token eps vs Complete(d)P.** sqrt(v) on the shipped path moves -0.39 to -0.47 octaves per batch doubling
   and +0.01 to +0.07 per token doubling (engine B^-1/2 D^0; theirs implies +0.5). Their sqrt(m_D / m_B) [tab:47] is
   their lr factor inverted: it holds Malladi's eps * lr fixed while sigma * lr moves along D, so eps / sigma grows as
-  sqrt(D), against their own eps-matches-gradient principle [app:169,179,185].
+  sqrt(D), against their own eps-matches-gradient principle [app:169,179,185]: a paper error. The sqrt(v) check
+  (pure-noise targets) shows what eps must track; it does not measure the loss-optimal eps.
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 

@@ -1099,11 +1099,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - the final norm's tangential share falls with width at CPU sizes (slope about -1/4 over 64-512): constant or a
       small exponent (GPU sweep, width >= 4096);
     - concat's training backward over-estimates a diluted part under column-normalised updates
-      (`INPUT_PROPORTIONAL_UPDATE`); a width part next to a fixed part cannot be traced (a `Dim` that is a sum of power
-      laws);
+      (`INPUT_PROPORTIONAL_UPDATE`): route, an optimizer-derived input-proportional property per consumer read by
+      `Concat.backward` (beside `Assumptions.update_alignment`), plus Lean `BwdHyp.concatTraining`; a width part next to
+      a fixed part cannot be traced (a `Dim` that is a sum of power laws);
     - `gradient_scale=INIT` overstates W_q's SGD lr (understates Adam / Muon eps) by (T / D)^1/2 once T_eff > D (keys
-      and values read from one input of width D); `damping` / `onset.orders` step-1 transients likewise. A fix needs
-      the score gradient's dependence on the keys across contract -> softmax -> attend.
+      and values read from one input of width D); `damping` / `onset.orders` step-1 transients likewise. Route: the keys'
+      and values' common producer from `provenance`, its width setting the T_eff / D term in `Contract.backward`.
 15. Validate the final-norm epsilon finding (large width; low priority).
 16. **Weight-decay principle.** Theory done (2026-10-04: claim `weight_decay_equilibrium`, `parameterize(decay_radius=...)`;
     `docs/done.md`). The default reading "update" reproduces the old lr·wd invariant by arithmetic; only "init" carries
