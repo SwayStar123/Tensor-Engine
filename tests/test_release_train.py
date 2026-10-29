@@ -171,9 +171,9 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
 
     monkeypatch.setattr(train, "_drop_checkpoints", lambda run: None)    # the trained weights are read back below
     assert train_main(path) == 0
-    train = _records(tmp_path, cfg.name, "train")
-    assert train and all(math.isfinite(row["loss"]) for row in train)
-    assert all(row["max_mem_gb"] is None for row in train)
+    rows = _records(tmp_path, cfg.name, "train")
+    assert rows and all(math.isfinite(row["loss"]) for row in rows)
+    assert all(row["max_mem_gb"] is None for row in rows)
     start = _records(tmp_path, cfg.name, "start")[0]
     assert start["device"] == "cpu"
     assert start["world"] == 1
@@ -385,7 +385,7 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
     )
     assert train_main(single_path) == 0
     _train_two_processes(tmp_path, distributed_path)
-    single =_records(tmp_path, f"single-{parallel}", "train")
+    single = _records(tmp_path, f"single-{parallel}", "train")
     distributed = _records(tmp_path, f"world2-{parallel}", "train")
     assert [row["step"] for row in distributed] == [row["step"] for row in single]
     assert [row["loss"] for row in distributed] == pytest.approx(
@@ -779,6 +779,86 @@ def test_a_crash_before_final_json_keeps_a_loadable_checkpoint(tmp_path, monkeyp
     assert not (run / "ckpt").exists()
 
 
+def test_manifest_previous_is_the_newest_usable_older_checkpoint(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    _save(tmp_path, model, optimizer, 10, 1.0, 0, 0, 1)
+    _save(tmp_path, model, optimizer, 20, 2.0, 0, 0, 1)
+    (tmp_path / "step_20" / "rng_0.pt").unlink()    # a damaged newest checkpoint: the resume falls back to step 10
+    assert _load(tmp_path, model, optimizer, 0, 1)[0] == 10
+    _save(tmp_path, model, optimizer, 15, 1.5, 0, 0, 1)
+    assert json.loads((tmp_path / "manifest.json").read_text()) == {"checkpoints": ["step_15", "step_10"]}
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["manifest.json", "step_10", "step_15"]
+
+
+def test_a_checkpoint_syncs_the_log_it_records_and_what_the_resume_reads(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "durable", tokens=2 * 8 * 128, stop_at_step=1)
+    run = tmp_path / "runs" / cfg.name
+    synced = []
+    original = train._sync
+
+    def recording_sync(target):
+        synced.append(target)
+        original(target)
+
+    monkeypatch.setattr(train, "_sync", recording_sync)
+    assert train_main(path) == 3
+    assert synced.index(run / "log.jsonl") < synced.index(run / "ckpt" / "step_1.tmp")    # before its size is recorded
+    assert {run / "ckpt", run / "ckpt" / "step_1.tmp", run / "ckpt" / "step_1.tmp" / "rng_0.pt"} <= set(synced)
+
+
+@pytest.mark.parametrize(
+    "request_stop",
+    ["STOP file", pytest.param("SIGUSR1", marks=pytest.mark.skipif(not hasattr(signal, "SIGUSR1"), reason="no SIGUSR1"))],
+)
+def test_a_stop_during_the_final_evaluation_requeues_and_the_resume_evaluates(tmp_path, monkeypatch, request_stop):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "late-stop", tokens=2 * 8 * 128, eval_every=0)
+    run = tmp_path / "runs" / cfg.name
+    original = train._save
+
+    def save_then_stop(directory, model, optimizer, step, *args):
+        original(directory, model, optimizer, step, *args)
+        if step == 2:    # the final checkpoint: the stop arrives while the final evaluation would run
+            if request_stop == "STOP file":
+                (run / "STOP").touch()
+            else:
+                os.kill(os.getpid(), signal.SIGUSR1)
+
+    monkeypatch.setattr(train, "_save", save_then_stop)
+    handler = signal.getsignal(signal.SIGUSR1) if hasattr(signal, "SIGUSR1") else None
+    try:
+        assert train_main(path) == 3
+    finally:
+        if handler is not None:
+            signal.signal(signal.SIGUSR1, handler)
+    assert (run / "REQUEUE").exists()
+    assert not (run / "final.json").exists()
+    assert not _records(tmp_path, cfg.name, "eval")
+    monkeypatch.setattr(train, "_save", original)
+    assert train_main(path) == 0
+    assert _records(tmp_path, cfg.name, "start")[-1]["resumed_from"] == 2
+    assert {row["split"] for row in _records(tmp_path, cfg.name, "eval")} == {"val", "test"}
+    assert (run / "final.json").exists()
+
+
+def test_a_diverged_run_keeps_its_checkpoints_for_diagnosis(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=128)
+    cfg, path = _tiny_config(
+        tmp_path, "diverged-kept", arm="sp", log2_lr=10, tokens=16 * 8 * 128, eval_every=0, ckpt_minutes=1e-9
+    )
+    run = tmp_path / "runs" / cfg.name
+    assert train_main(path) == 0
+    assert json.loads((run / "final.json").read_text())["diverged"] > 0
+    assert (run / "ckpt" / "manifest.json").exists()
+    assert train_main(path) == 0    # a rerun of the finished run does not prune them either
+    assert (run / "ckpt" / "manifest.json").exists()
+
+
 def test_throughput_counts_from_the_end_of_warmup():
     meter = Throughput(tokens_per_step=100, warmup=10)
     # steps 1-10 are slow (compile): 50 s each; later steps take 2 s each
@@ -861,18 +941,14 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
     assert long["tokens_per_s"] > 0 and long["mfu"] > 0
 
 
-# (kind, parameters) -> why `lint` may report it on the engine arm; every other finding fails. Smoke dims (the release
-# dims trace needs > 10 GB and minutes): the traced graph's structure, not its sizes, is what lint reads.
-EXPECTED_LINT = {}      # the DeepSeek indexer is live through `keymask.objective` (its KL loss), so nothing is dead
-
-
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_engine_arm_lint_has_no_unexpected_findings(tmp_path, arch):
     cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
     traced, derivation, _ = arms._engine(cfg)
     findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
-    unexpected = [finding for finding in findings if (finding.kind, finding.params) not in EXPECTED_LINT]
-    assert not unexpected, "\n".join(map(str, unexpected))
+    # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes; the DeepSeek
+    # indexer is live through `keymask.objective` (its KL loss), so nothing is dead
+    assert not findings, "\n".join(map(str, findings))
     assert derivation.issues == []
 
 
@@ -889,9 +965,13 @@ def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
         info["rules"] = {**info["rules"], name: replace(info["rules"][name], lr=None)}
         expected = "never be updated"
     else:
-        info["traced"] = replace(info["traced"], graph=copy.copy(info["traced"].graph))
-        param = info["traced"].graph.params[name] = copy.copy(info["traced"].graph.params[name])
-        param.ball = object()
+        shared = info["traced"].graph    # lru_cached and shared with later tests: tamper with copies only
+        graph = copy.copy(shared)
+        graph.params = dict(shared.params)
+        graph.params[name] = copy.copy(shared.params[name])
+        graph.params[name].ball = object()
+        info["traced"] = replace(info["traced"], graph=graph)
+        assert getattr(shared.params[name], "ball", None) is None
         expected = "norm balls"
     with pytest.raises(ValueError, match=expected):
         arms.make_groups(cfg, model, info)

@@ -1032,7 +1032,7 @@ def _tiny_gpt2(path, dim=24, vocab=50257, seq=1024):
 
 def _gpt2_data(path, tokenizer="gpt2"):
     path.mkdir()
-    tokens = torch.randint(0, 50257, (2 * 1024 + 500,), generator=torch.Generator().manual_seed(1))
+    tokens = torch.randint(0, 50257, (6 * 1024 + 500,), generator=torch.Generator().manual_seed(1))
     tokens.numpy().astype("<u2").tofile(path / "test.bin")
     entry = [{"file": "test.bin", "tokens": len(tokens), "sha256": ""}]
     (path / "manifest.json").write_text(
@@ -1052,9 +1052,10 @@ def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status):
     state = gpt2_reference.load_checkpoint(source)
     expected = sum(
         gpt2_reference.loss(state, tokens[None, i * 1024 : (i + 1) * 1024], tokens[None, i * 1024 + 1 : (i + 1) * 1024 + 1])
-        for i in range(2)
-    ) / 2
-    assert reference == {"test_loss": pytest.approx(expected, rel=1e-5), "tokens": 2048}
+        for i in range(4)
+    ) / 4
+    # 6 windows exist, far fewer than final_eval_tokens asks for; the parity run (world 4) evaluates a multiple of 4
+    assert reference == {"test_loss": pytest.approx(expected, rel=1e-5), "tokens": 4 * 1024}
     assert _gate_status("2", root, "2.2") == "MISSING"
     _write_run(
         root,

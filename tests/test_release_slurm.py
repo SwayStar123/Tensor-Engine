@@ -227,7 +227,7 @@ def test_requeue_cap_covers_the_longest_planned_run():
     arch, (width, depth) = "llama", sweep.PROTOCOL["variants"]["medium"]["targets"]["llama"]
     config = sweep.base_config("medium", "T", arch, "engine", width, depth, -8, 1)
     hours = (
-        sweep._flops_per_token(arch, width, depth, 1024, 50304, 0) * config["tokens"]
+        sweep._flops_per_token(arch, width, depth, config["seq"], config["vocab"], 0) * config["tokens"]
         / (4 * config["nodes"] * sweep.PROTOCOL["peak_flops"] * sweep._assumed_mfu(arch, width)) / 3600
     )
     cap = int(subprocess.run(
