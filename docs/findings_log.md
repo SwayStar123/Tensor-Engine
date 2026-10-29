@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — Optimizer calculus additions: what the derivations say about the papers' rules
+
+- **Adafactor.** On a rank-one gradient the factored second moment is exact (the step is Adam's sign outer product);
+  on a sum of uses it is a rank-keeping two-sided diagonal rescaling whose coherent part dilutes like a sign step's.
+  eps1 sits on g^2 before the row and column sums, so it tracks g^2 (twice Adam's exponent).
+- **Adam-mini.** A lookup's rows are sparse: a row block makes the step grow like sqrt(vocab), so the per-token
+  (column) partition is forced by structure. Per-head Q/K blocks need the score's contraction axes (open).
+- **Weight-relative steps.** A trust ratio's lr exponent is mu - sigma, independent of the multiplier; from a zero
+  init only lr x floor is fixed. Decoupled decay has no restoring equilibrium under it (the init reading is used).
+- **AdaMuon.** Sign before orthogonalisation removes Muon's rank cap: NS(Sign(M)) is spread once M holds two terms
+  (participation ~0.42-0.51 n at n = 64, 256), so its rules are the flat full-rank ones (hidden lr n^-1/2). A
+  non-zero-mean input shared across steps (relu) still acts coherently on it: on a relu MLP at step 4 the hidden
+  weight's measured slope is +0.43 above the rule (`SIGN_SHARED_INPUT`, open).
+- **AdEMAMix.** The entry is O(1) only by homogeneity: a bound uniform in the gradients needs beta3^2 < beta2, which
+  the paper's (0.999, 0.9999) violates (a spike then silence gives |u| > 1e3 at eps = 0). Its slow EMA runs on the
+  first-moment clock; the paper's fixed beta3 under growing T disagrees, and its own fewer-iterations study favours
+  1 - beta3 growing with B/D.
+- **MARS.** The approximate correction is a two-tap prefilter; its invariant is gamma beta1 / (1 - beta1), so a
+  fixed gamma transfers only with fixed beta1. Under slow memory no transfer keeps both its features. The exact
+  form (a second backward pass) and the global clip are not per-tensor optimizer steps.
+
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 
 A routed member's parameter gradient sums over the positions selecting it. With balanced exposure and selections
