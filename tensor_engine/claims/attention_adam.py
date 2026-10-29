@@ -234,17 +234,13 @@ ATTENTION_ADAM_LIMIT = Claim(
                "tokens x_p, if every W_O use of a step t' ≥ 1 inside the program satisfies: forward at (t', p), its "
                "limit pivot (`Prog.pPiv`) is nonzero OR `Prog.StructRel c t' p m` holds for every moment vector m "
                "near the limit moments (`Prog.mStar`); transposed at t', its limit pivot is nonzero, then "
-               + _converge("T") + ". `StructRel c t p m`: with P_t = `Prog.attnW m t` and the W_V event "
-               "`Prog.evt` of a token combination a along a history y (E[Σ_(s<t) adS(y_r k_r·g)_(r ≤ s) "
-               "(Σ_q a_q x_q)·g], g ~ N(0, I_d), k_r = Σ_q κ_r,q x_q, κ_r,q = Σ_p P_rpq ℓ'_p(f_rp), `Prog.kapW`), "
-               "some a = P_tp − Σ_(p'<p) γ_p' P_tp' has, along every history, an event equal to Σ_(t'<t) of the "
-               "events of fixed combinations Σ_p' δ_t'p' P_t'p'. It makes the limit input A_tp an exact combination of "
-               "the earlier inputs of its class (A_tp', p' < p; A_t'p', t' < t; A_0q) at every row (`Prog.fo_rel`), "
-               "so in the ideal program at width n its pivot is 0 with probability → 1 "
-               "(`GenX.rankStableG_of_localRel`; the executed run's pivot is only small). It holds with δ = 0 when "
-               "w_p − Σ_(p'<p) γ_p' w_p' ⊥ every k_r, r < t, w_p = Σ_q P_tpq x_q (`Prog.PerpRel`, "
-               "`attention_adam_step2_relation`: the W_V history reads the tokens only through the k_r, a Gaussian "
-               "orthogonality). The other pivots are "
+               + _converge("T") + ". `StructRel c t p m`: for some a = P_tp − Σ_(p'<p) γ_p' P_tp' (P_t = "
+               "`Prog.attnW m t`), the W_V event `Prog.evt` of a equals, along every history, Σ_(t'<t) of the "
+               "events of fixed combinations Σ_p' δ_t'p' P_t'p'. Then the limit input A_tp is an exact combination "
+               "of earlier inputs of its class at every row (`Prog.fo_rel`), so in the ideal program its pivot is 0 "
+               "with probability → 1 (`GenX.rankStableG_of_localRel`; the executed run's pivot is only small). "
+               "Orthogonality of w_p − Σ γ_p' w_p' to every k_r gives it (`Prog.PerpRel`, "
+               "`attention_adam_step2_relation`). The other pivots are "
                "nonzero: W_Q, W_K, W_V and step 0 (`attention_adam_init_pivots`); every other matrix is used once. "
                "With S ≥ 2 the StructRel branch is needed (`attention_adam_step1_pivot_vanishes`)."),
     terms=(),
@@ -317,7 +313,8 @@ ATTENTION_ADAM_STEP2_PIVOTS = Claim(
                "when `Prog.StructRel c 2 p` fails at the limit moments `Prog.mStar` and the step-1 transposed pivot "
                "is nonzero: a zero pivot makes A_2p a fixed combination of earlier inputs at every Gaussian row, and "
                "moving the step-0 and step-1 transposed G-vars turns it into StructRel's event identity at every "
-               "history."),
+               "history. The former form (¬ orthogonality, with (β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0) and k_1 ≠ 0) follows by "
+               "`Prog.perpRel_of_structRel_two`."),
     terms=(),
     lean_identity=f"""
 (∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T t : ℕ) (p : Fin S), {_P}.Reg c → c.adam.η ≠ 0 → 0 ≤ c.adam.β₁ →
@@ -341,8 +338,8 @@ ATTENTION_ADAM_STEP2_LIMIT = Claim(
                "and for each position p `Prog.StructRel c 2 p` false at the limit moments or true at every moment "
                "vector near them, " + _converge("2") + ". A use where StructRel fails at the limit has a nonzero "
                "pivot (`attention_adam_step2_pivots`), so the only uncovered case is StructRel true at the limit "
-               "moments but on no neighbourhood (open). The β₁ = 0 corner of `attention_adam_step2_relation` is "
-               "covered whenever its relation holds near the limit moments. First conjunct, a satisfiability case "
+               "moments but on no neighbourhood (open). The β₁ = 0 corner of `attention_adam_step2_relation` falls "
+               "there generically (⟨k_0, k_1⟩ = 0 is codimension one). First conjunct, a satisfiability case "
                "only, one `attention_adam_pos0_limit` already covers: the hypotheses hold at every S ≥ 1 for d = S, "
                "the standard-basis tokens, the logistic loss with label 1 at position 0 and no loss elsewhere, "
                "η = 1, β = (0.9, 0.999), ε = 10⁻³ (StructRel fails at p = 0 and holds everywhere at p ≠ 0)."),
@@ -364,19 +361,20 @@ ATTENTION_ADAM_STEP2_LIMIT = Claim(
 
 ATTENTION_ADAM_STEP2_RELATION = Claim(
     name="attention_adam_step2_relation",
-    used_by=("the per-position condition of `attention_adam_step2_limit`: where `StructRel` is orthogonality, and "
-             "the β₁ = 0 corner where it is wider"),
+    used_by=("statement quality: why `StructRel` is the right relation for `attention_adam_limit` (orthogonality "
+             "outside the β₁ = 0 corner, strictly wider in it)"),
     statement=("Under `Prog.Reg`: (1) for every t, p and m, `Prog.PerpRel c t p m` (some w_p − Σ_(p'<p) γ_p' w_p' "
                "⊥ every k_r, r < t, w_p = Σ_q P_tpq x_q) gives `Prog.StructRel c t p m` with δ = 0; (2) for "
-               "0 ≤ β₁ < 1 with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0, and k_1 ≠ 0 at m, `StructRel c 2 p m` gives "
+               "0 ≤ β₁ < 1, (β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0) and k_1 ≠ 0 at m, `StructRel c 2 p m` gives "
                "`PerpRel c 2 p m` (Adam's second update reads k_1·g, `Prog.newDir`); (3) the β₁ = 0 corner: for "
                "β₁ = 0, ⟨k_0, k_1⟩ = 0 and ⟨x_0, k_0⟩ ≠ 0 at m, every γ supported below p with "
                "w_p − Σ γ_p' w_p' ⊥ k_1 gives `StructRel c 2 p m` (the second update is odd in k_1·g, so "
-               "A_2p − Σ γ_p' A_2p' is a combination of A_10 and the V_0q); (4) the corner is reached and StructRel "
-               "is strictly wider than PerpRel there: S = d = 2, standard-basis tokens, ℓ'_0(f) = f − 1, ℓ'_1 ≡ 1, "
-               "β₁ = 0, at the moment vector with zero scores, f_10 = 1 and every other moment 0, (3)'s hypotheses "
-               "hold at p = 1 and PerpRel fails (step-2 determinant −¼). Open: a configuration whose corner "
-               "relation holds near the limit moments."),
+               "A_2p − Σ γ_p' A_2p' is a combination of A_10 and the V_0q); (4) (3)'s hypotheses are satisfiable at "
+               "a moment vector (not shown at the limit moments) and StructRel is strictly wider than PerpRel "
+               "pointwise: S = d = 2, standard-basis tokens, ℓ'_0(f) = f − 1, ℓ'_1 ≡ 1, β₁ = 0, at the moment vector "
+               "with zero scores, f_10 = 1 and every other moment 0, (3)'s hypotheses hold at p = 1 and PerpRel "
+               "fails (step-2 determinant −¼). At a limit in the corner StructRel generically holds on no "
+               "neighbourhood (⟨k_0, k_1⟩ = 0 is codimension one), the open case of `attention_adam_step2_limit`."),
     terms=(),
     lean_identity=f"""
 (∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (t : ℕ) (p : Fin S) (m : ℕ → ℝ), {_P}.Reg c →

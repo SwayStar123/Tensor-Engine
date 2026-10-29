@@ -1,4 +1,5 @@
-/- The β₁ = 0 corner of the step-2 relation is reached and is strictly wider than orthogonality (`corner_witness`).
+/- The hypotheses of `structRel_corner` are satisfiable at a moment vector (not shown at the limit moments), and
+   `StructRel` is strictly wider than `PerpRel` pointwise (`corner_witness`).
 
    `cornerCfg` is `wit2Cfg` without momentum. At the moment vector with zero scores (uniform causal attention),
    f_00 = 0 and f_10 = 1: k_0 = (−½, ½) and k_1 = (½, ½) are orthogonal, ⟨x_0, k_0⟩ = −½, and w = w_2,1 − x_0 =
@@ -40,7 +41,7 @@ lemma cornerMom_k (r : ℕ) (hr : r ≤ 1) : kTok cornerCfg (kapW cornerCfg corn
   rw [show kTok cornerCfg (kapW cornerCfg cornerMom r) = kTok wit2Cfg (kapW wit2Cfg cornerMom r) from rfl, wit2_kap,
     hf, cornerMom_P]
 
-/-- **The β₁ = 0 corner is reached, and `StructRel` is strictly wider than `PerpRel` there.** -/
+/-- **The corner hypotheses hold at a moment vector, where `StructRel` holds and `PerpRel` fails.** -/
 theorem corner_witness : ∃ (c : Cfg 2 2) (m : ℕ → ℝ), Reg c ∧ c.adam.β₁ = 0 ∧
     ∑ b, kTok c (kapW c m 0) b * kTok c (kapW c m 1) b = 0 ∧ ∑ b, c.x 0 b * kTok c (kapW c m 0) b ≠ 0 ∧
     (∃ γ : Fin 2 → ℝ, (∀ p', 1 ≤ p' → γ p' = 0) ∧

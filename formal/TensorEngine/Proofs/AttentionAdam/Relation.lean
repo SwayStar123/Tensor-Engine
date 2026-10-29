@@ -73,22 +73,13 @@ lemma evt_eq (hc : Reg c) (m : ℕ → ℝ) (t : ℕ) (y : ℕ → ℝ) (a : Fin
   exact (integral_tok T (fun i : Option (Fin t) => i.elim (kTok c a) fun r => kTok c (kapW c m r)) f hf).symm
 
 variable (c) in
-/-- `evt` reads κ_r for r < t only. -/
-lemma evt_congr {m m' : ℕ → ℝ} {t : ℕ} (h : ∀ r < t, kapW c m r = kapW c m' r) (y : ℕ → ℝ) (a : Fin S → ℝ) :
-    evt c m t y a = evt c m' t y a := by
+/-- `evt` reads κ_r and y_r for r < t only. -/
+lemma evt_congr {m m' : ℕ → ℝ} {t : ℕ} {y y' : ℕ → ℝ} (hκ : ∀ r < t, kapW c m r = kapW c m' r)
+    (hy : ∀ r < t, y r = y' r) (a : Fin S → ℝ) : evt c m t y a = evt c m' t y' a := by
   unfold evt
   refine integral_congr_ae (Filter.Eventually.of_forall fun g => congrArg (· * _) (sum_congr rfl fun s _ => ?_))
   refine congrArg _ (funext fun r => ?_)
-  rw [h r (lt_of_lt_of_le r.isLt s.isLt)]
-
-variable (c) in
-/-- `evt` reads y_r for r < t only. -/
-lemma evt_hist {m : ℕ → ℝ} {t : ℕ} {y y' : ℕ → ℝ} (h : ∀ r < t, y r = y' r) (a : Fin S → ℝ) :
-    evt c m t y a = evt c m t y' a := by
-  unfold evt
-  refine integral_congr_ae (Filter.Eventually.of_forall fun g => congrArg (· * _) (sum_congr rfl fun s _ => ?_))
-  refine congrArg _ (funext fun r => ?_)
-  rw [h r (lt_of_lt_of_le r.isLt s.isLt)]
+  rw [hκ r (lt_of_lt_of_le r.isLt s.isLt), hy r (lt_of_lt_of_le r.isLt s.isLt)]
 
 /-- **The W_V events average out along directions orthogonal to every k_r**. -/
 lemma evt_perp (hc : Reg c) {m : ℕ → ℝ} {t : ℕ} {a : Fin S → ℝ}
@@ -124,7 +115,7 @@ lemma structRel_congr {t : ℕ} {p : Fin S} {m m' : ℕ → ℝ} (h : Agree (bas
     StructRel c t p m ↔ StructRel c t p m' := by
   have hA : ∀ t' ≤ t, attnW (S := S) (d := d) m t' = attnW m' t' := fun t' ht' => attnW_congr h (by omega)
   have hE : ∀ t' ≤ t, ∀ y a, evt c m t' y a = evt c m' t' y a := fun t' ht' y a =>
-    evt_congr c (fun r hr => kapW_congr c h (by omega)) y a
+    evt_congr c (fun r hr => kapW_congr c h (by omega)) (fun _ _ => rfl) a
   have hS : ∀ (δ : ℕ → Fin S → ℝ) y, ∑ t' : Fin t, evt c m t' y (fun q => ∑ p', δ t' p' * attnW (d := d) m t' p' q)
       = ∑ t' : Fin t, evt c m' t' y (fun q => ∑ p', δ t' p' * attnW (d := d) m' t' p' q) := fun δ y =>
     sum_congr rfl fun t' _ => by rw [hA t' t'.isLt.le, hE t' t'.isLt.le]
@@ -149,15 +140,14 @@ lemma gVR_ideal (r : ℕ) (q : Fin S) :
   simp only [gVR, gAR, fR, pR, scR, z_sc, z_fm, kapW, attnW, sum_mul]
   exact sum_congr rfl fun p _ => by ring
 
-/-- **The W_V events read the tokens through the k_r**: for the history κ_r,q' y_r,
-    Σ_q a_q G_q,t = E[Σ_(s<t) adS(y_r (k_r·ξ))_(r ≤ s) (Σ_q a_q x_q)·ξ]. -/
-lemma sum_Ostar_fwd (hc : Reg c) (t : ℕ) (κ : ℕ → Fin S → ℝ) (y : ℕ → ℝ) (a : Fin S → ℝ) :
-    ∑ q, a q * Ostar c T (.fwd 2 q) t (fun k => κ (unflat k).1 (unflat k).2 * y (unflat k).1)
-      = ∫ ξ, (∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) => y r * cTok c T (κ r) ξ) * cTok c T a ξ
-        ∂(stdPi (K S d T)) := by
-  set x : Fin (t * S) → ℝ := fun k => κ (unflat k).1 (unflat k).2 * y (unflat k).1
+/-- **The W_V events read the tokens through the k_r**: the W_V events of the history κ_r,q' y_r at moments m,
+    against a, are `evt`. -/
+lemma sum_Ostar_evt (hc : Reg c) (t : ℕ) (y : ℕ → ℝ) (a : Fin S → ℝ) :
+    ∑ q, a q * Ostar c T (.fwd 2 q) t (fun k => kapW c m (unflat k).1 (unflat k).2 * y (unflat k).1)
+      = evt c m t y a := by
+  set x : Fin (t * S) → ℝ := fun k => kapW c m (unflat k).1 (unflat k).2 * y (unflat k).1
   set F : (Fin (K S d T) → ℝ) → ℝ := fun ξ => Uf c t (fun k => x k * hTok c T (unflat k).2 ξ)
-  have hFG : ∀ ξ, F ξ = ∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) => y r * cTok c T (κ r) ξ :=
+  have hFG : ∀ ξ, F ξ = ∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) => y r * cTok c T (kapW c m r) ξ :=
     fun ξ => by
       simp only [F, Uf, rankSMap, blockOf]
       refine sum_congr rfl fun s _ => congrArg _ (funext fun r => ?_)
@@ -167,19 +157,13 @@ lemma sum_Ostar_fwd (hc : Reg c) (t : ℕ) (κ : ℕ → Fin S → ℝ) (y : ℕ
   have hF : Plx F := LocPL.comp_pl (ψ := Uf c t) (Lψ := L) (pψ := 0) (fun x x' => by simpa using hL x x')
     (F := fun k _ ξ => x k * hTok c T (unflat k).2 ξ) fun k => (plx_const _).mul (plx_hTok c T _)
   have hsum : ∀ ξ, ∑ q, a q * hTok c T q ξ = cTok c T a ξ := fun ξ => by simpa using sum_hTok c T a 1 ξ
-  simp only [Ostar_fwd_t, ← integral_const_mul]
+  simp only [Ostar_fwd_t, ← integral_const_mul, evt_eq T hc]
   rw [← integral_finsetSum _ fun q _ => (integrable_mul_plx hF (plx_hTok c T q)).const_mul (a q)]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
   change ∑ q, a q * (F ξ * hTok c T q ξ) = (∑ s : Fin t, AdamMlp.adS c.adam fun r : Fin (s + 1) =>
-    y r * cTok c T (κ r) ξ) * cTok c T a ξ
+    y r * cTok c T (kapW c m r) ξ) * cTok c T a ξ
   rw [← hFG, ← hsum, mul_sum]
   exact sum_congr rfl fun q _ => by ring
-
-/-- The W_V events of the history κ_r,q' y_r at moments m are `evt`. -/
-lemma sum_Ostar_evt (hc : Reg c) (t : ℕ) (y : ℕ → ℝ) (a : Fin S → ℝ) :
-    ∑ q, a q * Ostar c T (.fwd 2 q) t (fun k => kapW c m (unflat k).1 (unflat k).2 * y (unflat k).1)
-      = evt c m t y a := by
-  rw [sum_Ostar_fwd T hc t (kapW c m) y a, evt_eq T hc]
 
 /-- **The step-t W_V events at moments m**: Σ_q a_q N_tq = `evt` along Y_r = v̂_r − η za_r. -/
 lemma sum_zf2_evt (hc : Reg c) (t : ℕ) (a : Fin S → ℝ) :

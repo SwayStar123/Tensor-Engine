@@ -14,8 +14,9 @@
    (`fo_rel`, `localRel_fo`). With S ≥ 2 a step-1 pivot vanishes (`step1_pivot_vanishes`), so the second branch is
    needed. The hypothesis holds when only position 0 carries loss (`limits_pos0`) and, for every loss, at T = 1 when
    ⟨x_0, k_0⟩ ≠ 0 (`limits_step1`). At T = 2 a use where `StructRel` fails at the limit moments has a nonzero pivot
-   (`pivot_fo2`), so the dichotomy reduces to: `StructRel` false at the limit or true near it (`limits_step2`),
-   including the β₁ = 0 corner where it relates A_2p to A_10 (`structRel_corner`, `corner_witness`). A nonzero
+   (`pivot_fo2`), so the dichotomy reduces to: `StructRel` false at the limit or true near it (`limits_step2`). The
+   β₁ = 0 corner (`structRel_corner`: ⟨k_0, k_1⟩ = 0 is codimension one) generically has `StructRel` at the limit
+   and on no neighbourhood, the open case. A nonzero
    step-2 determinant with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0 gives both (`limits_step2_det`), and on a two-position
    configuration with loss at both positions it reduces to f*_10 ≠ 0 (`limits_step2_wit2`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd

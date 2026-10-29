@@ -1,14 +1,10 @@
-/- The step-2 forward uses of W_O: nonzero pivots (`pivot_fo2`) and the step-2 relation (`perpRel_of_structRel_two`,
-   `structRel_corner`).
+/- The step-2 forward uses of W_O: nonzero pivots (`pivot_fo2`) and the step-2 relation.
 
-   The step-2 W_V event of a is E[(adS(Y_0 c_0) + adS(Y_0 c_0, Y_1 c_1)) w·ξ] with c_r = k_r·ξ and w = Σ_q a_q x_q
-   (`evt_two`). A zero pivot at (2, p) makes A_2p a fixed combination of the earlier inputs of its class at every
-   Gaussian row (`GenX.limit_span_of_pivot_zero`). Moving the G-vars v̂_0, v̂_1 of the transposed uses at steps 0 and
-   1 (nonzero pivots) sets Y_0 = y_0, Y_1 = y_1 and leaves the V_0q fixed; against the row with Y = 0 (no event) the
-   combination is the event identity of `StructRel c 2 p` at every history, so `pivot_fo2`. For β₁ > 0 or
-   ⟨k_0, k_1⟩ ≠ 0 and k_1 ≠ 0 the identity forces y_1 ↦ E[adS(y_0 c_0, y_1 c_1) w·ξ] constant, so w ⊥ k_0, k_1
-   (`newDir`): `StructRel` is `PerpRel`. At β₁ = 0 with k_0 ⊥ k_1 the second update is odd in c_1, so w ⊥ k_1 suffices
-   and A_2p − Σ γ_p' A_2p' is a combination of A_10 and the V_0q (`structRel_corner`). -/
+   A zero pivot at (2, p) makes A_2p a fixed combination of earlier inputs of its class at every Gaussian row
+   (`GenX.limit_span_of_pivot_zero`); moving the transposed G-vars v̂_0, v̂_1 sets the history to any y_0, y_1, and
+   against the zero history this is `StructRel c 2 p` (`pivot_fo2`). With (β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0) and k_1 ≠ 0,
+   `StructRel` is `PerpRel` (`newDir`); at β₁ = 0 with k_0 ⊥ k_1 the second update is odd in k_1·ξ, so w ⊥ k_1
+   suffices (`structRel_corner`). -/
 import TensorEngine.Proofs.AttentionAdam.NewDir
 import TensorEngine.Proofs.AttentionAdam.Relation
 
@@ -21,18 +17,6 @@ namespace TensorEngine.Programs.AttentionAdam.Prog
 open GenX Ops
 
 variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
-
-variable (T) in
-/-- The step-1 W_V event: the one-entry Adam term. -/
-lemma evt_one (hc : Reg c) (m : ℕ → ℝ) (y : ℕ → ℝ) (a : Fin S → ℝ) :
-    evt c m 1 y a = ∫ ζ, AdamMlp.adS c.adam (fun _ : Fin 1 => y 0 * cTok c T (kapW c m 0) ζ) * cTok c T a ζ
-      ∂(stdPi (K S d T)) := by
-  rw [evt_eq T hc]
-  refine integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_)
-  simp only [Fin.sum_univ_one]
-  congr 2
-  funext r
-  simp [Fin.fin_one_eq_zero r]
 
 variable (T) in
 /-- The step-2 W_V event: the one- and two-entry Adam terms. -/
@@ -118,15 +102,8 @@ theorem pivot_fo2 (hc : Reg c) (hη : c.adam.η ≠ 0) {p : Fin S} (hK : idx (.f
   have hN : ∀ t' ≤ 2, ∀ y0 σ (a : Fin S → ℝ),
       ∑ q, a q * Z (ξ y0 σ) (idx (.zf 2 t' q : Slot S d)) = evt c M t' (Yv y0 σ) a := by
     intro t' ht' y0 σ a
-    rw [← sum_Ostar_evt T hc]
-    refine sum_congr rfl fun q _ => congrArg _ ?_
-    simp only [Z]
-    rw [z_zf]
-    congr 1
-    funext k
-    simp only [oHist, lft_two, gVR_ideal, Yv]
-    congr 1
-    obtain ⟨r, hr⟩ := (unflat k).1
+    rw [sum_zf2_evt T hc]
+    refine evt_congr c (fun _ _ => rfl) (fun r hr => ?_) a
     have hr2 : r < 2 := by omega
     interval_cases r
     · exact hY0 y0 σ
@@ -219,8 +196,7 @@ theorem pivot_fo2 (hc : Reg c) (hη : c.adam.η ≠ 0) {p : Fin S} (hK : idx (.f
   refine hrel ⟨γ, fun p' hp' => by simp only [γ, not_lt.2 hp', ↓reduceIte], δ, fun y => ?_⟩
   have hyv : ∀ t' ≤ 2, ∀ a, evt c (mStar c T (Ostar c T)) t' y a = evt c M t' (Yv (y 0) (y 1)) a :=
     fun t' ht' a => by
-      rw [evt_congr c (fun r hr => (hκ r (by omega)).symm)]
-      refine evt_hist c (fun r hr => ?_) a
+      refine evt_congr c (fun r hr => (hκ r (by omega)).symm) (fun r hr => ?_) a
       have hr2 : r < 2 := by omega
       interval_cases r <;> simp [Yv]
   rw [← hP 2 le_rfl, hyv 2 le_rfl]
@@ -247,11 +223,15 @@ lemma sum_evt_two (hc : Reg c) (m : ℕ → ℝ) (y : ℕ → ℝ) (δ : ℕ →
     ∑ t' : Fin 2, evt c m t' y (fun q => ∑ p', δ t' p' * attnW (d := d) m t' p' q)
       = ∫ ζ, AdamMlp.adS c.adam (fun _ : Fin 1 => y 0 * cTok c T (kapW c m 0) ζ)
         * cTok c T (fun q => ∑ p', δ 1 p' * attnW (d := d) m 1 p' q) ζ ∂(stdPi (K S d T)) := by
-  simp only [Fin.sum_univ_two, Fin.val_zero, Fin.val_one, evt_one T hc]
-  simp [evt]
+  rw [Fin.sum_univ_two, Fin.val_zero, Fin.val_one, show evt c m 0 y _ = 0 by simp [evt], zero_add, evt_eq T hc]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_)
+  simp only [Fin.sum_univ_one]
+  congr 2
+  funext r
+  simp [Fin.fin_one_eq_zero r]
 
-/-- **Outside the β₁ = 0 corner the step-2 relation is the orthogonality relation**: for 0 ≤ β₁ < 1 with β₁ > 0
-    or ⟨k_0, k_1⟩ ≠ 0, and k_1 ≠ 0 at m, `StructRel c 2 p m` gives `PerpRel c 2 p m` (`newDir`). -/
+/-- **Outside the β₁ = 0 corner the step-2 relation is the orthogonality relation**: for 0 ≤ β₁ < 1,
+    (β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0) and k_1 ≠ 0 at m, `StructRel c 2 p m` gives `PerpRel c 2 p m` (`newDir`). -/
 theorem perpRel_of_structRel_two (hc : Reg c) (hb0 : 0 ≤ c.adam.β₁) (hb1 : c.adam.β₁ < 1) {p : Fin S}
     {m : ℕ → ℝ} (hβk : 0 < c.adam.β₁ ∨ ∑ b, kTok c (kapW c m 0) b * kTok c (kapW c m 1) b ≠ 0)
     (hk1 : kTok c (kapW c m 1) ≠ 0) (h : StructRel c 2 p m) : PerpRel c 2 p m := by
