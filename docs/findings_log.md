@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — The alpha-half O(lr^2) term is the normalisation's chord; the kink matches exact finite-width steps
+
+Refines 2026-10-28 "The alpha-half lr non-linearity is a |lr| kink from ReLU mask flips". An exact finite-width sign
+step (`sign_step_movements`, sharing no code with the recursion) gives the kink k at L = 2–4 within 1.1 SE of the
+recursion for n ≥ 512 (n = 256 at L = 4: −2.4 SE after the SE's measured 13% understatement). The O(λ²) term is
+j = −(3/8)·slope² + j_flip + j_x: the chord of the final normalisation (exact once the tangent displacement is linear
+in λ) dominates; j_flip (+0.03 to +0.54, heuristic Z-dot, including an even mean-relu shift the |λ| analysis missed)
+and the measured flip-free remainder j_x (−0.1 to −0.6 where width-extrapolated) nearly cancel. With j, r0 at
+λ = 0.05 agrees within 1.4 SE at all seven depths (k alone: 4–6 SE off), up to omitted terms of 1–2 SE each; the check
+confirms k and the chord, not the j_flip / j_x split. The RMS part of the O(1/n) offset follows a layer-local delta
+method for the tangent terms; the gradient term is 7–10% low (open).
+
 ## 2026-10-29 — Init transport constants are tight enough to read; width-uniform at stream eps > 0 too
 
 Refines 2026-10-28 "Init transport is proved at fixed width with explicit constants". Under the W_b flip μ₂ and λ
