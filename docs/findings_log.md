@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Muon's FLAT premise fails wherever the counted rank grows at fixed B P
+
+At finite widths r = 8, 32 the participation ratio (sum s^2)^2 / sum s^4 of the matrix Newton–Schulz receives stays at
+~2-8 (below the rank cap t B P), with slope 0.0-0.2 in r, for every matrix whose counted rank min(R, fan_in, fan_out)
+grows: MLP W_h1 (rank "full"), the MoE's expert and shared matrices, the grouped stack's W_q / W_block / W_o, the
+grouped heads' W_o. Flat Gaussian nulls at the same shapes read 1.0 +- 0.1; fixed counted ranks pass. This is the
+finite-width face of the W_h1 update-row disagreement (engine n^-1/2, limit n^-1): at fixed B P, `rank="full"`
+over-counts and `rank="auto"` (R = uses) is the matching declaration.
+
 ## 2026-10-25 — The tied head's qk-norm init gradient has an r^0 Stein term through the final norm
 
 The tied model's `k_norm` step-1 slope (r^-0.35 +- 0.06; untied -0.49) is pre-asymptotic, not damping. Derived: each
@@ -26,13 +35,19 @@ wrong here, so `damping` still calls these gains damped (todo item 5; pinned by 
 
 The robust rerun called a row noise when one run at N/4 particles had a 1.4x larger coefficient. A real term can be
 random over seeds (LoRA's kept A x fluctuation), so a single pair is no test: the recorded LoRA SGD noise verdicts
-(`delta` of `y`, `W_out`, steps 1-2) are false alarms and agree on re-run. Its replacement (`nulltest.particle_dominated`)
-raises at most one alarm in 6 independent 16-pair runs of that case, fires on the dropout logits' fresh-mask residue in 6
-of 12 input draws (`test_tp_limit`), and overrides agreeing rows too: an unresolved term is no evidence of agreement.
+(`delta` of `y`, `W_out`, steps 1-2) are false alarms and agree on re-run. Its replacement
+(`nulltest.particle_dominated`) raises no alarm in 3 independent 16-pair runs of that case (a smoke check: those rows
+lie far inside the null), fires on the dropout logits' fresh-mask residue in 27 of 60 independent draws, and overrides
+agreeing rows too: an unresolved term is no evidence of agreement. At the null's boundary on the shipped path (that
+residue plus a limit term theta = w/N, w/N by Richardson from 16-pair pools) the O(1/N^2) bias is negligible (u/N^2 < 1%
+of w/N; mean t -0.09 +- 0.14 over 80 trials) and the rate at nominal 0.05 is 5/80, but t is over-dispersed (sd 1.27-1.35
+against Student's 1.07, mostly the upper tail): the level at the per-row quantile ALPHA / (rows tested) is not measured.
+
 
 ## 2026-10-25 — Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags
 
-The shipped quintic keeps a flat rank-r spectrum (values r^-1/2) polar (`spectrum_status`) up to r ≈ 4.45e5 and
+The shipped quintic keeps a flat rank-r spectrum (values r^-1/2) in its polar band (`spectrum_status`: five
+iterations still lift values somewhat below a^-K) up to r ≈ 4.45e5 and
 maps it to a^K r^-1/2 (1 + c/r), c = (b/a)(a^(2K) - 1)/(a^2 - 1) ≈ -3.0e4, beyond (log-slope -1/2 within 2e-3 over
 r = 2.4e7–1e9); dense `orthogonalise` and the limit's `newton_schulz_core` run the same map. The crossover
 a^(2K) ≈ 2.35e5 is a rank, not an exponent: polar is asymptotically exact only with K >~ log r / (2 log a), so at
@@ -40,20 +55,22 @@ fixed K it is a finite-range premise. The default stays polar; `Orthogonal(branc
 (a^K G/||G||_F, same mu and eps, lr larger by r^1/2, fixed counted rank polar). It needs a derived diffuse input law:
 a frame caps the gradient's rank, and a shared mean gives a direction with a Theta(1) share of ||G||_F^2, which the
 quintic lifts and an lr r^1/2 larger would blow up. Every grown matrix of the shipped MLP and transformer reads a
-frame or a mean, so the branch is refused there. On a dense tanh MLP (diffuse) it derives, and against the
+frame or a mean, so the branch is refused there (a generic `Transform.input_law`, checked by
+`capture.certificates`). On a dense tanh MLP (diffuse) it derives, and against the
 finite-rank TP limit the next layer's input grows like r^1/2.
 
-In the TP limit (B P <= 16) every first-step Muon gradient of the MLP and the MoE is polar, as the engine states. In
-the grouped stack, the per-head blocks and the fixed batched blocks the spectrum decays: one or two of ~10 values lie below a^-K already at
-step 1. From step 2 the momentum history over the same batch adds directions at 1e-6–1e-4 of the leading ones,
-below a^-K, so the per-direction polar premise fails there; they carry ~0.3% of the MLP hidden update's energy
+In the TP limit (B P <= 16) every first-step Muon gradient of the MLP and the MoE is polar, as the engine states. In the
+grouped stack, the per-head blocks and the fixed batched blocks the spectrum decays: one or two of ~10 values lie below
+a^-K already at step 1. From step 2 the momentum history over the same batch adds directions at 1e-6–1e-4 of the leading
+ones, below a^-K, so the per-direction polar premise fails there; they carry ~0.3% of the MLP hidden update's energy
 (bounded by a^(2K) times their gradient energy). Every update is flat over its values >= 7/2500.
+
 
 After t steps the filtered gradient has rank <= t B P (reached with fresh orthonormal directions), but at momentum
 0.95 its geometric weights lift only k* lags, independent of t and width and falling strictly with B P: 102 at
 B P = 1, 88 at 4, 75 at 16. So `rank="auto"`'s R = uses is right as an exponent, with a large constant: with fresh
 data a step lifts ~k* B P directions, so the switch to full rank comes at B P ~ width / k*. Slow memory
-(k* ~ 1/(1 - momentum)) is rejected.
+(k* ~ 1/(1 - momentum)) is rejected for every counted rank, explicit or `auto`, since R counts one step.
 
 ## 2026-10-25 — Growing-output CLT terms need per-source output axes, and their base correlation
 

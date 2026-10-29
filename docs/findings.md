@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Muon's FLAT premise fails wherever the counted rank grows at fixed B P](findings_log.md#2026-10-29--muons-flat-premise-fails-wherever-the-counted-rank-grows-at-fixed-b-p)
 - [The tied head's qk-norm init gradient has an r^0 Stein term through the final norm](findings_log.md#2026-10-25--the-tied-heads-qk-norm-init-gradient-has-an-r0-stein-term-through-the-final-norm)
 - [The 1.4x noise cutoff called real seed-random terms noise](findings_log.md#2026-10-25--the-14x-noise-cutoff-called-real-seed-random-terms-noise)
 - [Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags](findings_log.md#2026-10-25--muons-newtonschulz-crossover-is-an-absolute-rank-momentum-lifts-a-bounded-number-of-lags)

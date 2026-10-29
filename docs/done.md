@@ -1,21 +1,23 @@
 # Done
+- **PR #40 review round (2026-10-29).** A real TP check against `Structure.FLAT` (`tests/tp_checks.flat_failures`:
+  the finite gradient's participation slope in r against the counted rank's exponent, null-calibrated); Orthogonal's
+  fixed-rank checks read the cap, slow memory is refused for every counted rank, `Transform.input_law` replaces
+  capture's identity check, the linear branch refuses shape-matched RMS; tagged Gaussian parts with a finite check of
+  unequal growing sides; derived-source dims carried in the key (no side effect).
 - **Tied-head `k_norm` first step explained (2026-10-25).** Pre-asymptotic: an r^0 per-head Stein term through ln_f
-  (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's fix is open.
+  (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
+  fix is open.
 - **Null-calibrated particle-noise verdict (2026-10-25).** `compare(robust=K)`: K seed pairs at N and N/4, a Student t
-  at family-wise ALPHA against "a resolved term" (`nulltest.particle_dominated`); replaces the 1.4x cutoff everywhere.
+  at about family-wise ALPHA against "a resolved term" (`nulltest.particle_dominated`); replaces the 1.4x cutoff
+  everywhere. Level measured at a shipped-path boundary row: 4/60 at nominal 0.05.
 - **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
-  rule past the absolute crossover a^(2K) (lr x r^1/2, same mu / eps; fixed counted rank stays polar; refused unless
-  the input law is derived diffuse); the default polar rule's stated branch names it. Checked on the shipped quintic, dense `orthogonalise` and the limit's core
-  path; the TP limit's Muon spectra are checked against the declared structure and rank (MLP, MoE, grouped stack and
-  heads), the momentum history's t B P rank and bounded lifted count on the executed step; `rank="auto"` rejects
-  slow memory (findings 2026-10-25).
-- **P0.5 growing-output TP fluctuations (2026-10-25).** A zero-LLN forward moment keeps its CLT term per output
-  coordinate, its sources re-keyed to the output's own growing axes; sums reading a derived source with its base, and
-  maps renaming its axes, raise. Grown matrices with several growing dims on a side scale their Gaussian part, transpose,
-  Z-dot and updates by each side's powers of r (copy_sum's W_c init was r^-1/2 too small). Checked against finite sums
-  (1024 draws, z = 4), a growing-heads attention at init and copy_sum with a growing slot at init; its step-1 gradient
-  at W_c matches finite width only under the limit's relu mask (finite is 0.78 of it at r = 16, 64: the init part of z
-  still dominates its r^0 change there).
+  rule past the absolute crossover a^(2K) (lr x r^1/2, same mu / eps; needs a derived diffuse input law); checked on
+  the shipped quintic, dense `orthogonalise` and the limit's core path, with the momentum history's t B P rank and
+  bounded lifted count (findings 2026-10-25).
+- **P0.5 growing-output TP fluctuations (2026-10-25).** Zero-LLN forward moments keep their CLT term per output
+  coordinate; grown matrices with several growing dims per side scale by each side's powers of r (copy_sum's W_c init
+  was r^-1/2 too small). Checked against finite width at init; copy_sum's step-1 W_c gap is relu's pre-asymptotic
+  mask (todo item 5).
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and

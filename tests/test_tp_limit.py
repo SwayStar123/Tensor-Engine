@@ -552,7 +552,7 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     derived diffuse law it derives, but the limit's finite-rank update is polar, so its lr, larger by r^1/2, makes
     the next layer's input grow like r^1/2 at the first step."""
     linear = Chain(Orthogonal(branch="linear"), "muon")
-    with pytest.raises(DerivationError, match="'W_h1'.*diffuse input law, not frame"):
+    with pytest.raises(DerivationError, match="'W_h1'.*needs a derived diffuse input law, the graph gives frame"):
         derive_for(mlp(depth=2), linear)
     graph = dense_tanh_mlp()
     d = derive_for(graph, linear, init_independent_of=("depth",))

@@ -174,24 +174,30 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
      `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` and the regime follows from min(R, fan_in, fan_out).
      ((a) decided 2026-10-23: the default stays "full".) (c), (d) and the TP check against `Structure.FLAT` are done
-     (2026-10-25, `docs/done.md`). Open:
+     (`docs/done.md`; FLAT fails wherever the counted rank grows at the tests' fixed B P, findings 2026-10-29). Open:
+     - a TP test where B P grows with width, so FLAT can hold with a growing counted rank;
      - the per-direction polar premise fails in the TP limit (findings 2026-10-25: grouped blocks from step 1, every
        graph from step 2): derive whether a sub-a^-K tier can change an exponent (in the limit it carries a constant
        share of the update);
-     - `rank="auto"` with slow memory is rejected: the lifted count grows like 1 / (1 - momentum), whose exponent
-       `resolved` does not have (it comes from the memory clocks in `parameterize`);
+     - slow memory is rejected for every counted rank (`"one"`, a Mono, `"auto"`; `"full"` is saturated): R counts
+       one step's directions and the lifted count grows like 1 / (1 - momentum), an exponent of the memory clocks in
+       `parameterize`;
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
        no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
-       K >~ log r / (2 log a));
+       K >~ log r / (2 log a)); `UnitRMS(by="shape")` refuses it (executed polar below a^(2K));
    - r^-1/2 fluctuation corrections after init: zero-LLN forward moments keep their CLT term for growing outputs too
      (2026-10-25, `Layout.collapsed`). Open: a nonzero LLN moment's own relative correction (dropped); a sum reading a
-     derived source with its base (sum_i Y_i^2 through S x S@i) or a map renaming its axes raises (the correlation is
-     not carried; base sources silently lose renamed axes); backward and update CLT terms still drop all parity
-     (`{}`); zero means parity cannot see are read as the LLN; the Z-dot shifts for unequal growing sides are derived,
-     not yet exercised by a test; attention with both heads and head_dim growing now raises in its backward pass
+     derived source with its base (sum_i Y_i^2 through S x S@i) or a map renaming a derived source's axes raises (the
+     correlation is not carried); base sources are matched to axes by dim name, unchecked: after growing-heads
+     attention's `merge` every d_model source reads as varying along the merged coordinates (right for W_q/k/v only
+     because their input dim is d_model; upstream d_model-only sources could give a wrong zero), and its VJP drops them
+     along heads (a sampled mean); raising breaks every growing-heads transformer, the fix is per-node renaming of
+     sources through fixed maps; backward and update CLT terms still drop all parity (`{}`); zero means parity cannot
+     see are read as the LLN; for unequal growing sides W^T's Gaussian part and the forward Z-dot are checked at finite
+     width, W^T's Z-dot (2 skew) is not; attention with both heads and head_dim growing now raises in its backward pass
      (dq = ds_h k_hd reads W_q and W_q@heads); copy_sum with a growing slot matches finite width at step 1 only under
-     the limit's relu mask (`test_growing_slot_step_one_relu_mask_is_pre_asymptotic`: r^-1/2 init part dominating
-     an r^0 change, with no Taylor correction for a nonsmooth map; measured SGD 0.78, Adam ~0.86, SGD pinned);
+     the limit's relu mask (`test_growing_slot_step_one_relu_mask_is_pre_asymptotic`: r^-1/2 init part dominating an r^0
+     change, with no Taylor correction for a nonsmooth map; measured SGD 0.78, Adam ~0.86, SGD pinned);
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
@@ -201,7 +207,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        with a coherent radial cotangent (output read by an init-coherent contraction, e.g. a tied head) adds to a
        broadcast gain's init gradient (findings 2026-10-25; derived; measured Theta(1) relative in width, ~L^-2 in the
        coherent / incoherent ratio over depth, not derived). Derive the exponent in the general rule; then
-       `test_tied_qk_norm_damping_pins_the_init_reading_defect` changes;
+       `test_tied_qk_norm_damping_pins_the_init_reading_defect` changes (and the onset assertion in
+       `test_tied_head_logits_are_order_one_at_init`);
      - TP tests run at virtual 64 for cost; a per-copy mean of ~0.1 sd sits near that null-test floor and is detected
        by chance (findings 2026-10-25). Other virtual-64 verdicts are not audited for such weak means;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
@@ -227,10 +234,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and the executed positive-epsilon row residual still needs a growing-axis scale;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
-     - the particle-noise verdict is null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25). Open: a
-       distribution-free bound at few pairs (it rests on a Gaussian approximation and neglects O(1/N^2)); power ~1/2 on a
-       weak residue at 16 pairs; re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of
-       7-minute runs);
+     - the particle-noise verdict is approximately null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25):
+       at a shipped-path boundary row (16 pairs) 4/60 at nominal 0.05, but t is wider than Student's (sd 1.35 vs 1.07).
+       Open: the level at the per-row quantile ALPHA / (rows tested) ~ 1e-3; a distribution-free bound at few pairs;
+       power 27/60 on the weak dropout residue at 16 pairs; re-run the tied transformers' `unembed` step-2 rows
+       (`STALE_NOISE`, 16 pairs of 7-minute runs);
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
        re-measure the DeepSeek replicas;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
