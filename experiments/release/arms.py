@@ -22,6 +22,7 @@ from tensor_engine import (
     parameterize,
     trace,
 )
+from tensor_engine.frontend import original_parameter_name
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.validate import module_conformance
 
@@ -102,6 +103,7 @@ def make_groups(cfg, model, info):
         base_weight_decay=cfg.weight_decay,
         base_betas=tuple(cfg.betas),
     )
+    _require_adamw_executes_rules(traced, rules, model, groups)
     roles = engine_roles(traced, rules)
     unknown = set(cfg.role_lr) - set(ROLES)
     if unknown:
@@ -118,6 +120,24 @@ def make_groups(cfg, model, info):
         for group in groups
     ]
     return groups
+
+
+def _require_adamw_executes_rules(traced, rules, model, groups):
+    """Fail where torch's AdamW would silently drop a rule: an engine transform, sphere or gradient-coupled L2, a norm
+    ball (max_norm), a parameter without a group (frozen engine rule) or a group missing an AdamW hyperparameter."""
+    not_plain = sorted(name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step)
+    balls = sorted(name for name, param in traced.graph.params.items() if param.ball is not None)
+    if not_plain or balls:
+        raise ValueError(f"AdamW cannot execute the engine rules of {not_plain} (transform, sphere or coupled L2) "
+                         f"or the norm balls of {balls}: use EngineOptimizer")
+    ungrouped = sorted({original_parameter_name(name) for name, p in model.named_parameters() if p.requires_grad}
+                       - {group["name"] for group in groups})
+    if ungrouped:
+        raise ValueError(f"trainable parameters without an engine group would never be updated: {ungrouped}")
+    incomplete = sorted(group["name"] for group in groups
+                        if not {"lr", "betas", "eps", "weight_decay"} <= group.keys())
+    if incomplete:
+        raise ValueError(f"engine groups missing an AdamW hyperparameter (torch would default it): {incomplete}")
 
 
 def build(cfg):
@@ -248,11 +268,7 @@ def _cached_engine(key, gauge):
     if derivation.issues:
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
-    rules = parameterize(
-        derivation, ADAM, gauge_object,
-        training=TrainingScale.weak_force(*sorted({axis for exposure in parameter_exposures(traced.graph).values()
-                                                   for axis in exposure.scale.axes})),
-    )
+    rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced))
     for name, rule in rules.items():
         for coefficient in (
             "lr",
@@ -264,6 +280,12 @@ def _cached_engine(key, gauge):
             if isinstance(getattr(rule, coefficient), Undetermined):
                 raise RuntimeError(f"{name}: {coefficient} is undetermined")
     return traced, derivation, rules
+
+
+def engine_training(traced):
+    """The batch / duration assumptions the engine arm derives its coefficients under."""
+    axes = {axis for exposure in parameter_exposures(traced.graph).values() for axis in exposure.scale.axes}
+    return TrainingScale.weak_force(*sorted(axes))
 
 
 def engine_roles(traced, rules):

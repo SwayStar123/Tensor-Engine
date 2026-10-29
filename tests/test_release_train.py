@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import os
@@ -26,7 +27,7 @@ from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
-from tensor_engine import ADAM, derive_for, trace
+from tensor_engine import ADAM, derive_for, lint, trace
 
 
 TINY_DIMS = {
@@ -628,3 +629,39 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
     long = json.loads((tmp_path / "runs" / "long" / "final.json").read_text())
     assert short["tokens_per_s"] is None and short["mfu"] is None    # no step has followed the warm-up yet
     assert long["tokens_per_s"] > 0 and long["mfu"] > 0
+
+
+# (kind, parameters) -> why `lint` may report it on the engine arm; every other finding fails. Smoke dims (the release
+# dims trace needs > 10 GB and minutes): the traced graph's structure, not its sizes, is what lint reads.
+EXPECTED_LINT = {}      # the DeepSeek indexer is live through `keymask.objective` (its KL loss), so nothing is dead
+
+
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_engine_arm_lint_has_no_unexpected_findings(tmp_path, arch):
+    cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
+    traced, derivation, _ = arms._engine(cfg)
+    findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
+    unexpected = [finding for finding in findings if (finding.kind, finding.params) not in EXPECTED_LINT]
+    assert not unexpected, "\n".join(map(str, unexpected))
+    assert derivation.issues == []
+
+
+@pytest.mark.parametrize("tamper", ["not_plain", "ungrouped", "ball"])
+def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
+    cfg, _ = _tiny_config(tmp_path, f"drop-{tamper}", "llama")
+    model = construct(cfg)
+    info = initialize(cfg, model)
+    name = next(iter(info["rules"]))
+    if tamper == "not_plain":
+        info["rules"] = {**info["rules"], name: replace(info["rules"][name], plain_step=False)}
+        expected = "cannot execute"
+    elif tamper == "ungrouped":
+        info["rules"] = {**info["rules"], name: replace(info["rules"][name], lr=None)}
+        expected = "never be updated"
+    else:
+        info["traced"] = replace(info["traced"], graph=copy.copy(info["traced"].graph))
+        param = info["traced"].graph.params[name] = copy.copy(info["traced"].graph.params[name])
+        param.ball = object()
+        expected = "norm balls"
+    with pytest.raises(ValueError, match=expected):
+        arms.make_groups(cfg, model, info)
