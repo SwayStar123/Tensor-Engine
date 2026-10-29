@@ -9,14 +9,13 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import Structure
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.newton_schulz import newton_schulz_polynomial
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
-from tensor_engine.tp import BASE_EPS
+from tensor_engine.tp import BASE_EPS, finite
 from tensor_engine.tp.compare import compare
 from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.finite import finite_trace, rms
@@ -28,7 +27,8 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from .tp_checks import GAIN, LOWER, UPPER, assert_muon_spectra, limit_vs_finite, linear_cubic, record_muon
+from .tp_checks import (GAIN, LOWER, UPPER, assert_muon_spectra, flat_failures, limit_vs_finite, linear_cubic,
+                        log_slope, participation, record_muon)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_zero_readout, unit)
 
@@ -473,24 +473,30 @@ def test_shared_qk_scores_are_order_one_at_init():
 
 @pytest.mark.parametrize("rank", ["full", Mono(), "one"], ids=["full", "fixed", "one"])
 def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
-    """At a fixed batch (B P = 4 outer products per step) the limit's Muon update is flat over a finite rank: at step t
-    the hidden matrix orthogonalises its whole momentum history, t B P terms (its algebraic rank bound), and every
-    update is flat over its counted directions (`assert_muon_spectra`). Each option's counted rank min(R, fan_in,
-    fan_out) agrees with that finite rank where it is fixed (ALIGNED for "one"); "full" counts min(fan_in, fan_out) = n
-    instead, which is exactly the hidden update's entry row at both steps: engine n^-1/2 against the limit's n^-1."""
+    """At a fixed batch (B P = 4 outer products per step) the hidden matrix orthogonalises its whole momentum history,
+    t B P terms (its algebraic rank bound), at every width. Each option's counted rank min(R, fan_in, fan_out) is fixed
+    except "full"'s n for the hidden matrix: there `Structure.FLAT` fails (`flat_failures`: the finite gradient's
+    participation does not grow with r), and the hidden update's entry row disagrees at both steps (engine n^-1/2,
+    limit n^-1, the rank-one entry)."""
     from tensor_engine.exponents import ONE
     opt = MUON if rank == "full" else Chain(Orthogonal(rank=rank), "muon")
     record = record_muon(monkeypatch)
     graph = mlp(depth=2)
     bad = _bad(_verdicts(graph, opt, MLP_BASE))
-    assert assert_muon_spectra(record, 2) == set()
+    assert assert_muon_spectra(record, 2)[1] == set()
     hidden = [c for c in record.calls if c.kind == "grown"]
     assert hidden and all(c.terms == c.step * TOKENS.numel() for c in hidden)
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    rules = parameterize(d, opt)
+    for r in (8, 32):
+        for seed in range(3):
+            finite.finite_trace(graph, d, rules, opt, MLP_BASE, {"width": float(r)}, TOKENS, TARGETS, 2, base_lr=0.02,
+                                seed=seed)
+    assert set(flat_failures(record, graph, opt)) == ({("W_h1", 1), ("W_h1", 2)} if rank == "full" else set())
     geometry = param_geometry(graph)
     expected = set()
     for name in ("W_in", "W_h1", "W_out"):
         transform = opt.transform_for(graph.params[name], geometry[name])
-        assert transform.structure == (Structure.ALIGNED if rank == "one" else Structure.FLAT)
         counted = transform.counted(geometry[name].read_fan_in, geometry[name].fan_out)
         if counted != ONE:      # the limit's update entry is the rank-one one, 1/sqrt(fan_in fan_out) = n^-1
             expected |= {("update", name, step, Fraction(-1) + (counted / 2).get("width"), Fraction(-1))
@@ -498,6 +504,32 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     assert {(r.quantity, r.name, r.step, r.engine, r.tp) for r in bad} == expected
     assert expected == ({("update", "W_h1", step, Fraction(-1, 2), Fraction(-1)) for step in (1, 2)}
                         if rank == "full" else set())
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_participation_slope_reads_the_flat_null(seed):
+    """`flat_failures`' statistic on flat spectra at its MLP operating shapes (n = 16 r at r = 8, 32): an n x n
+    Gaussian (participation ~ n/2, exponent 1), a rank-8 product (t B P at step 2) and an 8 x n Gaussian (exponent 0)
+    each read their exponent within 0.1, far inside the 1/2 the check allows."""
+    gen = torch.Generator().manual_seed(seed)
+    nulls = [(1, lambda n: torch.randn(n, n, generator=gen)),
+             (0, lambda n: torch.randn(n, 8, generator=gen) @ torch.randn(8, n, generator=gen)),
+             (0, lambda n: torch.randn(8, n, generator=gen))]
+    for exponent, draw in nulls:
+        slope = log_slope([participation(draw(16 * 8))], [participation(draw(16 * 32))], (8, 32))
+        assert abs(slope - exponent) < 0.1, (exponent, slope)
+
+
+def test_momentum_history_breaks_the_per_direction_polar_premise_from_step_two(monkeypatch):
+    """Every first-step Muon gradient of the MLP's limit is polar (`spectrum_status`); from step 2 the momentum history
+    over the same batch adds directions below a^-K (findings 2026-10-25), so `ORTHOGONAL_SATURATED_BRANCH`'s
+    per-direction premise fails for the hidden (grown) and the one-growing-side (explicit) matrices. Pinned."""
+    record = record_muon(monkeypatch)
+    graph = mlp(depth=2)
+    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    LimitModel(graph, d, parameterize(d, MUON), MUON, MLP_BASE, base_lr=0.02, virtual=64, sample=256).train(
+        TOKENS, TARGETS, 2)
+    assert assert_muon_spectra(record, 2) == {1: set(), 2: {"grown", "explicit"}}
 
 
 def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit():

@@ -16,7 +16,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 
-from .tp_checks import assert_engine_polar, assert_muon_spectra, limit_vs_finite, record_muon
+from .tp_checks import assert_engine_polar, assert_muon_spectra, flat_failures, limit_vs_finite, record_muon
 from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import grouped_heads, lerp_offset, shared_kv_attention
 
@@ -796,15 +796,18 @@ def test_dropout_limit(per):
 
 # ----- routing and stacks of matrices -----------------------------------------------------------------------------------
 
-def _check_muon(optimizer, record, graph, first_step_not_polar=frozenset()):
-    """``first_step_not_polar``: the kinds of matrix whose first-step gradient spectrum already decays below a^-K (a
-    stack member's, a head block's, a fixed block's: one or two of its values); the limit's rank is finite, so no
-    exponent moves."""
+def _check_muon(optimizer, record, graph, not_polar, not_flat):
+    """``not_polar``: per step, the kinds of matrix with a gradient value below a^-K (`assert_muon_spectra`): from
+    step 2 the momentum history's weak directions; at step 1 a stack member's, a head block's, a fixed block's decaying
+    spectrum. ``not_flat``: the parameters whose finite gradient's participation does not grow like their counted
+    rank (`flat_failures`, both steps): every matrix whose counted rank grows, since B P is fixed. The limit's rank is
+    finite, so no exponent of these tests moves."""
     if optimizer is MUON:
-        assert assert_muon_spectra(record, 2) == first_step_not_polar
+        assert assert_muon_spectra(record, 2) == not_polar
+        assert set(flat_failures(record, graph, MUON)) == {(name, t) for name in not_flat for t in (1, 2)}
         assert_engine_polar(derive_for(graph, MUON, init_independent_of=("depth",)))
     else:
-        assert record.calls == [] and record.skipped == []
+        assert record.calls == [] and record.skipped == [] and record.finite == {}
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
@@ -817,7 +820,8 @@ def test_moe_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     record = record_muon(monkeypatch)
     cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
-    _check_muon(optimizer, record, moe_block("sqrt_softplus", shared_act="softplus"))
+    _check_muon(optimizer, record, moe_block("sqrt_softplus", shared_act="softplus"),
+                {1: set(), 2: {"grown", "explicit"}}, {"W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down"})
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)
@@ -832,7 +836,8 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "heads": 3, "head_dim": 8, "merged": 24}
     record = record_muon(monkeypatch)
     cmp = limit_vs_finite(grouped_block(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
-    _check_muon(optimizer, record, grouped_block(), {"grown"})
+    _check_muon(optimizer, record, grouped_block(), {1: {"grown"}, 2: {"grown", "explicit"}},
+                {"W_q", "W_block", "W_o"})
     assert_matches(cmp, 32, at_least=6)
 
 
@@ -846,7 +851,8 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
     record = record_muon(monkeypatch)
     cmp = limit_vs_finite(grouped_heads(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
-    _check_muon(optimizer, record, grouped_heads(), {"member", "dense"})
+    _check_muon(optimizer, record, grouped_heads(), {1: {"member", "dense"},
+                                                     2: {"member", "dense", "grown", "explicit"}}, {"W_o"})
     assert_matches(cmp, 32, at_least=4)
 
 

@@ -295,9 +295,9 @@ def test_momentum_history_rank_and_its_lifted_count():
     """After t steps the executed Nesterov-filtered gradient of B P outer products per step has rank t B P (fresh
     orthonormal directions reach the bound), but its geometric weights h_k (`momentum_filter`) lift only the lags
     with h_k / (||h|| sqrt(B P)) >= EDGE for sure and none with a^K times that below LOWER: the lifted count stops
-    growing at k* lags, independent of t, and k* falls strictly with B P. So `uses` needs no step count at a fixed
-    momentum."""
-    n, bp, steps = 256, 2, 128
+    growing at k* lags, independent of t. Executed at B P = 1 and 2 (k* falls from one to the other) and on the
+    polynomial at B P up to 64 (k* falls strictly). So `uses` needs no step count at a fixed momentum."""
+    n, steps = 256, 128
     transform = Orthogonal()
     filt = transform.momentum_filter(None)
 
@@ -307,21 +307,24 @@ def test_momentum_history_rank_and_its_lifted_count():
     gen = torch.Generator().manual_seed(3)
     left = torch.linalg.qr(torch.randn(n, n, generator=gen, dtype=D))[0]
     right = torch.linalg.qr(torch.randn(n, n, generator=gen, dtype=D))[0]
-    state, lifted = {}, {}
-    for t in range(1, steps + 1):
-        block = slice((t - 1) * bp, t * bp)
-        out = transform.execute(left[:, block] @ right[:, block].T, state, t, None, 0.0)
-        if t in (1, 50, 110, steps):
-            sv = torch.linalg.svdvals(out)
-            assert int((sv > 1e-10).sum()) == t * bp
-            s = normalised(t, bp)
-            lifted[t] = _lifted(sv)
-            assert bp * int((s >= EDGE).sum()) <= lifted[t] <= bp * int((GAIN * s >= LOWER).sum())
-    assert lifted[1] == bp and lifted[50] == 50 * bp
-    assert lifted[110] == lifted[steps] < steps * bp
-    lags = [_lifted(newton_schulz_polynomial(normalised(1000, uses))) for uses in (1, 2, 4, 16, 64)]
-    assert all(a > b for a, b in zip(lags, lags[1:])) and bp * lags[1] == lifted[steps]
-
+    lags = {}
+    for bp in (1, 2):
+        state, lifted = {}, {}
+        for t in range(1, steps + 1):
+            block = slice((t - 1) * bp, t * bp)
+            out = transform.execute(left[:, block] @ right[:, block].T, state, t, None, 0.0)
+            if t in (1, 50, 110, steps):
+                sv = torch.linalg.svdvals(out)
+                assert int((sv > 1e-10).sum()) == t * bp
+                s = normalised(t, bp)
+                lifted[t] = _lifted(sv)
+                assert bp * int((s >= EDGE).sum()) <= lifted[t] <= bp * int((GAIN * s >= LOWER).sum())
+        assert lifted[1] == bp and lifted[50] == 50 * bp
+        assert lifted[110] == lifted[steps] < steps * bp
+        lags[bp] = lifted[steps] // bp
+    polynomial = [_lifted(newton_schulz_polynomial(normalised(1000, uses))) for uses in (1, 2, 4, 16, 64)]
+    assert all(a > b for a, b in zip(polynomial, polynomial[1:]))
+    assert lags[1] > lags[2] and [lags[1], lags[2]] == polynomial[:2]
 
 
 @pytest.mark.parametrize("rank", ["one", "auto", ONE, Mono.of(width=1)])
