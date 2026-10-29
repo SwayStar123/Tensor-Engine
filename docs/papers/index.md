@@ -73,6 +73,8 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | slug | arXiv | paper |
 |---|---|---|
 | anthology | 2409.20325v2 | Old Optimizer, New Norm: An Anthology |
+| normuon | 2510.05491v1 | NorMuon: Making Muon more efficient and scalable |
+| adamuon | 2507.11005v3 | AdaMuon: Adaptive Muon Optimizer |
 | modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
 | scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
 | muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |

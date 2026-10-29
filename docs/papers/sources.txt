@@ -63,3 +63,5 @@ kimi_k2 2507.20534v1
 kimi_k3 2607.24653v1
 attnres 2603.15031v1
 mccandlish 1812.06162v1
+normuon 2510.05491v1
+adamuon 2507.11005v3
