@@ -2,8 +2,6 @@
    a contribution odd in a weight drawn independently from a negation-invariant law (the standard Gaussian init law)
    is conditionally centred against everything else, which gives the two hypotheses of `centred_sum_noncancel`. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.MeasureTheory.Constructions.Pi
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
 
