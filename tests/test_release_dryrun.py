@@ -70,25 +70,13 @@ def test_stop_resume_is_bitwise_and_passes_gate_1a3(dry):
     assert report["gates"]["1a"]["1a.3 GPU resume"] == "PASS"
 
 
-def _deduplicated(records):
-    return [record for index, record in enumerate(records) if index == 0 or record != records[index - 1]]
-
-
-def test_hard_kill_resume_repeats_only_the_records_after_its_checkpoint(dry):
+def test_hard_kill_resume_equals_the_uninterrupted_run(dry):
     root, report = dry
     for arch in ("llama", "deepseek"):
         assert report["exits"][f"dryrun-kill-{arch}"] == [dryrun.KILLED, 0]
         killed = dryrun.records(root, f"dryrun-kill-{arch}")
         full = dryrun.records(root, f"smoke-{arch}-sp-d64-L2-lr-10.0-s1-B8")
-        assert _deduplicated(killed) == full
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="train.py re-logs the records between the last checkpoint and a hard kill (fix in flight in train.py)",
-)
-def test_hard_kill_resume_is_bitwise(dry):
-    _, report = dry
+        assert killed == full
     assert report["resume"] == {"llama": True, "deepseek": True}
 
 
