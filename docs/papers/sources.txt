@@ -65,3 +65,5 @@ attnres 2603.15031v1
 mccandlish 1812.06162v1
 normuon 2510.05491v1
 adamuon 2507.11005v3
+lamb 1904.00962v5
+lars 1708.03888v3
