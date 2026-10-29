@@ -17,11 +17,12 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import Elementwise
-from tensor_engine.claims import (AREAS, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_MATRIX_INVARIANT,
-                                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_RANK_S_OUTER,
-                                  ATTENTION_ADAM_RANK_S_OUTER_REGULAR, ATTENTION_ADAM_RUN_EXECUTED,
-                                  ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP1_PIVOT_VANISHES,
-                                  ATTENTION_ADAM_T_STEPS_EXECUTED, ATTENTION_ADAM_WEIGHTS_RANK_S)
+from tensor_engine.claims import (AREAS, ATTENTION_ADAM_AVG_LIMIT, ATTENTION_ADAM_LIMIT,
+                                  ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_OUTER_CONSISTENT,
+                                  ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
+                                  ATTENTION_ADAM_RUN_EXECUTED, ATTENTION_ADAM_STEP1_OUTPUT_SIGN,
+                                  ATTENTION_ADAM_STEP1_PIVOT_VANISHES, ATTENTION_ADAM_T_STEPS_EXECUTED,
+                                  ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
@@ -37,8 +38,8 @@ def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
                   ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_STEP1_OUTPUT_SIGN,
-                  ATTENTION_ADAM_STEP1_PIVOT_VANISHES):
+                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_AVG_LIMIT,
+                  ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP1_PIVOT_VANISHES):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
 

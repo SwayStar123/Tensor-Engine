@@ -7,8 +7,12 @@
    the executed outputs f_tp and scores ⟨Q_tp, K_tq⟩_n after t ≤ T steps, and the executed attendBackP ⟨gA_tp, V_tq⟩_n
    for t < T, converge in probability to their expectations over the limit rows (`out_limit`, `score_limit`,
    `backP_limit`), and the attention weights to the causal softmax of the limit scores (`attn_limit`); `limits`
-   collects them. The executed quantities are the program's moments by `t_steps_executed`. No pivot is assumed: the
-   ideal program with its own moments is degenerate for S ≥ 2 (`step1_pivot_vanishes`), the frozen one needs none. -/
+   collects them. The executed quantities are the program's moments by `t_steps_executed`. Row averages: every
+   degree-1 pseudo-Lipschitz average of the executed rows' fields (`fldR`: Q, K, V, A, Y, v for t ≤ T, the scaled
+   backward signals for t < T) converges to its expectation over the limit rows (`fld_avg_limit`: close rows plus
+   `ideal_rows_lln`), and so does that of the network's own fields (`net_avg_limit`, `netFld_eq`). No pivot is
+   assumed: the ideal program with its own moments is degenerate for S ≥ 2 (`step1_pivot_vanishes`), the frozen one
+   needs none. -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
 import TensorEngine.Proofs.AttentionAdam.MomLim
@@ -99,5 +103,146 @@ theorem limits (hc : Reg c) (t : ℕ) (ht : t ≤ T) :
       (momLim c T (.dp t p q))) :=
   ⟨fun p => out_limit hc ht p, fun p q => score_limit hc ht p q, fun p q => attn_limit hc ht p q,
     fun h p q => backP_limit hc h p q⟩
+
+end TensorEngine.Programs.AttentionAdam.Prog
+
+/-! ### Row averages -/
+
+namespace TensorEngine.Programs.AttentionAdam.Prog
+
+open Stab GenX Limits InProb AttnNet
+
+variable {S d : ℕ}
+
+/-- The trained row fields at a step and position: Q, K, V, the attention output A, Y = W_O A/√n, the readout v
+    (position ignored), and n times the backward signals ∂L/∂Y, ∂L/∂A, ∂L/∂V, ∂L/∂Q, ∂L/∂K. -/
+inductive Fld
+  | Q | K | V | A | Y | v | gY | gA | gV | gQ | gK
+
+/-- The steps of a field in the T-step program: t ≤ T forward, t < T backward. -/
+def Fld.InRange (T t : ℕ) : Fld → Prop
+  | .Q | .K | .V | .A | .Y | .v => t ≤ T
+  | _ => t < T
+
+/-- A field as a row function. -/
+def fldR (c : Cfg S d) : Fld → ℕ → Fin S → (ℕ → ℝ) → (ℕ → ℝ) → ℝ
+  | .Q, t, p, u, z => xR c u z 0 t p
+  | .K, t, p, u, z => xR c u z 1 t p
+  | .V, t, p, u, z => xR c u z 2 t p
+  | .A, t, p, u, z => aR c u z t p
+  | .Y, t, p, u, z => yR c u z t p
+  | .v, t, _, u, z => vR c u z t
+  | .gY, t, p, u, z => gyR c u z t p
+  | .gA, t, p, u, z => gAR c u z t p
+  | .gV, t, p, u, z => gVR c u z t p
+  | .gQ, t, p, u, z => gQR c u z t p
+  | .gK, t, p, u, z => gKR c u z t p
+
+/-- A field of the executed network after t steps, at neuron i (backward signals times n). -/
+def netFld (c : Cfg S d) (T : ℕ) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (f : Fld) (t : ℕ) (p : Fin S)
+    (i : Fin n) : ℝ :=
+  let W := (exRun c T Ws t).weights
+  let H := Htok c T Ws
+  match f with
+  | .Q => nQ W H p i
+  | .K => nK W H p i
+  | .V => nV W H p i
+  | .A => nA W H p i
+  | .Y => nY W H p i
+  | .v => W.v i
+  | .gY => n * bY c.dl W H p i
+  | .gA => n * bA c.dl W H p i
+  | .gV => n * bV c.dl W H p i
+  | .gQ => n * bQ c.dl W H p i
+  | .gK => n * bK c.dl W H p i
+
+variable {c : Cfg S d} {T : ℕ}
+
+/-- The network's fields are the program's rows. -/
+lemma netFld_eq {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) {f : Fld} {t : ℕ} (hf : f.InRange T t) (p : Fin S)
+    (i : Fin n) : netFld c T Ws f t p i = fldR c f t p (aA c T Ws i) (aZ c T Ws i) := by
+  have hn : (n : ℝ) ≠ 0 := (cast_pos_of i).ne'
+  cases f <;> simp only [Fld.InRange] at hf
+  · exact fwd_Q (ef_all c T Ws t hf) p i
+  · exact fwd_K (ef_all c T Ws t hf) p i
+  · exact fwd_V (ef_all c T Ws t hf) p i
+  · exact fwd_A (ef_all c T Ws t hf) p i
+  · exact fwd_Y (ef_all c T Ws t hf) hf p i
+  · exact (ef_all c T Ws t hf).2.2.2.2 i
+  · exact (congrArg _ (bwd_Y (ef_all c T Ws t hf.le) hf p i)).trans (mul_div_cancel₀ _ hn)
+  · exact (congrArg _ (bwd_A (ef_all c T Ws t hf.le) hf p i)).trans (mul_div_cancel₀ _ hn)
+  · exact (congrArg _ (bwd_V (ef_all c T Ws t hf.le) hf p i)).trans (mul_div_cancel₀ _ hn)
+  · exact (congrArg _ (bwd_Q (ef_all c T Ws t hf.le) hf p i)).trans (mul_div_cancel₀ _ hn)
+  · exact (congrArg _ (bwd_K (ef_all c T Ws t hf.le) hf p i)).trans (mul_div_cancel₀ _ hn)
+
+lemma genPL_fldR (hc : Reg c) (f : Fld) (t : ℕ) (p : Fin S) : GenPL (fldR c f t p) := by
+  cases f
+  · exact genPL_xR 0 t p
+  · exact genPL_xR 1 t p
+  · exact genPL_xR 2 t p
+  · exact fun _ _ _ hU hZ => plx_aR hU (E := base S d (8 + 10 * t)) (fun e _ => hZ e) le_rfl p
+  · exact genPL_yR t p
+  · exact genPL_vR hc t
+  · exact fun _ _ _ hU hZ => plx_gyR hc hU (E := base S d (11 + 10 * t)) (fun e _ => hZ e) le_rfl p
+  · exact genPL_gAR hc t p
+  · exact fun _ _ _ hU hZ => plx_gVR hc hU (E := base S d (14 + 10 * t)) (fun e _ => hZ e) le_rfl p
+  · exact fun _ _ _ hU hZ => plx_gQR hU (E := base S d (14 + 10 * t)) (fun e _ => hZ e) le_rfl p
+  · exact fun _ _ _ hU hZ => plx_gKR hU (E := base S d (14 + 10 * t)) (fun e _ => hZ e) le_rfl p
+
+/-- Every field in range is close on the executed and the frozen ideal rows. -/
+lemma CQ_fldR {Of : OuterFns S} (hc : Reg c) (hO : OuterPL Of) (hcons : Consistent c T Of) {f : Fld} {t : ℕ}
+    (hf : f.InRange T t) (p : Fin S) : CQ c T Of (fldR c f t p) := by
+  have hG : ∀ m ≤ 11 + 10 * T, Good c T Of (base S d m) := fun m hm =>
+    (good_all hc hO hcons).mono (base_mono hm)
+  cases f <;> simp only [Fld.InRange] at hf
+  · exact CQ_xR (hG _ (by omega)) 0 p
+  · exact CQ_xR (hG _ (by omega)) 1 p
+  · exact CQ_xR (hG _ (by omega)) 2 p
+  · exact CQ_aR hc hO (hG _ (by omega)) p
+  · exact CQ_yR (hG _ (by omega)) p
+  · exact CQ_vR hc hO (hG _ (by omega))
+  · exact CQ_gyR hc hO (hG _ (by omega)) p
+  · exact CQ_gAR hc hO (hG _ (by omega)) p
+  · exact CQ_gVR hc hO (hG _ (by omega)) p
+  · exact CQ_gQR hc hO (hG _ (by omega)) p
+  · exact CQ_gKR hc hO (hG _ (by omega)) p
+
+variable (hc : Reg c)
+include hc
+
+/-- **Every degree-1 pseudo-Lipschitz average of the executed rows' fields converges in probability** to its
+    expectation over the limit rows. -/
+theorem fld_avg_limit {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : ∀ k, (sel k).1.InRange T (sel k).2.1)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := K S d T + 4)
+      (fun n Ws => (∑ i, f fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (aA c T Ws i) (aZ c T Ws i)) / n)
+      (∫ ξ, f (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (uStar c T (Ostar c T) ξ)
+        (zStar c T (Ostar c T) ξ)) ∂(stdPi (K S d T))) := by
+  have hO := outerPL_star T hc
+  have hq : ∀ k, GenPL (fldR c (sel k).1 (sel k).2.1 (sel k).2.2) := fun k => genPL_fldR hc _ _ _
+  have hlim := ideal_rows_lln hc T hO (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2) hq f hf
+  have hsq := ideal_rows_lln hc T hO (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2) hq _
+    pseudoLipschitz_normSq
+  exact avg_limit_transfer
+    (G := fun n Ws i k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (idA c T (Ostar c T) Ws i)
+      (idZ c T (Ostar c T) Ws i))
+    (G' := fun n Ws i k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (aA c T Ws i) (aZ c T Ws i))
+    (fun k => msToZero_comm.1 (CQ_fldR hc hO (consistent_star c T) (hsel k) _)) _ hsq hf _ hlim
+
+/-- **The network's own fields**: every degree-1 pseudo-Lipschitz average of Q, K, V, A, Y, v (t ≤ T) and of n times
+    the backward signals (t < T) of the executed network converges in probability to its expectation over the
+    limit rows. -/
+theorem net_avg_limit {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : ∀ k, (sel k).1.InRange T (sel k).2.1)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := K S d T + 4)
+      (fun n Ws => (∑ i, f fun k => netFld c T Ws (sel k).1 (sel k).2.1 (sel k).2.2 i) / n)
+      (∫ ξ, f (fun k => fldR c (sel k).1 (sel k).2.1 (sel k).2.2 (uStar c T (Ostar c T) ξ)
+        (zStar c T (Ostar c T) ξ)) ∂(stdPi (K S d T))) := by
+  have h := fld_avg_limit hc sel hsel hf
+  refine fun ε hε => (h ε hε).congr' (Filter.Eventually.of_forall fun n => ?_)
+  congr 1
+  ext Ws
+  simp only [Set.mem_ofPred_eq]
+  simp_rw [netFld_eq Ws (hsel _)]
 
 end TensorEngine.Programs.AttentionAdam.Prog
