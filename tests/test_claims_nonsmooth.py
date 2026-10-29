@@ -50,8 +50,21 @@ def test_claims_have_no_exponent_reading():
     assert general.endswith(
         "Programs.GenX.RankStableG mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K")
     assert "DegMomentFree" in general
-    # the witness meets every hypothesis, has a zero limit pivot and violates NonDegenerateG
-    assert all(h in witness for h in ("PWF", "KinksOK", "DegMomentFree", "2 2 = 0", "¬ Programs.GenX.NonDegenerateG"))
+    # the witness: inputs equal exactly off {g0 = 0}, every hypothesis, a zero limit pivot, NonDegenerateG fails
+    ns = "Programs.GenX.NonSmooth"
+    prog = f"{ns}.aeMat (fun _ => false) (fun _ => 1) ({ns}.pwFun {ns}.aePhiE) ({ns}.pwFun {ns}.mlpPsiE)"
+    flat = " ".join(witness.split())
+    for part in (f"(∀ u : Fin 2 → ℝ, {ns}.pwFun {ns}.aePhiE 2 0 u = {ns}.pwFun {ns}.aePhiE 1 0 "
+                 "(fun c => u (Fin.castLE one_le_two c)) ↔ u 0 ≠ 0) ∧",
+                 f"{ns}.PWF {ns}.aePhiE ∧ {ns}.PWF {ns}.mlpPsiE ∧",
+                 f"{ns}.KinksOK {ns}.aeMat (fun _ => false) (fun _ => 1) {ns}.aePhiE {ns}.mlpPsiE 4 ∧",
+                 f"Programs.GenX.DegMomentFree {prog} 4 ∧",
+                 f"Programs.cholRec (Programs.cls {ns}.aeMat (fun _ => false)) (Programs.GenX.gramG {ns}.aeMat "
+                 f"(fun _ => false) (fun _ => 1) ({ns}.pwFun {ns}.aePhiE) 2 (Programs.GenX.thetaStarG {prog} 4 2)) "
+                 "2 2 = 0 ∧",
+                 f"¬ Programs.GenX.NonDegenerateG {prog} 4 ∧"):
+        assert part in flat, part
+    assert flat.endswith(f"Programs.GenX.RankStableG {prog} 4)")
     assert "RankStableG" not in NETSOR_PIECEWISE_MASTER_FROZEN.lean_identity
     assert "Limits.PseudoLipschitz f L 1" in NETSOR_PIECEWISE_MASTER_FROZEN.lean_identity
     # the T-step instance: hypotheses ℓ' Lipschitz and never 0, η ≠ 0; NonDegenerateG is a CONCLUSION

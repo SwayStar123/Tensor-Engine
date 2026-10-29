@@ -141,8 +141,10 @@ NETSOR_PIECEWISE_RANK_STABLE = Claim(
                "(`NonSmooth.colRow_null`; induction over uses, `NonSmooth.exactInProb_pw`). Inputs that read a moment "
                "use the empirical moment at finite width, where the limit relation need not hold: those programs go "
                "through `netsor_piecewise_master_frozen`. Witness (second conjunct, `NonSmooth.rankStableG_pw_ae`): "
-               "g0 = A 1, g1 = W 1[g0 > 0], g2 = W 1[g0 ≥ 0], g3 = W 1 meets every hypothesis, has a zero limit "
-               "pivot at g2 from a relation that holds only a.e. (not at g0 = 0), so `NonDegenerateG` fails."),
+               "g0 = A 1, g1 = W 1[g0 > 0], g2 = W 1[g0 ≥ 0], g3 = W 1. The inputs of g1 and g2 are equal off "
+               "{g0 = 0} and differ on it, so the limit pivot of g2 is zero (Z0 = ξ0 has no atom) and "
+               "`NonDegenerateG` fails; the step inputs are not pseudo-Lipschitz, so `rankStableG_of_momentFree` "
+               "(JointPL) does not apply; it meets every hypothesis above."),
     terms=(),
     lean_identity=f"""
 (∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → {NS}.PExpr (a + a)),
@@ -150,7 +152,9 @@ NETSOR_PIECEWISE_RANK_STABLE = Claim(
   {NS}.KinksOK mat tr σ eφ eψ K →
   Programs.GenX.DegMomentFree mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K →
   Programs.GenX.RankStableG mat tr σ ({NS}.pwFun eφ) ({NS}.pwFun eψ) K) ∧
-({NS}.PWF {NS}.aePhiE ∧ {NS}.PWF {NS}.mlpPsiE ∧
+((∀ u : Fin 2 → ℝ, {NS}.pwFun {NS}.aePhiE 2 0 u = {NS}.pwFun {NS}.aePhiE 1 0 (fun c => u (Fin.castLE one_le_two c))
+    ↔ u 0 ≠ 0) ∧
+  {NS}.PWF {NS}.aePhiE ∧ {NS}.PWF {NS}.mlpPsiE ∧
   {NS}.KinksOK {NS}.aeMat (fun _ => false) (fun _ => 1) {NS}.aePhiE {NS}.mlpPsiE 4 ∧
   Programs.GenX.DegMomentFree {_AE} 4 ∧
   Programs.cholRec (Programs.cls {NS}.aeMat (fun _ => false))

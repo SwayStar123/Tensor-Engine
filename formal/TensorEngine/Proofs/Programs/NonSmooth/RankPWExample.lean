@@ -1,7 +1,8 @@
-/- A genuinely degenerate witness of `rankStableG_pw`: g0 = A 1, g1 = W 1[g0 > 0], g2 = W 1[g0 ≥ 0], g3 = W 1.
-   The inputs of g1 and g2 differ only where g0 = 0, so their relation holds a.e. in the limit (Z0 = ξ0), never
-   identically: the limit pivot of g2 is zero and `NonDegenerateG` fails, while `KinksOK` holds (Z0 has no atom) and
-   the program is moment free, so `rankStableG_pw` gives `RankStableG`. -/
+/- A degenerate witness of `rankStableG_pw`: g0 = A 1, g1 = W 1[g0 > 0], g2 = W 1[g0 ≥ 0], g3 = W 1. The inputs of g1
+   and g2 are equal at every row with g0 ≠ 0 and differ at every row with g0 = 0 (`ae_inputs`); Z0 = ξ0 has no atom,
+   so the limit pivot of g2 is zero and `NonDegenerateG` fails. The step inputs are not pseudo-Lipschitz, so the
+   JointPL route (`rankStableG_of_momentFree`) does not apply; `KinksOK` holds and the program is moment free, so
+   `rankStableG_pw` gives `RankStableG`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
 import TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs
@@ -125,9 +126,18 @@ lemma ae_kinksOK : KinksOK aeMat (fun _ => false) (fun _ => 1) aePhiE mlpPsiE 4 
     exact ae_null two_pos
   · exact fun i => i.elim0
 
-/-- **`rankStableG_pw` covers a program that `NonDegenerateG` excludes**, whose zero limit pivot comes from a
-    relation that holds only almost everywhere: all hypotheses of `rankStableG_pw` hold, hence `RankStableG`. -/
+/-- The inputs of g2 and g1 read from a row u of (g0, g1): equal iff g0 ≠ 0. -/
+lemma ae_inputs (u : Fin 2 → ℝ) :
+    pwFun aePhiE 2 0 u = pwFun aePhiE 1 0 (fun c => u (Fin.castLE one_le_two c)) ↔ u 0 ≠ 0 := by
+  rw [pwFun_aePhiE_two, pwFun_aePhiE_one]
+  simp only [Fin.castLE_zero]
+  refine ⟨fun h h0 => ?_, one_sub_heav_neg⟩
+  simp [h0, heav] at h
+
+/-- **`rankStableG_pw` covers a program that `NonDegenerateG` excludes**, whose zero limit pivot comes from inputs
+    equal only off {g0 = 0}: all hypotheses of `rankStableG_pw` hold, hence `RankStableG`. -/
 theorem rankStableG_pw_ae :
+    (∀ u : Fin 2 → ℝ, pwFun aePhiE 2 0 u = pwFun aePhiE 1 0 (fun c => u (Fin.castLE one_le_two c)) ↔ u 0 ≠ 0) ∧
     PWF aePhiE ∧ PWF mlpPsiE ∧ KinksOK aeMat (fun _ => false) (fun _ => 1) aePhiE mlpPsiE 4 ∧
     DegMomentFree aeMat (fun _ => false) (fun _ => 1) (pwFun aePhiE) (pwFun mlpPsiE) 4 ∧
     cholRec (cls aeMat (fun _ => false)) (gramG aeMat (fun _ => false) (fun _ => 1) (pwFun aePhiE) 2 (θ* 2)) 2 2
@@ -136,7 +146,7 @@ theorem rankStableG_pw_ae :
     RankStableG aeMat (fun _ => false) (fun _ => 1) (pwFun aePhiE) (pwFun mlpPsiE) 4 := by
   have hMF := degMomentFree_of_momentFree aeMat (fun _ => false) (fun _ => 1) _ (pwFun mlpPsiE)
     aePhiE_momentFree 4
-  exact ⟨aePhiE_wf, mlpPsiE_wf, ae_kinksOK, hMF, ae_pivot,
+  exact ⟨ae_inputs, aePhiE_wf, mlpPsiE_wf, ae_kinksOK, hMF, ae_pivot,
     fun h => h 2 3 (by norm_num) (by norm_num) (by simp [aeMat]) ae_pivot,
     rankStableG_pw aePhiE_wf mlpPsiE_wf ae_kinksOK hMF⟩
 
