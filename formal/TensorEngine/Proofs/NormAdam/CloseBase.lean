@@ -9,7 +9,8 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.IdealProg
-import TensorEngine.Proofs.Programs.Adam.CloseBase
+import TensorEngine.Proofs.Programs.Adam.OuterClose
+import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

@@ -8,6 +8,7 @@
    (`toConst_avgI`). Then every input is close (`input_close`), every G-var column is close by the program
    stability theorem (`GenX.rows_close`), and so is every event of the program (`good_all`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseRows
+import TensorEngine.Proofs.Programs.Adam.OuterClose
 
 open MeasureTheory Finset
 

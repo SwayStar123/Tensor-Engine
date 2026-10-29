@@ -1,23 +1,23 @@
 /- An executed program against its frozen program, row functional by row functional (the Adam limits `AdamMlp`,
-   `AdamBatch`, `NormAdamExec`, `AttentionAdam.Prog`).
+   `AdamBatch`, `NormAdamExec`, `AttentionAdam.Prog`, `AdamRelu`). Their executed inputs read outer events, per-row
+   averages (1/n) Σ_j Q(R_i, R_j), not only scalar moments, so they are not `xM` programs and `frozen_close` (inputs
+   φ(m; row) stable along the frozen arrays) does not apply; this is its form for row functionals of rows and events.
 
    Two width-indexed programs on the same matrices have rows A, A' and events Z, Z' (the frozen program's events read
    the limit moments). A row functional q is close (`RowClose`) when q(A_i, Z_i) − q(A'_i, Z'_i) → 0 in mean square.
    Closeness is closed under sums, constants and Lipschitz maps. When the second rows obey the LLN for row functionals
    with a pseudo-Lipschitz limit row (`RowsLLN`, as a frozen program's rows do: `frozen_rows_lln`), it is also closed
    under products with a bounded close factor and with close random scalars (`rowClose_mul_bdd`, `rowClose_mul_scl`);
-   averages of close products are close scalars converging to the limit moment (`RowsLLN.scl_avg`); an outer event,
-   whose frozen value is its limit, is close once the row it reads is (`RowsLLN.outer_close`); and degree-1 averages
-   of close row functionals converge to the limit (`RowsLLN.avg_transfer`).
+   an outer event, whose frozen value is its limit, is close once the row it reads is (`RowsLLN.outer_close`); and
+   degree-1 averages of close row functionals converge to the limit (`RowsLLN.avg_transfer`).
 
    **`rows_close`**: if both programs' inputs are one row functional φ_k of the rows and events, and φ_k is close
-   whenever the columns below k are (the inputs are stable along the frozen program), every column is close. -/
+   whenever the columns below k are (the inputs are stable along the frozen program), every column is close (by
+   `Stab.gvars_msClose'`, as `frozen_close`). -/
 import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.Programs.InProb.Outer
 import TensorEngine.Proofs.Programs.InProb.Scalar
 import TensorEngine.Proofs.Programs.Outer.Basic
-import TensorEngine.Proofs.Programs.Stability.Program
-import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory Finset
 
@@ -166,18 +166,6 @@ lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : GenPL q) 
     exact congrArg (· * _) (he n Ws i)
   · funext n Ws i
     exact congrArg (· * _) (hi n Ws i)
-
-/-- The average of a product of close rows is a close scalar converging to the limit moment. -/
-lemma scl_avg {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqPL : GenPL q)
-    (hrPL : GenPL r) : SCl (rowAvg A Z fun u z => q u z * r u z)
-      fun _ _ => ∫ ξ, q (U ξ) (Zs ξ) * r (U ξ) (Zs ξ) ∂(stdPi K) := by
-  have hd : ToZero fun n Ws => rowAvg A Z (fun u z => q u z * r u z) n Ws
-      - rowAvg A' Z' (fun u z => q u z * r u z) n Ws :=
-    avg_mul_close (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r)
-      hq hr (h.msBdd hqPL) (h.msBdd hrPL)
-  have hm : ToConst (rowAvg A Z fun u z => q u z * r u z) (∫ ξ, q (U ξ) (Zs ξ) * r (U ξ) (Zs ξ) ∂(stdPi K)) :=
-    ToConst.of_toZero (Y' := rowAvg A' Z' fun u z => q u z * r u z) (h.toConst_avg (genPL_mul hqPL hrPL)) hd
-  exact ⟨hm, bddInProb_const _⟩
 
 /-- An outer event, the executed average (1/n) Σ_j Q(R_i, R_j) and the frozen value its limit E Q(R_i, R*), is close
     once the row R it reads is. -/

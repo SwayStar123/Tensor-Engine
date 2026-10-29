@@ -7,8 +7,6 @@
    `dSE`, outputs) are close random scalars (`InProb.SCl`) once the executed moments converge to m*. -/
 import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.AttentionAdam.IdealExec
-import TensorEngine.Proofs.Programs.InProb.Scalar
-import TensorEngine.Proofs.Programs.Adam.CloseBase
 import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
 
 open MeasureTheory Finset

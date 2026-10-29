@@ -34,7 +34,8 @@
    `Rank` (moment-free programs: a zero limit pivot is an exact linear relation at every width), `Bridge` (general
    NETSOR⊤ is the moment-free case of NETSOR⊤+), `Special` (no transposes), `Transpose` (class FwdThenBwd),
    `Kernel` (Yang's kernel with zero pivots), `FrozenDefs` / `FrozenStab` / `Frozen` (NETSOR⊤+ with mean-square stable
-   nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenMlp` / `FrozenMlpLimit` (the MLP
+   nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenRows` / `FrozenClose` (row functionals
+   of a frozen program: LLN, and closeness of an executed program to it), `FrozenMlp` / `FrozenMlpLimit` (the MLP
    training programs without pivot hypotheses))). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic

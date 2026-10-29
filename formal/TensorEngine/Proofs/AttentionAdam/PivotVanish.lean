@@ -7,7 +7,6 @@
    is a fixed combination of the earlier inputs of its class (`GenX.pivot_zero_of_comb`), so `step1_pivot_vanishes`. -/
 import TensorEngine.Proofs.AttentionAdam.StepOne
 import TensorEngine.Proofs.Blocks.GaussLin
-import TensorEngine.Proofs.Programs.Degenerate.Rank
 
 open MeasureTheory Finset
 

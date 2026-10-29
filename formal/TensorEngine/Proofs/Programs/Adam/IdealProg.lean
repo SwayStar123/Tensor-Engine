@@ -7,7 +7,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.Programs.Adam.Consistent
 import TensorEngine.Proofs.Programs.Adam.Exec
-import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 
 open MeasureTheory Finset
 
