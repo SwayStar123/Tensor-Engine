@@ -652,18 +652,17 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
 
 SIGN_FULL_RANK = Stated(
     "sign_full_rank",
-    "Sign(M) of a full-rank (noise-dominated) momentum is a sign matrix of nearly independent entries, whose spectrum "
-    "is spread over min(fan_in, fan_out) directions (Marchenko-Pastur by universality), so Newton-Schulz of it is "
-    "flat over those directions as for Muon's full rank.")
+    "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions as soon as M holds two or more rank-one "
+    "terms (several uses, or a momentum history): Sign mixes them into a kernel matrix whose modes Newton-Schulz "
+    "lifts. Measured participation for two terms: 28 / 113 / 416 at n = 64 / 256 / 1024 (~0.4 n); past ~1e3 the "
+    "modes fall below Newton-Schulz's linear crossover and the count saturates, so at larger widths the spread is a "
+    "constant, not min(fan_in, fan_out). A full-rank noise-dominated M is a sign matrix spread by universality.")
 
 SIGN_RANK_ONE_MOMENTUM = Stated(
     "sign_rank_one_momentum",
-    "Newton-Schulz of Sign(M) is the rank-one sign outer product only while M is rank one (the first step of a "
-    "one-position gradient, or no momentum): a gradient or momentum of two rank-one terms already gives a sign kernel whose orthogonalised spectrum spreads "
-    "over ~0.4 n directions (n <= 1024; it saturates only once its modes fall below Newton-Schulz's crossover), so "
-    "its entries are then ~1/sqrt(max(fan_in, fan_out)), not 1/sqrt(fan_in fan_out). The aligned action on the "
-    "current input is what the rank-one rules use (tests/test_update_norms.py); entry-scale rules (a damping "
-    "tracking the entries) read the rank-one scale.")
+    "Newton-Schulz of Sign(M) is the rank-one sign outer product only while M is exactly rank one (one use and no "
+    "momentum history): `Orthogonal(sign=True, rank='auto')` resolves to it only at zero momentum; the first step of "
+    "a momentum run on a one-use gradient is this exception (test_conformance's EXPECTED first-step deviations).")
 
 _NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
 _NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
@@ -699,10 +698,9 @@ class Orthogonal(Transform):
     ``nesterov=False``), then Newton-Schulz (`newton_schulz.py`, which also holds its correlation map).
     ``sign``: orthogonalise Sign(M) instead of M (AdaMuon). Sign(M) has unit entries, so its Frobenius norm, the
     damped quantity, is sqrt(fan_in fan_out) whatever the gradient (undamped in effect); on a rank-one M it is the
-    sign outer product (rank one, exact; with momentum only at the first step, `SIGN_RANK_ONE_MOMENTUM`), on a
-    full-rank one a sign matrix spread over min(fan_in, fan_out) directions (`SIGN_FULL_RANK`). Between, Sign(M)'s
-    rank is set by how many of its nonlinear modes clear Newton-Schulz's fixed crossover, which no exponent captures:
-    a growing rank R is refused."""
+    sign outer product (rank one, exact: `SIGN_RANK_ONE_MOMENTUM`); with two or more terms it is spread over
+    min(fan_in, fan_out) directions (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless there is one use and no
+    momentum. A capped growing rank R is refused (Sign does not keep it)."""
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov (or heavy-ball) momentum
     memory_class: MemoryClass = MemoryClass.FIXED
@@ -756,6 +754,8 @@ class Orthogonal(Transform):
         if self.rank != "auto":
             return self
         uses = ONE.max(geometry.uses)         # a rank is at least 1
+        if self.sign:       # Sign(M) of two or more terms is spread (`SIGN_FULL_RANK`): rank one needs one term
+            return dataclasses.replace(self, rank="one" if uses == ONE and self.momentum == 0 else "full")
         return dataclasses.replace(self, rank="one" if uses == ONE else uses)
 
     @property

@@ -13,7 +13,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import DUAL, NORMUON, Graph, Mono, derive, parameterize
+from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
@@ -111,6 +111,11 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
+# Explained first-step deviations. AdaMuon: one use, no momentum history yet, so Sign(M) is exactly rank one and acts
+# aligned, above the flat full-rank rule its training steps follow (`calculus.SIGN_RANK_ONE_MOMENTUM`)
+FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_h1", "b_h1", "h1", "W_out", "b_out")}}
+
+
 @pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
                          + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal")],
                          ids=lambda v: getattr(v, "name", v))
@@ -123,7 +128,9 @@ def test_mlp_width(opt, init_law):
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, init_law=init_law)
     assert measured(checks) == expected_quantities(mlp())
-    assert off(checks, 0.15) == []
+    expected = FIRST_STEP_EXPECTED.get(opt.name, set())
+    assert off(checks, 0.15, expected) == []
+    assert all(c.exceeds(0.15) and c.measured > c.engine for c in checks if (c.quantity, c.name) in expected)
 
 
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
@@ -140,9 +147,7 @@ ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow
 
 
 @pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
-# ADAMUON is absent: Sign of this 4-position gradient is spread, not the rank-one step its rules read
-# (`calculus.SIGN_RANK_ONE_MOMENTUM`): the head's delta slope ~-0.6 here, and 15 deltas ~-0.33 with orthogonal init
-@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)

@@ -415,6 +415,9 @@ def test_sign_spreads_a_momentum_of_rank_one_gradients():
     _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "in"), "one", sizes)
     assert _slope(sizes, signed) > -0.6 and _slope(sizes, unsigned) == pytest.approx(-1.0, abs=0.05)
     assert SIGN_RANK_ONE_MOMENTUM in Orthogonal(rank="one", sign=True).assumes
+    geometry = param_geometry(mlp())["W_h1"]
+    assert Orthogonal(rank="auto", sign=True).resolved(geometry).rank == "full"
+    assert Orthogonal(rank="auto", sign=True, momentum=0.0).resolved(geometry).rank == "one"
 
 
 def test_post_moment_rules_and_settings():
@@ -447,30 +450,35 @@ def test_post_moment_rules_and_settings():
 
 def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     """O(1) entries with Muon's action: at rank one the aligned (muP-Adam) lr, n^-1 on a hidden matrix; at full rank
-    the flat action's n^-1/2 (Muon's lr times its entry scale sqrt(n): the published 0.2 sqrt(max) form)."""
+    the flat action's n^-1/2 (Muon's lr times its entry scale sqrt(n): the published 0.2 sqrt(max) form), which is
+    AdaMuon's (its Sign(M) is spread)."""
     graph = mlp()
-    assert lrs(graph, NORMUON)["W_h1"] == lrs(graph, ADAMUON)["W_h1"] == lrs(graph, ADAM)["W_h1"] == -n
+    assert lrs(graph, NORMUON)["W_h1"] == lrs(graph, ADAM)["W_h1"] == -n
     full = Chain(UnitRMS(PostSecondMoment(Orthogonal(), "in"), by="actual"))
-    assert lrs(graph, full)["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"]
+    assert lrs(graph, full)["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"] == lrs(graph, ADAMUON)["W_h1"]
 
 
-@pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
-def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain):
-    """`test_mlp_width` measures the first step, where AdaMuon's Sign(M) of a rank-one gradient is exactly rank one;
-    at step 4 its momentum holds four terms and Sign(M) is spread (`SIGN_RANK_ONE_MOMENTUM`), yet every per-step
-    change still follows the aligned rules."""
+@pytest.mark.parametrize("chain, act, expected", [
+    (NORMUON, "relu", ()), (ADAMUON, "sin", ()),
+    # relu's inputs share a mean component across steps, which the spread step still acts on coherently (with
+    # zero-mean sin inputs the same layers conform): above the flat full-rank rule
+    (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
+def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
+    """At step 4 the momentum holds four terms: NorMuon follows its rank-one (aligned) rules, AdaMuon's spread
+    Sign(M) its flat full-rank ones (`calculus.SIGN_FULL_RANK`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(zoo_mlp(), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, step=4)
-    assert measured(checks) == expected_quantities(zoo_mlp())
-    assert [str(c) for c in checks if c.exceeds(0.15)] == []
+    assert measured(checks) == expected_quantities(zoo_mlp(act=act))
+    off = [c for c in checks if c.exceeds(0.15)]
+    assert sorted(c.name for c in off) == sorted(expected) and all(c.measured > c.engine for c in off)
 
 
 @pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
 def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
     """Derive, parameterize and train through `EngineOptimizer` on the MLP and the transformer: every matrix runs the
-    composite with the rank its uses give and vectors run Adam, and each matrix's first step moves it by exactly
+    composite with its derived rank (its uses; AdaMuon's spread Sign(M): full) and vectors run Adam, and each matrix's first step moves it by exactly
     its derived lr times 0.2 RMS (the executed alignment)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -487,7 +495,8 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
         for group in groups:
             (p,) = group["params"]
             if p.dim() >= 2:
-                assert isinstance(group["transform"], UnitRMS) and group["transform"].inner.inner.rank == "one"
+                rank = "full" if chain is ADAMUON else "one"
+                assert isinstance(group["transform"], UnitRMS) and group["transform"].inner.inner.rank == rank
             else:
                 assert group["transform"] == Elementwise(memory_class="fixed")
         before = {k: p.detach().clone() for k, p in model.params.items()}
