@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -31,6 +32,8 @@ RUN_HOURS = {("lora", 256): 0.4, ("lora", 512): 0.8, ("lora", 1024): 1.6,
 # so the estimates must stay far below the limit, and write_tasks refuses a task past this bound.
 MAX_TASK_HOURS = 11.0
 CIFAR_URL = "https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz"
+CIFAR_MD5 = "c58f30108f718f92721af3b95e74349a"    # published with the archive
+CIFAR_FILES = (*(f"data_batch_{i}" for i in range(1, 6)), "test_batch", "batches.meta")
 TINYSTORIES = ("roneneldan/TinyStories", "TinyStoriesV2-GPT4-valid.txt")
 
 
@@ -117,7 +120,8 @@ def release_root() -> Path:
 
 def staged_inputs(root: Path) -> dict[str, Path]:
     """The input caches env.sh exports under RELEASE_ROOT; prefetch must fill the ones the tasks will read."""
-    return {"HF_HOME": root / "cache" / "hf", "TE_DATA": root / "data", "TE_BASES": root / "bases"}
+    return {"HF_HOME": root / "cache" / "hf", "TE_DATA": root / "p06" / "data",
+            "TE_BASES": root / "p06" / "bases"}
 
 
 def _in_release_env(command: str) -> str:
@@ -140,12 +144,12 @@ def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
     for name in names:
         path = out_dir / f"p06_{name}.txt"
         lines = [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         nodes = math.ceil(len(lines) / 4)
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
         longest = max(_run_hours(name, task) for task in MATRIX[name])
         if longest > MAX_TASK_HOURS:
             raise ValueError(f"{name}: a task estimated at {longest} h exceeds {MAX_TASK_HOURS} h")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
         print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1} experiments/release/slurm/pack.sbatch {path} 4")
         total += len(lines)
@@ -198,9 +202,12 @@ def prefetch() -> int:
                            f"experiments/release/slurm/env.sh first: {'; '.join(stray)}")
     from experiments import tinystories
     from experiments import xarch_common as xc
-    if not (xc.data_root() / "cifar-10-batches-py").is_dir():
+    if not all((xc.data_root() / "cifar-10-batches-py" / name).is_file() for name in CIFAR_FILES):    # a partial extraction counts as absent
         xc.data_root().mkdir(parents=True, exist_ok=True)
         archive, _ = urllib.request.urlretrieve(CIFAR_URL)
+        digest = hashlib.md5(Path(archive).read_bytes()).hexdigest()
+        if digest != CIFAR_MD5:
+            raise RuntimeError(f"{CIFAR_URL} has md5 {digest}, expected {CIFAR_MD5}")
         with tarfile.open(archive) as tar:
             tar.extractall(xc.data_root(), filter="data")
     try:
@@ -214,8 +221,9 @@ def prefetch() -> int:
     missing = sorted(size for size in sizes if not xc.base_path(*size).exists())
     for depth in sorted({depth for _, depth in missing}):
         widths = ",".join(str(width) for width, d in missing if d == depth)
-        print(f"missing LoRA bases in {xc.BASES}; pretrain them on a GPU node: " + _in_release_env(
-            f"{release_python()} -m experiments.xarch_pretrain --widths {widths} --depth {depth}"))
+        pretrain = _in_release_env(f"{release_python()} -m experiments.xarch_pretrain --widths {widths} --depth {depth}")
+        print(f"missing LoRA bases in {xc.BASES}; pretrain them on a GPU node, from the repository: "
+              f"sbatch --account=$ACCOUNT --partition=booster --gres=gpu:1 --time=12:00:00 --wrap {shlex.quote(pretrain)}")
     if missing:
         return 1
     print("prefetch complete")

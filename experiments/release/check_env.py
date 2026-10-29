@@ -218,7 +218,7 @@ def _storage_problems(root, variant, data_present):
     needed = checkpoints + (0 if data_present else shards)
     free = shutil.disk_usage(root).free
     message = (
-        f"{root}: {free / GIB:.0f} GiB free, need about {needed / GIB:.0f} GiB for {variant} "
+        f"{root}: {free / GIB:.0f} GiB filesystem free space (quota not checked), need about {needed / GIB:.0f} GiB for {variant} "
         f"({checkpoints / GIB:.0f} GiB in-flight checkpoints on {MAX_NODES} nodes"
         f"{'' if data_present else f' + {shards / GIB:.0f} GiB tokens'})"
     )

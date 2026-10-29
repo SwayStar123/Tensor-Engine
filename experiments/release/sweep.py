@@ -16,6 +16,8 @@ from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from . import arms
 
+GPUS_PER_NODE = 4    # JUPITER booster node
+
 # Single source of truth for protocol dimensions, grids, and compute accounting.
 PROTOCOL = {
     "variants": {
@@ -145,10 +147,10 @@ def _flops_per_token(arch, width, depth, seq, vocab, experts):
 def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts, nodes=None):
     if nodes is None:
         work = _flops_per_token(arch, width, depth, seq, vocab, experts) * tokens
-        capacity_10h = 10 * 3600 * 4 * PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)
+        capacity_10h = 10 * 3600 * GPUS_PER_NODE * PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)
         nodes = min(8, max(1, math.ceil(work / capacity_10h)))
     parallel = "fsdp" if params > 1.5e9 else "ddp"
-    state = 16 * params / (4 * nodes if parallel == "fsdp" else 1)
+    state = 16 * params / (GPUS_PER_NODE * nodes if parallel == "fsdp" else 1)
     if arch == "llama":
         activation = seq * width * depth * 34 * 2
         act_ckpt = False
@@ -159,7 +161,7 @@ def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, exper
         activation = block_inputs + scores
         act_ckpt = True
     per_sequence = activation + seq * vocab * 6
-    capacity = batch_seqs // (4 * nodes)
+    capacity = batch_seqs // (GPUS_PER_NODE * nodes)
     micro = 1
     while (
         micro * 2 <= capacity
@@ -176,7 +178,7 @@ def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, exper
 
 def _requeue_tokens(seq):
     spec = PROTOCOL["requeue"]
-    gpus = 4 * spec["nodes"]
+    gpus = GPUS_PER_NODE * spec["nodes"]
     seconds = spec["slices"] * (spec["minutes"] - spec["lead_minutes"]) * 60
     rate = _assumed_mfu("llama", 1024) * PROTOCOL["peak_flops"] * gpus / _flops_per_token("llama", 1024, 8, seq, 50304, 0)
     step_tokens = spec["batch_seqs"] * seq
@@ -604,7 +606,7 @@ def generate(variant, stage, phase, results):
                         seen.add(identity)
                         if phase == "bench":
                             estimated = c["micro_seqs"]
-                            capacity = c["batch_seqs"] // (4 * c["nodes"])
+                            capacity = c["batch_seqs"] // (GPUS_PER_NODE * c["nodes"])
                             for micro in (estimated, estimated // 2, estimated // 4):
                                 if micro >= 1 and capacity % micro == 0:
                                     candidate = dict(c)
