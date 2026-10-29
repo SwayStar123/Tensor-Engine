@@ -274,6 +274,11 @@ LAYER_NORM_IID = Stated(
     "a LayerNorm input has iid, zero-mean feature coordinates, so centring multiplies its expected second moment "
     "by 1 - 1/n; nonzero means and correlations, including those created by an earlier LayerNorm, violate this law")
 
+SHARED_BATCH_MEAN = Stated(
+    "shared batch mean",
+    "a batch-statistics norm's input entries of one feature share a nonzero mean across examples and positions (what "
+    "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound")
+
 
 # stated by `precision.accumulation`
 MEAN_INDEPENDENT_ROUNDING = Stated(

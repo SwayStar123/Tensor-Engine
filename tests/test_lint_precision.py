@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
-from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, LAYER_NORM_IID, MEAN_INDEPENDENT_ROUNDING,
+from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
                                        TRAINED_GAIN_READING)
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32
@@ -270,8 +270,8 @@ def batch_norm_graph() -> Graph:
 
 
 def test_batch_statistics_sums():
-    """BatchNorm sums its statistics over K = B seq entries (one per example and position): the mean (independent:
-    gain K^1/2, `LAYER_NORM_IID`), the mean square (nonnegative: K), and backward the mean and radial gradients (at the
+    """BatchNorm sums its statistics over K = B seq entries (one per example and position): the mean (a shared
+    per-feature mean: aligned, K, `SHARED_BATCH_MEAN`), the mean square (nonnegative: K), and backward the mean and radial gradients (at the
     training gradient scale: aligned, K, an upper-bound reading); the gain's weight gradient sums over the batch."""
     g = batch_norm_graph()
     d = derive_for(g, ADAM)
@@ -279,7 +279,7 @@ def test_batch_statistics_sums():
     k = Mono.of(batch=1, seq=1)
     sums = {e.sum.what: (e.sum.length, e.sum.gain, e.sum.assumes) for e in op_errors(d, op, BF16, "nearest")}
     trained = (k, k, (TRAINED_GAIN_READING,))
-    assert sums == {"mean": (k, k / 2, (LAYER_NORM_IID,)), "mean square": (k, k, ()),
+    assert sums == {"mean": (k, k, (SHARED_BATCH_MEAN,)), "mean square": (k, k, ()),
                     "mean gradient": trained, "radial gradient": trained,
                     "weight gradient": (Mono.of(batch=1), Mono.of(batch=Fraction(1, 2)), ())}
     found = [f for f in of_kind(lint(g, ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
@@ -287,7 +287,7 @@ def test_batch_statistics_sums():
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
     (mean,) = [f for f in found if f.reason.startswith("mean sums")]
-    assert LAYER_NORM_IID in mean.assumes and "from K = 2^16" in mean.reason
+    assert SHARED_BATCH_MEAN in mean.assumes and "from K = 2^8," in mean.reason
 
 
 def test_analyses_that_cannot_run_are_unchecked():

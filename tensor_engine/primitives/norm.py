@@ -6,7 +6,7 @@ import math
 from fractions import Fraction
 
 from .. import rules
-from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Coherence, Stated
+from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
@@ -153,12 +153,14 @@ class Norm(Primitive):
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
-        square of nonnegative terms (aligned), a LayerNorm's mean of zero-mean iid entries (`LAYER_NORM_IID`);
-        backward, the radial projection sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence`
+        square of nonnegative terms (aligned), a LayerNorm's mean of zero-mean iid features (`LAYER_NORM_IID`) or of
+        batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned); backward, the radial projection sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence`
         (its aligned reading bounds any sum; its init one is `weight_gradient`'s over batch entries); a gain's weight
         gradient."""
         size, layer = op.attrs["over"].size, op.attrs.get("norm_kind", "rms") == "layer"
-        sums = (Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_IID,)),) if layer else ()
+        mean = (Accumulation("mean", size, size, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
+                Accumulation("mean", size, rules.init_gain(size), (LAYER_NORM_IID,)))
+        sums = (mean,) if layer else ()
         sums += (Accumulation("mean square", size, rules.aligned_gain(size, Coherence.ALIGNED)),)
         x = op.inputs[0]
         if x.producer is not None and d.grad.get(x.name) is not None:     # a graph input's gradient is not formed
