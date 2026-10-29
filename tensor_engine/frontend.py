@@ -3344,8 +3344,6 @@ class _Builder:
             p = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 2.0)
             if p != 2:
                 raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
-            if len(self.shapes(n1.args[0])[0]) != len(x.axes):
-                raise FrontendError(f"{n1.name}: F.normalize of a value with untraced (implicit) axes")
             dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
             epses = self.literal(n1, 3, "eps", 1e-12)
             if len(set(epses)) != 1:
