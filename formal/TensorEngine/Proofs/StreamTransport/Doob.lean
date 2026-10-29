@@ -6,8 +6,6 @@
 import Mathlib.Probability.Martingale.OptionalStopping
 import Mathlib.MeasureTheory.Integral.Layercake
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Real
-import Mathlib.MeasureTheory.Function.L2Space
-import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Integral
 import Mathlib.MeasureTheory.Integral.MeanInequalities
 
@@ -40,11 +38,19 @@ lemma memLp_runMax {f : ℕ → Ω → ℝ} {n : ℕ} {p : ℝ≥0∞} (hm : ∀
     Real.norm_of_nonneg (sum_nonneg fun k _ => h0 k ω)]
   exact runMax_le_sum fun k => h0 k ω
 
-/-- **Doob's Lᵖ maximal inequality** (`p > 1`): for a nonnegative submartingale with `f_n ∈ Lᵖ`,
-`E (max_(k <= n) f_k)^p <= (p/(p-1))^p E f_n^p`. -/
+/-- A real function with finite `E |Z|^p` (`p > 0`) is in `Lᵖ`. -/
+lemma memLp_of_lintegral_abs_rpow_ne_top {Z : Ω → ℝ} (hZ : AEMeasurable Z μ) {p : ℝ} (hp : 0 < p)
+    (hfin : ∫⁻ ω, ENNReal.ofReal (|Z ω| ^ p) ∂μ ≠ ⊤) : MemLp Z (ENNReal.ofReal p) μ := by
+  rw [← integrable_norm_rpow_iff hZ.aestronglyMeasurable (ENNReal.ofReal_pos.2 hp).ne' ENNReal.ofReal_ne_top,
+    ENNReal.toReal_ofReal hp.le]
+  refine ⟨(hZ.norm.pow_const p).aestronglyMeasurable, ?_⟩
+  simp_rw [Real.norm_eq_abs]
+  exact (hasFiniteIntegral_iff_ofReal (ae_of_all _ fun ω => by positivity)).2 (lt_top_iff_ne_top.2 hfin)
+
+/-- **Doob's Lᵖ maximal inequality** (`p > 1`): for a nonnegative submartingale,
+`E (max_(k <= n) f_k)^p <= (p/(p-1))^p E f_n^p` (trivial when the right side is infinite). -/
 theorem lintegral_runMax_rpow_le [IsFiniteMeasure μ] {𝓕 : Filtration ℕ m0} {f : ℕ → Ω → ℝ}
-    (hsub : Submartingale f 𝓕 μ) (hnn : 0 ≤ f) (n : ℕ) {p : ℝ} (hp : 1 < p)
-    (hLp : MemLp (f n) (ENNReal.ofReal p) μ) :
+    (hsub : Submartingale f 𝓕 μ) (hnn : 0 ≤ f) (n : ℕ) {p : ℝ} (hp : 1 < p) :
     ∫⁻ ω, ENNReal.ofReal (runMax f n ω ^ p) ∂μ ≤
       ENNReal.ofReal ((p / (p - 1)) ^ p) * ∫⁻ ω, ENNReal.ofReal (f n ω ^ p) ∂μ := by
   have hmeas : ∀ k, Measurable (f k) := fun k => (hsub.stronglyMeasurable k).measurable.le (𝓕.le k)
@@ -56,6 +62,11 @@ theorem lintegral_runMax_rpow_le [IsFiniteMeasure μ] {𝓕 : Filtration ℕ m0}
   have hq0 : 0 < q := hpq.symm.pos
   set X := ∫⁻ ω, ENNReal.ofReal (runMax f n ω ^ p) ∂μ
   set F := ∫⁻ ω, ENNReal.ofReal (f n ω ^ p) ∂μ
+  by_cases hF : F = ⊤
+  · rw [hF, ENNReal.mul_top (ENNReal.ofReal_pos.2 (Real.rpow_pos_of_pos hq0 p)).ne']
+    exact le_top
+  have hLp : MemLp (f n) (ENNReal.ofReal p) μ :=
+    memLp_of_lintegral_abs_rpow_ne_top (hmeas n).aemeasurable hp0 (by simp_rw [abs_of_nonneg (hnn n _)]; exact hF)
   -- Doob's weak inequality `t P(t <= M) <= E[f_n ; t <= M]` times `t^(p-2)`, the right side as the measure `f_n dμ`
   set ν := μ.withDensity fun ω => ENNReal.ofReal (f n ω)
   have weak : ∀ t ∈ Ioi (0 : ℝ), μ {ω | t ≤ runMax f n ω} * ENNReal.ofReal (t ^ (p - 1)) ≤
@@ -125,7 +136,8 @@ lemma condExp_posPart_submartingale [IsFiniteMeasure μ] (𝓕 : Filtration ℕ 
   ⟨(martingale_condExp Y 𝓕 μ).submartingale.pos, fun _ _ => le_max_right _ _,
     fun _ => (hY.condExp hp).pos_part⟩
 
-/-- At the last index of a filtration under which `Y` is measurable, the positive part of `E[Y | 𝓕 n]` is `Y⁺`. -/
+/-- At the last index of a filtration under which `Y` is measurable, `E[Y | 𝓕 n]⁺ = Y⁺`, so its `p`-th power is at most
+`|Y|^p`. -/
 lemma condExp_posPart_last [IsFiniteMeasure μ] (𝓕 : Filtration ℕ m0) {n : ℕ} {Y : Ω → ℝ}
     (hYm : StronglyMeasurable[𝓕 n] Y) (hY : Integrable Y μ) {p : ℝ} (hp : 0 ≤ p) (ω : Ω) :
     ENNReal.ofReal (max (μ[Y | 𝓕 n] ω) 0 ^ p) ≤ ENNReal.ofReal (|Y ω| ^ p) := by
@@ -135,8 +147,9 @@ lemma condExp_posPart_last [IsFiniteMeasure μ] (𝓕 : Filtration ℕ m0) {n : 
 
 /-- **Doob over intervals.** Let `g l m >= 0` (`l <= m <= L`) be dominated by two conditional expectations:
 forward, `g l m <= E[Y | 𝓕 m]` with `Y = max_(l <= L) g l L` measurable for `𝓕 L`; backward, along a second filtration
-`𝓖`, `g l L <= E[Z | 𝓖 (L - l)]` with `Z ∈ Lᵖ` measurable for `𝓖 L`. Then, for every `p > 1`,
-`E sup_(l <= m <= L) g(l,m)^p <= (p/(p-1))^(2p) E |Z|^p`: depth enters only through the endpoint.
+`𝓖`, `g l L <= E[Z | 𝓖 (L - l)]` with `Z` measurable for `𝓖 L`. Then, for every `p > 1`,
+`E sup_(l <= m <= L) g(l,m)^p <= (p/(p-1))^(2p) E |Z|^p` (trivial when the right side is infinite): depth enters only
+through the endpoint.
 Init-suffix item 2 of `docs/research/hdepth_one_step.md` (`NORMALIZED_STREAM_TRANSPORT`):
 `g l m = |λ|^-(m-l) ||Ã_(m-1)...Ã_l||`, `𝓕 m = σ(Ã_(<m))`, `𝓖 k = σ(Ã_(>=L-k))`, `Z = g 0 L`. The two domination
 hypotheses are the doc's Jensen steps (`E Ã_j = λ I`, independence), derived in `IndepProduct`
@@ -144,13 +157,17 @@ hypotheses are the doc's Jensen steps (`E Ã_j = λ I`, independence), derived i
 theorem lintegral_sup_interval_rpow_le [IsFiniteMeasure μ] {𝓕 𝓖 : Filtration ℕ m0} {L : ℕ}
     {g : ℕ → ℕ → Ω → ℝ} {Z : Ω → ℝ} {p : ℝ} (hp : 1 < p) (hg0 : ∀ l m ω, 0 ≤ g l m ω)
     (hgL : ∀ l ≤ L, StronglyMeasurable[𝓕 L] (g l L)) (hZm : StronglyMeasurable[𝓖 L] Z)
-    (hZ : MemLp Z (ENNReal.ofReal p) μ)
     (hfwd : ∀ l m, l ≤ m → m ≤ L → g l m ≤ᵐ[μ] μ[runMax (fun l => g l L) L | 𝓕 m])
     (hbwd : ∀ l ≤ L, g l L ≤ᵐ[μ] μ[Z | 𝓖 (L - l)]) :
     ∫⁻ ω, ⨆ l, ⨆ m, ⨆ (_ : l ≤ m ∧ m ≤ L), ENNReal.ofReal (g l m ω ^ p) ∂μ ≤
       ENNReal.ofReal ((p / (p - 1)) ^ (2 * p)) * ∫⁻ ω, ENNReal.ofReal (|Z ω| ^ p) ∂μ := by
   have hp0 : 0 < p := one_pos.trans hp
   have hp1 : 1 ≤ ENNReal.ofReal p := ENNReal.one_le_ofReal.2 hp.le
+  have hq0 : 0 < p / (p - 1) := div_pos hp0 (sub_pos.2 hp)
+  by_cases hfin : ∫⁻ ω, ENNReal.ofReal (|Z ω| ^ p) ∂μ = ⊤
+  · rw [hfin, ENNReal.mul_top (ENNReal.ofReal_pos.2 (Real.rpow_pos_of_pos hq0 _)).ne']
+    exact le_top
+  have hZ := memLp_of_lintegral_abs_rpow_ne_top ((hZm.mono (𝓖.le L)).measurable.aemeasurable (μ := μ)) hp0 hfin
   set c := ENNReal.ofReal ((p / (p - 1)) ^ p)
   set Y := runMax (fun l => g l L) L
   obtain ⟨hNsub, hN0, hNp⟩ := condExp_posPart_submartingale 𝓖 hp1 hZ
@@ -180,11 +197,11 @@ theorem lintegral_sup_interval_rpow_le [IsFiniteMeasure μ] {𝓕 𝓖 : Filtrat
     calc ∫⁻ ω, ENNReal.ofReal (|Y ω| ^ p) ∂μ ≤ ∫⁻ ω, ENNReal.ofReal (runMax N L ω ^ p) ∂μ :=
           lintegral_mono_ae (hYN.mono fun ω h => ENNReal.ofReal_le_ofReal
             (Real.rpow_le_rpow (abs_nonneg _) ((abs_of_nonneg (hY0 ω)).trans_le h) hp0.le))
-      _ ≤ c * ∫⁻ ω, ENNReal.ofReal (N L ω ^ p) ∂μ := lintegral_runMax_rpow_le hNsub hN0 L hp (hNp L)
+      _ ≤ c * ∫⁻ ω, ENNReal.ofReal (N L ω ^ p) ∂μ := lintegral_runMax_rpow_le hNsub hN0 L hp
       _ ≤ _ := mul_le_mul_right
           (lintegral_mono fun ω => condExp_posPart_last 𝓖 hZm (hZ.integrable hp1) hp0.le ω) c
   -- forward: every `g l m` is below `max_m M_m`, `M_m = E[Y | 𝓕 m]⁺`
-  obtain ⟨hMsub, hM0, hMp⟩ := condExp_posPart_submartingale 𝓕 hp1 hYp
+  obtain ⟨hMsub, hM0, -⟩ := condExp_posPart_submartingale 𝓕 hp1 hYp
   set M := fun k ω => max (μ[Y | 𝓕 k] ω) 0
   have hgM : ∀ᵐ ω ∂μ, ∀ l m, l ≤ m ∧ m ≤ L → g l m ω ≤ runMax M L ω := by
     refine ae_all_iff.2 fun l => ae_all_iff.2 fun m => ?_
@@ -195,12 +212,11 @@ theorem lintegral_sup_interval_rpow_le [IsFiniteMeasure μ] {𝓕 𝓖 : Filtrat
       ≤ ∫⁻ ω, ENNReal.ofReal (runMax M L ω ^ p) ∂μ := by
         refine lintegral_mono_ae (hgM.mono fun ω h => iSup_le fun l => iSup_le fun m => iSup_le fun hlm => ?_)
         exact ENNReal.ofReal_le_ofReal (Real.rpow_le_rpow (hg0 l m ω) (h l m hlm) hp0.le)
-    _ ≤ c * ∫⁻ ω, ENNReal.ofReal (M L ω ^ p) ∂μ := lintegral_runMax_rpow_le hMsub hM0 L hp (hMp L)
+    _ ≤ c * ∫⁻ ω, ENNReal.ofReal (M L ω ^ p) ∂μ := lintegral_runMax_rpow_le hMsub hM0 L hp
     _ ≤ c * ∫⁻ ω, ENNReal.ofReal (|Y ω| ^ p) ∂μ := mul_le_mul_right
         (lintegral_mono fun ω => condExp_posPart_last 𝓕 hYm (hYp.integrable hp1) hp0.le ω) c
     _ ≤ c * (c * ∫⁻ ω, ENNReal.ofReal (|Z ω| ^ p) ∂μ) := mul_le_mul_right hEY c
     _ = _ := by
-      have hq0 : 0 < p / (p - 1) := div_pos hp0 (sub_pos.2 hp)
       rw [← mul_assoc, ← ENNReal.ofReal_mul (by positivity), ← Real.rpow_add hq0, two_mul]
 
 end TensorEngine.StreamTransport
