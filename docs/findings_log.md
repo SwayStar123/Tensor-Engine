@@ -35,7 +35,8 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
   loss, so their SGD steps along a positions-growing axis are P times the engine's (open).
 - **Positions vs batch: a double count.** A graph `positions` axis grown with tokens per step (positions = seq with seq
   growing the batch) multiplies the sign step's sqrt(P_eff) by `sde`'s sqrt(B): Adam lr ~ B where sqrt(B) holds
-  (measured -1.4 to -1.6 bits vs -2 at T 16 vs 256; held positions within the null). Stated in `sde`; guard open.
+  (measured -1.4 to -1.6 bits vs -2 at T 16 vs 256; held positions within the null). Stated
+  (`PER_TOKEN_POSITIONS`, graphs with positions only); a positions axis named batch or tokens is refused.
 - **Concat part sizes: narrowed, builder fixed.** Unequal parts (n + n/4, n + 8) conform in forward, delta and
   per-part gradients (within 0.1); a diluted part reads -0.5, not the max-of-scales 0. The builder now refuses a joined
   dim off the parts' leading order (one declared fixed next to width parts derived silently). The backward's training

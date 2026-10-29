@@ -1088,8 +1088,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       2026-10-29).
     These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
 13. **Positions and batch** (settled 2026-10-29, findings): open are
-    - a guard or link so the graph's `positions` axis cannot share growth with the batch (grown with it, the sign
-      step's √P_eff and `sde`'s √B count the same step noise twice: Adam lr ~ B); only stated in `sde` today;
+    - positions grown with the batch on a ray (positions = seq, seq growing tokens per step) count the step noise
+      twice (Adam lr ~ B): stated (`PER_TOKEN_POSITIONS`), refused only when `positions` names `batch` / `tokens`;
+      the ray-level coupling needs a link between the graph's axes and `sde`'s;
     - the engine's step averages a parameter's uses, but `validate` / `step_constants` step on the position-summed
       loss (P times larger along a positions-growing axis): state the convention or step on the use mean;
     - the noise count per token along width and depth (separate from the sign-coherence P_eff), assumed fixed.
