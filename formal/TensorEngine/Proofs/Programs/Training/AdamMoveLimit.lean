@@ -3,10 +3,12 @@
    `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)` (θ* = `thetaStarA`, `θ*_0 = ℓ'_0(0)`) and otherwise 0; its movement from
    initialisation after `t` steps converges to `c ≥ 0`, positive exactly when some `θ*_q ≠ 0`, `q < t` (ReLU also:
    bounded ℓ' and the small-lr no-atom condition). For bounded activations (`SlowTail`) the per-step iff holds as
-   stated; the cumulative iff needs an exponential tail of φ' (`ExpTail`, tanh and sigmoid). A
+   stated; the cumulative iff needs an exponential tail of φ' (`ExpTail`, tanh and sigmoid) or a flat edge
+   (`FlatEdge`, relu6 and hardsigmoid; limit side only). A
    nondegeneracy witness for the `non-lazy tensors` desideratum on a hidden layer under Adam; no lower bound uniform in
    the step. -/
 import TensorEngine.Proofs.Programs.Training.ExpTail
+import TensorEngine.Proofs.Programs.Training.FlatEdge
 import TensorEngine.Proofs.TrainingNoAtom.HLimit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -139,13 +141,12 @@ private lemma feature_diff_le_of_lip {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β�
   exact add_le_add (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη a θ r).1
     (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη b θ r).1
 
-/-- A bounded φ (`SlowTail`) moves by at most twice its bound. -/
-private lemma feature_diff_le_of_slow {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : SlowTail φ φ')
+/-- A bounded φ moves by at most twice its bound. -/
+private lemma feature_diff_le_of_bdd {φ φ' : ℝ → ℝ} {B η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hB : ∀ z, |φ z| ≤ B)
     (θ : ℕ → ℝ) (a b : ℕ) :
     ∃ C, ∀ r, |φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x)
-      - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)| ≤ C := by
-  obtain ⟨B, hB⟩ := hφ.bdd
-  exact ⟨B + B, fun r => (abs_sub _ _).trans (add_le_add (hB _).1 (hB _).1)⟩
+      - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)| ≤ C :=
+  ⟨B + B, fun _ => (abs_sub _ _).trans (add_le_add (hB _) (hB _))⟩
 
 /-- The limit mean-square movement of the hidden feature at step `t+1` (batch 1, one repeated input `x ≠ 0`, any
     `d`, β₁ = 0 if β₂ = 0) is positive exactly when `θ t ≠ 0` or (`β₁ > 0` and an earlier `θ q ≠ 0`). -/
@@ -179,7 +180,8 @@ theorem adam_moving_meanSquare_pos_iff_slow {φ φ' : ℝ → ℝ} {η ε β₁ 
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔
       (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) :=
-  (integral_sq_pos_iff hφ.cont hφ' θ (t + 1) t (feature_diff_le_of_slow hφ θ (t + 1) t)).trans
+  (integral_sq_pos_iff hφ.cont hφ' θ (t + 1) t
+    (feature_diff_le_of_bdd (fun z => (hφ.bdd.choose_spec z).1) θ (t + 1) t)).trans
     (adam_moving_event_iff_slow hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
 
 /-- Bounded activations with an exponential tail (`SlowTail`, `ExpTail φ' ν`, ν ≠ 0): the limit mean-square cumulative
@@ -190,8 +192,36 @@ theorem adam_cumulative_meanSquare_pos_iff_exp {φ φ' : ℝ → ℝ} {η ε β�
     (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
     0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔ ∃ q < t, θ q ≠ 0 :=
-  (integral_sq_pos_iff hφ.cont hφ' θ t 0 (feature_diff_le_of_slow hφ θ t 0)).trans
+  (integral_sq_pos_iff hφ.cont hφ' θ t 0 (feature_diff_le_of_bdd (fun z => (hφ.bdd.choose_spec z).1) θ t 0)).trans
     (adam_cumulative_moving_event_iff_exp hφ he hν hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
+
+/-- Bounded flat-edged activations (`FlatEdge`, |φ| ≤ B: relu6, hardsigmoid): the limit mean-square cumulative
+    movement `φ(Z_t) − φ(Z_0)` of the hidden feature (batch 1, one repeated input `x ≠ 0`, any `d`, all η, ε > 0,
+    0 ≤ β₁ < 1, 0 ≤ β₂ < 1) is positive exactly when some `θ q ≠ 0`, `q < t`. -/
+theorem adam_cumulative_meanSquare_pos_iff_flat {φ φ' : ℝ → ℝ} {e w B η ε β₁ β₂ : ℝ} {x : Fin d → ℝ}
+    (hφ : FlatEdge φ φ' e w) (hB : ∀ z, |φ z| ≤ B) (hφ' : Measurable φ') (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε)
+    (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
+    0 < ∫ r, (φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)
+      - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔ ∃ q < t, θ q ≠ 0 :=
+  (integral_sq_pos_iff hφ.cont hφ' θ t 0 (feature_diff_le_of_bdd hB θ t 0)).trans
+    (adam_cumulative_moving_event_iff_flat hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t)
+
+/-- relu6: the limit mean-square cumulative movement `relu6(Z_t) − relu6(Z_0)` of the hidden feature (batch 1, one
+    repeated input `x ≠ 0`, any `d`, all η, ε > 0, 0 ≤ β₁ < 1, 0 ≤ β₂ < 1) is positive exactly when some `θ q ≠ 0`,
+    `q < t`. -/
+theorem relu6_adam_cumulative_meanSquare_pos_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hη : 0 < η)
+    (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
+    0 < ∫ r, (Ops.relu6 (hu (rsA Ops.relu6 (Ops.relu6Vjp 1) η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)
+      - Ops.relu6 (hu (rsA Ops.relu6 (Ops.relu6Vjp 1) η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)) ^ 2 ∂(stdPi (d + 1)) ↔
+      ∃ q < t, θ q ≠ 0 := by
+  have hB : ∀ z : ℝ, |Ops.relu6 z| ≤ 6 := fun z => by
+    rw [Ops.relu6_real, abs_le]
+    exact ⟨by linarith [le_max_right z 0, le_min (le_max_right z 0) (by norm_num : (0 : ℝ) ≤ 6)], min_le_right _ _⟩
+  have hφ' : Measurable (Ops.relu6Vjp 1 : ℝ → ℝ) := by
+    rw [show (Ops.relu6Vjp 1 : ℝ → ℝ) = fun z => if 0 < z ∧ z < 6 then 1 else 0 from funext (Ops.relu6Vjp_real 1)]
+    exact Measurable.ite ((measurableSet_lt measurable_const measurable_id).inter
+      (measurableSet_lt measurable_id measurable_const)) measurable_const measurable_const
+  exact adam_cumulative_meanSquare_pos_iff_flat flatEdge_relu6 hB hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
 
 /-- **The executed Adam run's hidden features move exactly when the limit loss derivatives allow it** (batch 1, one
     repeated input `x ≠ 0`, any `d`, a rule for φ' along the first `t+1` steps). Per step: the mean-square movement of

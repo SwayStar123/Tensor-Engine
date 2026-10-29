@@ -5,11 +5,13 @@
 
    Scalar maps (applied elementwise by the vector statements):
    * activations (`torch_ops.ACTIVATIONS`): `relu` = max(x, 0); `tanhAct` = tanh; `sigmoid` = 1 / (1 + exp(-x))
-     and `silu` = x / (1 + exp(-x)); `hardSigmoid` = min(max(x / 6 + 1/2, 0), 1). Exact `gelu` needs the error function, which
-     Lean's Float lacks; it is defined in `Ops/Gelu.lean` with its own Float erf.
+     and `silu` = x / (1 + exp(-x)); `relu6` = min(max(x, 0), 6); `hardSigmoid` = min(max(x / 6 + 1/2, 0), 1).
+     Exact `gelu` needs the error function, which Lean's Float lacks; it is defined in `Ops/Gelu.lean` with its own
+     Float erf.
    * activation backward maps (the vector-Jacobian products torch autograd computes, written in ATen's operation
      order): `reluVjp` = dy if x > 0 else 0; `tanhVjp` = dy (1 - tanh(x)^2); `sigmoidVjp` = dy (1 - s) s;
-     `siluVjp` = dy s (1 + x (1 - s)), s = sigmoid(x).
+     `siluVjp` = dy s (1 + x (1 - s)), s = sigmoid(x); `relu6Vjp` = dy if 0 < x < 6 else 0; `hardSigmoidVjp` =
+     dy * fl32(1/6) if -3 < x < 3 else 0 (both zero at the kinks).
    * `biasAdd` (`torch_ops.bias`: x + b), `gainMul` (`torch_ops.gain`: x * w), `scaleBy` (the `scale` op: x * k),
      `mulElem` (the `mul` op: a * b), `offsetBy` (x + c), `residualAdd` (`torch_ops.residual`: x + factor * branch),
      `residualStack` (L blocks' branches added one after the other), `lerpMix` (`torch.lerp`, as ATen
@@ -62,6 +64,19 @@ def siluVjp [One α] [Add α] [Sub α] [Neg α] [Mul α] [Div α] [Scalar α] (d
 /-- `F.hardsigmoid`: clamp(x / 6 + 1/2, 0, 1). -/
 def hardSigmoid [Zero α] [One α] [Add α] [Div α] [Min α] [Max α] [Scalar α] (x : α) : α :=
   min (max (x / Scalar.ofNat 6 + 1 / Scalar.ofNat 2) 0) 1
+
+/-- Backward of `hardsigmoid` (torch: `hardsigmoid_backward`): dy times ATen's constant `1.0f / 6.0f` (1/6 rounded
+    to float32, 11184811 / 2^26, also in float64) on the open interval (-3, 3), 0 elsewhere. -/
+def hardSigmoidVjp [Zero α] [Neg α] [Mul α] [Div α] [LT α] [DecidableRel (α := α) (· < ·)] [Scalar α] (dy x : α) :
+    α :=
+  if -Scalar.ofNat 3 < x ∧ x < Scalar.ofNat 3 then dy * (Scalar.ofNat 11184811 / Scalar.ofNat 67108864) else 0
+
+/-- `F.relu6` (torch: `hardtanh(x, 0, 6)`): min(max(x, 0), 6). -/
+def relu6 [Zero α] [Min α] [Max α] [Scalar α] (x : α) : α := min (max x 0) (Scalar.ofNat 6)
+
+/-- Backward of `relu6` (torch: `hardtanh_backward`): dy on the open interval (0, 6), 0 elsewhere. -/
+def relu6Vjp [Zero α] [LT α] [DecidableRel (α := α) (· < ·)] [Scalar α] (dy x : α) : α :=
+  if 0 < x ∧ x < Scalar.ofNat 6 then dy else 0
 
 /-! ### Sums, products, scalings -/
 

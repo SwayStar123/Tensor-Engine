@@ -24,7 +24,7 @@ namespace TensorEngine.Programs.Training
 variable {d : ℕ}
 
 /-- The hidden first moments are a common scalar times `c_j = x_j/√d`. -/
-private lemma rsA_one_first_moment_mul (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (t : ℕ) (θ : ℕ → ℝ)
+lemma rsA_one_first_moment_mul (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (t : ℕ) (θ : ℕ → ℝ)
     (r : Fin (d + 1) → ℝ) (j : Fin d) :
     (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).m j =
       (∑ s ∈ range t, (1 - β₁) * β₁ ^ (t - 1 - s) * (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).v *
@@ -51,37 +51,99 @@ private lemma rsA_one_first_moment_zero {φ φ' : ℝ → ℝ} {η ε β₁ β�
     · obtain rfl : s = t := by omega
       simp [ht.1]
 
+/-- The `(t+1)`-th pre-activation step is `−η (M/(1−β₁^(t+1))) Σ_j c_j²/D_j`, `M` the common first-moment scalar
+    and `D_j` the executed denominators. -/
+lemma rsA_one_step_mul (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (x : Fin d → ℝ) (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) :
+    hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x - hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x =
+      -η * ((∑ s ∈ range (t + 1), (1 - β₁) * β₁ ^ (t + 1 - 1 - s) * (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).v *
+        φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x))) / (1 - β₁ ^ (t + 1))) *
+      ∑ j, (x j * (1 / Real.sqrt d)) ^ 2 /
+        ((rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).N j / Real.sqrt (1 - β₂ ^ (t + 1)) + ε) := by
+  rw [(rsA_one_step φ φ' η ε β₁ β₂ x t θ r).2, Finset.mul_sum, Finset.mul_sum]
+  exact sum_congr rfl fun j _ => by rw [rsA_one_first_moment_mul]; ring
+
 /-- A nonzero `(t+1)`-th first moment on a coordinate with `x_j ≠ 0` moves the pre-activation. -/
-private lemma rsA_one_step_ne {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hη : 0 < η) (hε : 0 < ε)
+lemma rsA_one_step_ne {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hη : 0 < η) (hε : 0 < ε)
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (θ : ℕ → ℝ) (t : ℕ) (r : Fin (d + 1) → ℝ) {j₀ : Fin d} (hj₀ : x j₀ ≠ 0)
     (hm : (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).m j₀ ≠ 0) :
     hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x ≠ hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x := by
   set S' := rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r
-  set c := fun j => x j * (1 / Real.sqrt d)
-  set M := ∑ s ∈ range (t + 1), (1 - β₁) * β₁ ^ (t + 1 - 1 - s) *
-    (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).v * φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x))
-  set D := fun j => S'.N j / Real.sqrt (1 - β₂ ^ (t + 1)) + ε
-  have hmM : ∀ j, S'.m j = M * c j := rsA_one_first_moment_mul φ φ' η ε β₁ β₂ x (t + 1) θ r
-  have hM : M ≠ 0 := left_ne_zero_of_mul (hmM j₀ ▸ hm)
-  have hD : ∀ j, 0 < D j := fun j =>
+  have hM := left_ne_zero_of_mul (rsA_one_first_moment_mul φ φ' η ε β₁ β₂ x (t + 1) θ r j₀ ▸ hm)
+  have hD : ∀ j, 0 < S'.N j / Real.sqrt (1 - β₂ ^ (t + 1)) + ε := fun j =>
     add_pos_of_nonneg_of_pos (div_nonneg (rsA_one_second_moment_nonneg φ φ' η ε β₁ β₂ x (t + 1) θ r j)
       (Real.sqrt_nonneg _)) hε
   have hc : 0 < 1 - β₁ ^ (t + 1) := sub_pos.2 (pow_lt_one₀ hβ₁ hβ₁' t.succ_ne_zero)
-  have hsum : 0 < ∑ j, c j ^ 2 / D j :=
+  have hsum : 0 < ∑ j, (x j * (1 / Real.sqrt d)) ^ 2 / (S'.N j / Real.sqrt (1 - β₂ ^ (t + 1)) + ε) :=
     Finset.sum_pos' (fun j _ => div_nonneg (sq_nonneg _) (hD j).le) ⟨j₀, mem_univ _,
       div_pos ((sq_nonneg _).lt_of_ne (pow_ne_zero 2 (coord_ne_zero hj₀)).symm) (hD j₀)⟩
-  have hstep := (rsA_one_step φ φ' η ε β₁ β₂ x t θ r).2
-  have e : -η * ∑ j, ((S'.m j / (1 - β₁ ^ (t + 1))) / D j) * c j =
-      -η * (M / (1 - β₁ ^ (t + 1))) * ∑ j, c j ^ 2 / D j := by
-    rw [Finset.mul_sum, Finset.mul_sum]
-    exact sum_congr rfl fun j _ => by rw [hmM]; ring
   intro h
+  have hstep := rsA_one_step_mul φ φ' η ε β₁ β₂ x t θ r
   rw [sub_eq_zero.2 h] at hstep
-  exact mul_ne_zero (mul_ne_zero (neg_ne_zero.2 hη.ne') (div_ne_zero hM hc.ne')) hsum.ne' (e ▸ hstep).symm
+  exact mul_ne_zero (mul_ne_zero (neg_ne_zero.2 hη.ne') (div_ne_zero hM hc.ne')) hsum.ne' hstep.symm
+
+/-- Before the first nonzero loss derivative the row does not move: if `θ q = 0` for `q < p`, then `Z_s = Z_0` and
+    `v_s = v_0` for `s ≤ p`. -/
+lemma rsA_one_prefix {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} (x : Fin d → ℝ) (hβ₁ : 0 ≤ β₁) {θ : ℕ → ℝ} {p : ℕ}
+    (h : ∀ q < p, θ q = 0) (r : Fin (d + 1) → ℝ) :
+    ∀ s ≤ p, hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x = hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x ∧
+      (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).v = (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).v := by
+  intro s
+  induction s with
+  | zero => exact fun _ => ⟨rfl, rfl⟩
+  | succ s ih =>
+    intro hs
+    obtain ⟨hZ, hv⟩ := ih (by omega)
+    have hZs := (rsA_one_step φ φ' η ε β₁ β₂ x s θ r).2
+    simp only [rsA_one_first_moment_zero (φ := φ) (φ' := φ') (η := η) (ε := ε) (β₂ := β₂) x hβ₁ θ s
+      (by push Not; exact ⟨h s (by omega), fun _ q hq => h q (by omega)⟩) r,
+      zero_div, mul_zero, zero_mul, sum_const_zero] at hZs
+    have hmv : (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (s + 1) θ r).mv = 0 := by
+      rw [rsA_one_readout_first_moment]
+      exact sum_eq_zero fun q hq => by rw [h q (by have := mem_range.1 hq; omega)]; ring
+    have hvs := (rsA_one_readout_step φ φ' η ε β₁ β₂ x s θ r).2.2
+    rw [hmv, zero_div, zero_div, mul_zero] at hvs
+    exact ⟨(sub_eq_zero.1 hZs).trans hZ, (sub_eq_zero.1 hvs).trans hv⟩
+
+/-- Per-step (⇒): if neither `θ t ≠ 0` nor (`β₁ > 0` and an earlier `θ q ≠ 0`), every first moment of the `(t+1)`-th
+    step vanishes, so the step leaves `φ(Z)` unchanged on every row. -/
+theorem theta_ne_of_moving_event {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hβ₁ : 0 ≤ β₁) (θ : ℕ → ℝ)
+    {t : ℕ}
+    (hpos : 0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x) ≠
+      φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)}) : θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0) := by
+  by_contra hno
+  have hempty : {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x) ≠
+      φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} = ∅ := by
+    refine Set.eq_empty_of_forall_notMem fun r hr => hr ?_
+    have h := (rsA_one_step φ φ' η ε β₁ β₂ x t θ r).2
+    simp only [rsA_one_first_moment_zero (φ := φ) (φ' := φ') (η := η) (ε := ε) (β₂ := β₂) x hβ₁ θ t hno r,
+      zero_div, mul_zero, zero_mul, sum_const_zero] at h
+    exact congrArg φ (sub_eq_zero.1 h)
+  rw [hempty, measure_empty] at hpos
+  exact lt_irrefl _ hpos
+
+/-- If at an initial row `r₀` the pair `(Z_a, Z_b)` of pre-activations lies in an open set `O ⊆ ℝ²` on which φ
+    separates the two coordinates, and φ' is continuous at every `Z_s`, `s < max a b`, of the trajectory from `r₀`, then
+    `φ(Z_a) ≠ φ(Z_b)` on a set of initial rows of positive Gaussian measure (φ continuous, ε > 0). -/
+theorem measure_pos_of_row {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : Continuous φ) (hε : 0 < ε)
+    (θ : ℕ → ℝ) {a b : ℕ} {O : Set (ℝ × ℝ)} (hO : IsOpen O) (hsep : ∀ p ∈ O, φ p.1 ≠ φ p.2)
+    (r₀ : Fin (d + 1) → ℝ)
+    (hr₀ : (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r₀).u x, hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r₀).u x) ∈ O)
+    (hcont : ∀ s < max a b, ContinuousAt φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r₀).u x)) :
+    0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x) ≠
+      φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)} := by
+  set Z := fun s (r : Fin (d + 1) → ℝ) => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x
+  have hZc : ∀ s ≤ max a b, ContinuousAt (Z s) r₀ := fun s hs =>
+    (hu_continuous x).continuousAt.comp (continuousAt_pi.2 (rsA_continuousAt (φ' := φ') (η := η) (β₁ := β₁)
+      (β₂ := β₂) 1 (fun _ => x) θ r₀ s hφ hε fun s' hs' _ _ => hcont s' (by omega)).1)
+  have hnhds : {r | (Z a r, Z b r) ∈ O} ∈ 𝓝 r₀ :=
+    ((hZc a (le_max_left a b)).prodMk (hZc b (le_max_right a b))).preimage_mem_nhds (hO.mem_nhds hr₀)
+  have := isOpenPosMeasure_stdPi (d + 1)
+  exact (isOpen_interior.measure_pos _ ⟨r₀, mem_interior_iff_mem_nhds.2 hnhds⟩).trans_le
+    (measure_mono (interior_subset.trans fun r hr => hsep _ hr))
 
 /-- If along a family of initial rows `ρ R` every pre-activation `Z_s` tends to `+∞` and `Z_a ≠ Z_b` for all large
-    `R`, then `φ(Z_a) ≠ φ(Z_b)` on a set of initial rows of positive Gaussian measure (continuity at a row where every
-    `Z_s`, `s ≤ max a b`, lies in a tail `(z₀, ∞)` on which φ' is continuous and φ injective). -/
+    `R`, then `φ(Z_a) ≠ φ(Z_b)` on a set of initial rows of positive Gaussian measure (`measure_pos_of_row` at a row
+    where every `Z_s`, `s ≤ max a b`, lies in a tail `(z₀, ∞)` on which φ' is continuous and φ injective). -/
 theorem measure_pos_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ z₀ : ℝ} {x : Fin d → ℝ} (hφ : Continuous φ)
     (hcont : ContinuousOn φ' (Set.Ioi z₀)) (hinj : Set.InjOn φ (Set.Ioi z₀)) (hε : 0 < ε) (θ : ℕ → ℝ)
     (ρ : ℝ → Fin (d + 1) → ℝ)
@@ -91,27 +153,15 @@ theorem measure_pos_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ z₀ : ℝ}
       hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ (ρ R)).u x) :
     0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x) ≠
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)} := by
-  set Z := fun s (r : Fin (d + 1) → ℝ) => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x
-  set T := max a b
-  -- a large `R` keeps every `Z_s` (s ≤ T) in the tail
-  obtain ⟨R, hne, hZpos⟩ := (h.and ((eventually_all_finset (range (T + 1))).2 fun s _ =>
+  -- a large `R` keeps every `Z_s` (s ≤ max a b) in the tail
+  obtain ⟨R, hne, hZpos⟩ := (h.and ((eventually_all_finset (range (max a b + 1))).2 fun s _ =>
     (hZ s).eventually_gt_atTop z₀)).exists
-  set r₀ := ρ R
-  have hZc : ∀ s ≤ T, ContinuousAt (Z s) r₀ := fun s hs =>
-    (hu_continuous x).continuousAt.comp (continuousAt_pi.2 (rsA_continuousAt (φ' := φ') (η := η) (β₁ := β₁)
-      (β₂ := β₂) 1 (fun _ => x) θ r₀ s hφ hε fun s' hs' _ _ =>
-        hcont.continuousAt (Ioi_mem_nhds (hZpos s' (mem_range.2 (by omega))))).1)
-  have htail : ∀ s ≤ T, {r | z₀ < Z s r} ∈ 𝓝 r₀ := fun s hs =>
-    (hZc s hs).preimage_mem_nhds (Ioi_mem_nhds (hZpos s (mem_range.2 (by omega))))
-  have hnhds : {r | Z a r - Z b r ≠ 0 ∧ z₀ < Z a r ∧ z₀ < Z b r} ∈ 𝓝 r₀ :=
-    inter_mem (((hZc a (le_max_left a b)).sub (hZc b (le_max_right a b))).preimage_mem_nhds
-      (isOpen_ne.mem_nhds (sub_ne_zero.2 hne))) (inter_mem (htail a (le_max_left a b)) (htail b (le_max_right a b)))
-  -- on that neighbourhood φ is injective on (z₀, ∞)
-  have hsub : {r | Z a r - Z b r ≠ 0 ∧ z₀ < Z a r ∧ z₀ < Z b r} ⊆ {r | φ (Z a r) ≠ φ (Z b r)} :=
-    fun r ⟨hd, ha, hb⟩ h => hd (sub_eq_zero.2 (hinj ha hb h))
-  have := isOpenPosMeasure_stdPi (d + 1)
-  exact (isOpen_interior.measure_pos _ ⟨r₀, mem_interior_iff_mem_nhds.2 hnhds⟩).trans_le
-    (measure_mono (interior_subset.trans hsub))
+  have hO : IsOpen {p : ℝ × ℝ | z₀ < p.1 ∧ z₀ < p.2 ∧ p.1 ≠ p.2} :=
+    (isOpen_lt continuous_const continuous_fst).inter
+      ((isOpen_lt continuous_const continuous_snd).inter (isOpen_ne_fun continuous_fst continuous_snd))
+  exact measure_pos_of_row hφ hε θ hO (fun p ⟨h1, h2, hne⟩ h => hne (hinj h1 h2 h)) (ρ R)
+    ⟨hZpos a (mem_range.2 (by omega)), hZpos b (mem_range.2 (by omega)), hne⟩
+    fun s hs => hcont.continuousAt (Ioi_mem_nhds (hZpos s (mem_range.2 (by omega))))
 
 /-- The per-step moving-event iff from far rows: if every far-row pre-activation tends to `+∞` and, whenever `θ t ≠ 0`
     or (`β₁ > 0` and an earlier `θ q ≠ 0`), some far-row family `farRow x R v₀` has a nonzero `(t+1)`-th hidden first
@@ -126,24 +176,11 @@ theorem adam_moving_event_iff_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ z
     0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x) ≠
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} ↔ (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) := by
   obtain ⟨j₀, hj₀⟩ := Function.ne_iff.1 hx
-  constructor
-  · -- no moving step: every first moment vanishes, so the pre-activation does not change
-    intro hpos
-    by_contra hno
-    have hempty : {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x) ≠
-        φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} = ∅ := by
-      refine Set.eq_empty_of_forall_notMem fun r hr => hr ?_
-      have h := (rsA_one_step φ φ' η ε β₁ β₂ x t θ r).2
-      simp only [rsA_one_first_moment_zero (φ := φ) (φ' := φ') (η := η) (ε := ε) (β₂ := β₂) x hβ₁ θ t hno r,
-        zero_div, mul_zero, zero_mul, sum_const_zero] at h
-      exact congrArg φ (sub_eq_zero.1 h)
-    rw [hempty, measure_empty] at hpos
-    exact lt_irrefl _ hpos
-  · -- a far row with a nonzero first moment moves
-    intro hRHS
-    obtain ⟨v₀, hv₀⟩ := hfar j₀ hj₀ hRHS
-    exact measure_pos_of_far hφ hcont hinj hε θ (fun R => farRow x R v₀) (hZ v₀)
-      (hv₀.mono fun R hm => rsA_one_step_ne hη hε hβ₁ hβ₁' θ t _ hj₀ hm)
+  refine ⟨theta_ne_of_moving_event hβ₁ θ, fun hRHS => ?_⟩
+  -- a far row with a nonzero first moment moves
+  obtain ⟨v₀, hv₀⟩ := hfar j₀ hj₀ hRHS
+  exact measure_pos_of_far hφ hcont hinj hε θ (fun R => farRow x R v₀) (hZ v₀)
+    (hv₀.mono fun R hm => rsA_one_step_ne hη hε hβ₁ hβ₁' θ t _ hj₀ hm)
 
 /-- The `(t+1)`-th Adam step changes the hidden feature `φ(Z)` on a set of initial rows of positive Gaussian measure
     exactly when `θ t ≠ 0` or (`β₁ > 0` and some earlier `θ q ≠ 0`) (one hidden layer, any input dimension `d`,
@@ -181,21 +218,10 @@ theorem exists_theta_ne_of_cumulative_event {φ φ' : ℝ → ℝ} {η ε β₁ 
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)}) : ∃ q < t, θ q ≠ 0 := by
   by_contra hno
   push Not at hno
-  have hstay : ∀ r, ∀ s ≤ t, hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x =
-      hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x := fun r s => by
-    induction s with
-    | zero => exact fun _ => rfl
-    | succ s ih =>
-      intro hs
-      have h := (rsA_one_step φ φ' η ε β₁ β₂ x s θ r).2
-      simp only [rsA_one_first_moment_zero (φ := φ) (φ' := φ') (η := η) (ε := ε) (β₂ := β₂) x hβ₁ θ s
-        (by push Not; exact ⟨hno s (by omega), fun _ q hq => hno q (by omega)⟩) r,
-        zero_div, mul_zero, zero_mul, sum_const_zero] at h
-      rw [← ih (by omega)]
-      exact sub_eq_zero.1 h
   have hempty : {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x) ≠
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)} = ∅ :=
-    Set.eq_empty_of_forall_notMem fun r hr => hr (congrArg φ (hstay r t le_rfl))
+    Set.eq_empty_of_forall_notMem fun r hr =>
+      hr (congrArg φ (rsA_one_prefix (φ := φ) (φ' := φ') (η := η) (ε := ε) (β₂ := β₂) x hβ₁ hno r t le_rfl).1)
   rw [hempty, measure_empty] at hpos
   exact lt_irrefl _ hpos
 

@@ -184,7 +184,8 @@ theorem tail_sum_ge {β₁ β₂ : ℝ} (η : ℝ) (θ : ℕ → ℝ) {t : ℕ} 
       tailA_mul_tailP_nonneg θ q h₁ h₁' le_rfl)) (mem_range.2 ht)
   simpa [tailA_mul_tailP_zero θ h₁' h₂'] using this
 
-private lemma tailP_zero_beta (θ : ℕ → ℝ) (t : ℕ) : tailP 0 θ t = θ t := by
+/-- Without momentum the tail direction is the current loss derivative. -/
+lemma tailP_zero_beta (θ : ℕ → ℝ) (t : ℕ) : tailP 0 θ t = θ t := by
   unfold tailP
   rw [sum_eq_single t]
   · simp
