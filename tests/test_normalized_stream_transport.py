@@ -28,14 +28,18 @@ from experiments.normalized_stream_transport import (
     FRAME_COLUMNS,
     SAMPLE_COLUMNS,
     _flat_block,
+    _interval_insertion,
     _minimal_rotation,
+    _patterns,
     _residual_factor,
     _tangent,
     _trained_paths,
     _transport_statistics,
+    algebraic_change,
     block_tangent_jacobians,
     branch_eps,
     coherent_control,
+    coupled_insertion_change,
     flip_coupling,
     frame_samples,
     frame_scalars,
@@ -51,6 +55,7 @@ from experiments.normalized_stream_transport import (
     pre_normalisation,
     redraw_init,
     relu_flips,
+    rotation_coupled,
     rotation_drift,
     run_case,
     run_insertion_case,
@@ -306,6 +311,68 @@ def test_full_insertions_sum_to_the_degree_one_full_interval_term_and_split_its_
     assert sign_cross_ratio(terms, signs) == pytest.approx(pairs / float(terms.square().sum()), rel=1e-12)
     assert sign_cross_ratio(terms, signs) == pytest.approx(
         float(signed.sum(0).square().sum() / signed.square().sum()) - 1, rel=1e-12)
+
+
+def test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path():
+    width, depth, block = 6, 5, 2
+    model, x, _, _ = build_case(width, depth, 0, "alpha_half", 0.05)
+    coupled = copy.deepcopy(model)
+    rotation_coupled(coupled, x, block)
+    _, recorded = _forward(model, x, record=True)
+    _, coupled_recorded = _forward(coupled, x, record=True)
+    states, coupled_states = _states(recorded), _states(coupled_recorded)
+    rotation = _minimal_rotation(states[block + 1].reshape(-1), coupled_states[block + 1].reshape(-1))
+
+    assert float((states[block + 1] - coupled_states[block + 1]).norm()) > 0.1
+    for layer, (state, coupled_state) in enumerate(zip(states, coupled_states, strict=True)):
+        expected = state.reshape(-1) if layer <= block else rotation @ state.reshape(-1)
+        assert torch.allclose(coupled_state.reshape(-1), expected, rtol=1e-12, atol=1e-12)
+    assert all(torch.equal(left, right) for left, right in zip(
+        _patterns(model, states)[block + 1:], _patterns(coupled, coupled_states)[block + 1:], strict=True))
+    for layer, (jacobian, coupled_jacobian) in enumerate(zip(
+            block_tangent_jacobians(model, states), block_tangent_jacobians(coupled, coupled_states), strict=True)):
+        if layer != block:
+            expected = jacobian if layer < block else rotation @ jacobian @ rotation.T
+            assert torch.allclose(coupled_jacobian, expected, rtol=1e-10, atol=1e-12)
+    rotation_coupled(coupled, x, block)
+    for name, value in model.params.items():
+        assert torch.allclose(coupled.params[name], value, rtol=1e-12, atol=1e-12), name
+
+
+def test_algebraic_change_is_exact_for_a_conjugated_coupled_copy():
+    depth, size, block = 6, 3, 2
+    generator = torch.Generator().manual_seed(2)
+
+    def matrix(scale):
+        return scale * torch.randn(size, size, generator=generator, dtype=torch.float64)
+
+    base = [torch.eye(size, dtype=torch.float64) + matrix(0.3) for _ in range(depth)]
+    perturbations = [matrix(0.2) for _ in range(depth)]
+    rotation, _ = torch.linalg.qr(matrix(1.0))
+    coupled_map = base[block] + matrix(0.3)
+    coupled_base = [*base[:block], rotation @ coupled_map, *(rotation @ a @ rotation.T for a in base[block + 1:])]
+    coupled_perturbations = [*perturbations[:block], rotation @ matrix(0.2),
+                             *(rotation @ e @ rotation.T for e in perturbations[block + 1:])]
+    terms = full_insertions(base, perturbations)
+    coupled = rotation.T @ full_insertions(coupled_base, coupled_perturbations)
+    rest = torch.arange(depth) != block
+    prefix, before = _interval_insertion(base, perturbations, 0, block)
+    suffix, after = _interval_insertion(base, perturbations, block + 1, depth)
+
+    assert torch.allclose(terms[block + 1:].sum(0), after @ base[block] @ prefix, rtol=1e-12, atol=1e-13)
+    assert torch.allclose(terms[:block].sum(0), suffix @ base[block] @ before, rtol=1e-12, atol=1e-13)
+    assert torch.allclose((coupled[rest] - terms[rest]).sum(0),
+                          algebraic_change(base, perturbations, coupled_map, block), rtol=1e-10, atol=1e-12)
+
+
+def test_coupled_insertion_change_shares_the_uncoupled_path_and_splits_the_change():
+    rotated, = coupled_insertion_change(8, 6, 0, 0.5, 3)
+    plain, = coupled_insertion_change(8, 6, 0, 0.5, 3, rotate=False)
+
+    assert (rotated[:2], rotated[3]) == (plain[:2], plain[3])  # the same uncoupled path: step, ||X_j||, ||S||
+    assert all(math.isfinite(value) and value > 0 for value in rotated[1:])
+    assert math.isnan(plain[5]) and math.isnan(plain[6])
+    assert rotated[4] <= rotated[5] + rotated[6] + 1e-12
 
 
 def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
