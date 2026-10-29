@@ -878,7 +878,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (fixed B): alignment under the input-span spread $\psi_V$, step-1 attainment iff the aggregated cotangent is
        $\Theta(1)$ on a fixed energy share. Open: trained nonvanishing $P(Z^{g_T}\ne0)>0$ (M1; M2 reduces to the newest
        readout update, missing lemma in the note); growing B; the gain-only sweep at a longer horizon and at width 64
-       (CPU, 200 steps: transfers within ~0.2 octave per doubling at 128-512; findings 2026-10-29). The
+       (CPU, 200 steps: optimum +0.55 octave 128→256, +0.01 256→512; findings 2026-10-29). The
        per-basis conditions are written out (note §5); Muon's is entailed by its input capture.
     - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
       defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
@@ -890,13 +890,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        - `B > 1`: no common gradient direction, so no iff in θ alone; the six-input batch counterexample's
          population cancellation as an exact every-step width-limit invariant (the finite-width regression reports
          only fitted slopes);
-       - `SlowTail` activations without an exponential tail (λ = 0: `φ'(R+a)/φ'(R) → 1`; none shipped): no
-         cumulative statement; the scaled limit is feedback-free Adam and can vanish (β₁ = 0, θ = (1, −1)).
-         tanh and sigmoid (exponential tails) have every iff. relu6 / hardsigmoid: cumulative iff for all
-         hyperparameters, per-step only under a small-η window (the per-step iff fails, Lean counterexample); open:
-         their exact per-step condition (a near-kink cone condition is sufficient, numerically exact when ε
-         dominates), the executed-run corollary (HLimit's no-atom lemma at levels other than 0); sin (holds outside
-         finitely many η via a near-root limit, not formalised);
+       - `SlowTail` activations without an exponential tail (ν = 0: `φ'(R+a)/φ'(R) → 1`; none shipped): no cumulative
+         statement; the scaled limit is feedback-free Adam and can vanish (β₁ = 0, θ = (1, −1)). tanh and sigmoid
+         (exponential tails) have every iff. relu6 / hardsigmoid: cumulative iff for all hyperparameters, per-step only
+         while the total drift stays in the linear piece (the per-step iff fails: relu6 in Lean, hardsigmoid
+         numerically); open: their exact per-step condition (a near-kink cone condition is sufficient, numerically exact
+         when ε dominates), the executed-run corollary (HLimit's no-atom lemma at levels other than 0); sin (holds
+         outside finitely many η via a near-root limit, not formalised);
        - `β₂ = 0 < β₁` for linear tails: for ReLU the per-step iff fails (Lean counterexample) and the cumulative iff
          holds for every β₂ (row reflection); for SiLU/GELU a β₂-free near-root limit gives both iffs for η outside
          a finite set (paper proof, not formalised); the SiLU/GELU cumulative iff at `β₂ = 0` and the ReLU no-atom

@@ -311,17 +311,21 @@ n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t+1 on a positive-measure set iff θ_t ≠ 0
-∨ (β₁ > 0 ∧ an earlier θ ≠ 0), and cumulatively (φ(Z_t) ≠ φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from
-far-tail events); the executed run's movements have positive limits exactly under these conditions on θ*, else limit 0
-(SiLU/GELU, tanh/sigmoid; ReLU under small lr and bounded ℓ'). The large-|v₀| route to cumulative movement
-fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. For clamped activations (relu6,
-hardsigmoid) cumulative movement still holds for every hyperparameter, but per-step movement can fail at large η
-(Lean counterexample). A generic batch criterion remains open.
+∨ (β₁ > 0 ∧ an earlier θ ≠ 0) (for β₂ > 0 or β₁ = 0; it fails for ReLU at β₂ = 0 < β₁), and cumulatively (φ(Z_t) ≠
+φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from far-tail events); the executed run's movements have
+positive limits exactly under these conditions on θ* (SiLU/GELU, tanh/sigmoid; ReLU under small lr and bounded ℓ'). The
+large-|v₀| route to cumulative movement fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. For
+clamped activations (relu6, hardsigmoid) cumulative movement holds for every hyperparameter, but per-step movement can
+fail at large η
+([log](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)). A generic
+batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
 update its transform's own assumptions do not entail (Muon's input capture does); trained attainment reduces to a
-nonvanishing width limit, open. A CPU gain-only sweep transfers within ~0.2 octave per doubling at widths 128-512. The reference-cotangent premise fails for trained weights
+nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
+([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
+premise fails for trained weights
 ([log](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)).
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.

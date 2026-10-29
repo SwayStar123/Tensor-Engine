@@ -791,9 +791,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`*_adam_feature_moves`, `Training/AdamMove*.lean`), and cumulatively iff some earlier gradient is nonzero
   (`adam_cumulative_moving_event_iff`); bounded activations (`adam_moving_event_iff_slow`; cumulatively with an
   exponential tail, `adam_cumulative_moving_event_iff_exp`); clamped activations cumulatively
-  (`adam_cumulative_moving_event_iff_flat`; the per-step iff fails, `relu6_adam_moving_event_counterexample`); the
-  executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs no moment cone); `B > 1` open. Adam / Muon / relu on an
-  n×n hidden matrix over T steps: the sections below
+  (`adam_cumulative_moving_event_iff_flat`, `_flat_left` for ReLU at any β₂; the per-step iff fails,
+  `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,
+  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
+  no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix over T steps: the sections below
 
 ## L4 — stability (`claims/stability.py`)
 - [x] Gaussian operator norm: an n×n iid N(0, 1) matrix has ‖W/√n‖ ≤ 8 except with probability ≤ (81e^−8)^n at every n

@@ -16,6 +16,8 @@ the computation torch runs. Tolerance as in tests/test_lean_differential.py (sum
 include saturating inputs, the kinks of relu, relu6 and hardsigmoid, both branches of torch.lerp's formula, and tiny
 normalised-residual inputs where eps matters at O(1).
 """
+import math
+
 import mpmath
 import pytest
 import torch
@@ -96,7 +98,8 @@ def test_flat_edged_activations(lean):
     kinks = {"relu6": (0.0, 6.0), "hardsigmoid": (-3.0, 3.0)}
     cases, refs = [], []
     for fn, edges in kinks.items():
-        near = torch.tensor([e + d for e in edges for d in (-1e-7, -1e-300, 0.0, 1e-300, 1e-7)], dtype=torch.float64)
+        near = torch.tensor([x for e in edges for x in (e - 1e-7, math.nextafter(e, -math.inf), e,
+                                                       math.nextafter(e, math.inf), e + 1e-7)], dtype=torch.float64)
         for x in [*_inputs(gen), near]:
             dy = _randn(gen, x.numel())
             cases.append(["act", fn, str(x.numel()), *floats(x)])

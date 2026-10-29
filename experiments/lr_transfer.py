@@ -13,7 +13,7 @@ hdit (CIFAR-10 denoising diffusion, epsilon prediction at log-normal noise level
 
 With --scale-op KIND the engine's base lr is fixed (--log2-lrs, one value) and the sweep is over a multiplier on
 the lr of the parameters owned by graph ops of primitive KIND (e.g. norm: the norm gains), times
-(width / smallest width)^--scale-width-exponent.
+(width / first width)^--scale-width-exponent.
 
     python -m experiments.lr_transfer --arch gpt
     python -m experiments.lr_transfer --arch hdit --widths 32,64,128
@@ -190,6 +190,8 @@ def main():
     scaled = frozenset(op.param.name for op in traced.graph.ops if op.param is not None and op.kind == args.scale_op)
     if args.scale_op is not None and (not scaled or len(lrs) != 1 or args.params != "engine"):
         raise SystemExit("--scale-op needs a kind that owns parameters, one --log2-lrs value and --params engine")
+    if args.scale_op is None and (args.log2_mults != "0" or args.scale_width_exponent):
+        raise SystemExit("--log2-mults and --scale-width-exponent need --scale-op")
     sweep = [float(e) for e in args.log2_mults.split(",")] if scaled else [math.log2(lr) for lr in lrs]
 
     def run(w, x, s, param):

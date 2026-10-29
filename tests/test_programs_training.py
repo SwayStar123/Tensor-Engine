@@ -762,32 +762,37 @@ def _theta_features(U, v, act, thetas, betas):
 
 
 def _assert_moving_dichotomy(before, after, predicted, what):
-    """Null side exact (every unit bitwise unchanged); moving side: a positive fraction of units moves."""
+    """Null side exact (every unit bitwise unchanged); moving side: at least a quarter of the units moves (about half
+    the rows of a one-sided activation are live at init)."""
     if predicted:
-        assert int(((after - before).abs() > MOVE_FLOOR).sum()) > 0, what
+        assert float(((after - before).abs() > MOVE_FLOOR).double().mean()) >= 0.25, what
     else:
         assert torch.equal(after, before), what
 
 
 @pytest.mark.parametrize("act, betas", [
     *[(a, b) for a in ("relu", "silu", "gelu") for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0)]],
-    *[(a, b) for a in ("tanh", "sigmoid") for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0), (0.9, 0.0)]]])
+    *[(a, b) for a in ("tanh", "sigmoid", "relu6", "hardsigmoid")
+      for b in [(0.0, 0.999), (0.9, 0.999), (0.0, 0.0), (0.9, 0.0)]]])
 def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
     """`adam_moving_event_iff` (`_slow` for tanh/sigmoid): step t+1 moves φ(h) iff θ_t ≠ 0 or (β₁ > 0 and an earlier
-    θ_q ≠ 0); `adam_cumulative_moving_event_iff` (`_exp`): φ(h^t) ≠ φ(h^0) iff some θ_q ≠ 0, q < t. Executed at
-    width n: the false side is exactly zero on every unit (zero first moments); the true side (a positive-measure
-    row set in the limit) must move at least one unit per seed, the null's count being exactly 0. Cumulative only
-    where proved: β₂ > 0 for relu/silu/gelu, any β₂ for tanh/sigmoid."""
+    θ_q ≠ 0); `adam_cumulative_moving_event_iff` (`_exp`, `_flat`, `_flat_left`): φ(h^t) ≠ φ(h^0) iff some θ_q ≠ 0,
+    q < t. Executed at width n: the false side is exactly zero on every unit (zero first moments); the true side (a
+    positive-measure row set in the limit) must move a quarter of the units. Each check runs only where it is
+    proved: per step not for relu6/hardsigmoid (it can fail, `relu6_adam_moving_event_counterexample`); cumulative
+    for any β₂ except silu/gelu, which need β₂ > 0."""
     torch.set_num_threads(2)
     b1, b2 = betas
-    cumulative = b2 > 0 or act in ("tanh", "sigmoid")
+    per_step = act not in ("relu6", "hardsigmoid")
+    cumulative = b2 > 0 or act not in ("silu", "gelu")
     for seed in (0, 1, 2):
         U, v = _draw(512, 900 + seed)
         for thetas in MOVE_THETAS:
             feats = _theta_features(U, v, act, thetas, betas)
             for t in range(len(thetas)):
-                step = thetas[t] != 0 or (b1 > 0 and any(q != 0 for q in thetas[:t]))
-                _assert_moving_dichotomy(feats[t], feats[t + 1], step, ("step", seed, thetas, t + 1))
+                if per_step:
+                    step = thetas[t] != 0 or (b1 > 0 and any(q != 0 for q in thetas[:t]))
+                    _assert_moving_dichotomy(feats[t], feats[t + 1], step, ("step", seed, thetas, t + 1))
                 if cumulative:
                     _assert_moving_dichotomy(feats[0], feats[t + 1], any(q != 0 for q in thetas[:t + 1]),
                                              ("cumulative", seed, thetas, t + 1))
