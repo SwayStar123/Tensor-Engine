@@ -56,10 +56,15 @@ def accumulation_errors(d, fmt: Format, rounding: Rounding | str,
                         base_lengths: Mapping[tuple[str, str], int] | None = None) -> tuple[AccumulationError, ...]:
     """Every sum of the derivation ``d``'s graph with an ``fmt`` accumulator; ``base_lengths``: (op output, sum's
     ``what``) -> its number of terms at the base sizes. An op whose sums are not declared raises."""
-    rounding = Rounding(rounding)
-    base_lengths = base_lengths or {}
+    return tuple(e for op in d.graph.ops for e in op_errors(d, op, fmt, rounding, base_lengths))
+
+
+def op_errors(d, op, fmt: Format, rounding: Rounding | str,
+              base_lengths: Mapping[tuple[str, str], int] | None = None) -> tuple[AccumulationError, ...]:
+    """`accumulation_errors` of one op of ``d``'s graph."""
+    rounding, base_lengths = Rounding(rounding), base_lengths or {}
     return tuple(_error(op.output.name, s, fmt, rounding, base_lengths.get((op.output.name, s.what)))
-                 for op in d.graph.ops for s in of(op).accumulations(op, d))
+                 for s in of(op).accumulations(op, d))
 
 
 def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int | None) -> AccumulationError:

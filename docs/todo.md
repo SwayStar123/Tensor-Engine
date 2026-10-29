@@ -832,9 +832,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
       (Modula's manifold Muon, a tangent-space dual ascent) is open;
     - **Precision theory, open (task 16; built in `tensor_engine/precision/`, see done.md).**
-      - `lint`'s accumulation check is unchecked for a whole model when one primitive's sums are undeclared (a trainable
-        lookup's weight gradient, every primitive whose `Primitive.sums` names some): declare them, so GPT-style models
-        are checked.
       - Stagnation: batch / tokens / depth crossings are checked only on shipped transforms with synthetic gradients,
         not as stored-weight stalls on a model; the experiment uses first steps (width axis only). SGD's step-law shape
         changes with width below about 1024, so a base-width law misses by 0.01-0.02 (experiment `KNOWN_GAPS`).
@@ -847,11 +844,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         the instantaneous square; an init-scale reading for outputs of zero-init parameters (`d.forward` gives b_out 1
         instead of n^-1/2); validate update / trained rows on a trained run; the fraction check sees finite-size
         exponent corrections (up to ~15%) and is reported, not asserted.
-      - Accumulation: declare the sums of position_reduce, feature_reduce, pool, spatial_pool, mix, route,
-        sink_softmax, delta_rule, shortconv, depth_read, depth_push, hyper_residual, sinkhorn, grouped, the normalised
-        residual and a trainable lookup's scatter (they raise today, so GPT-style models with trainable embeddings
-        raise); measure the trained gains (contract, attend, softmax / norm / residual gradients, expand); the residual
-        depth gain reaches slope ~0.65, not its declared 1, in short training; cross-attention query count.
+      - Accumulation: declare the sums of position_reduce, feature_reduce, pool, spatial_pool, mix, route, sink_softmax,
+        delta_rule, shortconv, depth_read, depth_push, hyper_residual, sinkhorn, grouped, a batch-statistics norm, the
+        normalised residual and a trainable lookup's scatter (`accumulation_errors` raises on them; `lint` reports each
+        such op unchecked); measure the trained gains (contract, attend, softmax / norm / residual gradients, expand);
+        the residual depth gain reaches slope ~0.65, not its declared 1, in short training; cross-attention query count.
     - **Pathwise precision effects (cloud task 17).**
       - exact arithmetic is an unstated assumption of the exact-zero / deadlock / onset claims; rounding-seeded escape
         takes ln(1/u)/λ;

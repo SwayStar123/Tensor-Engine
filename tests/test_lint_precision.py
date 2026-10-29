@@ -36,7 +36,7 @@ def test_without_precision_nothing_changes():
     found = lint(graph, ADAM, precision=Precision(BF16, FP16, BF16))
     assert [f.kind for f in found] == sorted((f.kind for f in found), key=KINDS.index)
     assert [f for f in found if f.kind not in ANALYSES and not f.reason.startswith(ANALYSES)] == plain
-    assert {f.kind for f in found} == {"unchecked", "stagnation", "range"}     # a lookup: accumulation unchecked
+    assert {f.kind for f in found} == {"unchecked", "stagnation", "range", "accumulation"}
 
 
 def test_stagnation_of_the_hidden_weight_only():
@@ -160,11 +160,15 @@ def test_analyses_that_cannot_run_are_unchecked():
     tokens, and exponents open along batch / tokens: each an unchecked finding naming the analysis and why."""
     found = lint(gpt(), ADAM, sizes={"ctx": 9, "d_model": 16},
                  precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
-    reasons = sorted(f.reason for f in of_kind(found, "unchecked"))
-    assert len(reasons) == 3
-    assert reasons[0].startswith("accumulation: linear: accumulation of a lookup's weight gradient")
-    assert reasons[1] == "range: no training scale, so batch and tokens are not checked"
-    assert reasons[2].startswith("rounding: stochastic rounding is weighed against the batch noise")
+    unchecked = sorted((f.reason, f.params) for f in of_kind(found, "unchecked"))
+    assert len(unchecked) == 4
+    lookup = "accumulation: linear: accumulation of a lookup's weight gradient"
+    assert [params for reason, params in unchecked[:2] if reason.startswith(lookup)] == [("wpe",), ("wte",)]
+    assert unchecked[2][0] == "range: no training scale, so batch and tokens are not checked"
+    assert unchecked[3][0].startswith("rounding: stochastic rounding is weighed against the batch noise")
+    # the other ops' sums are still checked: the attention and MLP matrices' forward sums over the width
+    (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward") and "W_q0" in f.params]
+    assert forward.scaling == "K like n"
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
     found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,
                  precision=Precision(BF16, BF16))

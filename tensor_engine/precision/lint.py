@@ -14,7 +14,7 @@ from ..exponents import Mono
 from ..formats import Format
 from ..parameterize import Gauge, MultiplierFree
 from ..sde import Undetermined
-from .accumulation import Rounding, accumulation_errors, gain_fraction
+from .accumulation import Rounding, gain_fraction, op_errors
 from .quantity import Open
 from .range import ZERO_INIT, Kind, stored_tensors
 from .rounding import rounding_noise
@@ -168,12 +168,14 @@ def _loss_scale(tensors, fmt: Format) -> list[tuple]:
 
 def _accumulation(d, fmt: Format) -> list[tuple]:
     from ..lint import _upstream_params
-    try:
-        errors = accumulation_errors(d, fmt, Rounding.NEAREST)
-    except NotImplementedError as error:
-        return [("unchecked", (), f"accumulation: {error}, so no sum is checked", "not checked",
-                 "declare the primitive's sums (`Primitive.accumulations`)")]
-    items = []
+    items, errors = [], []
+    for op in d.graph.ops:
+        try:
+            errors += op_errors(d, op, fmt, Rounding.NEAREST)
+        except NotImplementedError as error:
+            items.append(("unchecked", _upstream_params(d.graph, op.output.name), f"accumulation: {error}",
+                          f"{op.output.name}'s sums not checked", "declare the primitive's sums "
+                          "(`Primitive.accumulations`)"))
     for e in errors:
         if not _along(e.sum.length, 1):
             continue
