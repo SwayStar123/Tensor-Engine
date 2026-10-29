@@ -99,11 +99,6 @@ end Prog
 
 /-! ### The limit moments and the LLN for ideal rows -/
 
-/-- q is pseudo-Lipschitz in v whenever the row and the events are. -/
-def GenPL (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
-  ∀ (m : ℕ) (U Zs : (Fin m → ℝ) → ℕ → ℝ), (∀ b, Plx fun v => U v b) → (∀ e, Plx fun v => Zs v e) →
-    Plx fun v => q (U v) (Zs v)
-
 section LLN
 
 variable {c : Cfg S d} (hc : Reg c) (T : ℕ) {Of : OuterFns S} (hO : OuterPL Of)
@@ -155,19 +150,9 @@ theorem ideal_rows_lln {D : ℕ} (q : Fin D → (ℕ → ℝ) → (ℕ → ℝ) 
     (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ} (hf : PseudoLipschitz f Lf pf) :
     ToConst (M := K S d T + 4) (fun n Ws => (∑ i, f (fun x => q x (idA c T Of Ws i) (idZ c T Of Ws i))) / n)
       (∫ ξ, f (fun x => q x (uStar c T Of ξ) (zStar c T Of ξ)) ∂(stdPi (K S d T))) := by
-  have hU : ∀ b, Plx fun v : Fin (K S d T) → ℝ => eg v b := fun b => by
-    by_cases hb : b < K S d T
-    · simp only [eg, hb, ↓reduceDIte]
-      exact plx_coord _
-    · simp only [eg, hb, ↓reduceDIte]
-      exact plx_const 0
-  have hH : Plx fun v : Fin (K S d T) → ℝ => f fun x => q x (eg v) (idealZ c Of (eg v) (mStar c T Of)) :=
-    AdamMlp.Plx.comp_vec hf fun x => hq x _ _ _ hU (plx_idealZ hc hO hU fun _ => plx_const _)
-  obtain ⟨L, p, hpl⟩ := hH.pl
-  have h := (GenX.good_frozen_of_jointPL (aMat S d T) (aTr S d) (fun _ => 1) (jointPL_idealPsi hc hO)
-    (GenX.jointPL_phiFrozen_of _ _ _ (jointPL_idealPhi hc hO)) le_rfl).2 _ L p hpl
-  unfold zStar uStar
-  exact h
+  exact GenX.frozen_rows_lln (aMat S d T) (aTr S d) (fun _ => 1) (jointPL_idealPhi hc hO)
+    (jointPL_idealPsi hc hO) (fun u => idealZ c Of u (mStar c T Of))
+    (fun _ hU => plx_idealZ hc hO hU fun _ => plx_const _) q hq f hf
 
 end LLN
 

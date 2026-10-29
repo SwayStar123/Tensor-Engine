@@ -31,15 +31,11 @@ theorem mlp_t_steps_degree_identity_holds : mlp_t_steps_degree_identity :=
   fun act dact dl η T p ha hd hl ⟨B, hB⟩ => Programs.StableDeg.mlpT_degree ha hd hB hl η T p
 
 theorem adam_net_avg_degree_identity_holds : adam_net_avg_degree_identity :=
-  ⟨fun c T hc _D sel hsel p => Programs.StableDeg.adam_net_avg_degree hc sel hsel p,
-   fun η β₁ β₂ e0 T hb2 hb2' he _D sel hsel p =>
-    Programs.StableDeg.adam_net_avg_degree (Programs.AdamMlp.reg_tanhCfg hb2 hb2' he) sel hsel p⟩
+  fun c T hc _D sel hsel p => Programs.StableDeg.adam_net_avg_degree hc sel hsel p
 
 theorem adam_net_avg_degree_free_identity_holds : adam_net_avg_degree_free_identity :=
   ⟨fun c T p => Programs.StableDeg.tailUI_initCols c T p,
-   fun c T hc _D sel hsel hk p => Programs.StableDeg.adam_net_avg_degree_free hc sel hsel hk p,
-   fun η β₁ β₂ e0 T hb2 hb2' he _D sel hsel hk p =>
-    Programs.StableDeg.adam_net_avg_degree_free (Programs.AdamMlp.reg_tanhCfg hb2 hb2' he) sel hsel hk p⟩
+   fun c T hc _D sel hsel hk p => Programs.StableDeg.adam_net_avg_degree_free hc sel hsel hk p⟩
 
 theorem adam_loss_scalar_bound_identity_holds : adam_loss_scalar_bound_identity :=
   fun c T t hc ht => Programs.StableDeg.adam_dl_eventual_bound hc ht
