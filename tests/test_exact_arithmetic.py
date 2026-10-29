@@ -1,18 +1,19 @@
 """What floating point does to the engine's exact-arithmetic results (`onset.exact_arithmetic`), on the executed path.
 
 (a) A zero that is a product with an exact zero (the zero-init deadlock) is exact in IEEE arithmetic under every
-rounding, summation order and stochastic rounding: no assumption. (b) A zero by cancellation (`onset.cancelled`) is a
-rounding residue ~u, which a scale-invariant update makes a full-size step (`EXACT_CANCELLATION`). (c) Copies computed
-from copies stay bitwise identical under copy-alike arithmetic; a shuffled reduction order or stochastic rounding
-breaks them at ~u (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
+rounding, summation order and stochastic rounding, while no eps vanishes in the state dtype (0/0 = NaN): no assumption. (b) A zero by cancellation (`onset.cancelled`) is a
+rounding residue ~u, which a non-gradient-linear update makes a full-size step (`EXACT_CANCELLATION`). (c) Copies
+computed from copies stay bitwise identical under copy-alike arithmetic; a shuffled reduction order, stochastic rounding
+or a kernel's tile remainder breaks them at ~u (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
 """
 import pytest
 import torch
 
-from experiments.exact_arithmetic import U, first_block_ratios, key_bias_step, shuffled_matmul, sr_bf16
-from tensor_engine import ADAM, LION, Graph, derive_for, torch_ops
+from experiments.exact_arithmetic import (U, derived, first_block_ratios, kernel_case, key_bias_step, shuffled_matmul,
+                                          sr_bf16)
+from tensor_engine import ADAM, LION, SGD, Graph, derive_for, lint, torch_ops
+from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES
-from tensor_engine.lint import lint
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import cancelled, onset
 from tensor_engine.parameterize import parameterize
@@ -20,8 +21,10 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.torch_precond import KINDS
+from tests.test_compounding_bias import grid
 
-EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 kernel
+EIGH = ("shampoo", "soap")      # their eigendecompositions have no CPU bf16 / fp16 kernel
+DIVIDES = ("adam", "muon", "muon_rms", "balanced")     # a direction that divides by (a quantity that is 0) + eps
 SEEDS = (0, 1, 2)
 
 
@@ -67,6 +70,21 @@ def test_zero_init_deadlock_is_not_seeded_by_rounding(kind, mode):
         assert (W1 == 0).all() and (W2 == 0).all()
 
 
+@pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH])
+def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
+    """The deadlock's exact zero needs eps > 0 in the state's dtype (`compounding.vanishes`): fp16 states with
+    eps = 1e-8 <= tiny / 2 give 0/0 = NaN for every direction that divides by the running scale, not a silent escape;
+    in fp32 the same eps survives and the zero stays."""
+    assert vanishes(1e-8, grid(torch.float16).tiny) and not vanishes(1e-8, grid(torch.float32).tiny)
+    for dtype in (torch.float16, torch.float32):
+        W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
+        W.grad = torch.zeros_like(W)
+        EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "weight_decay": 0.01}],
+                        eps=1e-8).step()
+        assert torch.isnan(W).any().item() == (dtype == torch.float16 and kind in DIVIDES), (kind, dtype)
+        assert dtype == torch.float16 and kind in DIVIDES or (W == 0).all()
+
+
 # ----- (b) cancellations --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -95,11 +113,11 @@ def test_first_block_nulls_are_rounding_residues_too(seed):
 
 # ----- (c) copies ---------------------------------------------------------------------------------------------------
 
-def test_computed_copies_stay_bitwise_identical_under_copy_alike_arithmetic():
-    """mHC's stream copies and their norm (`copies.computed`), executed on CPU in fp32 and bf16 and after Adam steps:
-    every copy along the stream axis is bitwise the first."""
-    graph = conformance_graph(eps=0.0)
-    d = derive_for(graph, ADAM)
+def test_computed_copies_stay_bitwise_identical_at_the_tested_shapes():
+    """mHC's stream copies and their norm (`copies.computed`), executed on CPU in fp32 and bf16 and after Adam steps at
+    these shapes: every copy along the stream axis is bitwise the first (not a guarantee at every shape, see the next
+    test)."""
+    graph, d = derived("mhc", ADAM)
     for dtype in (torch.float32, torch.bfloat16):
         torch.manual_seed(0)
         model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
@@ -114,6 +132,16 @@ def test_computed_copies_stay_bitwise_identical_under_copy_alike_arithmetic():
             torch.nn.functional.cross_entropy(logits.float(), torch.arange(8)).backward()
             optimizer.step()
             optimizer.zero_grad()
+
+
+def test_deterministic_weight_gradient_kernels_break_identical_neurons_at_tile_remainders():
+    """Determinism is not permutation-equivariance (`EXACT_COPIES`): the weight gradient dY^T X with identical columns
+    of dY (identical neurons) differs between them at shapes from the probe's failure set (`kernels`: 5 of 216 in fp32),
+    by at most ~8 u, while the forward products with identical rows / columns at the same shapes stay identical."""
+    for m, k, n in ((129, 1, 129), (129, 1, 1000)):
+        differs, rel = kernel_case(torch.float32, m, k, n, "grad")
+        assert differs and 0 < rel <= 8, (m, k, n, rel)
+        assert not any(kernel_case(torch.float32, m, k, n, mode)[0] for mode in ("rows", "cols"))
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -171,6 +199,13 @@ def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():
         d = derive_for(graph, ADAM)
         assert EXACT_CANCELLATION not in d.stated and EXACT_COPIES not in d.stated
         assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())
+
+
+def test_a_gradient_linear_update_does_not_state_the_cancellation():
+    """A residue ~u moves a parameter by ~u lr under SGD (output homogeneity degree 1), a full step under Adam."""
+    d = derive_for(_attention(rotated=False), SGD)
+    assert EXACT_CANCELLATION not in d.stated
+    assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())
 
 
 def test_lint_reports_a_cancelled_parameter_as_zero_in_exact_arithmetic_only():

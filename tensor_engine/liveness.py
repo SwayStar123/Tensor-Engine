@@ -50,6 +50,11 @@ class Cut:
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
 
+    @property
+    def cancels(self) -> bool:
+        """Whether the zero gradient is a cancellation (exact arithmetic only), not an exact zero by structure."""
+        return self.kind == "invariant"
+
     def __str__(self) -> str:
         return {"blocks": f"{self.op} passes no gradient to {self.detail}",
                 "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
@@ -72,7 +77,7 @@ class Liveness:
     @property
     def invariant(self) -> frozenset[str]:
         """Parameter copies dead because the loss is invariant to them (a cancellation, not an index structure)."""
-        return frozenset(k for k, cuts in self.reasons.items() if any(c.kind == "invariant" for c in cuts))
+        return frozenset(k for k, cuts in self.reasons.items() if any(c.cancels for c in cuts))
 
     def dead_slices(self, key: str) -> dict[str, list[int]]:
         """Per stored axis (by dim name) of a parameter copy, the indices whose whole slice is dead."""
