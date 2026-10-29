@@ -700,9 +700,15 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   E sup_(l≤m≤L) g^p ≤ (p/(p−1))^(2p) E |Z|^p under forward/backward conditional-expectation domination.
   `IndepProduct`: that domination for g(l,m) = |λ|^-(m-l)‖A_(m-1)…A_l‖ with independent integrable A_j, E A_j = λ1,
   λ ≠ 0, in a second-countable Banach algebra with its Borel σ-algebra (e.g. finite-dimensional operators, or matrices
-  with an operator norm and `borel`). Not covered: the moving-frame reduction (init-suffix item 1: independence and
-  scalar mean of the Ã_j are hypotheses here), the
-  per-block moments (item 3) and anything trained
+  with an operator norm and `borel`). `MovingFrame`: for isometric frames Q_j and A_j taking range Q_j into range
+  Q_(j+1), ‖Ã_(m-1)…Ã_l‖ = ‖A_(m-1)…A_l Q_l‖ (= ‖A_(m-1)…A_l‖ when A_j vanishes off range Q_j); a random operator whose
+  law is invariant under conjugation by line reflections has mean c1 (Schur without Haar measure); Doob for the
+  transports given independent, identically distributed, reflection-invariant Ã_j. `FrameLaw`: a reframing
+  Φ(s_j, W_j) driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law.
+  `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-suffix item 1),
+  the Ã_j satisfy those hypotheses, so Doob holds for the block transports (`stream_transport_moving_frame`). Not
+  covered: that the shipped block meets the model (equivariance is tested; R is extended to antipodal pairs and
+  zero vectors, F to a zero pre-normalisation state; h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained
 
 ## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
 - [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
