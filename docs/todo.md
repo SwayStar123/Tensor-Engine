@@ -37,11 +37,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      steps, L = 256, n > 128 for the series and n > 256 for insertion.
    - The external skew-orthogonal Adam theorem stays unverified (parked 2026-10-23 after three rounds; numerically
      consistent; missing: (16)).
-   - α = ½ drift: first order and the |λ| kink derived (heuristic Z-dot); the kink matches exact finite-width sign
-     steps at L = 2–4. The O(λ²) term j = −(3/8)slope² + j_flip + j_x is derived except the flip-free remainder j_x
-     (measured; −0.1 to −0.6 where width-extrapolated, single-width values biased); r0 confirms k and the chord only.
-     Open: j_x, an independent check of j_flip, the 1/n offset b beyond its RMS terms (projections, overlaps, a 7–10%
-     gradient-side gap), and a non-heuristic width limit for a sign step.
+   - α = ½ drift: first order, the |λ| kink and the O(λ²) term from the heuristic Z-dot law; j_flip is checked by an
+     independent exact-in-λ width-limit evaluator (L = 2: .10400 ± .00005 vs .10397) and j_x is evaluated from the law
+     (no closed form). Open: a closed form for j_x; an unexplained r0 offset at n = 128 (−.0017 ± .0006); the 1/n
+     offset b beyond its RMS terms (projections, overlaps, and a +0.24 ± 0.035 n-unit gradient-side term in the active
+     units, cause unknown); a non-heuristic width limit for a sign step.
    - k-norm gain score read: settled as real, a forced corner (tradeoff a sketch). No shipped or zoo-variant model
      reaches the enforced-axis exact-check fallback (`coupled_unmet`; 660 derivations), so it stays tested by a patched
      check.

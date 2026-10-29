@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — The alpha-half O(lr^2) bookkeeping checks out exactly in lr
+
+Refines 2026-10-29 "The alpha-half O(lr^2) term is the normalisation's chord". An exact-in-λ evaluator of the
+width-limit Z-dot law (`width_limit_sign_step`: flips by quadrature, antithetic particles, no modelling code shared
+with the recursion) reproduces k and j_flip at L = 1–256 (L = 2: .10400 ± .00005 vs .10397) and evaluates j_x (no
+closed form; −0.11 at L = 2, −0.62 at L = 4, about −0.33 for L ≥ 256), matching the width-extrapolated network
+values within 1.8 SE. r0 at λ = 0.05 then agrees within 1.6 SE at every depth, with a coherent unexplained offset of
+−.0017 ± .0006 at n = 128. The RMS delta method's gradient gap is a genuine O(1/n) term (+0.24 ± 0.035 n-units at
+n = 128 and 512) in the active-unit factor of the branch RMS; its cause is open.
+
 ## 2026-10-29 — Init transport constants are within a few times of the measured moments
 
 Refines 2026-10-29 "Init transport constants are tight enough to read". A conditional Sudakov–Fernique bound on the
