@@ -167,7 +167,7 @@ class DesiderataReport:
         if self.coupled_unmet:
             result["coupled"] = dict(self.coupled_unmet)
         if self.desiderata_conflicts:
-            result["conflict"] = dict(self.desiderata_conflicts)
+            result["conflict"] = {ray: str(conflict) for ray, conflict in self.desiderata_conflicts.items()}
         return result
 
 
@@ -220,23 +220,24 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                                                f"the case split over the {what} reported infeasible"))
 
     try:
-        # a node's LPs only steer the search: certified only where a completion returns (`_certify_branches` certifies
-        # the tree of a returned solve)
-        token = solve._solve_certificates.set(None)
+        # a node's certificate is kept only where a completion returns (`_certify_branches` certifies the tree of a
+        # returned solve); the others only steered the search
+        certificates = solve._solve_certificates.get()
+        emitted = None if certificates is None else []
+        token = solve._solve_certificates.set(emitted)
         try:
             solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
             completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
         finally:
             solve._solve_certificates.reset(token)
         if completion is not None:
-            certificates = solve._solve_certificates.get()
-            if certificates is not None:
-                solve._lexicographic_max(rows + plain, variables, order, axis, pinned, [], what)
-                certificate = certificates[-1]
+            if emitted is not None:
+                (certificate,) = emitted
                 certificate.point = completion
                 problems = solve.verify_certificate(certificate)
                 if problems:
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
+                certificates.append(certificate)
             return solution
         chosen = next((d for d in choices if not _holds(d, index, point, weights)), None)
     except solve.Infeasible:
