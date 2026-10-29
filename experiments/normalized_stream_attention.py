@@ -1,0 +1,228 @@
+"""Pathwise tangent transport in the shipped alpha = 1/2 normalised-stream transformer (attention and MLP residuals).
+
+The stream state is a (T, d) sequence normalised per token, so it lives on a product of T spheres and each residual
+(attention or MLP) is one block whose Jacobian is restricted to the per-token tangent spaces. Statistics and nulls are
+the MLP probe's (``experiments.normalized_stream_transport``), applied to the 2L residual blocks."""
+from __future__ import annotations
+
+import argparse
+import itertools
+import math
+
+import numpy as np
+import torch
+
+from experiments.normalized_stream_transport import _transport_statistics, null_maps, suffix_norms
+from experiments.prenorm_depth_alpha import _slope_with_se
+from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import BASE_EPS, _inputs
+
+D = torch.float64
+BASE = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
+T = 4
+KNOWN_ISSUE = "degenerate: softmax probs"   # the derived L^-1/2 score read (hdepth_one_step.md, "is real")
+COLUMNS = ("sup", "med_full", "max_full", "growth", "suffix_max", "endpoint", "attn_branch", "mlp_branch",
+           "attn_pre", "mlp_pre")
+
+
+def build(width: int, depth: int, seed: int, base_lr: float):
+    """The shipped alpha = 1/2 normalised transformer at d_model ``width`` (heads grow with it), its Adam groups, one
+    sequence of T random tokens and random targets."""
+    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
+    derivation = derive_for(graph, ADAM)
+    unexpected = [issue for issue in derivation.issues if not issue.startswith(KNOWN_ISSUE)]
+    if unexpected:
+        raise RuntimeError("; ".join(unexpected))
+    shape = Shape(BASE, {"width": width / BASE["d_model"], "depth": float(depth)}, {"stream": 1})
+    torch.manual_seed(seed)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
+    inputs = {k: v.to(D) if v.is_floating_point() else v for k, v in _inputs(graph, shape, 1, T).items()}
+    targets = torch.randint(0, BASE["vocab"], (1, T))
+    return model, inputs, targets, param_groups(model, base_lr, BASE_EPS, optimizer=ADAM)
+
+
+def residuals(model) -> list:
+    """The block's residual ops in order; residual i maps ``residual_inputs(model)[i]`` to its output."""
+    block, = model.blocks.values()
+    return [op for op in block.ops if op.kind == "residual"]
+
+
+def residual_inputs(model) -> list:
+    return [op.inputs[0] for op in residuals(model)]
+
+
+def segment(model, index: int, layer: int):
+    """Residual ``index`` of ``layer`` as a function of its stream input alone (a missing input raises)."""
+    block, = model.blocks.values()
+    ops = block.ops
+    stops = [ops.index(op) for op in residuals(model)]
+    start = 0 if index == 0 else stops[index - 1] + 1
+    source = residual_inputs(model)[index]
+
+    def run(state):
+        values = {source: state}
+        for op in ops[start:stops[index] + 1]:
+            model._run(op, values, layer, None)
+        return values[ops[stops[index]].output]
+
+    return run
+
+
+def token_tangent(state: torch.Tensor) -> torch.Tensor:
+    """Projection onto the tangent space of the product of per-token spheres at ``state`` (..., T, d), flattened."""
+    units = state.reshape(-1, state.shape[-1])
+    units = units / units.norm(dim=1, keepdim=True)
+    return torch.eye(units.numel(), dtype=units.dtype) - torch.block_diag(*(torch.outer(u, u) for u in units))
+
+
+def stream_states(model, inputs):
+    """h_0 and every residual output, in order, from one recorded shipped forward."""
+    block, = model.blocks.values()
+    _, recorded = model(None, inputs=inputs, record=True)
+    names = [op.output.name for op in residuals(model)]
+    states = [recorded[block.stream.name][0]]
+    states += [recorded[name][layer] for layer in range(len(recorded[names[0]])) for name in names]
+    return states, recorded
+
+
+def block_jacobian(run, state: torch.Tensor) -> torch.Tensor:
+    """d run(state) / d state, flattened, for a single sequence (1, T, d): one JVP over a batch of copies of the
+    sequence, one basis tangent each (sequences in a batch do not interact)."""
+    count = state.numel()
+    copies = state.expand(count, *state.shape[1:]).clone()
+    basis = torch.eye(count, dtype=state.dtype).reshape(copies.shape)
+    _, columns = torch.func.jvp(run, (copies,), (basis,))
+    return columns.reshape(count, -1).T.detach()
+
+
+def block_tangent_jacobians(model, states):
+    """Every residual block's Jacobian, restricted to the per-token stream tangent spaces."""
+    count = len(residuals(model))
+    matrices = []
+    for position, (left, right) in enumerate(zip(states[:-1], states[1:], strict=True)):
+        jacobian = block_jacobian(segment(model, position % count, position // count), left)
+        matrices.append(token_tangent(right) @ jacobian @ token_tangent(left))
+    return matrices
+
+
+def _token_rms(x: torch.Tensor) -> torch.Tensor:
+    return x.detach().reshape(-1, x.shape[-1]).square().mean(1).sqrt()
+
+
+def branch_and_pre_rms(model, states, recorded):
+    """Per residual kind: min over layers and tokens of the raw branch RMS and of the pre-normalisation RMS
+    x + factor * step * (branch_norm - x)."""
+    count = len(residuals(model))
+    branch, pre = [], []
+    for index, op in enumerate(residuals(model)):
+        norm = op.inputs[1].producer
+        assert norm.kind == "norm", norm.kind
+        raw, normed = recorded[norm.inputs[0].name], recorded[op.inputs[1].name]
+        branch.append(min(float(_token_rms(value).min()) for value in raw))
+        pre.append(min(float(_token_rms(states[layer * count + index] + model.factor(op)
+                                        * model.used_parameter(op, layer) * (normed[layer] - states[layer * count
+                                                                                                     + index])).min())
+                       for layer in range(len(raw))))
+    return branch, pre
+
+
+def measure(model, inputs, intervals: bool):
+    """``COLUMNS`` at the model's current parameters (the all-interval columns NaN unless ``intervals``)."""
+    with torch.no_grad():
+        states, recorded = stream_states(model, inputs)
+        jacobians = block_tangent_jacobians(model, states)
+        branch, pre = branch_and_pre_rms(model, states, recorded)
+    suffixes = suffix_norms(jacobians)
+    all_pairs = _transport_statistics(jacobians) if intervals else (math.nan,) * 4
+    return (*all_pairs, max(suffixes), suffixes[0], *branch, *pre)
+
+
+def null_measure(width: int, depth: int, seed: int, kind: str, intervals: bool):
+    """The MLP probe's null on the 2L residual blocks: two independent L-map draws at c = L^-1/2 (``ginibre``) or 1/4
+    (``fixed_step``) on R^(T(d-1)), interleaved; (sup or NaN, max suffix, endpoint)."""
+    tangent = T * (width - 1) + 1
+    first, second = (null_maps(tangent, depth, 2 * seed + k, kind) for k in range(2))
+    maps = [m for pair in zip(first, second, strict=True) for m in pair]
+    suffixes = suffix_norms(maps)
+    return (_transport_statistics(maps)[0] if intervals else math.nan), max(suffixes), suffixes[0]
+
+
+def run_case(width: int, depth: int, seed: int, base_lr: float, steps: int, intervals: bool):
+    """``COLUMNS`` at init and after each of ``steps`` Adam steps on the shipped path."""
+    model, inputs, targets, groups = build(width, depth, seed, base_lr)
+    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    rows = [measure(model, inputs, intervals)]
+    for _ in range(steps):
+        logits, _ = model(None, inputs=inputs)
+        optimizer.zero_grad()
+        loss_fn(logits, targets).backward()
+        optimizer.step()
+        rows.append(measure(model, inputs, intervals))
+    return rows
+
+
+def _read(path: str) -> list[dict]:
+    with open(path) as handle:
+        header = handle.readline().split()
+        return [dict(zip(header, map(float, line.split()), strict=True)) for line in handle]
+
+
+def summarise(paths: list[str]) -> None:
+    """Mean +- sd over seeds per cell, and log-log slopes in L (SE over every (L, seed) row) of each printed file."""
+    for path in paths:
+        rows = _read(path)
+        keys = [k for k in rows[0] if k not in {"depth", "seed"}]
+        cells = [k for k in keys if k in {"width", "lr", "step"}]
+        values = [k for k in keys if k not in cells]
+        print(path)
+        for cell in sorted({tuple(row[k] for k in cells) for row in rows}):
+            chosen = [row for row in rows if tuple(row[k] for k in cells) == cell]
+            for depth in sorted({row["depth"] for row in chosen}):
+                block = np.array([[row[k] for k in values] for row in chosen if row["depth"] == depth])
+                print(*(f"{v:g}" for v in cell), int(depth), " ".join(
+                    f"{k}={m:.3f}±{d:.3f}" for k, m, d in zip(values, block.mean(0), block.std(0, ddof=1),
+                                                             strict=True)))
+            fits = []
+            for k in values:
+                usable = [row for row in chosen if math.isfinite(row[k]) and row[k] > 0]
+                if len({row["depth"] for row in usable}) >= 3:
+                    slope, se = _slope_with_se([row["depth"] for row in usable], [row[k] for row in usable])
+                    fits.append(f"{k}={slope:+.3f}±{se:.3f}")
+            print(*(f"{v:g}" for v in cell), "slope", " ".join(fits))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--widths", type=int, nargs="+", default=[32, 64])
+    parser.add_argument("--depths", type=int, nargs="+", default=[4, 16, 64])
+    parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
+    parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.01, 0.1])
+    parser.add_argument("--steps", type=int, default=2)
+    parser.add_argument("--max-interval-depth", type=int, default=64,
+                        help="all-interval sup only up to this L (O(L^2) SVDs); suffixes at every L")
+    parser.add_argument("--nulls", action="store_true", help="the ginibre and fixed_step nulls instead")
+    parser.add_argument("--summarise", nargs="+", metavar="FILE", help="tables and slopes of printed runs")
+    args = parser.parse_args()
+    if args.summarise:
+        summarise(args.summarise)
+        return
+    torch.set_num_threads(2)
+    if args.nulls:
+        print("width depth seed ginibre_sup ginibre_suffix ginibre_endpoint fixed_sup fixed_suffix fixed_endpoint")
+        for width, depth, seed in itertools.product(args.widths, args.depths, args.seeds):
+            intervals = depth <= args.max_interval_depth
+            values = [v for kind in ("ginibre", "fixed_step") for v in null_measure(width, depth, seed, kind, intervals)]
+            print(width, depth, seed, " ".join(f"{v:.6g}" for v in values), flush=True)
+        return
+    print("width depth lr seed step " + " ".join(COLUMNS))
+    for width, depth, base_lr, seed in itertools.product(args.widths, args.depths, args.base_lrs, args.seeds):
+        for step, row in enumerate(run_case(width, depth, seed, base_lr, args.steps,
+                                            depth <= args.max_interval_depth)):
+            print(width, depth, base_lr, seed, step, " ".join(f"{v:.6g}" for v in row), flush=True)
+
+
+if __name__ == "__main__":
+    main()
