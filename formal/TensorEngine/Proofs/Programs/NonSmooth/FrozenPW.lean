@@ -290,6 +290,31 @@ theorem stabAlong_heav_expr {k : ℕ} (hk : k ≤ K) (e : PExpr (k + k)) (he : e
     simp only [← hκ, ← hpt] at h
     exact h
 
+/-- **The executed program stays close to its frozen program** (piecewise nonlinearities): when the inputs are
+    stable and the moments have stable averages along the frozen arrays, every G-var column is close in mean square
+    and every moment converges. -/
+theorem frozen_close_pw
+    (hφS : ∀ k < K, StabAlong (fun n Ws => gvarsT mat tr
+        (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n k Ws) (pwFun eφ k)
+      (fun c : Fin k => momStar mat tr σ (pwFun eφ) (pwFun eψ) K c))
+    (hψS : ∀ b ≤ K, AvgStabAlong (fun n Ws => gvarsT mat tr
+        (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n b Ws) (pwFun eψ b)
+      (fun c : Fin b => momStar mat tr σ (pwFun eφ) (pwFun eψ) K c)) :
+    (∀ c : Fin K, Stab.MsToZero (fun n Ws i =>
+      gvarsT mat tr (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n K Ws i c
+        - gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws i c)) ∧
+    ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => momF (pwFun eψ) (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) b)
+      (momStar mat tr σ (pwFun eφ) (pwFun eψ) K b) := by
+  have hψL : ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, pwFun eψ b
+      (fun c : Fin b => momStar mat tr σ (pwFun eφ) (pwFun eψ) K c)
+      (gvarsT mat tr (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n b Ws i)) / n)
+      (momStar mat tr σ (pwFun eφ) (pwFun eψ) K b) := fun b hb => by
+    have h := lln_frozen_expr hφ hψ hKO hb (eψ b) (hψ b) (hKO.2 b hb) (f := fun x => x) (plx_coord 0)
+    refine CvP.congr (fun n Ws => rfl) (CvP.congr_lim ?_ h)
+    unfold momStar limPt pwFun
+    rfl
+  exact frozen_close mat tr σ (φ := pwFun eφ) (ψ := pwFun eψ) (K := K) hψL hφS hψS
+
 /-- **Master theorem for NETSOR⊤+ programs with piecewise nonlinearities that read the moments, no pivot
     hypothesis**: when the inputs are stable and the moments have stable averages along the frozen arrays, every
     degree-1 test function of the executed G-vars and every moment converge in probability. -/
@@ -307,15 +332,7 @@ theorem netsorPW_master_frozen
     (∀ b ≤ K, ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF (pwFun eψ) (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) b
           - momStar mat tr σ (pwFun eφ) (pwFun eψ) K b|}) atTop (𝓝 0)) := by
-  have hψL : ∀ b ≤ K, CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, pwFun eψ b
-      (fun c : Fin b => momStar mat tr σ (pwFun eφ) (pwFun eψ) K c)
-      (gvarsT mat tr (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n b Ws i)) / n)
-      (momStar mat tr σ (pwFun eφ) (pwFun eψ) K b) := fun b hb => by
-    have h := lln_frozen_expr hφ hψ hKO hb (eψ b) (hψ b) (hKO.2 b hb) (f := fun x => x) (plx_coord 0)
-    refine CvP.congr (fun n Ws => rfl) (CvP.congr_lim ?_ h)
-    unfold momStar limPt pwFun
-    rfl
-  obtain ⟨hcl, hmom⟩ := frozen_close mat tr σ (φ := pwFun eφ) (ψ := pwFun eψ) (K := K) hψL hφS hψS
+  obtain ⟨hcl, hmom⟩ := frozen_close_pw hφ hψ hKO hφS hψS
   refine ⟨fun f L hf ε hε => ?_, fun b hb ε hε => hmom b hb ε hε⟩
   have hpl : ∀ (g : (Fin K → ℝ) → ℝ) (Lg : ℝ) (pg : ℕ), PseudoLipschitz g Lg pg →
       CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, g (gvarsT mat tr
@@ -327,5 +344,32 @@ theorem netsorPW_master_frozen
     (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n K Ws)
     (fun n Ws => gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) hcl _
     (hpl (fun u => ‖u‖ ^ 2) 1 1 Stab.pseudoLipschitz_normSq) hf _ (hpl f L 1 hf) ε hε
+
+/-- **Averages of an expression of the moments and the row**: if F(m; u), evaluated by the expression e, has stable
+    averages along the frozen arrays, (1/n) Σ_i F(m; g_i) → E F(m*; Z) in probability, m the empirical moments. -/
+theorem netsorPW_avg_frozen
+    (hφS : ∀ k < K, StabAlong (fun n Ws => gvarsT mat tr
+        (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n k Ws) (pwFun eφ k)
+      (fun c : Fin k => momStar mat tr σ (pwFun eφ) (pwFun eψ) K c))
+    (hψS : ∀ b ≤ K, AvgStabAlong (fun n Ws => gvarsT mat tr
+        (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n b Ws) (pwFun eψ b)
+      (fun c : Fin b => momStar mat tr σ (pwFun eφ) (pwFun eψ) K c))
+    {F : (Fin K → ℝ) → (Fin K → ℝ) → ℝ}
+    (hF : AvgStabAlong (fun n Ws => gvarsT mat tr
+        (xM σ (phiFrozen mat tr σ (pwFun eφ) (pwFun eψ) K) (pwFun eψ)) n K Ws) F
+      (fun c : Fin K => momStar mat tr σ (pwFun eφ) (pwFun eψ) K c))
+    (e : PExpr (K + K)) (he : e.WF) (hek : e.NoKinkAtom (stdPi K) (limPt mat tr σ eφ eψ K K))
+    (hFe : ∀ m u, F m u = e.eval (Fin.append m u)) :
+    CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, F
+        (fun c : Fin K => momF (pwFun eψ) (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) c)
+        (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws i)) / n)
+      (∫ ξ, e.eval (limPt mat tr σ eφ eψ K K ξ) ∂(stdPi K)) := by
+  obtain ⟨hcl, hmom⟩ := frozen_close_pw hφ hψ hKO hφS hψS
+  have hA := hF (fun n Ws => gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws)
+    (fun n Ws (c : Fin K) => momF (pwFun eψ) (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n K Ws) c) hcl
+    fun c => hmom c c.isLt.le
+  have hL := lln_frozen_expr hφ hψ hKO le_rfl e he hek (f := fun x => x) (plx_coord 0)
+  simp only [← hFe] at hL
+  exact CvP.congr_lim (zero_add _) (CvP.congr (fun n Ws => sub_add_cancel _ _) (hA.add hL))
 
 end TensorEngine.Programs.GenX.NonSmooth

@@ -245,6 +245,39 @@ BATCH_RELU_MLP_T_STEPS = Claim(
 """,
 )
 
+BATCH_RELU_TRAINED_AVERAGES = Claim(
+    name="batch_relu_trained_averages",
+    used_by=("the empirical distribution of the trained first layer, second layer and readout weights of the executed "
+             "RELU network converges at infinite width under no atom at the kinks, with no pivot hypothesis "
+             "(`batch_mlp_trained_averages` for relu)"),
+    statement=("The executed relu network of `batch_relu_mlp_t_steps` (act = relu, act' = relu' = 1[· > 0], every ℓ'_b "
+               "Lipschitz) under the no-atom hypothesis `NonSmooth.KinksOK`, ASSUMED, not proved, as there; no pivot "
+               "hypothesis. Then for every t ≤ T, every input b < B + E and every Lipschitz φ : ℝ → ℝ, the averages of "
+               "φ(h1_i), φ(h2_i), φ(v_i) (the executed first layer `BatchLimit.netH1`, second layer `netH2` and readout "
+               "weights after t steps) converge in probability to E φ(h1F(Z; m*)), E φ(h2F(Z; m*)), E φ(vF(Z; m*)) "
+               "at the sub-step tP + b (Z = `Cfg.zRow ξ`, m* = `Cfg.mStar`, as in `batch_mlp_trained_averages`). "
+               "Proof (`Cfg.relu_trained_avg`): φ(Q(m; u)) for Q = h1F, h2F, vF has stable averages along the frozen "
+               "program (`ReluStab.lean`), so the frozen route gives the limit (`NonSmooth.netsorPW_avg_frozen`); "
+               "the kinks of Q read at the horizon are the steps of earlier h1_r, h2_r, whose zero sets at the horizon "
+               "are preimages of their zero sets at the instruction relu(h1_s) (the moment v_s relu(h2_s)) under the "
+               "restriction of the Gaussian row (`Cfg.atom_h1E_stage`, `atom_h2E_stage`), so KinksOK at those "
+               "instructions covers them. " + _INIT),
+    terms=(),
+    lean_identity=f"""
+∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
+  {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
+  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH1
+        (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act
+        (c.tState Ws t).2.1 (c.tState Ws t).1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => Programs.matsLaw (c.K + 1) n {{Ws | ε ≤ |(∑ i, φ ((c.tState Ws t).2.2 i)) / n
+      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
+""",
+)
+
 BATCH_MLP_TANH_LOGISTIC = Claim(
     name="batch_mlp_tanh_logistic",
     used_by=("non-vacuity of `batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free`: a concrete batch network "
@@ -318,4 +351,5 @@ BATCH_MLP_TANH_WEIGHTED = Claim(
 
 CLAIMS: tuple[Claim, ...] = (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
                              BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES,
-                             BATCH_RELU_MLP_T_STEPS, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TANH_WEIGHTED)
+                             BATCH_RELU_MLP_T_STEPS, BATCH_RELU_TRAINED_AVERAGES, BATCH_MLP_TANH_LOGISTIC,
+                             BATCH_MLP_TANH_WEIGHTED)
