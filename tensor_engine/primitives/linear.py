@@ -11,8 +11,8 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from ..rulelang import semantics
-from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let, MaxOf, Or,
-                        PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
+from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
+                        MaxOf, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, UpdateGains, Var, claim, present_, str_eq)
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
@@ -70,9 +70,10 @@ DELTA = Let("updates", Sum(GAINS, K),
             # random part of W @ dx; a random W rotates a shared change into a local one
             Let("random", Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, Var("share")), DX, K),
                 Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
-                   Cat(Sum(Var("mu"), Ref("updates"), X),                       # dW @ x
-                       If(SHARED, NOTHING, Ref("random")),
-                       Sum(GROWN, Ref("updates"), DX)))))                      # grown part of W @ dx: aligned
+                   Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
+                              If(SHARED, NOTHING, Ref("random")),
+                              Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
+                          init=(1,), grown=(2,), decorrelates=True))))
 PARAM_ACTIVATION = Sum(X, K)        # a fused multiplier scales this use's gradient contribution
 
 def read_fans(op) -> tuple:

@@ -302,8 +302,8 @@ DEPTH_COHERENCE_CLAIMS = {
 }
 
 _DEPTH_DESIDERATUM = (
-    "Not a coherence disagreement: every paper that analyses it has own updates coherent and propagated changes "
-    "independent, matching the engine's current whole-channel reading (`rules.depth_coherence`). The multiplier follows "
+    "Not a coherence disagreement: every paper that analyses it has own updates coherent and init-map propagated "
+    "changes independent, matching the engine's stated init-map reading (`rules.depth_coherence`). The multiplier follows "
     "from the desideratum under the engine's stated coherence assumptions: the "
     "engine's non-laziness (CompleteP's D3) forces L^-1 given coherent own updates; Depth-muP / Bordelon / Yao et al. "
     "do not ask the blocks to be non-lazy (Depth-muP's alpha = 1/2 is layerwise linearised, Claim 7.6) and pick "

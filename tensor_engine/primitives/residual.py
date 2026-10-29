@@ -8,19 +8,31 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Stated
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Stated
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, normaliser
-from ..rulelang import (COPIES, G, K, NOTHING, ONE_, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
-                        Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim)
+from ..rulelang import (COPIES, G, K, NOTHING, ONE_, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
+                        Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import POSITION, Primitive, mix, passes
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
 BRANCH_FACTOR = If(NORMALIZED, Sum(K, Need(Var("sigma"), "the step's sigma")), K)
 SUMMED = dict(stream=STREAM, factor=K, depth=DEPTH, branch=BRANCH)      # the stream plus the branches over depth
+# a stream change compounded through the L blocks' near-identity grown maps (the grown-map channel, read coherently,
+# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY,
+# which needs the per-block action at most L^-1 relative to the stream: required), plus the coherent depth sum of the
+# per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
+GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"),
+                                                                     And(present_(Change(0)), present_(Change(1)))))
+GROWN_RESPONSE = Let("per_block", Sum(BRANCH_FACTOR, Change(1)), Do(
+    Require(Sum(Ref("per_block"), DEPTH),
+            "per-block grown-map action through {name} must be at most L^-1 relative to its incoming stream change",
+            bound=Change(0)),
+    Cat(Sum(Change(0), claim("FORCED_RESPONSE_NEAR_IDENTITY", depth=DEPTH, per_block=Sub(Ref("per_block"), Change(0)))),
+        Sum(Ref("per_block"), SumGains(DEPTH, "aligned")))))
 
 
 def _normalized(op) -> bool:
@@ -50,9 +62,11 @@ class Residual(Primitive):
         # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
         # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS). A
         # normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change; its
-        # learned step a adds its own update times (branch - stream).
+        # learned step a adds its own update times (branch - stream). A stream change acted on by grown maps compounds
+        # through them (`GROWN_RESPONSE`).
         delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
-                  Cat(Change(0), Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1)),
+                  Cat(Change(0),
+                      If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
                       Sum(K, If(Flag("has_param"), Var("mu"), NOTHING), Ref("over_depth"), Cat(STREAM, BRANCH)))),
         backward=(claim("ADD_BACKWARD", g=G),
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
@@ -108,8 +122,7 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
-        return depth + ((NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ())
+        return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()

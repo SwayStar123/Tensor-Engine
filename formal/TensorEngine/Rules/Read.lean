@@ -46,16 +46,6 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
   if a.usesRank.contains name then return some (op.uses.getD Exp.one)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
-/-- `primitives.depth_read._logit_change`: changes of the learned query's logits. -/
-def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    RuleM (List Exp) := do
-  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
-  let mut out := []
-  if let some mu := p.bind (·.mu) then out := out ++ gains.map (mu.add ·)
-  if let some grown := p.bind (·.grown) then
-    if dxs.any Option.isSome then out := out ++ gains.map (grown.add ·)
-  return out
-
 /-- `op.output.name in (a.init_coherent or ())`. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
 
@@ -64,6 +54,23 @@ def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   match a.propagation.shares.find? (·.1 == op.outputName) with
   | some (_, s) => s
   | none => a.propagation.default
+
+/-- `primitives.depth_read._logit_change`: the query's update, and its init and grown parts on a changed (unit) key. -/
+def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
+    RuleM (List Exp) := do
+  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
+  let changed := dxs.any Option.isSome
+  let gain ← propagationGain op.outputSize Exp.one (shareOf op a)
+  let update := match p.bind (·.mu) with
+    | none => []
+    | some mu => gains.map (mu.add ·)
+  let init := match p.bind (·.sigma) with
+    | some sigma => if changed then [sigma.add gain] else []
+    | none => []
+  let grown := match p.bind (·.grown) with
+    | some g => if changed then gains.map (g.add ·) else []
+    | none => []
+  return update ++ init ++ grown
 
 /-- `rules.broadcast_mean`: the mean a broadcast parameter sum reads at the op's use (none: exactly zero, or built by
     training alone while the gradient scale is the init one). -/

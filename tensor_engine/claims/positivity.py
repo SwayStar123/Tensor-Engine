@@ -518,7 +518,6 @@ _MASK_GRADIENT = ("the identity needs the mask independent of the output gradien
                   "pass g = dL/dy depends on the mask through the downstream computation)")
 _OWN = "a training statement (one step's update): " + _PAIRING
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
-
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
@@ -704,6 +703,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'itself: '
          + _OWN),
     ('gain', 'delta', 'gain_delta', 2, 'dx0+grown'): 'upper_only: ' + _TIES,
+    ('gain', 'delta', 'gain_delta', 2, 'emit prop_grown: dx0+grown'): 'upper_only: ' + _TIES,
     ('gain', 'backward', 'gain_backward', 0, 'in0: g+sigma'): 'lower: gain_backward',
     ('gain', 'param_activation', 'gain_param_gradient', 0, 'x0'):
         'upper_only: coherent term needs sum_c x_c not to cancel (assumption)',
@@ -722,6 +722,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('lerp', 'delta', 'lerp_delta', 4, 'mu+x1'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
     ('lerp', 'delta', 'lerp_delta', 5, 'dx1+grown'): 'upper_only: second-order grown term (training)',
     ('lerp', 'delta', 'lerp_delta', 6, 'dx0+grown'): 'upper_only: second-order grown term (training)',
+    ('lerp', 'delta', 'lerp_delta', 5, 'emit prop_grown: dx1+grown'):
+        'upper_only: second-order grown term routed through a decorrelating map (training)',
+    ('lerp', 'delta', 'lerp_delta', 6, 'emit prop_grown: dx0+grown'):
+        'upper_only: second-order grown term routed through a decorrelating map (training)',
     ('lerp', 'backward', 'lerp_backward', 0, 'in0: g+sigma'):
         ('upper_only: to the start, dy (1 - w) ~ g + sigma only for a large weight (|1 - w| ~ |w|); '
          'degenerate at w = 1'),
@@ -740,6 +744,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x1'):
         'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
     # ----- linear -----
+    **{('linear', 'delta', claim, term, 'emit prop_grown: dx0+factor+gain+grown'):
+       ('upper_only: grown map acting on the input change, routed separately because the map and change are '
+        'correlated; ' + _GROWN)
+       for claim, term in (('aligned_update_action', 0), ('equicorrelated_sum', 0),
+                           ('equicorrelated_sum', 1), ('flat_update_action', 0),
+                           ('independent_update_action', 0), ('sign_update_coherence', 0),
+                           ('sign_update_coherence', 1))},
     ('linear', 'forward', 'aligned_update_action', 0, 'factor+gain+grown+x0'):
         ('upper_only: zero init: exactly 0 at init; '
          + _GROWN),

@@ -480,6 +480,14 @@ inherits the averaged value law under its stated score law. Thus a diffuse value
 with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
 products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
 
+## 2026-10-16 — Coherent grown-map propagation tightens pretrained blocks
+
+Master's L^-1/2 for the pretrained_deep residual factors rested on reading grown-map propagation independently over
+depth. External Theorem 1 (unverified) refutes that reading for grown maps in general. The engine now reads grown-map
+propagation coherently (the Cauchy-Schwarz worst case, no assumption) and gives L^-1; the independent reading survives
+only as the stated `grown-map near identity` note. The hyper-residual mixing (identity-like Sinkhorn init) does not
+decorrelate a change; under PR #22's copy-aware rules the mHC gates keep master's exponents.
+
 ## 2026-10-22 — Copy-invariant Jacobians preserve centered-gradient scaling
 
 For a Jacobian shared by the slices of a copy axis, copy centering commutes with the input VJP; a per-copy parameter
@@ -506,6 +514,18 @@ instead of summing over blocks. The mixing-logit gate's gradient goes from L^-1/
 contracts it with the stream deviation. The collapse gate's gradient goes from 1 to L^-1: it reads the source-centered
 stream deviation, which is L^-1, not the unchanged copy component. The Sinkhorn epsilon is derived at the inverse
 composed depth (eps * L fixed), so the mean retention exp(-Theta(eps L)) stays Theta(1).
+
+## 2026-10-15 — Zero-init propagation exposed two engine errors
+
+For a zero-initialised residual output map, the engine falsely reported no stable parameterization at depth exponent
+alpha = 1/2 and falsely classified the trained map's action on an inherited stream change as independent across depth.
+The parameter-on-change rule now routes an initialization map to the independent propagated channel and a grown map
+to the coherent grown-propagation channel.
+
+External, unverified Theorem 1 in `docs/research/depth_ordinary_training.md` states that the grown-map construction's
+coherence factor kappa grows proportionally to depth L. A finite one-input, one-SGD-step check at three seeds and L in
+{8, 16, 32, 64} tests its same-sign lower bound and fitted log-log slope against an incoherent control; it does not
+verify the theorem or establish asymptotic scaling.
 
 ## 2026-10-15 — Width-constant positive epsilon retains Sinkhorn's source-constant cotangent
 

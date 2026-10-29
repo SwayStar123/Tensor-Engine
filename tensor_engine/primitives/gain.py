@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
-from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Var, broadcast_pick, claim, present
+from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import POSITION, Primitive, mapped_parameter, passes
 from .dependence import param_copies, pointwise
 
@@ -51,7 +51,9 @@ class Gain(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
-        delta=present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
+        # the constant init gain (term 0) and the grown gain (term 2) acting on the input's change
+        delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
+                     init=(0,), grown=(2,), decorrelates=False),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()

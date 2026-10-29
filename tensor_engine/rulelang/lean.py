@@ -5,7 +5,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, And, Attr, Case, Cat, Change, Claim, Do, Else, Emit, Expr, Fail, Flag, If, Input,
+from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Do, Else, Emit, Expr, Fail, Flag, If, Input,
                Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
@@ -89,7 +89,7 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Ref):
         return f"(.ref {_string(n.name)})"
     if isinstance(n, Require):
-        return f"(.require {expr(n.e, names)})"
+        return f"(.require {expr(n.e if isinstance(n.bound, Unit) else Sub(n.e, n.bound), names)})"
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
     if isinstance(n, Regime):
@@ -97,6 +97,8 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
     if isinstance(n, Emit):
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"
+    if isinstance(n, Acting):        # decision B: Lean's one propagated channel reads both parts
+        return expr(n.e, names)
     if isinstance(n, Do):
         return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
     if isinstance(n, UpdateGains):

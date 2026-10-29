@@ -49,7 +49,9 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce"}
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
+# FORCED_RESPONSE_NEAR_IDENTITY: residual's grown-map branch; the 3-channel model has no PROP_GROWN (decision B,
+# docs/formalization.md "Depth coherence gap").
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "FORCED_RESPONSE_NEAR_IDENTITY"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).

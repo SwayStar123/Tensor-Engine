@@ -44,7 +44,8 @@ class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
-    PROP = "prop"       # inherited from the residual stream: a random sum over untied blocks
+    PROP = "prop"       # inherited stream change acted on by an independent init map
+    PROP_GROWN = "prop_grown"  # inherited stream change acted on by a grown map
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
@@ -55,7 +56,7 @@ class Channel(Choice):
     DEVIATION = "deviation"
 
 
-CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP)
+CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN)
 NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
 
 
@@ -165,11 +166,13 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
 def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
     blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
-    coherent in its part built through the matrix's transpose and is read aligned whole (an upper bound); a change
-    propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
-    blocks share their weights (``tied``); the copies' deviations the updates cause ("deviation") add as the updates
-    do; a noise drawn per block is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL, Channel.DEVIATION) or (tied and channel == Channel.PROP):
+    coherent in its part built through the matrix's transpose and is read aligned whole (the Cauchy--Schwarz upper
+    bound of claims.RESIDUAL_DEPTH_SUMS part (2)); a stream change acted on by each block's independent mean-zero init
+    map ("prop") adds independently unless the blocks share their weights (``tied``), by a grown map ("prop_grown")
+    coherently; the copies' deviations the updates cause ("deviation") add as the updates do; a noise drawn per block
+    is independent."""
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION) or (
+            tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
 
@@ -178,8 +181,6 @@ def copy_common(op: Op, assumptions: Assumptions) -> bool:
     """Whether training built a part of the gradients of ``op``'s copies they share (`Assumptions.copy_common`;
     underived assumptions read every sum over copies as having one)."""
     return assumptions.copy_common is None or op.output.name in assumptions.copy_common
-
-
 def stream_depth_tied(op, assumptions) -> bool:
     """Whether the repeated stream update ``op`` is structurally marked as sharing its whole block over depth."""
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
@@ -299,11 +300,41 @@ def _keep(*terms) -> list:
     return [t for t in terms if t is not None]
 
 
+def acting_routes(channel: Channel, decorrelates: bool) -> tuple[Channel | None, Channel | None]:
+    """Where a parameter map acting on an input change sends its init and grown parts (None: kept in ``channel``).
+    Grown terms are read aligned (PROP_GROWN). An init map that ``decorrelates`` its input (drawn independently per
+    block with mean zero, dense or diagonal) is read independently (PROP); a constant init map keeps the incoming
+    channel."""
+    if channel == Channel.PROP:
+        return None, Channel.PROP_GROWN
+    if channel == Channel.PROP_GROWN and decorrelates:
+        return Channel.PROP, None
+    return None, None
+
+
+def parameter_dx_terms(ctx: Context, init: list, grown: list, decorrelates: bool) -> list:
+    """The init and grown terms of a parameter map acting on an input change kept in ``ctx.channel``; the others are
+    emitted to their channels (`acting_routes`)."""
+    kept = []
+    for terms, to in zip((init, grown), acting_routes(ctx.channel, decorrelates)):
+        if to is None:
+            kept += terms
+        else:
+            for term in terms:
+                ctx.emit(to, term)
+    return kept
+
+
 def _present(claim, **inputs) -> list:
     """The claim's exponent terms whose inputs are all present (None: no change in this channel)."""
+    return _present_terms(claim, range(len(claim.terms)), **inputs)
+
+
+def _present_terms(claim, indices, **inputs) -> list:
+    """Selected claim terms whose inputs are all present."""
     present = {name: value for name, value in inputs.items() if value is not None}
-    kept = tuple((index, term) for index, term in enumerate(claim.terms)
-                 if all(name in present for name, _ in term))
+    kept = tuple((index, claim.terms[index]) for index in indices
+                 if all(name in present for name, _ in claim.terms[index]))
     return replace(claim, terms=tuple(term for _, term in kept),
                    term_indices=tuple(index for index, _ in kept)).exponent(**present)
 
@@ -393,10 +424,9 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``) (`Primitive.delta`).
 
-    Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`):
-    * "shared": set directly by a parameter update (dW @ x, a bias or gain update); coherent.
-    * "local": update-driven change that has since passed through a random init matrix (W @ dx); read coherently.
-    * "prop": change inherited from the residual stream itself; a random sum over untied blocks.
+    Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`): ``shared`` is the
+    direct parameter update, ``local`` has crossed a random init map, and inherited stream changes are split into
+    init-map ``prop`` and grown-map ``prop_grown`` channels.
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
     ``dxs[i] is None`` means input i has no change in this channel. A rule sends a term to
     another channel with ``ctx.emit``.

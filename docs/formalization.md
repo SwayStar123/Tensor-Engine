@@ -417,6 +417,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`rule_model_forward_graph_from_claims`, via an inductive of per-op hypotheses), backward (reverse order, ops reading a
   tensor in several slots), change channels (`change_graph_sound`; linear's emitted local term). The model's
   `deltaChannels` equals `solve._delta_terms` (differential test, 45,517 queries)
+- [ ] **Depth coherence gap (P0.7.4, decision B).** Lean keeps three channels; its `prop` is the engine's
+  max(PROP, PROP_GROWN) read independently over depth. On residual, depth_push and hyper_residual the engine's
+  coherent PROP_GROWN read (and residual's near-identity requirement) is above it, so Lean does not certify those
+  exponents; there the differential test compares Lean exactly with `_lean_reading()` (routing off, PROP_GROWN read
+  as PROP), elsewhere with the engine. The 4-channel model is todo P0.8.4 (A).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + three channels, final streams,
   convergence, sweep count) with solve: 131 sweeps, 45,649 queries, all equal. Proved: sweeps only grow the streams;

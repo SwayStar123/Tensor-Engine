@@ -12,6 +12,7 @@ from tests.rulecheck_differential_shared import (
     test_init_only_helper_attribute_read_fails_encoding_coverage,
     test_helper_only_attribute_read_fails_encoding_coverage,
     test_every_branch_of_a_modelled_rule_is_exercised,
+    test_lean_below_merged_kinds_are_exercised,
     test_every_attribute_witness_pair_is_consumed_by_protocol,
     test_other_owner_helper_attribute_read_fails_encoding_coverage,
     test_every_modelled_rule_attribute_has_a_protocol_encoding,

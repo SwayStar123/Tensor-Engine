@@ -49,7 +49,8 @@ def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     """Name a term's variables as positivity-table roles name the rule's inputs."""
     out: dict[str, Fraction] = {}
     for var, coefficient in term.coeffs:
-        index = _input_of(op, var) if var.kind in ("F", "Dshared", "Dlocal", "Dprop", "S") else None
+        index = _input_of(op, var) if var.kind in (
+            "F", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop") else None
         if index is not None:
             name = f"x{index}" if var.kind == "F" else f"dx{index}"
         elif var.kind in ("sigma", "mu", "grown") and op.param is not None and var.owner == op.param.name:
@@ -151,9 +152,9 @@ class _ForwardRow:
 
 def _input_of(op: Op, var: Var) -> int | None:
     for index, tensor in enumerate(op.inputs):
-        if var.kind != "S" and tensor.name == var.owner:
+        if var.kind not in ("S", "Sprop") and tensor.name == var.owner:
             return index
-        if var.kind == "S":
+        if var.kind in ("S", "Sprop"):
             try:
                 if Graph.stream_of(tensor).name == var.owner:
                     return index

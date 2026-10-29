@@ -332,7 +332,7 @@ def _grouped_entries() -> dict:
     keys += [("backward", c, i, "in0: factor+g+gain+grown") for c, i in (
         ("equicorrelated_sum", 0), ("flat_update_action", 0), ("independent_update_action", 0),
         ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
-    for role in ("dx0+factor+gain+grown", "factor+gain+mu+x0"):
+    for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown", "factor+gain+mu+x0"):
         keys += [("delta", c, i, role) for c, i in (("aligned_update_action", 0), ("equicorrelated_sum", 0),
                                                      ("flat_update_action", 0), ("independent_update_action", 0),
                                                      ("sign_update_coherence", 0), ("sign_update_coherence", 1))]

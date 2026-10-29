@@ -153,9 +153,11 @@ class Fail(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Require(Expr):
-    """``ctx.require_le(term, ONE, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}."""
+    """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}.
+    Lean, which reads exact exponents, requires e - bound at most one."""
     e: Expr
     why: str
+    bound: Expr = Unit()        # one term
 
 
 BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a `Require` of an op's input change
@@ -176,6 +178,18 @@ class Regime(Expr):
 class Emit(Expr):
     channel: str                # every term of e goes to this channel (no terms of its own)
     e: Expr
+
+
+@dataclass(frozen=True, eq=False)
+class Acting(Expr):
+    """``e`` (a `Cat`, or a present `Claim`) whose components ``init`` and ``grown`` (part or claim-term indices) are a
+    parameter map's init and grown parts acting on an input change, the others its own terms. Python sends the two
+    parts to their channels (`rules.acting_routes`); Lean reads ``e``: its one propagated channel takes them together
+    (decision B, docs/formalization.md "Depth coherence gap")."""
+    e: Expr
+    init: tuple[int, ...]
+    grown: tuple[int, ...]
+    decorrelates: bool          # the init map is drawn independently per block with mean zero
 
 
 @dataclass(frozen=True, eq=False)

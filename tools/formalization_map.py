@@ -130,7 +130,7 @@ ASSUMPTION_DISPOSITIONS = {
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
-    "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
+    "depth coherence policy": "conditional modelling assumption — a depth-uniform init-map prefix bound is not derived",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "fixed-size Sinkhorn defect sensitivity": "conditional modelling assumption — the matrix size must be constant along every declared scaling axis for the finite-difference bound to absorb size factors",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
@@ -140,6 +140,8 @@ ASSUMPTION_DISPOSITIONS = {
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
+    "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
+    "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
     "independent confinement ratios": "conditional modelling assumption — the anytime detector's pure-noise null treats sphere matrices as independent; shared minibatches correlate them",
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
@@ -441,7 +443,7 @@ def file_areas() -> dict[str, str]:
                 continue
             seen.add(m)
             owner[m].add(area)
-            todo += [i for i in imports[m] if i.startswith("TensorEngine.Proofs.")]
+            todo += [i for i in imports[m] if i.startswith(("TensorEngine.Proofs.", "TensorEngine.Generated."))]
     out = {}
     for module in imports:
         parts = module.split(".")

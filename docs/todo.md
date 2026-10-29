@@ -68,7 +68,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
-     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 50 concrete init
+     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 45 concrete init
      rows for `deep_normalized_alpha_half` and 65 for `deep_normalized_logit`; a row is identified by model/optimizer,
      parameter report, witness target, and row index; the full corpus remains unverified):
      derive structural conditions for a nonzero attention common component, equal second moments of each
@@ -315,10 +315,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         exponent.
       - Done 2026-10-03 (T1, findings, `docs/done.md`): depth for α ∈ [½, 1) in the pre-norm relu-MLP stack. α = 1 holds for
         Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories (`BSym`), and for
-        gradient-based training HDEPTH remains a hypothesis. The external, unverified width-first calculation in
-        `docs/research/hdepth_one_step.md` proves depth-uniform κ for the full untied propagated channel at one step,
-        with a learning-rate-dependent constant; its grown-weight piece is O(c²), so its possible Theta(L) coherence
-        changes the constant, not the exponent. Multistep training and the joint width-depth ray remain open.
+        gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and limitations:
+        findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
+        certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
+        training and the joint width-depth ray.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
@@ -352,7 +352,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           witness for both plain and QK-normalised attention (the present witness proves only a conditional bound and
           nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
+        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history; one astra attempt
+          2026-10-22 produced nothing): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
@@ -363,10 +364,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - engine (P0.7.4 open; the structural tied/untied selector and its regression tests are done): prospectively
-          specify and run a valid replacement for the failed preregistered small-N block-sign null, and establish the
-          stated whole-channel policy beyond one step. Coherence for momentum, decoupled decay, stale state, and later
-          histories remains a stated assumption rather than a structural derivation.
+        - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
+          2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
+          horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
+          dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
+        - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
+          (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
+          sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
+          one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. Validation
+          only: the cross-layer coherence of grown-map propagation on a small trained pretrained-block or mHC replica.
+          Cost: a derivation takes ~1.5x master's time (deepseek_v41 smoke 226 s vs 148 s, near
+          `test_gpu_experiment_smoke`'s 240 s guard): the fourth channel and one more stream-lowering round in `_solve`.
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the
@@ -448,6 +456,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
       - **(c)** regenerate the map after a complete Lean build.
+      - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
+        `docs/formalization.md`.
    5. **P0.8.5 completed; see `done.md`.**
 
       Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not

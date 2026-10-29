@@ -150,6 +150,14 @@
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
   Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
 
+- **P0.7.4 propagation split, partial (2026-10-25).** Zero-init residual branches derive at alpha = 1/2;
+  parameter-on-change terms route by the acting map (init map: PROP, independent over depth; grown map: PROP_GROWN,
+  coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
+  including a random query's on a changed (unit) key.
+  A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
+  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
+  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
+
 - **P0.10.1(d) desiderata pruning certificates (2026-10-22).** Generated certificates replay every indexed rewrite
   against separately supplied generated base rows; Lean checks exact prefix equality and derives semantic equivalence
   of the complete pre-state and solver post-state from an accepted replay.

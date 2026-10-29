@@ -107,22 +107,24 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let p ← need p "op.param"
     let taps ← need op.kernel "attrs[kernel].size"
     let aligned := if a.activationAlignment == "aligned" then 0 else 1
-    let mut terms := []
+    let mut init := []
     if let some d := dx then
       if let some sigma := p.sigma then
-        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+        init := init ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", sigma), ("taps", taps), ("x", d)]) 1 "random taps"]
         if let some share := shareOf op a then
-          terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+          init := init ++ [← nth (← SHORTCONV_WINDOW.exponent
             [("sigma", sigma), ("taps", taps), ("x", d.add share)]) 0 "built change"]
+    let mut update := []
     if let some m := p.mu then
-      terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+      update := update ++ [← nth (← SHORTCONV_WINDOW.exponent
         [("sigma", m), ("taps", taps), ("x", x)]) aligned "tap update"]
+    let mut grown := []
     if let some d := dx then
-      if let some grown := p.grown then
-        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
-          [("sigma", grown), ("taps", taps), ("x", d)]) aligned "grown taps"]
-    return terms
+      if let some g := p.grown then
+        grown := grown ++ [← nth (← SHORTCONV_WINDOW.exponent
+          [("sigma", g), ("taps", taps), ("x", d)]) aligned "grown taps"]
+    return update ++ init ++ grown
   if kind == "sink_softmax" then
     let keys ← need op.keys "attrs[keys]"
     let mut terms := []
@@ -193,19 +195,21 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let how := opDepthCoherencePolicy op a ctx.channel
     let depth ← need op.depth "attrs[depth]"
     let overDepth ← sumGains depth how Exp.one
-    let mut terms ← match dStream with
+    let through ← match dStream with
       | some d => COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", d)]
       | none => pure []
+    let mut writes := []
     for gain in overDepth do
-      terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
+      writes := writes ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
     let trained := [some stream, dStream].filterMap id
     let deviation := match (if dMixing.isSome && ctx.deviationAxis == op.streamAxis then ctx.deviation else none) with
       | some seen => seen.toList
       | none => trained
     let mixed ← hyperMixed op dMixing deviation trained sources
+    let mut grown := []
     for gain in overDepth do
-      terms := terms ++ mixed.map (·.add gain)
-    return terms
+      grown := grown ++ mixed.map (·.add gain)
+    return writes ++ through ++ grown
   throw s!"NotImplementedError {kind}"
 
 /-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,

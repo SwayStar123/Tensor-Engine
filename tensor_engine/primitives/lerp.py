@@ -9,7 +9,8 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
-from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick, claim, present
+from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick, claim,
+                        present)
 from .base import Primitive
 from .dependence import param_copies, pointwise
 
@@ -47,8 +48,9 @@ class Lerp(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "lerp", forward=claim("LERP_FORWARD", a=X, b=Input(1), sigma=SIGMA),
-        delta=present("LERP_DELTA", da=DX, db=Change(1), sigma=Var("sigma"), mu=Var("mu"), a=X, b=Input(1),
-                      grown=Var("grown")),
+        # the mean-zero random weight's init part (terms 1, 2) and its grown part (5, 6) acting on the changes
+        delta=Acting(present("LERP_DELTA", da=DX, db=Change(1), sigma=Var("sigma"), mu=Var("mu"), a=X, b=Input(1),
+                             grown=Var("grown")), init=(1, 2), grown=(5, 6), decorrelates=True),
         backward=(MaxOf(Cat(G, TO_END)), TO_END),
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
                                     noise=ONE_)))

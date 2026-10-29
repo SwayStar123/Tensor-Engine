@@ -155,12 +155,16 @@ theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
   unfold updateGains
   ke_tac
 
+theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
+  unfold propagationGain; ke_tac
+
 theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     KE (depthReadLogitChanges op ds p a) := by
   unfold depthReadLogitChanges
   have := ke_structureOf
   have := ke_rankOf
   have := ke_updateGains
+  have := ke_propagationGain op.outputSize Exp.one (shareOf op a)
   ke_tac
 
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by
@@ -421,11 +425,12 @@ theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "gr
   have h11 := ke_bounded
   have h12 := ke_depthReadLogitChanges
   have h13 := ke_hyperMixed
+  have h14 := ke_propagationGain
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
     | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
-    | exact h13 _ _ _ _ _
+    | exact h13 _ _ _ _ _ | exact h14 _ _ _
     | exact ke_runDelta op hl hg _ ‹_› _ _ _ _
 
 end TensorEngine.Rules

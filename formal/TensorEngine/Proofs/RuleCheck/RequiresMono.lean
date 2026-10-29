@@ -183,6 +183,7 @@ theorem kr_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Opt
   have := kr_structureOf
   have := kr_rankOf
   have := kr_updateGains
+  have := kr_propagationGain op.outputSize Exp.one (shareOf op a)
   kr_tac
 
 theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by

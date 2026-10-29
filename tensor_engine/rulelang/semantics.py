@@ -10,7 +10,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..exponents import ONE
-from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
+from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Fail, Flag, If, Input,
                Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
                Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
@@ -77,16 +77,33 @@ def _combinations(args: list[tuple[str, list]]) -> list[dict]:
     return out
 
 
-def _claim(node: Claim, env) -> list:
+def _claim_combinations(node: Claim, env) -> tuple:
+    """The claim and every combination of its arguments' terms."""
     c = getattr(claims_package, node.name)
     args = [(name, evaluate(e, env)) for name, e in node.args]
     for name, terms in args:
         if len(terms) > 1 and any(c.coef(i, name) < 0 for i in range(len(c.terms))):
             raise ValueError(f"claim {node.name}: argument {name} has {len(terms)} terms and a negative coefficient")
+    return c, _combinations(args)
+
+
+def _claim(node: Claim, env) -> list:
+    c, combos = _claim_combinations(node, env)
     out = []
-    for combo in _combinations(args):
+    for combo in combos:
         out += rules._present(c, **combo) if node.present else c.exponent(**combo)
     return out
+
+
+def _components(e: Expr, env) -> list[tuple[int, list]]:
+    """An `Acting`'s components in ``e``'s term order: (part index, its terms) of a `Cat`, (claim-term index, its
+    term if present) of a present `Claim`."""
+    if isinstance(e, Cat):
+        return [(i, evaluate(part, env)) for i, part in enumerate(e.parts)]
+    if isinstance(e, Claim) and e.present:
+        c, combos = _claim_combinations(e, env)
+        return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
+    raise TypeError(f"Acting over {type(e).__name__}: a Cat or a present Claim")
 
 
 def holds(cond: Cond, env) -> bool:
@@ -224,8 +241,9 @@ def _eval_Ref(node, env) -> list:
 
 def _eval_Require(node, env) -> list:
     why = node.why.format(kind=env.op.kind, name=env.op.output.name)
+    bound = _one(evaluate(node.bound, env), "requirement bound")
     for t in evaluate(node.e, env):
-        env.ctx.require_le(t, ONE, why)
+        env.ctx.require_le(t, bound, why)
     return []
 
 
@@ -247,6 +265,19 @@ def _eval_Emit(node, env) -> list:
     for t in evaluate(node.e, env):
         env.ctx.emit(rules.Channel(node.channel), t)
     return []
+
+
+def _eval_Acting(node, env) -> list:
+    to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
+    out = []
+    for i, terms in _components(node.e, env):
+        to = to_init if i in node.init else to_grown if i in node.grown else None
+        if to is None:
+            out += terms
+        else:
+            for t in terms:
+                env.ctx.emit(to, t)
+    return out
 
 
 def _eval_Do(node, env) -> list:
@@ -294,6 +325,7 @@ _EVALUATORS = {
     Fail: _eval_Fail,
     Regime: _eval_Regime,
     Emit: _eval_Emit,
+    Acting: _eval_Acting,
     Do: _eval_Do,
     UpdateGains: _eval_UpdateGains,
     SumGains: _eval_SumGains,

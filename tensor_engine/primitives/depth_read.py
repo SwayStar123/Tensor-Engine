@@ -16,7 +16,8 @@ large source cannot dominate the weights), values the raw sources. With n = the 
   uniform mixture, the stack's change (summed over the blocks with each channel's depth coherence where the entries are
   written, `depth_push`; spread weights change it by a constant, claims.depthmix_spread_weights); the partial sum adds
   its change times its weight 1/n. The second is the weights' change from the logits' change dl (the query's update on
-  the unit keys, as a readout: `QUERY_UPDATE`): dalpha ~ dl / n (claims.depthmix_spread_weights), summed over the
+  the unit keys, as a readout: `QUERY_UPDATE`; and its init and grown parts on a changed key, at most unit, routed as
+  maps acting on a change, `rules.parameter_dx_terms`): dalpha ~ dl / n (claims.depthmix_spread_weights), summed over the
   sources with the activation alignment (as attention's learned weights). The logits' change must be O(1).
 * backward: each source gets its weight times the read's gradient (1/n); a stack entry is read by every later read,
   so the gradient a read sends to the stack sums over its copies in later blocks (`solve._repeated_reads`). The path
@@ -137,13 +138,21 @@ class DepthRead(Primitive):
             terms.append(dxs[0])
         if _partial(op) and dxs[1] is not None:
             terms.append(dxs[1] + weight)            # the partial sum's weight times its change
-        for dl in _logit_change(op, dxs, p, ctx):
-            ctx.require_le(dl, ONE, f"{op.output.name}: the mixture's logits change by O(1) per step")
-            (dw,) = DEPTHMIX_SPREAD_WEIGHTS.exponent(dl=dl, sources=n)
-            # sum_s dalpha_s v_s: over the entries with the activation alignment (as attention's weights), the partial
-            terms.append(dw + xs[0] + rules.aligned_gain(n, a.activation_alignment))
-            if _partial(op):
-                terms.append(dw + xs[1])
+
+        def read(dls):          # sum_s dalpha_s v_s for each logit change; every one must be O(1)
+            out = []
+            for dl in dls:
+                ctx.require_le(dl, ONE, f"{op.output.name}: the mixture's logits change by O(1) per step")
+                (dw,) = DEPTHMIX_SPREAD_WEIGHTS.exponent(dl=dl, sources=n)
+                # over the entries with the activation alignment (as attention's weights), the partial sum's too
+                out.append(dw + xs[0] + rules.aligned_gain(n, a.activation_alignment))
+                if _partial(op):
+                    out.append(dw + xs[1])
+            return out
+
+        update, init, grown = _logit_change(op, dxs, p, ctx)
+        # the init- and grown-query parts route as maps acting on the sources' changes (`rules.parameter_dx_terms`)
+        terms += read(update) + rules.parameter_dx_terms(ctx, read(init), read(grown), decorrelates=True)
         return terms
 
     def backward(self, op, xs, g, p, factor, a):
@@ -282,19 +291,19 @@ class DepthRead(Primitive):
         return attnres_case(axes=("width",))
 
 
-def _logit_change(op, dxs, p, ctx) -> list:
-    """Terms of the change of the logits w . u_s in the current channel: the query's update on the unit keys (the
-    "shared" channel), and its grown part acting on the keys' change, which is at most their unit scale (any channel
-    in which a source changes). Both act as a readout's update on its input (`QUERY_UPDATE`)."""
+def _logit_change(op, dxs, p, ctx) -> tuple[list, list, list]:
+    """The logit-change terms of the query's update on the unit keys, and of its init and grown parts on the keys'
+    change. A key is its source RMS-normalised, so a changed source moves it by at most the unit scale, whatever the
+    source's own change (relative to an entry's scale, which the stack's one scale does not resolve)."""
     a = ctx.assumptions
     # A pseudo-query is a readout: its scalar output makes every flat update rank one regardless of its use count.
     gains = rules.update_gains(op.output.size, ONE, rules.param_structure(op, a), op.attrs.get("positions", ONE))
-    out = []
-    if p is not None and p.mu is not None:
-        out += [p.mu + gain for gain in gains]
-    if p is not None and p.grown is not None and any(dx is not None for dx in dxs):
-        out += [p.grown + gain for gain in gains]
-    return out
+    update = [] if p is None or p.mu is None else [p.mu + gain for gain in gains]
+    changed = any(dx is not None for dx in dxs)
+    gain = rules.propagation_gain(op.output.size, ONE, rules.built_share(a, op))
+    init = [p.sigma + gain] if changed and p is not None and p.sigma is not None else []
+    grown = [p.grown + g for g in gains] if changed and p is not None and p.grown is not None else []
+    return update, init, grown
 
 
 def source_keys(values, features: tuple, eps: float = KEY_EPS):
