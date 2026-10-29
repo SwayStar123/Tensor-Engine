@@ -11,17 +11,11 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
   changed (`CHANGED`);
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
-import json
-from pathlib import Path
-
 import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-
-PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
-DATA = json.loads(PATH.read_text())
-OLD, DERIVED = DATA["old"], DATA["derived"]
+from tests.propagation_prereg_shared import DATA, DERIVED, FRONTIER_FROZEN, OLD, check_derived_frozen
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -204,18 +198,9 @@ def _at(value, path):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("key", sorted(DERIVED))
+@pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k not in FRONTIER_FROZEN])
 def test_derived_predictions_are_frozen(key):
-    name, opt = key.rsplit("/", 1)
-    cases = {c.name: c for c in P.CASES}
-    if name in cases:
-        case = cases[name]
-        graph, optimizer = case.build(), P.OPTIMIZERS[opt]
-        from tensor_engine import Assumptions
-        got = P.snapshot(graph, optimizer, Assumptions(**case.assumptions))
-    else:
-        got = P.snapshot(P.frontier_graph(name), P.OPTIMIZERS[opt], None, ())
-    assert got == DERIVED[key]["engine"]
+    check_derived_frozen(key)
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))
