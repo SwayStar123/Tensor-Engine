@@ -493,7 +493,7 @@ def second_order_case(width: int, depth: int, seed: int, base_lr: float, steps: 
         terms = full_insertions(initial, perturbations)
         total = terms.sum(0)
         nulls = torch.tensor([sign_cross_ratio(terms, torch.randint(0, 2, (depth,), generator=generator) * 2.0 - 1)
-                              for _ in range(draws)])
+                              for _ in range(draws)], dtype=D)
         norms = torch.linalg.matrix_norm(torch.stack(perturbations), ord=2)
         rows.append((step, float(torch.linalg.matrix_norm(total, ord=2)), float(total.norm()),
                      float(terms.square().sum()), sign_cross_ratio(terms), float(nulls.mean()), float(nulls.std()),
@@ -537,8 +537,9 @@ def flip_coupling(width: int, depth: int, seed: int, base_lr: float, block: int,
     the earlier blocks' W_a, W_b update difference ||dW^+ - dW^-||_F / ||dW^+||_F; the fraction of those update entries
     whose sign differs; the earlier blocks' insertion change ||E^+ - E^-||_F / ||E^+||_F (E_j as in
     ``transported_perturbations``) and flip-set change sum_j |S_j^+ xor S_j^-| / sum_j |S_j^+|, S_j the units whose
-    pattern differs between the initial and the trained path). With ``steps=0`` the three ratios are 0 / 0 = NaN. ``control``: GELU and linear-response Adam,
-    smooth, so without the Hölder-½ loss of ReLU patterns and sign-like steps."""
+    pattern differs between the initial and the trained path; +inf if the plus copy has no flips but the minus copy
+    has). With ``steps=0`` the three ratios are 0 / 0 = NaN. ``control``: GELU and linear-response Adam, smooth, so
+    without the Hölder-½ loss of ReLU patterns and sign-like steps."""
     with smooth_activation() if control else contextlib.nullcontext():
         return _flip_coupling(width, depth, seed, base_lr, block, steps, control)
 

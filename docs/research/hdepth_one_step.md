@@ -1101,7 +1101,8 @@ L = 64, two steps, three seeds, `lambda` = .005 / .05 / .5: flips per block .29 
   ε far below the gradient; at batch 1 the gradient is rank one, so whole rows flip) are Hölder-½ in their inputs. ReLU
   halves the exponent once more, so the suffix part of the sign average of `c O_j` is `O(c^(3/2))` per block and its
   triangle-inequality sum grows like `L^(1/4)`. It is itself odd in the downstream signs, so it may still cancel, but
-  only a cancellation inside the mixed sign terms can show it, and no second-order tool does (fixed-n routes, below).
+  only a cancellation inside the mixed sign terms can show it; the norm-based second-order bounds do not (fixed-n
+  routes, below).
 - `F_j`: flips selected by block `j`'s own update. Adam's first `W_a^j` step shifts pre-activation `i` by
   `-lr sign(b_i . u_j) ||h||_1 = O(c lambda)`, so `k = O(n c lambda)` units flip with `b_i` biased toward `u_j`; `b_i` and
   `a_i` are independent, so the selected mean `(n^-1/2 u_j/|u_j|)(O(eps n^-1/2) h_j/|h_j|)^T` is removed by the tangent
@@ -1184,26 +1185,39 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
 
 **Fixed-n routes (round 3, 2026-10-29; analysis, not a proof; `--second-order`, flip coupling's last two columns).**
 - *Counting / Grönwall.* If `W_a^j` were independent of `(h_j, h'_j)`, Sheppard's formula would give
-  `E|S_j| = n angle(h_j, h'_j)/π ≈ nδ/π` moved-input flips per block (δ the stream displacement RMS). Measured flips per
-  block match it within 8%, and within 3% from L = 1024 (n = 32 and 64, L = 64–4096, lr .05 and .5, 3 seeds). These flips are Θ(nδ), not `O(ncλ)` (that is
-  `F_j`), each moves `E_j` by about c, so `sum_j ||E_j|| ≈ √L nδ/π` (measured `∝ L^0.45`, L = 64 → 4096) and
-  `K exp(K sum ||E_j||)` is uniform in L only for `λ = O(n^-1 L^-1/2)`.
+  `E|S_j| = n angle(h_j, h'_j)/π ≈ nδ/π` moved-input flips per block (δ the stream displacement RMS). Measured flips
+  per block (they include `F_j`): seed means within 8% of nδ/π, within 3.5% from L = 1024 (n = 32 to L = 4096,
+  n = 64 to L = 1024; lr .05 and .5; 3 seeds). They are Θ(nδ), not `O(ncλ)` (that is `F_j`). The data fit
+  `||E_j|| ≈ c√k_j` (k_j flips): `sum_j ||E_j|| ≈ √(L k)` gives 165 and 49 against measured 144 (n = 32, lr .5,
+  L = 4096) and 44.5 (n = 64, lr .05, L = 1024). So `sum ||E_j||` grows like √L (measured `∝ L^0.45`, n = 32, lr .05,
+  L = 64 → 4096), and `K exp(K sum ||E_j||)` is never uniform in L at fixed λ. In the regime `nδ ≪ 1` (most blocks
+  flip at most once) `sum ||E_j|| ≈ √L nδ/π`, so with δ = Θ(λ) (assumed; measured δ rises 5.7× for 10× lr) the bound
+  holds only for `λ = O(n^-1 L^-1/2)`.
 - *Second order over the block signs.* With `ξ_j` the sign of `W_b^j`, `X_j` the full-interval insertion terms and
   `Y_j = ξ_j X_j`: `E||sum X_j||_F^2 = sum_j E||X_j||_F^2 + sum_(j≠k) E[D_j D_k <Y_j, Y_k>]`, where `D_j` is the half
-  difference in `ξ_j` (Walsh). The diagonal is `O(nδ)` (`||X_j||_F^2 ≈ c^2|S_j|` up to transport factors). Any bound of
-  the mixed terms through norms of sign derivatives needs `||D_k Y_j||`, and that is not small. A threshold membership
-  changes on a window as wide as the input change η, so an η change moves about `nη/π` memberships. Even at the best
-  case `η = O(cδ)`, `||D_k Y_j|| ≈ c^(1/2)||Y_j||` and the pair sum is `√L nδ`. Measured on the shipped path, the
-  earlier blocks' `||E^+ - E^-||_F/||E^+||_F` under one remote flip is .70 / .51 / .43 at n = 32 and .62 / .56 / .52
-  at n = 64 (L = 64 / 256 / 1024, 3 seeds; L-slopes −.17 ± .07 and −.07 ± .08). That is near O(1), driven by the
-  updates (ratio .35 / .40 at L = 1024): Adam's sign is Hölder-½ in the cotangent, which changes by .16 / .19. So
-  norm-based second-order bounds grow like L. Mixed derivatives of a threshold are as large as first ones (same
-  window), so going to higher Walsh order does not converge either. Matrix Efron–Stein needs
-  `sum_j ||D_j Z||^2 = O(1)` with `D_j Z = Y_j + sum_(k≠j) ξ_k D_j Y_k`, which fails by the same factor even under
-  random signs. De la Peña–Montgomery-Smith decoupling needs a fixed-degree chaos with sign-free coefficients, and
-  `<X_j, X_k>` has Walsh weight at every degree.
+  difference in `ξ_j` (Walsh). The diagonal is `O(nδ)` (`||X_j||_F^2 ≈ c^2|S_j|` up to transport factors). A bound of
+  the mixed terms through norms of sign derivatives needs `||D_k Y_j||`. A threshold membership changes on a window
+  as wide as the input change η, so an η change moves about `nη/π` memberships. Even at the best case `η = O(cδ)`,
+  `||D_k Y_j|| ≈ c^(1/2)||Y_j||` and the pair sum is `√L nδ`. Measured on the shipped path under one remote flip
+  (the metric is `2 D_k`):
+  - the earlier blocks' `||E^+ - E^-||_F/||E^+||_F` is .70 / .51 / .43 at n = 32 and .62 / .56 / .52 at n = 64
+    (L = 64 / 256 / 1024, 3 seeds; L-slopes −.17 ± .07 and −.07 ± .08). That decays no faster than the `c^(1/2)` best
+    case, so norm-based bounds grow at least like √L;
+  - their flip-set change `|S^+ xor S^-|/|S^+|` is .19 / .27 at L = 1024 (n = 32 / 64), against an input coupling
+    `RMS(h'^+ - h'^-)/δ` of .15 / .25, as the threshold window predicts;
+  - the updates change by .35 / .40 and the cotangent by .16 / .19 (interpretation: Adam's sign, Hölder-½ in the
+    cotangent, drives the insertion change).
+
+  Heuristic: mixed derivatives of a threshold are as large as first ones (same window), so higher Walsh orders do not
+  converge either. Matrix Efron–Stein needs `sum_j ||D_j Z||^2 = O(1)` with
+  `D_j Z = Ē_j Y_j + sum_(k≠j) ξ_k D_j Y_k` (`Ē_j` the `ξ_j`-average), which fails by the same factor even under
+  random signs. De la Peña–Montgomery-Smith decoupling covers U-statistics with kernels `h_jk(X_j, X_k)`, but
+  `<X_j, X_k>` depends on every block's variables, not only on blocks j and k. So the norm-based second-order bounds
+  (sign-derivative norms, matrix Efron–Stein, decoupling) do not close (a). Hypercontractivity / noise-sensitivity
+  arguments, exchangeable pairs and a direct second-moment computation are not ruled out.
 - *Measured cancellation.* The cross ratio `sum_(j≠k)<X_j, X_k>_F / sum_j ||X_j||_F^2` against independent block-sign
-  nulls (20 draws per seed; null mean 0, sd .07–.14). n = 32, step 2, mean ± sd over 3 seeds:
+  nulls (20 draws per seed; null mean 0, per-seed null sd .06–.17 at n = 32, .03–.11 at n = 64). n = 32, step 2,
+  mean ± sd over 3 seeds:
 
   | lr | L | `B_1` full | diagonal | cross ratio | `sum ||E_j||` | flips/block (nδ/π) |
   |--:|--:|--:|--:|--:|--:|--:|
@@ -1216,13 +1230,15 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
   |.5|1024|4.60±1.52|21.5±9.4|2.34±1.15|74.5|6.82 (6.62)|
   |.5|4096|4.67±.64|24.3±9.3|2.26±.36|144.1|6.65 (6.44)|
 
-  n = 64 (L = 64 / 256 / 1024, step 2): `B_1` full 1.39 / .82 / .93 (lr .05) and 6.51 / 4.44 / 4.56 (lr .5); cross ratio
-  .08 / .04 / .04 ± ≤ .04 (null sd .04–.05: small, positive, not growing) and 2.39 / 2.20 / 2.48; flips within 4% of nδ/π.
+  n = 64 (L = 64 / 256 / 1024, step 2): `B_1` full 1.39 / .82 / .93 (lr .05) and 6.51 / 4.44 / 4.56 (lr .5); cross
+  ratio .08 / .04 / .04 (lr .05) and 2.39 / 2.20 / 2.48 (lr .5).
 
-  So the sign sensitivities are near O(1) and the cross terms still cancel: at lr .05 the cross ratio is within 2.5 null sd of 0 at every L, and at lr .5 it is a flat 1.8–2.4 (the block-common component). The diagonal and `B_1` are flat
-  to L = 4096 while `sum ||E_j||` grows 6.4×. The all-interval trained supremum (`run_case`, n = 32, L = 1024, 3 seeds)
-  is 2.85 ± .53 at init, 2.76 ± .50 after two steps at lr .05 and 1.76 ± .08 at lr .5 (L = 256: 3.47 / 3.55 / 2.37).
-  No counterexample: nothing grows with L at fixed n.
+  At lr .05 the cross ratio is a small positive excess (3-seed means .02–.17 over both widths, per-seed z −1.2 to 4.1),
+  not growing with L. At lr .5 it is a flat 1.8–2.5 (interpretation: a block-common component). The full-interval
+  `B_1` and the diagonal are flat to L = 4096 while `sum ||E_j||` grows 6.4× (lr .05; 7.1× at lr .5). The trained
+  supremum over all intervals (`run_case`, n = 32, L = 1024, 3 seeds) is 2.85 ± .53 at init, 2.76 ± .50 after two
+  steps at lr .05 and 1.76 ± .08 at lr .5 (L = 256: 3.47 / 3.55 / 2.37). No counterexample: none of these quantities
+  grows with L at fixed n (full interval to L = 4096, all intervals to L = 1024).
 
 **Status (2026-10-28).**
 - *Exponents.* The α = ½ exponents enter through `|h'_m - h_m| <= K sum_l |own_l|` along the interpolation (Duhamel),
@@ -1246,10 +1262,12 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
 
 **Open.** (b) at fixed n, uniformly in L. (M1) as stated is refuted for the init suffix, the cotangent through it and
 the updates, and for the trained input only at n = 64 (flip coupling). Fixed-n counting fails (moved-input flips are
-`nδ/π` per block). Every second-order tool fails too (fixed-n routes, above). The measured sign sensitivity of the
-insertions is near O(1), so the needed statement is a cancellation of the mixed sign terms `E[D_j D_k <Y_j, Y_k>]` at
-all Walsh orders, a noise-sensitivity question about threshold memberships along the trained path. A sharper coupling
-estimate cannot replace it. Martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of
+`nδ/π` per block, so it needs `λ = O(n^-1 L^-1/2)`). The norm-based second-order bounds (sign-derivative norms,
+matrix Efron–Stein, de la Peña–Montgomery-Smith decoupling) do not close it (fixed-n routes, above; analysis, not a
+proof). The measured sign sensitivity of the insertions decays no faster than the `c^(1/2)` best case. What is needed
+is a cancellation of the mixed sign terms `E[D_j D_k <Y_j, Y_k>]`, a noise-sensitivity statement about threshold
+memberships along the trained path; hypercontractivity, exchangeable pairs or a direct second-moment computation may
+give it. Martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of
 Pisier–Xu and Junge–Xu) need a filtration, and the insertion series has none (each term depends on its prefix and its
 suffix). The product bound's adapted version (Huang et al., Theorem 7.4) needs each factor measurable with respect to
 a filtration in depth, but backprop makes every trained factor depend on the later blocks (its almost-sure deviation

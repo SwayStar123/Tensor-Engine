@@ -28,6 +28,7 @@ from experiments.normalized_stream_transport import (
     _minimal_rotation,
     _residual_factor,
     _tangent,
+    _trained_paths,
     _transport_statistics,
     block_tangent_jacobians,
     branch_eps,
@@ -294,7 +295,9 @@ def test_full_insertions_sum_to_the_degree_one_full_interval_term_and_split_its_
     pairs = sum(float((terms[j] * terms[k]).sum()) * float(signs[j] * signs[k])
                 for j in range(depth) for k in range(depth) if j != k)
 
-    assert _norm(terms[2]) == pytest.approx(_norm(_product([*base[:2], perturbations[2], *base[3:]], size)))
+    for layer in range(depth):
+        expected = _product([*base[:layer], perturbations[layer], *base[layer + 1:]], size)
+        assert torch.allclose(terms[layer], expected, rtol=1e-12, atol=1e-14)
     assert _norm(terms.sum(0)) == pytest.approx(full[0], rel=1e-12)
     assert sign_cross_ratio(terms, signs) == pytest.approx(pairs / float(terms.square().sum()), rel=1e-12)
     assert sign_cross_ratio(terms, signs) == pytest.approx(
@@ -305,8 +308,14 @@ def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
     second, = second_order_case(4, 3, 0, 0.05, steps=1, draws=4)
     trained = next(row for row in run_insertion_case(4, 3, 0, 0.05, steps=1, order=1, draws=1)
                    if row[1] == "trained")
+    *_, initial, _, _, perturbations = next(_trained_paths(4, 3, 0, 0.05, 1))
+    terms = full_insertions(initial, perturbations)
+    generator = torch.Generator().manual_seed(0)
+    nulls = [sign_cross_ratio(terms, torch.randint(0, 2, (3,), generator=generator) * 2.0 - 1) for _ in range(4)]
 
     assert second[1] == pytest.approx(trained[4], rel=1e-12)
+    assert second[4] == pytest.approx(sign_cross_ratio(terms), rel=1e-12)
+    assert second[5] == pytest.approx(sum(nulls) / 4, rel=1e-12, abs=1e-15)
     assert second[7:] == pytest.approx((trained[5], *trained[8:]), rel=1e-12)
     assert second[3] > 0 and second[6] > 0
 
