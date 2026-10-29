@@ -8,6 +8,7 @@ import pytest
 import torch
 from scipy import integrate
 
+from experiments.normalized_stream_common import block_values, forward, stream_states
 from experiments.normalized_stream_constants import (
     SKIPPED,
     _chi2_cells,
@@ -30,7 +31,7 @@ from experiments.normalized_stream_constants import (
     widened,
     width_factor,
 )
-from experiments.normalized_stream_depth import _block_values, _forward, _states, build_case
+from experiments.normalized_stream_depth import build_case
 from experiments.normalized_stream_transport import (
     FRAME_COLUMNS,
     SAMPLE_COLUMNS,
@@ -110,8 +111,8 @@ def test_transport_measurement_detects_a_large_step_multiplier():
 
 def test_cached_block_jacobian_matches_shipped_block_jvp():
     model, x, _, _ = build_case(5, 2, 3, "alpha_half", 0.05)
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     raw = torch.arange(5, dtype=x.dtype).reshape_as(states[0])
     vector = _tangent(states[0]) @ raw.reshape(-1)
 
@@ -125,8 +126,8 @@ def test_cached_block_jacobian_matches_shipped_block_jvp():
 
 def test_suffix_composition_matches_autograd_jacobian_of_the_multi_block_forward():
     model, x, _, _ = build_case(8, 4, 1, "alpha_half", 0.05)
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     flat = [state.reshape(-1) for state in states]
 
     def tangent(h):
@@ -136,7 +137,7 @@ def test_suffix_composition_matches_autograd_jacobian_of_the_multi_block_forward
         def chain(h):
             value = h.reshape(states[0].shape)
             for layer in range(start, stop):
-                value = _block_values(model, layer, value)["res"]
+                value = block_values(model, layer, value)["res"]
             return value.reshape(-1)
 
         jacobian = torch.autograd.functional.jacobian(chain, flat[start])
@@ -155,8 +156,8 @@ def test_suffix_composition_matches_autograd_jacobian_of_the_multi_block_forward
 
 def test_suffix_norms_are_the_full_interval_norms_of_every_start():
     model, x, _, _ = build_case(8, 5, 2, "alpha_half", 0.05)
-    _, recorded = _forward(model, x, record=True)
-    jacobians = block_tangent_jacobians(model, _states(recorded))
+    _, recorded = forward(model, x, record=True)
+    jacobians = block_tangent_jacobians(model, stream_states(recorded))
     norms = suffix_norms(jacobians)
     explicit = []
     for start in range(len(jacobians)):
@@ -172,8 +173,8 @@ def test_suffix_norms_are_the_full_interval_norms_of_every_start():
 def test_suffix_measurement_reports_shipped_and_null_endpoint_and_suffix_max():
     (width, depth, seed, endpoint, max_suffix, null_endpoint, null_max), = suffix_measurement([6], [3], 1)
     model, x, _, _ = build_case(6, 3, 0, "alpha_half")
-    _, recorded = _forward(model, x, record=True)
-    shipped = suffix_norms(block_tangent_jacobians(model, _states(recorded)))
+    _, recorded = forward(model, x, record=True)
+    shipped = suffix_norms(block_tangent_jacobians(model, stream_states(recorded)))
     null = suffix_norms(null_maps(6, 3, 0, "ginibre"))
 
     assert (width, depth, seed) == (6, 3, 0)
@@ -183,8 +184,8 @@ def test_suffix_measurement_reports_shipped_and_null_endpoint_and_suffix_max():
 
 def test_pre_normalisation_sum_renormalises_to_the_recorded_block_output():
     model, x, _, _ = build_case(6, 4, 2, "alpha_half", 0.05)
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
 
     for layer, (state, output) in enumerate(zip(states[:-1], states[1:], strict=True)):
         pre = pre_normalisation(model, layer, state)
@@ -222,14 +223,14 @@ def test_insertion_norms_match_explicit_enumeration_of_ordered_insertions():
 def _trained_point(width, depth, seed, base_lr):
     model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
     initial_model = copy.deepcopy(model)
-    _, recorded = _forward(model, x, record=True)
-    initial_states = [state.detach() for state in _states(recorded)]
+    _, recorded = forward(model, x, record=True)
+    initial_states = [state.detach() for state in stream_states(recorded)]
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
-    objective, _ = _forward(model, x)
+    objective, _ = forward(model, x)
     objective.backward()
     optimizer.step()
-    _, recorded = _forward(model, x, record=True)
-    return initial_model, model, initial_states, [state.detach() for state in _states(recorded)]
+    _, recorded = forward(model, x, record=True)
+    return initial_model, model, initial_states, [state.detach() for state in stream_states(recorded)]
 
 
 def test_transported_perturbations_preserve_every_trained_product_norm():
@@ -252,8 +253,8 @@ def test_transported_perturbations_preserve_every_trained_product_norm():
 
 def test_insertion_nulls_and_coherent_control_keep_block_norms_and_tangent_spaces():
     model, x, _, _ = build_case(6, 8, 1, "alpha_half", 0.05)
-    _, recorded = _forward(model, x, record=True)
-    states = [state.detach() for state in _states(recorded)]
+    _, recorded = forward(model, x, record=True)
+    states = [state.detach() for state in stream_states(recorded)]
     generator = torch.Generator().manual_seed(0)
     perturbations = [0.01 * (layer + 1) * matrix.detach()
                      for layer, matrix in enumerate(block_tangent_jacobians(model, states))]
@@ -275,8 +276,8 @@ def test_insertion_nulls_and_coherent_control_keep_block_norms_and_tangent_space
 
 def test_relu_flips_count_a_hand_built_single_unit_flip():
     model, x, _, _ = build_case(8, 3, 2, "alpha_half", 0.5)
-    _, recorded = _forward(model, x, record=True)
-    states = [state.detach() for state in _states(recorded)]
+    _, recorded = forward(model, x, record=True)
+    states = [state.detach() for state in stream_states(recorded)]
     flipped = copy.deepcopy(model)
     with torch.no_grad():
         flipped.params["W_a__1"][3].neg_()
@@ -329,7 +330,7 @@ def test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path():
 
     def path(network):
         (loss,), recorded = network(None, inputs={"x": x}, record=True, retain_grad=True)
-        states = _states(recorded)
+        states = stream_states(recorded)
         cotangents = torch.autograd.grad(-loss.squeeze(), states[block + 1:])
         return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
 
@@ -478,8 +479,8 @@ def test_init_block_tangent_maps_are_rotation_equivariant():
     """The moving-frame theorem's premise: rotating every weight by an orthogonal Q (proper or improper) rotates
     states and tangent maps by Q."""
     model, x, _, _ = build_case(6, 3, 4, "alpha_half", 0.05)
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     rotation, _ = torch.linalg.qr(torch.randn(6, 6, generator=torch.Generator().manual_seed(0), dtype=x.dtype))
     improper = rotation @ torch.diag(torch.tensor([-1.0, 1, 1, 1, 1, 1], dtype=x.dtype))
     assert float(torch.linalg.det(rotation) * torch.linalg.det(improper)) < 0
@@ -492,8 +493,8 @@ def test_init_block_tangent_maps_are_rotation_equivariant():
                     value.copy_(u @ value)
                 elif name.startswith("W_a"):
                     value.copy_(value @ u.T)
-        _, rotated_recorded = _forward(rotated, x, record=True)
-        rotated_states = _states(rotated_recorded)
+        _, rotated_recorded = forward(rotated, x, record=True)
+        rotated_states = stream_states(rotated_recorded)
 
         for state, rotated_state in zip(states, rotated_states, strict=True):
             assert torch.allclose(rotated_state.reshape(-1), u @ state.reshape(-1), rtol=1e-12, atol=1e-12)
@@ -532,8 +533,8 @@ def test_minimal_rotation_is_orthogonally_equivariant_and_maps_the_state():
 
 
 def _init_maps(model, x):
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     jacobians = block_tangent_jacobians(model, states)
     return jacobians, moving_frame_maps(jacobians, states)
 
@@ -606,8 +607,8 @@ def test_stream_eps_tangent_map_factorises_through_the_eps_free_block():
     c = _residual_factor(model)
     shipped = torch_ops.normalized_residual
     with stream_eps(0.05):
-        _, recorded = _forward(model, x, record=True)
-        states = _states(recorded)
+        _, recorded = forward(model, x, record=True)
+        states = stream_states(recorded)
         jacobians = block_tangent_jacobians(model, states)
         for layer, (jacobian, left, right) in enumerate(zip(jacobians, states[:-1], states[1:], strict=True)):
             h, following = left.reshape(-1).detach(), right.reshape(-1).detach()
@@ -618,7 +619,7 @@ def test_stream_eps_tangent_map_factorises_through_the_eps_free_block():
             gamma = ca / ((1 - ca) * r + ca)
 
             def block(d, r=r, layer=layer, gamma=gamma, shape=left.shape):
-                branch = _block_values(model, layer, (r * d).reshape(shape))["branch_norm"].reshape(-1)
+                branch = block_values(model, layer, (r * d).reshape(shape))["branch_norm"].reshape(-1)
                 z = d + gamma * (branch - d)
                 return z * torch.rsqrt(z.square().mean())
 
@@ -637,8 +638,8 @@ def test_stream_eps_radius_is_set_by_the_pre_normalisation_mean_square():
     model, x, _, _ = build_case(64, 256, 0, "alpha_half")
     c = _residual_factor(model)
     with stream_eps(eps):
-        _, recorded = _forward(model, x, record=True)
-        states = [state.detach() for state in _states(recorded)]
+        _, recorded = forward(model, x, record=True)
+        states = [state.detach() for state in stream_states(recorded)]
         squares = torch.stack([pre_normalisation(model, layer, state).detach().square().mean()
                                for layer, state in enumerate(states[:-1])])
     radii = torch.stack([state.square().mean().sqrt() for state in states[1:]])
@@ -712,13 +713,13 @@ def test_flip_coupling_suffix_change_matches_an_autograd_jacobian_of_the_suffix(
         model, x, _, _ = build_case(width, depth, 1, "alpha_half", 0.05)
         with torch.no_grad():
             model.params[f"W_b__{block}"].mul_(sign)
-        _, recorded = _forward(model, x, record=True)
-        states = [state.detach().reshape(-1) for state in _states(recorded)]
+        _, recorded = forward(model, x, record=True)
+        states = [state.detach().reshape(-1) for state in stream_states(recorded)]
 
         def chain(h, model=model, shape=recorded["res"][0].shape):
             value = h.reshape(shape)
             for layer in range(block + 1, depth):
-                value = _block_values(model, layer, value)["res"]
+                value = block_values(model, layer, value)["res"]
             return value.reshape(-1)
 
         jacobian = torch.autograd.functional.jacobian(chain, states[block + 1])
@@ -868,7 +869,7 @@ def test_left_rotation_of_w_b_rotates_the_branch_and_its_derivative():
 
     def branch(model):
         def outputs(state):
-            return _block_values(model, layer, state.reshape(1, 1, width))["branch_norm"].reshape(width)
+            return block_values(model, layer, state.reshape(1, 1, width))["branch_norm"].reshape(width)
         with stream_eps(0.0), torch.no_grad():
             return torch.func.jvp(outputs, (states[0],), (tangents[0],))
 
@@ -919,7 +920,7 @@ def test_operator_bound_covers_the_shipped_branch_jacobian():
         for layer in range(depth):
             state, _ = sphere_tangents(width, 1, generator)
             jacobian = torch.func.jacfwd(
-                lambda h, layer=layer: _block_values(model, layer, h.reshape(1, 1, width))["branch_norm"].reshape(-1))(
+                lambda h, layer=layer: block_values(model, layer, h.reshape(1, 1, width))["branch_norm"].reshape(-1))(
                 state.reshape(-1))
             values.append(float(torch.linalg.matrix_norm(jacobian.detach() @ _tangent(state.reshape(-1)), ord=2)) ** 2)
     sample = torch.tensor(values)
@@ -1075,7 +1076,7 @@ def test_embedding_probability_is_the_chi2_law_of_the_renormalised_radius():
     with torch.no_grad():
         weight.mul_(1e-6)
         m = float((weight[:, 0] ** 2).mean())
-        _, recorded = _forward(model, x, record=True)
+        _, recorded = forward(model, x, record=True)
     radius2 = float((recorded["embed_norm"][0] ** 2).mean())
     assert 0.1 < radius2 < 0.9 and radius2 == pytest.approx(m / (m + 1e-12), rel=1e-9)
 

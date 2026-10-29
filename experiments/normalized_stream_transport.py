@@ -12,8 +12,10 @@ from typing import NamedTuple
 
 import torch
 
+from experiments.normalized_stream_common import D, block_values, forward, stream_states, train_step
 from experiments.normalized_stream_constants import branch_derivative_moments, per_block_bounds
-from experiments.normalized_stream_depth import D, _block_values, _forward, _ms, _states, _step, build_case
+from experiments.normalized_stream_depth import build_case
+from experiments.prenorm_depth_alpha import mean_square
 from tensor_engine import torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -25,7 +27,7 @@ def _tangent(state: torch.Tensor) -> torch.Tensor:
 
 def _flat_block(model, layer: int, shape):
     def function(x):
-        return _block_values(model, layer, x.reshape(shape))["res"].reshape(-1)
+        return block_values(model, layer, x.reshape(shape))["res"].reshape(-1)
 
     return function
 
@@ -60,7 +62,7 @@ def _residual_factor(model) -> float:
 
 def pre_normalisation(model, layer: int, state: torch.Tensor) -> torch.Tensor:
     """The block's pre-normalisation sum state + factor * step * (branch - state)."""
-    values = _block_values(model, layer, state)
+    values = block_values(model, layer, state)
     step = model.params[f"step__{layer}"]
     return state + _residual_factor(model) * step * (values["branch_norm"] - state)
 
@@ -88,14 +90,14 @@ def _transport_statistics(jacobians):
 
 
 def measure_model(model, x):
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     maximum, median, full_maximum, log_growth = _transport_statistics(
         block_tangent_jacobians(model, states))
-    branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
+    branch_rms = min(mean_square(value.detach()) ** 0.5 for value in recorded["W_b"])
     factor = _residual_factor(model)
     assert math.isclose(factor, len(recorded["res"]) ** -0.5), factor
-    pre_rms = [_ms(pre_normalisation(model, layer, state).detach()) ** 0.5
+    pre_rms = [mean_square(pre_normalisation(model, layer, state).detach()) ** 0.5
                for layer, state in enumerate(states[:-1])]
     return TransportMeasurement(maximum, median, full_maximum, log_growth, branch_rms, min(pre_rms))
 
@@ -138,8 +140,8 @@ def init_statistics(model, x):
     ``frobenius_drift`` sums ||A_j||_F^2 / (n - 1) - 1 (the direction-averaged |A_j v|^2 - 1); ``mean_map`` is the
     product of tr(Ã_j) / (n - 1) over the moving-frame maps; ``operator_variance`` sums ||Ã_j - λ I||^2 / λ^2 with
     the large-n mean λ(c), one sample of the product bound's accumulated relative variance v."""
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     jacobians = block_tangent_jacobians(model, states)
     maximum, _, _, _ = _transport_statistics(jacobians)
     endpoint = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype)
@@ -152,7 +154,7 @@ def init_statistics(model, x):
     scale = mean_map_scale(_residual_factor(model))
     eye = torch.eye(tangent_dim, dtype=frame_maps[0].dtype)
     variance = sum(float(torch.linalg.matrix_norm(a - scale * eye, ord=2)) ** 2 for a in frame_maps) / scale ** 2
-    branch_rms = min(_ms(value.detach()) ** 0.5 for value in recorded["W_b"])
+    branch_rms = min(mean_square(value.detach()) ** 0.5 for value in recorded["W_b"])
     return maximum, float(torch.linalg.matrix_norm(endpoint.detach(), ord=2)), drift, mean_map, branch_rms, variance
 
 
@@ -175,8 +177,8 @@ def stream_eps_statistics(width: int, depth: int, seed: int, eps: float):
     c = _residual_factor(model)
     with stream_eps(eps):
         maximum, endpoint, *_ = init_statistics(model, x)
-        _, recorded = _forward(model, x, record=True)
-    radii = [_ms(state.detach()) ** 0.5 for state in _states(recorded)]
+        _, recorded = forward(model, x, record=True)
+    radii = [mean_square(state.detach()) ** 0.5 for state in stream_states(recorded)]
     return (max(1 - r for r in radii[1:]), eps / (2 * ((1 - c) * min(radii[:-1]) - c) ** 2), maximum, endpoint)
 
 
@@ -227,7 +229,7 @@ def frame_scalars(model, layer: int, states: torch.Tensor, tangents: torch.Tenso
     count, width = states.shape
 
     def outputs(state):
-        values = _block_values(model, layer, state.reshape(count, 1, width))
+        values = block_values(model, layer, state.reshape(count, 1, width))
         return values["branch_norm"].reshape(count, width), values["res"].reshape(count, width)
 
     def dot(left, right):
@@ -313,7 +315,7 @@ def run_case(width: int, depth: int, seed: int, base_lr: float):
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     snapshots = [copy.deepcopy(model)]
     for _ in range(2):
-        _step(model, x, optimizer)
+        train_step(model, x, optimizer)
         snapshots.append(copy.deepcopy(model))
     rows = []
     for step in range(3):
@@ -405,8 +407,8 @@ def relu_flips(initial_model, model, initial_states, trained_states) -> int:
 def _path_maps(model, x):
     """The stream states of ``model`` on ``x`` and its block tangent maps there."""
     with torch.no_grad():
-        _, recorded = _forward(model, x, record=True)
-    states = [state.detach() for state in _states(recorded)]
+        _, recorded = forward(model, x, record=True)
+    states = [state.detach() for state in stream_states(recorded)]
     return states, [matrix.detach() for matrix in block_tangent_jacobians(model, states)]
 
 
@@ -431,8 +433,8 @@ def rotation_coupled(model, x, block: int, rotate: bool = True) -> None:
     earlier weights R is fixed and the later Gaussians are rotation invariant (steps are 1 at init), so T keeps the
     init law, and the later init states, cotangents and tangent maps are exactly R-conjugated."""
     def following():
-        _, recorded = _forward(model, x, record=True)
-        return _states(recorded)[block + 1].reshape(-1).clone()
+        _, recorded = forward(model, x, record=True)
+        return stream_states(recorded)[block + 1].reshape(-1).clone()
 
     with torch.no_grad():
         plus = following()
@@ -466,7 +468,7 @@ def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int
     initial_states, initial = _path_maps(model, x)
     optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
     for step in range(1, steps + 1):
-        _step(model, x, optimizer)
+        train_step(model, x, optimizer)
         trained_states, trained = _path_maps(model, x)
         rotations = state_rotations(initial_states, trained_states)
         yield TrainedStep(step, model, initial_model, initial_states, initial, trained_states, rotations, trained,
@@ -476,7 +478,7 @@ def _trained_paths(width: int, depth: int, seed: int, base_lr: float, steps: int
 def _flips_and_displacement(path: TrainedStep):
     depth = len(path.initial_states) - 1
     flips = relu_flips(path.initial_model, path.model, path.initial_states, path.trained_states) / depth
-    displacement = sum(_ms((new - old).detach()) ** 0.5
+    displacement = sum(mean_square((new - old).detach()) ** 0.5
                        for old, new in zip(path.initial_states, path.trained_states)) / (depth + 1)
     return flips, displacement
 
@@ -560,7 +562,7 @@ def second_order_case(width: int, depth: int, seed: int, base_lr: float, steps: 
 
 
 def _patterns(model, states):
-    return [_block_values(model, layer, state)["W_a"] > 0 for layer, state in enumerate(states[:-1])]
+    return [block_values(model, layer, state)["W_a"] > 0 for layer, state in enumerate(states[:-1])]
 
 
 # Linear-response control: Adam eps times 1e14 makes the step ~m / eps (linear in the gradient). Check at init (n = 64,
@@ -611,20 +613,20 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
             _linear_response(groups)
         initial = copy.deepcopy(model)
         (loss,), recorded = model(None, inputs={"x": x}, record=True, retain_grad=True)
-        cotangent, = torch.autograd.grad(-loss.squeeze(), _states(recorded)[block + 1])
-        states = [state.detach() for state in _states(recorded)]
+        cotangent, = torch.autograd.grad(-loss.squeeze(), stream_states(recorded)[block + 1])
+        states = [state.detach() for state in stream_states(recorded)]
         optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
         for _ in range(steps):
-            _step(model, x, optimizer)
+            train_step(model, x, optimizer)
         with torch.no_grad():
-            _, recorded = _forward(model, x, record=True)
+            _, recorded = forward(model, x, record=True)
         updates = torch.cat([(model.params[name] - initial.params[name]).detach().reshape(-1)
                              for layer in range(block) for name in (f"W_a__{layer}", f"W_b__{layer}")])
         jacobians = [matrix.detach() for matrix in block_tangent_jacobians(initial, states)]
         product = torch.eye(width, dtype=D)
         for matrix in jacobians[block + 1:]:
             product = matrix @ product
-        trained_states = [state.detach() for state in _states(recorded)[:block + 1]]
+        trained_states = [state.detach() for state in stream_states(recorded)[:block + 1]]
         perturbations = torch.stack(transported_perturbations(
             jacobians[:block], [matrix.detach() for matrix in block_tangent_jacobians(model, trained_states)],
             state_rotations(states[:block + 1], trained_states)))
@@ -640,9 +642,9 @@ def _flip_coupling(width, depth, seed, base_lr, block, steps, control):
     change = rotations[-1].T @ minus_suffix @ rotations[block + 1] - plus_suffix
     flips = sum(int((left != right).sum()) for left, right in zip(plus_patterns, minus_patterns, strict=True))
     return (float(torch.linalg.matrix_norm(change, ord=2)), float(change.norm()) / width ** 0.5, flips,
-            (_ms(rotations[block + 1].T @ minus_cotangent.reshape(-1) - plus_cotangent.reshape(-1))
-             / _ms(plus_cotangent)) ** 0.5,
-            _ms(plus_input - minus_input) ** 0.5, _ms(plus_input - plus_states[block]) ** 0.5,
+            (mean_square(rotations[block + 1].T @ minus_cotangent.reshape(-1) - plus_cotangent.reshape(-1))
+             / mean_square(plus_cotangent)) ** 0.5,
+            mean_square(plus_input - minus_input) ** 0.5, mean_square(plus_input - plus_states[block]) ** 0.5,
             float((plus_updates - minus_updates).norm() / plus_updates.norm()),
             float((torch.sign(plus_updates) != torch.sign(minus_updates)).double().mean()),
             float((plus_insertions - minus_insertions).norm() / plus_insertions.norm()),
@@ -748,8 +750,8 @@ def suffix_measurement(widths, depths, seeds):
             for seed in range(seeds):
                 model, x, _, _ = build_case(width, depth, seed, "alpha_half")
                 with torch.no_grad():
-                    _, recorded = _forward(model, x, record=True)
-                    shipped = suffix_norms(block_tangent_jacobians(model, _states(recorded)))
+                    _, recorded = forward(model, x, record=True)
+                    shipped = suffix_norms(block_tangent_jacobians(model, stream_states(recorded)))
                 del model
                 null = suffix_norms(null_maps(width, depth, seed, "ginibre"))
                 yield width, depth, seed, shipped[0], max(shipped), null[0], max(null)
@@ -787,8 +789,8 @@ def operator_deviations(width: int, depth: int, seed: int) -> torch.Tensor:
     tr Ã_j/(n - 1) over its blocks."""
     c = depth ** -0.5
     model, x, _, _ = build_case(width, depth, seed, "alpha_half")
-    _, recorded = _forward(model, x, record=True)
-    states = _states(recorded)
+    _, recorded = forward(model, x, record=True)
+    states = stream_states(recorded)
     maps = moving_frame_maps(block_tangent_jacobians(model, states), states)
     scale = sum(float(torch.trace(matrix)) for matrix in maps) / (len(maps) * (width - 1))
     eye = torch.eye(width - 1, dtype=D)
