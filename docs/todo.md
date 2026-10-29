@@ -18,11 +18,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 1. **Normalised-stream leftovers** (findings 2026-10-14, 2026-10-25, 2026-10-28, 2026-10-29). The exact norm min derives
    the external α = ½ rules. Open (`docs/research/hdepth_one_step.md`):
-   - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12
-     within the hypotheses for every L ≥ 16 at n ≥ 32, and at n = 16 with window truncation), with explicit per-block
-     constants up to quadrature error, and width-uniform up to n^{o(1)} at every stream ε (numerically useless). Open:
-     for ε > 0 an expectation bound on G^c and ε of order one; the start block and drift bounds bind ε₀, Gordon's
-     bound on H₂ binds κ (20–40× loose); item 1's moving-frame reduction in Lean.
+   - Init transport: proved at fixed n ≥ 4 (stream ε = 0; stream ε > 0 with probability 1 − O(ε²) given the start
+     radius r₀ ≥ 1 − √ε, the shipped 1e-12 within the hypotheses for every L ≥ 16, ε₀ ≈ 2e-6), with explicit per-block
+     constants (certified Riemann-sum bounds; κ 1.7–3.7× loose), and width-uniform up to n^{o(1)} at every stream ε
+     (numerically useless). Item 1 in Lean is proved on an abstract equivariant block model
+     (`stream_transport_moving_frame`). Open: for ε > 0 an expectation bound on G^c (needs fourth moments) and ε of
+     order one; tie the Lean model to the shipped block (equivariance tested, not proved; R extended at antipodes;
+     h_0 fixed; stream ε = 0).
    - Trained transport (the assumption's clause at trained points), at fixed n uniformly in L: (M1) decoupling is
      refuted for the suffix, cotangent and updates (Hölder-½ coupling of ReLU patterns and Adam's sign-like step);
      fixed-n counting needs λ = O(n⁻¹L^-1/2) (moved-input flips ≈ nδ/π per block); the norm-based second-order bounds

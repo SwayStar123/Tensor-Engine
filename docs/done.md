@@ -1,6 +1,6 @@
 # Done
-- **P0.1 normalised-stream task 14 (2026-10-25, completed 2026-10-28).** The L^-1/2 score read is a forced corner, not a
-  gauge artifact. Init transport is proved at fixed n ≥ 4 (stream ε = 0, explicit constants up to quadrature error;
+- **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-29).** The L^-1/2 score read is a forced corner, not a
+  gauge artifact. Init transport is proved at fixed n ≥ 4 (stream ε = 0, explicit certified constants;
   stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 at every L ≥ 16 for n ≥ 32, and for n = 16 with window
   truncation; `experiments/normalized_stream_constants.py`) and width-uniform up to n^o(1) at every stream ε; Lean
   proves Doob over intervals (every real p > 1, constant (p/(p−1))^{2p}), the perturbation expansion and the rotation

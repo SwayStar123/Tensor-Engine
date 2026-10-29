@@ -868,6 +868,16 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `e_1^⊥` are i.i.d., `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all `l < m`, and Schur over `O(n-1)` gives
    `E Ã = λ I` (the norm identity and the scalar mean are tested on the shipped path; independence is not). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
    `|Ãe|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
+   Lean (`Proofs/StreamTransport/{MovingFrame,FrameLaw,BlockFrame}.lean`): the norm identity for any isometric frames
+   (`stream_transport_frame_change`); the scalar mean from invariance under conjugation by line reflections alone, no
+   Haar measure (`stream_transport_scalar_mean`); a past-driven reframing that keeps the weight law keeps i.i.d.
+   weights i.i.d. (`iIndepFun_reframe`); and, composed with item 2, `stream_transport_moving_frame`: on an abstract
+   block model whose weight law is `O(n)`-invariant and whose block map, tangent map and `R` are `O(n)`-equivariant,
+   the `Ã_j` are i.i.d. with mean `λ I` and Doob over intervals holds for `||T_{m<-l}||` on `h_l^⊥`. Not proved for
+   the shipped code: those hypotheses are tested (block and tangent maps, `R`), `R` must be extended to antipodal
+   pairs (`-I`, or the Householder reflection across `h^⊥`; the code raises there, a null event) and to zero
+   vectors, `F` to a zero pre-normalisation state (NaN in the code at `ε = 0`), `h_0` is fixed (a random embedding
+   needs conditioning on it), and stream `ε = 0` (`R h = h'` needs `|h| = |h'|`).
 2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
    `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
    `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
@@ -877,7 +887,7 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `λ 1`, in a second-countable Banach algebra with its Borel σ-algebra, e.g. finite-dimensional operators, or matrices
    with an operator norm and `borel`), via `lintegral_runMax_rpow_le` (Doob's Lᵖ inequality, derived from Mathlib's
    weak one by the layer cake and Hölder) and `lintegral_sup_interval_rpow_le`.
-3. **Per-block moments (proof up to quadrature error, 2026-10-28; constants in
+3. **Per-block moments (proof, 2026-10-28; certified sums 2026-10-29; constants in
    `experiments/normalized_stream_constants.py`).** One block in its frame: `|h|^2 = n`, unit `e ⊥ h`, `c' = c/(1-c)`,
    branch output `b` (`|b|^2 = nβ^2 <= n`), `g = Db e`, `a = <e,g>`, `ρ = <h,b>/n`, `σ = <b,e>`, `τ = <h,g>`,
    `ν = <b,g>`, `N' = 1 + 2c'ρ + c'^2β^2 >= (1-c')^2`, `G_p = E|g|^p`, `μ_2 = E|Ãe|^2`.
@@ -919,10 +929,12 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
       The exact even forms, the decomposition and its pointwise bounds are tested on shipped scalars and on the
       whole constraint set.
    5. *Moments:* given `k` active units, the activation `R = |relu(W_a h)|^2 ~ χ²_k` and `V ~ χ²_n`, the Gaussian
-      reduction gives `E[|g|^2 | k,R,V] = (k-1)(n-1)/(n²s²) + ε²(V+k-1)/(n²s⁶)`, `s² = RV/n² + ε` (quadrature
-      matches shipped samples; it is proved up to quadrature error, checked by grid refinement to 1e-6, and k >= 3
-      terms below probability 1e-18 enter through the explicit bound `E[1/s² | k] <= n²/((k-2)(n-2))`). So every
-      moment used is finite for `ε > 0`, and `G_1` is bounded uniformly in ε.
+      reduction gives `E[|g|^2 | k,R,V] = (k-1)(n-1)/(n²s²) + ε²(V+k-1)/(n²s⁶)`, `s² = RV/n² + ε` (matches shipped
+      samples). Every integrand is decreasing in `(R, V)` times 1 or `V`, so left-edge Riemann sums over a partition
+      of `[0,∞)²` with exact χ² cell masses and partial means are upper bounds, with no truncation (floating point
+      aside; the right-edge lower sums are within 1.5%, 3% for the k = 2 part). k >= 3 terms below probability
+      1e-18 enter through `E[1/s² | k] <= n²/((k-2)(n-2))`. So every moment used is finite for `ε > 0`, and `G_1`
+      is bounded uniformly in ε.
       `G_2` is not. Its k = 1 part, one active unit with pre-activation within `~√(nε)` of 0, is the *window*: `b`
       jumps from 0 to `±√n ŵ`, contributing `→ 2^-n E√V (3π/8)/√(2πε)`. The k = 2 part is `O(n² 2^-n log 1/ε)`, and
       for `k >= 3` the term is `(n-1)(k-1)/((n-2)(k-2))` at ε = 0.
@@ -933,20 +945,31 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
       `(n-1) Σ_{l<m} μ_2^(m-l)`. The minimum of the two is finite for every `L >= 5` and tends to
       `K_∞ = 16 w e^{M_2 + 2Λ_2}`.
    7. *Operator norm, uniform in `n >= n_0(ε)` (`P_op`, proof).* `R^T P_{ĥ'} = P_h R^T` (R maps `ĥ` to `ĥ'`), so
-      `Ã - I = P(R^T - I)P/√N' + (1/√N' - 1)P + c' R^T P_{ĥ'} Db P/√N'`. The rotation angle satisfies
-      `θ <= (π/2) sin θ <= (π/2)c'/(1-c')`. So `||Ã - I|| <= c'(a_0 + X/(1-c'))` with
-      `a_0 = (π/2)(1-c')^-2 + (1-c')^-1` and `X = ||Db P_h||`. Item 3.4 gives `λ >= 1 - c'^2(Λ_2 + c'^2Λ_4)`, and
-      `λ <= E|Ãe| <= √μ_2 <= 1 + c'^2(M_2 + c'M_3 + c'^2M_4)/2`, so `|1-λ| <= c'^2 Γ` with
-      `Γ = max(Λ_2 + c'^2Λ_4, (M_2 + c'M_3 + c'^2M_4)/2)`. Hence `E||Ã - λI||^2 <= κ c^2 λ^2`, where
-      `κ = (1-c)^-2 (4a_0^2 + 4H_2(1-c')^-2 + 2c'^2Γ^2)/λ^2` and `H_2 >= E X^2` (step (P) below;
-      `operator_variance`, `operator_constant`).
-      `H_2` is bounded uniformly in `n >= n_0(ε)`: the Gordon factors are `<= 5`, `Σ_k P(k) n²/((k-2)(n-2))` is
-      bounded, and the k <= 2 parts are `O(n^3 2^-n (ε^{-1/2} + log 1/ε))`. Values: `H_2 = 41, 37, 35` at
-      n = 32, 64, 128 give `κ <= 356, 328, 316` at L = 64 and
-      `191, 175, 168` as L → ∞. At n = 16 the window gives `H_2 = 2850` and `κ = 2.1e4` (truncated: 55 and 456).
-      `H_2` (Gordon) dominates κ. Measured on the shipped path (`--operator`, `λ` estimated by `tr Ã/(n-1)`):
-      `E||Ã-λI||^2/c'^2` is 6.7–7.6 at L = 16 and 7.9–8.4 at L = 256 (3 seeds pooled, SE <= .8), flat in
-      n = 16–128. So `P_op` holds, with `κ` 20–40× loose.
+      `Ã - λI = P(R^T - I)P/√N' + (1/√N' - 1)P + (1-λ)P + c' R^T P_{ĥ'} Db P/√N'`. Minkowski in L² over the four
+      terms, with `N' >= (1 - c'|ρ|)²` and `ρ = βu`, `u` a uniform sphere coordinate independent of every
+      rotation-invariant scalar (`W_b -> QW_b`; `sphere_mean`, certified upper sums):
+      - `||P(R^T-I)P|| = 1 - cos θ <= sin²θ <= c'²/N'`;
+      - `|1/√N' - 1| <= |N'-1|/(√N'(1+√N'))`, `|N'-1| <= c'(2|u| + c')`;
+      - `|1-λ| <= c'^2 Γ`, `Γ = max(Λ_2 + c'^2Λ_4, (M_2 + c'M_3 + c'^2M_4)/2)` (item 3.4 and `λ <= √μ_2`);
+      - `E[X²/N'] <= H_2 E(1-c'|u|)^-2`, `X = ||Db P_h||`, `H_2 >= E X²`.
+
+      With `x = relu(W_a h)` and `u_b = W_b x`, `Db P_h = s^-1 M W_b D W_a P_h` with `||M|| <= 1`, and
+      `W_b D W_a P_h = u_b (x^T W_a P_h)/R + (W_b P_x^⊥)(P_x^⊥ W_a P_h)`. The rank-one part has
+      `E[· | k,R,V] = ε²(n-1)V/(n²s⁶)` (`M u_b = (ε/s²)u_b`). The rest is a product of independent Gaussian blocks
+      `G_1` (n × (k-1)) and `G_2` ((k-1) × (n-1)), independent of `(R, V)`. Given `G_2`, Sudakov–Fernique against
+      `||G_2||<g, v> + <g', G_2 w>` (v on the sphere, so Chevet's cross term vanishes) and Poincaré give
+      `E[||G_1G_2||² | G_2] <= (||G_2|| + ||G_2||_F/√n)² + ||G_2||²/n`; Cauchy–Schwarz with Gordon's `E||G_2||²` and
+      `E||G_2||_F² = (k-1)(n-1)/n` ends it (`_product_operator`). The two parts join by Minkowski. So
+      `E||Ã - λI||² <= κ c² λ²` (`operator_variance`, `operator_constant`), with `κ → (n^-1/2 + √H_2)²` as L → ∞.
+      `H_2` is bounded uniformly in `n >= n_0(ε)`: the product bound is `<= 9 + O(1/n)`, `Σ_k P(k) n²/((k-2)(n-2))` is
+      bounded, and the k <= 2 parts are `O(n^3 2^-n (ε^{-1/2} + log 1/ε))`. `H_2 = 15.1, 12.7, 12.2` at
+      n = 32, 64, 128 (Gordon on both blocks and `(a+b)² <= 2a²+2b²` gave 41, 37, 35), so `κ <= 26, 22, 20` at
+      L = 64 and `16.5, 13.6, 12.8` as L → ∞ (were 356–316 and 191–168). At n = 16 the window gives `H_2 = 624`
+      (truncated 19.5). Against the shipped path (`--operator`, `λ` by `tr Ã/(n-1)`; 3 seeds, SE <= .8): the
+      proved `E||Ã-λI||²/c'^2` is 25 / 19 at L = 16 and 18 / 14 at L = 256 (n = 32 / 128), measured 6.7–7.6 and
+      7.9–8.4, flat in n = 16–128. So `P_op` holds, 2.5–3.7× loose at L = 16 and 1.7–2.3× at L = 256 for
+      n = 32 / 128, about 5× at n = 16 truncated (was 20–40×). The rest is the product bound (1.4–1.65× the sampled
+      `E||G_1G_2||²`) and, at L = 16, `1/√N'` and Γ.
 
    **Window truncation (proof).** `B_j` = {block j has one active unit, pre-activation `< ε^{1/4}`} is a `W_a`
    event, flip- and frame-invariant, so conditioning on `∩ B_j^c` keeps items 1–2. `P(B_j) <= √(2/π) n 2^-n ε^{1/4}`,
@@ -954,19 +977,19 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    Then `P(sup > t) <= K^trunc/t² + L √(2/π) n 2^-n ε^{1/4}`. The k = 2 part `O(n² 2^-n log 1/ε)` stays, so the
    truncated constant is free of ε only up to that log term.
 
-   Branch ε = 1e-12, proved values up to quadrature error (`python -m experiments.normalized_stream_constants`; `L_0` =
+   Branch ε = 1e-12, certified values (`python -m experiments.normalized_stream_constants`; `L_0` =
    first L with bound `<= 2K_∞`; `sup_L` over `L >= 16`: every L <= 1e5 is evaluated, and beyond it the Doob form is
    non-increasing in L because `Lc'^2 = (1-c)^-2` and every per-block bound fall with c):
 
    | n | G_2 (window) | G_1 | H_2 | M_2 | M_3, M_4, Λ_4 at c' = 1/3 | K_∞ | L_0 | sup_L bound |
    |--:|--:|--:|--:|--:|--:|--:|--:|--:|
-   | 16 | 29.5 (28.2) | 1.058 | 2850 | 26.9 | 3.92, 33.5, .278 | 2.7e14 | 8561 | 6.0e27 |
-   | 16, truncated | 1.302 (9.5e-8) | 1.058 | 54.9 | 0.408 | .295, 8.32, .278 | 866 | 49 | 1.8e4 |
-   | 32 | 1.111 (6.1e-4) | 1.026 | 41.1 | 0.170 | .135, 8.07, .128 | 1.5e3 | 40 | 2.2e4 |
-   | 64 | 1.051 (2.0e-13) | 1.012 | 37.2 | 0.081 | .066, 7.98, .061 | 2.9e3 | 37 | 3.7e4 |
-   | 128 | 1.024 (1.6e-32) | 1.006 | 35.5 | 0.040 | .032, 7.94, .030 | 5.7e3 | 35 | 6.9e4 |
+   | 16 | 29.7 (28.4) | 1.060 | 624 | 27.1 | 3.94, 33.6, .278 | 3.3e14 | 8667 | 8.6e27 |
+   | 16, truncated | 1.309 (9.5e-8) | 1.060 | 19.5 | 0.415 | .296, 8.33, .278 | 872 | 49 | 1.8e4 |
+   | 32 | 1.115 (6.2e-4) | 1.027 | 15.1 | 0.174 | .136, 8.08, .128 | 1.5e3 | 40 | 2.2e4 |
+   | 64 | 1.053 (2.0e-13) | 1.013 | 12.7 | 0.083 | .066, 7.99, .061 | 2.9e3 | 37 | 3.7e4 |
+   | 128 | 1.026 (1.6e-32) | 1.007 | 12.2 | 0.041 | .032, 7.95, .030 | 5.7e3 | 35 | 6.9e4 |
 
-   `Λ_2 = 1/2 - 1/n`. Complete up to quadrature error (checked by refinement, not bounded). `μ_2` and `λ` carry
+   `Λ_2 = 1/2 - 1/n`. Every entry is a bound (upper Riemann sums), not an estimate. `μ_2` and `λ` carry
    only `O(c'^4)` remainders (and the `O(G_2/n)` term `c'M_3`), so `sup_L` is 12–21× `K_∞` (n = 16 untruncated
    aside). `K_∞` grows like `16(n-1)` (Frobenius). Any proof through the endpoint second moment pays
    `μ_2^L <= E||T_{L<-0}||^2`, and the window enters `μ_2 - 1` at order `c'^2` (sketch: on the window `g` lies
@@ -979,14 +1002,14 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
 
    | n | L | (μ_2 - 1)/c'^2 | M_2^ex | remainder | (λ - 1)/c'^2 | Λ_2^ex | remainder | proved M_2 + c'M_3 + c'²M_4 | proved -(Λ_2 + c'²Λ_4) |
    |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-   | 16 | 16 | 0.351 ± 0.013 | 0.388 ± 0.015 | -0.037 ± 0.001 | -0.415 ± 0.001 | -0.438 ± 0.001 | 0.023 ± 0.0001 | 31.9 | -0.468 |
-   | 16 | 256 | 0.405 ± 0.011 | 0.407 ± 0.011 | -0.0016 ± 4e-05 | -0.436 ± 0.001 | -0.437 ± 0.001 | 0.00094 ± 5e-06 | 27.3 | -0.439 |
-   | 32 | 16 | 0.148 ± 0.004 | 0.167 ± 0.004 | -0.019 ± 0.0004 | -0.439 ± 0.000 | -0.469 ± 0.000 | 0.03 ± 6e-05 | 1.11 | -0.483 |
-   | 32 | 256 | 0.160 ± 0.004 | 0.161 ± 0.004 | -0.00083 ± 2e-05 | -0.468 ± 0.000 | -0.469 ± 0.000 | 0.0013 ± 3e-06 | 0.191 | -0.469 |
-   | 64 | 16 | 0.068 ± 0.003 | 0.077 ± 0.003 | -0.0097 ± 0.0003 | -0.451 ± 0.000 | -0.485 ± 0.000 | 0.034 ± 3e-05 | 0.990 | -0.491 |
-   | 64 | 256 | 0.077 ± 0.003 | 0.077 ± 0.003 | -0.00044 ± 1e-05 | -0.483 ± 0.000 | -0.484 ± 0.000 | 0.0015 ± 2e-06 | 0.094 | -0.485 |
-   | 128 | 16 | 0.037 ± 0.002 | 0.042 ± 0.002 | -0.0054 ± 0.0002 | -0.456 ± 0.000 | -0.492 ± 0.000 | 0.036 ± 2e-05 | 0.933 | -0.496 |
-   | 128 | 256 | 0.038 ± 0.002 | 0.038 ± 0.002 | -0.00023 ± 8e-06 | -0.491 ± 0.000 | -0.492 ± 0.000 | 0.0016 ± 8e-07 | 0.049 | -0.492 |
+   | 16 | 16 | 0.351 ± 0.013 | 0.388 ± 0.015 | -0.037 ± 0.001 | -0.415 ± 0.001 | -0.438 ± 0.001 | 0.023 ± 0.0001 | 32.1 | -0.468 |
+   | 16 | 256 | 0.405 ± 0.011 | 0.407 ± 0.011 | -0.0016 ± 4e-05 | -0.436 ± 0.001 | -0.437 ± 0.001 | 0.00094 ± 5e-06 | 27.5 | -0.439 |
+   | 32 | 16 | 0.148 ± 0.004 | 0.167 ± 0.004 | -0.019 ± 0.0004 | -0.439 ± 0.000 | -0.469 ± 0.000 | 0.03 ± 6e-05 | 1.12 | -0.483 |
+   | 32 | 256 | 0.160 ± 0.004 | 0.161 ± 0.004 | -0.00083 ± 2e-05 | -0.468 ± 0.000 | -0.469 ± 0.000 | 0.0013 ± 3e-06 | 0.194 | -0.469 |
+   | 64 | 16 | 0.068 ± 0.003 | 0.077 ± 0.003 | -0.0097 ± 0.0003 | -0.451 ± 0.000 | -0.485 ± 0.000 | 0.034 ± 3e-05 | 0.993 | -0.491 |
+   | 64 | 256 | 0.077 ± 0.003 | 0.077 ± 0.003 | -0.00044 ± 1e-05 | -0.483 ± 0.000 | -0.484 ± 0.000 | 0.0015 ± 2e-06 | 0.096 | -0.485 |
+   | 128 | 16 | 0.037 ± 0.002 | 0.042 ± 0.002 | -0.0054 ± 0.0002 | -0.456 ± 0.000 | -0.492 ± 0.000 | 0.036 ± 2e-05 | 0.935 | -0.496 |
+   | 128 | 256 | 0.038 ± 0.002 | 0.038 ± 0.002 | -0.00023 ± 8e-06 | -0.491 ± 0.000 | -0.492 ± 0.000 | 0.0016 ± 8e-07 | 0.050 | -0.492 |
 
    The remainders fall about 20× from L = 16 to 256 (c' from 1/3 to 1/15). They are `O(c'^2)`, not `O(c')`,
    because the flip makes `μ_2` and `λ` even in c'. `M_2^ex` matches the exact `M_2 = G_2(1-1/n) - Eβ²(1-3/n)`
@@ -1069,25 +1092,30 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    - `S = sup_(a<m) E[||Ψ_(L<-0)|| | ω_[a,m)]` satisfies `E S² <= 16 E||Ψ_(L<-0)||_F² <= 16 (n-1) Π_j sup_r μ_2(r)`;
    - `C_Λ = sup 1/(Λ_a Λ_(m,L))` and `B = sup_a E||Ψ_(a<-0)||/Λ_a`.
 
-   (P) is the following per-block bounds (proof, 2026-10-28; `stream_eps_bounds`; `η = 64ε`, `ℓ = 40ε` from
-   item 2). On `r ∈ [1-η, 1]`, `Ψ(r)` is
-   init-suffix item 3's block with step `γ ∈ [c, c/((1-c)(1-η)+c)]` and branch `ε' = ε_b/r² ∈ [ε_b, ε_b(1-η)^-2]`.
-   Item 3 applies with its moments widened by `(1-η)^-4` (`G_2`, `H_2`) and `(1-η)^-2` (`G_1`, the `β` defect),
-   because `1/s²` falls in ε and `ε'^2/s'^6 <= (ε'/ε)² ε²/s⁶`. The start block has `r_0 ∈ [1/2, 1]`, so step
-   `<= 2c/(1+c)` (`γ' <= 2c'`) and branch ε `<= 4ε_b` (moments widened by 16 and 4): this gives `μ_0 = sup μ_2(r_0)`
-   and a lower bound `λ_0` on `λ(r_0)`.
+   (P) is the following per-block bounds (proof, 2026-10-28, tightened 2026-10-29; `stream_eps_bounds`; `η = 64ε`,
+   `ℓ = 40ε` from item 2). On `r ∈ [1-η, 1]`, `Ψ(r)` is init-suffix item 3's block with step
+   `γ ∈ [c, c/((1-c)(1-η)+c)]` (`γ' = c'/(1-η)`) and branch `ε' = ε_b/r² ∈ [ε_b, ε_b(1-η)^-2]`. Item 3 applies with
+   only the `ε²`-parts of its moments widened by `(1-η)^-4` (`1/s²` falls in ε and `ε'^2/s'^6 <= (ε'/ε)² ε²/s⁶`;
+   `widened`), `G_1` by `(1-η)^-2 - 1` times the root of the `ε²`-part of `G_2`, and the `β` defect by `(1-η)^-2`.
+   The start block is the same with `η_0 = √ε` in place of `η` (`r_0 ∈ [1-√ε, 1]`, theorem below): this gives
+   `μ_0 = sup μ_2(r_0)` and a lower bound `λ_0` on `λ(r_0)`.
    - `sup_r μ_2 <= 1 + γ'^2(M_2 + γ'M_3 + γ'^2M_4)` (item 3.3), so `μ_2 <= 1 + κc²`; likewise `λ(r)` from item 3.4.
-   - `|λ(r) - λ(1)| <= (γ'-c')γ' K_c + η γ'^2 K_ε = O(c²η)`. Item 3.1 gives `λ - 1 = E(T_1 + ... + T_4)` with
-     `T_1 = (1 + (C-1)p²)/√N' - 1 + c'ρ`, `T_2 = c'a(1/√N' - 1)`, `T_3 = c'p<d,g>(C-1)/√N'` and
-     `T_4 = -c'pS<h,g>/√(nN')`. Each is `O(c'^2)`, and `|∂_c' T_i| <= c'(k_i + k'_i|g|)`, with the k's from bounds
-     on `N'^-1/2`, `C`, `S` and their first two `c'`-derivatives.
-     Changing `ε'` rescales `b` by `ϰ = s/s' ∈ [1-η, 1]`, so `T_i(ε')` is `T_i` at `ϰc'` in its bounded arguments.
-     It moves `a, <d,g>, <h,g>/√n` by at most `(1 + ((1-η)^-2 - 1)/(η(1-η))) η|g|` (`≈ 3η|g|`), since
-     `|Dϰ·e| <= ((1-η)^-2 - 1)|ν|/(n(1-η))`. `K_c` and `K_ε` are linear
-     in `G_1`, so the window does not enter.
-   - `E sup_r ||Ψ||² <= 2(1+γ²H_2)/(1-2γ)²` and `E sup_r ||∂_r Ψ||² <= 2(α_0² + α_1²H_2) = O(c²)`, where
-     `H_2 >= E||Db P_h||²`. `H_2` comes from Gordon's bound on the active Gaussian blocks, and its k = 1 part is about `4n`
-     times the window. This uses `||∂_γΨ|| <= ((1+X) + 6(1+γX)/ν)/ν`, `||ε'∂_ε'Ψ|| <= γ(1.5X + 1.5(1+γX)/ν)/ν`,
+   - `|λ(r) - λ(1)| <= (γ'-c')γ' K_c + η γ'^2 K_ε = O(c²η)` (`drift_bounds`). Item 3.1 gives
+     `λ - 1 = E(T_1 + ... + T_4)` with `T_1 = (1 + (C-1)p²)/√N' - 1 + c'ρ`, `T_2 = c'a(1/√N' - 1)`,
+     `T_3 = c'p<d,g>(C-1)/√N'` and `T_4 = -c'pS<h,g>/√(nN')` (`E a = E ρ = 0`). Each `T_i'` vanishes at 0, and
+     `sup |Σ T_i'| <= c'(k(|ρ|) + k'(|ρ|)|g|)` (`drift_terms`), from `N' >= (1-c'|ρ|)²`, `|C| <= 1`, `1-C <= S²`,
+     `|f-1| <= c' max(|ρ|f_0, |ρ| + c'/2)` and bounds on `f = N'^-1/2`, `C`, `S` and their first two
+     `c'`-derivatives, all increasing in `|ρ|`. `|ρ| <= |u|` with `u` independent of `|g|`, so
+     `K_c = E k(|u|) + G_1 E k'(|u|)`: averaging over `ρ` instead of `|ρ| <= 1` cuts `K_c` from 242 to 11 at
+     `c' = 1/3` and from 20 to 5 as `c' → 0` (n = 32). Changing `ε'` rescales `b` by `ϰ = s/s' ∈ [1-η, 1]`, so
+     `F(ε') = F(ϰc'; g'/ϰ)`: the `ϰc'` change costs `ηc'^2 K_c` (its `c'(a-ρ)` part has mean 0: `a` is `S`-odd,
+     `ρ` flip-odd, `ϰ` even under both), and `|g'/ϰ - g| <= ((1-η)^-2 - 1)|<û_b, g>|` moves
+     `a, <d,g>, <h,g>/√n`, whose coefficients in `T_2 + T_3 + T_4` sum to `<= c'^2 k''(|ρ|)` (the bare `c'a` term
+     has mean 0 at both: `a` is `S`-odd, `ϰ` `S`-even). So `K_ε = K_c + ((1-η)^-2-1)/η · G_1 E k''(|u|)`. Both are linear in `G_1`, so the window
+     does not enter.
+   - `E sup_r ||Ψ||² <= (1+γ√H_2)²/(1-2γ)²` and `E sup_r ||∂_r Ψ||² <= (α_0 + α_1√H_2)² = O(c²)` (Minkowski on the
+     pointwise bounds, with `sup_r ||Db P_h|| <=` the main part plus `(1-η)^-2` times the rank-one part of
+     item 3.7). This uses `||∂_γΨ|| <= ((1+X) + 6(1+γX)/ν)/ν`, `||ε'∂_ε'Ψ|| <= γ(1.5X + 1.5(1+γX)/ν)/ν`,
      `X = ||Db P_h||`, `ν >= 1-2γ`, and `||ε∂_ε Db|| <= 1.5||Db||`.
 
    **Mean products (proof).** Let `λ` be a lower bound on `λ(1)`, `μ̄ = sup_r μ_2(r)`, and
@@ -1101,10 +1129,13 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    `B <= 2B_0` are finite, and `P(η Z* (1+B) > 1/2) <= 4 η² (1+B)² Σ_a E Z_a² = O(L c² η²) = O(ε²)`.
 
    **Theorem.** (P) holds (above). Take `n >= 4` (`n >= 5` truncated), `L >= L_*(n, ε_b)` and
-   `ε <= ε_0(n, ε_b)` (free of L; values below), conditionally on an embedding with `r_0 >= 1/2`. Let `G = {η Z* (1+B) <= 1/2}`. Then
-   `P(G^c) <= C_1(n, ε_b) ε²` and `E[sup_(l<m) ||T_(m<-l)||² ; G] <= C_2(n, ε_b)`. So
-   `P(sup > t) <= C_2/t² + C_1 ε²` uniformly in L, with no `ε √L` condition. At ε = 0, `G = Ω` and this is
-   init-suffix item 2's bound.
+   `ε <= ε_0(n, ε_b)` (free of L; values below), conditionally on an embedding with `r_0 >= 1 - √ε`. Let
+   `G = {η Z* (1+B) <= 1/2}`. Then `P(G^c) <= C_1(n, ε_b) ε²` and `E[sup_(l<m) ||T_(m<-l)||² ; G] <= C_2(n, ε_b)`.
+   So `P(sup > t) <= C_2/t² + C_1 ε² + P(r_0 < 1-√ε)` uniformly in L, with no `ε √L` condition. For the shipped
+   one-sample embedding (`r_0² = m/(m+ε)`, `m = σ²|x|²χ²_n/n`), `P(r_0 < 1-√ε) = P(m < ε(1-√ε)²/(√ε(2-√ε)))` is
+   `O(ε^{n/4})`, so `O(ε²)` for `n >= 8` (`embedding_probability`; 1.6e-48 at n = 16, ε = 1e-12, `σ|x| = 1`).
+   An embedding ε below the stream ε only shrinks `{r_0 < 1-√ε}`, so the same bound holds (the `--stream-eps`
+   runs keep it at 1e-12). At ε = 0, `G = Ω` and this is init-suffix item 2's bound.
 
    **C_2 (proof, 2026-10-29).** On `G`, `X <= 2 C_Λ S`. With `||T_(m<-l)|| <= 2X` (`r_l >= 1/2`) and Cairoli,
    `C_2 = 256 C_Λ² w μ_0 μ̄^(L-1)`. The mean products give
@@ -1117,7 +1148,7 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    - *Radius chain.* The ω_j stay i.i.d. on `∩ B_j^c` (a product set) and `B_j` is also invariant under the frame
      rotations fixing `e_1` and `W_b -> QW_b`, so the Schur means, item 3.2's averages, the mean-product peeling,
      Cairoli over windows and the radius item 2 hold unchanged.
-   - *Widening.* At `ε' = ε_b/r² <= 4ε_b` the k = 1 part off `B_j` is `<= ε'^2 n⁴/(R³V²) <= (ε'/ε_b)² √ε_b n⁴/V²`
+   - *Widening.* At `ε' = ε_b/r² <= (1-√ε)^-2 ε_b` the k = 1 part off `B_j` is `<= ε'^2 n⁴/(R³V²) <= (ε'/ε_b)² √ε_b n⁴/V²`
      (`R >= √ε_b`), the truncated moment widened by `(ε'/ε_b)²` as in (P). So every constant changes only through
      `truncated_moments` and `(1 - p_w)^-1` (`G_2, H_2` and with them `M_2–M_4, μ̄, μ_0, N², D², B_0`, the budget,
      `C_1`, `C_2`; `Λ_2, Λ_4` do not depend on `g`).
@@ -1135,25 +1166,27 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    1e-12. Every L <= 2000 is evaluated. Beyond it `stream_eps_tail` bounds all L at once (with `w = n - 1`): every
    per-block bound grows with c', and the L-weighted factors (`L(γ'-c')γ'`, `Lγ'^2`, `Lc'^2`, so `L·drift`,
    `L·E D²` and the exponents of `(√μ̄/λ)^L` and `μ̄^L λ^-2L`) are non-increasing in L, so their value at L = 2001
-   bounds the rest. That value is within about 1% of the exact one there. Values
+   bounds the rest. That value is within about 1% of the exact one there. The start block (`μ_0`, `λ_0`) falls
+   with c too. Values
    (`python -m experiments.normalized_stream_constants`):
 
    | n | L_* | ε_0 over L >= L_* | ε_0 over L >= 256 | P(G^c) bound at 1e-12, L >= L_* | C_2, L >= L_* / L >= 256 |
    |--:|--:|--:|--:|--:|--:|
-   | 16 | 225 | 1.0e-12 | 1.1e-12 | 28 (vacuous) | 1.8e18 / 1.5e18 |
-   | 16, truncated | 16 | 1.1e-8 | 5.4e-6 | 3.8e-10 | 9.3e7 / 7.4e4 |
-   | 32 | 16 | 1.0e-8 | 4.3e-6 | 3.2e-10 | 1.1e8 / 1.2e5 |
-   | 64 | 16 | 8.1e-9 | 3.2e-6 | 4.8e-10 | 1.8e8 / 2.2e5 |
-   | 128 | 16 | 6.0e-9 | 2.3e-6 | 8.5e-10 | 3.2e8 / 4.3e5 |
+   | 16 | 16 | 8.8e-12 | 1.2e-11 | 0.79 (useless) | 2.6e17 / 2.2e17 |
+   | 16, truncated | 16 | 1.9e-6 | 2.5e-5 | 1.1e-12 | 7.2e5 / 5.5e4 |
+   | 32 | 16 | 2.1e-6 | 2.3e-5 | 1.2e-12 | 9.5e5 / 9.1e4 |
+   | 64 | 16 | 1.9e-6 | 1.8e-5 | 1.8e-12 | 1.6e6 / 1.7e5 |
+   | 128 | 16 | 1.6e-6 | 1.4e-5 | 3.3e-12 | 3.1e6 / 3.3e5 |
 
-   So the shipped 1e-12 satisfies the hypotheses at n >= 32 for every `L >= 16` (the radius item's floor), with a
-   margin of 6000–10000× (from L = 256 on, 2–4e6×). `λ_0` is now positive at every L >= 16 (0.76 at L = 16, n = 32).
-   The binding condition is the budget at small L, where the start block (`γ' <= 2c'`, moments widened by 16) gives
-   `μ_0 = 83` and `B_0 = 430`. Its drift factor (`slope`, `scale`: first-derivative bounds, not tightened here) and
-   `B_0`'s Frobenius `√(n-1)` make the margin fall with n. `C_2` is set by the same start block (`μ_0`, `λ^-2L`).
-   At n = 16 untruncated the window's `e^{G_2/2}` keeps a condition failing at L = 224, and the `P(G^c)`
-   bound is vacuous. The truncation fixes it at a cost of `L p_w`. Not reached: an expectation bound on `G^c`, and
-   ε of order one.
+   (Before 2026-10-29: `ε_0` 6.0e-9–1.1e-8 over L >= 16, `P(G^c)` 3–9e-10, `C_2` 1e8–3e8.) So the shipped 1e-12
+   satisfies the hypotheses at n >= 16 truncated and n >= 32 for every `L >= 16`, with a margin of 1.6–2.1e6×
+   (from L = 256 on, 1.4–2.5e7×). The binding condition is still the budget at small L: at L = 16, n = 32,
+   `B_0 = 40` (`√(n-1)`, `(√μ̄/λ)^L = 6`, the `c'^4M_4` terms at `c' = 1/3`) and `K_c, K_ε ≈ 11, 15`. The
+   start block no longer binds (`μ_0 = μ̄ = 1.12`, `λ_0 = λ = .95`; with `r_0 >= 1/2` it gave `μ_0 = 83`).
+   `B_0`'s Frobenius `√(n-1)` makes the margin fall slowly with n. At n = 16 untruncated the window's `e^{G_2/2}`
+   leaves the `P(G^c)` bound useless; the truncation fixes it at a cost of `L p_w`. Not reached: an expectation
+   bound on `G^c` (Cauchy–Schwarz needs `E sup ||T||⁴`, i.e. `E|Ãe|⁴ <= 1 + O(c'^2)`, which brings in `G_4`
+   (window `∝ ε_b^{-3/2}`) and a fourth-moment version of the adapted chain), and ε of order one.
 
 `--stream-eps` (shipped path with the residual's ε replaced; embedding and branch ε stay 1e-12; float64, seeds 0–2,
 paired with the ε = 0 run on the same weights; `Δ` is the change of the interval sup):
@@ -1190,7 +1223,8 @@ Theorem 5.1, q = 2, `C_p = p - 1`) gives it without the Frobenius factor `n - 1`
 concentration is needed. It is numerically useless: the sampled `v = Σ_j ||Ã_j - λ(c)I||²/λ²` (`--init-only`, column
 `operator_variance`, seeds 0–2; n = 256 at L = 64 seed 0 only) is 13.3 / 14.4 / 14.3 / 15.0 / 15.7 at L = 16 and
 10.6 / 10.2 / 10.8 / 10.6 / 11.3 at L = 64 for n = 16 / 32 / 64 / 128 / 256 (seed sd ≤ 3.7, ≤ 0.9 from n = 64):
-consistent with an n-uniform κ (the L = 16 row rises slowly) and far below the proved κ (168–356 at n >= 32). It is
+consistent with an n-uniform κ (the L = 16 row rises slowly) and 2–2.5× below the proved κ (26 / 20 at L = 64,
+n = 32 / 128). It is
 centred at the large-n `λ(c)`, not the exact mean; at the exact mean `v` is at most
 `2(v_sampled + L (λ - λ(c))²/λ²)`. The bound beats `16(n - 1)` only once `log n > 8v`. A usable constant needs
 strong convergence to the free multiplicative walk, which no result covers for ReLU factors.
@@ -1209,7 +1243,7 @@ step `γ'` with widened moments (`operator_variance`). Then `E||Ψ_(L<-0)||² <=
 with `v <= σ_0² + Lσ²`. This is bounded in L (`Lγ'^2 <= (1-η-c)^-2`) and uniformly in `n >= n_0(ε)`. So
 `w = min(n-1, e^(2(2v log n)^(1/2)))` in `C_2` and, through `B_0` (`E||Ψ_(j<-0)|| <= (w μ_0 μ̄^(j-1))^(1/2)`), in
 `C_1` and the budget: the stream ε > 0 theorem is width-uniform up to `n^{o(1)}` as well. It is just as useless
-numerically: `v = 874 / 514 / 300` at L = 16 / 64 / 256 (n = 32; start block 174 / 171 / 49, the rest
+numerically: `v = 40 / 26 / 20` at L = 16 / 64 / 256 (n = 32; start block 2.5 / .40 / .08, the rest
 `(L-1)σ²`), so `w = n - 1` for every width evaluated.
 
 The naive coupling to the i.i.d. radius-1 chain `Ψ(1, ω_j)` (the stream ε = 0 block) costs `η√L`: `r_j` stays near
