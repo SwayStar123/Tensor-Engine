@@ -1,6 +1,5 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import copy
-import functools
 import math
 import re
 from dataclasses import replace
@@ -26,6 +25,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
+from tests.sharing import copied
 from tensor_engine.primitives.grouped import grouped_linear
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -2790,9 +2790,9 @@ def test_mlp_is_mup():
     assert (r["head.weight"].init_std, r["head.weight"].lr) == (n(-1), n(-1))
 
 
-@functools.cache
+@copied
 def gpt_rules():
-    """The traced GPT's graph rules, built once; the tests only read them."""
+    """The traced GPT's graph rules, built once."""
     return rules_for(GPT, TOKENS, {"idx": "BT"})
 
 
@@ -3025,9 +3025,9 @@ def test_spatial_pooling_rejects_growing_windows_and_position_reduce_records_inf
 IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
 
 
-@functools.cache
+@copied
 def vit_rules(build):
-    """The traced ViT variant and its rules, built once per class; the tests only read them."""
+    """The traced ViT variant and its rules, built once per class."""
     t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
     d = derive(t.graph)
     assert d.issues == []
@@ -3317,9 +3317,9 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
         assert (rule.init_std, rule.lr) == (n(-1), n(-1)), name
 
 
-@functools.cache
+@copied
 def gpt_stacks():
-    """The traced GPT with its stacks declared, its derivation and rules, built once; the tests only read them."""
+    """The traced GPT with its stacks declared, its derivation and rules, built once."""
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     d = derive(t.graph)
     return t, d, parameterize(d, ADAM)

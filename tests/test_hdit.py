@@ -8,6 +8,7 @@ from tensor_engine.frontend import FrontendError, trace
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
+from tests.sharing import copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")
@@ -25,7 +26,7 @@ def hdit_half_derivation():
     return derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
 
 
-@pytest.fixture(scope="module")
+@copied
 def declared_stacks():
     """HDiT traced with its stacks declared, its derivation and rules; the tests only read them."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
@@ -89,10 +90,10 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
 
 
 @pytest.mark.slow
-def test_hdit_depth_from_code_gives_each_stack_its_own_axis(declared_stacks):
+def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     """From ordinary code with the stacks declared: each stack's zero-initialised output projections
     get lr ~ 1/L of that stack's own depth; nothing else carries a depth factor in its lr."""
-    _, d, r = declared_stacks
+    _, d, r = declared_stacks()
     assert d.issues == [] and d.lazy() == {}
     for name, axis in (("down.0.attn.out_proj.weight", "depth_outer"), ("up.0.ff.down_proj.weight", "depth_outer"),
                        ("mid.0.ff.down_proj.weight", "depth_mid")):
@@ -103,12 +104,12 @@ def test_hdit_depth_from_code_gives_each_stack_its_own_axis(declared_stacks):
 
 
 @pytest.mark.slow
-def test_hdit_stacks_found_by_building_two_depths(declared_stacks):
+def test_hdit_stacks_found_by_building_two_depths():
     """Building at depth_outer 1 and 2 adds down.1 and up.1 (two stacks on one axis), depth_mid adds mid.1:
     the stacks found are the ones declared above, with the same rules."""
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))  # noqa: E731
     layouts = {"x": "BCHW", "c_noise": "BF"}
-    declared, _, r_declared = declared_stacks
+    declared, _, r_declared = declared_stacks()
     # check=False: same missing HDiT sliced-feature physical reshape rule (todo P0.10.1).
     found = trace(lambda width, depth_outer, depth_mid: HDiT(width, depth_outer=depth_outer, depth_mid=depth_mid),
                   images, None, layouts, axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},

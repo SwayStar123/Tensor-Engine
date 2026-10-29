@@ -11,25 +11,24 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
-import functools
-
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 from tensor_engine.model_zoo import models as M
 from tests.patching import patch_depth_coherence
+from tests.sharing import copied
 
 HALF = Mono.of(depth="-1/2")
 
 
-@functools.cache
+@copied
 def _derived_deep(tied, optimizer, assumptions):
     return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
 
 
 def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
-    """The deep transformer's derivation, once per case; the tests only read it."""
+    """The deep transformer's derivation, once per case."""
     return _derived_deep(tied, optimizer, assumptions)
 
 

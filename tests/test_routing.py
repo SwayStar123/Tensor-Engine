@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import copy
-import functools
 import io
 import math
 from dataclasses import replace
@@ -41,6 +40,7 @@ from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalanc
 from tensor_engine import torch_ops
 from tensor_engine.solve import evaluate
 from tests import references as ref
+from tests.sharing import copied
 
 F_ = Fraction
 
@@ -103,9 +103,9 @@ def _derive(graph, optimizer=ADAM, **assumptions):
     return d, parameterize(d, optimizer)
 
 
-@functools.cache
+@copied
 def _moe_derived(router, optimizer=ADAM):
-    """`_derive` of the MoE block with one router activation, once per case; the tests only read it."""
+    """`_derive` of the MoE block with one router activation, once per case."""
     return _derive(moe_block(router), optimizer)
 
 

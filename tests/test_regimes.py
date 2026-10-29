@@ -7,13 +7,13 @@ claims are enforced (`Read.enforced`).
 """
 from __future__ import annotations
 
-import functools
 from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for
+from tests.sharing import copied
 from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
@@ -536,9 +536,9 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
     assert d.regimes()[read] == "unknown"
 
 
-@functools.cache
+@copied
 def _mhc_derivation(optimizer):
-    """The mHC conformance graph's derivation, once per optimizer (it holds its graph); the tests only read it."""
+    """The mHC conformance graph's derivation, once per optimizer (it holds its graph)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     return derive_for(conformance_graph(), optimizer)
 
