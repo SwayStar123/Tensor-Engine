@@ -21,8 +21,7 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from .core import F, Claim, PROBABILITY, claim_exports
-from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
-from .elementwise import NORMALIZED_RESIDUAL_FORWARD
+from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
 AREA = "Positivity"
@@ -468,42 +467,72 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
 
 NORMALIZED_RESIDUAL_FORWARD_LOWER = Claim(
     name="normalized_residual_forward_lower",
-    used_by=("ATTAINS (residual forward, normalized: the unit-RMS term of `normalized_residual_forward`, where the "
-             "graph derives the side conditions `STRUCTURAL` names)"),
-    statement=("The nGPT residual as executed (`Ops.normResidual`: h = x + factor s (b - x), renormalised with eps >= 0) "
-               "with a uniform step s (the step's constant init), c = factor s, and stream / branch coordinates "
-               "orthogonal at init, E[x_i b_i] = 0 for every i (e.g. the branch flips sign under a per-layer weight "
-               "the stream does not read: `normalized_residual_forward_lower_flip`), any joint law in L^2: "
-               "E[ms(h)] = (1 - c)^2 E[ms(x)] + c^2 E[ms(b)] exactly (no cancellation; (1 - c)^2 + c^2 >= 1/2 "
-               "for every real c). Per draw, eps <= ms(h) gives ms(out) >= 1/2 (the stated norm eps dominance). "
-               "With ms(x) <= bx and ms(b) <= bb for every draw: E[ms(out)] >= ((1 - c)^2 E[ms(x)] + c^2 "
-               "E[ms(b)]) / (2 ((1 - c)^2 bx + c^2 bb) + eps), no eps dominance needed; for unit-RMS-bounded "
-               "inputs (bx = bb = 1: a normalised stream and a normalised branch) E[ms(out)] >= "
-               "min(E[ms(x)], E[ms(b)]) / (2 (1 + eps)) for every c. Exponent: 0 (`normalized_residual_forward`'s "
-               "term), attained. Side conditions: orthogonality and a uniform step (at init); bounded inputs or eps "
-               "dominance."),
+    used_by="ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL)",
+    statement=("Depth-uniform lower bound for a stack of nGPT residuals as executed (`Ops.normResidual`, eps >= 0): "
+               "x_(l+1) = normResidual(x_l, b_l) with a uniform step s_l per layer, c_l = factor s_l. If 0 < a <= "
+               "1 - 4 eps, ms(x_0) >= a, every branch has ms(b_l) >= a and every cross moment is small, "
+               "2 |c_l (1 - c_l)| |sum_i x_l,i b_l,i / n| <= a / 4, then ms(x_l) >= a at every depth (per draw). "
+               "The cross moment is 0 in the width limit when a per-layer random weight flips x_i b_i "
+               "(`normalized_residual_forward_lower_flip`, `provenance` parities); a = min(1 - 4 eps, g^2 / 2) for "
+               "renormalised inputs with constant gain g (`rms_norm_output_lower`, under norm eps dominance). "
+               "Exponent 0 attained with constant a."),
     terms=NORMALIZED_RESIDUAL_FORWARD.terms,
-    lean_identity=PROBABILITY + """
-  (n : ℕ) (eps factor s : ℝ) (X B : Ω → Fin n → ℝ),
-  0 ≤ eps → (∀ i, MemLp (fun ω => X ω i) 2) → (∀ i, MemLp (fun ω => B ω i) 2) →
-  (∀ i, ∫ ω, X ω i * B ω i = 0) →
-  ∫ ω, Ops.meanSquare n (Ops.normResidualMix factor (fun _ => s) (X ω) (B ω))
-      = (1 - factor * s) ^ 2 * (∫ ω, Ops.meanSquare n (X ω)) + (factor * s) ^ 2 * ∫ ω, Ops.meanSquare n (B ω) ∧
-  (∀ ω, 0 < Ops.meanSquare n (Ops.normResidualMix factor (fun _ => s) (X ω) (B ω)) →
-    eps ≤ Ops.meanSquare n (Ops.normResidualMix factor (fun _ => s) (X ω) (B ω)) →
-    1 / 2 ≤ Ops.meanSquare n (Ops.normResidual eps factor (fun _ => s) (X ω) (B ω))) ∧
-  (∀ bx bb : ℝ, (∀ ω, Ops.meanSquare n (X ω) ≤ bx) → (∀ ω, Ops.meanSquare n (B ω) ≤ bb) →
-    ((1 - factor * s) ^ 2 * (∫ ω, Ops.meanSquare n (X ω)) + (factor * s) ^ 2 * ∫ ω, Ops.meanSquare n (B ω))
-        / (2 * ((1 - factor * s) ^ 2 * bx + (factor * s) ^ 2 * bb) + eps)
-      ≤ ∫ ω, Ops.meanSquare n (Ops.normResidual eps factor (fun _ => s) (X ω) (B ω))) ∧
-  ((∀ ω, Ops.meanSquare n (X ω) ≤ 1) → (∀ ω, Ops.meanSquare n (B ω) ≤ 1) →
-    min (∫ ω, Ops.meanSquare n (X ω)) (∫ ω, Ops.meanSquare n (B ω)) / (2 * (1 + eps))
-      ≤ ∫ ω, Ops.meanSquare n (Ops.normResidual eps factor (fun _ => s) (X ω) (B ω)))
+    lean_identity="""
+∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
+  0 ≤ eps → 0 < a → a ≤ 1 - 4 * eps →
+  (∀ l, a ≤ Ops.meanSquare n (b l)) →
+  (∀ l, 2 * |factor * s l * (1 - factor * s l)| * |(∑ i, x l i * b l i) / n| ≤ a / 4) →
+  (∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)) →
+  a ≤ Ops.meanSquare n (x 0) →
+  ∀ l, a ≤ Ops.meanSquare n (x l)
 """,
     lean_scaling="""
-∀ (N m eps : ℝ), 0 < N → m / (2 * (1 + eps)) * (N ^ (0 : ℝ)) ^ 2 = m / (2 * (1 + eps))
+∀ (N a : ℝ), 0 < N → a * (N ^ (0 : ℝ)) ^ 2 = a
 """,
 )
+
+
+# The claim's hypotheses read from the graph, per op (``init``: `attainment.InitStructure`).
+
+def _orthogonal_inputs(op, init) -> bool:
+    """A per-layer random weight flips x_i b_i (inputs 0, 1): the cross moment vanishes in the width limit."""
+    x, b = (init.parity[t.name] for t in op.inputs[:2])
+    return any(x.get(source, 1) * b.get(source, 1) == -1 for source in init.flip_sources(op))
+
+
+def _constant_step(op, init) -> bool:
+    """The step (the op's parameter) starts at a nonzero constant."""
+    return op.param is not None and not (op.param.zero_init or op.param.pretrained)
+
+
+def _renormalised(t, graph) -> bool:
+    """ms(t) >= g^2 / 2 per draw by construction (under norm eps dominance): an RMS norm with no gain or a fresh
+    constant one, or a normalised residual; a stream tensor if its start and every update are."""
+    op = t.producer
+    if op is None:
+        return False
+    if op.kind == "stream":
+        updates = [o for o in graph.ops if o.attrs.get("stream") == t.name]
+        return _renormalised(op.inputs[0], graph) and all(
+            o.kind == "residual" and o.attrs.get("normalized") for o in updates)
+    if op.kind == "residual":
+        return bool(op.attrs.get("normalized"))
+    if op.kind != "norm" or op.attrs.get("norm_kind", "rms") != "rms" or op.attrs.get("constant_gain", 1.0) == 0:
+        return False
+    return op.param is None or not (op.param.zero_init or op.param.pretrained)
+
+
+def _renormalised_inputs(op, init) -> bool:
+    return all(_renormalised(t, init.graph) for t in op.inputs[:2])
+
+
+# Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
+# where one fails the entry reads as upper_only for that op.
+STRUCTURAL = {
+    ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
+        "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
+        "renormalised inputs": _renormalised_inputs},
+}
 
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, NONCANCEL_STRICT_DOMINANCE,
@@ -525,7 +554,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher",
                                    "Positivity.dominance_lower_vec", "Positivity.sq_integral_le",
                                    "Positivity.gaussian_layer_moments", "Positivity.glu_inner",
                                    "normalized_residual_forward_lower_flip",
-                                   "normalized_residual_forward_lower_rademacher")
+                                   "normalized_residual_forward_lower_rotation")
 
 # ======================================================================================================================
 # ATTAINS: for every term every rule returns, how it is attained.
@@ -547,8 +576,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher",
 # input) over many graphs and assumption sets, and checks ATTAINS has exactly those keys.
 # Value: "exact" (the claim's identity is exact and the term is one of its nonnegative summands, so it is attained
 # under the identity's stated hypotheses), "lower: <claim>" (attained by that lower-bound claim, under its side
-# conditions; those in STRUCTURAL are checked per op), or "upper_only: <reason>" (no lower bound: cancellation, an assumption, a training statement or an
-# over-estimate).
+# conditions; those in STRUCTURAL are checked per op), or "upper_only: <reason>" (no lower bound: cancellation, an
+# assumption, a training statement or an over-estimate).
 # ======================================================================================================================
 
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
@@ -1052,12 +1081,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('zero', 'forward', 'passthrough', 0, 'x0'):
         ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "
          "attained (exponents hold no additive zero)"),
-}
-
-# Lower entries whose side conditions are structural: derived per op from the graph (`attainment.side_conditions`);
-# where one is not derived the entry reads as upper_only for that op.
-STRUCTURAL: dict[tuple, tuple[str, ...]] = {
-    ('residual', 'forward', 'normalized_residual_forward', 0, '1'): ("orthogonal inputs", "constant init"),
 }
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")

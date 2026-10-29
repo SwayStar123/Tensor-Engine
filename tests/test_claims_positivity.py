@@ -711,70 +711,90 @@ def test_strict_dominance_constant():
 # ----- the normalised residual's structural side conditions ---------------------------------------------------------
 
 NORMALIZED_KEY = ("residual", "forward", "normalized_residual_forward", 0, "1")
+ALL_MET = frozenset({"orthogonal inputs", "constant step", "renormalised inputs"})
 
 
-def _normalized_stream(fn: str):
-    """One nGPT block whose branch is norm(fn(W h)): odd in W exactly when fn is odd."""
+def _normalized_stream(branch, start_norm=True):
+    """One nGPT block on a stream started by embed (normalised or not), with the branch ``branch(g, h, d)``."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    h = g.stream(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "n0", gain=False), "stream",
-                 depth=Mono.of(depth=1))
-    branch = g.norm(g.act(g.linear(h, d, "W"), fn, name="act"), "bn", gain=False)
-    h = g.residual(h, branch, "res", normalized="step")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.stream(g.norm(x, "n0", gain=False) if start_norm else x, "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, branch(g, h, d), "res", normalized="step")
     g.loss(g.linear(h, vocab, "unembed"))
     return g
 
 
+def _normed(fn):
+    """A branch norm(fn(W h)): odd in W exactly when fn is odd."""
+    return lambda g, h, d: g.norm(g.act(g.linear(h, d, "W"), fn, name="act"), "bn", gain=False)
+
+
 def _residual_conditions(g):
-    return {op.output.name: attainment.side_conditions(g, op) for op in g.ops if op.kind == "residual"}
+    init = attainment.InitStructure(g)
+    return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
 def test_normalized_residual_lower_matches_the_rule():
     op = next(op for op in M.deep_transformer(stream="normalized").ops if op.kind == "residual")
     assert NORMALIZED_RESIDUAL_FORWARD_LOWER.exponent() == rules.forward(op, [X, X], rules.ParamScales(SIGMA, None),
                                                                          _Ctx())
-    assert positivity.STRUCTURAL[NORMALIZED_KEY] == ("orthogonal inputs", "constant init")
+    assert set(positivity.STRUCTURAL[NORMALIZED_KEY]) == ALL_MET
 
 
-def test_normalized_residual_side_conditions_follow_the_branch_parity():
-    """The branch flips with a per-layer weight the stream does not read only through odd maps: tanh keeps W's sign,
-    relu does not; sharing the block's weights across depth removes every per-layer source."""
-    both = frozenset({"orthogonal inputs", "constant init"})
-    assert _residual_conditions(_normalized_stream("tanh")) == {"res": both}
-    assert _residual_conditions(_normalized_stream("relu")) == {"res": frozenset({"constant init"})}
-    assert _residual_conditions(M.deep_transformer(stream="normalized")) == {"res_attn": both, "res_mlp": both}
+def test_normalized_residual_side_conditions_follow_the_graph():
+    assert _residual_conditions(_normalized_stream(_normed("tanh"))) == {"res": ALL_MET}
+    # relu is not odd: W's flip does not negate the branch
+    assert _residual_conditions(_normalized_stream(_normed("relu"))) == {"res": ALL_MET - {"orthogonal inputs"}}
+    # an unnormalised Gaussian branch or stream start has no per-draw lower bound by construction
+    assert _residual_conditions(_normalized_stream(lambda g, h, d: g.linear(h, d, "W"))) == {
+        "res": ALL_MET - {"renormalised inputs"}}
+    assert _residual_conditions(_normalized_stream(_normed("tanh"), start_norm=False)) == {
+        "res": ALL_MET - {"renormalised inputs"}}
+    # a pretrained weight is no sign-symmetric source; a pretrained step is no constant
+    for frozen, lost in (("W", "orthogonal inputs"), ("step", "constant step")):
+        g = _normalized_stream(_normed("tanh"))
+        g.freeze(frozen, pretrained=True)
+        assert _residual_conditions(g) == {"res": ALL_MET - {lost}}, frozen
+
+
+def test_two_updates_in_one_block_use_their_own_flip_sources():
+    """res_mlp's stream already holds this layer's W_o (mixed parity): only W_down (its branch's own odd weight)
+    witnesses it, so sharing W_down across depth removes res_mlp's orthogonality but not res_attn's."""
+    assert _residual_conditions(M.deep_transformer(stream="normalized")) == {"res_attn": ALL_MET, "res_mlp": ALL_MET}
+    g = M.deep_transformer(stream="normalized")
+    g.tie_depth("W_down")
+    assert _residual_conditions(g) == {"res_attn": ALL_MET, "res_mlp": ALL_MET - {"orthogonal inputs"}}
     tied = M.deep_transformer(stream="normalized", tied_depth=True)
-    assert _residual_conditions(tied) == {"res_attn": frozenset({"constant init"}),
-                                          "res_mlp": frozenset({"constant init"})}
-    pretrained = _normalized_stream("tanh")
-    pretrained.freeze("step", pretrained=True)
-    assert _residual_conditions(pretrained) == {"res": frozenset({"orthogonal inputs"})}
+    assert _residual_conditions(tied) == {"res_attn": ALL_MET - {"orthogonal inputs"},
+                                          "res_mlp": ALL_MET - {"orthogonal inputs"}}
 
 
 def test_structural_lower_entry_needs_every_condition():
     value = attains(*NORMALIZED_KEY)
     assert value == ("lower", "normalized_residual_forward_lower")
-    both = frozenset({"orthogonal inputs", "constant init"})
-    assert attainment.gated(NORMALIZED_KEY, value, lambda: both) == value
-    how, reason = attainment.gated(NORMALIZED_KEY, value, lambda: frozenset({"constant init"}))
-    assert how == "upper_only" and "needs orthogonal inputs" in reason
+    assert attainment.gated(NORMALIZED_KEY, value, lambda: ALL_MET) == value
+    how, reason = attainment.gated(NORMALIZED_KEY, value, lambda: ALL_MET - {"renormalised inputs"})
+    assert how == "upper_only" and "needs renormalised inputs" in reason
     # an entry without structural side conditions never asks for them
     plain = ("residual", "forward", "residual_forward", 0, "x0")
     assert attainment.gated(plain, attains(*plain), lambda: pytest.fail("not needed")) == ("exact", "")
 
 
-def test_normalized_residual_bound_is_tight_for_a_rademacher_branch():
-    """c = 1/2, b = +-x (orthogonal: E[x b] = 0): h is x or 0, so E ms(h) = (1/4 + 1/4) ms(x) and E ms(out) =
-    1 / (2 (1 + eps)), the claim's unit-input bound, through the executed op."""
+def test_normalized_residual_stack_keeps_its_lower_bound_over_depth():
+    """The executed op over 32 layers from Gaussian init (per-layer branch norm(W h), W fresh): every cross-moment
+    hypothesis holds at width 1024 and ms stays >= a = 1/2, the claim's depth-uniform bound."""
     from tensor_engine import torch_ops
-    eps = 0.25
-    x = torch.tensor([[1.0, -1.0, 1.0, -1.0]], dtype=torch.float64)
-    step = torch.full_like(x, 0.5)
-    outs = [torch_ops.normalized_residual(x, sign * x, step, eps=eps) for sign in (1.0, -1.0)]
-    mixes = [x + step * (sign * x - x) for sign in (1.0, -1.0)]
-    ms = lambda t: float((t ** 2).mean())
-    assert (ms(mixes[0]) + ms(mixes[1])) / 2 == pytest.approx((0.25 + 0.25) * ms(x))
-    assert (ms(outs[0]) + ms(outs[1])) / 2 == pytest.approx(1 / (2 * (1 + eps)))
+    torch.manual_seed(0)
+    n, eps, a, c = 1024, torch_ops.NORMALIZED_EPS, 0.5, 0.5
+    x = torch_ops.normalized_residual(torch.randn(n, dtype=torch.float64), torch.zeros(n, dtype=torch.float64),
+                                      torch.zeros(n, dtype=torch.float64))
+    for _ in range(32):
+        z = torch.randn(n, n, dtype=torch.float64) @ x / n ** 0.5
+        b = z / z.pow(2).mean().add(eps).sqrt()
+        assert (b ** 2).mean() >= a and 2 * abs(c * (1 - c)) * abs(float((x * b).mean())) <= a / 4
+        x = torch_ops.normalized_residual(x, b, torch.full_like(x, c), eps=eps)
+        assert float((x ** 2).mean()) >= a
 
 
 def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():

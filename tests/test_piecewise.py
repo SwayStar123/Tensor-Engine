@@ -464,8 +464,7 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     h = g.stream(g.linear(g.input("x", fixed), width, "W_in"), "stream", depth=L)
-    # a relu branch is not odd in W_branch, so the residual's lower bound lacks its orthogonality side condition
-    h = g.residual(h, g.act(g.linear(h, width, "W_branch"), "relu", name="branch"), "res", normalized="step")
+    h = g.residual(h, g.linear(h, width, "W_branch"), "res", normalized="step")
     g.loss(g.norm(h, "read_divisor", gain=False))
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
@@ -476,6 +475,18 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
                         ("residual", "forward", "normalized_residual_forward", 0, "1"), "exact")
     assert all(s.name != "attained divisors" for s in derive_for(g, ADAM).stated)
 
+
+
+def test_dividing_by_a_normalized_residual_without_its_side_conditions_is_stated():
+    """Renormalised inputs and a relu branch (not odd in W_branch): stream / branch orthogonality is not derived."""
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    h = g.stream(g.norm(g.linear(g.input("x", fixed), width, "W_in"), "n0", gain=False), "stream", depth=L)
+    branch = g.norm(g.act(g.linear(h, width, "W_branch"), "relu", name="branch"), "bn", gain=False)
+    h = g.residual(h, branch, "res", normalized="step")
+    g.loss(g.norm(h, "read_divisor", gain=False))
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
+    assert "res" in stated.statement
 
 @pytest.mark.parametrize(("transform", "roles"), [
     (("pad", (-1, 0), 0), ("x0",)),

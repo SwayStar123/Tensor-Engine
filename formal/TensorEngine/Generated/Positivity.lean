@@ -270,28 +270,19 @@ def gaussian_layer_kurtosis_identity : Prop :=
           ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
             ≤ (3 : ℝ) * (hi / lo) * (∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2)
 
-/-- The nGPT residual as executed (`Ops.normResidual`: h = x + factor s (b - x), renormalised with eps >= 0) with a uniform step s (the step's constant init), c = factor s, and stream / branch coordinates orthogonal at init, E[x_i b_i] = 0 for every i (e.g. the branch flips sign under a per-layer weight the stream does not read: `normalized_residual_forward_lower_flip`), any joint law in L^2: E[ms(h)] = (1 - c)^2 E[ms(x)] + c^2 E[ms(b)] exactly (no cancellation; (1 - c)^2 + c^2 >= 1/2 for every real c). Per draw, eps <= ms(h) gives ms(out) >= 1/2 (the stated norm eps dominance). With ms(x) <= bx and ms(b) <= bb for every draw: E[ms(out)] >= ((1 - c)^2 E[ms(x)] + c^2 E[ms(b)]) / (2 ((1 - c)^2 bx + c^2 bb) + eps), no eps dominance needed; for unit-RMS-bounded inputs (bx = bb = 1: a normalised stream and a normalised branch) E[ms(out)] >= min(E[ms(x)], E[ms(b)]) / (2 (1 + eps)) for every c. Exponent: 0 (`normalized_residual_forward`'s term), attained. Side conditions: orthogonality and a uniform step (at init); bounded inputs or eps dominance.
-    Used by: ATTAINS (residual forward, normalized: the unit-RMS term of `normalized_residual_forward`, where the graph derives the side conditions `STRUCTURAL` names). -/
+/-- Depth-uniform lower bound for a stack of nGPT residuals as executed (`Ops.normResidual`, eps >= 0): x_(l+1) = normResidual(x_l, b_l) with a uniform step s_l per layer, c_l = factor s_l. If 0 < a <= 1 - 4 eps, ms(x_0) >= a, every branch has ms(b_l) >= a and every cross moment is small, 2 |c_l (1 - c_l)| |sum_i x_l,i b_l,i / n| <= a / 4, then ms(x_l) >= a at every depth (per draw). The cross moment is 0 in the width limit when a per-layer random weight flips x_i b_i (`normalized_residual_forward_lower_flip`, `provenance` parities); a = min(1 - 4 eps, g^2 / 2) for renormalised inputs with constant gain g (`rms_norm_output_lower`, under norm eps dominance). Exponent 0 attained with constant a.
+    Used by: ATTAINS (residual forward, normalized: its unit-RMS term, under the side conditions in STRUCTURAL). -/
 def normalized_residual_forward_lower_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (eps factor s : ℝ) (X B : Ω → Fin n → ℝ),
-    0 ≤ eps → (∀ i, MemLp (fun ω => X ω i) 2) → (∀ i, MemLp (fun ω => B ω i) 2) →
-    (∀ i, ∫ ω, X ω i * B ω i = 0) →
-    ∫ ω, Ops.meanSquare n (Ops.normResidualMix factor (fun _ => s) (X ω) (B ω))
-        = (1 - factor * s) ^ 2 * (∫ ω, Ops.meanSquare n (X ω)) + (factor * s) ^ 2 * ∫ ω, Ops.meanSquare n (B ω) ∧
-    (∀ ω, 0 < Ops.meanSquare n (Ops.normResidualMix factor (fun _ => s) (X ω) (B ω)) →
-      eps ≤ Ops.meanSquare n (Ops.normResidualMix factor (fun _ => s) (X ω) (B ω)) →
-      1 / 2 ≤ Ops.meanSquare n (Ops.normResidual eps factor (fun _ => s) (X ω) (B ω))) ∧
-    (∀ bx bb : ℝ, (∀ ω, Ops.meanSquare n (X ω) ≤ bx) → (∀ ω, Ops.meanSquare n (B ω) ≤ bb) →
-      ((1 - factor * s) ^ 2 * (∫ ω, Ops.meanSquare n (X ω)) + (factor * s) ^ 2 * ∫ ω, Ops.meanSquare n (B ω))
-          / (2 * ((1 - factor * s) ^ 2 * bx + (factor * s) ^ 2 * bb) + eps)
-        ≤ ∫ ω, Ops.meanSquare n (Ops.normResidual eps factor (fun _ => s) (X ω) (B ω))) ∧
-    ((∀ ω, Ops.meanSquare n (X ω) ≤ 1) → (∀ ω, Ops.meanSquare n (B ω) ≤ 1) →
-      min (∫ ω, Ops.meanSquare n (X ω)) (∫ ω, Ops.meanSquare n (B ω)) / (2 * (1 + eps))
-        ≤ ∫ ω, Ops.meanSquare n (Ops.normResidual eps factor (fun _ => s) (X ω) (B ω)))
+  ∀ (n : ℕ) (eps a factor : ℝ) (s : ℕ → ℝ) (x b : ℕ → Fin n → ℝ),
+    0 ≤ eps → 0 < a → a ≤ 1 - 4 * eps →
+    (∀ l, a ≤ Ops.meanSquare n (b l)) →
+    (∀ l, 2 * |factor * s l * (1 - factor * s l)| * |(∑ i, x l i * b l i) / n| ≤ a / 4) →
+    (∀ l, x (l + 1) = Ops.normResidual eps factor (fun _ => s l) (x l) (b l)) →
+    a ≤ Ops.meanSquare n (x 0) →
+    ∀ l, a ≤ Ops.meanSquare n (x l)
 
 /-- Exponent reading of `normalized_residual_forward_lower_identity` (coefficients generated from the engine). -/
 def normalized_residual_forward_lower_scaling : Prop :=
-  ∀ (N m eps : ℝ), 0 < N → m / (2 * (1 + eps)) * (N ^ (0 : ℝ)) ^ 2 = m / (2 * (1 + eps))
+  ∀ (N a : ℝ), 0 < N → a * (N ^ (0 : ℝ)) ^ 2 = a
 
 end TensorEngine

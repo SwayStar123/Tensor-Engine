@@ -67,7 +67,7 @@ from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
-from .claims.attainment import attains_table, forward_upper_only
+from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -896,11 +896,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                                              len(forward_metadata[out][1]))
             relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
                             if var.kind == "F" and coefficient)
-    positivity = attains_table()
+    positivity, init = attains_table(), InitStructure(graph)
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, term_reads, claims_attained = forward_metadata[out]
-        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity, graph)
+        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity, init)
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)

@@ -51,6 +51,6 @@ namespace TensorEngine
 #print axioms Positivity.gaussian_layer_moments
 #print axioms Positivity.glu_inner
 #print axioms normalized_residual_forward_lower_flip
-#print axioms normalized_residual_forward_lower_rademacher
+#print axioms normalized_residual_forward_lower_rotation
 
 end TensorEngine

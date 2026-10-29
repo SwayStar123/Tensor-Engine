@@ -347,68 +347,56 @@ theorem mul_lower_glu_gaussian {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMe
   exact key.2
 
 
-/-! ### Normalised residual (nGPT) at init -/
+/-! ### Normalised residual (nGPT): depth-uniform lower bound -/
 
 theorem normalized_residual_forward_lower_identity_holds : normalized_residual_forward_lower_identity := by
-  intro Ω _ _ n eps factor s X B heps hX hB horth
-  have hmix := Positivity.integral_meanSquare_mix factor s X B hX hB horth
-  have hbounded : ∀ bx bb : ℝ, (∀ ω, meanSquare n (X ω) ≤ bx) → (∀ ω, meanSquare n (B ω) ≤ bb) →
-      ((1 - factor * s) ^ 2 * (∫ ω, meanSquare n (X ω)) + (factor * s) ^ 2 * ∫ ω, meanSquare n (B ω))
-          / (2 * ((1 - factor * s) ^ 2 * bx + (factor * s) ^ 2 * bb) + eps)
-        ≤ ∫ ω, meanSquare n (normResidual eps factor (fun _ => s) (X ω) (B ω)) := fun bx bb hbx hbb => by
-    rw [← hmix]
-    exact Positivity.normResidual_lower_bounded eps factor s bx bb X B heps hX hB hbx hbb
-  refine ⟨hmix, fun ω hpos hle => ?_, hbounded, fun hbx hbb => ?_⟩
-  · rw [Positivity.meanSquare_normResidual eps factor _ _ _ heps]
-    exact Positivity.half_le_ratio hpos heps hle
-  · exact (Positivity.min_le_mix_ratio _ _ (factor * s) eps (integral_nonneg fun ω => meanSquare_nonneg _ _)
-      (integral_nonneg fun ω => meanSquare_nonneg _ _) heps).trans (hbounded 1 1 hbx hbb)
+  intro n eps a factor s x b heps ha ha1 hb hcross hrec hx0 l
+  induction l with
+  | zero => exact hx0
+  | succ l ih =>
+    rw [hrec l]
+    exact Positivity.normResidual_step eps a factor (s l) (x l) (b l) heps ha ha1 ih (hb l) (hcross l)
 
 theorem normalized_residual_forward_lower_scaling_holds : normalized_residual_forward_lower_scaling := by
-  intro N m eps _
+  intro N a _
   simp
 
-/-- The orthogonality hypothesis from the engine's structural reading (`attainment.side_conditions`): a
-measure-preserving flip of the init law (a per-layer weight's sign) that fixes the stream and negates the branch
-gives E[x_i b_i] = 0. -/
+/-- The cross-moment hypothesis from the engine's structural reading (`attainment` flip sources): a measure-preserving
+flip of the init law (a per-layer weight's sign) that negates the product x_i b_i gives E[x_i b_i] = 0. -/
 theorem normalized_residual_forward_lower_flip {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (X B : Ω → Fin n → ℝ)
-    (σ : Ω ≃ᵐ Ω) (hσ : MeasurePreserving σ volume volume) (hX : ∀ ω, X (σ ω) = X ω)
-    (hB : ∀ ω, B (σ ω) = -B ω) (i : Fin n) : ∫ ω, X ω i * B ω i = 0 := by
+    (σ : Ω ≃ᵐ Ω) (hσ : MeasurePreserving σ volume volume) (i : Fin n)
+    (hflip : ∀ ω, X (σ ω) i * B (σ ω) i = -(X ω i * B ω i)) : ∫ ω, X ω i * B ω i = 0 := by
   have h := hσ.integral_comp' (fun ω => X ω i * B ω i)
-  simp only [hX, hB, Pi.neg_apply, mul_neg, integral_neg] at h
+  simp only [hflip, integral_neg] at h
   linarith
 
-/-- Nondegenerate witness on the uniform two-point space: a fixed unit stream and a Rademacher unit branch satisfy
-the hypotheses (the flip swaps the two points), and the output keeps E[ms(out)] ≥ 1 / (2 (1 + eps)) for every step. -/
-theorem normalized_residual_forward_lower_rademacher (n : ℕ) (hn : 0 < n) (eps factor s : ℝ) (heps : 0 ≤ eps) :
-    ∃ (μ : Measure (Fin 2)) (X B : Fin 2 → Fin n → ℝ),
-      IsProbabilityMeasure μ ∧ (∀ i, ∫ ω, X ω i * B ω i ∂μ = 0) ∧
-      (∀ ω, meanSquare n (X ω) = 1) ∧ (∀ ω, meanSquare n (B ω) = 1) ∧ (∀ i, B 0 i ≠ B 1 i) ∧
-      1 / (2 * (1 + eps)) ≤ ∫ ω, meanSquare n (normResidual eps factor (fun _ => s) (X ω) (B ω)) ∂μ := by
-  let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
-  have hμ : IsProbabilityMeasure μ := by
-    constructor
-    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
-    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
-  let X : Fin 2 → Fin n → ℝ := fun _ _ => 1
-  let B : Fin 2 → Fin n → ℝ := fun ω _ => if ω = 0 then 1 else -1
-  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
-  have hmsX : ∀ ω, meanSquare n (X ω) = 1 := fun ω => by simp [meanSquare_eq, X, hn']
-  have hmsB : ∀ ω, meanSquare n (B ω) = 1 := fun ω => by
-    simp only [meanSquare_eq, B]
-    split_ifs <;> simp [hn']
-  have horth : ∀ i, ∫ ω, X ω i * B ω i ∂μ = 0 := fun i => by
-    simp [μ, X, B, integral_smul_measure, integral_count, Fin.sum_univ_two]
-  let _ : MeasureSpace (Fin 2) := ⟨μ⟩
-  have hmem : ∀ (Y : Fin 2 → Fin n → ℝ) i, MemLp (fun ω => Y ω i) 2 := fun Y i =>
-    MemLp.of_bound (measurable_of_finite _).aestronglyMeasurable (|Y 0 i| + |Y 1 i|)
-      (ae_of_all _ fun ω => by
-        fin_cases ω <;> simp [abs_nonneg])
-  have h := (normalized_residual_forward_lower_identity_holds (Ω := Fin 2) n eps factor s X B heps (hmem X)
-    (hmem B) horth).2.2.2 (fun ω => (hmsX ω).le) (fun ω => (hmsB ω).le)
-  have hint : ∀ Y : Fin 2 → Fin n → ℝ, (∀ ω, meanSquare n (Y ω) = 1) → ∫ ω, meanSquare n (Y ω) = 1 :=
-    fun Y hY => by simp only [hY, integral_const, smul_eq_mul, mul_one]; simp [measureReal_def, measure_univ]
-  rw [hint X hmsX, hint B hmsB, min_self] at h
-  exact ⟨μ, X, B, hμ, horth, hmsX, hmsB, fun i => by norm_num [B], h⟩
+/-- A quarter-turn of the plane: orthogonal to its argument, with the same mean square. -/
+def quarterTurn (v : Fin 2 → ℝ) : Fin 2 → ℝ := ![-(v 1), v 0]
+
+/-- The stack x_(l+1) = normResidual(x_l, quarterTurn x_l) from x_0 = (1, 1), with any steps. -/
+noncomputable def rotationStack (eps factor : ℝ) (s : ℕ → ℝ) : ℕ → Fin 2 → ℝ
+  | 0 => fun _ => 1
+  | l + 1 => normResidual eps factor (fun _ => s l) (rotationStack eps factor s l)
+      (quarterTurn (rotationStack eps factor s l))
+
+/-- Nondegenerate witness: every layer's branch is exactly orthogonal to the stream and has its mean square, the steps
+are arbitrary, and the stream keeps ms ≥ 1/2 at every depth (eps ≤ 1/8). -/
+theorem normalized_residual_forward_lower_rotation (eps factor : ℝ) (s : ℕ → ℝ) (heps : 0 ≤ eps)
+    (heps8 : eps ≤ 1 / 8) (l : ℕ) :
+    (∑ i, rotationStack eps factor s l i * quarterTurn (rotationStack eps factor s l) i) = 0 ∧
+      meanSquare 2 (quarterTurn (rotationStack eps factor s l)) = meanSquare 2 (rotationStack eps factor s l) ∧
+      1 / 2 ≤ meanSquare 2 (rotationStack eps factor s l) := by
+  have hcross : ∀ v : Fin 2 → ℝ, ∑ i, v i * quarterTurn v i = 0 := fun v => by
+    simp [quarterTurn, Fin.sum_univ_two]; ring
+  have hms : ∀ v : Fin 2 → ℝ, meanSquare 2 (quarterTurn v) = meanSquare 2 v := fun v => by
+    simp [meanSquare_eq, quarterTurn, Fin.sum_univ_two]; ring
+  refine ⟨hcross _, hms _, ?_⟩
+  induction l with
+  | zero => norm_num [rotationStack, meanSquare_eq]
+  | succ l ih =>
+    refine Positivity.normResidual_step eps (1 / 2) factor (s l) _ _ heps (by norm_num) (by linarith) ih
+      ((hms _).symm ▸ ih) ?_
+    rw [hcross, zero_div, abs_zero, mul_zero]
+    norm_num
 
 end TensorEngine

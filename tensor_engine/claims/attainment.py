@@ -10,6 +10,7 @@ from .. import primitives, provenance, roles
 from ..exponents import ONE, Affine, Var
 from ..errors import DerivationError
 from ..graph import Graph, Op
+from .positivity import STRUCTURAL
 
 MATCHES = ("term", "shifted", "coef", "constant")
 
@@ -91,10 +92,9 @@ def entries(table: dict, row, direction: str, ref: ClaimRef) -> list[tuple[str, 
 
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
-    """A table entry for one op: a lower entry reads as upper_only where the op does not meet its structural side
-    conditions (`positivity.STRUCTURAL`; ``holds`` computes the op's, called only for such an entry)."""
-    from .positivity import STRUCTURAL
-    required = STRUCTURAL.get(key, ())
+    """A table entry for one op: a lower entry reads as upper_only where the op misses a structural side condition
+    (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
+    required = STRUCTURAL.get(key, {})
     if value[0] != "lower" or not required:
         return value
     met = holds()
@@ -104,31 +104,53 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     return value
 
 
-def side_conditions(graph: Graph, op: Op) -> frozenset[str]:
-    """The structural side conditions (`positivity.STRUCTURAL`) the op meets at init.
+class InitStructure:
+    """What `positivity.STRUCTURAL`'s predicates read of a graph at init, computed on first use and cached."""
 
-    "constant init": its parameter, if any, starts at a constant (`Primitive.constant_param`, not pretrained).
-    "orthogonal inputs": flipping some per-layer weight negates the product of inputs 0 and 1 exactly (an odd product
-    under the source's exact key, `provenance`), so E[x_i b_i] = 0 at init (`normalized_residual_forward_lower_flip`).
-    A per-layer weight is a parameter of the op's repeated block used nowhere else and not shared across depth, so the
-    representative block's parities are those of every layer; an op outside a repeated block derives none."""
-    out = set()
-    if op.param is None or (primitives.of(op).constant_param and not op.param.pretrained):
-        out.add("constant init")
-    block = next((b for b in roles.blocks(graph).values() if op in b.ops), None)
-    if block is not None and len(op.inputs) >= 2:
-        inside = {id(o) for o in block.ops}
-        outside = {o.param.name for o in graph.ops if o.param is not None and id(o) not in inside}
-        local = {o.param.name for o in block.ops if o.param is not None} - outside - graph.depth_tied
-        parity = provenance.init_provenance(graph).parity
-        x, b = parity[op.inputs[0].name], parity[op.inputs[1].name]
-        if any(x.get(source, 1) * b.get(source, 1) == -1 for source in local):
-            out.add("orthogonal inputs")
-    return frozenset(out)
+    def __init__(self, graph: Graph):
+        self.graph = graph
+        self._parity: dict | None = None
+        self._sources: dict[int, frozenset[str]] = {}
+        self._met: dict[int, frozenset[str]] = {}
+
+    @property
+    def parity(self) -> dict[str, dict]:
+        if self._parity is None:
+            self._parity = provenance.init_provenance(self.graph).parity
+        return self._parity
+
+    def flip_sources(self, op: Op) -> frozenset[str]:
+        """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
+        constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
+        symmetry of every layer's init law and the block's parities are every layer's."""
+        if id(op) not in self._sources:
+            block = next((b for b in roles.blocks(self.graph).values() if op in b.ops), None)
+            sources = set()
+            if block is not None:
+                inside = {id(o) for o in block.ops}
+                users: dict[str, list[Op]] = {}
+                for o in self.graph.ops:
+                    if o.param is not None:
+                        users.setdefault(o.param.name, []).append(o)
+                for name, uses in users.items():
+                    p = uses[0].param
+                    if (all(id(o) in inside for o in uses) and name not in self.graph.depth_tied
+                            and not (p.zero_init or p.pretrained)
+                            and not any(primitives.of(o).constant_param for o in uses)):
+                        sources.add(name)
+            self._sources[id(op)] = frozenset(sources)
+        return self._sources[id(op)]
+
+    def met(self, op: Op) -> frozenset[str]:
+        """The structural side conditions of op's kind that op meets."""
+        if id(op) not in self._met:
+            self._met[id(op)] = frozenset(name for key, conditions in STRUCTURAL.items() if key[0] == op.kind
+                                          for name, holds in conditions.items() if holds(op, self))
+        return self._met[id(op)]
 
 
 def forward_upper_only(op: Op, term: Affine, role_term: Affine,
-                       records: list[tuple[str, tuple]], table: dict, graph: Graph) -> bool:
+                       records: list[tuple[str, tuple]], table: dict, init: InitStructure) -> bool:
     """Whether a forward term is classified only as an upper bound by the positivity table.
 
     A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
@@ -170,7 +192,7 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                 f"{len(matching)} matching positivity classifications (available roles: {roles})"
             )
         if matching:
-            found.append(gated(matching[0], table[matching[0]], lambda: side_conditions(graph, op)))
+            found.append(gated(matching[0], table[matching[0]], lambda: init.met(op)))
     if not found:
         refs_text = ", ".join(f"{ref.claim}#{ref.term}" for ref in cited)
         raise DerivationError(

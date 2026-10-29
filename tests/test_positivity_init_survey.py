@@ -66,7 +66,7 @@ def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
         "deep_normalized_alpha_half": 50, "deep_normalized_logit": 65}
     for witness in rows["deep_normalized_alpha_half"] + rows["deep_normalized_logit"]:
         assert witness.row.op_kind == "residual"
-        assert witness.row.holds == {"orthogonal inputs", "constant init"}
+        assert witness.row.holds == {"orthogonal inputs", "constant step", "renormalised inputs"}
         assert (witness.status, witness.basis) == ("attained", ["normalized_residual_forward_lower"])
 
 
@@ -80,7 +80,7 @@ def test_normalized_residual_init_rows_stay_blocked_without_a_per_layer_source()
             if w.row.cls == "init" and ("normalized_residual_forward", 0) in {(r.claim, r.term) for r in w.row.cited}]
     assert rows
     for witness in rows:
-        assert witness.row.holds == {"constant init"}
+        assert witness.row.holds == {"constant step", "renormalised inputs"}
         assert witness.status == "upper_only"
         assert witness.basis == ["normalized_residual_forward#0: normalized_residual_forward_lower needs orthogonal "
                                  "inputs, not derived from the graph for this op"]
