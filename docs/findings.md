@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Open rule findings settled: two narrowed conditions, one double count, one table error](findings_log.md#2026-10-29--open-rule-findings-settled-two-narrowed-conditions-one-double-count-one-table-error)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
@@ -464,6 +465,7 @@ before they are relied on.
   - SP drifts as theory predicts.
 - **Disagreements with papers.**
   - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
+  - Complete(d)P's batch/token ε √(D/B) is an underived table entry; √v ∝ B^-½ with no D factor (2026-10-29).
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.

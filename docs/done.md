@@ -1,4 +1,10 @@
 # Done
+- **Open rule findings, P2.13-15 (2026-10-29).** Gain / lerp second order and concat part sizes confirmed (the concat
+  builder now refuses a joined dim off the parts' leading order); sharp attention, contract with dependent values and
+  the norm's radial share narrowed with the conditions stated (`SPREAD_ATTENTION`, `Contract.assumes`); the step's
+  position sum reconciled with `sde`'s batch (a positions axis grown with the batch double counts, stated);
+  Complete(d)P's ε √(D/B) recorded as an underived table entry. Evidence: `tests/test_rule_findings.py`.
+
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and
