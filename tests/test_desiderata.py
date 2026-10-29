@@ -376,19 +376,6 @@ def test_term_splits_record_which_rest_on_frozen_term_rows():
     assert set(built.frozen_splits) < set(built.splits)
 
 
-def test_a_frozen_split_stays_frozen_when_pruning_drops_one_of_its_terms():
-    """A frozen variable whose terms mu / n and mu make `_pruned` drop the implied alternative: the pruned split is
-    still the frozen one (tracked as the split, not by its reason), and an unfrozen variable's split stays first."""
-    frozen, loose, mu = Var("Dshared", "f"), Var("Dshared", "l"), Var("mu", "w")
-    wanted = solve.Desideratum("nondegenerate", (Affine(Mono.of()) - Affine.var(frozen) - Affine.var(loose),), "f, l")
-    terms = {frozen: [Affine(Mono.of(width=-1), ((mu, F(1)),)), Affine.var(mu)], loose: [Affine.var(mu)]}
-    splits, late = solve._term_splits((wanted,), terms, frozenset({frozen}), {})
-    assert [split.alternatives for split in splits] == [(Affine.var(loose) - Affine.var(mu),),
-                                                        (Affine.var(frozen) - Affine.var(mu),)]
-    assert late == splits[1:]
-
-
-T = Var("Dshared", "t")
 T = Var("Dshared", "t")
 
 

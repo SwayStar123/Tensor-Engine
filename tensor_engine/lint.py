@@ -100,13 +100,13 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
 
 
 def _conflicts(derivation) -> list[Finding]:
-    rays: dict = {}
+    rays: dict[str, list[str]] = {}
     for ray, conflict in derivation.desiderata_conflicts.items():
-        rays.setdefault(conflict, []).append(ray)
-    return [Finding("conflict", (), str(conflict), f"on the rays {'; '.join(found)}",
+        rays.setdefault(str(conflict), []).append(ray)
+    return [Finding("conflict", (), reason, f"on the rays {'; '.join(found)}",
                     "change the structure (a multiplier, a norm or the depth scaling) so that stability and the stated "
                     "desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")
-            for conflict, found in rays.items()]
+            for reason, found in rays.items()]
 
 
 def _vanishing(graph, derivation) -> list[Finding]:

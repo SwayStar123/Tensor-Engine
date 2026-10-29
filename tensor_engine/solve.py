@@ -306,8 +306,7 @@ class Derivation(DesiderataReport):
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
-    desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)   # rays where stability proves
-    # them infeasible
+    desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
@@ -584,7 +583,13 @@ def _bound(v: Var) -> bool:
 def _nonpositive(expr: Affine) -> bool:
     """Whether ``expr`` <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound variables (each
     <= 1) plus a constant <= 1."""
-    return all(c > 0 and _bound(v) for v, c in expr.coeffs) and expr.const.le(ONE)
+    return _nonpositive_parts(expr.coeffs, lambda: expr.const)
+
+
+def _nonpositive_parts(coeffs, const) -> bool:
+    """`_nonpositive` of the affine expression with the (variable, coefficient) items ``coeffs`` (zeros skipped) and the
+    constant ``const()``, built only once every coefficient passes."""
+    return all(c == 0 or (c > 0 and _bound(v)) for v, c in coeffs) and const().le(ONE)
 
 
 def _pruned(desiderata: list[Desideratum]) -> Pruning:
@@ -593,7 +598,15 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
     def implies(a: Affine, b: Affine) -> bool:
-        return _nonpositive(b - a)
+        """`_nonpositive` of b - a, its coefficients read off lazily without building it."""
+        def difference():
+            rest = dict(a.coeffs)
+            for v, c in b.coeffs:
+                yield v, c - rest.pop(v, 0)
+            for v, c in rest.items():
+                yield v, -c
+
+        return _nonpositive_parts(difference(), lambda: b.const + -a.const)
 
     current = list(desiderata)
     steps = []
@@ -654,7 +667,8 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     if not terms:
         return None
     v = Affine.var(var)
-    assert var not in ctx.terms, f"{var} is bound twice"      # a second term list would leave the first's rows unsplit
+    if var in ctx.terms:      # a second term list would leave the first's rows unsplit
+        raise DerivationError(f"{var} is bound twice")
     ctx.terms[var] = terms
     if ctx.frozen:
         ctx.frozen_terms.add(var)
@@ -1013,17 +1027,13 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
             alternatives = tuple(Affine.var(v) - term for term in terms[v])
             found.append(Desideratum("stability", alternatives, f"{v} attains one of its terms"))
             if v in frozen_terms:
-                frozen.add(found[-1])
+                frozen.add(found[-1].why)
         else:
             alternatives = pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
-    pruning = _pruned(found)
-    origin = {}       # a kept split -> the split it was pruned from (pruning drops alternatives, never adds them)
-    for step in pruning.steps:
-        if step.kind in ("duplicate", "alternative"):
-            origin[step.target] = origin.get(step.source, step.source)
-    late = tuple(d for d in pruning.after if origin.get(d, d) in frozen)
-    return tuple(d for d in pruning.after if origin.get(d, d) not in frozen) + late, late
+    kept = _pruned(found).after
+    late = tuple(d for d in kept if d.why in frozen)      # a split's why names its variable: unique, kept by pruning
+    return tuple(d for d in kept if d.why not in frozen) + late, late
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
