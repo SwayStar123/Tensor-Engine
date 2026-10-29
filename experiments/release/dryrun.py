@@ -20,6 +20,7 @@ import socket
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 from unittest import mock
 import uuid
 
@@ -60,10 +61,15 @@ def offline():
 
 
 class _Hub:
-    """The two huggingface_hub calls of `preprocess download`, served from ``remote/<repo>/<file>``."""
+    """The huggingface_hub calls of `preprocess download`, served from ``remote/<repo>/<file>``."""
 
     def __init__(self, remote):
         self.remote = remote
+
+    def get_paths_info(self, repo, paths, repo_type=None):
+        files = [self.remote / repo / path for path in paths]
+        return [SimpleNamespace(path=path, size=file.stat().st_size, lfs=SimpleNamespace(sha256=preprocess._sha256(file)))
+                for path, file in zip(paths, files)]
 
     def list_repo_files(self, repo, repo_type=None):
         base = self.remote / repo
@@ -117,6 +123,7 @@ def _write_hub(remote):
     )
     (remote / "openai-community/gpt2").mkdir(parents=True)
     tokenizer.save(str(remote / "openai-community/gpt2/tokenizer.json"))
+    (remote / "openai-community/gpt2/model.safetensors").write_bytes(b"reference checkpoint stand-in")
 
 
 def prepare(root):
