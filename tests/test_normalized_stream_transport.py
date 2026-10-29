@@ -318,10 +318,20 @@ def test_rotation_coupled_is_an_involution_that_rotates_the_later_init_path():
     model, x, _, _ = build_case(width, depth, 0, "alpha_half", 0.05)
     coupled = copy.deepcopy(model)
     rotation_coupled(coupled, x, block)
-    _, recorded = _forward(model, x, record=True)
-    _, coupled_recorded = _forward(coupled, x, record=True)
-    states, coupled_states = _states(recorded), _states(coupled_recorded)
+
+    def path(network):
+        (loss,), recorded = network(None, inputs={"x": x}, record=True, retain_grad=True)
+        states = _states(recorded)
+        cotangents = torch.autograd.grad(-loss.squeeze(), states[block + 1:])
+        return float(loss), [state.detach() for state in states], [u.reshape(-1) for u in cotangents]
+
+    loss, states, cotangents = path(model)
+    coupled_loss, coupled_states, coupled_cotangents = path(coupled)
     rotation = _minimal_rotation(states[block + 1].reshape(-1), coupled_states[block + 1].reshape(-1))
+
+    assert coupled_loss == pytest.approx(loss, rel=1e-12, abs=1e-14)
+    for cotangent, coupled_cotangent in zip(cotangents, coupled_cotangents, strict=True):
+        assert torch.allclose(coupled_cotangent, rotation @ cotangent, rtol=1e-10, atol=1e-12)
 
     assert float((states[block + 1] - coupled_states[block + 1]).norm()) > 0.1
     for layer, (state, coupled_state) in enumerate(zip(states, coupled_states, strict=True)):
@@ -365,14 +375,55 @@ def test_algebraic_change_is_exact_for_a_conjugated_coupled_copy():
                           algebraic_change(base, perturbations, coupled_map, block), rtol=1e-10, atol=1e-12)
 
 
-def test_coupled_insertion_change_shares_the_uncoupled_path_and_splits_the_change():
-    rotated, = coupled_insertion_change(8, 6, 0, 0.5, 3)
-    plain, = coupled_insertion_change(8, 6, 0, 0.5, 3, rotate=False)
+def test_coupled_insertion_change_matches_an_independent_recomputation():
+    width, depth, block = 8, 6, 3
+    (rotated, plain), = coupled_insertion_change(width, depth, 0, 0.5, block)
+    plus = next(_trained_paths(width, depth, 0, 0.5, 1))
+    coupled = next(_trained_paths(width, depth, 0, 0.5, 1, block))
+    rotation = _minimal_rotation(plus.initial_states[block + 1].reshape(-1),
+                                 coupled.initial_states[block + 1].reshape(-1))
+    terms = full_insertions(plus.initial, plus.perturbations)
+    pulled = rotation.T @ full_insertions(coupled.initial, coupled.perturbations)
+    total = float(terms.sum(0).norm())
+    change = sum(pulled[k] - terms[k] for k in range(depth) if k != block)
+    algebraic = algebraic_change(plus.initial, plus.perturbations, rotation.T @ coupled.initial[block], block)
 
+    assert rotated[1] == pytest.approx(float(terms[block].norm()), rel=1e-12)
+    assert rotated[2] == pytest.approx(float((terms[block] + pulled[block]).norm() / terms[block].norm()), rel=1e-12)
+    assert rotated[3] == pytest.approx(total, rel=1e-12)
+    assert rotated[4] == pytest.approx(float(change.norm()) / total, rel=1e-12)
+    assert rotated[5] == pytest.approx(float(algebraic.norm()) / total, rel=1e-12)
+    assert rotated[6] == pytest.approx(float((change - algebraic).norm()) / total, rel=1e-12)
     assert (rotated[:2], rotated[3]) == (plain[:2], plain[3])  # the same uncoupled path: step, ||X_j||, ||S||
-    assert all(math.isfinite(value) and value > 0 for value in rotated[1:])
     assert math.isnan(plain[5]) and math.isnan(plain[6])
-    assert rotated[4] <= rotated[5] + rotated[6] + 1e-12
+    assert rotated[9] > 0 and plain[9] > 0  # flip sets do change at lr .5
+
+
+def test_coupled_insertion_change_controls_scale_adam_and_restore_relu(monkeypatch):
+    import experiments.normalized_stream_transport as probe
+
+    shipped = torch_ops.ACTIVATIONS["relu"]
+    seen = []
+
+    def recording(groups, **kwargs):
+        seen.append(({group["name"]: (group["lr"], group["eps"]) for group in groups},
+                     torch_ops.ACTIVATIONS["relu"]))
+        return EngineOptimizer(groups, **kwargs)
+
+    monkeypatch.setattr(probe, "EngineOptimizer", recording)
+    _, _, groups, _ = build_case(6, 4, 0, "alpha_half", 0.05)
+    for linear_adam, gelu in ((True, False), (False, True)):
+        seen.clear()
+        coupled_insertion_change(6, 4, 0, 0.05, 2, linear_adam=linear_adam, gelu=gelu)
+        assert len(seen) == 3  # uncoupled, rotated, plain
+        for scaled, activation in seen:
+            assert activation is (torch.nn.functional.gelu if gelu else shipped)
+            for name, (lr, eps) in scaled.items():
+                group = next(group for group in groups if group["name"] == name)
+                factor = (probe.LINEAR_LR_FACTOR, probe.LINEAR_EPS_FACTOR) if linear_adam else (1.0, 1.0)
+                assert lr == pytest.approx(group["lr"] * factor[0], rel=1e-12)
+                assert eps == pytest.approx(group["eps"] * factor[1], rel=1e-12)
+        assert torch_ops.ACTIVATIONS["relu"] is shipped
 
 
 def test_second_order_case_matches_the_insertion_probe_on_the_shipped_path():
