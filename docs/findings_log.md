@@ -3,41 +3,48 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-29 — Open rule findings settled: two narrowed conditions, one double count, one table error
+## 2026-10-29 — Open rule findings settled: four narrowed conditions, one double count, one table misreading
 
 Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphModel` / `EngineOptimizer`), float64,
-3 seeds or more (`tests/test_rule_findings.py`).
-- **Gain / lerp second order: confirmed.** The terms (grown + dx, grown = mu) are carried. Dropping them changes only
-  the learned logit scale (lr 1 -> n^1/2) on an 18-graph x 5-optimizer grid. One engine Adam step, d_model 32-256:
-  slope of (dx dw) / (first order) +0.004 at the derived lr, +0.50 re-derived without the term.
-- **Concat part sizes: confirmed, builder fixed.** Unequal parts (n + n/4, n + 8) conform in forward, delta,
-  per-part gradients (within 0.1); a diluted part reads -0.5, not the max-of-scales 0. The builder now refuses a
-  joined dim that is not the parts' leading order (one declared fixed next to width parts derived silently). The
-  backward's training term x_i - x_cat (engine gap 1/2 for a diluted part) is what SGD and Muon give after one step
-  (slope 0.44-0.50, n 128-4096); Adam's column-invariant update leaves the slices alike (0.00): an over-estimate.
-- **Softmax under sharp attention: narrowed, lrs confirmed.** E|Jv|^2 = s^2 (S2 - 2 S3 + S2^2), so per-entry
-  readings under-estimate by keys / K_eff; through attend the output change and the score gradient are
-  p-covariances bounded by their aligned readings, so W_q / W_k lrs hold for Adam and SGD. Sharp / spread output
-  ratio 1.1-2.2 over T 64-1024 against the K_eff-sensitive 2.3-8.1; saturated rows are lazy (slope about -2).
+3 seeds or more (`tests/test_rule_findings.py`, sections 1-7).
+- **Softmax under sharp attention: narrowed, lrs confirmed.** E|Jv|^2 = s^2 (S2 - 2 S3 + S2^2), so per-entry readings
+  under-estimate by keys / K_eff; through attend the output change and the score gradient are p-covariances bounded by
+  their aligned readings, and a row's gradient mass does not grow with sharpness, so the W_q / W_k lrs hold for Adam
+  and SGD. Sharp / spread output-ratio slopes over T 32-1024 (12 seeds): 0.01-0.03 +- 0.02-0.04 against 0.46 for
+  the K_eff-sensitive alternative; saturated rows are lazy (slope about -2).
 - **Contract backward, dependent values: narrowed.** Keys and values read from one input of width D:
-  dq_t = f W_k^T Cov_p(x) W_v g_t exactly, ms = init reading x (1 + T_eff / D) (measured 0.78-1.06 of that over
-  T/D 2-32, head dim 4-16; null spread 0.057). The training reading bounds it, so emitted rules are unchanged under it
-  (SGD, Adam, Muon, Lion); under `gradient_scale=INIT` W_q's SGD lr is overstated by (T / D)^1/2 (stated).
-- **Norm backward radial share: confirmed in exponent, conservative where it fails.** Trained zoo transformers
-  (pre-norm, nGPT stream; widths 64-512): every norm but the final one <= 0.3, flat; the final norm before the trained
-  readout 0.6-0.76 (refines 2026-10-01's "<= 0.2"), still creeping up at 512. A loss read off the norm output's
-  magnitude makes `derive` over-estimate the input gradient by n^1/2 (measured -0.50 vs 0; null agrees at -1.00):
-  stable but not transfer-preserving.
-- **Positions sum vs batch: the todo's premise was wrong for a mean loss.** The step's noise is one use's
-  s / sqrt(P_noise) (0.99-1.02 of it, iid and repeated positions); `sde`'s B^-1/2 is that with the noise count per
-  token fixed. Not double counted with the width rules. But a graph `positions` axis grown with tokens per step
-  multiplies the sign step's sqrt(P_eff) by `sde`'s sqrt(B): Adam lr ~ B where sqrt(B) holds (measured -1.4 to -1.6
-  bits vs -2 at T 16 vs 256; held positions within the null). Stated in `sde`; guard open. An SGD first step's +1/2
-  along T is a sum-reduced loss; under the mean loss it is -1/2, the step noise.
-- **Batch / token eps vs Complete(d)P: their table entry is underived.** sqrt(v) on the shipped path moves -0.39 to
-  -0.47 octaves per batch doubling and +0.01 to +0.07 per token doubling (engine B^-1/2 D^0; theirs implies +0.5).
-  Their sqrt(m_D / m_B) [tab:47] is their lr factor inverted, not derived in the text, and contradicts their own
-  eps-matches-gradient principle [app:169,179,185].
+  dq_t = f W_k^T Cov_p(x) W_v g_t exactly, ms = init reading x (1 + T_eff / D) (0.78-1.06 of that over T/D 2-32 and
+  head dim 4-16; null spread 0.057). The training reading bounds it: no emitted rule changes (SGD, Adam, Muon, Lion).
+  Under `gradient_scale=INIT`, W_q's SGD lr is overstated (Adam / Muon eps understated) by (T / D)^1/2 (stated).
+- **Norm backward radial share: narrowed.** The rule's bound is exact in exponent unless a consumer reads the norm
+  output's magnitude at a higher order than its direction: a loss on the norm output makes `derive` over-estimate the
+  input gradient by n^1/2 (measured -0.50 vs 0; the null's measured slope -1.00 equals the engine's): stable, not
+  transfer-preserving. Trained zoo transformers (pre-norm, nGPT stream; widths 64-512): every norm but the final one
+  has radial share <= 0.3, flat; the final norm before the trained readout 0.6-0.76 (refines 2026-10-01's "<= 0.2"),
+  tangential-share slope about -1/4 (the -1 rate excluded; 0 vs a small exponent open).
+- **Gain / lerp grown terms: confirmed.** Carried; each binds when its input changes by more than its init scale:
+  muP logits under a logit scale (one Adam step, d_model 32-256: (dx dw) / (first order) slope +0.004 with the term,
+  +0.50 re-derived without it) and a lerp of two readouts (0.055 vs 0.546). On the 18-graph x 5-optimizer derivation
+  grid, dropping them changes only `deep_normalized_logit`'s logit-scale lr (n^1/2) and decay (n^-1/2) and makes
+  `pretrained_ngpt` infeasible (its pretraining derivation grows the logit scale to n^1/2); hdit's lerp never binds.
+- **Positions sum: the engine's parameter step averages a parameter's uses** (`rules.param_activation`; the loss sums
+  positions, so tensor gradients are O(1) per entry; the batch is a mean). SGD's derived lr holds for that step:
+  coherent gradients P^0 (measured +0.05), incoherent P^-1/2, its noise sigma / sqrt(P_noise) (-0.58; noise ratio
+  0.99-1.02 for iid and repeated positions); `sde`'s B^-1/2 is that noise with P_noise / B fixed. A position-summed
+  step is P times larger (attention's SGD +1/2 along T was that). `validate` and `step_constants` step on the summed
+  loss, so their SGD steps along a positions-growing axis are P times the engine's (open).
+- **Positions vs batch: a double count.** A graph `positions` axis grown with tokens per step (positions = seq with seq
+  growing the batch) multiplies the sign step's sqrt(P_eff) by `sde`'s sqrt(B): Adam lr ~ B where sqrt(B) holds
+  (measured -1.4 to -1.6 bits vs -2 at T 16 vs 256; held positions within the null). Stated in `sde`; guard open.
+- **Concat part sizes: narrowed, builder fixed.** Unequal parts (n + n/4, n + 8) conform in forward, delta and
+  per-part gradients (within 0.1); a diluted part reads -0.5, not the max-of-scales 0. The builder now refuses a joined
+  dim off the parts' leading order (one declared fixed next to width parts derived silently). The backward's training
+  term x_i - x_cat is what SGD and Muon give (slope 0.44-0.50, engine 1/2); Adam's column-invariant update leaves the
+  slices alike (0.00): an over-estimate, stated as `INPUT_PROPORTIONAL_UPDATE`.
+- **Batch / token eps vs Complete(d)P.** sqrt(v) on the shipped path moves -0.39 to -0.47 octaves per batch doubling
+  and +0.01 to +0.07 per token doubling (engine B^-1/2 D^0; theirs implies +0.5). Their sqrt(m_D / m_B) [tab:47] is
+  their lr factor inverted: it holds Malladi's eps * lr fixed while sigma * lr moves along D, so eps / sigma grows as
+  sqrt(D), against their own eps-matches-gradient principle [app:169,179,185].
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
 

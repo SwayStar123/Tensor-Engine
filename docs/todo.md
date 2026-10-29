@@ -1090,17 +1090,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 13. **Positions and batch** (settled 2026-10-29, findings): open are
     - a guard or link so the graph's `positions` axis cannot share growth with the batch (grown with it, the sign
       step's √P_eff and `sde`'s √B count the same step noise twice: Adam lr ~ B); only stated in `sde` today;
-    - the noise count per token along width and depth (separate from the sign-coherence P_eff), assumed fixed;
-    - a ~0.1-0.2 bit positive bias of the held-positions trajectory at 8 seeds.
+    - the engine's step averages a parameter's uses, but `validate` / `step_constants` step on the position-summed
+      loss (P times larger along a positions-growing axis): state the convention or step on the use mean;
+    - the noise count per token along width and depth (separate from the sign-coherence P_eff), assumed fixed.
 14. **Rule findings** (settled 2026-10-29, findings). Open, each narrowed:
     - after #16 (rule language): `delta_rule`'s cross-slot second-order terms (dq dk, dk dv, dβ dk; bind only if two
-      inputs both change past their init scale); narrow `Norm.assumes`' radial text to name a consumer reading the
-      norm output's magnitude;
-    - the final norm's radial share creeps up with width at CPU sizes (0.6-0.76 over 64-512): constant or a small
-      exponent (GPU sweep, width >= 4096);
-    - concat backward's training term x_i - x_cat over-estimates a diluted part under column-normalised updates
-      (Adam, sign, Lion) and inflates upstream eps; a width part next to a fixed part cannot be traced (a `Dim` that is
-      a sum of power laws);
+      inputs both change past their init scale);
+    - the final norm's tangential share falls with width at CPU sizes (slope about -1/4 over 64-512): constant or a
+      small exponent (GPU sweep, width >= 4096);
+    - concat's training backward over-estimates a diluted part under column-normalised updates
+      (`INPUT_PROPORTIONAL_UPDATE`); a width part next to a fixed part cannot be traced (a `Dim` that is a sum of power
+      laws);
     - `gradient_scale=INIT` overstates W_q's SGD lr (understates Adam / Muon eps) by (T / D)^1/2 once T_eff > D (keys
       and values read from one input of width D); `damping` / `onset.orders` step-1 transients likewise. A fix needs
       the score gradient's dependence on the keys across contract -> softmax -> attend.
