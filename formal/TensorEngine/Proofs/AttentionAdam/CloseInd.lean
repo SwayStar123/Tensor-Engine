@@ -4,11 +4,11 @@
    With the columns below B close, so is everything below B (`good_of_cols`): the event at index e is close once
    everything below e is: an outer event because the executed outer average is close to the same average over the
    ideal rows (`InProb.close_outer`), which is close to its limit (`Outer.outer_lln` with the ideal-row LLN), which
-   IS the ideal event (consistency); a moment because both are averages of products of close rows
-   (`avg_mul_close`). Then every input is close (`input_close`), every G-var column is close by the program
+   IS the ideal event (consistency); a moment because the executed one, an average of products of close rows, is
+   close to the same average over the ideal rows (`avg_mul_close`), which converges to the frozen ideal event m*
+   (`toConst_avgI`). Then every input is close (`input_close`), every G-var column is close by the program
    stability theorem (`Stab.gvars_msClose'`), and so is every event of the program (`good_all`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseRows
-import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory Finset
 
@@ -25,7 +25,7 @@ lemma close_const_rows {α α' : RV (K S d T + 4)} (h : ToZero fun n Ws => α n 
     Close (M := K S d T + 4) (fun n Ws _ => α n Ws) (fun n Ws _ => α' n Ws) := by
   rw [Close, msToZero_iff]
   have h2 : ToZero (M := K S d T + 4) fun n Ws => (α n Ws - α' n Ws) * (α n Ws - α' n Ws) :=
-    toZero_of_le_mul h (bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
+    toZero_of_le_mul h (InProb.bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
   refine toZero_of_le (fun n Ws => ?_) h2
   rw [abs_of_nonneg (ms_nonneg _)]
   refine (ms_le_sq_of_abs_le (B := |α n Ws - α' n Ws|) fun _ => le_rfl).trans ?_
@@ -35,10 +35,9 @@ lemma close_const_rows {α α' : RV (K S d T + 4)} (h : ToZero fun n Ws => α n 
 section Ind
 
 variable (hc : Reg c) (hO : OuterPL Of) (hcons : Consistent c T Of)
-  (hRS : RankStableG (aMat S d T) (aTr S d) (fun _ => 1) (idealPhi c Of) (idealPsi c Of) (K S d T))
-include hc hO hcons hRS
+include hc hO hcons
 
-omit hO hcons hRS in
+omit hO hcons in
 lemma Q_lipT (t : ℕ) : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT (Q c t) L B := by
   obtain ⟨B, hB⟩ := Uf_bound hc t
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
@@ -53,13 +52,13 @@ lemma close_outer_event (hcons : Consistent c T Of) (o : Outer S) (t : ℕ)
   have h1 := close_outer (M := K S d T + 4) (D := t * S + t * S + 1) (Q := Q c t)
     (R := fun n Ws i => oRow c o t (aA c T Ws i) (aZ c T Ws i))
     (R' := fun n Ws i => oRow c o t (idA c T Of Ws i) (idZ c T Of Ws i)) hL hB hQ (fun k => hR k)
-    (fun k => msBdd_iq hc hO hRS (fun u z => oRow c o t u z k) (genPL_oRow hc o t k))
+    (fun k => msBdd_iq hc hO (fun u z => oRow c o t u z k) (genPL_oRow hc o t k))
   obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiRow_pl hc T hO o t)
   obtain ⟨B', L', -, hreg⟩ := regular_Q hc t
   have h2 := Outer.outer_lln (stdPi (K S d T)) (PhiRow c T Of o t) hcont.measurable.aemeasurable hmom
     (fun n Ws i => oRow c o t (idA c T Of Ws i) (idZ c T Of Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hO hRS (fun k u z => oRow c o t u z k)
-      (fun k => idealPL_of_gen hc hO (genPL_oRow hc o t k)) f hf ε hε) (Q c t) hreg
+    (fun f Lf hf ε hε => ideal_rows_lln hc T hO (fun k u z => oRow c o t u z k)
+      (fun k => genPL_oRow hc o t k) f hf ε hε) (Q c t) hreg
   have e1 : eq c T (fun _ z => z (idx (oSlot o t : Slot S d))) = fun (n : ℕ) Ws i =>
       (∑ j, Q c t (oRow c o t (aA c T Ws i) (aZ c T Ws i)) (oRow c o t (aA c T Ws j) (aZ c T Ws j))) / n := by
     funext n Ws i
@@ -77,13 +76,17 @@ lemma close_outer_event (hcons : Consistent c T Of) (o : Outer S) (t : ℕ)
   exact close_trans h1 h2
 
 omit hcons in
-/-- The executed and the ideal value of a moment converge together once its two factors are close. -/
-lemma mom_close {s : Slot S d} {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (he : ∀ u z, psiSlot c s u z = q u z * q' u z)
-    (hq : CQ c T Of q) (hq' : CQ c T Of q') (hqPL : GenPL q) (hqPL' : GenPL q') :
-    ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
-  have h := avg_mul_close hq hq' (msBdd_iq hc hO hRS q hqPL) (msBdd_iq hc hO hRS q' hqPL')
-  refine toZero_of_le (fun n Ws => le_of_eq ?_) h
-  simp only [mE, mI, he]
+/-- The executed moment converges to the limit moment once its two factors are close: it is close to the average
+    over the ideal rows, which converges to m* (`toConst_avgI`). -/
+lemma mom_close {s : Slot S d} (hs : idx s < K S d T) {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ}
+    (he : ∀ u z, psiSlot c s u z = q u z * q' u z) (hq : CQ c T Of q) (hq' : CQ c T Of q') (hqPL : GenPL q)
+    (hqPL' : GenPL q') : ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
+  have h := avg_mul_close hq hq' (msBdd_iq hc hO q hqPL) (msBdd_iq hc hO q' hqPL')
+  have h1 : ToZero fun n Ws => mE c T s n Ws - avgI c T Of s n Ws :=
+    toZero_of_le (fun n Ws => le_of_eq (by simp only [mE, avgI, he])) h
+  refine toZero_of_le (fun n Ws => le_of_eq (congrArg _ ?_)) (toZero_add h1 (toConst_avgI hc hO s hs))
+  simp only [mI]
+  ring
 
 /-- The event at index B < K is close once everything below B is. -/
 lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T Of fun u _ => u B) :
@@ -94,28 +97,25 @@ lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T
     refine close_of_eq ?_ ?_ (close_refl (M := K S d T + 4) fun _ _ _ => (0 : ℝ))
     · funext n Ws i; exact h1 n Ws i
     · funext n Ws i; exact h2 n Ws i
-  have hT : ∀ s : Slot S d, idx s = B → s.major < 11 + 10 * T := fun s hs => by
-    by_contra h
-    exact absurd hB (not_lt.2 ((base_mono (by omega)).trans (hs ▸ base_le_idx s)))
   have hGs : ∀ s : Slot S d, idx s = B → Good c T Of (base S d s.major) := fun s hs =>
     hG.mono (hs ▸ base_le_idx s)
   -- the moment at B, if B is a moment slot
-  have hmom : ∀ s : Slot S d, IsMom s → idx s = B → ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
+  have hmom : ∀ s : Slot S d, IsMom s → idx s = B →
+      ToZero fun n Ws => mE c T s n Ws - mI c T Of s n Ws := by
     intro s hs hsB
-    have hm := hT s hsB
     have hg := hGs s hsB
     cases s with
     | sc t p q =>
-        simp only [Slot.major] at hm hg
-        exact mom_close hc hO hRS (fun u z => rfl) (CQ_xR hg 0 p) (CQ_xR hg 1 q) (genPL_xR 0 t p)
+        simp only [Slot.major] at hg
+        exact mom_close hc hO (hsB ▸ hB) (fun u z => rfl) (CQ_xR hg 0 p) (CQ_xR hg 1 q) (genPL_xR 0 t p)
           (genPL_xR 1 t q)
     | fm t p =>
-        simp only [Slot.major] at hm hg
-        exact mom_close hc hO hRS (fun u z => rfl) (CQ_vR hc hO hRS (hg.below (by omega)) (by omega))
+        simp only [Slot.major] at hg
+        exact mom_close hc hO (hsB ▸ hB) (fun u z => rfl) (CQ_vR hc hO (hg.below (by omega)))
           (CQ_yR hg p) (genPL_vR hc t) (genPL_yR t p)
     | dp t p q =>
-        simp only [Slot.major] at hm hg
-        exact mom_close hc hO hRS (fun u z => rfl) (CQ_gAR hc hO hRS hg (by omega) p) (CQ_xR (hg.below (by omega)) 2 q)
+        simp only [Slot.major] at hg
+        exact mom_close hc hO (hsB ▸ hB) (fun u z => rfl) (CQ_gAR hc hO hg p) (CQ_xR (hg.below (by omega)) 2 q)
           (genPL_gAR hc t p) (genPL_xR 2 t q)
     | _ => exact absurd hs id
   have hev : CQ c T Of fun _ z => z B := by
@@ -128,30 +128,27 @@ lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T
         rw [idealZ_eq]
         simp only [evIdeal, hd]
     · have hsB := idx_of_dec hd
-      have hm := hT s hsB
       have hg := hGs s hsB
       subst hsB
       cases s with
       | zf μ t p =>
-          simp only [Slot.major] at hm
-          exact close_outer_event hc hO hRS hcons (.fwd μ p) t fun k =>
-            CQ_oRow hc hO hRS (.fwd μ p) hg (by omega) k
+          exact close_outer_event hc hO hcons (.fwd μ p) t fun k =>
+            CQ_oRow hc hO (.fwd μ p) hg k
       | za t =>
-          simp only [Slot.major] at hm
-          exact close_outer_event hc hO hRS hcons .bwd t fun k =>
-            CQ_oRow hc hO hRS .bwd hg (by omega) k
+          exact close_outer_event hc hO hcons .bwd t fun k =>
+            CQ_oRow hc hO .bwd hg k
       | sc t p q =>
           refine close_of_eq ?_ ?_ (close_const_rows (hmom (.sc t p q) trivial rfl))
           · funext n Ws i; exact aZ_mom (s := Slot.sc t p q) trivial Ws i
-          · funext n Ws i; exact idZ_mom' (s := Slot.sc t p q) trivial hB Ws i
+          · funext n Ws i; exact idZ_mom c T Of Ws (s := Slot.sc t p q) trivial i
       | fm t p =>
           refine close_of_eq ?_ ?_ (close_const_rows (hmom (.fm t p) trivial rfl))
           · funext n Ws i; exact aZ_mom (s := Slot.fm t p) trivial Ws i
-          · funext n Ws i; exact idZ_mom' (s := Slot.fm t p) trivial hB Ws i
+          · funext n Ws i; exact idZ_mom c T Of Ws (s := Slot.fm t p) trivial i
       | dp t p q =>
           refine close_of_eq ?_ ?_ (close_const_rows (hmom (.dp t p q) trivial rfl))
           · funext n Ws i; exact aZ_mom (s := Slot.dp t p q) trivial Ws i
-          · funext n Ws i; exact idZ_mom' (s := Slot.dp t p q) trivial hB Ws i
+          · funext n Ws i; exact idZ_mom c T Of Ws (s := Slot.dp t p q) trivial i
       | _ =>
           refine hzero (fun n Ws i => ?_) (fun n Ws i => ?_)
           · rw [aZ_idx]
@@ -174,13 +171,13 @@ lemma good_succ {B : ℕ} (hB : B < K S d T) (hG : Good c T Of B) (hcol : CQ c T
 lemma good_of_cols : ∀ B ≤ K S d T, (∀ b < B, CQ c T Of fun u _ => u b) → Good c T Of B
   | 0, _, _ => ⟨fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => absurd h (Nat.not_lt_zero _),
       fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
-  | B + 1, hB, hcols => good_succ hc hO hcons hRS (by omega)
+  | B + 1, hB, hcols => good_succ hc hO hcons (by omega)
       (good_of_cols B (by omega) fun b hb => hcols b (by omega)) (hcols B (by omega))
 
 /-- **Every input of the executed program is close to the ideal one** once the earlier G-vars are. -/
 theorem input_close {k : ℕ} (hk : k < K S d T) (hcols : ∀ b < k, CQ c T Of fun u _ => u b) :
     CQ c T Of (phiRow c k) := by
-  have hG := good_of_cols hc hO hcons hRS k hk.le hcols
+  have hG := good_of_cols hc hO hcons k hk.le hcols
   rcases hd : dec (S := S) (d := d) k with _ | s
   · refine close_of_eq ?_ ?_ (close_refl (M := K S d T + 4) fun _ _ _ => (1 : ℝ))
     · funext n Ws i; simp only [phiRow, hd]
@@ -189,11 +186,11 @@ theorem input_close {k : ℕ} (hk : k < K S d T) (hcols : ∀ b < k, CQ c T Of f
     subst hsk
     have he : phiRow c (idx s) = phiSlot c s := by funext u z; exact phiRow_idx c s u z
     rw [he]
-    exact CQ_phiSlot hc hO hRS s (hG.mono (base_le_idx s)) hk
+    exact CQ_phiSlot hc hO s (hG.mono (base_le_idx s))
 
 /-- **Every G-var of the executed program is close to the ideal one.** -/
 theorem gvars_close : ∀ b < K S d T, CQ c T Of fun u _ => u b := by
-  have h := gvars_msClose' (aMat S d T) (aTr S d) (Xexec c) (idX c Of) (K S d T) fun k hk hprev => by
+  have h := gvars_msClose' (aMat S d T) (aTr S d) (Xexec c) (idX c T Of) (K S d T) fun k hk hprev => by
     have hcol : ∀ b < k, CQ c T Of fun u _ => u b := fun b hb => by
       have := hprev ⟨b, by omega⟩ hb
       refine close_of_eq ?_ ?_ this <;> funext n Ws i
@@ -201,9 +198,9 @@ theorem gvars_close : ∀ b < K S d T, CQ c T Of fun u _ => u b := by
         simp only [eg, show b < K S d T by omega, ↓reduceDIte]
       · show eg _ b = _
         simp only [eg, show b < K S d T by omega, ↓reduceDIte]
-    refine close_of_eq ?_ ?_ (input_close hc hO hcons hRS hk hcol)
+    refine close_of_eq ?_ ?_ (input_close hc hO hcons hk hcol)
     · funext n Ws j; exact xin_Xexec c T Ws hk.le j
-    · funext n Ws j; exact xin_ideal c T Of Ws hk.le j
+    · funext n Ws j; exact xin_ideal c T Of Ws hk j
   intro b hb
   refine close_of_eq ?_ ?_ (h ⟨b, hb⟩) <;> funext n Ws i
   · show eg _ b = _
@@ -213,7 +210,7 @@ theorem gvars_close : ∀ b < K S d T, CQ c T Of fun u _ => u b := by
 
 /-- **Everything of the executed program is close to the ideal one.** -/
 theorem good_all : Good c T Of (K S d T) :=
-  good_of_cols hc hO hcons hRS _ le_rfl (gvars_close hc hO hcons hRS)
+  good_of_cols hc hO hcons _ le_rfl (gvars_close hc hO hcons)
 
 end Ind
 

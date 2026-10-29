@@ -70,10 +70,6 @@ lemma actT_of_entry (η : ℝ) {Wt B Q : Fin n → Fin n → ℝ} (h : ∀ i j, 
   rw [hs, sub_mul, div_eq_mul_one_div (∑ l, Q l j * y l), ← inv_sqrt_mul_inv_sqrt n]
   ring
 
-lemma sum_div_mul {ι : Type*} [Fintype ι] (f g : ι → ℝ) (C : ℝ) : ∑ l, f l / C * g l = (∑ l, f l * g l) / C := by
-  rw [Finset.sum_div]
-  exact Finset.sum_congr rfl fun l _ => by ring
-
 /-! ### The executed step -/
 
 variable {S d : ℕ} (c : Cfg S d) (T : ℕ) (Ws : Idx (K S d T + 4) n → ℝ)

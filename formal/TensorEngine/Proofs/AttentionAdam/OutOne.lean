@@ -1,5 +1,8 @@
 /- The step-1 limit output at position 0. -/
-import TensorEngine.Proofs.AttentionAdam.PivotWitness
+import TensorEngine.Proofs.AttentionAdam.MomLim
+import TensorEngine.Proofs.AttentionAdam.PivotVanish
+import TensorEngine.Proofs.Programs.Adam.Pivots
+import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset
 
@@ -8,6 +11,39 @@ noncomputable section
 namespace TensorEngine.Programs.AttentionAdam.Prog
 
 open GenX Ops
+
+/-- **Adam's update moves with the sign of the newest gradient entry**: b (adS(…, b) − adS(…, −b)) > 0. -/
+lemma adS_flip_pos (a : AdamMlp.Cfg) (hβ0 : 0 ≤ a.β₁) (hβ1 : a.β₁ < 1) (hε : 0 < a.ε) {t : ℕ}
+    (g : Fin (t + 1) → ℝ) {b : ℝ} (hb : b ≠ 0) :
+    0 < b * (AdamMlp.adS a (fun r => if (r : ℕ) = t then b else g r)
+      - AdamMlp.adS a (fun r => if (r : ℕ) = t then -b else g r)) := by
+  unfold AdamMlp.adS Training.adamUpd
+  rw [AdamMlp.piv_ema_split, AdamMlp.piv_ema_split, AdamMlp.piv_ema_split, AdamMlp.piv_ema_split]
+  have hlt : ∀ r : Fin t, ((r : ℕ) = t) = False := fun r => by simp [Nat.ne_of_lt r.isLt]
+  simp only [Fin.val_castSucc, Fin.val_last, hlt, ↓reduceIte, neg_mul_neg]
+  set A := ∑ r : Fin t, (1 - a.β₁) * a.β₁ ^ (t - (r : ℕ)) * g (Fin.castSucc r)
+  set D := Real.sqrt ((∑ r : Fin t, (1 - a.β₂) * a.β₂ ^ (t - (r : ℕ)) * (g (Fin.castSucc r) * g (Fin.castSucc r))
+    + (1 - a.β₂) * (b * b)) / (1 - a.β₂ ^ (t + 1))) + a.ε
+  have hD : 0 < D := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) hε
+  have hp : 0 < 1 - a.β₁ ^ (t + 1) := by
+    have := pow_lt_one₀ hβ0 hβ1 (n := t + 1) (by omega)
+    linarith
+  have h : b * ((A + (1 - a.β₁) * b) / (1 - a.β₁ ^ (t + 1)) / D - (A + (1 - a.β₁) * -b) / (1 - a.β₁ ^ (t + 1)) / D)
+      = 2 * (1 - a.β₁) * (b * b) / ((1 - a.β₁ ^ (t + 1)) * D) := by
+    field_simp
+    ring
+  rw [h]
+  have := mul_self_pos.2 hb
+  have : 0 < 1 - a.β₁ := by linarith
+  positivity
+
+/-- A nonnegative pseudo-Lipschitz function nonzero at one point has a positive Gaussian mean. -/
+lemma integral_plx_pos {N : ℕ} {F : (Fin N → ℝ) → ℝ} (hF : Plx F) (hnn : ∀ ξ, 0 ≤ F ξ) {ξ₀ : Fin N → ℝ}
+    (hne : F ξ₀ ≠ 0) : 0 < ∫ ξ, F ξ ∂(stdPi N) := by
+  have := isOpenPosMeasure_stdPi N
+  obtain ⟨_, _, hpl⟩ := hF.pl
+  exact integral_pos_of_integrable_nonneg_nonzero hpl.continuous (by simpa using integrable_mul_plx hF (plx_const 1))
+    hnn hne
 
 variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
 
@@ -749,5 +785,36 @@ theorem out10_sign [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hβ
   rw [key, neg_lt_zero]
   exact mul_pos (sq_pos_of_ne_zero h) (add_pos_of_nonneg_of_pos (div_nonneg (add_nonneg hE1 hE2) hN)
     (div_pos hE3 hQp))
+
+/-- The Adam constants of the witness: η = 1, β = (0.9, 0.999), ε = 10⁻³. -/
+def witAdam : AdamMlp.Cfg where
+  act := id
+  dact := fun _ => 1
+  dl := id
+  η := 1
+  β₁ := 9 / 10
+  β₂ := 999 / 1000
+  ε := 1 / 1000
+
+lemma ylogistic_one_neg (f : ℝ) : GenX.ylogistic 1 f < 0 := by
+  simp only [GenX.ylogistic, GenX.dlogistic, one_mul, neg_lt_zero, inv_pos]
+  positivity
+
+/-- **The hypotheses of `out10_sign` are satisfiable at every S ≥ 1 with loss at every position**: d = S, the
+    standard-basis tokens, the logistic loss with label 1 at every position, the constants `witAdam`. Then
+    ⟨x_0, k_0⟩ = κ_0,0 = Σ_p P_0,p0 ℓ'_p(f_0p) < 0: every term is ≤ 0, the p = 0 term < 0. -/
+theorem out10_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, (∀ p, c.dl p = GenX.ylogistic 1) ∧ Reg c ∧
+    LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
+    ∀ T, c.adam.η * ∑ b, c.x 0 b * kTok c (kapW c (mStar c T (Ostar c T)) 0) b ≠ 0 := by
+  refine ⟨{ adam := witAdam, dl := fun _ => GenX.ylogistic 1, x := Pi.basisFun ℝ (Fin S) }, fun _ => rfl,
+    ⟨fun _ => GenX.lip_ylogistic 1, by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam]⟩,
+    (Pi.basisFun ℝ (Fin S)).linearIndependent, by norm_num [witAdam], by norm_num [witAdam], by norm_num [witAdam],
+    fun T => mul_ne_zero (by norm_num [witAdam]) ?_⟩
+  simp only [kTok, Pi.basisFun_apply, Pi.single_apply, mul_ite, mul_one, mul_zero, sum_ite_eq', mem_univ,
+    ↓reduceIte, ite_mul, one_mul, zero_mul, sum_ite_eq]
+  unfold kapW attnW
+  refine (sum_neg' (fun p _ => mul_nonpos_of_nonneg_of_nonpos (causalSoftmaxRow_nonneg _ _ _)
+    (ylogistic_one_neg _).le) ⟨0, mem_univ _, mul_neg_of_pos_of_neg ?_ (ylogistic_one_neg _)⟩).ne
+  exact softmax_diag_pos (0 : Fin S) _
 
 end TensorEngine.Programs.AttentionAdam.Prog
