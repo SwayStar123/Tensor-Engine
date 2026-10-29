@@ -948,8 +948,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
     - Adam-mini's per-head Q/K blocks need the score's contraction axes in `ParamGeometry` (rows are used: constants only).
-    - Weight-relative steps on zero-init parameters fix only lr x floor; LARS's original pre-filter ratio and LAMB's
-      in-direction decay are not executed.
+    - A weight-relative step from a zero init is not executable (its floor is in units of RMS(W_1) = 0; it would need
+      an absolute floor); LARS's original pre-filter ratio and LAMB's in-direction decay are not executed.
     - AdaMuon: derive the shared-input action on a spread Sign step (`SIGN_SHARED_INPUT`; relu MLPs deviate at step 4)
       and the rank past Newton-Schulz's crossover (`SIGN_FULL_RANK`).
     - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
@@ -958,8 +958,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - Lean: no claims were added (the toolchain could not be installed in the task's container). Candidates: the
       trust-ratio norm identity, the rank-one exactness of the factored second moment, the AdEMAMix per-step bound,
       and the MARS-approx kernel identity.
-    - `step_constants` fails on the transformers at batch 2 x seq 4 even under Adam (`constants.act_corr`: rho =
-      1 + 2e-16 outside [-1, 1]).
 
 ## P1 — the lr-free recipe
 
