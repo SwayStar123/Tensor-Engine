@@ -8,9 +8,9 @@
 2. contract backward at init (value_independence beta < 1): a stated assumption. The beta model is right
    for repeated content (keys equal for repeated tokens, so dS repeats with them); a common part constant
    over the keys is annihilated exactly by the softmax's zero row sums (the rule over-estimates by
-   T^((1 - beta)/2)); keys and values computed from the same input add a T-independent term of relative
-   size n^-1/2 (n = their fan-in), which the init reading misses (already measured in
-   test_conformance.test_attention_sequence_gradients).
+   T^((1 - beta)/2)); keys and values read from one input of width D give exactly dq_t = f W_k^T Cov_p(x) W_v g_t,
+   mean square (1 + T_eff / D) times the init reading's: missed once T_eff > D (narrowed; the training reading
+   bounds it, and no coefficient reads the init reading alone).
 3. rms_norm_backward (the rule reads the bound mean(u^2)/(ms + eps)): exact in exponent. The deficit is the
    radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
    below 1 in training (docs: measured), never dominant in exponent, because the tangential part is the
@@ -21,6 +21,7 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
+from fractions import Fraction
 
 import numpy as np
 import torch
@@ -147,13 +148,74 @@ def test_repeated_content_matches_beta_model():
     assert abs(np.mean(slopes) + 0.25) < 0.08, slopes
 
 
-def test_shared_input_adds_a_term_the_init_reading_misses():
-    """Keys and values from the same input (real attention), independent positions (beta = 1): the key-value
-    correlation through the input gives da a T-independent part of relative size n^-1/2, so at T >> n the slope
-    is well above the rule's -1/2 (it tends to 0)."""
-    Ts = [256, 1024]
-    slope = np.mean([_slope(Ts, [_da_ratio(T, 1.0, True, seed) for T in Ts]) for seed in range(2)])
-    assert slope > -0.3, slope
+def _attention_query_grad(T: int, D: int, n: int, shared: bool, seed: int, batch: int = 4):
+    """dq of one head through the executed ops (q, k, v = x W, contract with factor 1/n, causal softmax, attend), the
+    keys' and values' input x (B, T, D), the weights, probabilities and output gradient; ``shared``: v reads x
+    (real attention), else an independent table (the null: no key-value correlation)."""
+    g = _gen(seed)
+    x = torch.randn(batch, T, D, generator=g, dtype=DT)
+    xv = x if shared else torch.randn(batch, T, D, generator=g, dtype=DT)
+    wq, wk, wv = (torch.randn(D, n, generator=g, dtype=DT) / D ** 0.5 for _ in range(3))
+    q = (x @ wq).requires_grad_(True)
+    p = causal_softmax(torch_ops.contract(q, x @ wk, 1, 1 / n))
+    out = attend(p, xv @ wv)
+    grad = torch.randn(out.shape, generator=g, dtype=DT)
+    (dq,) = torch.autograd.grad(out, q, grad)
+    return dq, x, xv, wk, wv, p.detach(), grad
+
+
+def test_query_gradient_is_the_attended_cross_covariance():
+    """Exact on the executed ops: dq_t = f W_k^T Cov_p_t(x, x_v) W_v g_t, the covariance under row t's weights. Its mean
+    over the input is (1 - sum_k p_tk^2) W_k^T Sigma W_v g_t when keys and values read the same input (x_v = x), a
+    T-independent term; zero for independent tables (the null)."""
+    for shared in (True, False):
+        dq, x, xv, wk, wv, p, grad = _attention_query_grad(40, 12, 4, shared, 0, batch=2)
+        mean, mean_v = p @ x, p @ xv
+        cov = torch.einsum("btk,bki,bkj->btij", p, x, xv) - mean[..., :, None] * mean_v[..., None, :]
+        expected = torch.einsum("in,btij,jm,btm->btn", wk, cov, wv, grad) / 4
+        assert torch.allclose(dq, expected, rtol=0, atol=1e-12)
+
+
+def _excess(T: int, D: int, shared: bool, seeds: int = 6, n: int = 8) -> tuple[float, float]:
+    """(ms(dq) / ms(dq of the null) - 1, mean T_eff / D) over the rows past T/2, T_eff = (1 - sum p^2)^2 / sum p^2."""
+    rows = slice(T // 2, None)
+    ms, null, t_eff = [], [], []
+    for seed in range(seeds):
+        dq, *_, p, _ = _attention_query_grad(T, D, n, shared, seed)
+        ms.append(float(dq[:, rows].pow(2).mean()))
+        null.append(float(_attention_query_grad(T, D, n, False, 1000 + seed)[0][:, rows].pow(2).mean()))
+        energy = p[:, rows].pow(2).sum(-1)
+        t_eff.append(float(((1 - energy) ** 2 / energy).mean()))
+    return np.mean(ms) / np.mean(null) - 1, np.mean(t_eff) / D
+
+
+def test_shared_input_excess_is_effective_keys_over_fan_in():
+    """Mean square of W_k^T Cov_p(x) W_v g: coherent (1 - sum p^2)^2 |W_k^T W_v g|^2 ~ n/D against the independent
+    reading's sum p^2 n (per |g|^2), so ms(dq) = reading x (1 + T_eff / D): the crossover is T_eff ~ D, the keys' and
+    values' fan-in (not the head dim), and the excess is a function of T / D alone. The null (independent tables)
+    does not fire."""
+    for D, T in ((16, 128), (24, 192)):
+        excess, predicted = _excess(T, D, True)
+        assert predicted > 4 and 0.7 < excess / predicted < 1.3, (D, T, excess, predicted)
+    excess, predicted = _excess(128, 16, False)
+    assert abs(excess) < 0.1 * predicted, (excess, predicted)
+
+
+def test_shared_input_term_sets_no_coefficient():
+    """The engine reads the init gradient only next to the training one (`ParamResult.grad_peak` for an update linear
+    in the gradient; Adam's eps reads the training scale): the missed term, the init reading times (T / D)^(1/2) on
+    the query, is below the training (aligned) reading, so no coefficient changes; only first-step (k = 1) reports
+    (`damping`, `onset.orders`) read the init reading alone, an under-estimate along the positions axis for T > D."""
+    from tensor_engine import SGD, derive_for
+    from tensor_engine.assumptions import Assumptions, GradientScale
+    from tensor_engine.exponents import Mono
+    from tensor_engine.model_zoo.models import attention_block
+    graph = attention_block()
+    init, training = (derive_for(graph, SGD, Assumptions(gradient_scale=s)) for s in GradientScale)
+    missed = init.grad["W_q"] + Mono.of(seq=Fraction(1, 2), width=Fraction(-1, 2))    # d_model grows with width
+    assert not missed.le(init.grad["W_q"]) and missed.le(training.grad["W_q"])
+    for name, r in training.params.items():
+        assert r.grad_peak == r.grad, name
 
 
 # ----- 3. norm backward: radial fraction ------------------------------------------------------------------------
