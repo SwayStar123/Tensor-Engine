@@ -79,16 +79,16 @@ private lemma rsA_one_step_ne {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {
   exact mul_ne_zero (mul_ne_zero (neg_ne_zero.2 hη.ne') (div_ne_zero hM hc.ne')) hsum.ne' (e ▸ hstep).symm
 
 /-- If `Z_a ≠ Z_b` on the far rows `farRow x R v₀` for all large `R`, then `φ(Z_a) ≠ φ(Z_b)` on a set of initial
-    rows of positive Gaussian measure (continuity at a far row where every `Z_s`, `s ≤ max a b`, lies in the tail
-    `(z₀, ∞)` of `TailAct.tail`). -/
-private lemma measure_pos_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : TailAct φ φ') (hx : x ≠ 0)
+    rows of positive Gaussian measure (continuity at a far row where every `Z_s`, `s ≤ max a b`, lies in a tail
+    `(z₀, ∞)` on which φ' is continuous and φ injective). -/
+theorem measure_pos_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ z₀ : ℝ} {x : Fin d → ℝ} (hφ : Continuous φ)
+    (hcont : ContinuousOn φ' (Set.Ioi z₀)) (hinj : Set.InjOn φ (Set.Ioi z₀)) (hx : x ≠ 0)
     (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
     (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (v₀ : ℝ) {a b : ℕ}
     (h : ∀ᶠ R in atTop, hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ (farRow x R v₀)).u x ≠
       hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ (farRow x R v₀)).u x) :
     0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x) ≠
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)} := by
-  obtain ⟨z₀, hcont, hmono⟩ := hφ.tail
   set Z := fun s (r : Fin (d + 1) → ℝ) => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x
   set T := max a b
   -- a large initial pre-activation keeps every `Z_s` (s ≤ T) in the tail
@@ -97,7 +97,7 @@ private lemma measure_pos_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ
   set r₀ := farRow x R v₀
   have hZc : ∀ s ≤ T, ContinuousAt (Z s) r₀ := fun s hs =>
     (hu_continuous x).continuousAt.comp (continuousAt_pi.2 (rsA_continuousAt (φ' := φ') (η := η) (β₁ := β₁)
-      (β₂ := β₂) 1 (fun _ => x) θ r₀ s hφ.cont hε fun s' hs' _ _ =>
+      (β₂ := β₂) 1 (fun _ => x) θ r₀ s hφ hε fun s' hs' _ _ =>
         hcont.continuousAt (Ioi_mem_nhds (hZpos s' (mem_range.2 (by omega))))).1)
   have htail : ∀ s ≤ T, {r | z₀ < Z s r} ∈ 𝓝 r₀ := fun s hs =>
     (hZc s hs).preimage_mem_nhds (Ioi_mem_nhds (hZpos s (mem_range.2 (by omega))))
@@ -106,18 +106,21 @@ private lemma measure_pos_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ
       (isOpen_ne.mem_nhds (sub_ne_zero.2 hne))) (inter_mem (htail a (le_max_left a b)) (htail b (le_max_right a b)))
   -- on that neighbourhood φ is injective on (z₀, ∞)
   have hsub : {r | Z a r - Z b r ≠ 0 ∧ z₀ < Z a r ∧ z₀ < Z b r} ⊆ {r | φ (Z a r) ≠ φ (Z b r)} :=
-    fun r ⟨hd, ha, hb⟩ h => hd (sub_eq_zero.2 (hmono.injOn ha hb h))
+    fun r ⟨hd, ha, hb⟩ h => hd (sub_eq_zero.2 (hinj ha hb h))
   have := isOpenPosMeasure_stdPi (d + 1)
   exact (isOpen_interior.measure_pos _ ⟨r₀, mem_interior_iff_mem_nhds.2 hnhds⟩).trans_le
     (measure_mono (interior_subset.trans hsub))
 
-/-- The `(t+1)`-th Adam step changes the hidden feature `φ(Z)` on a set of initial rows of positive Gaussian measure
-    exactly when `θ t ≠ 0` or (`β₁ > 0` and some earlier `θ q ≠ 0`) (one hidden layer, any input dimension `d`,
-    batch 1, the same input `x ≠ 0` at every step, 0 ≤ β₂ < 1 with β₁ = 0 if β₂ = 0; positive measure only, possibly
-    exponentially small, no bound uniform in `t`). -/
-theorem adam_moving_event_iff {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : TailAct φ φ') (hx : x ≠ 0)
+/-- The per-step moving-event iff from far rows: if, whenever `θ t ≠ 0` or (`β₁ > 0` and an earlier `θ q ≠ 0`), some
+    far-row family `farRow x R v₀` has a nonzero `(t+1)`-th hidden first moment on a coordinate with `x_j ≠ 0` for
+    all large `R`, the `(t+1)`-th step moves `φ(Z)` on a positive-measure set exactly under that condition (φ
+    continuous, φ' continuous and φ injective on a tail `(z₀, ∞)`). -/
+theorem adam_moving_event_iff_of_far {φ φ' : ℝ → ℝ} {η ε β₁ β₂ z₀ : ℝ} {x : Fin d → ℝ} (hφ : Continuous φ)
+    (hcont : ContinuousOn φ' (Set.Ioi z₀)) (hinj : Set.InjOn φ (Set.Ioi z₀)) (hx : x ≠ 0)
     (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
-    (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (t : ℕ) :
+    (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (t : ℕ)
+    (hfar : ∀ j, x j ≠ 0 → (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) →
+      ∃ v₀, ∀ᶠ R in atTop, (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ (farRow x R v₀)).m j ≠ 0) :
     0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x) ≠
       φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} ↔ (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) := by
   obtain ⟨j₀, hj₀⟩ := Function.ne_iff.1 hx
@@ -134,12 +137,27 @@ theorem adam_moving_event_iff {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {
       exact congrArg φ (sub_eq_zero.1 h)
     rw [hempty, measure_empty] at hpos
     exact lt_irrefl _ hpos
-  · -- a far row with a nonzero limit first moment moves
+  · -- a far row with a nonzero first moment moves
     intro hRHS
-    obtain ⟨v₀, hv₀⟩ := exists_mLim_ne η θ t (coord_ne_zero hj₀) hη hβ₁ hβ₁' hβ₂ hβ₂' hRHS
-    exact measure_pos_of_far hφ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ v₀
-      (((rsA_one_large_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε.le hη.le θ v₀ hφ.ratio hφ.deriv (t + 1) j₀).eventually_ne
-        hv₀).mono fun R hm => rsA_one_step_ne hη hε hβ₁ hβ₁' θ t _ hj₀ hm)
+    obtain ⟨v₀, hv₀⟩ := hfar j₀ hj₀ hRHS
+    exact measure_pos_of_far hφ hcont hinj hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ v₀
+      (hv₀.mono fun R hm => rsA_one_step_ne hη hε hβ₁ hβ₁' θ t _ hj₀ hm)
+
+/-- The `(t+1)`-th Adam step changes the hidden feature `φ(Z)` on a set of initial rows of positive Gaussian measure
+    exactly when `θ t ≠ 0` or (`β₁ > 0` and some earlier `θ q ≠ 0`) (one hidden layer, any input dimension `d`,
+    batch 1, the same input `x ≠ 0` at every step, 0 ≤ β₂ < 1 with β₁ = 0 if β₂ = 0; positive measure only, possibly
+    exponentially small, no bound uniform in `t`). -/
+theorem adam_moving_event_iff {φ φ' : ℝ → ℝ} {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hφ : TailAct φ φ') (hx : x ≠ 0)
+    (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1)
+    (hβ₁₂ : β₂ = 0 → β₁ = 0) (θ : ℕ → ℝ) (t : ℕ) :
+    0 < stdPi (d + 1) {r | φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) (t + 1) θ r).u x) ≠
+      φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)} ↔ (θ t ≠ 0 ∨ (0 < β₁ ∧ ∃ q < t, θ q ≠ 0)) := by
+  obtain ⟨z₀, hcont, hmono⟩ := hφ.tail
+  refine adam_moving_event_iff_of_far hφ.cont hcont hmono.injOn hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ θ t
+    fun j hj hRHS => ?_
+  obtain ⟨v₀, hv₀⟩ := exists_mLim_ne η θ t (coord_ne_zero hj) hη hβ₁ hβ₁' hβ₂ hβ₂' le_rfl one_ne_zero hRHS
+  exact ⟨v₀, (rsA_one_large_limit hx hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε.le hη.le θ v₀ hφ.ratio hφ.deriv (t + 1) j).eventually_ne
+    hv₀⟩
 
 /-- Momentum-free Adam (`β₁ = 0`): the `(t+1)`-th step changes the hidden feature `φ(Z)` on a set of initial rows of
     positive Gaussian measure exactly when `θ t ≠ 0` (the `β₁ = 0` case of `adam_moving_event_iff`: without momentum
@@ -191,7 +209,8 @@ theorem adam_cumulative_moving_event_iff {φ φ' : ℝ → ℝ} {η ε β₁ β�
     obtain ⟨v₀, hv₀⟩ := exists_zLim_ne θ (c := fun j => x j * (1 / Real.sqrt d)) ⟨j₀, coord_ne_zero hj₀⟩ hη hε
       hβ₁ hβ₁' hβ₂ hβ₂' hθ
     have hβ₁₂ : β₂ = 0 → β₁ = 0 := fun h => absurd h hβ₂.ne'
-    exact measure_pos_of_far hφ hx hη hε hβ₁ hβ₁' hβ₂.le hβ₂' hβ₁₂ θ v₀
+    obtain ⟨z₀, hcont, hmono⟩ := hφ.tail
+    exact measure_pos_of_far hφ.cont hcont hmono.injOn hx hη hε hβ₁ hβ₁' hβ₂.le hβ₂' hβ₁₂ θ v₀
       (((rsA_one_large_displacement hx hβ₁ hβ₁' hβ₂.le hβ₂' hβ₁₂ hε hη.le θ v₀ hφ.ratio hφ.deriv t).eventually_ne
         hv₀).mono fun R h => by
           rw [(rsA_one_large_init φ φ' η ε β₁ β₂ hx θ v₀ R).1]

@@ -276,6 +276,16 @@ namespace TensorEngine
 #print axioms Programs.Training.relu_adam_feature_limit_pos
 #print axioms Programs.Training.silu_adam_feature_limit_pos
 #print axioms Programs.Training.gelu_adam_feature_limit_pos
+#print axioms Programs.Training.adam_moving_event_iff_slow
+#print axioms Programs.Training.slowTail_tanh
+#print axioms Programs.Training.slowTail_sigmoid
+#print axioms Programs.Training.tanh_adam_moving_event_iff
+#print axioms Programs.Training.sigmoid_adam_moving_event_iff
+#print axioms Programs.Training.adam_cumulative_moving_event_of_slope
+#print axioms Programs.Training.adam_moving_meanSquare_pos_iff_slow
+#print axioms Programs.Training.adam_feature_moves_of_rule_slow
+#print axioms Programs.Training.tanh_adam_feature_moves
+#print axioms Programs.Training.sigmoid_adam_feature_moves
 #print axioms Programs.cholRec_cvp_deg
 #print axioms Programs.gs_bilin0
 #print axioms Programs.pivot_zero_of_span

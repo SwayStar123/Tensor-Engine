@@ -16,12 +16,12 @@ namespace TensorEngine.Programs.Training
 
 /-- The limit hidden second-moment EMA after t steps (`rsA`'s `N` is its root). -/
 def nLim2 (η β₁ β₂ : ℝ) (θ : ℕ → ℝ) (x v₀ : ℝ) (t : ℕ) : ℝ :=
-  ∑ s ∈ range t, (1 - β₂) * β₂ ^ (t - 1 - s) * (θ s * vLim η β₁ β₂ θ v₀ s * x) ^ 2
+  ∑ s ∈ range t, (1 - β₂) * β₂ ^ (t - 1 - s) * (θ s * vLim η β₁ β₂ 0 1 θ v₀ s * x) ^ 2
 
 /-- The limit pre-activation displacement after t Adam steps: coordinate j has input weight `c j` (= x_j/√d) and
 the limit moments `mLim`, `nLim2` at x = `c j`, bias-corrected as in `rsA`. -/
 def zLim (η ε β₁ β₂ : ℝ) (θ : ℕ → ℝ) {d : ℕ} (c : Fin d → ℝ) (v₀ : ℝ) (t : ℕ) : ℝ :=
-  ∑ s ∈ range t, ∑ j, c j * -(η * ((mLim η β₁ β₂ θ (c j) v₀ (s + 1) / (1 - β₁ ^ (s + 1))) /
+  ∑ s ∈ range t, ∑ j, c j * -(η * ((mLim η β₁ β₂ 0 1 θ (c j) v₀ (s + 1) / (1 - β₁ ^ (s + 1))) /
     (Real.sqrt (nLim2 η β₁ β₂ θ (c j) v₀ (s + 1)) / Real.sqrt (1 - β₂ ^ (s + 1)) + ε)))
 
 /-- The coordinate weight Σ_j c_j² / (|c_j| y + ε) of a limit step at scalar second-moment root y. -/
@@ -52,32 +52,29 @@ private lemma analyticAt_sqrt {y : ℝ} (hy : 0 < y) : AnalyticAt ℝ Real.sqrt 
   simp only [Real.sqrt_eq_rpow, Real.rpow_def_of_pos hz]
 
 private lemma moments_analyticAt (η β₁ β₂ : ℝ) (θ : ℕ → ℝ) (s : ℕ) (v : ℝ) :
-    AnalyticAt ℝ (fun v => mLim η β₁ β₂ θ 1 v s) v ∧ AnalyticAt ℝ (fun v => nLim2 η β₁ β₂ θ 1 v s) v := by
+    AnalyticAt ℝ (fun v => mLim η β₁ β₂ 0 1 θ 1 v s) v ∧ AnalyticAt ℝ (fun v => nLim2 η β₁ β₂ θ 1 v s) v := by
   unfold mLim nLim2 vLim
   constructor <;> fun_prop
 
 /-- The displacement through the scalar moments (input weight 1). -/
 private lemma zLim_eq (η ε β₁ β₂ : ℝ) (θ : ℕ → ℝ) {d : ℕ} (c : Fin d → ℝ) (v₀ : ℝ) (t : ℕ) :
-    zLim η ε β₁ β₂ θ c v₀ t = ∑ s ∈ range t, -η * (mLim η β₁ β₂ θ 1 v₀ (s + 1) / (1 - β₁ ^ (s + 1))) *
+    zLim η ε β₁ β₂ θ c v₀ t = ∑ s ∈ range t, -η * (mLim η β₁ β₂ 0 1 θ 1 v₀ (s + 1) / (1 - β₁ ^ (s + 1))) *
       kW c ε (Real.sqrt (nLim2 η β₁ β₂ θ 1 v₀ (s + 1)) / Real.sqrt (1 - β₂ ^ (s + 1))) := by
   refine sum_congr rfl fun s _ => ?_
   rw [kW, Finset.mul_sum]
   refine sum_congr rfl fun j _ => ?_
-  have hm : mLim η β₁ β₂ θ (c j) v₀ (s + 1) = c j * mLim η β₁ β₂ θ 1 v₀ (s + 1) := by
-    simp only [mLim, Finset.mul_sum]
-    exact sum_congr rfl fun _ _ => by ring
   have hn : nLim2 η β₁ β₂ θ (c j) v₀ (s + 1) = c j ^ 2 * nLim2 η β₁ β₂ θ 1 v₀ (s + 1) := by
     simp only [nLim2, Finset.mul_sum]
     exact sum_congr rfl fun _ _ => by ring
-  rw [hm, hn, Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq_eq_abs, mul_div_assoc]
+  rw [mLim_mul, hn, Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq_eq_abs, mul_div_assoc]
   ring
 
 /-- If every gradient up to step s has `θ_j Σ_{q<j} tailA_q = 0`, the scalar moments are linear / quadratic in v. -/
 private lemma moments_of_flat {η β₁ β₂ : ℝ} {θ : ℕ → ℝ} {s : ℕ}
-    (h : ∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ θ q = 0) (v : ℝ) :
-    mLim η β₁ β₂ θ 1 v (s + 1) = (1 - β₁) * tailP β₁ θ s * v ∧
+    (h : ∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ 0 1 θ q = 0) (v : ℝ) :
+    mLim η β₁ β₂ 0 1 θ 1 v (s + 1) = (1 - β₁) * tailP β₁ θ s * v ∧
       nLim2 η β₁ β₂ θ 1 v (s + 1) = tailD β₂ θ s * v ^ 2 := by
-  have hg : ∀ j ∈ range (s + 1), θ j * vLim η β₁ β₂ θ v j * 1 = θ j * v := fun j hj => by
+  have hg : ∀ j ∈ range (s + 1), θ j * vLim η β₁ β₂ 0 1 θ v j * 1 = θ j * v := fun j hj => by
     rw [vLim]
     linear_combination -η * h j (Nat.lt_succ_iff.1 (mem_range.1 hj))
   constructor
@@ -88,15 +85,15 @@ private lemma moments_of_flat {η β₁ β₂ : ℝ} {θ : ℕ → ℝ} {s : ℕ
 
 /-- Otherwise the scalar second moment is positive at v = 0. -/
 private lemma nLim2_zero_pos {η β₁ β₂ : ℝ} {θ : ℕ → ℝ} {s : ℕ} (hη : 0 < η) (h₂ : 0 < β₂) (h₂' : β₂ < 1)
-    (h : ¬∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ θ q = 0) : 0 < nLim2 η β₁ β₂ θ 1 0 (s + 1) := by
+    (h : ¬∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ 0 1 θ q = 0) : 0 < nLim2 η β₁ β₂ θ 1 0 (s + 1) := by
   push Not at h
   obtain ⟨j, hj, hne⟩ := h
-  have hθ : θ j * vLim η β₁ β₂ θ 0 j * 1 ≠ 0 := by
-    rw [vLim, show θ j * (0 - η * ∑ q ∈ range j, tailA β₁ β₂ θ q) * 1 =
-      -η * (θ j * ∑ q ∈ range j, tailA β₁ β₂ θ q) by ring]
+  have hθ : θ j * vLim η β₁ β₂ 0 1 θ 0 j * 1 ≠ 0 := by
+    rw [vLim, show θ j * (0 - η * ∑ q ∈ range j, tailA β₁ β₂ 0 1 θ q) * 1 =
+      -η * (θ j * ∑ q ∈ range j, tailA β₁ β₂ 0 1 θ q) by ring]
     exact mul_ne_zero (neg_ne_zero.2 hη.ne') hne
   refine lt_of_lt_of_le ?_ (single_le_sum (f := fun i => (1 - β₂) * β₂ ^ (s + 1 - 1 - i) *
-    (θ i * vLim η β₁ β₂ θ 0 i * 1) ^ 2) (fun i _ => by have := sub_pos.2 h₂'; positivity)
+    (θ i * vLim η β₁ β₂ 0 1 θ 0 i * 1) ^ 2) (fun i _ => by have := sub_pos.2 h₂'; positivity)
     (mem_range.2 (Nat.lt_succ_of_le hj)))
   exact mul_pos (mul_pos (sub_pos.2 h₂') (pow_pos h₂ _)) (pow_pos (abs_pos.2 hθ) 2 |>.trans_eq (sq_abs _))
 
@@ -114,20 +111,20 @@ private lemma theta_mul_tailP_nonneg {β₁ : ℝ} {θ : ℕ → ℝ} {p q : ℕ
 
 /-- `tailA` is `tailP` times a factor. -/
 private lemma tailA_eq_mul (β₁ β₂ : ℝ) (θ : ℕ → ℝ) (q : ℕ) :
-    tailA β₁ β₂ θ q = tailP β₁ θ q *
+    tailA β₁ β₂ 0 1 θ q = tailP β₁ θ q *
       ((1 - β₁) / (1 - β₁ ^ (q + 1)) / (Real.sqrt (tailD β₂ θ q) / Real.sqrt (1 - β₂ ^ (q + 1)))) := by
-  unfold tailA
+  simp only [tailA, abs_one, one_mul, add_zero]
   ring
 
 /-- Before the second nonzero gradient after the first one p, the summed tail direction has the sign of θ p. -/
 private lemma theta_mul_tailSum_pos {β₁ β₂ : ℝ} {θ : ℕ → ℝ} {p m : ℕ} (h₁ : 0 ≤ β₁) (h₁' : β₁ < 1) (h₂ : 0 ≤ β₂)
     (h₂' : β₂ < 1) (hp : θ p ≠ 0) (hpre : ∀ j < p, θ j = 0) (h : ∀ j < m, j ≠ p → θ j = 0) (hm : p < m) :
-    0 < θ p * ∑ q ∈ range m, tailA β₁ β₂ θ q := by
+    0 < θ p * ∑ q ∈ range m, tailA β₁ β₂ 0 1 θ q := by
   rw [Finset.mul_sum]
-  have hpos : 0 < θ p * tailA β₁ β₂ θ p := by
-    have := tailA_mul_tailP_pos θ h₁ h₁' h₂ h₂' hp hpre
-    rwa [tailP_of_prefix_zero β₁ θ hpre, mul_comm] at this
-  refine lt_of_lt_of_le hpos (single_le_sum (f := fun q => θ p * tailA β₁ β₂ θ q) (fun q hq => ?_)
+  have hpos : 0 < θ p * tailA β₁ β₂ 0 1 θ p := by
+    have := tailA_mul_tailP_pos θ h₁ h₁' h₂ h₂' le_rfl one_ne_zero hp hpre
+    rwa [one_mul, tailP_of_prefix_zero β₁ θ hpre, mul_comm] at this
+  refine lt_of_lt_of_le hpos (single_le_sum (f := fun q => θ p * tailA β₁ β₂ 0 1 θ q) (fun q hq => ?_)
     (mem_range.2 hm))
   have hb : 0 ≤ 1 - β₁ ^ (q + 1) := sub_nonneg.2 (pow_le_one₀ h₁ h₁'.le)
   rw [tailA_eq_mul, ← mul_assoc]
@@ -137,7 +134,7 @@ private lemma theta_mul_tailSum_pos {β₁ β₂ : ℝ} {θ : ℕ → ℝ} {p m 
 /-- A step all of whose gradients have `θ_j Σ_{q<j} tailA_q = 0` has seen no nonzero θ except the first one p. -/
 private lemma eq_zero_of_flat {β₁ β₂ : ℝ} {θ : ℕ → ℝ} {p s : ℕ} (h₁ : 0 ≤ β₁) (h₁' : β₁ < 1) (h₂ : 0 ≤ β₂)
     (h₂' : β₂ < 1) (hp : θ p ≠ 0) (hpre : ∀ j < p, θ j = 0)
-    (h : ∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ θ q = 0) : ∀ j ≤ s, j ≠ p → θ j = 0 := by
+    (h : ∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ 0 1 θ q = 0) : ∀ j ≤ s, j ≠ p → θ j = 0 := by
   intro j
   induction j using Nat.strong_induction_on with
   | _ j ih =>
@@ -164,10 +161,10 @@ theorem exists_zLim_ne {η ε β₁ β₂ : ℝ} (θ : ℕ → ℝ) {d : ℕ} {c
   have hp : θ p ≠ 0 := Nat.find_spec hex
   have hpre : ∀ j < p, θ j = 0 := fun j hj => not_not.1 (Nat.find_min hex hj)
   have hpt : p < t := let ⟨_, hq, hne⟩ := hθ; lt_of_le_of_lt (Nat.find_min' hex hne) hq
-  set flat := fun s => ∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ θ q = 0
+  set flat := fun s => ∀ j ≤ s, θ j * ∑ q ∈ range j, tailA β₁ β₂ 0 1 θ q = 0
   set a := fun s : ℕ => (1 - β₁) * tailP β₁ θ s / (1 - β₁ ^ (s + 1))
   set b := fun s : ℕ => Real.sqrt (tailD β₂ θ s) / Real.sqrt (1 - β₂ ^ (s + 1))
-  set g := fun s v => -η * (mLim η β₁ β₂ θ 1 v (s + 1) / (1 - β₁ ^ (s + 1))) *
+  set g := fun s v => -η * (mLim η β₁ β₂ 0 1 θ 1 v (s + 1) / (1 - β₁ ^ (s + 1))) *
     kW c ε (Real.sqrt (nLim2 η β₁ β₂ θ 1 v (s + 1)) / Real.sqrt (1 - β₂ ^ (s + 1)))
   -- Fp: the flat terms continued analytically through v = 0 from the right
   set Fp := fun v => ∑ s ∈ range t, if flat s then -η * (a s * v) * kW c ε (b s * v) else g s v
@@ -264,7 +261,7 @@ theorem exists_zLim_ne {η ε β₁ β₂ : ℝ} (θ : ℕ → ℝ) {d : ℕ} {c
 theorem zLim_eq_zero (η ε β₁ β₂ : ℝ) {θ : ℕ → ℝ} {d : ℕ} (c : Fin d → ℝ) (v₀ : ℝ) {t : ℕ}
     (h : ∀ q < t, θ q = 0) : zLim η ε β₁ β₂ θ c v₀ t = 0 := by
   refine sum_eq_zero fun s hs => sum_eq_zero fun j _ => ?_
-  have : mLim η β₁ β₂ θ (c j) v₀ (s + 1) = 0 := sum_eq_zero fun i hi => by
+  have : mLim η β₁ β₂ 0 1 θ (c j) v₀ (s + 1) = 0 := sum_eq_zero fun i hi => by
     rw [h i (by have := mem_range.1 hs; have := mem_range.1 hi; omega)]
     ring
   simp [this]
