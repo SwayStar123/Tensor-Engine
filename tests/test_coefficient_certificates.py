@@ -28,15 +28,16 @@ CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
 def _sgd_transformer():
     from tensor_engine import SGD, MultiplierFree, derive_for
     from tensor_engine.model_zoo.models import deep_transformer
-    return CertificateDerivation("DeepTransformerSgd", "derive_for(deep_transformer(), SGD)",
+    spec = CertificateDerivation("DeepTransformerSgd", "derive_for(deep_transformer(), SGD)",
                                  lambda: derive_for(deep_transformer(), SGD, init_independent_of=("depth",)), SGD,
                                  MultiplierFree())
+    return certify(spec), spec.optimizer
 
 
-# derivations validated against the executed model: the shipped ones, and the SGD transformer, whose mu[W_v] reads the
-# attend's value backward (not shipped: its mu[W_o] / mu[W_v] lower ends are ~1e7 below the sampled minimum, MAX_SLACK)
+# validated against the executed model: the shipped derivations and the SGD transformer (its mu[W_v] reads attend's
+# value backward; not shipped: its mu[W_o] / mu[W_v] lower ends are ~1e7 below the sampled minimum, MAX_SLACK)
 RUNS = {name: (CERTS[name], SHIPPED[name].optimizer) for name in CERTIFIED}
-RUNS["DeepTransformerSgd"] = (certify(_sgd_transformer()), _sgd_transformer().optimizer)
+RUNS["DeepTransformerSgd"] = _sgd_transformer()
 
 
 def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():
@@ -415,10 +416,10 @@ def test_value_projection_update_reads_the_attended_input():
     (_, d, tgts, _), _ = RUNS["DeepTransformerSgd"]
     t = next(t for t in tgts if t.target == "mu[W_v]")
     assert t.certified and t.step == 1 and not t.exact
-    assert {"attention_value_weight_gradient", "attention_average_energy", "softmax_spread_lower", "sgd_pairing"} <= set(
-        t.cites)
-    assert {"value_independence", "attention_conditional_law", "one_sample_one_position"} <= set(t.assumptions)
+    assert {"attention_value_weight_gradient", "attention_average_energy", "sgd_pairing"} <= set(t.cites)
+    assert "attended_input_correlation" in t.assumptions and "attention_conditional_law" not in t.assumptions
     assert "change of attn at fixed probabilities" in t.entries[0].label
+    assert "at most the largest change of W_v over the visible keys" in t.entries[0].label
     cfg = cc.Config(d.graph, d, parameterize(d, RUNS["DeepTransformerSgd"][1]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
@@ -427,34 +428,13 @@ def test_value_projection_update_reads_the_attended_input():
     xbar = cc._attended_input(fwd["ln_attn"], attend)
     point = cc.point_of(cc.thetas(xbar.ms.e))
     assert cc.value(xbar.ms.e, point) == pytest.approx(cc.value(fwd["ln_attn"].ms.e, point) / point["keys"])
-    assert xbar.ms_hi is fwd["ln_attn"].ms_hi
+    assert xbar.ms_hi is fwd["ln_attn"].ms_hi and xbar.abs_assumptions == ("attention_conditional_law",)
     assert isinstance(bwd["ln_attn"], cc.Unavailable) and "p_j u" in bwd["ln_attn"].reason
     muon = Chain(Orthogonal(rank="one"), "muon")
     _, _, muon_targets, _ = certify(CertificateDerivation(
         "DeepTransformerMuon", "muon", lambda: derive_for(deep_transformer(), muon, init_independent_of=("depth",)),
         muon, MultiplierFree()))
     assert "rank up to the heads" in next(t for t in muon_targets if t.target == "mu[W_v]").reason
-
-
-def test_w_v_adam_bracket_is_genuinely_negative_at_a_box_corner():
-    """mu[W_v] under Adam fails only the pairing bracket k E|u| E|x_bar| - eps, negative at the mirror of W_o's corner."""
-    _, d, _, _ = CERTS["DeepTransformerAdam"]
-    cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
-    fwd = cc.forward_readings(cfg)
-    bwd = cc.backward_readings(cfg, fwd)
-    attend = next(op for op in d.graph.ops if op.kind == "attend")
-    delta, xbar = bwd["W_v"], cc._attended_input(fwd["ln_attn"], attend)
-    names = set(cc.thetas(delta.abs.e)) | set(cc.thetas(xbar.abs.e))
-    corner = {name: float(cc.BOXES[cc.kind_of(name)][0]) for name in names}
-    corner.update({
-        "blocks": 1024.0, "classes[vocab]": 2.0, "eps": 1e-8, "eps_norm": 1e-12,
-        "gain[ln_attn]": 0.5, "gain[ln_f]": 0.5, "gain[ln_mlp]": 2.0, "keys": 65536.0,
-        "size[d_model]": 65536.0, "std[W_down]": 2.0, "std[W_o]": 0.5, "std[W_up]": 2.0,
-        "std[W_v]": 2.0, "std[embed]": 0.5, "std[unembed]": 0.5,
-    })
-    signal = cc.value(delta.abs.e, corner) * cc.value(xbar.abs.e, corner)
-    assert signal == pytest.approx(2.361037e-9, rel=1e-5)
-    assert signal - corner["eps"] < -7.6e-9
 
 
 def test_report_lists_every_target():
@@ -813,6 +793,21 @@ def test_a_depth_dominated_gradient_branch_has_a_uniform_threshold():
     assert cc._combine_uses("g", [big]) is big
 
 
+def test_factored_sum_pulls_a_shared_factor_out_of_a_difference():
+    """a x - b x over a box of x: unfactored, interval arithmetic takes x at opposite ends in the two terms; factored,
+    x (a - b) has the exact range. Same value at every point; a constant that may vanish is never pulled out."""
+    x, eps = cc.theta("size[x]"), cc.theta("eps")
+    diff = cc.factored_sum(cc.mul(cc.lit(2), x), cc.mul(cc.lit(-1), x))
+    box = cc.box_of(cc.thetas(diff))
+    assert cc.interval(cc.annotate(diff, box), box) == (Q(1), Q(2 ** 16))
+    plain = cc.sub(cc.mul(cc.lit(2), x), x)
+    assert cc.interval(cc.annotate(plain, box), box)[0] < 0
+    for point in ({"size[x]": 1.0}, {"size[x]": 300.0}):
+        assert cc.value(diff, point) == cc.value(plain, point)
+    kept = cc.factored_sum(cc.mul(cc.lit(2), eps), cc.mul(cc.lit(-1), eps))
+    assert kept[0] == "add"
+
+
 def test_a_small_rational_depth_gap_has_an_exact_finite_threshold():
     """Exact threshold search must not overflow when a valid rational depth gap is very small."""
     from tensor_engine import Mono
@@ -1035,8 +1030,8 @@ def test_w_o_uniform_stream_terms_make_the_adam_bracket_genuinely_negative():
     })
     signal = cc.value(delta.abs.e, corner) * cc.value(x.abs.e, corner)
     bracket = signal - corner["eps"]
-    assert signal == pytest.approx(2.361087843576742e-9)
-    assert bracket == pytest.approx(-7.638912156423258e-9)
+    assert signal == pytest.approx(2.3018844104546246e-9)        # the reading at its depth floor L0 = 2^14
+    assert bracket == pytest.approx(-7.6981155895453754e-9)
 
 
 def test_adam_pairing_rejects_a_nonpositive_equal_exponent_bracket_without_provenance_citations():

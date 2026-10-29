@@ -8,10 +8,10 @@ open TensorEngine.Coefficients
 
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
-    value_independence: values at different attended keys are uncorrelated at init; the averaged input of a value projection needs only that its inputs at different keys have normalised inner products with a nonnegative limit (c / n -> 0 in `attention_average_energy`; uncorrelated or repeated tokens)
+    value_independence: values at different attended keys are uncorrelated at init
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
     gradient_independence: backward weights independent of the forward ones (exact at init)
-    one_sample_one_position: one sample and one loss position: each weight's gradient is rank one, except a linear producing an attend's values: one rank-one term k u x_bar_h^T per probability row h of the loss position's query (`attention_value_weight_gradient`)
+    one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A
     readout_mean_lower_bound: ms(T) >= (E T)^2 (Jensen), E T_i = n E[W_ij G_j] by exchangeability over the n units in the width limit; equality when the incoherent part n s^2 E G^2 vanishes
     readout_term_noncancellation: the certified term is the source-only change (the bias / gain update alone) rotated through W(0), not the total change of the readout's input; its non-cancellation against the other changes (Dshared[h1], weight updates) is NOT certified
@@ -22,10 +22,10 @@ open TensorEngine.Coefficients
     mu[ln_attn]: gradient of ln_attn: gradient of ln_attn: a sum over 3 uses (no reading): backward through W_v: its gradient is p_j u over the keys of attn, whose per-key law needs the law of the probabilities p
     mu[W_q]: gradient of W_q: backward through attn: the gradient of the attention probabilities is not read: the softmax backward of Theta(1) scores has no closed-form reading here (the score gradient's joint law with the keys and queries)
     mu[W_k]: gradient of W_k: backward through attn: the gradient of the attention probabilities is not read: the softmax backward of Theta(1) scores has no closed-form reading here (the score gradient's joint law with the keys and queries)
-    mu[W_v]: W_v: Adam pairing bracket is not positive over the constants box ((Fraction(-1158289075895026944628247, 119407424000000000000000000000000), Fraction(16567423301359161, 886226830000000)))
+    mu[W_v]: W_v: Adam pairing bracket is not positive over the constants box ((Fraction(-21297252952727269511743067, 2268741056000000000000000000000000), Fraction(16567407745009891, 886226830000000)))
     mu[q_norm]: gradient of q_norm: backward through attn: the gradient of the attention probabilities is not read: the softmax backward of Theta(1) scores has no closed-form reading here (the score gradient's joint law with the keys and queries)
     mu[k_norm]: gradient of k_norm: backward through attn: the gradient of the attention probabilities is not read: the softmax backward of Theta(1) scores has no closed-form reading here (the score gradient's joint law with the keys and queries)
-    mu[W_o]: W_o: Adam pairing bracket is not positive over the constants box ((Fraction(-109500076557125437607018595970651666789255483, 12685825369385298976299417600000000000000000000000000), Fraction(461780499774585685159892435184683891588531, 24701624728775214172942192259691690000000)))
+    mu[W_o]: W_o: Adam pairing bracket is not positive over the constants box ((Fraction(-60756926331367108944275793034722896767403, 6342912684692649488149708800000000000000000000000), Fraction(461779957751210166408021691443212866103, 24701624728775214172942192259691690000)))
     alpha[res_attn]: multiplier: binds through requirement row 'branches of res_attn summed over depth stay within the stream's scale at init'; stream row 'change of stream stream' (depth coherence policy)
     alpha[res_mlp]: multiplier: binds through requirement row 'branches of res_mlp summed over depth stay within the stream's scale at init'; stream row 'change of stream stream' (depth coherence policy)
 -/

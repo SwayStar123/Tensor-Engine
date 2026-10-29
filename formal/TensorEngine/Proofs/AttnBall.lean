@@ -136,9 +136,9 @@ theorem attention_average_energy_identity_holds : attention_average_energy_ident
       rw [hones, hw, one_pow] at hcs
       rw [div_le_iff₀ hK]; nlinarith
     have hp2 : 0 ≤ ∑ j, p j ^ 2 := Finset.sum_nonneg fun _ _ => sq_nonneg _
-    have : m / (((q : ℕ) : ℝ) + 1) ≤ m * ∑ j, p j ^ 2 := by
-      calc m / (((q : ℕ) : ℝ) + 1) = m * (1 / (((q : ℕ) : ℝ) + 1)) := by ring
-        _ ≤ _ := mul_le_mul_of_nonneg_left hspread hm
+    have : (m + c) / (((q : ℕ) : ℝ) + 1) ≤ (m + c) * ∑ j, p j ^ 2 := by
+      calc (m + c) / (((q : ℕ) : ℝ) + 1) = (m + c) * (1 / (((q : ℕ) : ℝ) + 1)) := by ring
+        _ ≤ _ := mul_le_mul_of_nonneg_left hspread (by linarith)
     nlinarith
   · intro hM
     have hj : ∀ i, xbar i ^ 2 ≤ ∑ j, p j * y j i ^ 2 := by

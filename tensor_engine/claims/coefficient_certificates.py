@@ -59,9 +59,11 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k). A linear producing an
 attend's values has G = k u x_bar_h^T on the rows of probability row h, x_bar_h = sum_j p_hj x_j
 (`attention_value_weight_gradient`); every bound below holds with x read as x_bar (`_attended_input`: ms(x_bar) in
-[ms(x) / K, ms_hi(x)] for any probabilities, uniformly over h; `attention_average_energy`), the change tested being
-the attend output's at fixed probabilities, k dW x_bar_h (by the same claim's Jensen half at most the largest change of
-the linear's output over the visible keys); Muon only with one probability row (else G has rank up to the heads):
+[ms(x) / K, ms_hi(x)] for any probabilities when the inputs at different visible keys have normalised inner products
+with a nonnegative limit, uniformly over h; `attention_average_energy`). The change tested is the attend output's at
+fixed probabilities, k dW x_bar_h; by the same claim's Jensen half it is at most the largest change of the linear's
+output over the visible keys, so that output reaches Theta(1) at some visible key. Muon only with one probability row
+(else G has rank up to the heads):
 
 * SGD (`sgd_pairing`, `first_step_descent`): the change k dW x = -eta k^2 delta |x|^2, so C = eta^2 k^4 ms(delta)
   (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta).
@@ -324,6 +326,25 @@ def add(a: Expr, b: Expr) -> Expr:
     if b == lit(0):
         return a
     return ("add", a, b)
+
+
+def factored_sum(*terms: Expr) -> Expr:
+    """The sum of the terms with the factors they all share (equal powers of a positive constant or atom) pulled out
+    once: c (a / c + b / c) = a + b for c > 0, so interval arithmetic no longer evaluates a shared factor at different
+    ends of its box in different terms (the dependency problem across a difference)."""
+    parts = []
+    for t in terms:
+        coef, powers = [Fraction(1)], {}
+        _factors(t, Fraction(1), coef, powers)
+        parts.append(powers)
+    common = {e: p for e, p in parts[0].items()
+              if p != 0 and all(q.get(e) == p for q in parts[1:]) and not _may_vanish(e) and _positive(e)}
+    c = mul(*(_power(e, p) for e, p in sorted(common.items(), key=lambda kv: repr(kv[0])))) if common else ONE_E
+    rest = [mul(t, inv(c)) for t in terms] if common else list(terms)
+    out = rest[0]
+    for t in rest[1:]:
+        out = add(out, t)
+    return mul(c, out) if common else out
 
 
 def neg(a: Expr) -> Expr:
@@ -744,7 +765,8 @@ class Reading:
     (None: unknown), the law of a coordinate, and the claims / assumptions the reading rests on. Law "gaussian" means a
     CENTRED Gaussian coordinate (every producer of it: a random linear map's output, a norm or attention average of
     centred Gaussians, a residual sum whose summands all are; the silu / gelu readings need the centring).
-    ``abs_cites``: further claims only the mean-|.| reading ``abs`` rests on (cited where it is used: Adam)."""
+    ``abs_cites`` / ``abs_assumptions``: further claims / assumptions only the mean-|.| reading ``abs`` rests on (cited
+    where it is used: Adam)."""
     ms: Q
     ms_hi: Q | None
     abs: Q | None
@@ -758,6 +780,7 @@ class Reading:
     centred_in: frozenset[str] = frozenset()  # weights whose sole occurrence is the final backward multiplication
     occurrences: tuple[str, ...] = ()         # parameter occurrences in forward Jacobians and backward values
     key_average: "Op | None" = None           # an attend op: the gradient at its key j is p_j times this reading
+    abs_assumptions: tuple[str, ...] = ()
 
     @property
     def nonzero(self) -> "Q":
@@ -1279,7 +1302,7 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
             error = errors[0]
             for term in errors[1:]:
                 error = Q(add(error.e, term.e), error.x)
-            side = Q(sub(r.ms.sqrt().e, error.e), r.ms.sqrt().x)
+            side = Q(factored_sum(r.ms.sqrt().e, *(neg(term.e) for term in errors)), r.ms.sqrt().x)
             bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
             return bound is not None and bound[0] > 0, errors, error, side
 
@@ -1411,13 +1434,15 @@ def _norm_input_reading(x):
 
 def _attended_input(x: Reading, attend: Op) -> Reading:
     """The reading of x_bar_h = sum_j p_hj x_j over the K visible keys of an attend's query row, x the input of the
-    linear producing its values: K ms(x_bar_h) >= ms(x) for any probabilities when the inputs at different keys are
-    uncorrelated and ms(x_bar_h) <= ms_hi(x) (`attention_average_energy`, `softmax_spread_lower`; uniform over h, the
-    inputs being shared by every probability row); a centred Gaussian coordinate under `attention_conditional_law`."""
+    linear producing its values: ms(x) / K <= ms(x_bar_h) <= ms_hi(x) for any probabilities, uniformly over h
+    (`attention_average_energy` under `attended_input_correlation`); its centred Gaussian law, so E|x_bar|, only under
+    `attention_conditional_law`."""
     keys = Q(theta("keys"), attend.attrs["keys"])
-    return _reading(x.ms * keys.inv(), x.ms_hi, "gaussian" if x.law == "gaussian" else "other",
-                    x.cites + ("attention_average_energy", "softmax_spread_lower"),
-                    x.assumptions + ("value_independence", "attention_conditional_law"))
+    gaussian = x.law == "gaussian"
+    reading = _reading(x.ms * keys.inv(), x.ms_hi, "gaussian" if gaussian else "other",
+                       x.cites + ("attention_average_energy",), x.assumptions + ("attended_input_correlation",))
+    reading.abs_assumptions = ("attention_conditional_law",) if gaussian else ()
+    return reading
 
 
 def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q):
@@ -1499,6 +1524,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
                               bracket.e, side=True))
         exact = False
         cites += delta.abs_cites + (() if x is None else x.abs_cites) + ("first_step_descent", "adam_first_step_pairing")
+        assumptions += delta.abs_assumptions + (() if x is None else x.abs_assumptions)
     elif kind == "muon" and op.kind == "linear" and attend is not None and attend.inputs[0].dims:
         t.reason = (f"{p}: Muon on the gradient of the values of {attend.output.name}: a sum of one rank-one term per "
                     "probability row (rank up to the heads), not the rank-one gradient of the Newton-Schulz reading")
@@ -1527,7 +1553,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             "norm": f"change of {op.output.name} = k dg * x_hat"}[op.kind]
     if attend is not None and op.kind == "linear":
         what = (f"change of {attend.output.name} at fixed probabilities = k dW x_bar, x_bar = sum_j p_j "
-                f"{op.inputs[0].name}_j over the K visible keys")
+                f"{op.inputs[0].name}_j; at most the largest change of {op.output.name} over the visible keys")
     t.entries = [Entry(f"{t.target}: ms({what}) at step 1, {'exact' if exact else 'lower bound'}", coef.e)] + side
     t.exact, t.cites, t.assumptions = exact, _unique(cites), _unique(assumptions + ("one_sample_one_position",))
 
@@ -1614,17 +1640,12 @@ ASSUMPTION_TEXT = {
                                        "B = W^T g use a centred sign-symmetric Gaussian weight W absent from A and "
                                        "g, so conditioning on (A, g) gives both identities",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
-    "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one, except a "
-                               "linear producing an attend's values: one rank-one term k u x_bar_h^T per probability "
-                               "row h of the loss position's query (`attention_value_weight_gradient`)",
-    "value_independence": "values at different attended keys are uncorrelated at init; the averaged input of a value "
-                          "projection needs only that its inputs at different keys have normalised inner products with "
-                          "a nonnegative limit (c / n -> 0 in `attention_average_energy`; uncorrelated or repeated tokens)",
-    "attention_conditional_law": "given the query row's attention probabilities (functions of finitely many projections "
-                                 "of the attended inputs), the coordinates of the inputs x_j at the K visible keys are "
-                                 "iid across coordinates and centred Gaussian (width limit, as gp_limit), so x_bar_h = "
-                                 "sum_j p_hj x_j has centred Gaussian coordinates, uniformly over the probability rows h "
-                                 "(E|x_bar| = sqrt(2 ms(x_bar) / pi)); not proved",
+    "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
+    "value_independence": "values at different attended keys are uncorrelated at init",
+    "attended_input_correlation": "a value projection's inputs at different visible keys have normalised inner "
+                                  "products with a nonnegative limit (c / n -> 0 in `attention_average_energy`)",
+    "attention_conditional_law": "given the probabilities, the inputs' coordinates at the visible keys are iid centred "
+                                 "Gaussian across coordinates, uniformly over heads: E|x_bar| = sqrt(2 ms(x_bar) / pi)",
     "qk_independence": "the operands' enclosures bound the second moment of the query row and of the key row GIVEN the "
                        "block's input, for every input (not only on average), and each row's second-moment matrix given "
                        "the input is a multiple of the identity (query) / has the stated trace (key): the hypotheses of "
@@ -1860,6 +1881,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                     gaussian_abs=C(2).sqrt() * Q(inv(sqrt(PI))))
                 cites = cites + ("act_gaussian_brackets", ACTIVATION_DERIVATIVE_SUPS.name)
                 cites = cites + ("shift_monotone_pointwise", "shift_monotone_expectation")
+        assumptions = assumptions + u.abs_assumptions
         cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (
             ("adam_step_lower",) if chain == [] or taylor else ("adam_step_half",))
     else:
