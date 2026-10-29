@@ -7,6 +7,7 @@ claims are enforced (`Read.enforced`).
 """
 from __future__ import annotations
 
+import functools
 from dataclasses import replace
 from fractions import Fraction
 
@@ -535,16 +536,23 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
     assert d.regimes()[read] == "unknown"
 
 
+@functools.cache
+def _mhc_derivation(optimizer):
+    """The mHC conformance graph's derivation, once per optimizer (it holds its graph); the tests only read it."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    return derive_for(conformance_graph(), optimizer)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 @pytest.mark.parametrize("step", [1, 10, 40])
 def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
     """The shipped trained read (the larger forward/change RMS) must have the engine's depth exponent."""
     import numpy as np
-    from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.validate import measure
-    g, ratios = conformance_graph(), (1, 2, 4, 8)
-    d = derive_for(g, optimizer)
+    ratios = (1, 2, 4, 8)
+    d = _mhc_derivation(optimizer)
+    g = d.graph
     assert _rays(d)[("B", "S_res")] == "unknown" and _rays(d)[("A", "S_pre")] is None
     _, _, data = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
                          batch=2, seq=4, seeds=3, step=step, init_independent_of=(), derivation=d)
