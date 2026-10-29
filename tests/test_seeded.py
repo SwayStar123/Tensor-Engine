@@ -128,5 +128,6 @@ def test_escape_scaling():
     scaling = escape_scaling(Mono.of(depth=Fraction(-1, 2)), Mono.of(width=Fraction(1, 2)))
     assert scaling.steps == Mono.of(depth=Fraction(1, 2))
     assert scaling.seed == Mono.of(width=Fraction(1, 2))
+    assert [item.name for item in scaling.stated] == ["product-pair saddle", "uniform rounding position"]
     with pytest.raises(ValueError, match="grows along width"):
         escape_scaling(Mono.of(width=1), Mono())

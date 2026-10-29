@@ -18,7 +18,7 @@ from .solve import Derivation, _sweep
 ROUNDING_POSITION = Stated(
     "uniform rounding position",
     "Each rounded result sits uniformly within its rounding interval, its significand is log-uniform (Benford), and "
-    "the errors of different operations and of two summation orders are independent.",
+    "the errors of different operations are independent (for two summation orders an upper estimate).",
 )
 PRODUCT_PAIR = Stated(
     "product-pair saddle",
@@ -112,6 +112,7 @@ class EscapeScaling:
     """t ~ steps * (ln(c / s0) - sum_a seed_a ln a) / lambda0: ``steps`` is 1 / x where the coupling vanishes."""
     steps: Mono
     seed: Mono
+    stated: tuple[Stated, ...] = (PRODUCT_PAIR, ROUNDING_POSITION)
 
 
 def escape_scaling(pair_coupling: Mono, seed: Mono) -> EscapeScaling:
