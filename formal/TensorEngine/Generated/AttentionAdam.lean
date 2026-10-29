@@ -209,7 +209,7 @@ def attention_adam_step2_pivots_identity : Prop :=
     ¬ Programs.AttentionAdam.Prog.StructRel c 2 p (Programs.AttentionAdam.Prog.mStar c T (Programs.AttentionAdam.Prog.Ostar c T)) →
     Programs.AttentionAdam.Prog.pPiv c T (Programs.AttentionAdam.Prog.idx (.fo 2 p : Programs.AttentionAdam.Prog.Slot S d))
 
-/-- Probabilistic. After two Adam steps, for every S ≥ 1, d and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, η ≠ 0, 0 ≤ β₁ < 1, β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0, ⟨x_0, k_0⟩ ≠ 0 and k_1 ≠ 0 (all at the limit moments `Prog.mStar`), and for each position p ≠ 0 `Prog.StructRel c 2 p` false at the limit moments or true at every moment vector near them, the executed outputs, scores and attention weights after t ≤ 2 steps and attendBackP for t < 2 of `attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) to `Prog.momLim` (the attention weights to the causal softmax of the limit scores). Open: configurations where `StructRel` holds at the limit moments but on no neighbourhood. First conjunct, a satisfiability case only, one `attention_adam_pos0_limit` already covers: the hypotheses hold at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss with label 1 at position 0 and no loss elsewhere, η = 1, β = (0.9, 0.999), ε = 10⁻³.
+/-- Probabilistic. After two Adam steps, for every S ≥ 1, d and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens, η ≠ 0, 0 ≤ β₁ < 1, β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0, ⟨x_0, k_0⟩ ≠ 0 and k_1 ≠ 0 (all at the limit moments `Prog.mStar`), and for each position p ≠ 0 `Prog.StructRel c 2 p` false at the limit moments or true at every moment vector near them, the executed outputs, scores and attention weights after t ≤ 2 steps and attendBackP for t < 2 of `attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) to `Prog.momLim` (the attention weights to the causal softmax of the limit scores). Open: configurations where `StructRel` holds at the limit moments but on no neighbourhood. First conjunct, a satisfiability case only, one `attention_adam_pos0_limit` already covers: the hypotheses hold at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss with label 1 at position 0 and no loss elsewhere, η = 1, β = (0.9, 0.999), ε = 10⁻³. A case with loss at every position is `attention_adam_step2_witness`.
     Used by: instance of `attention_adam_limit` (T = 2, every S, every loss); satisfiability witness. -/
 def attention_adam_step2_limit_identity : Prop :=
   (∀ (S : ℕ) [NeZero S], ∃ c : Programs.AttentionAdam.Prog.Cfg S S, Programs.AttentionAdam.Prog.Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧
@@ -226,6 +226,26 @@ def attention_adam_step2_limit_identity : Prop :=
     (∀ p : Fin S, p ≠ 0 → ¬ Programs.AttentionAdam.Prog.StructRel c 2 p (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)) ∨
       ∀ᶠ m in nhds (Programs.AttentionAdam.Prog.mStar c 2 (Programs.AttentionAdam.Prog.Ostar c 2)), Programs.AttentionAdam.Prog.StructRel c 2 p m) →
     ∀ t ≤ 2,
+      (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p) (Programs.AttentionAdam.Prog.momLim c 2 (.fm t p))) ∧
+      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q) (Programs.AttentionAdam.Prog.momLim c 2 (.sc t p q))) ∧
+      (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q)
+        (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.Prog.momLim c 2 (.sc t p k)) q)) ∧
+      (t < 2 → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
+          (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p q) (Programs.AttentionAdam.Prog.momLim c 2 (.dp t p q)))
+
+/-- Probabilistic. First conjunct, for every S ≥ 1, d, T ≥ 1 and every Lipschitz loss, under `Prog.Reg`, linearly independent tokens and 0 ≤ β₁ < 1: the step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩ (k_0 as in `attention_adam_step1_limit`). f*_10 = E[v_1 Y_10] is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n through the step-0 transposed use of W_O, the step-1 W_O event at position 0 and the step-0 readout update (`Prog.out10_sign`). Second conjunct, the T = 2 instance of `attention_adam_step2_limit` with loss at every position: S = d = 2, the standard-basis tokens, ℓ'_0(f) = f − 1 (squared loss with target 1), ℓ'_1 ≡ 1 (linear loss), η = 1, β = (0.9, 0.999), ε = 10⁻³. There ⟨x_0, k_0⟩ = −P_0,11 ≠ 0 (f*_00 = 0), so f*_10 ≠ 0, the step-2 determinant P_2,11 (f*_00 P_1,11 − f*_10 P_0,11) of `Prog.limits_step2_det` is nonzero, and the executed outputs, scores and attention weights after t ≤ 2 steps and attendBackP for t < 2 of `attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) to `Prog.momLim` (the attention weights to the causal softmax of the limit scores).
+    Used by: the satisfiability witness of `attention_adam_step2_limit` with loss at every position. -/
+def attention_adam_step2_witness_identity : Prop :=
+  (∀ {S d : ℕ} [NeZero S] (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
+    c.adam.β₁ < 1 → 1 ≤ T →
+    c.adam.η * ∑ b, c.x 0 b * Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c T (Programs.AttentionAdam.Prog.Ostar c T)) 0) b ≠ 0 →
+    c.adam.η * (∑ b, c.x 0 b * Programs.AttentionAdam.Prog.kTok c (Programs.AttentionAdam.Prog.kapW c (Programs.AttentionAdam.Prog.mStar c T (Programs.AttentionAdam.Prog.Ostar c T)) 0) b)
+      * Programs.AttentionAdam.Prog.momLim c T (.fm 1 0) < 0) ∧
+  let c : Programs.AttentionAdam.Prog.Cfg 2 2 := { adam := { act := id, dact := fun _ => 1, dl := id, η := 1, β₁ := 9 / 10, β₂ := 999 / 1000, ε := 1 / 1000 }, dl := ![fun f => f - 1, fun _ => 1], x := Pi.basisFun ℝ (Fin 2) }
+  ∀ t ≤ 2,
       (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
           (Programs.AttentionAdam.Prog.exRun c 2 Ws t).weights (Programs.AttentionAdam.Prog.Htok c 2 Ws) p) (Programs.AttentionAdam.Prog.momLim c 2 (.fm t p))) ∧
       (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc

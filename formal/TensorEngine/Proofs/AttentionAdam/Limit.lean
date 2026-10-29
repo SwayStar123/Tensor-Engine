@@ -15,8 +15,8 @@
    needed. The hypothesis holds when only position 0 carries loss (`limits_pos0`) and, for every loss, at T = 1 when
    ⟨x_0, k_0⟩ ≠ 0 (`limits_step1`). At T = 2 a use where `StructRel` fails at the limit moments has a nonzero pivot
    (`pivot_fo2`, needs k_1 ≠ 0 and β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0), so the dichotomy reduces to: `StructRel` false at the
-   limit or true near it (`limits_step2`); a nonzero step-2 determinant gives both (`limits_step2_det`), and on a
-   two-position configuration with loss at both positions it reduces to f*_10 ≠ 0 (`limits_step2_wit2`). -/
+   limit or true near it (`limits_step2`); a nonzero step-2 determinant gives both (`limits_step2_det`), which holds
+   on a two-position configuration with loss at both positions (`limits_step2_wit2`, by f*_10 ≠ 0: `out10_sign`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
 import TensorEngine.Proofs.AttentionAdam.PivotTwo
@@ -296,8 +296,8 @@ theorem limits_step2_det [NeZero S] (hS : 1 < S) (hc : Reg c) (hx : LinearIndepe
     exact Or.inr (hnear.mono fun m hm => structRel_det h2 hm)
 
 /-- **The two-position limit after two steps with loss at both positions** (`wit2Cfg`: S = d = 2, ℓ'_0(f) = f − 1,
-    ℓ'_1 ≡ 1), given that the step-1 limit output at position 0 is nonzero. -/
-theorem limits_step2_wit2 (hf : momLim wit2Cfg 2 (.fm 1 0) ≠ 0) (t : ℕ) (ht : t ≤ 2) :
+    ℓ'_1 ≡ 1). -/
+theorem limits_step2_wit2 (t : ℕ) (ht : t ≤ 2) :
     (∀ p, ToConst (fun _ Ws => nF (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p)
       (momLim wit2Cfg 2 (.fm t p))) ∧
     (∀ p q, ToConst (fun _ Ws => nSc (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
@@ -306,7 +306,7 @@ theorem limits_step2_wit2 (hf : momLim wit2Cfg 2 (.fm 1 0) ≠ 0) (t : ℕ) (ht 
       (causalSoftmaxRow p (fun k => momLim wit2Cfg 2 (.sc t p k)) q)) ∧
     (t < 2 → ∀ p q, ToConst (fun _ Ws => bPm wit2Cfg.dl (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
       (momLim wit2Cfg 2 (.dp t p q))) := by
-  obtain ⟨hc, hx, hη, hβ0, hβ1, hβ, hk, hdet⟩ := wit2_hyps hf
+  obtain ⟨hc, hx, hη, hβ0, hβ1, hβ, hk, hdet⟩ := wit2_hyps
   exact limits_step2_det (by norm_num) hc hx hη hβ0 hβ1 (Or.inl hβ) hk hdet t ht
 
 /-- **The hypotheses of `limits_step2` are satisfiable at every S ≥ 1**, by position-0 loss (`pos0Cfg`, a case

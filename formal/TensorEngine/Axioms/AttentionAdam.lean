@@ -19,6 +19,7 @@ namespace TensorEngine
 #print axioms attention_adam_step1_limit_identity_holds
 #print axioms attention_adam_step2_pivots_identity_holds
 #print axioms attention_adam_step2_limit_identity_holds
+#print axioms attention_adam_step2_witness_identity_holds
 #print axioms attention_adam_step1_pivot_vanishes_identity_holds
 
 end TensorEngine
