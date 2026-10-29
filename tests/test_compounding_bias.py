@@ -6,28 +6,19 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, TrainingScale, derive_for
-from tensor_engine.compounding import (Base, Execution, Grid, constant_level, ema_step, exponents, flush_gradient,
+from tensor_engine.compounding import (Base, Execution, constant_level, ema_step, exponents, flush_gradient,
                                        freezes, frozen_below, onsets, ratchet_path, rise_band, vanishes)
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import gpt
 from tensor_engine.torch_optim import EngineOptimizer
+from experiments.compounding_bias import FP32, f32, grid
 
 
-def grid(dtype) -> Grid:
-    info = torch.finfo(dtype)
-    return Grid(Fraction(info.eps) / 2, Fraction(info.smallest_normal) * Fraction(info.eps))
-
-
-FP32 = grid(torch.float32)
 LOW = (torch.bfloat16, torch.float16)
 
 
 def exact(t: torch.Tensor) -> list[Fraction]:
     return [Fraction(v) for v in t.double().tolist()]
-
-
-def f32(x: float) -> Fraction:
-    return Fraction(float(np.float32(x)))
 
 
 @pytest.mark.parametrize("dtype", LOW)

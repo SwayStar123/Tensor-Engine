@@ -27,10 +27,12 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.compounding import (Execution, Grid, constant_level, exponents, flush_gradient, flushed_fraction,
                                        freezes, ratchet_path, vanishes)
 from tensor_engine.frontend import trace
+from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.torch_optim import EngineOptimizer
 
 SEEDS = (0, 1, 2)
 BETAS = (0.9, 0.999)
+D_IN = 16
 
 
 def grid(dtype) -> Grid:
@@ -135,17 +137,12 @@ def shift():
                   f"{np.mean([r[t - 1][1] for r in runs]):.3f}")
 
 
-class MLP(nn.Module):
-    def __init__(self, width: int, d_in: int = 16):
-        super().__init__()
-        self.inp, self.hid, self.out = nn.Linear(d_in, width), nn.Linear(width, width), nn.Linear(width, 1)
-
-    def forward(self, x):
-        return self.out(torch.relu(self.hid(torch.relu(self.inp(x)))))
+def mlp(width: int) -> nn.Module:
+    return MLP(width, D_IN, 1)
 
 
 def engine_mlp():
-    traced = trace(MLP, lambda m: (torch.randn(4, 16),), (64, 128), {"x": "BF"})
+    traced = trace(mlp, lambda m: (torch.randn(4, D_IN),), (64, 128), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
 
@@ -153,10 +150,10 @@ def engine_mlp():
 def teacher(seed: int, noise: float = 0.1):
     """x ~ N(0, I), y = tanh(x W1) W2 + noise: draw(gen, batch) -> (x, y)."""
     gen = torch.Generator().manual_seed(1000 + seed)
-    w1, w2 = torch.randn(16, 64, generator=gen) / 4, torch.randn(64, 1, generator=gen) / 2
+    w1, w2 = torch.randn(D_IN, 64, generator=gen) / 4, torch.randn(64, 1, generator=gen) / 2
 
     def draw(g, batch):
-        x = torch.randn(batch, 16, generator=g)
+        x = torch.randn(batch, D_IN, generator=g)
         return x, torch.tanh(x @ w1) @ w2 + noise * torch.randn(batch, 1, generator=g)
     return draw
 
@@ -175,7 +172,7 @@ def flush():
             stats = []
             for seed in SEEDS:
                 torch.manual_seed(seed)
-                model = MLP(width)
+                model = mlp(width)
                 traced.init_(model, rules, {"width": width})
                 model = model.half()
                 groups = traced.param_groups(model, rules, {"width": width}, 1e-3, base_eps=base_eps,
@@ -201,7 +198,7 @@ def flush():
                                   not bool(finite.all()), float(move[finite].max()) if bool(finite.any()) else math.nan,
                                   max(1.0, bound)))
             print(f"width {width} base eps {base_eps:.3g}")
-            for name in ("inp.weight", "hid.weight", "out.weight"):
+            for name in ("fc1.weight", "fc2.weight", "head.weight"):
                 rows = [s for s in stats if s[0] == name]
                 print(f"  {name:10s} eps {rows[0][4]:.2e}  v==0 {np.mean([r[1] for r in rows]):.4f} "
                       f"(|g|<=edge {np.mean([r[2] for r in rows]):.4f}, Gaussian {np.mean([r[3] for r in rows]):.4f})  "
@@ -221,26 +218,26 @@ def accumulate():
             rows = []
             for seed in SEEDS:
                 torch.manual_seed(seed)
-                model = MLP(256)
+                model = mlp(256)
                 traced.init_(model, rules, {"width": 256})
                 model = model.bfloat16()
                 gen, draw = torch.Generator().manual_seed(seed), teacher(seed)
                 batches = [draw(gen, 8)] * k if repeat else [draw(gen, 8) for _ in range(k)]
-                exact = torch.zeros(256 * 256, dtype=torch.float64)
+                total = torch.zeros(256 * 256, dtype=torch.float64)
                 for x, y in batches:
                     model.zero_grad()
                     (((model(x.bfloat16()) - y.bfloat16()) ** 2).mean() / k).backward()
-                    exact += model.hid.weight.grad.double().reshape(-1)
-                    single = model.hid.weight.grad.double().reshape(-1)
+                    increment = model.fc2.weight.grad.double().reshape(-1)
+                    total += increment
                 model.zero_grad()
                 for x, y in batches:
                     (((model(x.bfloat16()) - y.bfloat16()) ** 2).mean() / k).backward()
-                stored = model.hid.weight.grad.double().reshape(-1)
-                err = stored - exact
-                row = [float(err.norm() / exact.norm()), float(err @ exact / exact.norm() ** 2)]
+                stored = model.fc2.weight.grad.double().reshape(-1)
+                err = stored - total
+                row = [float(err.norm() / total.norm()), float(err @ total / total.norm() ** 2)]
                 if repeat:
-                    picks = torch.nonzero(single != 0).flatten()[:200]
-                    model_sum = [float(constant_level(abs(Fraction(float(single[i]))), 1, 1, store, FP32,
+                    picks = torch.nonzero(increment != 0).flatten()[:200]
+                    model_sum = [float(constant_level(abs(Fraction(float(increment[i]))), 1, 1, store, FP32,
                                                       Execution.TWO_STEP, k)[0]) for i in picks]
                     row.append(float(np.mean(np.array(model_sum) == stored[picks].abs().numpy())))
                 rows.append(row)
@@ -264,20 +261,20 @@ ARMS = {    # parameter dtype, optimizer, base eps, bf16 states on fp32 paramete
 def train_run(seed: int, arm: str, width: int, steps: int, traced, rules):
     dtype, path, base_eps, bf16_states = ARMS[arm]
     torch.manual_seed(seed)
-    model = MLP(width)
+    model = mlp(width)
     traced.init_(model, rules, {"width": width})
     model = model.to(dtype)
     groups = traced.param_groups(model, rules, {"width": width}, 3e-3, base_eps=base_eps, base_betas=BETAS,
                                  optimizer=ADAM if path == "engine" else None)
     if path == "engine":
         opt = EngineOptimizer(groups, betas=BETAS)
-        for p in model.parameters() if bf16_states else ():
+        for p in model.parameters() if bf16_states else ():     # no dtype option: states are allocated like the grad
             shape = (p.shape[0], p.numel() // p.shape[0]) if p.dim() > 1 else (1, p.numel())
             opt.state[p] = {"t": 0, "m": torch.zeros(shape, dtype=torch.bfloat16),
                             "v": torch.zeros(shape, dtype=torch.bfloat16)}
     else:
         opt = torch.optim.Adam(groups, foreach=False)
-    hid = model.hid.weight
+    hid = model.fc2.weight
     null = torch.zeros(hid.numel(), dtype=torch.float64)
     draw, gen, out = teacher(seed, noise=0.01), torch.Generator().manual_seed(seed), []
     x_eval, y_eval = teacher(seed, noise=0.0)(torch.Generator().manual_seed(10_000 + seed), 2048)

@@ -33,7 +33,10 @@ def task(steps: int):
     """Teacher-labelled Gaussian inputs: one fixed training stream and a held-out set, shared by every run."""
     g = torch.Generator().manual_seed(1000)
     teacher = (torch.randn(D_IN, 64, generator=g) / D_IN ** 0.5, torch.randn(64, CLASSES, generator=g) / 8)
-    label = lambda x: (torch.tanh(x @ teacher[0]) @ teacher[1]).argmax(-1)  # noqa: E731
+
+    def label(x):
+        return (torch.tanh(x @ teacher[0]) @ teacher[1]).argmax(-1)
+
     xs = torch.randn(steps, BATCH, D_IN, generator=g)
     perms = torch.stack([torch.randperm(BATCH, generator=g) for _ in range(steps)])
     x_eval = torch.randn(EVAL, D_IN, generator=g)
@@ -93,7 +96,7 @@ def divergence(a, b, steps):
     for t in (c for c in CHECKPOINTS if c <= steps):
         (fa, wa), (fb, wb) = a[t], b[t]
         rows[str(t)] = {"f": rms(fa - fb) / rms(fa),
-                   **{k: (wa[k] - wb[k]).norm().item() / wa[k].norm().item() for k in MATRICES}}
+                        **{k: (wa[k] - wb[k]).norm().item() / wa[k].norm().item() for k in MATRICES}}
     return rows
 
 
@@ -139,10 +142,15 @@ def main():
         for width in widths:
             t0 = time.time()
             refs = [run(arm, width, lrs[arm], s, "ref", data, traced, rules, args.steps) for s in range(args.seeds)]
-            if width == 256:
+            if width == widths[0]:
                 again = run(arm, width, lrs[arm], 0, "ref", data, traced, rules, args.steps)
-                identical = all(torch.equal(again[0][t][0], refs[0][0][t][0]) for t in again[0])
-                results["rows"].append({"arm": arm, "width": width, "pair": "repeat", "seed": 0, "bitwise": identical})
+                if again is None or refs[0] is None:
+                    print(f"{arm} n={width}: seed-0 reference diverged, repeat check skipped", flush=True)
+                    results["rows"].append({"arm": arm, "width": width, "pair": "repeat", "seed": 0, "diverged": True})
+                else:
+                    identical = all(torch.equal(again[0][t][0], refs[0][0][t][0]) for t in again[0])
+                    results["rows"].append({"arm": arm, "width": width, "pair": "repeat", "seed": 0,
+                                            "bitwise": identical})
             for s in range(args.seeds):
                 pairs = {"null": refs[(s + 1) % args.seeds]}
                 pairs.update({v: run(arm, width, lrs[arm], s, v, data, traced, rules, args.steps)
@@ -155,7 +163,8 @@ def main():
                     else:
                         row["div"] = divergence(refs[s][0], other[0], args.steps)
                     results["rows"].append(row)
-            print(f"{arm} n={width} done ({time.time() - t0:.0f}s)", flush=True)
+            lost = sum(r["arm"] == arm and r["width"] == width and r.get("diverged", False) for r in results["rows"])
+            print(f"{arm} n={width} done ({time.time() - t0:.0f}s), diverged rows {lost}", flush=True)
     results["seconds"] = time.time() - t_start
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(results, indent=1))
@@ -180,7 +189,8 @@ def report(results, seeds):
     arms = sorted({r["arm"] for r in results["rows"]}, key=["engine", "sp", "sp_inv"].index)
     for r in results["rows"]:
         if r["pair"] == "repeat":
-            print(f"repeat {r['arm']} n={r['width']}: bitwise identical = {r['bitwise']}")
+            print(f"repeat {r['arm']} n={r['width']}: "
+                  + ("diverged" if r.get("diverged") else f"bitwise identical = {r['bitwise']}"))
     for arm in arms:
         for pair in ("bf16", "reorder", "null"):
             for key in ("f",) + MATRICES:
