@@ -170,7 +170,8 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
     return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
 
 
-REPLACEMENTS = ("branch_rms", "branch_projection", "stream_rms", "stream_projection", "overlaps")
+REPLACEMENTS = ("branch_rms", "branch_rms_relu", "branch_rms_wb", "branch_projection", "stream_rms", "stream_projection",
+                "overlaps")
 
 
 def parameters(model) -> dict[str, torch.Tensor]:
@@ -201,6 +202,17 @@ def _project(x, unit, keep: bool):
     return x if keep else x - unit * (unit @ x) / len(x)
 
 
+def _branch_rms(layer, replace):
+    """RMS b = sqrt(X Y / 2), X = 2 RMS(relu a)^2 (the active units) and Y = RMS(b)^2 / RMS(relu a)^2 (W_b's chi^2):
+    "branch_rms" sets both to their width limit 1, "branch_rms_relu" / "branch_rms_wb" only X / Y."""
+    if not replace & {"branch_rms", "branch_rms_relu", "branch_rms_wb"}:
+        return _rms(layer["b"])
+    relu_square = _rms(torch.relu(layer["a"])) ** 2
+    x = 1.0 if replace & {"branch_rms", "branch_rms_relu"} else 2 * relu_square
+    y = 1.0 if replace & {"branch_rms", "branch_rms_wb"} else _rms(layer["b"]) ** 2 / relu_square
+    return (x * y / 2) ** 0.5
+
+
 def _sign_step_record(params, depth: int, replace=frozenset()):
     """Forward of an alpha-half model (parameters by name) and the signs of its first sign step, with the gradient's
     finite-n RMS and projections replaced as named in ``replace`` (``linear_movement``): per-layer records and h_L."""
@@ -220,8 +232,8 @@ def _sign_step_record(params, depth: int, replace=frozenset()):
         layer, after = layers[l], layers[l + 1]["h"] if l + 1 < depth else h
         g_v = _project(g, after, "stream_projection" in replace) / (
             rho if "stream_rms" in replace else _rms(layer["v"]))
-        g_b = _project(s * params[f"step__{l}"] * g_v, layer["u"], "branch_projection" in replace) / (
-            2 ** -0.5 if "branch_rms" in replace else _rms(layer["b"]))
+        g_b = _project(s * params[f"step__{l}"] * g_v, layer["u"], "branch_projection" in replace) / _branch_rms(
+            layer, replace)
         g_a = (layer["a"] > 0) * (params[f"W_b__{l}"].T @ g_b)
         layer |= {"sign_b": torch.sign(g_b), "sign_a": torch.sign(g_a),
                   "sign_step": torch.sign((layer["u"] - layer["h"]) * g_v)}
@@ -233,9 +245,9 @@ def linear_movement(params, depth: int, replace: Iterable[str] = (),
                     where: Iterable[str] = ("tangent", "gradient")) -> np.ndarray:
     """First-order (lr -> 0) RMS change of h_0..h_L per unit base lr of an alpha-half model (``parameters`` of a
     ``build_case`` model, or ``init_parameters``), by hand: forward, gradient signs, tangent of the sign step.
-    ``replace`` swaps finite-n quantities for their width limits: the branch RMS (1/sqrt 2), the stream RMS (rho) and
-    their projections, in the tangent and/or the gradient (``where``); "overlaps" the tangent's step overlaps
-    <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
+    ``replace`` swaps finite-n quantities for their width limits: the branch RMS (1/sqrt 2, or one of its factors,
+    ``_branch_rms``), the stream RMS (rho) and their projections, in the tangent and/or the gradient (``where``);
+    "overlaps" the tangent's step overlaps <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
     replace, where = set(replace), set(where)
     unknown, places = replace - set(REPLACEMENTS), where - {"tangent", "gradient"}
     if unknown or places:
@@ -253,8 +265,7 @@ def linear_movement(params, depth: int, replace: Iterable[str] = (),
         mean_relu = (2 * np.pi) ** -0.5 if "overlaps" in replace else torch.relu(layer["a"]).mean()
         da = params[f"W_a__{l}"] @ dh - s * overlap * layer["sign_a"]           # dW_a = -(s/n) sign_a sign(h)^T
         db = params[f"W_b__{l}"] @ ((layer["a"] > 0) * da) - s * mean_relu * layer["sign_b"]
-        du = _project(db, layer["u"], "branch_projection" in replace) / (
-            2 ** -0.5 if "branch_rms" in replace else _rms(layer["b"]))
+        du = _project(db, layer["u"], "branch_projection" in replace) / _branch_rms(layer, replace)
         step = params[f"step__{l}"]
         dv = dh + s * step * (du - dh) - s * s * layer["sign_step"] * (layer["u"] - layer["h"])
         after = layers[l + 1]["h"] if l + 1 < depth else h

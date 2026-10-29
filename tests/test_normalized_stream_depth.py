@@ -558,6 +558,10 @@ def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, see
     assert experiment.linear_movement(params, depth)[1:] == pytest.approx(shipped[1:], rel=1e-6)
     replaced = experiment.linear_movement(params, depth, experiment.REPLACEMENTS)
     assert not np.allclose(replaced[1:], shipped[1:], rtol=1e-3)
+    factors = [experiment.linear_movement(params, depth, names)
+               for names in (("branch_rms",), ("branch_rms_relu", "branch_rms_wb"), ("branch_rms_relu",))]
+    assert factors[1] == pytest.approx(factors[0], rel=1e-12)
+    assert not np.allclose(factors[2][1:], factors[0][1:], rtol=1e-3)
     with pytest.raises(ValueError, match="unknown replacements"):
         experiment.linear_movement(params, depth, ("width",))
 
@@ -565,9 +569,10 @@ def test_linear_movement_is_the_small_lr_limit_of_the_shipped_step(n, depth, see
 def test_finite_width_offsets_match_the_tangent_rms_replacements():
     """The layer-local delta method against ``linear_movement``'s tangent RMS replacements, n = 128, L = 4, 2000 seeds;
     branch factor moments exact at n = 128 (leading order is 7% lower), covariances at leading order. At 4000 seeds the
-    drops 9.9 +- 0.5 and 3.7 +- 0.3 stand +1.0 and +1.8 SE above. The gradient's branch term is not asserted: it is 7%
-    to 10% low (1.3 SE at L = 4, 3.7 SE at L = 16; docs/research/hdepth_one_step.md). The gradient's stream RMS rescales
-    every lower gradient, so its replacement changes no sign."""
+    drops 9.9 +- 0.5 and 3.7 +- 0.3 stand +1.0 and +1.8 SE above. The gradient's branch term is not asserted: at L = 16
+    it is 0.23 +- 0.035 (n units, about 10%) low at n = 128 and 512 alike, in its active-unit factor
+    (docs/research/hdepth_one_step.md). The gradient's stream RMS rescales every lower gradient, so its replacement
+    changes no sign."""
     n, depth, seeds = 128, 4, 2000
     cases = {"branch_tangent": ("branch_rms", "tangent"), "stream_tangent": ("stream_rms", "tangent"),
              "stream_gradient": ("stream_rms", "gradient")}
