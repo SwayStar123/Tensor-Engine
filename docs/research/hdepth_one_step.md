@@ -349,8 +349,9 @@ miss no exponent or log. The verdict rests on:
 - first order in the base lr λ (the |λ| and λ² corrections are below), for the batch-1, single-token first step;
 - numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024 within +2.6% (the O(1/n) offset below).
 
-The lr non-linearity m = |λ|·slope·(1 + k(L)|λ| + j(L)λ² + O(|λ|³)): k is derived ("lr non-linearity" below), j up
-to a measured flip-free remainder j_x ("The O(λ²) term j").
+The lr non-linearity m = |λ|·slope·(1 + k(L)|λ| + j(L)λ² + O(|λ|³)): k is derived ("lr non-linearity" below); j
+comes from the same heuristic law, j_flip by the recursion and j_x evaluated numerically, with no closed form ("The
+O(λ²) term j").
 
 `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
 
@@ -476,14 +477,32 @@ exact at n = 128 (`finite_width_offsets(L, 128)`; the covariances stay leading o
 | 4 | 7.3±0.7 | 9.89±.46 / 8.78 / 9.44 | 1.70±.08 / 1.45 / 1.59 | 3.66±.31 / 3.11 / 3.11 |
 | 16 | 5.3±0.5 | 9.63±.23 / 9.01 / 9.67 | 2.60±.06 / 2.13 / 2.36 | 3.54±.31 / 3.46 / 3.46 |
 
-- Tangent terms agree within 1.8 SE with the n = 128 moments (L = 16: −0.2, +0.2 SE). The gradient term is 7% (L = 4,
-  1.3 SE) and 10% (L = 16, 3.7 SE) low: some gradient-side covariance is missing (candidates: the χ² of W_a^T on the
-  branch path, the backward projection); not resolved.
+- Tangent terms agree within 1.8 SE with the n = 128 moments (L = 16: −0.2, +0.2 SE).
+- The gradient term misses an O(1/n) piece in its active-unit factor (2026-10-29; L = 16, `init_parameters` seeds
+  0..N−1). `control_variate_drop` uses each layer's X^{−1/2}, X^{−1}, Y^{−1/2}, Y^{−1} about their exact means at n
+  as control variates (SE 1.4–5.6× smaller). Drop / prediction (`finite_width_offsets(16, n, factor=...)`):
+
+| n, N | gradient | gradient, X | gradient, Y | tangent | tangent, X | tangent, Y |
+|---|---|---|---|---|---|---|
+| 128, 4000 | 2.60±.05 / 2.36 | 1.82±.04 / 1.57 | .78±.03 / .80 | 9.58±.08 / 9.67 | 6.33±.07 / 6.29 | 3.50±.05 / 3.48 |
+| 512, 3000 | 2.42±.05 / 2.19 | — | — | 9.19±.08 / 9.17 | — | — |
+
+  The gradient gap, .24±.05 and .23±.05 in n units, does not shrink with n, so it is not a higher order in 1/n; it
+  sits in X (the active units: K and relu a), not in W_b's χ² Y, and the earlier candidates (W_a^T's χ², the backward
+  projection) are independent of X at O(1/n). Everything else agrees within 1.1 SE. One mask-level candidate (the
+  |MQ| normalisation of W_a's Z-dot term changing its covariance with the branch factor) was tested and is rejected
+  because it would shift the tangent too. Open: +0.24±0.035 (n units) in the gradient term, about 10% of it and 4%
+  of μ.
+- Reproduce: `samples = branch_rms_samples(n, 16, range(N), cases)` with cases `{"replace": (name,), "where":
+  (place,)}` for name in "branch_rms", "branch_rms_relu", "branch_rms_wb" (n = 512: "branch_rms" only) and place in
+  "gradient", "tangent"; then `control_variate_drop(samples, case, n, 16)` for each case row (1, 2, ...).
 - The other replacements at L = 16 (same seeds): projections in the tangent −2.43±.06, in the gradient +3.81±.08.
 
 Not derived: the projections, the overlaps, the missing gradient-side term and the next order, so b as a whole is
-still not derived. Test: `test_finite_width_offsets_match_the_tangent_rms_replacements` (L = 4, 2000 seeds). Raw
-arrays: the gitignored `results/kink/switch*` of the measurement worktree.
+still not derived. Tests: `test_finite_width_offsets_match_the_tangent_rms_replacements` (L = 4, 2000 seeds),
+`test_branch_factor_moments_match_the_network_and_split_additively`, `test_control_variate_drop_removes_the_branch_factor_noise`.
+Raw arrays: the gitignored `results/kink/switch*` of the measurement worktree; the control-variate samples in
+`results/r4drift/cv_n*` of the r4drift worktree.
 
 **lr non-linearity (derived 2026-10-28; same heuristic Z-dot framework, batch 1).**
 - Symmetry: flipping W_out flips every gradient, so the sign step maps λ to −λ; W_out's law is symmetric, so E m²
@@ -507,7 +526,8 @@ arrays: the gitignored `results/kink/switch*` of the measurement worktree.
 
 Shipped path, n = 128, seeds 0..127 (0..63 at L = 1024), rates 0.0005, 0.005, 0.01, 0.02, 0.05 on the same models.
 `kink_fit` fits y = (r − 1)/Δλ = k + j(λ + λ₀) by GLS on the seed-bootstrap covariance of the four y (1000
-resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + .0025j)/(1 + .0005k), j = 0 or derived:
+resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + .0025j)/(1 + .0005k), j = 0 or derived,
+or to all orders in λ (evaluator, below; at L = 512, 1024 subject to its ~1% particle bias in k, about 2e-4 in r0):
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|
@@ -517,8 +537,10 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + 
 | j | −4.7±1.1 | — | −3.8±0.8 | — | −2.5±0.8 | — | −2.2±1.1 |
 | r0 theory, k only | .9691 | .9741 | .9775 | .9796 | .9810 | .9819 | .9826 |
 | r0 z, k only | −5.2 | −5.9 | −5.7 | −5.7 | −3.9 | −6.1 | −5.9 |
-| r0 theory, k and j | .9586 | .9650 | .9695 | .9725 | .9744 | .9753 | .9764 |
-| r0 z, k and j | −0.2 | −1.1 | −0.4 | −1.0 | +0.8 | −1.4 | −0.8 |
+| r0 theory, k and j | .9586 | .9654 | .9698 | .9726 | .9744 | .9756 | .9764 |
+| r0 z, k and j | −0.2 | −1.3 | −0.6 | −1.1 | +0.8 | −1.6 | −0.7 |
+| r0 width limit, all orders in λ (evaluator) | .9599 | .9662 | .9706 | .9731 | .9751 | .9763 | .9770 |
+| r0 z, evaluator | −0.8 | −1.7 | −1.1 | −1.4 | +0.3 | −2.1 | −1.2 |
 
 - The GLS k is consistent with the theory at every measured depth (z = +0.2, +0.3, +0.3, −0.3; λ ≤ 0.01: +0.8, −0.7,
   −0.3, −1.4). The GLS z are under-dispersed (Σz² ≈ 0.3 on 4 dof, p ≈ .01), but not because the SE is conservative: on
@@ -527,13 +549,17 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + 
   and the two depths' k correlate at −.19 under a joint seed bootstrap. The small Σz² is consistent with chance. k = 0
   is rejected (χ² 203 on 4 dof); a depth-constant k (−0.43) is only weakly disfavoured (χ² 8.0 on 3 dof, p = 0.045), so
   the depth dependence of k is not itself established.
-- r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with j from "The O(λ²) term j" below (j_x measured) every depth
-  is within 1.4 SE (Σz² 5.5 on 7 dof). This confirms k and the chord term only: j_flip and j_x nearly cancel at every
-  L ≥ 16 (chord alone: Σz² 7.7; chord + j_flip without j_x: 15.0). The agreement holds only up to omitted terms of
-  1–2 SE each: the O(|λ|³) term (about 0.003 at λ = 0.05 if as at L = 2) and the O(1/n) shift of k at n = 128
-  (about 0.0025). The fitted j agree with the derived ones (−4.19, −3.19, −2.65, −2.44) within 0.8 SE, though a fit
-  linear in λ is biased by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same
-  seeds and models.
+- r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with the derived j ("The O(λ²) term j" below, j_x evaluated
+  from the law) every depth is within 1.6 SE (Σz² 6.9 on 7 dof). j_flip and j_x nearly cancel at every L ≥ 16, so this
+  mostly confirms k and the chord term (chord alone: Σz² 7.7). The evaluator adds the O(|λ|³) and higher terms, +.0005
+  to +.0013 in r0. Against it the n = 128 values sit low: 6 of 7 z negative, Σz = −8.1, weighted mean offset
+  −.0017±.0006 (SE as if the depths were independent; they share seed indices). Unexplained; an untested candidate is
+  the O(1/n) shift of k at n = 128 (about .0025 in r0 if as at L = 4, n = 256); the n = 256 values (L = 16, 256) sit
+  −0.4 and −0.7 SE low. The
+  fitted j agree with the derived ones (−4.20, −3.06, −2.64, −2.47) within 0.9 SE, though a fit linear in λ is biased
+  by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same seeds and models.
+- Reproduce the evaluator row: r0 = √(m²[2]/m²[1])/100 with m² = `width_limit_sign_step(L, [0, .0005, .05], 100_000,
+  seed)`, seeds 0..N−1, N = 8, 6, 4, 3, 3, 2, 2 at L = 16..1024.
 - Reproduce: `kink_fit(paired_movements(128, L, range(N), rates), rates)` with N = 128 (64 at L = 1024); raw arrays in
   the gitignored `results/lr2/` of the drift2 worktree.
 
@@ -567,29 +593,50 @@ Reproduce: `symmetric_kink_fit(kink_samples(n, L, range(N), lrs), lrs)`; per-see
   active units' flips raise the W_b step's mean relu by λ² E D²/4 (relative: φ(0)w²/2 per active unit with w < 0, even
   in λ; missed in the |λ| analysis because it is not |λ|-odd). Odd-in-λ cross terms vanish by the W_out symmetry.
 - j_x: the λ² coefficient of x without flips (curvature of the intermediate norms, the step × branch product, overlap
-  shifts). Measured with `kink_samples(..., flips=False)` (init masks kept after the step), ratio of means at
-  λ = .0025; at L = 1 a closed form (test helper) gives −0.196, and the Monte Carlo −0.19 to −0.20 (n = 256 to 4096).
-  Not derived for L ≥ 2: that needs the flip-free second and third orders of the Z-dot recursion.
+  shifts), evaluated exactly in λ below (a number from the law, no closed form for L ≥ 2; L = 1: −0.1961, test helper).
 
-| L | 1 | 2 | 3 | 4 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| −(3/8)slope² | −2.117 | −4.556 | −5.771 | −6.031 | −4.230 | −3.507 | −3.051 | −2.763 | −2.576 | −2.452 | −2.369 |
-| j_flip | .032 | .104 | .329 | .523 | .544 | .423 | .346 | .298 | .268 | .249 | .236 |
-| j_x | −.196 | −.1±.07 | −.36±.07 | −.63±.05 | −.5±.1 | −.56±.09* | −.48±.07 | −.38±.06* | −.34±.07* | −.45±.13* | −.31±.12* |
-| j | −2.281 | −4.55 | −5.80 | −6.14 | −4.19 | −3.64 | −3.19 | −2.84 | −2.65 | −2.65 | −2.44 |
+**Exact-in-λ width limit (2026-10-29).** `width_limit_sign_step` evaluates the same Z-dot law exactly in λ and shares
+no modelling code with the recursion (only quadrature nodes and constants). Per coordinate every state is linear in independent Gaussians (H_0; per layer Z_l, a fresh
+ξ_l and the backward pair G_{l+1} = A G_l + B Y_l, X_l = B G_l − A Y_l), with scalar coefficients and the init sign
+patterns as factors. The coefficients come from four integrals per layer over (U_l, Q_l, the fresh part of W_a h_l'),
+done by quadrature split where an active unit's moved mean crosses zero. The ReLU flips live only in those integrals, so
+they add no sampling noise; on networks they were the noise that hid j_flip. The remaining Gaussians are sampled
+(M particles, eightfold antithetic: odd moments vanish, so k = 0 exactly without flips; normalisations use the sample).
+`width_limit_lr_coefficients` interpolates E m²/λ² at λ = .001–.006 (within 1e-4 of .002–.012) and returns k, j,
+j_flip = j − j_free and j_x = j_free + (3/8)slope² (the sample's own slope). Errors are seed SEs over N samples:
 
-- j_x = `flip_free_remainder(kink_samples(n, L, range(N), [.0025], flips=False), .0025, L)`: the flip-free ratio's
-  λ² coefficient plus (3/8)·slope² with the width-limit slope, so it carries the width's O(1/n) shift, about
-  −100/n at L = 4 (n = 256, 512, 1024: −1.04±.03, −.80±.04, −.74±.05; 4000, 1000, 300 seeds; a + b/n over these and
-  n = 2048 gives −.63±.05, χ² 1.7/2). L = 2, 16: a + b/n or the mean over n = 256–2048 (trend unresolved, wider
-  error); L = 3: n = 1024, 2048; L = 64: n = 256–1024, no visible trend. *: one width only (n = 512 at L = 32, 128;
-  256 at L ≥ 256, 6–12 seeds), finite-width values with an unquantified bias of the order of their error or more.
+| L | 1 | 2 | 3 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| N × M | 10×1e5 | 200×4e5 | 40×4e5, 40×2e5 | 10×1.6e6 | 20×1e5 | 12×1e5 | 8×1e5 | 6×1e5 | 4×1e5 | 4×1e5, 2×4e5 | 2×1e5 | 2×1e5 |
+| j_flip, recursion | .0325 | .1040 | .3294 | .5231 | .6697 | .5441 | .4233 | .3458 | .2982 | .2683 | .2491 | .2363 |
+| z (evaluator) | +1.1 | +1.2 | +2.1, +0.4 | −0.3 | −0.4 | −0.6 | +0.4 | −0.1 | −0.8 | ‡ | ‡ | ‡ |
+| k z (evaluator) | −0.2 | −1.2 | −2.6, +0.1 | −0.3 | +0.3 | +0.5 | −0.6 | +0.1 | +0.7 | ‡ | ‡ | ‡ |
+| j_x, evaluator | −.1955±.0018 | −.1061±.0005 | −.403, −.398 (±.002) | −.616±.003 | −.685±.008 | −.515±.005 | −.407±.004 | −.355±.002 | −.341±.001 | −.335±.002 | −.334±.003 | −.333±.002 |
+| j_x, measured | — | −.1±.07 | −.36±.07 | −.63±.05 | — | −.5±.1 | −.56±.09* | −.48±.07 | −.38±.06* | −.34±.07* | −.45±.13* | −.31±.12* |
+| j | −2.281 | −4.558 | −5.845 | −6.124 | −5.290 | −4.200 | −3.490 | −3.061 | −2.805 | −2.643 | −2.537 | −2.466 |
+
+- j_flip and k: the recursion's flip bookkeeping is complete at O(λ²) within the framework. At L = 2 the evaluator
+  gives j_flip = .10400±.00005 (also .1040±.0001 at M = 1e5: no particle-count bias in j_flip at L = 2 at 0.1%).
+  Without its mean-relu term, or with the kinks at the first-order input moments, the recursion's j_flip is .081 /
+  −.020 (L = 2) and .062 / .154 (L = 3), excluded by the evaluator (tested; `movement_flip_curvature(L, terms=...)`).
+  Seeds 0..39 at M = 4e5 (whose early draws L = 2–4 share) gave z +2.8, +2.1, +2.7 for j_flip and −2.4, −2.6, −2.2
+  for k; 200 samples at L = 2, the M = 2e5 run at L = 3 and ten at M = 1.6e6, L = 4 do not repeat it. ‡: deep
+  stacks carry an O(1/M) particle bias: at L = 256, M = 1e5 / 4e5 give j_flip .2647 / .2673 and k −.3804 / −.3830,
+  which extrapolate in 1/M to .2682 and −.3839 (recursion .2683, −.3839); at L = 64 the two M agree within 1 SE.
+  L = 512, 1024 were run only at M = 1e5 (z −0.9, −0.7 for j_flip; +0.9, +1.1 for k, 2 samples each) and are not
+  counted as agreement; their j_x may be off by about 1% (L = 256: −.3325 / −.3349 at M = 1e5 / 4e5). Tests:
+  `test_width_limit_sign_step_matches_the_one_layer_closed_forms` (m(λ) up to λ = 0.3 with and without flips, k, j_flip,
+  j_x), `test_flip_curvature_matches_the_exact_in_lr_width_limit` (L = 2, 3; 16 samples).
+- j_x: the measured values (finite-width networks with the init masks kept, `flip_free_remainder(kink_samples(n, L,
+  range(N), [.0025], flips=False), .0025, L)`; L = 4: a + b/n over n = 256–2048, L = 2, 16: a + b/n or the mean over
+  n = 256–2048, L = 3: n = 1024, 2048, L = 64: n = 256–1024; *: one width, biased by O(1/n)) agree within 1.8 SE
+  (Σz² 7.9 on 10 dof). j_x is −0.333 to −0.336 from L = 256 to 1024 (within the particle bias), its depth limit to
+  that precision if it stays flat.
+- Depth limit: j∞ ≈ −2.180 + 0.21 − 0.33 = −2.30, to about 1% (chord −(3/8)·2.4111², j_flip extrapolated from the recursion at
+  L = 256, 1024, 4096).
 - The exact one-layer step (L = 1) has j = −2.2813, the closed forms' −2.1175 − 0.1961 + 0.0325 = −2.2811 (tested).
-  At L ≥ 2 j_flip is not separately checked: the full Monte Carlo j (n = 256, 4000 seeds: −5.6±0.8, −7.4±1.0,
-  −5.6±1.1 at L = 2, 3, 4; n = 512: −4.9±0.7, —, −7.3±1.1) agrees with the j row taken at the same width within
-  1.6 SE, but its SE exceeds j_flip, so j_flip is not checkable at this seed count.
-- Depth limit: −(3/8)·2.4111² = −2.180, j_flip → 0.21 (recursion at L = 256, 1024, 4096 extrapolated); j_x at
-  L ≥ 128 is −0.3 to −0.45 at one finite width, its limit is not resolved.
+- Reproduce: `width_limit_lr_coefficients(L, M, seed)` for seeds 0..N−1 (L = 2: also 0..199 at M = 1e5; M = 1.6e6 at
+  L = 4: seeds 1000..1009; M = 4e5 at L = 64, 256: seeds 100..103, 100..101); per-sample rows in the gitignored `results/r4drift/` of the r4drift worktree.
 
 **Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
 
