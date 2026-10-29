@@ -783,8 +783,10 @@ private lemma relu_dead_by_four {η ε : ℝ} (hε : 0 < ε) (hη : 4 * ε ≤ �
     iff holds at β₂ = 0 (`relu_adam_cumulative_moving_event_iff`). -/
 theorem relu_adam_moving_event_counterexample_beta2_zero {η ε : ℝ} (hε : 0 < ε) (hη : 4 * ε ≤ η) {θ : ℕ → ℝ}
     (h0 : θ 0 = 1) (h1 : θ 1 = 0) (h2 : θ 2 = -6) (h3 : θ 3 = 0) {t : ℕ} (ht : 4 ≤ t) :
-    {r : Fin (1 + 1) → ℝ | Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) (t + 1) θ r).u (fun _ => 1)) ≠
-      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) t θ r).u (fun _ => 1))} = ∅ := by
+    {r : Fin (1 + 1) → ℝ |
+      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) (t + 1) θ r).u (fun _ => 1)) ≠
+        Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) t θ r).u (fun _ => 1))} =
+      ∅ := by
   refine Set.eq_empty_of_forall_notMem fun r hr => hr ?_
   obtain ⟨s, hs, hZ, hm⟩ := relu_dead_by_four hε hη h0 h1 h2 h3 r
   have habs := rsA_unit_absorb (fun z hz => by rw [Ops.reluVjp_real, ite_eq_right (by linarith)]) (by linarith) hε
@@ -800,8 +802,10 @@ theorem relu_adam_moving_event_counterexample_beta2_zero {η ε : ℝ} (hε : 0 
     positive-measure set iff `θ t ≠ 0` or an earlier `θ q ≠ 0` (`relu_adam_moving_event_counterexample_beta2_zero`
     with θ = (1, 0, −6, 0, 1, 1, ...), t = 4). -/
 theorem relu_adam_moving_event_iff_fails_beta2_zero {η ε : ℝ} (hε : 0 < ε) (hη : 4 * ε ≤ η) :
-    ¬∀ (θ : ℕ → ℝ) (t : ℕ), 0 < stdPi (1 + 1) {r | Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) (t + 1) θ r).u (fun _ => 1)) ≠
-      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) t θ r).u (fun _ => 1))} ↔ (θ t ≠ 0 ∨ (0 < (1 / 2 : ℝ) ∧ ∃ q < t, θ q ≠ 0)) := by
+    ¬∀ (θ : ℕ → ℝ) (t : ℕ), 0 < stdPi (1 + 1) {r |
+      Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) (t + 1) θ r).u (fun _ => 1)) ≠
+        Ops.relu (hu (rsA Ops.relu (Ops.reluVjp 1) η ε (1 / 2) 0 1 (fun _ => fun _ => 1) t θ r).u (fun _ => 1))} ↔
+      (θ t ≠ 0 ∨ (0 < (1 / 2 : ℝ) ∧ ∃ q < t, θ q ≠ 0)) := by
   intro h
   have hθ := (h (fun s => if s = 2 then -6 else if s = 1 ∨ s = 3 then 0 else 1) 4).2 (Or.inl (by simp))
   rw [relu_adam_moving_event_counterexample_beta2_zero hε hη (by simp) (by simp) (by simp) (by simp) le_rfl,

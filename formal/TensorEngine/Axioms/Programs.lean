@@ -306,6 +306,7 @@ namespace TensorEngine
 #print axioms Programs.Training.hardSigmoid_adam_cumulative_moving_event_iff
 #print axioms Programs.Training.adam_cumulative_meanSquare_pos_iff_flat
 #print axioms Programs.Training.relu6_adam_cumulative_meanSquare_pos_iff
+#print axioms Programs.Training.hardSigmoid_adam_cumulative_meanSquare_pos_iff
 #print axioms Programs.Training.adam_moving_event_of_window
 #print axioms Programs.Training.adam_moving_event_iff_of_window
 #print axioms Programs.Training.relu6_adam_moving_event_iff_of_window

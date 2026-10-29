@@ -223,6 +223,22 @@ theorem relu6_adam_cumulative_meanSquare_pos_iff {η ε β₁ β₂ : ℝ} {x : 
       (measurableSet_lt measurable_id measurable_const)) measurable_const measurable_const
   exact adam_cumulative_meanSquare_pos_iff_flat flatEdge_relu6 hB hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
 
+/-- `adam_cumulative_meanSquare_pos_iff_flat` for hardsigmoid with its shipped backward. -/
+theorem hardSigmoid_adam_cumulative_meanSquare_pos_iff {η ε β₁ β₂ : ℝ} {x : Fin d → ℝ} (hx : x ≠ 0) (hη : 0 < η)
+    (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (θ : ℕ → ℝ) (t : ℕ) :
+    0 < ∫ r, (Ops.hardSigmoid (hu (rsA Ops.hardSigmoid (Ops.hardSigmoidVjp 1) η ε β₁ β₂ 1 (fun _ => x) t θ r).u x)
+      - Ops.hardSigmoid (hu (rsA Ops.hardSigmoid (Ops.hardSigmoidVjp 1) η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)) ^ 2
+      ∂(stdPi (d + 1)) ↔ ∃ q < t, θ q ≠ 0 := by
+  have hB : ∀ z : ℝ, |Ops.hardSigmoid z| ≤ 1 := fun z => by
+    rw [Ops.hardSigmoid_real, abs_le]
+    exact ⟨by linarith [le_min (le_max_right (z / 6 + 1 / 2) 0) (zero_le_one' ℝ)], min_le_right _ _⟩
+  have hφ' : Measurable (Ops.hardSigmoidVjp 1 : ℝ → ℝ) := by
+    rw [show (Ops.hardSigmoidVjp 1 : ℝ → ℝ) = fun z => if -3 < z ∧ z < 3 then 1 * (11184811 / 67108864) else 0 from
+      funext (Ops.hardSigmoidVjp_real 1)]
+    exact Measurable.ite ((measurableSet_lt measurable_const measurable_id).inter
+      (measurableSet_lt measurable_id measurable_const)) measurable_const measurable_const
+  exact adam_cumulative_meanSquare_pos_iff_flat flatEdge_hardSigmoid hB hφ' hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' θ t
+
 /-- **The executed Adam run's hidden features move exactly when the limit loss derivatives allow it** (batch 1, one
     repeated input `x ≠ 0`, any `d`, a rule for φ' along the first `t+1` steps). Per step: the mean-square movement of
     `φ(h^(t+1)(x)) − φ(h^t(x))` over the width converges in probability to some `c ≥ 0`, and `c > 0` iff
