@@ -383,7 +383,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 **Requeue and failures.** Training jobs checkpoint every 30 min and on SIGUSR1 (10 min before the 12-h limit),
 then requeue themselves. Checkpoints are written to `step_N.tmp` and renamed when complete, so a killed save leaves
 the previous checkpoint loadable, and a resumed run cuts `log.jsonl` back to its checkpoint, so its records equal an
-uninterrupted run's. A job requeues at most `RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a
+uninterrupted run's. A finished run deletes its checkpoints once `final.json` is written (nothing reads them), so
+the disk peak is the checkpoints in flight (≈ 150 GiB). A job requeues at most `RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a
 message and keeps its checkpoint. A resume with a different number of processes than the checkpoint fails loudly.
 Compute jobs run with the Hugging Face libraries offline.
 
