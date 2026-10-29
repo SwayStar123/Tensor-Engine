@@ -245,9 +245,9 @@ INDEPENDENT_CONFINEMENT_RATIOS = Stated(
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "K_eff = 1 / sum_k p_k^2 is Theta(keys) (score range O(1), as at init): weights ~1/keys, softmax derivative "
-    "exponent v - keys; with K_eff = O(1) (sharp heads, sinks) these per-entry readings under-estimate, but W_q / W_k "
-    "lrs still hold (attend reads Cov_p(ds, v), bounded by the aligned reading; Adam, SGD checked) unless 1 - max p "
-    "-> 0 (lazy)")
+    "exponent v - keys. With K_eff = O(1) from a parameter-independent score offset (a sink) these per-entry readings "
+    "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); sharpness learned through q.k is not "
+    "covered")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",
@@ -259,10 +259,16 @@ ALIGNED_HEAD_CHANGE = Stated(
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a concatenation's consumer has an update proportional to its input (SGD, Muon), so the trained part of each "
-    "part's gradient slice scales as the part's RMS over the concatenation's; a column-normalised update (Adam, sign, "
-    "Lion) makes the slices alike, so a part above the concatenation's RMS (diluted by a larger part) has its gradient "
-    "over-estimated by that ratio and its upstream eps inflated (lazy, not unstable)")
+    "a feature concatenation's consumer has an update proportional to its input, so each part's trained gradient "
+    "slice scales as its RMS over the concatenation's; under a column-normalised update a diluted part's gradient and "
+    "upstream eps are over-estimated by that ratio (lazy, not unstable)")
+
+
+# stated by `parameterize` for training scales on a graph with a positions axis
+PER_TOKEN_POSITIONS = Stated(
+    "per-token positions",
+    "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
+    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
