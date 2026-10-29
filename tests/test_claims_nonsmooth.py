@@ -44,11 +44,14 @@ def test_claims_have_no_exponent_reading():
         assert c.terms == () and c.lean_scaling is None
     assert "KinksOK" in NETSOR_PIECEWISE_MASTER_THEOREM.lean_identity
     # rank stability and the frozen route: no pivot hypothesis, only no atom (and moment-free degenerate inputs)
-    for c in (NETSOR_PIECEWISE_RANK_STABLE, NETSOR_PIECEWISE_MASTER_FROZEN):
-        assert "KinksOK" in c.lean_identity and "NonDegenerate" not in c.lean_identity
-    assert NETSOR_PIECEWISE_RANK_STABLE.lean_identity.strip().endswith(
+    general, witness = NETSOR_PIECEWISE_RANK_STABLE.lean_identity.strip().split(") ∧\n(", 1)
+    for identity in (general, NETSOR_PIECEWISE_MASTER_FROZEN.lean_identity):
+        assert "KinksOK" in identity and "NonDegenerate" not in identity
+    assert general.endswith(
         "Programs.GenX.RankStableG mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K")
-    assert "DegMomentFree" in NETSOR_PIECEWISE_RANK_STABLE.lean_identity
+    assert "DegMomentFree" in general
+    # the witness meets every hypothesis, has a zero limit pivot and violates NonDegenerateG
+    assert all(h in witness for h in ("PWF", "KinksOK", "DegMomentFree", "2 2 = 0", "¬ Programs.GenX.NonDegenerateG"))
     assert "RankStableG" not in NETSOR_PIECEWISE_MASTER_FROZEN.lean_identity
     assert "Limits.PseudoLipschitz f L 1" in NETSOR_PIECEWISE_MASTER_FROZEN.lean_identity
     # the T-step instance: hypotheses ℓ' Lipschitz and never 0, η ≠ 0; NonDegenerateG is a CONCLUSION

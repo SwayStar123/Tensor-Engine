@@ -8,6 +8,8 @@ import TensorEngine.Proofs.NetLaw.MuonBatch
 import TensorEngine.Proofs.NetLaw.AttentionAdam
 import TensorEngine.Proofs.NormAdam.Eps0
 import TensorEngine.Proofs.AdamRelu.Cfg
+import TensorEngine.Proofs.BatchLimit.ReluDefs
+import TensorEngine.Proofs.BatchLimit.Trained
 
 namespace TensorEngine
 

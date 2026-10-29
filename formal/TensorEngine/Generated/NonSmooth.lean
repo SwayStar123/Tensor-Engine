@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NonSmooth.lean. -/
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs
 import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
 open MeasureTheory
 
@@ -54,14 +55,22 @@ def netsor_piecewise_master_theorem_identity : Prop :=
                   (Programs.GenX.thetaStarG mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K b) ξ) ∂(Programs.stdPi b)|})
         Filter.atTop (nhds 0))
 
-/-- Rank stability WITHOUT nondegeneracy for NETSOR⊤+ programs with piecewise nonlinearities (`NonSmooth.PWF`, as in `netsor_piecewise_master_theorem`). Hypotheses: no atom at the kinks (`NonSmooth.KinksOK`) and the zero-pivot uses, with the earlier uses of their classes, do not read the moments (`Programs.GenX.DegMomentFree`). Then `Programs.GenX.RankStableG`: every zero limit pivot has a zero empirical pivot with probability -> 1. A zero limit pivot gives a linear relation only almost everywhere (`NonSmooth.limit_span_pw`); it holds at finite width because each executed row is the limit row map at a Gaussian row built column by column, each coordinate affine in its fresh column with nonzero slope on an event of probability -> 1, so the rows avoid Gaussian-null sets (`NonSmooth.colRow_null`; induction over uses, `NonSmooth.exactInProb_pw`). Inputs that read a moment use the empirical moment at finite width, where the limit relation need not hold: those programs go through `netsor_piecewise_master_frozen`.
+/-- Rank stability WITHOUT nondegeneracy for NETSOR⊤+ programs with piecewise nonlinearities (`NonSmooth.PWF`, as in `netsor_piecewise_master_theorem`). Hypotheses: no atom at the kinks (`NonSmooth.KinksOK`) and the zero-pivot uses, with the earlier uses of their classes, do not read the moments (`Programs.GenX.DegMomentFree`). Then `Programs.GenX.RankStableG`: every zero limit pivot has a zero empirical pivot with probability -> 1. A zero limit pivot gives a linear relation only almost everywhere (`NonSmooth.limit_span_pw`); it holds at finite width because each executed row is the limit row map at a Gaussian row built column by column, each coordinate affine in its fresh column with nonzero slope on an event of probability -> 1, so the rows avoid Gaussian-null sets (`NonSmooth.colRow_null`; induction over uses, `NonSmooth.exactInProb_pw`). Inputs that read a moment use the empirical moment at finite width, where the limit relation need not hold: those programs go through `netsor_piecewise_master_frozen`. Witness (second conjunct, `NonSmooth.rankStableG_pw_ae`): g0 = A 1, g1 = W 1[g0 > 0], g2 = W 1[g0 ≥ 0], g3 = W 1 meets every hypothesis, has a zero limit pivot at g2 from a relation that holds only a.e. (not at g0 = 0), so `NonDegenerateG` fails.
     Used by: removes the pivot hypothesis of `netsor_piecewise_master_theorem` for programs whose degenerate uses do not read the moments (every moment-free program, every frozen program); with the frozen route (`netsor_piecewise_master_frozen`) the relu limits need no nondegeneracy (`batch_relu_mlp_t_steps`). -/
 def netsor_piecewise_rank_stable_identity : Prop :=
-  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → Programs.GenX.NonSmooth.PExpr (a + a)),
+  (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (eφ eψ : (a : ℕ) → Programs.GenX.NonSmooth.PExpr (a + a)),
     Programs.GenX.NonSmooth.PWF eφ → Programs.GenX.NonSmooth.PWF eψ → ∀ (K : ℕ),
     Programs.GenX.NonSmooth.KinksOK mat tr σ eφ eψ K →
     Programs.GenX.DegMomentFree mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K →
-    Programs.GenX.RankStableG mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K
+    Programs.GenX.RankStableG mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K) ∧
+  (Programs.GenX.NonSmooth.PWF Programs.GenX.NonSmooth.aePhiE ∧ Programs.GenX.NonSmooth.PWF Programs.GenX.NonSmooth.mlpPsiE ∧
+    Programs.GenX.NonSmooth.KinksOK Programs.GenX.NonSmooth.aeMat (fun _ => false) (fun _ => 1) Programs.GenX.NonSmooth.aePhiE Programs.GenX.NonSmooth.mlpPsiE 4 ∧
+    Programs.GenX.DegMomentFree Programs.GenX.NonSmooth.aeMat (fun _ => false) (fun _ => 1) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.aePhiE) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.mlpPsiE) 4 ∧
+    Programs.cholRec (Programs.cls Programs.GenX.NonSmooth.aeMat (fun _ => false))
+      (Programs.GenX.gramG Programs.GenX.NonSmooth.aeMat (fun _ => false) (fun _ => 1) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.aePhiE) 2
+        (Programs.GenX.thetaStarG Programs.GenX.NonSmooth.aeMat (fun _ => false) (fun _ => 1) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.aePhiE) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.mlpPsiE) 4 2)) 2 2 = 0 ∧
+    ¬ Programs.GenX.NonDegenerateG Programs.GenX.NonSmooth.aeMat (fun _ => false) (fun _ => 1) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.aePhiE) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.mlpPsiE) 4 ∧
+    Programs.GenX.RankStableG Programs.GenX.NonSmooth.aeMat (fun _ => false) (fun _ => 1) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.aePhiE) (Programs.GenX.NonSmooth.pwFun Programs.GenX.NonSmooth.mlpPsiE) 4)
 
 /-- Master theorem for NETSOR⊤+ programs with piecewise nonlinearities whose inputs read the moments, with NO pivot hypothesis. The frozen program (moments in the inputs replaced by their limits, `Programs.GenX.phiFrozen`) is piecewise (`NonSmooth.eFrozen`), moment-free, with the same limit and kinks, so rank stable by `netsor_piecewise_rank_stable`. Hypotheses: no atom at the kinks (`KinksOK`); along the frozen arrays every input is mean-square stable at the limit moments and every moment has stable averages (`Programs.GenX.StabAlong`, `AvgStabAlong`). Then every DEGREE-1 pseudo-Lipschitz average of the executed G-vars and every moment converge in probability (`GenX.frozen_close`). Degree p > 1 is not claimed.
     Used by: the limits of piecewise programs whose inputs READ the moments (relu SGD: ℓ'(f_t), inner products of the updates) with no pivot hypothesis: `batch_relu_mlp_t_steps`. -/
