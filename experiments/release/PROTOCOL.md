@@ -281,8 +281,17 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 ## Running on JUPITER
 
-Every command runs from the repository root on a login node unless it says otherwise. Every stage script checks its
-inputs and fails before `sbatch` with a one-line message naming the fix; `--dry-run` prints what it would submit.
+Every command runs from the repository root on a login node. In every new login shell, first run (after
+`jutil env activate -p <project>`, which sets `$SCRATCH`):
+
+```bash
+export ACCOUNT=<project> RELEASE_ROOT=$SCRATCH/release RELEASE_VENV=$SCRATCH/release-venv
+source experiments/release/slurm/env.sh
+```
+
+`env.sh` loads the modules that provide torch and numpy and sets `release_python` (the venv's Python, inside the
+container under the Apptainer fallback); a bare `$RELEASE_VENV/bin/python` would miss both. Every stage script checks
+its inputs and fails before `sbatch` with a one-line message naming the fix; `--dry-run` prints what it would submit.
 GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times assume the jobs start at once.
 
 0. **Locally (any CPU machine), before anything is submitted:** `python -m pytest tests/test_release_*.py` and the
@@ -293,10 +302,9 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    python -m experiments.release.dryrun --root /tmp/release-dryrun
    ```
 
-1. **Environment** (login node, once; minutes):
+1. **Environment** (once; minutes):
 
    ```bash
-   export ACCOUNT=<project> RELEASE_ROOT=$SCRATCH/<project>/release RELEASE_VENV=$SCRATCH/<project>/release-venv
    bash experiments/release/slurm/setup_env.sh
    ```
 
@@ -307,7 +315,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    gate 2.2.
 
    ```bash
-   "$RELEASE_VENV/bin/python" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --files N
+   "${release_python[@]}" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --files N
    ```
 
 3. **Tokenize** (1 CPU node, ≤ 4 h, 0 GPU-h). Its log reports the train tokens; they must be ≥ 11B for Stages 1–2
@@ -324,7 +332,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    `PREFLIGHT FAIL` line before submitting.
 
    ```bash
-   "$RELEASE_VENV/bin/python" -m experiments.release.check_env --preflight --variant small
+   "${release_python[@]}" -m experiments.release.check_env --preflight --variant small
    ```
 
 5. **Stage 1a** (one array of 1-node elements, 4 tasks each: 126 tiny-landscape runs, 8 resume runs, 2 coordinate
@@ -336,7 +344,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
    ```bash
-   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 1a --root "$RELEASE_ROOT"
+   "${release_python[@]}" -m experiments.release.collect --stage 1a --root "$RELEASE_ROOT"
    ```
 
 6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it reruns the preflight with
@@ -348,13 +356,13 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
    ```bash
-   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 1b --root "$RELEASE_ROOT"
+   "${release_python[@]}" -m experiments.release.collect --stage 1b --root "$RELEASE_ROOT"
    ```
 
 7. **GPT-2 reference for gate 2.2** (one GPU, minutes; any time after step 3):
 
    ```bash
-   sbatch --account="$ACCOUNT" --partition=booster --nodes=1 --gres=gpu:1 --time=00:30:00 --wrap='source experiments/release/slurm/env.sh && "${release_python[@]}" -m experiments.release.analyze --root "$RELEASE_ROOT" --variant small --reference-gpt2 "$RELEASE_ROOT/source" --data "$RELEASE_ROOT/data"'
+   sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
    ```
 
 8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h, ≈ 1.1 days on 32
@@ -366,25 +374,29 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
    ```bash
-   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
+   "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
    ```
 
 9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h, ≈ 5.2 days on 32
-   GPUs):
+   GPUs). Rerun the preflight for MEDIUM's disk and tokens first:
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.check_env --preflight --variant medium
+   ```
 
    ```bash
    touch "$RELEASE_ROOT/GO_MEDIUM" && bash experiments/release/slurm/stage3.sh
    ```
 
    ```bash
-   "$RELEASE_VENV/bin/python" -m experiments.release.collect --stage 3 --root "$RELEASE_ROOT"
+   "${release_python[@]}" -m experiments.release.collect --stage 3 --root "$RELEASE_ROOT"
    ```
 
 **Requeue and failures.** Training jobs checkpoint every 30 min and on SIGUSR1 (10 min before the 12-h limit),
 then requeue themselves. Checkpoints are written to `step_N.tmp` and renamed when complete, so a killed save leaves
 the previous checkpoint loadable, and a resumed run cuts `log.jsonl` back to its checkpoint, so its records equal an
 uninterrupted run's. A finished run deletes its checkpoints once `final.json` is written (nothing reads them), so
-the disk peak is the checkpoints in flight (≈ 150 GiB). A job requeues at most `RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a
+the disk peak is the checkpoints in flight (the preflight prints the estimate). A job requeues at most `RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a
 message and keeps its checkpoint. A resume with a different number of processes than the checkpoint fails loudly.
 Compute jobs run with the Hugging Face libraries offline.
 
@@ -395,15 +407,16 @@ sizes).
 Apptainer fallback:
 1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def` (the base image is
    pinned by digest to a multi-arch manifest with an arm64 entry).
-2. Export `RELEASE_CONTAINER="$RELEASE_ROOT/release.sif"` before setup or submission.
+2. Export `RELEASE_CONTAINER="$RELEASE_ROOT/release.sif"` and a new `RELEASE_VENV` (the host venv's Python is not the
+   container's) in every shell, then source `env.sh` again.
 3. Re-run `setup_env.sh`; all launchers then use the container with `--nv`.
 
 For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch
 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
-array element when any trainer exits with the checkpoint code. The P0.6 bundle: `source experiments/release/slurm/env.sh &&
-"${release_python[@]}" -m experiments.p06_jupiter prefetch` on the login node (it refuses unless `HF_HOME`, `TE_DATA`
-and `TE_BASES` are env.sh's, under `$RELEASE_ROOT`), then the `sbatch` lines `python -m experiments.p06_jupiter tasks
---out-dir DIR` prints.
+array element when any trainer exits with the checkpoint code. The P0.6 bundle: `"${release_python[@]}" -m
+experiments.p06_jupiter prefetch` (it refuses unless `HF_HOME`, `TE_DATA` and `TE_BASES` are env.sh's, under
+`$RELEASE_ROOT`), then the `sbatch` lines `"${release_python[@]}" -m experiments.p06_jupiter tasks --out-dir DIR`
+prints.
 
 ## Engine lint (2026-10-29)
 
