@@ -7,7 +7,6 @@
      (`mstar_eq_bil`), so the moments of the program are Gram computations of the row map. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AttentionHeads.FrozenEval
-import TensorEngine.Proofs.Programs.General.X.MCalc
 
 set_option linter.deprecated false
 set_option linter.unusedVariables false

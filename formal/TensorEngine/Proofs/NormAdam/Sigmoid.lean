@@ -1,8 +1,9 @@
-/- sigmoid with the logistic loss: an act without a zero meets every hypothesis of the NormAdam limit.
+/- sigmoid with the logistic loss: an act without a zero.
 
-   `sigmoidCfg`: act = σ, act' = σ (1 − σ), ℓ' = `GenX.dlogistic`. With η ≠ 0, γ ≠ 0, any gain learning rate ηG,
-   0 ≤ β₁ < 1, 0 < β₂ < 1, positive Adam and norm epsilons: `Reg` holds and so do the pivot conditions
-   (`allPivots_star`: σ is injective, σ (1 − σ) is never 0 and not constant), although σ > 0 everywhere. -/
+   `sigmoidCfg`: act = σ, act' = σ (1 − σ), ℓ' = `GenX.dlogistic`. With 0 < β₂ < 1 and positive Adam and norm
+   epsilons, `Reg` holds (`reg_sigmoidCfg`), so the NormAdam limit applies; with also η ≠ 0, γ ≠ 0, 0 ≤ β₁ < 1 and
+   any gain learning rate ηG every limit pivot is nonzero (`allPivots_sigmoidCfg`: σ is injective, σ (1 − σ) is
+   never 0 and not constant), although σ > 0 everywhere. -/
 import TensorEngine.Proofs.Coefficients.ActSups
 import TensorEngine.Proofs.NormAdam.Pivots
 
@@ -54,13 +55,5 @@ lemma allPivots_sigmoidCfg : AllPivots (sigmoidCfg η β₁ β₂ εA εN γ ηG
   obtain ⟨-, -, -, -, hd, hd2⟩ := sigmoid_hyps
   exact allPivots_star (reg_sigmoidCfg hβ₂ hβ₂' hεA hεN) T hη hγ Real.sigmoid_injective hd hd2
     dlogistic_ne_zero hβ₁ hβ₁'
-
-lemma rankStable_sigmoidCfg : RankStableG (aMat T) aTr (fun _ => 1)
-    (idealPhi (sigmoidCfg η β₁ β₂ εA εN γ ηG) (Fstar (sigmoidCfg η β₁ β₂ εA εN γ ηG) T)
-      (Gstar (sigmoidCfg η β₁ β₂ εA εN γ ηG) T))
-    (idealPsi (sigmoidCfg η β₁ β₂ εA εN γ ηG) (Fstar (sigmoidCfg η β₁ β₂ εA εN γ ηG) T)
-      (Gstar (sigmoidCfg η β₁ β₂ εA εN γ ηG) T)) (K T) :=
-  rankStable_of_pivots (reg_sigmoidCfg hβ₂ hβ₂' hεA hεN) T (outerPL_star T (reg_sigmoidCfg hβ₂ hβ₂' hεA hεN)).1
-    (outerPL_star T (reg_sigmoidCfg hβ₂ hβ₂' hεA hεN)).2 (allPivots_sigmoidCfg T hη hγ hβ₁ hβ₁' hβ₂ hβ₂' hεA hεN)
 
 end TensorEngine.Programs.NormAdamExec

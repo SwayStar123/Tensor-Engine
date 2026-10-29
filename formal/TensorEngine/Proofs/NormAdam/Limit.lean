@@ -1,7 +1,7 @@
 /- The infinite-width limit of T executed μP Adam steps of the RMS-normalised MLP with a trained gain.
 
-   For the consistent pair of limit outer functions (`Fstar`, `Gstar`), under `Reg c` and `RankStableG` of the
-   ideal NETSOR⊤+ program, the executed program's output event f_t (`prog_out_limit`) and degree-1 averages of its
+   For the consistent pair of limit outer functions (`Fstar`, `Gstar`), under `Reg c` alone (no rank or pivot
+   hypothesis: the executed program is compared with the frozen ideal program, `IdealProg.lean`), the executed program's output event f_t (`prog_out_limit`) and degree-1 averages of its
    trained rows (`prog_avg_limit`) converge, for any regular program. For the network's program:
    * `norm_adam_out_limit`: the executed output after t ≤ T steps converges in probability to E[v*_t act(h2*_t)];
    * `norm_adam_net_avg_limit`: every degree-1 pseudo-Lipschitz average of the network's trained quantities (h1_t,
@@ -63,15 +63,13 @@ lemma genPL_trainQ (hc : Reg c) (k : Fin 6) (t : ℕ) : GenPL (trainQ c k t) := 
   · exact genPL_gm hc t
 
 variable (hc : Reg c)
-  (hRS : GenX.RankStableG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
-    (idealPsi c (Fstar c T) (Gstar c T)) (K T))
-include hc hRS
+include hc
 
 lemma fwd_close_star {t : ℕ} (ht : t ≤ T) : FwdClose c T (Fstar c T) (Gstar c T) t :=
-  fwd_close hc (outerPL_star T hc).1 (outerPL_star T hc).2 (consistent_star c T) hRS ht
+  fwd_close hc (outerPL_star T hc).1 (outerPL_star T hc).2 (consistent_star c T) ht
 
 lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 6) : CQ c T (Fstar c T) (Gstar c T) (trainQ c k t) := by
-  obtain ⟨hh, hg, hx, -, -, hh2, hv, -, -, hd⟩ := fwd_close_star hc hRS ht
+  obtain ⟨hh, hg, hx, -, -, hh2, hv, -, -, hd⟩ := fwd_close_star hc ht
   fin_cases k
   · exact hh
   · exact hx
@@ -84,22 +82,8 @@ lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 6) : CQ c T (Fstar c T) (G
 lemma mStar_mu {t : ℕ} (ht : t ≤ T) :
     mStar c T (Fstar c T) (Gstar c T) (muI t)
       = ∫ ξ, aa c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t ^ 2 ∂(stdPi (K T)) := by
-  have hF := (outerPL_star T hc).1
-  have hG := (outerPL_star T hc).2
-  have h1 := momI_lim hc hF hG hRS (muI t)
-  simp_rw [psiRow_muI] at h1
-  have h2 : ToConst (M := K T + 1) (momI c T (Fstar c T) (Gstar c T) (muI t))
-      (mStar c T (Fstar c T) (Gstar c T) (muI t)) :=
-    fun ε hε => (netsorGenM_moments_lt_deg (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG)
-      (jointPL_idealPsi hc hF hG) (K T) (pivotsOK_of_rankStable (aMat T) aTr (fun _ => 1) hRS (K T))
-      (muI_lt_K ht) ε hε).congr' (Eventually.of_forall fun n => by
-        congr 1
-        ext Ws
-        simp only [Set.mem_ofPred_eq]
-        rw [show momI c T (Fstar c T) (Gstar c T) (muI t) n Ws = eg (idMo c T (Fstar c T) (Gstar c T) Ws) (muI t)
-          from (idMo_eq c T (Fstar c T) (Gstar c T) Ws (muI_lt_K ht)).symm, eg, dif_pos (muI_lt_K ht)]
-        rfl)
-  exact NormNet.cvp_unique h2 h1
+  rw [mStar_psi hc T (outerPL_star T hc).1 (outerPL_star T hc).2 (muI_lt_K ht)]
+  simp_rw [psiRow_muI]
 
 /-- The executed program's output event f_t (t ≤ T) converges in probability to E[v*_t act(h2*_t)]. -/
 theorem prog_out_limit {t : ℕ} (ht : t ≤ T) :
@@ -108,9 +92,9 @@ theorem prog_out_limit {t : ℕ} (ht : t ≤ T) :
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) := by
-  have hlim := momI_lim hc (outerPL_star T hc).1 (outerPL_star T hc).2 hRS (oI t)
+  have hlim := momI_lim (T := T) hc (outerPL_star T hc).1 (outerPL_star T hc).2 (oI t)
   simp_rw [psiRow_oI] at hlim
-  have h := ToConst.of_toZero hlim (fwd_close_star hc hRS ht).2.2.2.2.2.2.2.1
+  have h := ToConst.of_toZero hlim (fwd_close_star hc ht).2.2.2.2.2.2.2.1
   refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
@@ -127,15 +111,14 @@ theorem prog_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d, (
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
   have hF := (outerPL_star T hc).1
   have hG := (outerPL_star T hc).2
-  have hq : ∀ d, IdealPL c (Fstar c T) (Gstar c T) (trainQ c (sel d).1 (sel d).2) := fun d =>
-    idealPL_of_gen hc hF hG (genPL_trainQ hc _ _)
-  have hlim := ideal_rows_lln hc T hF hG hRS (fun d => trainQ c (sel d).1 (sel d).2) hq f hf
-  have hsq := ideal_rows_lln hc T hF hG hRS (fun d => trainQ c (sel d).1 (sel d).2) hq _ pseudoLipschitz_normSq
+  have hq : ∀ d, GenPL (trainQ c (sel d).1 (sel d).2) := fun d => genPL_trainQ hc _ _
+  have hlim := ideal_rows_lln hc T hF hG (fun d => trainQ c (sel d).1 (sel d).2) hq f hf
+  have hsq := ideal_rows_lln hc T hF hG (fun d => trainQ c (sel d).1 (sel d).2) hq _ pseudoLipschitz_normSq
   exact avg_limit_transfer
     (G := fun n Ws i d => trainQ c (sel d).1 (sel d).2 (idA c T (Fstar c T) (Gstar c T) Ws i)
       (idZ c T (Fstar c T) (Gstar c T) Ws i))
     (G' := fun n Ws i d => trainQ c (sel d).1 (sel d).2 (aA c T Ws i) (aZ c T Ws i))
-    (fun d => msToZero_comm.1 (trained_close hc hRS (hsel d) (sel d).1)) _ hsq hf _ hlim
+    (fun d => msToZero_comm.1 (trained_close hc (hsel d) (sel d).1)) _ hsq hf _ hlim
 
 end Prog
 
@@ -148,9 +131,7 @@ lemma netQ_ofNet {n : ℕ} {Ws : Idx (K T + 1) n → ℝ} {t : ℕ} (ht : t ≤ 
   netQ_eq (scaleOK_ofNet T Ws c) ht k i
 
 variable (hc : Reg c)
-  (hRS : GenX.RankStableG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
-    (idealPsi c (Fstar c T) (Gstar c T)) (K T))
-include hc hRS
+include hc
 
 /-- **The executed output after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_t)]. -/
 theorem norm_adam_out_limit {t : ℕ} (ht : t ≤ T) :
@@ -158,7 +139,7 @@ theorem norm_adam_out_limit {t : ℕ} (ht : t ≤ T) :
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) := by
-  refine fun ε hε => (prog_out_limit hc hRS ht ε hε).congr' (Eventually.of_forall fun n => ?_)
+  refine fun ε hε => (prog_out_limit hc ht ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
   have h := (run_identity (scaleOK_ofNet T Ws c) ht).1
@@ -172,7 +153,7 @@ theorem norm_adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel :
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
-  refine fun ε hε => (prog_avg_limit hc hRS sel hsel hf ε hε).congr' (Eventually.of_forall fun n => ?_)
+  refine fun ε hε => (prog_avg_limit hc sel hsel hf ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
   simp only [Set.mem_setOf_eq]

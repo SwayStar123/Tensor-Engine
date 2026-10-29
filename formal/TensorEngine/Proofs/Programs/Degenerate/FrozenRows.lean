@@ -1,0 +1,63 @@
+/- Row functionals of frozen programs, shared by the MLP Adam limits (`AdamMlp`, `NormAdamExec`, `AdamBatch`):
+   `GenPL` (q is pseudo-Lipschitz in v whenever the row and the events are) and its calculus; the frozen moments
+   are the stored limit moments (`eg_momStar`); and the LLN for row functionals of the rows of a frozen program whose
+   events are pseudo-Lipschitz functions of the row (`frozen_rows_lln`). -/
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.InProb.Prob
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.GenX
+
+open Limits (PseudoLipschitz)
+
+/-- q is pseudo-Lipschitz in v whenever the row and the events are. -/
+def GenPL (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
+  ∀ (m : ℕ) (U Zs : (Fin m → ℝ) → ℕ → ℝ), (∀ b, Plx fun v => U v b) → (∀ e, Plx fun v => Zs v e) →
+    Plx fun v => q (U v) (Zs v)
+
+lemma genPL_col (s : ℕ) : GenPL fun u _ => u s := fun _ _ _ hU _ => hU s
+lemma genPL_ev (e : ℕ) : GenPL fun _ z => z e := fun _ _ _ _ hZ => hZ e
+lemma genPL_const (a : ℝ) : GenPL fun _ _ => a := fun _ _ _ _ _ => plx_const a
+lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
+    GenPL fun u z => q u z * q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).mul (hq' _ _ _ hU hZ)
+lemma genPL_comp {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) {g : ℝ → ℝ} (hg : Lip g) :
+    GenPL fun u z => g (q u z) := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).comp hg
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+
+/-- The frozen moments are the stored limit moments. -/
+lemma eg_momStar {K k b : ℕ} (hk : k ≤ K) (hb : b < k) :
+    eg (fun b' : Fin k => momStar mat tr σ φ ψ K b') b = pg (thetaStarG mat tr σ φ ψ K K) 4 b b := by
+  simp only [eg, dif_pos hb]
+  exact (pg_star4_eq mat tr σ φ ψ (lt_of_lt_of_le hb hk)).symm
+
+variable {φ ψ}
+
+/-- **LLN for row functionals of a frozen program's rows**: if the events Z are pseudo-Lipschitz in the row, then for
+    `GenPL` functionals q_e and pseudo-Lipschitz f, (1/n) Σ_i f(q(row i, Z(row i))) → E f(q(limit row, Z(limit row))),
+    with no rank hypothesis (the frozen program is moment-free). -/
+theorem frozen_rows_lln (hφ : JointPL φ) (hψ : JointPL ψ) {K D : ℕ} (Z : (ℕ → ℝ) → ℕ → ℝ)
+    (hZ : ∀ U : (Fin K → ℝ) → ℕ → ℝ, (∀ b, Plx fun v => U v b) → ∀ e, Plx fun v => Z (U v) e)
+    (q : Fin D → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : ∀ e, GenPL (q e))
+    (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ} (hf : PseudoLipschitz f Lf pf) :
+    InProb.ToConst (M := M) (fun n Ws => (∑ i, f fun e =>
+        q e (eg (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i))
+          (Z (eg (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i)))) / n)
+      (∫ ξ, f (fun e => q e (eg (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ))
+        (Z (eg (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ)))) ∂(stdPi K)) := by
+  have hU : ∀ b, Plx fun v : Fin K → ℝ => eg v b := fun b => by
+    by_cases hb : b < K
+    · simp only [eg, dif_pos hb]
+      exact plx_coord _
+    · simp only [eg, dif_neg hb]
+      exact plx_const 0
+  have hH : Plx fun v : Fin K → ℝ => f fun e => q e (eg v) (Z (eg v)) :=
+    LocPL.comp_pl hf (F := fun e _ v => q e (eg v) (Z (eg v))) fun e => hq e _ _ _ hU (hZ _ hU)
+  obtain ⟨L, p, hpl⟩ := hH.pl
+  have h := (good_frozen_of_jointPL mat tr σ hψ (jointPL_phiFrozen_of mat tr σ hφ) (le_refl K)).2 _ L p hpl
+  exact h
+
+end TensorEngine.Programs.GenX

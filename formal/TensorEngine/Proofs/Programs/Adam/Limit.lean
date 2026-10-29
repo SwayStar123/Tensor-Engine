@@ -1,7 +1,8 @@
 /- The infinite-width limit of T executed μP Adam steps of the MLP with an n × n hidden matrix.
 
    For the consistent pair of limit outer functions (`Fstar`, `Gstar`, `exists_consistent`), under the regularity
-   `Reg c` and `RankStableG` of the ideal NETSOR⊤+ program (a hypothesis of the moment master theorem):
+   `Reg c` alone (ε > 0; no rank or pivot hypothesis: the executed program is compared with the frozen ideal
+   program, which is moment-free, `IdealProg.lean`):
    * `adam_out_limit`: the executed output on x0 after t ≤ T steps converges in probability to
      E[v*_t act(h2*_t)] over the limit rows;
    * `adam_avg_limit`: every degree-1 pseudo-Lipschitz average of the executed rows' trained quantities
@@ -55,18 +56,16 @@ lemma genPL_trainQ (hc : Reg c) (k : Fin 5) (t : ℕ) : GenPL (trainQ c k t) := 
   · exact genPL_dd hc t
 
 variable (hc : Reg c)
-  (hRS : GenX.RankStableG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
-    (idealPsi c (Fstar c T) (Gstar c T)) (K T))
-include hc hRS
+include hc
 
 lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 5) : CQ c T (Fstar c T) (Gstar c T) (trainQ c k t) := by
   have hF := (outerPL_star T hc).1
   have hG := (outerPL_star T hc).2
   have hcons := consistent_star c T
-  have hcols := gvars_close hc hF hG hcons hRS
-  have hS := steps_close hc hF hG hcons hRS t ht fun s hs => hcols s (by unfold fI K at *; omega)
-  have hx := step_h1 hc hF hG hcons hRS hS fun s hs => hcols s (by unfold fI K at *; omega)
-  have hm := step_mid hc hF hG hcons hRS ht hS (fun s hs => hcols s (by unfold oI K at *; omega)) hx
+  have hcols := gvars_close hc hF hG hcons
+  have hS := steps_close hc hF hG hcons t ht fun s hs => hcols s (by unfold fI K at *; omega)
+  have hx := step_h1 hc hF hG hS fun s hs => hcols s (by unfold fI K at *; omega)
+  have hm := step_mid hc hF hG hcons ht hS (fun s hs => hcols s (by unfold oI K at *; omega)) hx
   fin_cases k
   · exact hx.1
   · exact hx.2
@@ -84,7 +83,7 @@ theorem adam_out_limit {t : ℕ} (ht : t ≤ T) :
   have hF := (outerPL_star T hc).1
   have hG := (outerPL_star T hc).2
   have hcons := consistent_star c T
-  have h := ToConst.of_toZero (fI_lim hc hF hG hRS t) (out_close hc hF hG hcons hRS ht)
+  have h := ToConst.of_toZero (fI_lim hc hF hG t) (out_close hc hF hG hcons ht)
   refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
@@ -101,15 +100,14 @@ theorem adam_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
   have hF := (outerPL_star T hc).1
   have hG := (outerPL_star T hc).2
-  have hq : ∀ d, IdealPL c (Fstar c T) (Gstar c T) (trainQ c (sel d).1 (sel d).2) := fun d =>
-    idealPL_of_gen hc hF hG (genPL_trainQ hc _ _)
-  have hlim := ideal_rows_lln hc T hF hG hRS (fun d => trainQ c (sel d).1 (sel d).2) hq f hf
-  have hsq := ideal_rows_lln hc T hF hG hRS (fun d => trainQ c (sel d).1 (sel d).2) hq _ pseudoLipschitz_normSq
+  have hq : ∀ d, GenPL (trainQ c (sel d).1 (sel d).2) := fun d => genPL_trainQ hc _ _
+  have hlim := ideal_rows_lln hc T hF hG (fun d => trainQ c (sel d).1 (sel d).2) hq f hf
+  have hsq := ideal_rows_lln hc T hF hG (fun d => trainQ c (sel d).1 (sel d).2) hq _ pseudoLipschitz_normSq
   exact avg_limit_transfer
     (G := fun n Ws i d => trainQ c (sel d).1 (sel d).2 (idA c T (Fstar c T) (Gstar c T) Ws i)
       (idZ c T (Fstar c T) (Gstar c T) Ws i))
     (G' := fun n Ws i d => trainQ c (sel d).1 (sel d).2 (aA c T Ws i) (aZ c T Ws i))
-    (fun d => msToZero_comm.1 (trained_close hc hRS (hsel d) (sel d).1)) _ hsq hf _ hlim
+    (fun d => msToZero_comm.1 (trained_close hc (hsel d) (sel d).1)) _ hsq hf _ hlim
 
 /-- **The network's own trained quantities**: every degree-1 pseudo-Lipschitz average of netH1, act(netH1), netH2,
     v, netDelta2 after t ≤ T executed Adam steps converges in probability to its expectation over the limit rows. -/
@@ -118,7 +116,7 @@ theorem adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ 
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
-  have h := adam_avg_limit hc hRS sel hsel hf
+  have h := adam_avg_limit hc sel hsel hf
   refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws

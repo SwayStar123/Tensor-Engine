@@ -7,8 +7,6 @@
    quantities (`ideal_rows_lln`). Mirrors `AdamBatch.IdealProg`. -/
 import TensorEngine.Proofs.AttentionAdam.Consistent
 import TensorEngine.Proofs.Programs.Adam.IdealProg
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory Finset
 

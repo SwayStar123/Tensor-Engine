@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamRelu"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamRelu.Cfg",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.Programs.Adam.Limit")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 AR = "Programs.AdamRelu"
@@ -131,7 +131,8 @@ _CONCL_TEXT = ("Conclusions: (1) for every t ≤ T the executed output f_t = net
                "Gaussian arrays (`AdamMlp.init`); from iid N(0, 1) weights: `adam_relu_t_steps_network_law`. ε → 0 "
                "(pure sign) is excluded. ")
 
-_PROOF = ("Proof: the executed program and the ideal one run on the same matrices; by induction over the "
+_PROOF = ("Proof: the executed program and the FROZEN ideal program (its inputs read the limit moments m*, "
+          "`GenX.phiFrozen`; same limit rows, `GenX.thetaStar_frozen`) run on the same matrices; by induction over the "
           "instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "
           "≤ 8): row functions are Lipschitz compositions except for the two kinds of steps, whose closeness is "
           "`AdamRelu.close_heav` (ms(heav X − heav X') ≤ avg tent_δ(X') + ms(X − X')/δ²: the tent average of the "
@@ -139,10 +140,11 @@ _PROOF = ("Proof: the executed program and the ideal one run on the same matrice
           "products of an unbounded factor with a step use the fourth moment of the ideal factor; the output event "
           "is an average of a product of two unbounded factors (`avg_close_ms`); each outer average is close to "
           "the same average over the ideal rows (mean squares only) which is close to its limit F_t / G_t of the "
-          "row (`Outer.outer_lln`); every ideal-side law of large numbers is the piecewise master theorem with the "
-          "empirical moments in the test function (`netsorPW_master_mom`, `netsorPW_master_pw` of "
-          "`netsor_piecewise_master_theorem`), whose hypotheses hold for the ideal program: `NonDegenerateG` "
-          "(`adam_relu_nondegenerate`) and the no-atom condition `KinksOK` at every kink "
+          "row (`Outer.outer_lln`); the random scalars ℓ'(f_t) converge to ℓ'(m*) (`AdamMlp.mStar_psi_of`); every ideal-side law of large "
+          "numbers is the piecewise master theorem (`netsorPW_master_mom`, `netsorPW_master_pw` of "
+          "`netsor_piecewise_master_theorem`) for the frozen program written with piecewise nonlinearities, whose "
+          "hypotheses hold: `NonDegenerateG` (its limit Gram matrices are those of the ideal program, "
+          "`adam_relu_nondegenerate`) and the no-atom condition `KinksOK` at every kink "
           "(`AdamRelu.kinksOK_ideal`: each kink is a step of h1*_r or h2*_r, evaluated at the stage-a restriction "
           "of the top-stage limit row).")
 

@@ -2,7 +2,7 @@
 
    On the same matrices, a row functional q (a function of the row's G-vars and events) is evaluated on the executed
    rows (`eq`) and on the ideal rows (`iq`); `CQ q` says they are close in mean square. The ideal side is
-   controlled by the LLN for ideal rows (`msBdd_iq`, `bdd4_iq`, for any ideal-PL q). The outer events are close
+   controlled by the LLN for ideal rows (`msBdd_iq`, `bdd4_iq`, for any `GenPL` q). The outer events are close
    (`close_fwd_event`, `close_bwd_event`) once the row coordinates they read are: the executed outer average is
    close to the same average over the ideal rows (`close_outer`), which is close to its limit (`Outer.outer_lln`
    with the ideal-row LLN as its hypothesis), which IS the ideal event (consistency). -/
@@ -47,13 +47,13 @@ lemma close_trans {M : ℕ} {X Y Z : RVec M} (h1 : Close X Y) (h2 : Close Y Z) :
 lemma aZ_out' {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) (t : ℕ) : aZ c T Ws i (3 * t + 1) = outE c T t n Ws :=
   aZ_out c T Ws i t
 
-lemma idZ_out {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) {t : ℕ} (ht : t ≤ T) :
-    idZ c T Fs Gs Ws i (3 * t + 1) = outI c T Fs Gs t n Ws := by
+/-- The ideal output event is the limit output m*_(oI t) (the program is frozen). -/
+lemma idZ_out {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) (t : ℕ) :
+    idZ c T Fs Gs Ws i (3 * t + 1) = mStar c T Fs Gs (oI t) := by
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
   rw [if_neg (by omega), if_pos (by omega), show (3 * t + 1) / 3 = t by omega]
-  exact idMo_oI c T Fs Gs Ws ht
 
 lemma aZ_fwd' {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) (t : ℕ) :
     aZ c T Ws i (3 * t) = (∑ j, QF c t (rowF c t (aA c T Ws i) (aZ c T Ws i)) (rowF c t (aA c T Ws j) (aZ c T Ws j))) / n := by
@@ -103,24 +103,12 @@ lemma idZ_bwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   unfold Gform
   exact outerLim_congrG _ fun s => by rw [embB_iB, rowG_iB]
 
-/-! ### Ideal-PL row functionals and the control of the ideal side -/
+/-! ### Row functionals pseudo-Lipschitz through the events and the control of the ideal side -/
 
 section Ideal
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs)
 
-/-- q is pseudo-Lipschitz in v whenever the row and the events are. -/
-def GenPL (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
-  ∀ (m : ℕ) (U Zs : (Fin m → ℝ) → ℕ → ℝ), (∀ b, Plx fun v => U v b) → (∀ e, Plx fun v => Zs v e) →
-    Plx fun v => q (U v) (Zs v)
-
-include hc hF hG in
-lemma idealPL_of_gen {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) : IdealPL c Fs Gs q := fun a =>
-  hq _ _ _ (fun b => plx_eg_right b) (plx_idealZ hc hF hG (fun b => plx_eg_right b) (fun b => plx_eg_left b))
-
-variable {hc} in
-lemma genPL_col (s : ℕ) : GenPL fun u _ => u s := fun _ _ _ hU _ => hU s
-lemma genPL_ev (e : ℕ) : GenPL fun _ z => z e := fun _ _ _ _ hZ => hZ e
 lemma genPL_h1 (hc : Reg c) (t : ℕ) : GenPL fun u z => h1 c u z t := fun _ _ _ hU hZ =>
   plx_h1 hc hU (E := 3 * t) (fun e _ => hZ e) t le_rfl
 lemma genPL_x1 (hc : Reg c) (t : ℕ) : GenPL fun u z => x1 c u z t := fun _ _ _ hU hZ =>
@@ -139,29 +127,24 @@ lemma genPL_rowF (hc : Reg c) (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z =>
   fun _ _ _ hU hZ => plx_rowF hc hU hZ t d
 lemma genPL_rowG (hc : Reg c) (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z => rowG c t u z d :=
   fun _ _ _ hU hZ => plx_rowG hc hU hZ t d
-lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
-    GenPL fun u z => q u z * q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).mul (hq' _ _ _ hU hZ)
-lemma genPL_comp {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) {g : ℝ → ℝ} (hg : Lip g) :
-    GenPL fun u z => g (q u z) := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).comp hg
 
-variable (hRS : GenX.RankStableG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T))
-include hc hF hG hRS
+include hc hF hG
 
 lemma ideal_lln1 (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) {f : ℝ → ℝ}
     (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f (iq c T Fs Gs q n Ws i)) / n)
       (∫ ξ, f (q (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T))) := by
   obtain ⟨L, p, hpl⟩ := hf.pl
-  have h := ideal_rows_lln hc T hF hG hRS (fun _ : Fin 1 => q) (fun _ => idealPL_of_gen hc hF hG hq)
+  have h := ideal_rows_lln hc T hF hG (fun _ : Fin 1 => q) (fun _ => hq)
     (fun v => f (v 0)) hpl
   exact h
 
 lemma msBdd_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : MsBdd (iq c T Fs Gs q) :=
-  (ideal_lln1 hc hF hG hRS q hq (f := fun x => x ^ 2) (by
+  (ideal_lln1 hc hF hG q hq (f := fun x => x ^ 2) (by
     simpa [sq] using (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))).bdd
 
 lemma bdd4_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : Bdd4 (iq c T Fs Gs q) :=
-  (ideal_lln1 hc hF hG hRS q hq (f := fun x => x ^ 4) (by
+  (ideal_lln1 hc hF hG q hq (f := fun x => x ^ 4) (by
     have h := ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1))).mul
       ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))
     refine LocPL.congr (fun _ v => ?_) h
@@ -171,7 +154,7 @@ lemma bdd4_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : Bdd
 lemma fI_lim (t : ℕ) : ToConst (outI c T Fs Gs t)
     (∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t)
       ∂(stdPi (K T))) :=
-  ideal_lln1 hc hF hG hRS (fun u z => vv c u z t * c.act (h2 c u z t))
+  ideal_lln1 hc hF hG (fun u z => vv c u z t * c.act (h2 c u z t))
     (genPL_mul (genPL_vv hc t) (genPL_comp (genPL_h2 hc t) hc.act))
     (f := id) (plx_coord 0)
 
@@ -182,13 +165,13 @@ lemma close_fwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
   obtain ⟨L, B, hL, hB, hQ⟩ := QF_lipT hc t
   have h1 := close_outer (R := fun n Ws i => rowF c t (aA c T Ws i) (aZ c T Ws i))
     (R' := fun n Ws i => rowF c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) hL hB hQ hR
-    (fun d => msBdd_iq hc hF hG hRS (fun u z => rowF c t u z d) (genPL_rowF hc t d))
+    (fun d => msBdd_iq hc hF hG (fun u z => rowF c t u z d) (genPL_rowF hc t d))
   obtain ⟨hcont, hmom⟩ := gauss_row_regular _ (PhiF_pl hc T hF hG t)
   obtain ⟨B', L', -, hreg⟩ := regular_QF hc t
   have h2 := Outer.outer_lln (stdPi (K T)) (PhiF c T Fs Gs t) hcont.measurable.aemeasurable hmom
     (fun n Ws i => rowF c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG hRS (fun d u z => rowF c t u z d)
-      (fun d => idealPL_of_gen hc hF hG (genPL_rowF hc t d)) f hf ε hε) (QF c t) hreg
+    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG (fun d u z => rowF c t u z d)
+      (fun d => genPL_rowF hc t d) f hf ε hε) (QF c t) hreg
   have e1 : eq c T (fun _ z => z (3 * t)) = fun (n : ℕ) Ws i =>
       (∑ j, QF c t (rowF c t (aA c T Ws i) (aZ c T Ws i)) (rowF c t (aA c T Ws j) (aZ c T Ws j))) / n := by
     funext n Ws i; exact aZ_fwd' Ws i t
@@ -205,13 +188,13 @@ lemma close_bwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
   obtain ⟨L, B, hL, hB, hQ⟩ := QG_lipT hc t
   have h1 := close_outer (R := fun n Ws i => rowG c t (aA c T Ws i) (aZ c T Ws i))
     (R' := fun n Ws i => rowG c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) hL hB hQ hR
-    (fun d => msBdd_iq hc hF hG hRS (fun u z => rowG c t u z d) (genPL_rowG hc t d))
+    (fun d => msBdd_iq hc hF hG (fun u z => rowG c t u z d) (genPL_rowG hc t d))
   obtain ⟨hcont, hmom⟩ := gauss_row_regular _ (PhiG_pl hc T hF hG t)
   obtain ⟨B', L', -, hreg⟩ := regular_QG hc t
   have h2 := Outer.outer_lln (stdPi (K T)) (PhiG c T Fs Gs t) hcont.measurable.aemeasurable hmom
     (fun n Ws i => rowG c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG hRS (fun d u z => rowG c t u z d)
-      (fun d => idealPL_of_gen hc hF hG (genPL_rowG hc t d)) f hf ε hε) (QG c t) hreg
+    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG (fun d u z => rowG c t u z d)
+      (fun d => genPL_rowG hc t d) f hf ε hε) (QG c t) hreg
   have e1 : eq c T (fun _ z => z (3 * t + 2)) = fun (n : ℕ) Ws i =>
       (∑ j, QG c t (rowG c t (aA c T Ws i) (aZ c T Ws i)) (rowG c t (aA c T Ws j) (aZ c T Ws j))) / n := by
     funext n Ws i; exact aZ_bwd' Ws i t

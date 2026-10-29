@@ -10,6 +10,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamRelu.ClosePW
+import TensorEngine.Proofs.AdamRelu.Ideal0
+import TensorEngine.Proofs.Programs.Adam.CloseInd
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -111,23 +113,22 @@ lemma CQ_dl_mul_pw {t : ℕ} (ht : t ≤ T) (hout : ToZero fun n Ws => outE c T 
     {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : CQ c T Fs Gs q) (hqPW : GenPW c T Fs Gs q) :
     CQ c T Fs Gs fun u z => c.dl (z (3 * t + 1)) * q u z := by
   obtain ⟨L, hL0, hL⟩ := H.hc.dl
-  have hα : ToZero (M := K T + 1) fun n Ws => c.dl (outE c T t n Ws) - c.dl (outI c T Fs Gs t n Ws) :=
-    toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0]))
-      (toZero_const_mul hout L)
-  have hlim := fI_lim_pw H hND ht
-  have hα' : BddInProb (M := K T + 1) fun n Ws => |c.dl (outI c T Fs Gs t n Ws)| := by
-    refine ToConst.abs_bdd (c := c.dl (∫ ξ, vv c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t
-      * c.act (h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t) ∂(stdPi (K T)))) ?_
-    exact toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hlim L)
-  have h := close_smul (α := fun n Ws => c.dl (outE c T t n Ws)) (α' := fun n Ws => c.dl (outI c T Fs Gs t n Ws))
-    (X := eq c T q) (X' := iq c T Fs Gs q) hα hα' hq (msBdd_iq_pw H hND hqPW)
+  have hk : oI t < K T := by unfold oI K; omega
+  have hm : ToZero (M := K T + 1) fun n Ws => outE c T t n Ws - mStar c T Fs Gs (oI t) := by
+    rw [mStar_psi_of hk (measurable_psi_zG0 ⟨H.hc, H.hF, H.hG⟩ _ _ _ _ _)]
+    simp only [psiRow_oI]
+    exact ToConst.of_toZero (fI_lim_pw H hND ht) hout
+  have hα : ToZero (M := K T + 1) fun n Ws => c.dl (outE c T t n Ws) - c.dl (mStar c T Fs Gs (oI t)) :=
+    toZero_of_le (fun n Ws => (hL _ _).trans (by rw [abs_mul, abs_of_nonneg hL0])) (toZero_const_mul hm L)
+  have h := close_smul (α := fun n Ws => c.dl (outE c T t n Ws)) (α' := fun _ _ => c.dl (mStar c T Fs Gs (oI t)))
+    (X := eq c T q) (X' := iq c T Fs Gs q) hα (bddInProb_const _) hq (msBdd_iq_pw H hND hqPW)
   refine close_of_eq ?_ ?_ h
   · funext n Ws i
     show c.dl (aZ c T Ws i (3 * t + 1)) * _ = _
     rw [aZ_out']
   · funext n Ws i
     show c.dl (idZ c T Fs Gs Ws i (3 * t + 1)) * _ = _
-    rw [idZ_out Ws i ht]
+    rw [idZ_out Ws i t]
 
 /-- Closeness of act'(h1_t) (t ≤ T). -/
 lemma CQ_dact_h1 {t : ℕ} (ht : t ≤ T) (h : CQ c T Fs Gs fun u z => h1 c u z t) :
@@ -353,7 +354,7 @@ theorem input_close_pw {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
 
 /-- **Every G-var of the executed program is close to the ideal one.** -/
 theorem gvars_close_pw : ColsClose c T Fs Gs (K T) := by
-  have h := gvars_msClose' (aMat T) aTr (Xexec c) (idX c Fs Gs) (K T) fun k hk hprev => by
+  have h := gvars_msClose' (aMat T) aTr (Xexec c) (idX c T Fs Gs) (K T) fun k hk hprev => by
     have hcol : ColsClose c T Fs Gs k := fun s hs => by
       have := hprev ⟨s, by omega⟩ hs
       refine close_of_eq ?_ ?_ this <;> funext n Ws i
@@ -366,7 +367,7 @@ theorem gvars_close_pw : ColsClose c T Fs Gs (K T) := by
     · funext n Ws j
       exact (xin_Xexec c T Ws hk.le j)
     · funext n Ws j
-      exact (xin_ideal c T Fs Gs Ws hk.le j)
+      exact (xin_ideal c T Fs Gs Ws hk j)
   intro s hs
   refine close_of_eq ?_ ?_ (h ⟨s, hs⟩) <;> funext n Ws i
   · show eg _ s = _

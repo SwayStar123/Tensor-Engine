@@ -3,9 +3,9 @@
 
    A row functional q is evaluated on the executed rows (`eq`) and the ideal rows (`iq`); `CQ q` says they are close
    in mean square. The moment events μ_t, f_t, τ_t (event e, hosted by instruction e + 2) are the executed / ideal
-   averages `momE` / `momI` of that instruction's moment summand (`aZ_mom`, `idZ_mom`); the ideal ones converge
-   (`momI_lim`). The outer events are close once the row coordinates they read are (`close_fwd_event`,
-   `close_bwd_event`). -/
+   averages `momE` / `momI` of that instruction's moment summand; the executed event is `momE` (`aZ_mom`), the
+   frozen ideal event is the limit moment m* (`idZ_mom`), and `momI` converges (`momI_lim`). The outer events are
+   close once the row coordinates they read are (`close_fwd_event`, `close_bwd_event`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.Exec
 import TensorEngine.Proofs.NormAdam.IdealProg
@@ -55,10 +55,9 @@ lemma aZ_mom {e : ℕ} (he : IsMom e) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (
     rw [aZ_tau, show 5 * t + 4 + 2 = tauI t by unfold tauI; omega]
     simp_rw [psiRow_tauI]
 
-lemma idZ_mom {e : ℕ} (he : IsMom e) (hk : e + 2 < K T) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) :
-    idZ c T Fs Gs Ws i e = momI c T Fs Gs (e + 2) n Ws := by
-  unfold momI
-  rw [← idMo_eq c T Fs Gs Ws hk]
+/-- The ideal moment event is the limit moment m*_(e+2) (the program is frozen). -/
+lemma idZ_mom {e : ℕ} (he : IsMom e) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) :
+    idZ c T Fs Gs Ws i e = mStar c T Fs Gs (e + 2) := by
   show idealZ c Fs Gs _ _ _ = _
   rw [idealZ_eq]
   unfold evIdeal
@@ -113,12 +112,7 @@ lemma idZ_bwd (hcons : Consistent c T Fs Gs) {n : ℕ} (Ws : Idx (K T + 1) n →
   funext ξ
   exact AdamMlp.QG_congr t (fun s => by rw [AdamMlp.embB_iB, rowG_iB]) _
 
-/-! ### Row functionals pseudo-Lipschitz in the row and the events -/
-
-/-- q is pseudo-Lipschitz in v whenever the row and the events are. -/
-def GenPL (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
-  ∀ (m : ℕ) (U Zs : (Fin m → ℝ) → ℕ → ℝ), (∀ b, Plx fun v => U v b) → (∀ e, Plx fun v => Zs v e) →
-    Plx fun v => q (U v) (Zs v)
+/-! ### Row functionals pseudo-Lipschitz in the row and the events (`GenX.GenPL`) -/
 
 section Gen
 
@@ -156,41 +150,28 @@ lemma genPL_rowG (t : ℕ) (d : Fin (t + t + 1)) : GenPL fun u z => rowG c t u z
 
 end Gen
 
-lemma genPL_col (s : ℕ) : GenPL fun u _ => u s := fun _ _ _ hU _ => hU s
-lemma genPL_ev (e : ℕ) : GenPL fun _ z => z e := fun _ _ _ _ hZ => hZ e
-lemma genPL_const (a : ℝ) : GenPL fun _ _ => a := fun _ _ _ _ _ => plx_const a
-lemma genPL_mul {q q' : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) (hq' : GenPL q') :
-    GenPL fun u z => q u z * q' u z := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).mul (hq' _ _ _ hU hZ)
-lemma genPL_comp {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) {g : ℝ → ℝ} (hg : Lip g) :
-    GenPL fun u z => g (q u z) := fun _ _ _ hU hZ => (hq _ _ _ hU hZ).comp hg
 
 /-! ### Control of the ideal side -/
 
 section Ideal
 
 variable (hc : Reg c) (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs)
-
-include hc hF hG in
-lemma idealPL_of_gen {q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ} (hq : GenPL q) : IdealPL c Fs Gs q := fun _ =>
-  hq _ _ _ (fun b => plx_eg_right b) (plx_idealZ hc hF hG (fun b => plx_eg_right b) (fun b => plx_eg_left b))
-
-variable (hRS : GenX.RankStableG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T))
-include hc hF hG hRS
+include hc hF hG
 
 lemma ideal_lln1 (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) {f : ℝ → ℝ}
     (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
     ToConst (M := K T + 1) (fun n Ws => (∑ i, f (iq c T Fs Gs q n Ws i)) / n)
       (∫ ξ, f (q (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)) ∂(stdPi (K T))) := by
   obtain ⟨L, p, hpl⟩ := hf.pl
-  exact ideal_rows_lln hc T hF hG hRS (fun _ : Fin 1 => q) (fun _ => idealPL_of_gen hc hF hG hq)
+  exact ideal_rows_lln hc T hF hG (fun _ : Fin 1 => q) (fun _ => hq)
     (fun v => f (v 0)) hpl
 
 lemma msBdd_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : MsBdd (iq c T Fs Gs q) :=
-  (ideal_lln1 hc hF hG hRS q hq (f := fun x => x ^ 2) (by
+  (ideal_lln1 hc hF hG q hq (f := fun x => x ^ 2) (by
     simpa [sq] using (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))).bdd
 
 lemma bdd4_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : Bdd4 (iq c T Fs Gs q) :=
-  (ideal_lln1 hc hF hG hRS q hq (f := fun x => x ^ 4) (by
+  (ideal_lln1 hc hF hG q hq (f := fun x => x ^ 4) (by
     have h := ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1))).mul
       ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))
     refine LocPL.congr (fun _ v => ?_) h
@@ -199,7 +180,7 @@ lemma bdd4_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : Bdd
 /-- The ideal average of the moment summand of instruction k converges to its limit moment. -/
 lemma momI_lim (k : ℕ) : ToConst (momI c T Fs Gs k)
     (∫ ξ, psiRow c k (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K T))) :=
-  ideal_lln1 hc hF hG hRS (fun u z => psiRow c k u z) (genPL_psiRow hc k) (f := id) (plx_coord 0)
+  ideal_lln1 hc hF hG (fun u z => psiRow c k u z) (genPL_psiRow hc k) (f := id) (plx_coord 0)
 
 /-! ### The outer events -/
 
@@ -209,13 +190,13 @@ lemma close_fwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
   obtain ⟨L, B, hL, hB, hQ⟩ := AdamMlp.QF_lipT hc.adam t
   have h1 := close_outer (R := fun n Ws i => rowF c t (aA c T Ws i) (aZ c T Ws i))
     (R' := fun n Ws i => rowF c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) hL hB hQ hR
-    (fun d => msBdd_iq hc hF hG hRS (fun u z => rowF c t u z d) (genPL_rowF hc t d))
+    (fun d => msBdd_iq hc hF hG (fun u z => rowF c t u z d) (genPL_rowF hc t d))
   obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiF_pl hc T hF hG t)
   obtain ⟨B', L', -, hreg⟩ := AdamMlp.regular_QF hc.adam t
   have h2 := Outer.outer_lln (stdPi (K T)) (PhiF c T Fs Gs t) hcont.measurable.aemeasurable hmom
     (fun n Ws i => rowF c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG hRS (fun d u z => rowF c t u z d)
-      (fun d => idealPL_of_gen hc hF hG (genPL_rowF hc t d)) f hf ε hε) (AdamMlp.QF c.adam t) hreg
+    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG (fun d u z => rowF c t u z d)
+      (fun d => genPL_rowF hc t d) f hf ε hε) (AdamMlp.QF c.adam t) hreg
   have e1 : eq c T (fun _ z => z (5 * t + 1)) = fun (n : ℕ) Ws i =>
       (∑ j, AdamMlp.QF c.adam t (rowF c t (aA c T Ws i) (aZ c T Ws i)) (rowF c t (aA c T Ws j) (aZ c T Ws j))) / n := by
     funext n Ws i; exact aZ_fwd' Ws i t
@@ -232,13 +213,13 @@ lemma close_bwd_event (hcons : Consistent c T Fs Gs) (t : ℕ)
   obtain ⟨L, B, hL, hB, hQ⟩ := AdamMlp.QG_lipT hc.adam t
   have h1 := close_outer (R := fun n Ws i => rowG c t (aA c T Ws i) (aZ c T Ws i))
     (R' := fun n Ws i => rowG c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i)) hL hB hQ hR
-    (fun d => msBdd_iq hc hF hG hRS (fun u z => rowG c t u z d) (genPL_rowG hc t d))
+    (fun d => msBdd_iq hc hF hG (fun u z => rowG c t u z d) (genPL_rowG hc t d))
   obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiG_pl hc T hF hG t)
   obtain ⟨B', L', -, hreg⟩ := AdamMlp.regular_QG hc.adam t
   have h2 := Outer.outer_lln (stdPi (K T)) (PhiG c T Fs Gs t) hcont.measurable.aemeasurable hmom
     (fun n Ws i => rowG c t (idA c T Fs Gs Ws i) (idZ c T Fs Gs Ws i))
-    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG hRS (fun d u z => rowG c t u z d)
-      (fun d => idealPL_of_gen hc hF hG (genPL_rowG hc t d)) f hf ε hε) (AdamMlp.QG c.adam t) hreg
+    (fun f Lf hf ε hε => ideal_rows_lln hc T hF hG (fun d u z => rowG c t u z d)
+      (fun d => genPL_rowG hc t d) f hf ε hε) (AdamMlp.QG c.adam t) hreg
   have e1 : eq c T (fun _ z => z (5 * t + 3)) = fun (n : ℕ) Ws i =>
       (∑ j, AdamMlp.QG c.adam t (rowG c t (aA c T Ws i) (aZ c T Ws i)) (rowG c t (aA c T Ws j) (aZ c T Ws j))) / n := by
     funext n Ws i; exact aZ_bwd' Ws i t
