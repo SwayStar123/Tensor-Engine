@@ -30,6 +30,10 @@ def chName : Fin 3 → String
   | 1 => "local"
   | 2 => "prop"
 
+/-- The Lean rule model has no PROP_GROWN channel (docs/formalization.md, "Depth coherence gap"). -/
+theorem chName_ne_grown (c : Fin 3) : chName c ≠ "prop_grown" := by
+  fin_cases c <;> decide
+
 theorem ChangeR.fwd {q : ChangeQ} {v : ChangeVal} (h : ChangeR A r q v) : Upper A r q.1 v.1 := h.1
 
 theorem ChangeR.ch {q : ChangeQ} {v : ChangeVal} (h : ChangeR A r q v) (c : Fin 3) : OptScale A r (chq q c) (chv v c) := by

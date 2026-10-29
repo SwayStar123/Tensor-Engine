@@ -134,7 +134,7 @@ theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (h
       rw [map_none_cons, map_none_cons] at h
       obtain ⟨nx, ny, nmu, nkk, nqa, nD⟩ := h0
       exact delta_residual_normalized_sound op hk hn { ctx with channel := "shared" } k d σ hf hd
-        "aligned" (by simp [opDepthCoherencePolicy, depthCoherencePolicy]) ods hsg x y none none (some g) none [] s ts s' h qg
+        "aligned" (by simp [opDepthCoherencePolicy, depthCoherencePolicy]) (by simp) ods hsg x y none none (some g) none [] s ts s' h qg
         (fun _ => 0) (fun _ => 0) qx qy qmu kk qa D (fun _ _ => rfl) (fun _ _ => rfl) hx hy hmu hkk hqa hD
         ⟨fun _ _ => le_rfl, fun _ _ => le_rfl, nx, ny, nmu, nkk, nqa, nD⟩ K (fun N hN => by simpa using hid N hN)
 
