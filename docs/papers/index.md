@@ -79,6 +79,8 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | lars | 1708.03888v3 | Large Batch Training of Convolutional Networks (LARS) |
 | ademamix | 2409.03137v2 | The AdEMAMix Optimizer: Better, Faster, Older |
 | mars | 2411.10438v4 | MARS: Unleashing the Power of Variance Reduction for Training Large Models |
+| adafactor | 1804.04235v1 | Adafactor: Adaptive Learning Rates with Sublinear Memory Cost |
+| adam_mini | 2406.16793v7 | Adam-mini: Use Fewer Learning Rates To Gain More |
 | modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
 | scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
 | muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |
