@@ -1,4 +1,6 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
+import functools
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -16,7 +18,9 @@ TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 ROW_SPHERE = Sphere(ADAM, per="row", step="raw")     # engine nGPT optimizer interpretation on a prenorm model
 
 
+@functools.cache
 def traced_gpt(optimizer):
+    """The trace and rules of one optimizer, built once; the tests only read them."""
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     d = derive_for(t.graph, optimizer)
     assert d.issues == []
