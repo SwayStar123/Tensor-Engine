@@ -119,9 +119,13 @@ def test_adam_first_step_pairing(eps):
     assert torch.allclose(u, G / (G.abs() + eps), rtol=1e-12)
     pair = _inner(G, u)
     assert pair > 0
-    nnz = (G != 0).sum().item()
-    assert pair >= G.abs().sum().item() - nnz * eps - 1e-12                  # the nnz bound
-    assert pair >= G.abs().sum().item() - G.numel() * eps - 1e-12            # its m n corollary
+    nnz, l1 = (G != 0).sum().item(), G.abs().sum().item()
+    assert pair >= l1 ** 2 / (l1 + nnz * eps) - 1e-12                        # Cauchy-Schwarz over the nonzero entries
+    assert l1 ** 2 / (l1 + nnz * eps) >= l1 - nnz * eps                     # dominates the subtraction bound
+    small = G * 1e-3 * eps                                                   # every |g| < eps: l1 - nnz eps < 0
+    if eps > 0:
+        s1, n1 = small.abs().sum().item(), (small != 0).sum().item()
+        assert s1 - n1 * eps < 0 < s1 ** 2 / (s1 + n1 * eps) <= _inner(small, _step1("adam", small, eps=eps)) + 1e-30
     big = (G.abs() >= eps) & (G != 0)
     assert (u.abs()[big] >= 0.5 - 1e-12).all()
     assert ((G * u)[big] >= G.abs()[big] / 2 - 1e-12).all()

@@ -110,7 +110,7 @@ theorem adam_first_step_pairing_identity_holds : adam_first_step_pairing_identit
     rw [hU 1 i j, hM 0 i j, hV 0 i j, hM0, hV0, pow_one, pow_one, mul_zero, zero_add, mul_zero, zero_add,
       mul_div_cancel_left₀ _ h1, mul_div_cancel_left₀ _ h2, Real.sqrt_sq_eq_abs]
   have hpair : ∀ i j, G 0 i j * U 1 i j = G 0 i j * (G 0 i j / (|G 0 i j| + ε)) := fun i j => by rw [hU1]
-  refine ⟨hU1, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hU1, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [hpair]
     exact Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => damped_pair_nonneg _ hε
   · intro hG
@@ -118,19 +118,25 @@ theorem adam_first_step_pairing_identity_holds : adam_first_step_pairing_identit
     simp only [hpair]
     exact dsum_pos (fun i j => damped_pair_nonneg _ hε) ⟨i, j, damped_pair_pos hij hε⟩
   · simp only [hpair]
-    calc ∑ i, ∑ j, |G 0 i j| - (∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1) * ε
-        = ∑ i, ∑ j, (|G 0 i j| - (if G 0 i j = 0 then (0 : ℝ) else 1) * ε) := by
-          simp only [Finset.sum_sub_distrib, Finset.sum_mul]
-      _ ≤ _ := by
-          refine Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => ?_
-          split_ifs with h0
-          · rw [h0]; simp
-          · rw [one_mul]; exact damped_pair_ge _ hε
-  · simp only [hpair]
-    calc ∑ i, ∑ j, |G 0 i j| - m * n * ε = ∑ i : Fin m, ∑ j : Fin n, (|G 0 i j| - ε) := by
-          simp only [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-          ring
-      _ ≤ _ := Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => damped_pair_ge _ hε
+    set S := ∑ i, ∑ j, |G 0 i j|
+    set Z := ∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1
+    have hP : 0 ≤ ∑ i, ∑ j, G 0 i j * (G 0 i j / (|G 0 i j| + ε)) :=
+      Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => damped_pair_nonneg _ hε
+    have key : ∀ l, 2 * l * S - l ^ 2 * (S + Z * ε) ≤ ∑ i, ∑ j, G 0 i j * (G 0 i j / (|G 0 i j| + ε)) := by
+      intro l
+      calc 2 * l * S - l ^ 2 * (S + Z * ε)
+          = ∑ i, ∑ j, (2 * l * |G 0 i j| - l ^ 2 * (|G 0 i j| + (if G 0 i j = 0 then (0 : ℝ) else 1) * ε)) := by
+            simp only [S, Z, Finset.sum_sub_distrib, Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.sum_mul]
+        _ ≤ _ := Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => damped_pair_tangent _ l hε
+    have hS : 0 ≤ S := Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => abs_nonneg _
+    have hZ : 0 ≤ Z := Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => by split_ifs <;> norm_num
+    rcases (add_nonneg hS (mul_nonneg hZ hε)).eq_or_lt with hD | hD
+    · rw [← hD, div_zero]
+      exact hP
+    · calc S ^ 2 / (S + Z * ε) = 2 * (S / (S + Z * ε)) * S - (S / (S + Z * ε)) ^ 2 * (S + Z * ε) := by
+            field_simp
+            ring
+        _ ≤ _ := key _
   · intro i j hG hεg
     rw [hU1]
     exact damped_pair_half hG hε hεg
