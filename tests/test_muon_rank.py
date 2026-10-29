@@ -25,11 +25,14 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
-from tensor_engine.calculus import MUON, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_SATURATED_BRANCH, Chain, Orthogonal
+from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise,
+                                    Grafted, Orthogonal)
+from tensor_engine.capture import Law
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise, spectrum_status
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.update_norms import UnitRMS
 from tensor_engine.model_zoo import models as M
 from .tp_checks import EDGE, GAIN, LOWER, UPPER, linear_cubic
 from .tp_models import dense_tanh_mlp
@@ -247,11 +250,16 @@ def test_linear_branch_keeps_mu_and_eps_and_raises_the_lr_by_root_counted_rank()
         branch = ORTHOGONAL_SATURATED_BRANCH if rank == ONE else ORTHOGONAL_LINEAR_BRANCH   # a fixed rank stays polar
         assert branch in linear.param_stated[name], name
         grown += rank != ONE
+        assert linear.capture[name] == polar.capture[name], name      # the gradient's flat spectrum: same capture
     assert grown == 1
-    assert "linear-branch update" in linear.capture["W_h1"].own.reason
     for frame_or_mean in (M.mlp(depth=2), M.deep_transformer()):
         with pytest.raises(DerivationError, match="diffuse input law"):
             derive_for(frame_or_mean, LINEAR)
+    linear = Orthogonal(branch="linear")
+    for wrapped in (UnitRMS(linear, by="actual"), Grafted(Elementwise(), linear)):      # wrappers keep the need
+        assert wrapped.input_law == Law.DIFFUSE
+        with pytest.raises(DerivationError, match="diffuse input law"):
+            derive_for(M.mlp(depth=2), Chain(wrapped))
 
 
 @pytest.mark.parametrize("rho", [F(1, 2), F(1), F(2)])
@@ -261,13 +269,26 @@ def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
     polar = Orthogonal(rank=Mono.of(width=rho)).entry(Mono.of(gradient=1), n, n)
     assert linear == Mono.of(width=-1)
     assert polar - linear == Mono.of(width=min(rho, 1) / 2)
-    with pytest.raises(ValueError, match="only the polar branch"):
-        Orthogonal(rank="one", branch="linear")
+    for fixed_rank in ("one", ONE):
+        with pytest.raises(ValueError, match="only the polar branch"):
+            Orthogonal(rank=fixed_rank, branch="linear")
     fixed = param_geometry(M.deep_transformer())
     assert Orthogonal(rank="auto", branch="linear").resolved(next(iter(fixed.values()))) == Orthogonal(rank="one")
-    g = torch.randn(4, 16, generator=torch.Generator().manual_seed(0), dtype=D)
-    linear_map = GAIN * g / g.norm()                    # what the linear branch rules, at any shape
-    assert Orthogonal(branch="linear").full_rank_rms(4, 16) == pytest.approx(linear_map.square().mean().sqrt().item())
+
+
+def test_linear_branch_refuses_shape_matched_rms():
+    """The linear rule's RMS a^K / sqrt(rows cols) is executed only for min(rows, cols) >> a^(2K): below it the
+    executed map is polar, ~sqrt(min(rows, cols)) / a^K away, so `UnitRMS(by="shape")` has nothing to divide by."""
+    g = torch.randn(64, 64, generator=torch.Generator().manual_seed(0), dtype=D)
+    executed = orthogonalise(g, eps=0.0).square().mean().sqrt().item()
+    assert executed <= UPPER * Orthogonal().full_rank_rms(64, 64)    # muon_rank_cap (1): polar-sized
+    assert executed < GAIN / 64 / 50                    # the linear rule's a^K / sqrt(rows cols) is ~60x it
+    with pytest.raises(NotImplementedError, match="no shape-matched RMS"):
+        Orthogonal(branch="linear").full_rank_rms(64, 64)
+    with pytest.raises(NotImplementedError, match="no shape-matched RMS"):
+        UnitRMS(Orthogonal(branch="linear")).execute(g, {}, 1, None, 0.0)
+    actual = UnitRMS(Orthogonal(branch="linear"), by="actual").execute(g, {}, 1, None, 0.0)
+    assert actual.square().mean().sqrt().item() == pytest.approx(0.2)
 
 
 def test_momentum_history_rank_and_its_lifted_count():
@@ -300,5 +321,13 @@ def test_momentum_history_rank_and_its_lifted_count():
     assert lifted[110] == lifted[steps] < steps * bp
     lags = [_lifted(newton_schulz_polynomial(normalised(1000, uses))) for uses in (1, 2, 4, 16, 64)]
     assert all(a > b for a, b in zip(lags, lags[1:])) and bp * lags[1] == lifted[steps]
+
+
+
+@pytest.mark.parametrize("rank", ["one", "auto", ONE, Mono.of(width=1)])
+def test_a_counted_rank_refuses_slow_memory(rank):
+    """R counts one step's directions; a slow momentum lifts ~1 / (1 - momentum) steps of them, which grows."""
     with pytest.raises(ValueError, match="slow memory"):
-        Orthogonal(rank="auto", memory_class="slow")
+        Orthogonal(rank=rank, memory_class="slow")
+    assert Orthogonal(rank=rank).memory_class == "fixed"
+    assert Orthogonal(memory_class="slow").cap is None      # "full": every fan is already counted

@@ -115,6 +115,10 @@ class UnitRMS(Transform):
     def cap(self):
         return self.inner.cap
 
+    @property
+    def input_law(self):
+        return self.inner.input_law
+
     def entry(self, g, fi, fo):
         inner = self.inner.entry(g, fi, fo)
         ratio = ONE if self.by == "actual" else inner - self.inner.full_rank().entry(g, fi, fo)
