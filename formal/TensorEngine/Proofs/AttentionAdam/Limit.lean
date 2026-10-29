@@ -138,23 +138,23 @@ def fldR (c : Cfg S d) : Fld → ℕ → Fin S → (ℕ → ℝ) → (ℕ → �
   | .gQ, t, p, u, z => gQR c u z t p
   | .gK, t, p, u, z => gKR c u z t p
 
-/-- A field of the executed network after t steps, at neuron i (backward signals times n). -/
-def netFld (c : Cfg S d) (T : ℕ) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (f : Fld) (t : ℕ) (p : Fin S)
-    (i : Fin n) : ℝ :=
-  let W := (exRun c T Ws t).weights
-  let H := Htok c T Ws
-  match f with
-  | .Q => nQ W H p i
-  | .K => nK W H p i
-  | .V => nV W H p i
-  | .A => nA W H p i
-  | .Y => nY W H p i
-  | .v => W.v i
-  | .gY => n * bY c.dl W H p i
-  | .gA => n * bA c.dl W H p i
-  | .gV => n * bV c.dl W H p i
-  | .gQ => n * bQ c.dl W H p i
-  | .gK => n * bK c.dl W H p i
+/-- A field of the network with weights W on the tokens H, at neuron i (backward signals times n). -/
+def fldW (c : Cfg S d) {n : ℕ} (W : NW n) (H : Fin S → Fin n → ℝ) : Fld → Fin S → Fin n → ℝ
+  | .Q, p, i => nQ W H p i
+  | .K, p, i => nK W H p i
+  | .V, p, i => nV W H p i
+  | .A, p, i => nA W H p i
+  | .Y, p, i => nY W H p i
+  | .v, _, i => W.v i
+  | .gY, p, i => n * bY c.dl W H p i
+  | .gA, p, i => n * bA c.dl W H p i
+  | .gV, p, i => n * bV c.dl W H p i
+  | .gQ, p, i => n * bQ c.dl W H p i
+  | .gK, p, i => n * bK c.dl W H p i
+
+/-- A field of the executed network after t steps. -/
+abbrev netFld (c : Cfg S d) (T : ℕ) {n : ℕ} (Ws : Idx (K S d T + 4) n → ℝ) (f : Fld) (t : ℕ) : Fin S → Fin n → ℝ :=
+  fldW c (exRun c T Ws t).weights (Htok c T Ws) f
 
 variable {c : Cfg S d} {T : ℕ}
 

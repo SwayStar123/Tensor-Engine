@@ -9,7 +9,7 @@ from .norm_adam import EPS0_FLOOR, EPS0_HYPS
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.NormNet",
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
-                "TensorEngine.Proofs.NetLaw.MuonBatch",
+                "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",
                 "TensorEngine.Proofs.AdamRelu.Cfg")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -546,6 +546,51 @@ NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
 """,
 )
 
+_AP = "Programs.AttentionAdam.Prog"
+_ANET = f"({_AP}.netRun c θ t).weights ({_AP}.attnTok c.x θ)"
+
+
+def _attn_tends(obs: str, lim: str) -> str:
+    """Convergence in probability under the iid attention law."""
+    return (f"Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {{θ | ε ≤ |{obs}\n      - {lim}|}}) "
+            "Filter.atTop (nhds 0)")
+
+
+ATTENTION_ADAM_NETWORK_LAW = Claim(
+    name="attention_adam_network_law",
+    used_by="the limits of `attention_adam_limit` and `attention_adam_avg_limit` for the network's own iid init",
+    statement=("The conclusions of `attention_adam_limit` and `attention_adam_avg_limit` under the iid NETWORK "
+               "law: W_Q, W_K, W_V, W_O (n × n), the embedding U (n × d; tokens H_p = Σ_c x_pc u_c, "
+               "`AttentionAdam.Prog.attnTok`) and the readout v (n) independent with iid N(0, 1) entries "
+               "(`GenX.attnLawD`) and zero Adam moments, trained by t ≤ T steps of the same μP Adam run "
+               "(`AttentionAdam.Prog.netRun`). Same hypothesis (`Prog.Reg c`; no pivot condition). Then the outputs, "
+               "scores and attention weights (t ≤ T) and attendBackP (t < T) converge in probability to their limits, "
+               "and every degree-1 pseudo-Lipschitz average of the fields (`Prog.fldW`: Q, K, V, A, Y, v, and n "
+               "times the backward signals for t < T) converges to its expectation over the limit rows. Proof: the "
+               "executed run of the program is the run from the network read off blocks 0-3 (W_Q, W_K, W_V, W_O), "
+               "4, ..., d + 3 (U's columns) and d + 4 (v) of the program's array (`Prog.exRun_eq`: the embedding and "
+               "readout G-vars are those blocks' Gaussian columns), whose law is `attnLawD` "
+               "(`GenX.matsLaw_map_stdAttnD`); the run is measurable (`Prog.measurable_run`)."),
+    terms=(),
+    lean_identity=f"""
+∀ {{S d : ℕ}} (c : {_AP}.Cfg S d) (T : ℕ), {_AP}.Reg c →
+  (∀ t ≤ T,
+    (∀ p, ∀ ε : ℝ, 0 < ε → {_attn_tends(f"Programs.AttnNet.nF {_ANET} p", f"{_AP}.momLim c T (.fm t p)")}) ∧
+    (∀ p q, ∀ ε : ℝ, 0 < ε →
+      {_attn_tends(f"Programs.AttnNet.nSc {_ANET} p q", f"{_AP}.momLim c T (.sc t p q)")}) ∧
+    (∀ p q, ∀ ε : ℝ, 0 < ε → {_attn_tends(f"Programs.AttnNet.nP {_ANET} p q",
+      f"Ops.causalSoftmaxRow p (fun k => {_AP}.momLim c T (.sc t p k)) q")}) ∧
+    (t < T → ∀ p q, ∀ ε : ℝ, 0 < ε →
+      {_attn_tends(f"Programs.AttnNet.bPm c.dl {_ANET} p q", f"{_AP}.momLim c T (.dp t p q)")})) ∧
+  ∀ {{D : ℕ}} (sel : Fin D → {_AP}.Fld × ℕ × Fin S), (∀ k, (sel k).1.InRange T (sel k).2.1) →
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+    Filter.Tendsto (fun n => Programs.GenX.attnLawD d n {{θ | ε ≤ |(∑ i, f fun k =>
+        {_AP}.fldW c ({_AP}.netRun c θ (sel k).2.1).weights ({_AP}.attnTok c.x θ) (sel k).1 (sel k).2.2 i) / n
+      - ∫ ξ, f (fun k => {_AP}.fldR c (sel k).1 (sel k).2.1 (sel k).2.2 ({_AP}.uStar c T ({_AP}.Ostar c T) ξ)
+        ({_AP}.zStar c T ({_AP}.Ostar c T) ξ)) ∂(Programs.stdPi ({_AP}.K S d T))|}}) Filter.atTop (nhds 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     NETWORK_UNUSED_INPUT_COLUMN,
     NETWORK_UNUSED_INPUT_COLUMN_RUN,
@@ -568,5 +613,6 @@ CLAIMS: tuple[Claim, ...] = (
     MUON_BATCH_NETWORK_LAW,
     MUON_MLP_T_STEPS_NETWORK_LAW,
     NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
+    ATTENTION_ADAM_NETWORK_LAW,
 )
 __all__ = claim_exports(globals())

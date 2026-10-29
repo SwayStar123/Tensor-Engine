@@ -27,5 +27,6 @@ namespace TensorEngine
 #print axioms muon_batch_network_law_identity_holds
 #print axioms muon_mlp_t_steps_network_law_identity_holds
 #print axioms netsor_relu_mlp_t_steps_network_law_identity_holds
+#print axioms attention_adam_network_law_identity_holds
 
 end TensorEngine

@@ -132,9 +132,9 @@ ATTENTION_ADAM_T_STEPS_EXECUTED = Claim(
                "executed op on its input, every event is its exact average over the rows (the outer averages of the "
                "rank-S Adam updates and the moments), and after t ≤ T steps the outputs and scores are the program's "
                "moments, the attention weights their causal softmax, Y_tp and v_t its rows, and (t < T) attendBackP "
-               "the moment ⟨gA_tp, V_tq⟩_n. The program's arrays (`Prog.W0`, `Prog.Htok`) are the weights; that they "
-               "have the iid N(0, 1) law is not formalized. The Lean update reads x/0 as 0 (torch's update when 1 − "
-               "β^t ≠ 0)."),
+               "the moment ⟨gA_tp, V_tq⟩_n. The program's arrays (`Prog.W0`, `Prog.Htok`) are the weights; the "
+               "network's own iid N(0, 1) initialization is `attention_adam_network_law`. The Lean update reads x/0 "
+               "as 0 (torch's update when 1 − β^t ≠ 0)."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) {{n : ℕ}}
@@ -233,8 +233,8 @@ ATTENTION_ADAM_AVG_LIMIT = Claim(
                "program's rows (`Prog.netFld_eq`: the executed forward and backward pass of the entry form, "
                "`Prog.ef_all`); each row is close in mean square to the frozen ideal row (`Prog.good_all`, as in "
                "`attention_adam_limit`), whose averages obey the LLN (`Prog.ideal_rows_lln`), and the limit transfers "
-               "(`Stab.avg_limit_transfer`). No pivot or rank hypothesis. Not covered: test functions of degree > 1; "
-               "the iid network law (the program's arrays are the weights, as in `attention_adam_t_steps_executed`)."),
+               "(`Stab.avg_limit_transfer`). No pivot or rank hypothesis. Not covered: test functions of degree > 1. "
+               "Under the network's own iid initialization: `attention_adam_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
