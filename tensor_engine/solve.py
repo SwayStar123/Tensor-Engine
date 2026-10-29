@@ -580,16 +580,16 @@ def _bound(v: Var) -> bool:
     raise ValueError(f"unknown LP variable kind {v.kind!r}")
 
 
-def _nonpositive(expr: Affine) -> bool:
-    """Whether ``expr`` <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound variables (each
-    <= 1) plus a constant <= 1."""
-    return _nonpositive_parts(expr.coeffs, lambda: expr.const)
-
-
-def _nonpositive_parts(coeffs, const) -> bool:
-    """`_nonpositive` of the affine expression with the (variable, coefficient) items ``coeffs`` (zeros skipped) and the
-    constant ``const()``, built only once every coefficient passes."""
-    return all(c == 0 or (c > 0 and _bound(v)) for v, c in coeffs) and const().le(ONE)
+def _nonpositive(expr: Affine, minus: Affine | None = None) -> bool:
+    """Whether ``expr`` (minus ``minus``) <= 0 at every point of the rows on every ray: a nonnegative sum of upper-bound
+    variables (each <= 1) plus a constant <= 1. Read off the coefficients, without building the difference."""
+    rest = dict(minus.coeffs) if minus is not None else {}
+    for v, c in expr.coeffs:
+        difference = c - rest.pop(v, 0)
+        if difference < 0 or (difference > 0 and not _bound(v)):
+            return False
+    const = expr.const if minus is None else expr.const + -minus.const
+    return all(c < 0 and _bound(v) for v, c in rest.items()) and const.le(ONE)
 
 
 def _pruned(desiderata: list[Desideratum]) -> Pruning:
@@ -598,15 +598,7 @@ def _pruned(desiderata: list[Desideratum]) -> Pruning:
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
     one implies (each of the other's alternatives implies one of its own)."""
     def implies(a: Affine, b: Affine) -> bool:
-        """`_nonpositive` of b - a, its coefficients read off lazily without building it."""
-        def difference():
-            rest = dict(a.coeffs)
-            for v, c in b.coeffs:
-                yield v, c - rest.pop(v, 0)
-            for v, c in rest.items():
-                yield v, -c
-
-        return _nonpositive_parts(difference(), lambda: b.const + -a.const)
+        return _nonpositive(b, a)
 
     current = list(desiderata)
     steps = []
