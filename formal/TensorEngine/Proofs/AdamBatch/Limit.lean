@@ -9,7 +9,15 @@
      (h1_(t,b), x1_(t,b), h2_(t,b), v_t, δh2_(t,b), t ≤ T, b < B) converges in probability to its expectation over
      the limit rows (e.g. the first-layer feature change ms(h1_(t,b) − h1_(0,b)));
    * `adam_net_avg_limit`: the same for the NETWORK's own fields after t steps (`netQ`: BatchLimit.netH1, act(BatchLimit.netH1), BatchLimit.netH2, v,
-     BatchLimit.netDelta2 of `run c (init c T Ws) t` on x_b), equal to the program's rows by `run_identity`. -/
+     BatchLimit.netDelta2 of `run c (init c T Ws) t` on x_b), equal to the program's rows by `run_identity`.
+
+   Proof sketch: the executed program (`Exec.lean`) and the frozen ideal program run on the same matrices; by
+   induction over the instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator
+   norm of the Gaussian matrices ≤ 8, `CloseInd.lean`): row functions are Lipschitz compositions (the batch means are
+   finite sums), products of a bounded factor with one whose ideal version has a bounded fourth moment, the scalars
+   ℓ'_b(f_(t,b)) converge to ℓ'_b(m*) (the executed output tends to m*, `mStar_oI`), and each outer average is close
+   to the same average over the ideal rows, which is close to its limit Fs / Gs of the row (`Outer.outer_lln`). The
+   ideal rows obey the law of large numbers with no rank hypothesis (`ideal_rows_lln`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.CloseInd
 

@@ -27,7 +27,7 @@ from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ADAM_BATCH_CANCEL_PIVOT_ZERO, ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
                                   ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
                                   ADAM_BATCH_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
-                                  ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_TANH_REPEATED_AVG,
+                                  ADAM_BATCH_TANH_LOGISTIC,
                                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT)
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -181,7 +181,6 @@ def test_claims_have_no_exponent_reading():
     for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS,
                   ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_SEP_PIVOTS, ADAM_BATCH_TANH_DEPENDENT,
-                  ADAM_BATCH_TANH_REPEATED_AVG,
                   ADAM_BATCH_TANH_WEIGHTED, ADAM_BATCH_TANH_WEIGHTED_LIMIT, ADAM_BATCH_CANCEL_PIVOT_ZERO):
         assert claim.terms == () and claim.lean_scaling is None
 
@@ -260,13 +259,6 @@ def test_unequal_multiplicities_train_like_the_weighted_distinct_batch():
     assert moved > 1e-3
     for p, q in zip(expanded, weighted):
         assert torch.allclose(p, q, rtol=0, atol=1e-12)
-
-
-def test_repeated_average_claim_selects_executed_representatives():
-    identity = ADAM_BATCH_TANH_REPEATED_AVG.lean_identity
-    assert "netQ (Programs.AdamBatch.tanhCfg (m * B')" in identity
-    assert "(m * (sel e).2.2)" in identity
-    assert "trainQ (Programs.AdamBatch.tanhCfg B'" in identity
 
 
 def test_dedup_quantities_includes_loss_dependent_backward_signal():
@@ -376,21 +368,30 @@ def test_adam_batch_limit():
     assert np.all(errs[-1] < 0.06), (errs, f_lim)
 
 
+def _rms_outputs(n, seeds):
+    """Root mean square over seeds of the executed outputs f_(t,b), t = 1, 2, at width n."""
+    outs = [[_run_exec(n, torch.Generator().manual_seed(1000 * n + seed))[1][_o(t * B + b)]
+             for t in (1, 2) for b in range(B)] for seed in range(seeds)]
+    return np.sqrt(np.mean(np.square(outs), axis=0))
+
+
 def test_cancelling_batch_has_a_limit(monkeypatch):
     """`adam_batch_limit` without pivots: the batch (x, 1), (−x, 1) cancels (signed labels 1 − 1), so the
-    moment-reading ideal program is not rank stable (`adam_batch_cancel_pivot_zero`), yet the executed outputs
-    f_(t,b) converge in probability to constants: their spread over six seeds shrinks by more than 2 from width 128 to
-    2048 (n^(-1/2) predicts 4; a random limit would keep it), and f_(t,1) = −f_(t,0) exactly (the network is odd)."""
+    moment-reading ideal program is not rank stable (`adam_batch_cancel_pivot_zero`). Its limit is the trivial f* ≡ 0:
+    f*_0 = 0 (`mom_out0`) and the aggregated ℓ̃' vanishes at 0, so every limit gradient is 0 and nothing moves; at
+    width n the gradient is O(n^(-1/2)) and ε > 0 keeps Adam's update of that size. The executed outputs approach 0
+    like test_adam_batch_limit (error ~ n^(-1/2)); positive control: the non-cancelling batch of this file stays
+    Θ(1) away from 0 at the largest width."""
+    widths = (128, 512, 2048)
     _set_batch(monkeypatch, ((1.0, 0.5), (-1.0, -0.5)), (1.0, 1.0))
-    spread = []
-    for n in (128, 2048):
-        outs = []
-        for seed in range(6):
-            _, m, _ = _run_exec(n, torch.Generator().manual_seed(1000 * n + seed))
-            outs.append([m[_o(t * B + b)] for t in (1, 2) for b in range(B)])
-            assert abs(outs[-1][0] + outs[-1][1]) < 1e-9 and abs(outs[-1][2] + outs[-1][3]) < 1e-9, outs[-1]
-        spread.append(np.std(outs, axis=0))
-    assert np.all(spread[1] < spread[0] / 2), spread
+    errs = np.array([_rms_outputs(n, 6) for n in widths])
+    assert np.all(errs[-1] < errs[0]), errs
+    slope = np.polyfit(np.log(widths), np.log(np.sqrt(np.mean(errs ** 2, axis=1))), 1)[0]
+    assert -0.9 < slope < -0.2, (errs, slope)
+    assert np.all(errs[-1] < 0.01), errs
+    monkeypatch.undo()                                     # back to the batch of this file
+    control = _rms_outputs(widths[-1], 3)
+    assert np.all(control > 5 * errs[-1].max()) and np.all(control > 0.05), (control, errs)
 
 
 def test_diag_pivots_are_nonzero(monkeypatch):
