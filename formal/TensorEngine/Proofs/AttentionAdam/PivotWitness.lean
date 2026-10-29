@@ -148,7 +148,7 @@ lemma Ostar_newest_ne (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β
     · rw [hH0, zero_mul]
     · exact (adS_flip_pos c.adam hβ0 hβ1 hc.εpos (g ξ) hH0).le
   have hHne : H q (embPt S T (c.x q)) ≠ 0 := by
-    simp only [H, hTok, embPt_tok]
+    simp only [H, hTok, eTok, embPt_tok]
     exact sum_mul_self_ne hx
   have hpos := integral_plx_pos ((plx_const a).mul ((hX.sub hX').mul hHq)) hnn (ξ₀ := embPt S T (c.x q)) (by
     rw [hflip]
@@ -159,35 +159,34 @@ lemma Ostar_newest_ne (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β
   rw [integral_sub (integrable_mul_plx hX hHq) (integrable_mul_plx hX' hHq), heq, sub_self, mul_zero] at hpos
   exact lt_irrefl _ hpos
 
+/-- **Flipping along a nonzero direction**: E[(F(v·ξ) − F(−v·ξ)) v·ξ] > 0 when y (F(y) − F(−y)) > 0 for y ≠ 0. -/
+lemma integral_flip_pos {F : ℝ → ℝ} {v : Fin d → ℝ} (hv : v ≠ 0) (hF : Plx fun ξ => F (eTok S T v ξ))
+    (hF' : Plx fun ξ => F (-eTok S T v ξ)) (hpos : ∀ y, y ≠ 0 → 0 < y * (F y - F (-y))) :
+    0 < ∫ ξ, (F (eTok S T v ξ) - F (-eTok S T v ξ)) * eTok S T v ξ ∂(stdPi (K S d T)) := by
+  refine integral_plx_pos ((hF.sub hF').mul (plx_eTok S T v)) (fun ξ => ?_) (ξ₀ := embPt S T v) ?_
+  · by_cases h : eTok S T v ξ = 0
+    · rw [h, mul_zero]
+    · rw [mul_comm]
+      exact (hpos _ h).le
+  · rw [mul_comm]
+    exact (hpos _ (by simpa only [eTok, embPt_tok] using sum_mul_self_ne hv)).ne'
+
 /-- **g(1) > g(−1)**: E[(ψ(c) − ψ(−c)) c] > 0 for c = Σ_p κ_p H_p ≠ 0, ψ Adam's first step. -/
 lemma gStep_flip_pos (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) {κ : Fin S → ℝ}
     (hk : kTok c κ ≠ 0) : gStep c T κ (-1) < gStep c T κ 1 := by
   obtain ⟨L, hL⟩ := adS_pl hc 1
-  have hcT : Plx (cTok c T κ) :=
-    LocPL.finset_sum (F := fun b _ ξ => kTok c κ b * ξ ⟨_, emb_lt_K T b⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
-  have hF : ∀ y, Plx fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => y * cTok c T κ ξ) := fun y =>
-    LocPL.comp_pl hL (F := fun _ _ ξ => y * cTok c T κ ξ) fun _ => (plx_const _).mul hcT
-  -- the integrand c (ψ(c) − ψ(−c)) is Adam's sign flip at its only entry
-  have hflip : ∀ ξ, cTok c T κ ξ ≠ 0 → 0 < AdamMlp.adS c.adam (fun _ : Fin 1 => 1 * cTok c T κ ξ)
-      * cTok c T κ ξ - AdamMlp.adS c.adam (fun _ : Fin 1 => -1 * cTok c T κ ξ) * cTok c T κ ξ := fun ξ h => by
-    have e : ∀ b : ℝ, (fun r : Fin (0 + 1) => if (r : ℕ) = 0 then b else 0) = fun _ => b :=
-      fun b => funext fun r => by simp
-    have := adS_flip_pos (t := 0) c.adam hβ0 hβ1 hc.εpos (fun _ => 0) h
-    rw [e, e] at this
-    simp only [one_mul, neg_one_mul]
-    linarith
-  have hnn : ∀ ξ, 0 ≤ AdamMlp.adS c.adam (fun _ : Fin 1 => 1 * cTok c T κ ξ) * cTok c T κ ξ
-      - AdamMlp.adS c.adam (fun _ : Fin 1 => -1 * cTok c T κ ξ) * cTok c T κ ξ := fun ξ => by
-    by_cases h : cTok c T κ ξ = 0
-    · simp [h]
-    · exact (hflip ξ h).le
-  have hne : cTok c T κ (embPt S T (kTok c κ)) ≠ 0 := by
-    simp only [cTok, embPt_tok]
-    exact sum_mul_self_ne hk
-  have hpos := integral_plx_pos (((hF 1).mul hcT).sub ((hF (-1)).mul hcT)) hnn (hflip _ hne).ne'
-  rw [integral_sub (integrable_mul_plx (hF 1) hcT) (integrable_mul_plx (hF (-1)) hcT)] at hpos
-  unfold gStep
-  linarith
+  have hP : ∀ s : ℝ, Plx fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => s * eTok S T (kTok c κ) ξ) := fun s =>
+    LocPL.comp_pl hL (F := fun _ _ ξ => s * eTok S T (kTok c κ) ξ) fun _ => (plx_const _).mul (plx_eTok S T _)
+  have e : ∀ b : ℝ, (fun r : Fin (0 + 1) => if (r : ℕ) = 0 then b else 0) = fun _ => b :=
+    fun b => funext fun r => by simp
+  have h := integral_flip_pos (T := T) hk (F := fun z => AdamMlp.adS c.adam fun _ : Fin 1 => z)
+    (by simpa only [one_mul] using hP 1) (by simpa only [neg_one_mul] using hP (-1)) fun y hy => by
+      simpa only [e] using adS_flip_pos (t := 0) c.adam hβ0 hβ1 hc.εpos (fun _ => 0) hy
+  rw [← sub_pos, gStep, gStep]
+  simp only [cTok]
+  rw [← integral_sub (integrable_mul_plx (hP 1) (plx_eTok S T _))
+    (integrable_mul_plx (hP (-1)) (plx_eTok S T _))]
+  simpa only [one_mul, neg_one_mul, sub_mul] using h
 
 /-! ### Moving a fresh coordinate -/
 
@@ -551,6 +550,23 @@ theorem pivot_fo1_pos0 (hc : Reg c) (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam
   have h' := mul_left_cancel₀ (softmax_diag_pos _ _).ne' h
   rw [sub_right_inj] at h'
   exact (gStep_flip_pos (T := T) hc hβ0 hβ1 hk0).ne' (mul_left_cancel₀ hl (mul_left_cancel₀ hη h'))
+
+/-- **The transposed pivot of W_O at step 1 is nonzero** when ⟨x_0, k_0⟩ ≠ 0 at the limit moments: then some
+    ℓ'_p(f_0p) ≠ 0, and `pivot_bo_succ` moves Ŷ_0p at the last such p. -/
+lemma pivot_bo1 (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.η ≠ 0)
+    (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (hK : idx (.bo 1 : Slot S d) < K S d T)
+    (hk : ∑ b, c.x 0 b * kTok c (kapW c (mStar c T (Ostar c T)) 0) b ≠ 0) : pPiv c T (idx (.bo 1 : Slot S d)) := by
+  set F := univ.filter fun p : Fin S => c.dl p (momLim c T (.fm 0 p)) ≠ 0
+  have hne : F.Nonempty := by
+    by_contra h
+    rw [Finset.not_nonempty_iff_eq_empty, Finset.filter_eq_empty_iff] at h
+    have hκ : kapW c (mStar c T (Ostar c T)) 0 = 0 := funext fun q => sum_eq_zero fun p _ => by
+      rw [mStar_momLim hc ((idx_lt_idx (by simp only [Slot.major]; omega)).trans hK), not_not.1 (h (mem_univ p)),
+        mul_zero]
+    exact hk (by simp [hκ, kTok])
+  obtain ⟨p, hp, hmax⟩ := F.exists_max_image id hne
+  exact pivot_bo_succ hc hη hβ0 hβ1 (mem_filter.1 hp).2 (fun p' hp' => by_contra fun h =>
+    absurd (hmax p' (mem_filter.2 ⟨mem_univ _, h⟩)) (not_le.2 hp')) hK (pivot_fo_init T hc hx p)
 
 lemma ylogistic_one_neg (f : ℝ) : GenX.ylogistic 1 f < 0 := by
   simp only [GenX.ylogistic, GenX.dlogistic, one_mul, neg_lt_zero, inv_pos]

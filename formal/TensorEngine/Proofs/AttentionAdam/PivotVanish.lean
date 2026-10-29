@@ -31,7 +31,7 @@ def kTok (κ : Fin S → ℝ) (b : Fin d) : ℝ := ∑ p, κ p * c.x p b
 def lam (κ : Fin S → ℝ) (q : Fin S) : ℝ := (∑ b, c.x q b * kTok c κ b) / ∑ b, kTok c κ b * kTok c κ b
 
 /-- c = Σ_p κ_p H_p on the Gaussian row. -/
-def cTok (κ : Fin S → ℝ) (ξ : Fin (K S d T) → ℝ) : ℝ := ∑ b, kTok c κ b * ξ ⟨idx (.emb b : Slot S d), emb_lt_K T b⟩
+def cTok (κ : Fin S → ℝ) : (Fin (K S d T) → ℝ) → ℝ := eTok S T (kTok c κ)
 
 /-- g(y) = E[ψ(y c) c]. -/
 def gStep (κ : Fin S → ℝ) (y : ℝ) : ℝ :=
@@ -39,7 +39,7 @@ def gStep (κ : Fin S → ℝ) (y : ℝ) : ℝ :=
 
 lemma sum_hTok (κ : Fin S → ℝ) (y : ℝ) (ξ : Fin (K S d T) → ℝ) :
     ∑ p, κ p * y * hTok c T p ξ = y * cTok c T κ ξ := by
-  simp only [hTok, cTok, kTok, mul_sum, sum_mul]
+  simp only [hTok, cTok, eTok, kTok, mul_sum, sum_mul]
   rw [sum_comm]
   exact sum_congr rfl fun b _ => sum_congr rfl fun p _ => by ring
 
@@ -48,24 +48,42 @@ lemma emb_inj (T : ℕ) : Function.Injective fun b : Fin d => (⟨idx (.emb b : 
     have := idx_inj (congrArg Fin.val h)
     simpa using this
 
-variable {c T}
+lemma eTok_add_smul (v w : Fin d → ℝ) (r : ℝ) (ξ : Fin (K S d T) → ℝ) :
+    eTok S T (fun b => v b + r * w b) ξ = eTok S T v ξ + r * eTok S T w ξ := by
+  simp only [eTok, add_mul, sum_add_distrib, mul_sum, mul_assoc]
+
+variable {T}
+
+/-- **Projecting w onto v**: E[f(k·ξ) w·ξ] = l E[f(k·ξ) v·ξ] when w − l v ⊥ every k_i. -/
+lemma integral_proj {t : ℕ} (k : Fin t → Fin d → ℝ) (f : (Fin t → ℝ) → ℝ) (hf : Measurable f)
+    (hF : Plx fun ξ => f fun i => eTok S T (k i) ξ) {v w : Fin d → ℝ} (l : ℝ)
+    (h : ∀ i, ∑ b, k i b * (w b - l * v b) = 0) :
+    ∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T w ξ ∂(stdPi (K S d T))
+      = l * ∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T v ξ ∂(stdPi (K S d T)) := by
+  have hw : ∀ ξ, eTok S T w ξ = l * eTok S T v ξ + eTok S T (fun b => w b - l * v b) ξ := fun ξ => by
+    simp only [eTok, sub_mul, sum_sub_distrib, mul_sum, mul_assoc]
+    ring
+  have h0 := Blocks.integral_mul_perp _ (emb_inj (S := S) T) k _ h f hf
+  simp only [hw, mul_add]
+  rw [integral_add (by simpa only [mul_left_comm] using (integrable_mul_plx hF (plx_eTok S T v)).const_mul l)
+    (integrable_mul_plx hF (plx_eTok S T _)), ← integral_const_mul]
+  change _ + ∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T (fun b => w b - l * v b) ξ ∂(stdPi (K S d T)) = _
+  rw [show (∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T (fun b => w b - l * v b) ξ ∂(stdPi (K S d T))) = 0
+    from h0, add_zero]
+  exact integral_congr_ae (Filter.Eventually.of_forall fun ξ => by ring)
+
+variable {c}
 
 /-- **The step-1 W_V events are proportional across positions**: G_q(κ y) = λ_q g(y). -/
 lemma Ostar_prop (hc : Reg c) (κ : Fin S → ℝ) (q : Fin S) (y : ℝ) :
     Ostar c T (.fwd 2 q) 1 (fun k => κ (unflat k).2 * y) = lam c κ q * gStep c T κ y := by
   rw [Ostar_fwd]
   simp only [unflat_pair, sum_hTok]
-  set e : Fin d → Fin (K S d T) := fun b => ⟨idx (.emb b : Slot S d), emb_lt_K T b⟩
-  set r : Fin d → ℝ := fun b => c.x q b - lam c κ q * kTok c κ b
-  have hsplit : ∀ ξ, hTok c T q ξ = lam c κ q * cTok c T κ ξ + ∑ b, r b * ξ (e b) := fun ξ => by
-    simp only [hTok, cTok, r, e, mul_sum, ← sum_add_distrib]
-    exact sum_congr rfl fun b _ => by ring
-  have hperp : ∑ b, kTok c κ b * r b = 0 := by
-    simp only [r, mul_sub, sum_sub_distrib]
+  have hperp : ∑ b, kTok c κ b * (c.x q b - lam c κ q * kTok c κ b) = 0 := by
+    simp only [mul_sub, sum_sub_distrib]
     by_cases h0 : ∑ b, kTok c κ b * kTok c κ b = 0
-    · have hk : ∀ b, kTok c κ b = 0 := fun b => by
-        have := (sum_eq_zero_iff_of_nonneg fun b _ => mul_self_nonneg (kTok c κ b)).1 h0 b (mem_univ _)
-        exact mul_self_eq_zero.1 this
+    · have hk : ∀ b, kTok c κ b = 0 := fun b =>
+        mul_self_eq_zero.1 ((sum_eq_zero_iff_of_nonneg fun b _ => mul_self_nonneg (kTok c κ b)).1 h0 b (mem_univ _))
       simp [hk]
     · have h2 : ∑ b, kTok c κ b * (lam c κ q * kTok c κ b) = ∑ b, c.x q b * kTok c κ b := by
         rw [show ∑ b, kTok c κ b * (lam c κ q * kTok c κ b) = lam c κ q * ∑ b, kTok c κ b * kTok c κ b from by
@@ -75,23 +93,13 @@ lemma Ostar_prop (hc : Reg c) (κ : Fin S → ℝ) (q : Fin S) (y : ℝ) :
       rw [h2, sub_eq_zero]
       exact sum_congr rfl fun _ _ => mul_comm _ _
   obtain ⟨L, hL⟩ := adS_pl hc 1
-  have hcT : Plx (cTok c T κ) :=
-    LocPL.finset_sum (F := fun b _ ξ => kTok c κ b * ξ ⟨_, emb_lt_K T b⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
-  have hR : Plx fun ξ => ∑ b, r b * ξ (e b) :=
-    LocPL.finset_sum (F := fun b _ ξ => r b * ξ (e b)) _ fun _ _ => (plx_const _).mul (plx_coord _)
-  have hF : Plx fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => y * cTok c T κ ξ) :=
-    LocPL.comp_pl hL (F := fun _ _ ξ => y * cTok c T κ ξ) fun _ => (plx_const _).mul hcT
-  have hf : Measurable fun z => AdamMlp.adS c.adam (fun _ : Fin 1 => y * z) :=
-    (hL.continuous.comp (continuous_pi fun _ => continuous_const.mul continuous_id)).measurable
-  simp only [hsplit, mul_add]
-  rw [integral_add (by simpa only [mul_left_comm] using (integrable_mul_plx hF hcT).const_mul (lam c κ q))
-    (integrable_mul_plx hF hR)]
-  have h0 := Blocks.integral_mul_perp e (emb_inj T) (fun _ : Fin 1 => kTok c κ) r (fun _ => hperp) _
-    (hf.comp (measurable_pi_apply 0))
-  simp only [gStep, ← integral_const_mul]
-  rw [show (∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => y * cTok c T κ ξ) * ∑ b, r b * ξ (e b) ∂(stdPi (K S d T))) = 0
-    from h0, add_zero]
-  exact integral_congr_ae (Filter.Eventually.of_forall fun ξ => by ring)
+  have := integral_proj (S := S) (T := T) ![kTok c κ] (fun v => AdamMlp.adS c.adam (fun _ : Fin 1 => y * v 0))
+    (hL.continuous.comp (continuous_pi fun _ => continuous_const.mul (continuous_apply 0))).measurable
+    (LocPL.comp_pl hL (F := fun _ _ ξ => y * eTok S T (kTok c κ) ξ) fun _ => (plx_const _).mul (plx_eTok S T _))
+    (lam c κ q) (v := kTok c κ) (w := c.x q) fun i => by
+      fin_cases i
+      exact hperp
+  simpa [gStep, cTok, hTok] using this
 
 /-! ### The vanishing pivot -/
 

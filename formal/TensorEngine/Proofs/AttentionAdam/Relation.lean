@@ -299,21 +299,21 @@ lemma not_structRel_zero {t : ℕ} (ht : 1 ≤ t) {m : ℕ → ℝ} (hk : ∑ b,
   simp only [hz, zero_mul, sum_const_zero, sub_zero, kTok_attnW_zero c (Fin.val_zero S)] at h
   exact hk h
 
-/-- The step-2 determinant ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩, w_1 = Σ_q P_2,p₁q x_q. -/
-def detTwo (p₁ : Fin S) (m : ℕ → ℝ) : ℝ :=
-  (∑ b, c.x 0 b * kTok c (kapW c m 0) b) * (∑ b, kTok c (attnW (d := d) m 2 p₁) b * kTok c (kapW c m 1) b)
-    - (∑ b, c.x 0 b * kTok c (kapW c m 1) b) * (∑ b, kTok c (attnW (d := d) m 2 p₁) b * kTok c (kapW c m 0) b)
+/-- The step-2 determinant ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩, w_1 = Σ_q P_2,1q x_q. -/
+def detTwo (hS : 1 < S) (m : ℕ → ℝ) : ℝ :=
+  (∑ b, c.x 0 b * kTok c (kapW c m 0) b) * (∑ b, kTok c (attnW (d := d) m 2 ⟨1, hS⟩) b * kTok c (kapW c m 1) b)
+    - (∑ b, c.x 0 b * kTok c (kapW c m 1) b) * (∑ b, kTok c (attnW (d := d) m 2 ⟨1, hS⟩) b * kTok c (kapW c m 0) b)
 
-variable {c} {p₁ : Fin S} {m : ℕ → ℝ}
+variable {c} {hS : 1 < S} {m : ℕ → ℝ}
 
-lemma kTok_one_ne (h : detTwo c p₁ m ≠ 0) : kTok c (kapW c m 1) ≠ 0 := fun h0 => h (by simp [detTwo, h0])
+lemma kTok_one_ne (h : detTwo c hS m ≠ 0) : kTok c (kapW c m 1) ≠ 0 := fun h0 => h (by simp [detTwo, h0])
 
-/-- `StructRel` fails at (2, p₁) when the step-2 determinant is nonzero. -/
-lemma not_structRel_det (h₁ : (p₁ : ℕ) = 1) (h : detTwo c p₁ m ≠ 0) : ¬ StructRel c 2 p₁ m := by
+/-- `StructRel` fails at (2, 1) when the step-2 determinant is nonzero. -/
+lemma not_structRel_det (h : detTwo c hS m ≠ 0) : ¬ StructRel c 2 ⟨1, hS⟩ m := by
   rintro ⟨γ, hγ0, hγ⟩
   have hs : ∀ b, ∑ p', γ p' * kTok c (attnW (d := d) m 2 p') b = γ 0 * c.x 0 b := fun b => by
     rw [Fintype.sum_eq_single 0 fun p' hp' => by
-      rw [hγ0 p' (Fin.le_def.2 (by rw [h₁]; exact Nat.one_le_iff_ne_zero.2 fun e => hp' (Fin.ext e))), zero_mul],
+      rw [hγ0 p' (Fin.le_def.2 (Nat.one_le_iff_ne_zero.2 fun e => hp' (Fin.ext e))), zero_mul],
       kTok_attnW_zero c (Fin.val_zero S)]
   have h0 := hγ 0 (by omega)
   have h1 := hγ 1 (by omega)
@@ -322,21 +322,25 @@ lemma not_structRel_det (h₁ : (p₁ : ℕ) = 1) (h : detTwo c p₁ m ≠ 0) : 
 
 /-- `StructRel` holds at (2, p), p ≥ 2, when the step-2 determinant is nonzero: w_p is a combination of x_0 and
     w_1 modulo the orthogonal complement of k_0, k_1 (Cramer's rule). -/
-lemma structRel_det (h₁ : (p₁ : ℕ) = 1) {p : Fin S} (hp : 2 ≤ (p : ℕ)) (h : detTwo c p₁ m ≠ 0) :
+lemma structRel_det {p : Fin S} (hp : 2 ≤ (p : ℕ)) (h : detTwo c hS m ≠ 0) :
     StructRel c 2 p m := by
   set X : ℕ → ℝ := fun r => ∑ b, c.x 0 b * kTok c (kapW c m r) b
-  set W : ℕ → ℝ := fun r => ∑ b, kTok c (attnW (d := d) m 2 p₁) b * kTok c (kapW c m r) b
+  set W : ℕ → ℝ := fun r => ∑ b, kTok c (attnW (d := d) m 2 ⟨1, hS⟩) b * kTok c (kapW c m r) b
   set A : ℕ → ℝ := fun r => ∑ b, kTok c (attnW (d := d) m 2 p) b * kTok c (kapW c m r) b
   have hD : X 0 * W 1 - X 1 * W 0 ≠ 0 := h
   set g0 := (A 0 * W 1 - A 1 * W 0) / (X 0 * W 1 - X 1 * W 0)
   set g1 := (X 0 * A 1 - X 1 * A 0) / (X 0 * W 1 - X 1 * W 0)
-  have h01 : (0 : Fin S) ≠ p₁ := fun e => by simp [← e] at h₁
+  set p₁ : Fin S := ⟨1, hS⟩
+  have h01 : (0 : Fin S) ≠ p₁ := fun e => by simp [Fin.ext_iff, p₁] at e
   refine ⟨fun p' => if p' = 0 then g0 else if p' = p₁ then g1 else 0, fun p' hp' => ?_, fun r hr => ?_⟩
   · have hp'' := Fin.le_def.1 hp'
     have n0 : p' ≠ 0 := fun e => by
       rw [e, Fin.val_zero] at hp''
       omega
-    have n1 : p' ≠ p₁ := fun e => by rw [e, h₁] at hp''; omega
+    have n1 : p' ≠ p₁ := fun e => by
+      rw [e] at hp''
+      simp only [p₁] at hp''
+      omega
     simp [n0, n1]
   have hs : ∀ b, ∑ p', (if p' = 0 then g0 else if p' = p₁ then g1 else 0) * kTok c (attnW (d := d) m 2 p') b
       = g0 * c.x 0 b + g1 * kTok c (attnW (d := d) m 2 p₁) b := fun b => by

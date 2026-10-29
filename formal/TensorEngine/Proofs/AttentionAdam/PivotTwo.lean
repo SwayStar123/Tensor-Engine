@@ -20,8 +20,6 @@ open GenX Ops
 
 variable {S d : ℕ} {c : Cfg S d} {T : ℕ}
 
-lemma plx_cTok (κ : Fin S → ℝ) : Plx (cTok c T κ) := plx_eTok S T _
-
 /-- The step-2 W_V events of the history κ_0 y_0, κ_1 σ, against a: the one- and two-entry Adam terms. -/
 lemma sum_Ostar_two (hc : Reg c) (κ : ℕ → Fin S → ℝ) (y0 σ : ℝ) (a : Fin S → ℝ) :
     ∑ q, a q * Ostar c T (.fwd 2 q) 2
@@ -31,11 +29,12 @@ lemma sum_Ostar_two (hc : Reg c) (κ : ℕ → Fin S → ℝ) (y0 σ : ℝ) (a :
           ∂(stdPi (K S d T)) := by
   obtain ⟨L, hL⟩ := adS_pl hc 1
   have h1 : Plx fun ζ => AdamMlp.adS c.adam (fun _ : Fin 1 => y0 * cTok c T (κ 0) ζ) :=
-    LocPL.comp_pl hL (F := fun _ _ ζ => y0 * cTok c T (κ 0) ζ) fun _ => (plx_const _).mul (plx_cTok _)
+    LocPL.comp_pl hL (F := fun _ _ ζ => y0 * cTok c T (κ 0) ζ) fun _ => (plx_const _).mul (plx_eTok S T _)
   have h2 : Plx fun ζ => AdamMlp.adS c.adam ![y0 * cTok c T (κ 0) ζ, σ * cTok c T (κ 1) ζ] :=
-    plx_adS2 hc ((plx_const y0).mul (plx_cTok _)) ((plx_const σ).mul (plx_cTok _))
-  rw [sum_Ostar_fwd T hc 2 κ (fun r : ℕ => if r = 0 then y0 else σ) a, ← integral_add (integrable_mul_plx h1 (plx_cTok a))
-    (integrable_mul_plx h2 (plx_cTok a))]
+    plx_adS2 hc ((plx_const y0).mul (plx_eTok S T _)) ((plx_const σ).mul (plx_eTok S T _))
+  have ha : Plx (cTok c T a) := plx_eTok S T _
+  rw [sum_Ostar_fwd T hc 2 κ (fun r : ℕ => if r = 0 then y0 else σ) a, ← integral_add (integrable_mul_plx h1 ha)
+    (integrable_mul_plx h2 ha)]
   refine integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_)
   have e1 : (fun r : Fin ((0 : Fin 2) + 1) => (if (r : ℕ) = 0 then y0 else σ) * cTok c T (κ r) ζ)
       = fun _ : Fin 1 => y0 * cTok c T (κ 0) ζ := by
@@ -49,8 +48,11 @@ lemma sum_Ostar_two (hc : Reg c) (κ : ℕ → Fin S → ℝ) (y0 σ : ℝ) (a :
   rw [e1, e2]
 
 /-- **The step-2 forward pivot of W_O at p is nonzero** when `StructRel c 2 p` fails at the limit moments, given
-    0 < β₁ < 1, η ≠ 0, k_1 ≠ 0 at the limit moments and the transposed pivot at step 1. -/
-theorem pivot_fo2 (hc : Reg c) (hη : c.adam.η ≠ 0) (hb0 : 0 < c.adam.β₁) (hb1 : c.adam.β₁ < 1) {p : Fin S}
+    0 ≤ β₁ < 1 with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0, η ≠ 0, k_1 ≠ 0 at the limit moments and the transposed pivot at
+    step 1. -/
+theorem pivot_fo2 (hc : Reg c) (hη : c.adam.η ≠ 0) (hb0 : 0 ≤ c.adam.β₁) (hb1 : c.adam.β₁ < 1)
+    (hβk : 0 < c.adam.β₁ ∨ ∑ b, kTok c (kapW c (mStar c T (Ostar c T)) 0) b
+      * kTok c (kapW c (mStar c T (Ostar c T)) 1) b ≠ 0) {p : Fin S}
     (hK : idx (.fo 2 p : Slot S d) < K S d T) (hbo : pPiv c T (idx (.bo 1 : Slot S d)))
     (hk1 : kTok c (kapW c (mStar c T (Ostar c T)) 1) ≠ 0) (hrel : ¬ StructRel c 2 p (mStar c T (Ostar c T))) :
     pPiv c T (idx (.fo 2 p : Slot S d)) := by
@@ -216,7 +218,7 @@ theorem pivot_fo2 (hc : Reg c) (hη : c.adam.η ≠ 0) (hb0 : 0 < c.adam.β₁) 
     simp only [← hw]
     interval_cases r
     exacts [hn.1, hn.2]
-  obtain ⟨y0, y1, y1', hne⟩ := newDir (T := T) hc hb0 hb1 hk1' hdir
+  obtain ⟨y0, y1, y1', hne⟩ := newDir (T := T) hc hb0 hb1 (by rwa [hκ 0 (by omega), hκ 1 le_rfl]) hk1' hdir
   have := hcomb y0 y1 y1'
   rw [hF, hF, add_right_inj] at this
   exact hne this

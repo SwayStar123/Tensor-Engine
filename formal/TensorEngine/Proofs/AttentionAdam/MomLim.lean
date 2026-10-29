@@ -61,4 +61,7 @@ lemma pMom_eq {u : ℕ} (hu : u ≤ K S d T) (s : Slot S d) (hs : idx s < u) : p
   rw [← psiRow_idx s]
   exact psiRow_congr (idx s) hrow fun e he => idealZ_congr _ e (hrow.mono he.le) ((pMom_mStar hbK).mono (by omega))
 
+lemma mStar_momLim {s : Slot S d} (hs : idx s < K S d T) : mStar c T (Ostar c T) (idx s) = momLim c T s :=
+  ((pMom_mStar le_rfl) _ hs).symm.trans (pMom_eq hc le_rfl s hs)
+
 end TensorEngine.Programs.AttentionAdam.Prog

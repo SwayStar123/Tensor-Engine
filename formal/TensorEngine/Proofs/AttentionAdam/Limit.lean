@@ -14,11 +14,13 @@
    (`fo_rel`, `localRel_fo`). With S ≥ 2 a step-1 pivot vanishes (`step1_pivot_vanishes`), so the second branch is
    needed. The hypothesis holds when only position 0 carries loss (`limits_pos0`) and, for every loss, at T = 1 when
    ⟨x_0, k_0⟩ ≠ 0 (`limits_step1`). At T = 2 a use where `StructRel` fails at the limit moments has a nonzero pivot
-   (`pivot_fo2`, needs 0 < β₁ and k_1 ≠ 0), so the dichotomy reduces to: `StructRel` false at the limit or true near
-   it (`limits_step2`); a nonzero step-2 determinant gives both (`limits_step2_generic`). -/
+   (`pivot_fo2`, needs k_1 ≠ 0 and β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0), so the dichotomy reduces to: `StructRel` false at the
+   limit or true near it (`limits_step2`); a nonzero step-2 determinant gives both (`limits_step2_det`), and on a
+   two-position configuration with loss at both positions it reduces to f*_10 ≠ 0 (`limits_step2_wit2`). -/
 import TensorEngine.Proofs.AttentionAdam.CloseInd
 import TensorEngine.Proofs.AttentionAdam.Exec
 import TensorEngine.Proofs.AttentionAdam.PivotTwo
+import TensorEngine.Proofs.AttentionAdam.WitnessTwo
 import TensorEngine.Proofs.Programs.Degenerate.LocalRel
 
 open MeasureTheory Finset
@@ -111,7 +113,7 @@ lemma continuous_kapW (hc : Reg c) (r : ℕ) (q : Fin S) : Continuous fun m : �
 lemma continuous_kTok_kapW (hc : Reg c) (r : ℕ) (b : Fin d) : Continuous fun m : ℕ → ℝ => kTok c (kapW c m r) b :=
   continuous_finsetSum _ fun q _ => (continuous_kapW hc r q).mul continuous_const
 
-lemma continuous_x0k0 (hc : Reg c) (r : ℕ) {q : Fin S} :
+lemma continuous_xk (hc : Reg c) (r : ℕ) {q : Fin S} :
     Continuous fun m : ℕ → ℝ => ∑ b, c.x q b * kTok c (kapW c m r) b :=
   continuous_finsetSum _ fun b _ => continuous_const.mul (continuous_kTok_kapW hc r b)
 
@@ -213,7 +215,7 @@ theorem limits_step1 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (h
       (causalSoftmaxRow p (fun k => momLim c 1 (.sc t p k)) q)) ∧
     (t < 1 → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c 1 Ws t).weights (Htok c 1 Ws) p q)
       (momLim c 1 (.dp t p q))) := by
-  have hnear := (continuous_x0k0 hc 0).continuousAt.eventually_ne hk
+  have hnear := (continuous_xk hc 0).continuousAt.eventually_ne hk
   refine limits hc hx (fun t' ht' => ⟨fun p hp => ?_, fun hb => ?_⟩) t ht
   · obtain rfl : t' = 1 := by
       by_contra h
@@ -225,32 +227,12 @@ theorem limits_step1 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (h
         structRel_one c (Fin.val_zero S) (Nat.one_le_iff_ne_zero.2 fun h => hp0 (Fin.ext h)) m hm)
   · exact absurd hb (not_lt.2 (base_le_bo t' (m := 11 + 10 * 1) (by omega)))
 
-lemma mStar_momLim (hc : Reg c) {s : Slot S d} (hs : idx s < K S d T) :
-    mStar c T (Ostar c T) (idx s) = momLim c T s :=
-  ((pMom_mStar le_rfl) _ hs).symm.trans (pMom_eq hc le_rfl s hs)
-
-/-- **The transposed pivot of W_O at step 1 is nonzero** when ⟨x_0, k_0⟩ ≠ 0 at the limit moments: then some
-    ℓ'_p(f_0p) ≠ 0, and `pivot_bo_succ` moves Ŷ_0p at the last such p. -/
-lemma pivot_bo1 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.η ≠ 0)
-    (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (hK : idx (.bo 1 : Slot S d) < K S d T)
-    (hk : ∑ b, c.x 0 b * kTok c (kapW c (mStar c T (Ostar c T)) 0) b ≠ 0) : pPiv c T (idx (.bo 1 : Slot S d)) := by
-  set F := univ.filter fun p : Fin S => c.dl p (momLim c T (.fm 0 p)) ≠ 0
-  have hne : F.Nonempty := by
-    by_contra h
-    rw [Finset.not_nonempty_iff_eq_empty, Finset.filter_eq_empty_iff] at h
-    have hκ : kapW c (mStar c T (Ostar c T)) 0 = 0 := funext fun q => sum_eq_zero fun p _ => by
-      rw [mStar_momLim hc ((idx_lt_idx (by simp only [Slot.major]; omega)).trans hK), not_not.1 (h (mem_univ p)),
-        mul_zero]
-    exact hk (by simp [hκ, kTok])
-  obtain ⟨p, hp, hmax⟩ := F.exists_max_image id hne
-  exact pivot_bo_succ hc hη hβ0 hβ1 (mem_filter.1 hp).2 (fun p' hp' => by_contra fun h =>
-    absurd (hmax p' (mem_filter.2 ⟨mem_univ _, h⟩)) (not_le.2 hp')) hK (pivot_fo_init T hc hx p)
-
 /-- **The attention Adam limit after two steps, for every loss and every S ≥ 1** (T = 2): under `Reg`, linearly
-    independent tokens, η ≠ 0, 0 < β₁ < 1, ⟨x_0, k_0⟩ ≠ 0 and k_1 ≠ 0 at the limit moments, and, for each position
-    p ≠ 0, `StructRel c 2 p` false at the limit moments or true near them. -/
+    independent tokens, η ≠ 0, 0 ≤ β₁ < 1 with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0, ⟨x_0, k_0⟩ ≠ 0 and k_1 ≠ 0 at the limit
+    moments, and, for each position p ≠ 0, `StructRel c 2 p` false at the limit moments or true near them. -/
 theorem limits_step2 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hη : c.adam.η ≠ 0)
-    (hβ0 : 0 < c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
+    (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
+    (hβk : 0 < c.adam.β₁ ∨ ∑ b, kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 1) b ≠ 0)
     (hk : ∑ b, c.x 0 b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b ≠ 0)
     (hk1 : kTok c (kapW c (mStar c 2 (Ostar c 2)) 1) ≠ 0)
     (hrel : ∀ p : Fin S, p ≠ 0 → ¬ StructRel c 2 p (mStar c 2 (Ostar c 2)) ∨
@@ -262,8 +244,8 @@ theorem limits_step2 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (h
     (t < 2 → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c 2 Ws t).weights (Htok c 2 Ws) p q)
       (momLim c 2 (.dp t p q))) := by
   have hbo : pPiv c 2 (idx (.bo 1 : Slot S d)) :=
-    pivot_bo1 hc hx hη hβ0.le hβ1 (idx_lt_base_of (by simp only [Slot.major]; omega)) hk
-  have hnear := (continuous_x0k0 hc 0).continuousAt.eventually_ne hk
+    pivot_bo1 hc hx hη hβ0 hβ1 (idx_lt_base_of (by simp only [Slot.major]; omega)) hk
+  have hnear := (continuous_xk hc 0).continuousAt.eventually_ne hk
   refine limits hc hx (fun t' ht' => ⟨fun p hp => ?_, fun hb => ?_⟩) t ht
   · have ht2 : t' ≤ 2 := by
       by_contra h
@@ -271,51 +253,66 @@ theorem limits_step2 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (h
     rcases (show t' = 1 ∨ t' = 2 by omega) with rfl | rfl
     · by_cases hp0 : p = 0
       · subst hp0
-        exact Or.inl (pivot_fo1_pos0 hc hη hβ0.le hβ1 (by norm_num) hk)
+        exact Or.inl (pivot_fo1_pos0 hc hη hβ0 hβ1 (by norm_num) hk)
       · exact Or.inr (hnear.mono fun m hm =>
           structRel_one c (Fin.val_zero S) (Nat.one_le_iff_ne_zero.2 fun h => hp0 (Fin.ext h)) m hm)
     · by_cases hp0 : p = 0
       · subst hp0
-        exact Or.inl (pivot_fo2 hc hη hβ0 hβ1 hp hbo hk1 (not_structRel_zero c (by norm_num) hk))
-      · exact (hrel p hp0).imp (pivot_fo2 hc hη hβ0 hβ1 hp hbo hk1) id
+        exact Or.inl (pivot_fo2 hc hη hβ0 hβ1 hβk hp hbo hk1 (not_structRel_zero c (by norm_num) hk))
+      · exact (hrel p hp0).imp (pivot_fo2 hc hη hβ0 hβ1 hβk hp hbo hk1) id
   · obtain rfl : t' = 1 := by
       by_contra h
       exact absurd hb (not_lt.2 (base_le_bo t' (m := 11 + 10 * 2) (by omega)))
     exact hbo
 
-/-- **The generic attention Adam limit after two steps** (T = 2, S ≥ 2, every loss): under `Reg`, linearly
-    independent tokens, η ≠ 0, 0 < β₁ < 1, ⟨x_0, k_0⟩ ≠ 0 and a nonzero step-2 determinant
-    ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩ at the limit moments (`detTwo`, w_1 = Σ_q P_2,1q x_q). -/
-theorem limits_step2_generic [NeZero S] {p₁ : Fin S} (h₁ : (p₁ : ℕ) = 1) (hc : Reg c)
-    (hx : LinearIndependent ℝ c.x) (hη : c.adam.η ≠ 0) (hβ0 : 0 < c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
+/-- **The attention Adam limit after two steps under a nonzero step-2 determinant** (T = 2, S ≥ 2, every loss):
+    `limits_step2` with ⟨x_0, k_0⟩⟨w_1, k_1⟩ − ⟨x_0, k_1⟩⟨w_1, k_0⟩ ≠ 0 at the limit moments (`detTwo`,
+    w_1 = Σ_q P_2,1q x_q) in place of k_1 ≠ 0 and the per-position condition. -/
+theorem limits_step2_det [NeZero S] (hS : 1 < S) (hc : Reg c) (hx : LinearIndependent ℝ c.x)
+    (hη : c.adam.η ≠ 0) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1)
+    (hβk : 0 < c.adam.β₁ ∨ ∑ b, kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 1) b ≠ 0)
     (hk : ∑ b, c.x 0 b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b ≠ 0)
-    (hdet : detTwo c p₁ (mStar c 2 (Ostar c 2)) ≠ 0) (t : ℕ) (ht : t ≤ 2) :
+    (hdet : detTwo c hS (mStar c 2 (Ostar c 2)) ≠ 0) (t : ℕ) (ht : t ≤ 2) :
     (∀ p, ToConst (fun _ Ws => nF (exRun c 2 Ws t).weights (Htok c 2 Ws) p) (momLim c 2 (.fm t p))) ∧
     (∀ p q, ToConst (fun _ Ws => nSc (exRun c 2 Ws t).weights (Htok c 2 Ws) p q) (momLim c 2 (.sc t p q))) ∧
     (∀ p q, ToConst (fun _ Ws => nP (exRun c 2 Ws t).weights (Htok c 2 Ws) p q)
       (causalSoftmaxRow p (fun k => momLim c 2 (.sc t p k)) q)) ∧
     (t < 2 → ∀ p q, ToConst (fun _ Ws => bPm c.dl (exRun c 2 Ws t).weights (Htok c 2 Ws) p q)
       (momLim c 2 (.dp t p q))) := by
-  have hW : ∀ r, Continuous fun m : ℕ → ℝ => ∑ b, kTok c (attnW (d := d) m 2 p₁) b * kTok c (kapW c m r) b :=
+  have hW : ∀ r, Continuous fun m : ℕ → ℝ =>
+      ∑ b, kTok c (attnW (d := d) m 2 ⟨1, hS⟩) b * kTok c (kapW c m r) b :=
     fun r => continuous_finsetSum _ fun b _ => (continuous_finsetSum _ fun q _ =>
-      (continuous_attnW 2 p₁ q).mul continuous_const).mul (continuous_kTok_kapW hc r b)
-  have hcont : Continuous fun m => detTwo c p₁ m :=
-    (((continuous_x0k0 hc 0).mul (hW 1)).sub ((continuous_x0k0 hc 1).mul (hW 0)))
-  have hnear := hcont.continuousAt.eventually_ne hdet
-  refine limits_step2 hc hx hη hβ0 hβ1 hk (kTok_one_ne hdet) (fun p hp0 => ?_) t ht
-  by_cases hp : p = p₁
+      (continuous_attnW 2 _ q).mul continuous_const).mul (continuous_kTok_kapW hc r b)
+  have hnear := (((continuous_xk hc 0).mul (hW 1)).sub ((continuous_xk hc 1).mul (hW 0))).continuousAt.eventually_ne
+    hdet
+  refine limits_step2 hc hx hη hβ0 hβ1 hβk hk (kTok_one_ne hdet) (fun p hp0 => ?_) t ht
+  by_cases hp : p = ⟨1, hS⟩
   · subst hp
-    exact Or.inl (not_structRel_det h₁ hdet)
+    exact Or.inl (not_structRel_det hdet)
   · have h2 : 2 ≤ (p : ℕ) := by
       have a0 : (p : ℕ) ≠ 0 := fun e => hp0 (Fin.ext e)
-      have a1 : (p : ℕ) ≠ 1 := fun e => hp (Fin.ext (e.trans h₁.symm))
+      have a1 : (p : ℕ) ≠ 1 := fun e => hp (Fin.ext e)
       omega
-    exact Or.inr (hnear.mono fun m hm => structRel_det h₁ h2 hm)
+    exact Or.inr (hnear.mono fun m hm => structRel_det h2 hm)
 
-/-- **The hypotheses of `limits_step2` are satisfiable at every S ≥ 1** — by position-0 loss (`pos0Cfg`), where
-    every k_r ∝ x_0 and `StructRel` holds at every p ≠ 0 and every moment vector. -/
+/-- **The two-position limit after two steps with loss at both positions** (`wit2Cfg`: S = d = 2, ℓ'_0(f) = f − 1,
+    ℓ'_1 ≡ 1), given that the step-1 limit output at position 0 is nonzero. -/
+theorem limits_step2_wit2 (hf : momLim wit2Cfg 2 (.fm 1 0) ≠ 0) (t : ℕ) (ht : t ≤ 2) :
+    (∀ p, ToConst (fun _ Ws => nF (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p)
+      (momLim wit2Cfg 2 (.fm t p))) ∧
+    (∀ p q, ToConst (fun _ Ws => nSc (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
+      (momLim wit2Cfg 2 (.sc t p q))) ∧
+    (∀ p q, ToConst (fun _ Ws => nP (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
+      (causalSoftmaxRow p (fun k => momLim wit2Cfg 2 (.sc t p k)) q)) ∧
+    (t < 2 → ∀ p q, ToConst (fun _ Ws => bPm wit2Cfg.dl (exRun wit2Cfg 2 Ws t).weights (Htok wit2Cfg 2 Ws) p q)
+      (momLim wit2Cfg 2 (.dp t p q))) := by
+  obtain ⟨hc, hx, hη, hβ0, hβ1, hβ, hk, hdet⟩ := wit2_hyps hf
+  exact limits_step2_det (by norm_num) hc hx hη hβ0 hβ1 (Or.inl hβ) hk hdet t ht
+
+/-- **The hypotheses of `limits_step2` are satisfiable at every S ≥ 1**, by position-0 loss (`pos0Cfg`, a case
+    `limits_pos0` covers): every k_r ∝ x_0 and `StructRel` holds at every p ≠ 0 and every moment vector. -/
 theorem step2_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, Reg c ∧ LinearIndependent ℝ c.x ∧ c.adam.η ≠ 0 ∧
-    0 < c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ ∑ b, c.x 0 b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b ≠ 0 ∧
+    0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ 0 < c.adam.β₁ ∧ ∑ b, c.x 0 b * kTok c (kapW c (mStar c 2 (Ostar c 2)) 0) b ≠ 0 ∧
     kTok c (kapW c (mStar c 2 (Ostar c 2)) 1) ≠ 0 ∧ ∀ p : Fin S, p ≠ 0 →
       ¬ StructRel c 2 p (mStar c 2 (Ostar c 2)) ∨ ∀ᶠ m in 𝓝 (mStar c 2 (Ostar c 2)), StructRel c 2 p m := by
   have hk : ∀ κ : Fin S → ℝ, kTok (pos0Cfg S) κ 0 = κ 0 := fun κ => by simp [kTok, pos0Cfg, Pi.single_apply]
@@ -326,7 +323,8 @@ theorem step2_witness (S : ℕ) [NeZero S] : ∃ c : Cfg S S, Reg c ∧ LinearIn
     simpa [pos0Cfg, attnW] using mul_ne_zero (softmax_diag_pos (0 : Fin S) _).ne' (GenX.ylogistic_ne_zero one_ne_zero
       (m (idx (.fm r 0 : Slot S S))))
   refine ⟨pos0Cfg S, pos0Cfg_reg, (Pi.basisFun ℝ (Fin S)).linearIndependent, by norm_num [pos0Cfg, witAdam],
-    by norm_num [pos0Cfg, witAdam], by norm_num [pos0Cfg, witAdam], ?_, fun h => h0 _ 1 (by rw [h]; rfl),
+    by norm_num [pos0Cfg, witAdam], by norm_num [pos0Cfg, witAdam], by norm_num [pos0Cfg, witAdam], ?_,
+    fun h => h0 _ 1 (by rw [h]; rfl),
     fun p hp => Or.inr (Filter.Eventually.of_forall fun m => structRel_loss0 _ (Fin.val_zero S)
       (fun p' hp' => by simp [pos0Cfg, hp']) 2 (Nat.one_le_iff_ne_zero.2 fun h => hp (Fin.ext h)) m)⟩
   simpa [pos0Cfg, Pi.single_apply, hk] using h0 (mStar (pos0Cfg S) 2 (Ostar (pos0Cfg S) 2)) 0

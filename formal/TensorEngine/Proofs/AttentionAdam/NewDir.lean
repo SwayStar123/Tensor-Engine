@@ -1,16 +1,8 @@
-/- Adam's second update reads a second Gaussian direction.
-
-   For c_r = k_r·ξ on the embedding coordinates (k_1 ≠ 0) and w with ⟨w, k_0⟩ ≠ 0 or ⟨w, k_1⟩ ≠ 0, the map
-   y_1 ↦ E[adS(y_0 c_0, y_1 c_1) w·ξ] is not constant for some y_0 (`newDir`). Write w = λ k_1 + (⊥) or, when
-   w ⊥ k_1, w = μ u + (⊥) with u = k_0 − ρ k_1 ⊥ k_1 and ℓ = u·ξ, so c_0 = ρ c_1 + ℓ; the ⊥ parts average out
-   (`Blocks.integral_mul_perp`). Then one of three sign arguments applies pointwise:
-   * ⟨w, k_1⟩ ≠ 0, y_0 = 0: flipping y_1 moves adS(0, y_1 c_1) c_1 by a positive amount (`adS_flip_pos`);
-   * ρ = 0, y_0 = 1: c_0 (adS(c_0, c_1) + adS(c_0, −c_1) − 2 adS(c_0, 0)) < 0, the second moment grows with the
-     second entry (needs β₁ > 0, `adS_even_neg`);
-   * ρ ≠ 0, y_0 = 1: the flip difference ℓ (adS(c_0, c_1) − adS(c_0, −c_1)) has, after the reflection ℓ ↦ −ℓ that
-     fixes c_1 (`integral_flip`), the sign of −ρ: the first entry enters the second moment (β₂ > 0, `adS_odd_neg`).
-   With β₁ = 0 and ⟨k_0, k_1⟩ = 0 the w ⊥ k_1 direction is genuinely constant in y_1 (heuristic remark: the
-   integrand is then odd in ℓ), so β₁ > 0 is not a proof artefact there. -/
+/- Adam's second update reads a second Gaussian direction (`newDir`): for c_r = k_r·ξ on the embedding
+   coordinates, k_1 ≠ 0 and w with ⟨w, k_0⟩ ≠ 0 or ⟨w, k_1⟩ ≠ 0, the map y_1 ↦ E[adS(y_0 c_0, y_1 c_1) w·ξ] is not
+   constant for some y_0, when 0 ≤ β₁ < 1 and β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0. The pointwise signs: the flip in the newest
+   entry (`adS_flip_two`), the growth of the denominator in the second entry (`adS_even_neg`, needs β₁ > 0) and in
+   the first (`adS_odd_neg`, after the reflection fixing c_1, `integral_flip`). -/
 import TensorEngine.Proofs.AttentionAdam.PivotWitness
 
 open MeasureTheory Finset
@@ -41,27 +33,15 @@ lemma adD_pos (hε : 0 < a.ε) (x y : ℝ) : 0 < adD a x y := add_pos_of_nonneg_
 variable (hβ0 : 0 < a.β₂) (hβ1 : a.β₂ < 1)
 include hβ0 hβ1
 
-/-- The denominator grows strictly with the second entry's square. -/
-lemma adD_lt_snd (x : ℝ) {y y' : ℝ} (h : y * y < y' * y') : adD a x y < adD a x y' := by
+/-- The denominator grows strictly with β₂ x² + y². -/
+lemma adD_lt {x y x' y' : ℝ} (h : a.β₂ * (x * x) + y * y < a.β₂ * (x' * x') + y' * y') :
+    adD a x y < adD a x' y' := by
+  have h1 : 0 < 1 - a.β₂ := by linarith
   have hb : 0 < 1 - a.β₂ ^ 2 := by nlinarith
-  have hn : 0 ≤ (1 - a.β₂) * a.β₂ * (x * x) + (1 - a.β₂) * (y * y) := by
-    have := mul_self_nonneg x
-    have := mul_self_nonneg y
-    have : 0 < 1 - a.β₂ := by linarith
-    positivity
   unfold adD
-  gcongr
-
-/-- … and with the first entry's square. -/
-lemma adD_lt_fst (y : ℝ) {x x' : ℝ} (h : x * x < x' * x') : adD a x y < adD a x' y := by
-  have hb : 0 < 1 - a.β₂ ^ 2 := by nlinarith
-  have hn : 0 ≤ (1 - a.β₂) * a.β₂ * (x * x) + (1 - a.β₂) * (y * y) := by
-    have := mul_self_nonneg x
-    have := mul_self_nonneg y
-    have : 0 < 1 - a.β₂ := by linarith
-    positivity
-  unfold adD
-  gcongr
+  refine add_lt_add_left (Real.sqrt_lt_sqrt (div_nonneg (add_nonneg (mul_nonneg (mul_nonneg h1.le hβ0.le)
+    (mul_self_nonneg x)) (mul_nonneg h1.le (mul_self_nonneg y))) hb.le) (div_lt_div_of_pos_right ?_ hb)) _
+  nlinarith [mul_lt_mul_of_pos_left h h1]
 
 variable (hε : 0 < a.ε) (hb1 : a.β₁ < 1)
 include hε hb1
@@ -70,7 +50,7 @@ include hε hb1
 lemma adS_even_neg (hb0 : 0 < a.β₁) {x y : ℝ} (hx : x ≠ 0) (hy : y ≠ 0) :
     x * (AdamMlp.adS a ![x, y] + AdamMlp.adS a ![x, -y] - 2 * AdamMlp.adS a ![x, 0]) < 0 := by
   have hD0 := adD_pos hε x 0
-  have hlt : adD a x 0 < adD a x y := adD_lt_snd hβ0 hβ1 x (by simpa using mul_self_pos.2 hy)
+  have hlt : adD a x 0 < adD a x y := adD_lt hβ0 hβ1 (by nlinarith [mul_self_pos.2 hy])
   have hneg : adD a x (-y) = adD a x y := by simp [adD]
   have hC : 0 < 1 - a.β₁ ^ 2 := by nlinarith
   rw [adS_two, adS_two, adS_two, hneg]
@@ -112,8 +92,8 @@ lemma adS_odd_neg (hb0 : 0 ≤ a.β₁) {ρ l y : ℝ} (h : ρ * l * y ≠ 0) :
     (mul_pos hp hm))
   -- (ρy ± ℓ)² differ by 4ρℓy, and the denominator grows with the first entry's square
   rcases lt_or_gt_of_ne h with hz | hz
-  · exact mul_neg_of_neg_of_pos hz (sub_pos.2 (adD_lt_fst hβ0 hβ1 y (by nlinarith)))
-  · exact mul_neg_of_pos_of_neg hz (sub_neg.2 (adD_lt_fst hβ0 hβ1 y (by nlinarith)))
+  · exact mul_neg_of_neg_of_pos hz (sub_pos.2 (adD_lt hβ0 hβ1 (by nlinarith)))
+  · exact mul_neg_of_pos_of_neg hz (sub_neg.2 (adD_lt hβ0 hβ1 (by nlinarith)))
 
 omit hβ0 hβ1 hb1 in
 /-- Flipping the newest of two entries moves Adam's update with its sign: b (adS(x, b) − adS(x, −b)) > 0. -/
@@ -129,18 +109,6 @@ end TwoEntry
 /-! ### Gaussian integrals along token directions -/
 
 variable {S d : ℕ} (T : ℕ)
-
-variable (S) in
-/-- v·ξ on the embedding coordinates. -/
-def eTok (v : Fin d → ℝ) (ξ : Fin (K S d T) → ℝ) : ℝ := ∑ b, v b * ξ ⟨idx (.emb b : Slot S d), emb_lt_K T b⟩
-
-variable (S) in
-lemma plx_eTok (v : Fin d → ℝ) : Plx (eTok S T v) :=
-  LocPL.finset_sum (F := fun b _ ξ => v b * ξ ⟨_, emb_lt_K T b⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
-
-lemma eTok_add_smul (v w : Fin d → ℝ) (r : ℝ) (ξ : Fin (K S d T) → ℝ) :
-    eTok S T (fun b => v b + r * w b) ξ = eTok S T v ξ + r * eTok S T w ξ := by
-  simp only [eTok, add_mul, sum_add_distrib, mul_sum, mul_assoc]
 
 open Matrix in
 /-- **The reflection along r ⊥ k preserves the Gaussian**: E[f(k·ξ, r·ξ)] = E[f(k·ξ, −r·ξ)]. -/
@@ -187,24 +155,6 @@ lemma continuous_adS2 (hc : Reg c) : Continuous fun v : Fin 2 → ℝ => AdamMlp
   obtain ⟨L, hL⟩ := adS_pl hc 2
   exact hL.continuous
 
-/-- **Projecting w onto v**: E[f(k·ξ) w·ξ] = λ E[f(k·ξ) v·ξ] when w − λ v ⊥ every k_i. -/
-lemma integral_proj {t : ℕ} (k : Fin t → Fin d → ℝ) (f : (Fin t → ℝ) → ℝ) (hf : Measurable f)
-    (hF : Plx fun ξ => f fun i => eTok S T (k i) ξ) {v w : Fin d → ℝ} (l : ℝ)
-    (h : ∀ i, ∑ b, k i b * (w b - l * v b) = 0) :
-    ∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T w ξ ∂(stdPi (K S d T))
-      = l * ∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T v ξ ∂(stdPi (K S d T)) := by
-  have hw : ∀ ξ, eTok S T w ξ = l * eTok S T v ξ + eTok S T (fun b => w b - l * v b) ξ := fun ξ => by
-    simp only [eTok, sub_mul, sum_sub_distrib, mul_sum, mul_assoc]
-    ring
-  have h0 := Blocks.integral_mul_perp _ (emb_inj (S := S) T) k _ h f hf
-  simp only [hw, mul_add]
-  rw [integral_add (by simpa only [mul_left_comm] using (integrable_mul_plx hF (plx_eTok S T v)).const_mul l)
-    (integrable_mul_plx hF (plx_eTok S T _)), ← integral_const_mul]
-  change _ + ∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T (fun b => w b - l * v b) ξ ∂(stdPi (K S d T)) = _
-  rw [show (∫ ξ, f (fun i => eTok S T (k i) ξ) * eTok S T (fun b => w b - l * v b) ξ ∂(stdPi (K S d T))) = 0
-    from h0, add_zero]
-  exact integral_congr_ae (Filter.Eventually.of_forall fun ξ => by ring)
-
 lemma plx_neg {N : ℕ} {f : (Fin N → ℝ) → ℝ} (hf : Plx f) : Plx fun e => -f e := by
   simpa only [neg_one_mul] using (plx_const (-1)).mul hf
 
@@ -212,9 +162,10 @@ lemma continuous_vec2 {N : ℕ} {f g : (Fin N → ℝ) → ℝ} (hf : Continuous
     Continuous fun v => ![f v, g v] :=
   continuous_pi fun i => by fin_cases i <;> simpa
 
-/-- **Adam's second update reads a second direction**: for 0 < β₁ < 1, k_1 ≠ 0 and ⟨w, k_0⟩ ≠ 0 or ⟨w, k_1⟩ ≠ 0,
-    y_1 ↦ E[adS(y_0 k_0·ξ, y_1 k_1·ξ) w·ξ] takes two values for some y_0. -/
-theorem newDir (hc : Reg c) (hb0 : 0 < c.adam.β₁) (hb1 : c.adam.β₁ < 1) {k0 k1 w : Fin d → ℝ} (hk1 : k1 ≠ 0)
+/-- **Adam's second update reads a second direction**: for 0 ≤ β₁ < 1 with β₁ > 0 or ⟨k_0, k_1⟩ ≠ 0, k_1 ≠ 0
+    and ⟨w, k_0⟩ ≠ 0 or ⟨w, k_1⟩ ≠ 0, y_1 ↦ E[adS(y_0 k_0·ξ, y_1 k_1·ξ) w·ξ] takes two values for some y_0. -/
+theorem newDir (hc : Reg c) (hb0 : 0 ≤ c.adam.β₁) (hb1 : c.adam.β₁ < 1) {k0 k1 w : Fin d → ℝ}
+    (hβk : 0 < c.adam.β₁ ∨ ∑ b, k0 b * k1 b ≠ 0) (hk1 : k1 ≠ 0)
     (hw : ∑ b, w b * k0 b ≠ 0 ∨ ∑ b, w b * k1 b ≠ 0) :
     ∃ y0 y1 y1', ∫ ξ, AdamMlp.adS c.adam ![y0 * eTok S T k0 ξ, y1 * eTok S T k1 ξ] * eTok S T w ξ
         ∂(stdPi (K S d T))
@@ -252,18 +203,12 @@ theorem newDir (hc : Reg c) (hb0 : 0 < c.adam.β₁) (hb1 : c.adam.β₁ < 1) {k
           exact sum_congr rfl fun _ _ => mul_comm _ _
       simpa [G] using this
     have hpos : 0 < ∫ ξ, (G 0 1 ξ - G 0 (-1) ξ) * c1 ξ ∂(stdPi (K S d T)) := by
-      have hflip : ∀ ξ, (G 0 1 ξ - G 0 (-1) ξ) * c1 ξ
-          = c1 ξ * (AdamMlp.adS c.adam ![0, c1 ξ] - AdamMlp.adS c.adam ![0, -c1 ξ]) := fun ξ => by
-        simp only [G, zero_mul, one_mul, neg_one_mul]
-        ring
-      refine integral_plx_pos (((hG 0 1).sub (hG 0 (-1))).mul (plx_eTok S T k1)) (fun ξ => ?_)
-        (ξ₀ := embPt S T k1) ?_
-      · rw [hflip]
-        by_cases h0 : c1 ξ = 0
-        · rw [h0, zero_mul]
-        · exact (adS_flip_two hc.εpos hb0.le 0 h0 hb1).le
-      · rw [hflip]
-        exact (adS_flip_two hc.εpos hb0.le 0 (show eTok S T k1 (embPt S T k1) ≠ 0 from (hpt k1 k1).symm ▸ hkk) hb1).ne'
+      have hP : ∀ s : ℝ, Plx fun ξ => AdamMlp.adS c.adam ![0, s * c1 ξ] := fun s =>
+        plx_adS2 hc (plx_const 0) ((plx_const s).mul (plx_eTok S T k1))
+      have h := integral_flip_pos (T := T) hk1 (F := fun z => AdamMlp.adS c.adam ![0, z])
+        (by simpa only [one_mul] using hP 1) (by simpa only [neg_one_mul] using hP (-1))
+        fun y hy => adS_flip_two hc.εpos hb0 0 hy hb1
+      simpa only [G, zero_mul, one_mul, neg_one_mul] using h
     have hlam : lam ≠ 0 := div_ne_zero h1 hkk
     have := sub_eq_zero.2 h
     rw [hproj, hproj, ← mul_sub, hsub] at this
@@ -320,6 +265,7 @@ theorem newDir (hc : Reg c) (hb0 : 0 < c.adam.β₁) (hb1 : c.adam.β₁ < 1) {k
     simpa using ⟨huu, hkk⟩
   by_cases hρ : ρ = 0
   · -- ρ = 0, y_0 = 1: c_0 = ℓ, and the second entry lowers the update along c_0
+    have hβ1' : 0 < c.adam.β₁ := hβk.resolve_right fun h => h ((div_eq_zero_iff.1 hρ).resolve_right hkk)
     have hcl : ∀ ξ, c0 ξ = l ξ := fun ξ => by rw [hc0, hρ, zero_mul, zero_add]
     have hE : ∀ ξ, -((G 1 1 ξ - G 1 0 ξ) * l ξ + (G 1 (-1) ξ - G 1 0 ξ) * l ξ)
         = -(l ξ * (AdamMlp.adS c.adam ![l ξ, c1 ξ] + AdamMlp.adS c.adam ![l ξ, -c1 ξ]
@@ -338,10 +284,10 @@ theorem newDir (hc : Reg c) (hb0 : 0 < c.adam.β₁) (hb1 : c.adam.β₁ < 1) {k
           rw [neg_zero]
           ring
         rw [hy, e, mul_zero]
-      exact (adS_even_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hb0 hl hy).le) (ξ₀ := embPt S T (fun b => u b + k1 b))
+      exact (adS_even_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hβ1' hl hy).le) (ξ₀ := embPt S T (fun b => u b + k1 b))
       (by
         rw [hE, neg_ne_zero]
-        exact (adS_even_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hb0 hξ₀.1 hξ₀.2).ne)
+        exact (adS_even_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hβ1' hξ₀.1 hξ₀.2).ne)
     by_contra hall
     simp only [not_exists, ne_eq, not_not] at hall
     rw [integral_neg, integral_add (integrable_mul_plx ((hG 1 1).sub (hG 1 0)) (plx_eTok S T u))
@@ -379,10 +325,10 @@ theorem newDir (hc : Reg c) (hb0 : 0 < c.adam.β₁) (hb1 : c.adam.β₁ < 1) {k
         · rw [(mul_eq_zero.1 h0).resolve_left hρ]
           simp
         · simp [h0]
-      · linarith [adS_odd_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hb0.le h0]) (ξ₀ := embPt S T (fun b => u b + k1 b))
+      · linarith [adS_odd_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hb0 h0]) (ξ₀ := embPt S T (fun b => u b + k1 b))
       (by
         simp only [one_mul, f, Matrix.cons_val_zero, Matrix.cons_val_one, neg_mul]
-        have := adS_odd_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hb0.le
+        have := adS_odd_neg hc.β₂pos hc.β₂lt hc.εpos hb1 hb0
           (mul_ne_zero (mul_ne_zero hρ hξ₀.1) hξ₀.2)
         linarith)
     have hI1 : ∀ s : ℝ, Integrable (fun ξ => f ![c1 ξ, s * l ξ]) (stdPi (K S d T)) := fun s => by
