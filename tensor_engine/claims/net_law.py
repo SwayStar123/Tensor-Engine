@@ -11,7 +11,8 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam", "TensorEngine.Proofs.NetLaw.N
                 "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",
-                "TensorEngine.Proofs.AdamRelu.Cfg")
+                "TensorEngine.Proofs.AdamRelu.Cfg", "TensorEngine.Proofs.BatchLimit.ReluDefs",
+                "TensorEngine.Proofs.BatchLimit.Trained")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NETWORK_UNUSED_INPUT_COLUMN = Claim(
@@ -371,6 +372,18 @@ ADAM_RELU_T_STEPS_NETWORK_LAW = Claim(
 _BRUN = "(c.netRun θ t)"
 _BLAW = "Programs.GenX.netLawD c.d n"
 
+_BCONCL = f"""  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |BatchLimit.netOut c.act {_BRUN}.2.1 {_BRUN}.1
+      {_BRUN}.2.2 (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)) ∧
+  ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ (BatchLimit.netH1 {_BRUN}.1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act {_BRUN}.2.1
+        {_BRUN}.1 (c.inp b) i)) / n
+      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ ({_BRUN}.2.2 i)) / n
+      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
+"""
+
 BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="batch_mlp_t_steps_network_law",
     used_by=("the limits of `batch_mlp_t_steps_executed_free` and `batch_mlp_trained_averages` (batch SGD, any batch "
@@ -389,17 +402,7 @@ BATCH_MLP_T_STEPS_NETWORK_LAW = Claim(
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), Programs.GenX.Lip c.act → Programs.GenX.Lip c.dact → (∃ B, ∀ x, |c.dact x| ≤ B) →
   (∀ b, Programs.GenX.Lip (c.dl b)) → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
-  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |BatchLimit.netOut c.act {_BRUN}.2.1 {_BRUN}.1
-      {_BRUN}.2.2 (c.inp b) - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)) ∧
-  ∀ φ : ℝ → ℝ, Programs.GenX.Lip φ →
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ (BatchLimit.netH1 {_BRUN}.1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h1F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ (BatchLimit.netH2 c.act {_BRUN}.2.1
-        {_BRUN}.1 (c.inp b) i)) / n
-      - ∫ ξ, φ (c.h2F (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0)) ∧
-    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |(∑ i, φ ({_BRUN}.2.2 i)) / n
-      - ∫ ξ, φ (c.vF (Programs.eg (c.zRow ξ)) c.mStar (t * c.P + b)) ∂(Programs.stdPi c.K)|}}) Filter.atTop (nhds 0))
-""",
+{_BCONCL}""",
 )
 
 _ARUN = "(§run c (§networkStateD θ) t)"
@@ -407,21 +410,20 @@ _ASTAR = "(§uStar c T (§Fstar c T) (§Gstar c T) ξ) (§zStar c T (§Fstar c T
 
 BATCH_RELU_MLP_T_STEPS_NETWORK_LAW = Claim(
     name="batch_relu_mlp_t_steps_network_law",
-    used_by="the output limit of `batch_relu_mlp_t_steps` for the network's own iid-Gaussian initialization",
-    statement=("The output conclusion of `batch_relu_mlp_t_steps` under the iid NETWORK law (`GenX.netLawD`), "
-               "trained by t ≤ T executed batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, "
-               "act' = relu' = 1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, "
-               "assumed, not proved, as in `batch_relu_mlp_t_steps`); no pivot hypothesis. Then on every batch or "
-               "evaluation input the output converges in probability to f*_(tP+b). relu' is measurable, which is all "
-               "the transfer needs."),
+    used_by=("the output limit of `batch_relu_mlp_t_steps` and the limits of `batch_relu_trained_averages` for the "
+             "network's own iid-Gaussian initialization"),
+    statement=("The output conclusion of `batch_relu_mlp_t_steps` and the conclusions of "
+               "`batch_relu_trained_averages` under the iid NETWORK law (`GenX.netLawD`), trained by t ≤ T executed "
+               "batch SGD steps from those weights (`BatchLimit.Cfg.netRun`) with act = relu, act' = relu' = "
+               "1[· > 0]. Same hypotheses: every ℓ'_b Lipschitz and no atom at the kinks (`KinksOK`, assumed, not "
+               "proved, as there); no pivot hypothesis. Then on every batch or evaluation input b < B + E the output "
+               "converges in probability to f*_(tP+b), and the averages of Lipschitz φ of the first layer, second "
+               "layer and readout weights converge to their Gaussian limits."),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
-  {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K →
-  ∀ t ≤ c.T, ∀ b : ℕ, b < c.P → ∀ ε : ℝ, 0 < ε →
-    Filter.Tendsto (fun n => {_BLAW} {{θ | ε ≤ |BatchLimit.netOut c.act {_BRUN}.2.1 {_BRUN}.1 {_BRUN}.2.2 (c.inp b)
-      - c.momLim (c.outIdx (t * c.P + b))|}}) Filter.atTop (nhds 0)
-""",
+  {_NS}.KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K → ∀ t ≤ c.T, ∀ b : ℕ, b < c.P →
+{_BCONCL}""",
 )
 
 ADAM_BATCH_NETWORK_LAW = Claim(

@@ -57,6 +57,14 @@ def test_claims_registered():
     assert "Programs.matsLaw" not in ATTENTION_ADAM_NETWORK_LAW.lean_identity
 
 
+def test_batch_relu_network_law_has_the_smooth_conclusions():
+    """Output limit and trained averages of h1, h2, v, as in the smooth batch transfer."""
+    def conclusion(claim):
+        return claim.lean_identity.split("∀ t ≤ c.T, ∀ b : ℕ, b < c.P →", 1)[1].strip()
+    assert conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW) == conclusion(BATCH_MLP_T_STEPS_NETWORK_LAW)
+    assert "BatchLimit.netH2" in conclusion(BATCH_RELU_MLP_T_STEPS_NETWORK_LAW)
+
+
 def test_adam_run_from_iid_weights_is_the_shipped_optimizer():
     """`AdamMlp.run c (networkState θ)`: zero moments, lr η and eps ε/n on U and v, lr η/√n and eps ε/(n√n) on W,
     bias-corrected update (m/(1 − β₁^t))/(√(w/(1 − β₂^t)) + eps) (`Training.adamUpd`)."""

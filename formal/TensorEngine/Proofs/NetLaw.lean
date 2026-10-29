@@ -1,5 +1,6 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamRelu.Momentum
+import TensorEngine.Proofs.BatchLimit.Relu
 import TensorEngine.Proofs.NetLaw.NormAdam
 import TensorEngine.Proofs.NetLaw.Sgd
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
@@ -116,12 +117,19 @@ theorem adam_relu_t_steps_network_law_identity_holds : adam_relu_t_steps_network
 
 theorem batch_mlp_t_steps_network_law_identity_holds : batch_mlp_t_steps_network_law_identity := by
   intro c ha hd ⟨B, hB⟩ hl t ht b hb
-  exact ⟨BatchLimit.Cfg.out_limit_netLawD ha hd hB hl ht hb,
-    fun φ hφ => BatchLimit.Cfg.avg_limit_netLawD ha hd hB hl ht hb hφ⟩
+  have hm := fun b => (hl b).continuous.measurable
+  exact ⟨BatchLimit.Cfg.out_netLawD ha.continuous.measurable hd.continuous.measurable hm
+      (BatchLimit.Cfg.exec_out_limit_free ha hd hB hl ht hb),
+    fun φ hφ => BatchLimit.Cfg.avg_netLawD ha.continuous.measurable hd.continuous.measurable hm
+      hφ.continuous.measurable (BatchLimit.Cfg.trained_avg_limit_free ha hd hB hl ht hb hφ)⟩
 
 theorem batch_relu_mlp_t_steps_network_law_identity_holds : batch_relu_mlp_t_steps_network_law_identity := by
   intro c hact hdact hl hKO t ht b hb
-  exact BatchLimit.Cfg.relu_out_limit_netLawD hact hdact hl hKO ht hb
+  obtain ⟨ha, hd⟩ := BatchLimit.Cfg.relu_measurable hact hdact
+  have hm := fun b => (hl b).continuous.measurable
+  exact ⟨BatchLimit.Cfg.out_netLawD ha hd hm ((BatchLimit.Cfg.relu_limit hact hdact hl hKO).2.2 t ht b hb),
+    fun φ hφ => BatchLimit.Cfg.avg_netLawD ha hd hm hφ.continuous.measurable
+      (BatchLimit.Cfg.relu_trained_avg hact hdact hl hKO ht hb hφ)⟩
 
 theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity := by
   intro d c T hc
