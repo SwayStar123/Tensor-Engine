@@ -32,7 +32,7 @@ class Concat(Gather, Primitive):
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",
                physical_axis: int | None = None, source_extent=None) -> Tensor:
-        """Concatenate features or a recorded physical axis; the output scale is the maximum part scale."""
+        """Concatenate features or a recorded physical axis; its mean square is the parts' size-weighted one."""
         if along not in ("features", "positions"):
             raise ValueError(f"unknown concat axis {along!r}")
         if along == "positions":
@@ -50,11 +50,11 @@ class Concat(Gather, Primitive):
                        and x.dims[axis] != dims[axis] for x in xs)]
         if len(axes) != 1:
             raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
-        # the joined extent is the parts' sum, whose leading order (the largest part's on every ray) the axis must carry
+        # the joined extent is the parts' sum, whose leading order the axis must carry
         axis, parts = dims[axes[0]], [x.dims[axes[0]].size for x in xs]
-        if axis.size != mono_max(parts):
+        if axis.size != (lead := leading(parts, name)):
             raise ValueError(f"concat {name}: {axis.name} scales as {axis.size}, but the sum of the parts' extents "
-                             f"({', '.join(map(str, parts))}) as {mono_max(parts)}")
+                             f"({', '.join(map(str, parts))}) as {lead}")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis)
 
     def local_along(self, op, dim, index):
@@ -243,10 +243,15 @@ def _pairwise(op, x) -> bool:
 
 
 def total(op) -> Mono:
-    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size on every ray. It must be one of
-    the parts' sizes (parts growing along different axes have no single leading part: their sum is an envelope)."""
-    sizes = [x.size for x in op.inputs]
+    """Leading order of a concatenation's size, sum_i N^size_i (`leading`). The builder has already checked that the
+    parts are comparable; the check here mirrors Lean's `concatTotal`."""
+    return leading([x.size for x in op.inputs], op.output.name)
+
+
+def leading(sizes: list[Mono], name: str) -> Mono:
+    """Leading order of sum_i N^size_i: the largest size on every ray, which must be one of them (sizes growing along
+    different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
     largest = mono_max(sizes)
     if largest not in sizes:
-        raise NotImplementedError(f"concat {op.output.name}: no part dominates the size ({sizes})")
+        raise ValueError(f"concat {name}: no part dominates the size ({', '.join(map(str, sizes))})")
     return largest
