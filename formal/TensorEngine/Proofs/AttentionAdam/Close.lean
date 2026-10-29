@@ -1,15 +1,15 @@
-/- Closeness of the executed and the ideal attention Adam programs: the setting (mirrors `AdamMlp.CloseBase`).
+/- Closeness of the executed and the ideal attention Adam programs: the setting (an instance of `GenX.FrozenClose`,
+   as `AdamMlp.CloseBase`).
 
-   On the same matrices, a row functional q is evaluated on the executed rows (`eq`) and on the frozen ideal rows
-   (`iq`); `CQ q` says they are close in mean square. The ideal side is controlled by the LLN for ideal rows
-   (`msBdd_iq`, `bdd4_iq`, `toConst_avgI` for every `GenPL` q). An executed moment event is the average of its summand
-   (`mE`, `aZ_mom`), the ideal one is the limit moment m* (`mI`, `idZ_mom`), and the scalars built from them
-   (attention weights `PE`, score signals `dSE`, outputs) are close random scalars (`InProb.SCl`) once the executed
-   moments converge to m*. -/
+   `CQ q`: q is close on the executed and the frozen ideal rows (`GenX.RowClose`); the ideal rows obey the LLN for row
+   functionals (`rowsLLN`). An executed moment event is the average of its summand (`mE`, `aZ_mom`), the ideal one is
+   the limit moment m* (`mI`, `idZ_mom`), and the scalars built from them (attention weights `PE`, score signals
+   `dSE`, outputs) are close random scalars (`InProb.SCl`) once the executed moments converge to m*. -/
 import TensorEngine.Proofs.AttentionAdam.Cols
 import TensorEngine.Proofs.AttentionAdam.IdealExec
 import TensorEngine.Proofs.Programs.InProb.Scalar
 import TensorEngine.Proofs.Programs.Adam.CloseBase
+import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
 
 open MeasureTheory Finset
 
@@ -26,7 +26,8 @@ abbrev eq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K S d T + 4) := 
 abbrev iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : RVec (K S d T + 4) := fun _ Ws i => q (idA c T Of Ws i) (idZ c T Of Ws i)
 
 /-- The executed and the ideal values of q are close in mean square. -/
-def CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop := Close (eq c T q) (iq c T Of q)
+abbrev CQ (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) : Prop :=
+  RowClose (fun _ Ws => aA c T Ws) (fun _ Ws => aZ c T Ws) (fun _ Ws => idA c T Of Ws) (fun _ Ws => idZ c T Of Ws) q
 
 /-- The executed moment of a slot (the average of its summand), the average of its summand over the ideal rows, and
     the ideal moment (the limit moment m*). -/
@@ -44,9 +45,6 @@ lemma aZ_mom {s : Slot S d} (hs : IsMom s) {n : ℕ} (Ws : Idx (K S d T + 4) n �
 /-- The ideal moment converges to m*: it is m*. -/
 lemma toConst_mI (s : Slot S d) : ToConst (mI c T Of s) (mStar c T Of (idx s)) := by
   simpa [ToConst, mI] using toZero_zero
-
-lemma close_trans {X Y Z : RVec (K S d T + 4)} (h1 : Close X Y) (h2 : Close Y Z) : Close X Z :=
-  AdamMlp.close_trans h1 h2
 
 /-! ### Pseudo-Lipschitz row functionals -/
 
@@ -79,33 +77,20 @@ end GenPL
 
 /-! ### The ideal side -/
 
+/-- The ideal rows obey the LLN for row functionals. -/
+lemma rowsLLN (hc : Reg c) (T : ℕ) (hO : OuterPL Of) :
+    RowsLLN (fun _ Ws => idA c T Of Ws) (fun _ Ws => idZ c T Of Ws) (uStar c T Of) (zStar c T Of) :=
+  ⟨ideal_rows_lln hc T hO, plx_uStar hc T hO, plx_zStar hc T hO⟩
+
 section Ideal
 
 variable (hc : Reg c) (hO : OuterPL Of)
 include hc hO
 
-lemma ideal_lln1 (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) {f : ℝ → ℝ}
-    (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
-    ToConst (M := K S d T + 4) (fun n Ws => (∑ i, f (iq c T Of q n Ws i)) / n)
-      (∫ ξ, f (q (uStar c T Of ξ) (zStar c T Of ξ)) ∂(stdPi (K S d T))) := by
-  obtain ⟨L, p, hpl⟩ := hf.pl
-  exact ideal_rows_lln hc T hO (fun _ : Fin 1 => q) (fun _ => hq) (fun v => f (v 0)) hpl
-
-lemma msBdd_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : MsBdd (iq c T Of q) :=
-  (ideal_lln1 hc hO q hq (f := fun x => x ^ 2) (by
-    simpa [sq] using (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))).bdd
-
-lemma bdd4_iq (q : (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : GenPL q) : Bdd4 (iq c T Of q) :=
-  (ideal_lln1 hc hO q hq (f := fun x => x ^ 4) (by
-    have h := ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1))).mul
-      ((plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))
-    refine LocPL.congr (fun _ v => ?_) h
-    ring)).bdd
-
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
 lemma toConst_avgI (s : Slot S d) (hs : idx s < K S d T) : ToConst (avgI c T Of s) (mStar c T Of (idx s)) := by
   rw [mStar_int hc T hO s hs]
-  exact ideal_lln1 hc hO (psiSlot c s) (genPL_psiSlot hc s) (f := id) (plx_coord 0)
+  exact (rowsLLN hc T hO).toConst_avg (genPL_psiSlot hc s)
 
 end Ideal
 
