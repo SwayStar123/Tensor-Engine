@@ -26,7 +26,7 @@ from fractions import Fraction
 
 import numpy as np
 import torch
-from scipy.special import erf, gammaln
+from scipy.special import erf, gammaln, ndtr
 from scipy.stats import binom
 
 from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, _ms, _slope_with_se
@@ -170,7 +170,8 @@ def movement_profile(n: int, depth: int, seed: int, base_lr: float) -> np.ndarra
     return np.array([_ms(after - before) ** 0.5 / base_lr for before, after in zip(old, new, strict=True)])
 
 
-REPLACEMENTS = ("branch_rms", "branch_projection", "stream_rms", "stream_projection", "overlaps")
+REPLACEMENTS = ("branch_rms", "branch_rms_relu", "branch_rms_wb", "branch_projection", "stream_rms", "stream_projection",
+                "overlaps")
 
 
 def parameters(model) -> dict[str, torch.Tensor]:
@@ -201,6 +202,17 @@ def _project(x, unit, keep: bool):
     return x if keep else x - unit * (unit @ x) / len(x)
 
 
+def _branch_rms(layer, replace):
+    """RMS b = sqrt(X Y / 2), X = 2 RMS(relu a)^2 (the active units) and Y = RMS(b)^2 / RMS(relu a)^2 (W_b's chi^2):
+    "branch_rms" sets both to their width limit 1, "branch_rms_relu" / "branch_rms_wb" only X / Y."""
+    if not replace & {"branch_rms", "branch_rms_relu", "branch_rms_wb"}:
+        return _rms(layer["b"])
+    relu_square = _rms(torch.relu(layer["a"])) ** 2
+    x = 1.0 if replace & {"branch_rms", "branch_rms_relu"} else 2 * relu_square
+    y = 1.0 if replace & {"branch_rms", "branch_rms_wb"} else _rms(layer["b"]) ** 2 / relu_square
+    return (x * y / 2) ** 0.5
+
+
 def _sign_step_record(params, depth: int, replace=frozenset()):
     """Forward of an alpha-half model (parameters by name) and the signs of its first sign step, with the gradient's
     finite-n RMS and projections replaced as named in ``replace`` (``linear_movement``): per-layer records and h_L."""
@@ -220,8 +232,8 @@ def _sign_step_record(params, depth: int, replace=frozenset()):
         layer, after = layers[l], layers[l + 1]["h"] if l + 1 < depth else h
         g_v = _project(g, after, "stream_projection" in replace) / (
             rho if "stream_rms" in replace else _rms(layer["v"]))
-        g_b = _project(s * params[f"step__{l}"] * g_v, layer["u"], "branch_projection" in replace) / (
-            2 ** -0.5 if "branch_rms" in replace else _rms(layer["b"]))
+        g_b = _project(s * params[f"step__{l}"] * g_v, layer["u"], "branch_projection" in replace) / _branch_rms(
+            layer, replace)
         g_a = (layer["a"] > 0) * (params[f"W_b__{l}"].T @ g_b)
         layer |= {"sign_b": torch.sign(g_b), "sign_a": torch.sign(g_a),
                   "sign_step": torch.sign((layer["u"] - layer["h"]) * g_v)}
@@ -233,9 +245,9 @@ def linear_movement(params, depth: int, replace: Iterable[str] = (),
                     where: Iterable[str] = ("tangent", "gradient")) -> np.ndarray:
     """First-order (lr -> 0) RMS change of h_0..h_L per unit base lr of an alpha-half model (``parameters`` of a
     ``build_case`` model, or ``init_parameters``), by hand: forward, gradient signs, tangent of the sign step.
-    ``replace`` swaps finite-n quantities for their width limits: the branch RMS (1/sqrt 2), the stream RMS (rho) and
-    their projections, in the tangent and/or the gradient (``where``); "overlaps" the tangent's step overlaps
-    <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
+    ``replace`` swaps finite-n quantities for their width limits: the branch RMS (1/sqrt 2, or one of its factors,
+    ``_branch_rms``), the stream RMS (rho) and their projections, in the tangent and/or the gradient (``where``);
+    "overlaps" the tangent's step overlaps <sign h, h>/n = sqrt(2/pi) and mean relu = 1/sqrt(2 pi)."""
     replace, where = set(replace), set(where)
     unknown, places = replace - set(REPLACEMENTS), where - {"tangent", "gradient"}
     if unknown or places:
@@ -253,8 +265,7 @@ def linear_movement(params, depth: int, replace: Iterable[str] = (),
         mean_relu = (2 * np.pi) ** -0.5 if "overlaps" in replace else torch.relu(layer["a"]).mean()
         da = params[f"W_a__{l}"] @ dh - s * overlap * layer["sign_a"]           # dW_a = -(s/n) sign_a sign(h)^T
         db = params[f"W_b__{l}"] @ ((layer["a"] > 0) * da) - s * mean_relu * layer["sign_b"]
-        du = _project(db, layer["u"], "branch_projection" in replace) / (
-            2 ** -0.5 if "branch_rms" in replace else _rms(layer["b"]))
+        du = _project(db, layer["u"], "branch_projection" in replace) / _branch_rms(layer, replace)
         step = params[f"step__{l}"]
         dv = dh + s * step * (du - dh) - s * s * layer["sign_step"] * (layer["u"] - layer["h"])
         after = layers[l + 1]["h"] if l + 1 < depth else h
@@ -274,6 +285,36 @@ def linear_movements(n: int, depth: int, seeds: Iterable[int], cases: Sequence[d
         for row, case in enumerate(cases):
             moves[row, column] = linear_movement(params, depth, **case)[-1]
     return moves
+
+
+def branch_rms_samples(n: int, depth: int, seeds: Iterable[int], cases: Sequence[dict]) -> dict[str, np.ndarray]:
+    """On ``init_parameters`` models: "moves", ``linear_movement`` of h_L for no replacement and then each case (rows;
+    keyword arguments of ``linear_movement``), and each layer's branch RMS factors "X" = 2 RMS(relu a)^2 and
+    "Y" = RMS(b)^2 / RMS(relu a)^2 (seeds x depth), for ``control_variate_drop``."""
+    seeds = list(seeds)
+    moves, x, y = np.zeros((len(cases) + 1, len(seeds))), np.zeros((len(seeds), depth)), np.zeros((len(seeds), depth))
+    for column, seed in enumerate(seeds):
+        params = init_parameters(n, depth, seed)
+        for row, case in enumerate([{}, *cases]):
+            moves[row, column] = linear_movement(params, depth, **case)[-1]
+        for l, layer in enumerate(_sign_step_record(params, depth)[0]):
+            relu_square = float(_rms(torch.relu(layer["a"])) ** 2)
+            x[column, l], y[column, l] = 2 * relu_square, float(_rms(layer["b"]) ** 2) / relu_square
+    return {"moves": moves, "X": x, "Y": y}
+
+
+def control_variate_drop(samples: dict[str, np.ndarray], case: int, width: int, depth: int) -> tuple[float, float]:
+    """n (E m^2 - E m_case^2) / m_inf^2 (case >= 1, a row of ``branch_rms_samples``) and its SE, with each layer's
+    X^-1/2, X^-1, Y^-1/2, Y^-1 as control variates about their exact means at `width`
+    (``branch_factor_inverse_moments``); the coefficients are fitted by least squares."""
+    moves = samples["moves"]
+    drop = width * (moves[0] ** 2 - moves[case] ** 2) / movement_slope_recursion(depth)[-1] ** 2
+    exact = branch_factor_inverse_moments(width)
+    controls = np.hstack([samples[name] ** -power - (1 + exact[name][index] / width)
+                          for name in ("X", "Y") for index, power in enumerate((0.5, 1.0))])
+    coefficients = np.linalg.lstsq(np.c_[np.ones(len(drop)), controls], drop, rcond=None)[0]
+    adjusted = drop - controls @ coefficients[1:]
+    return float(adjusted.mean()), float(adjusted.std(ddof=1) / len(adjusted) ** 0.5)
 
 
 def sign_step_movements(params, depth: int, lrs: Sequence[float], flips: bool = True) -> np.ndarray:
@@ -534,21 +575,31 @@ def movement_kink_coefficient(depth: int) -> np.ndarray:
     return (up - down)[1:] / (4 * variance[1:])
 
 
-def movement_flip_curvature(depth: int, step: float = 1e-3) -> float:
+FLIP_TERMS = ("kinked_inputs", "mean_relu")
+
+
+def movement_flip_curvature(depth: int, step: float = 1e-3, terms: Iterable[str] = FLIP_TERMS) -> float:
     """The ReLU-flip part of j in m_L(lr) = |lr| slope_L (1 + k_L |lr| + j_L lr^2 + ...), width limit (heuristic Z-dot,
     batch 1): (P - k^2) / 2, P the lr^2 coefficient of m_L^2 / (lr slope_L)^2 with every layer's kink shifts
     (`_kink_terms`) taken at its kinked input moments and the active units' flips raising the W_b step's mean relu by
     lr^2 E D^2 / 4 (relative; E relu(U + w) - E[U + w; U > 0] = phi(0) w^2 / 2 for w < 0). The rest of j is the final
-    normalisation's -(3/8) slope_L^2 and the flip-free remainder (docs/research/hdepth_one_step.md). Central
+    normalisation's -(3/8) slope_L^2 and the flip-free remainder (docs/research/hdepth_one_step.md). `terms` drops
+    "kinked_inputs" (kink shifts at the first-order input moments instead) or "mean_relu", for ablations. Central
     differences in lr with `step`; their error is O(step^2)."""
+    terms = set(terms)
+    if terms - set(FLIP_TERMS):
+        raise ValueError(f"unknown terms {sorted(terms - set(FLIP_TERMS))}")
     s = depth ** -0.5
     e = s * _STEP_OVERLAP
+    first_order = _first_step_variances(depth)
 
     def kinked(lr):
-        def shifts(_, variance, c):
+        def shifts(layer, variance, c):
+            if "kinked_inputs" not in terms:
+                variance, c = first_order[0][layer], first_order[1][layer]
             gamma, noise = _kink_terms(np.array([variance]), np.array([c]), s)
             move = variance + 2 * c * c + e * e - 4 * c * e / np.sqrt(np.pi)          # E D^2
-            return lr * gamma[0], lr * noise[0], lr * lr * move / 4
+            return lr * gamma[0], lr * noise[0], lr * lr * move / 4 * ("mean_relu" in terms)
         return _first_step_variances(depth, shifts)[0][-1]
 
     base, up, down = kinked(0.0), kinked(step), kinked(-step)
@@ -556,23 +607,42 @@ def movement_flip_curvature(depth: int, step: float = 1e-3) -> float:
     return float(((up + down - 2 * base) / (2 * step * step * base) - k * k) / 2)
 
 
-def _branch_factor_moments(width: int | None) -> tuple[float, float]:
-    """n E[a - 1] and n E[(a - 1)^2] for a = 1/(sqrt 2 RMS b) = (X Y)^-1/2: X = 2 chi2_K / n with K ~ Bin(n, 1/2) active
-    units, Y = chi2_n / n; exact at `width` (K >= 3, the rest has probability below 2^-n n^2), leading order if None."""
+def branch_factor_inverse_moments(width: int | None) -> dict[str, tuple[float, float]]:
+    """n (E F^-1/2 - 1) and n (E F^-1 - 1) for the factors of 2 RMS(b)^2 = X Y: X = 2 chi2_K / n with K ~ Bin(n, 1/2)
+    active units and Y = chi2_n / n; exact at `width` (K >= 3, the rest has probability below 2^-n n^2), leading order
+    if None."""
     if width is None:
-        return 21 / 8, 7 / 4
+        return {"X": (15 / 8, 5.0), "Y": (3 / 4, 2.0)}
     active = np.arange(3, width + 1)
     weights = binom.pmf(active, width, 0.5)
+    weights /= weights.sum()
 
     def inverse(dof, power):          # E[chi2_dof^-power]
         return np.exp(gammaln(dof / 2 - power) - gammaln(dof / 2)) / 2 ** power
 
-    first = weights @ inverse(active, 0.5) * inverse(width, 0.5) * width / np.sqrt(2) / weights.sum()
-    second = weights @ inverse(active, 1.0) * inverse(width, 1.0) * width ** 2 / 2 / weights.sum()
-    return width * (first - 1), width * (second - 2 * first + 1)
+    x = weights @ inverse(active, 0.5) * (width / 2) ** 0.5, weights @ inverse(active, 1.0) * width / 2
+    y = inverse(width, 0.5) * width ** 0.5, inverse(width, 1.0) * width
+    return {"X": (width * (x[0] - 1), width * (x[1] - 1)), "Y": (width * (y[0] - 1), width * (y[1] - 1))}
 
 
-def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-3) -> dict[str, float]:
+def _branch_factor_moments(width: int | None, factor: str = "XY") -> tuple[float, float, float]:
+    """n E[a - a'], n E[(a - 1)^2 - (a' - 1)^2] and n E[(a - a')(a - 1)] for the branch factor a = (X Y)^-1/2 when the
+    named factors ("XY", "X" or "Y") are replaced by 1, leaving a' (1, Y^-1/2 or X^-1/2)."""
+    if factor not in ("XY", "X", "Y"):
+        raise ValueError(f"unknown factor {factor!r}")
+    moments = branch_factor_inverse_moments(width)
+    eps = 0.0 if width is None else 1 / width
+    if factor == "XY":
+        (x1, x2), (y1, y2) = moments["X"], moments["Y"]
+        square = x2 + y2 + x2 * y2 * eps - 2 * (x1 + y1 + x1 * y1 * eps)
+        return x1 + y1 + x1 * y1 * eps, square, square
+    (r1, r2), (k1, k2) = moments[factor], moments["Y" if factor == "X" else "X"]    # replaced, kept
+    return ((1 + k1 * eps) * r1, r2 + k2 * r2 * eps - 2 * r1 - 2 * k1 * r1 * eps,
+            r2 - 2 * r1 + eps * (k2 * r2 - k1 * r1 - k2 * r1))
+
+
+def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-3,
+                         factor: str = "XY") -> dict[str, float]:
     """Layer-local delta method (heuristic Z-dot, batch 1) for the O(1/n) offset of E m_L^2 at lr -> 0: n times the
     drop of E m_L^2 / m_inf^2 when ``linear_movement`` replaces one finite-n RMS by its width limit: the branch RMS in
     the tangent ("branch_tangent") or the gradient ("branch_gradient"), the stream RMS in the tangent ("stream_tangent";
@@ -584,7 +654,9 @@ def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-
     variable covaries with the log amplitudes of the fresh noise, the G coefficient, the W_b sign step and the
     gradient's |M Q| by -1/4, -1/2, -3/2, -1/4 over n. rho / RMS v = (1 + 2 s (1 - s) cos(h, u) / rho^2)^-1/2 with
     E cos^2 = 1/n covaries with the step term's RMS sqrt(1 - cos). `width`: the branch factor's moments exact at that
-    width (`_branch_factor_moments`), the rest at leading order. Central differences with `step`."""
+    width (`_branch_factor_moments`), the rest at leading order. `factor` "X" or "Y" replaces only that factor of the
+    branch RMS (``linear_movement``'s "branch_rms_relu" / "branch_rms_wb"); the mask covariances go with X. Central
+    differences with `step`."""
     s = depth ** -0.5
     rho2 = (1 - s) ** 2 + s ** 2
     tilt = 4 * s * s * (1 - s) ** 2 / rho2 ** 2           # n E x^2, rho / RMS v = (1 + x)^-1/2
@@ -608,15 +680,17 @@ def finite_width_offsets(depth: int, width: int | None = None, step: float = 1e-
         return sum(i * j * variance(layer, **{x: i * step, y: j * step}) for i in (1, -1) for j in (1, -1)) / (
             4 * step * step)
 
-    mean, second = _branch_factor_moments(width)
+    mean, square, cross = _branch_factor_moments(width, factor)
+    masked = factor != "Y"
     covariances = {"noise": -1 / 4, "gamma": -1 / 2, "sign": -3 / 2}
     drops = dict.fromkeys(("branch_tangent", "branch_gradient", "stream_tangent"), 0.0)
     for layer in range(depth):
         both = derivative(layer, "branch", "backward")
         for name, own in (("branch_tangent", "branch"), ("branch_gradient", "backward")):
-            drops[name] += (mean * derivative(layer, own) + second * (derivative(layer, own, own) / 2 + both)
-                            + sum(c * derivative(layer, own, x) for x, c in covariances.items())
-                            - (derivative(layer, own, "backward") + (own == "backward") * derivative(layer, own)) / 4)
+            drops[name] += (mean * derivative(layer, own) + square * derivative(layer, own, own) / 2 + cross * both
+                            + masked * (sum(c * derivative(layer, own, x) for x, c in covariances.items())
+                                        - (derivative(layer, own, "backward")
+                                           + (own == "backward") * derivative(layer, own)) / 4))
         drops["stream_tangent"] += (3 / 8 * tilt * derivative(layer, "stream")
                                     + tilt / 8 * derivative(layer, "stream", "stream")
                                     + s * (1 - s) / (2 * rho2) * derivative(layer, "stream", "step"))
@@ -690,6 +764,119 @@ def movement_kink_depth_limit(nodes: int = 64) -> float:
     change = coherent_change(1.0) + weights @ [coherent_change(t) for t in x] - (2 / (3 * np.pi)) * weights @ profile ** 3
     second_moment = _continuum_coherent(1.0, _first_order_source, x, weights) + weights @ coherent
     return float(change / (2 * second_moment))
+
+
+_RULE_NODES, _RULE_WEIGHTS = _legendre_nodes(64)
+
+
+def _legendre_rule(lo, hi):
+    """Gauss-Legendre nodes and weights on [lo, hi] (arrays, broadcast), shape (..., 64)."""
+    lo, hi = np.asarray(lo, dtype=float)[..., None], np.asarray(hi, dtype=float)[..., None]
+    return lo + (hi - lo) * _RULE_NODES, (hi - lo) * _RULE_WEIGHTS
+
+
+def _active_change_moments(mu, u, tau, flips: bool):
+    """E dr, E dr^2 over xi for an active unit (u > 0), dr = relu(mu + tau xi) - u, or mu + tau xi - u without flips;
+    written without cancellation, as dr is O(lr)."""
+    gap = mu - u
+    if not flips:
+        return gap, gap * gap + tau * tau
+    if tau == 0:
+        change = np.maximum(mu, 0) - u
+        return change, change * change
+    t = mu / tau
+    cdf, pdf = ndtr(t), _DENSITY0 * np.exp(-t * t / 2)
+    return (gap + tau * (pdf - t * ndtr(-t)),
+            gap * gap * cdf + 2 * gap * tau * pdf + tau * tau * (cdf - t * pdf) + u * u * ndtr(-t))
+
+
+def _sign_step_layer_integrals(rho, tau, c, e, flips: bool) -> np.ndarray:
+    """E dr^2, E[dr relu U], E[r' Q], E[1[U>0] r'] for the moved pre-activation a' = rho U + tau xi + 1[U>0] d(Q),
+    d = sqrt(2) c Q - e sign Q (U, xi, Q independent standard normals), r' = relu a' (or 1[U>0] a' without flips) and
+    dr = r' - relu U; by quadrature, split where an active unit's mean crosses zero."""
+    q, q_weights = _legendre_rule(0.0, 10.0)
+    q = np.r_[q, -q]
+    q_weights = np.r_[q_weights, q_weights] * _DENSITY0 * np.exp(-q * q / 2)
+    shift = np.sqrt(2) * c * q - e * np.sign(q)
+    totals = np.array([0.0, 0.0, 0.0, _DENSITY0])             # E[1[U>0] relu U] = phi(0)
+    ends = [np.zeros_like(q), np.full_like(q, 10.0)]
+    if flips:
+        cross, width = -shift / rho, 12 * tau / rho
+        ends = np.sort(np.clip(np.stack([ends[0], cross - width, cross, cross + width, ends[1]]), 0, 10), axis=0)
+    for lo, hi in zip(ends[:-1], ends[1:]):
+        u, weights = _legendre_rule(lo, hi)
+        first, second = _active_change_moments(rho * u + shift[:, None], u, tau, flips)
+        weights = weights * _DENSITY0 * np.exp(-u * u / 2) * q_weights[:, None]
+        totals += [np.sum(weights * second), np.sum(weights * first * u), np.sum(weights * first * q[:, None]),
+                   np.sum(weights * first)]
+    if flips and tau > 0:            # inactive units switched on (U < 0): they add only to E dr^2
+        u, weights = _legendre_rule(-min(12 * tau / rho, 10.0), 0.0)
+        t = rho * u / tau
+        second = (rho * rho * u * u + tau * tau) * ndtr(t) + rho * u * tau * _DENSITY0 * np.exp(-t * t / 2)
+        totals[0] += np.sum(weights * _DENSITY0 * np.exp(-u * u / 2) * second)
+    return totals
+
+
+def width_limit_sign_step(depth: int, lrs: Sequence[float], particles: int, seed: int,
+                          flips: bool = True) -> np.ndarray:
+    """E m_L^2 after the first sign step at each base lr (lrs[0] must be 0), width limit under the heuristic Z-dot
+    rules, exact in lr; shares no code with the recursion. Per coordinate the law is linear in independent Gaussians
+    (H_0; per layer Z_l, the fresh xi_l, the backward Y_l with G_{l+1} = A G_l + B Y_l, X_l = B G_l - A Y_l) with
+    scalar coefficients and the step's signs; the coefficients follow from layer integrals over (U_l, Q_l, the fresh
+    part of W_a h_l'), done by quadrature, so the ReLU flips add no sampling noise. The Gaussians are `particles`
+    samples, eightfold antithetic (forward, backward and fresh variables flipped), so odd moments vanish exactly; the
+    normalisations use the sample. ``flips=False`` keeps the init ReLU masks after the step."""
+    lrs = np.asarray(lrs, dtype=float)
+    if lrs[0] != 0:
+        raise ValueError("lrs[0] must be 0 (the init path)")
+    rng = np.random.default_rng(seed)
+    signs = np.array(np.meshgrid([1, -1], [1, -1], [1, -1], indexing="ij")).reshape(3, 8)
+    s = depth ** -0.5
+    rho = np.sqrt((1 - s) ** 2 + s * s)
+    a, b = (1 - s) / rho, s / rho
+
+    def draw(group):                  # 0: forward, 1: backward, 2: fresh
+        x = rng.standard_normal(particles // 8)
+        return np.concatenate([sign * x for sign in signs[group]])
+
+    def normalised(x):
+        return x / np.sqrt(np.mean(x * x, axis=0))
+
+    h = normalised(draw(0))[:, None] * np.ones(len(lrs))
+    g = draw(1)
+    for _ in range(depth):
+        y, z, xi = draw(1), draw(0), draw(2)
+        x, g = b * g - a * y, a * g + b * y
+        start = h[:, :1]
+        overlap = np.mean(h * start, axis=0)
+        spread = np.sqrt(np.mean((h - overlap * start) ** 2, axis=0))       # the fresh part of W_a h'
+        zdot = np.mean((h - start) * x[:, None], axis=0)                    # E[h' X]; E[h X] = 0
+        step = s * lrs * np.mean(np.sign(start) * h, axis=0)                # the W_a step's <sign h, h'> / n
+        square, cross, stein, mean_relu = np.array([
+            _sign_step_layer_integrals(overlap[i], spread[i], zdot[i], step[i], flips) for i in range(len(lrs))]).T
+        branch = (np.sqrt(2) * (0.5 + cross) * z[:, None] + np.sqrt(square - 2 * cross * cross) * xi[:, None]
+                  + stein * g[:, None] - s * lrs * mean_relu * np.sign(g)[:, None])
+        u = normalised(branch)
+        sign_step = np.sign((u[:, :1] - start) * g[:, None])
+        h = normalised(h + s * (1 - s * lrs * sign_step) * (u - h))
+    return np.mean((h - h[:, :1]) ** 2, axis=0)
+
+
+def width_limit_lr_coefficients(depth: int, particles: int, seed: int, step: float = 1e-3,
+                                points: int = 6) -> dict[str, float]:
+    """slope, k, j, j_flip and j_x of m_L = |lr| slope (1 + k |lr| + j lr^2 + ...) from ``width_limit_sign_step`` with
+    and without flips on one particle sample: E m^2 / lr^2 interpolated at lr = step, ..., points * step. j_x = j
+    without flips + (3/8) slope^2 with the sample's own slope."""
+    lrs = step * np.arange(points + 1)
+
+    def coefficients(flips):
+        values = width_limit_sign_step(depth, lrs, particles, seed, flips)[1:] / lrs[1:] ** 2
+        c0, c1, c2 = np.polynomial.polynomial.polyfit(lrs[1:], values, points - 1)[:3]
+        return np.sqrt(c0), c1 / (2 * c0), (c2 / c0 - (c1 / (2 * c0)) ** 2) / 2
+    slope, k, j = coefficients(True)
+    _, _, j_free = coefficients(False)
+    return {"slope": float(slope), "k": float(k), "j": float(j), "j_flip": float(j - j_free),
+            "j_x": float(j_free + 3 / 8 * slope ** 2)}
 
 
 def compare_width_limit(result, seeds: int = 3):

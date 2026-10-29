@@ -349,8 +349,9 @@ miss no exponent or log. The verdict rests on:
 - first order in the base lr λ (the |λ| and λ² corrections are below), for the batch-1, single-token first step;
 - numerical agreement on the shipped path at L ≤ 64, and with the drift table at L ≤ 1024 within +2.6% (the O(1/n) offset below).
 
-The lr non-linearity m = |λ|·slope·(1 + k(L)|λ| + j(L)λ² + O(|λ|³)): k is derived ("lr non-linearity" below), j up
-to a measured flip-free remainder j_x ("The O(λ²) term j").
+The lr non-linearity m = |λ|·slope·(1 + k(L)|λ| + j(L)λ² + O(|λ|³)): k is derived ("lr non-linearity" below); j
+comes from the same heuristic law, j_flip by the recursion and j_x evaluated numerically, with no closed form ("The
+O(λ²) term j").
 
 `m(L)/λ = 2.4111 + 3.1767 L^-1/2 + 2.90 L^-1 + O(L^-3/2)`.
 
@@ -476,14 +477,32 @@ exact at n = 128 (`finite_width_offsets(L, 128)`; the covariances stay leading o
 | 4 | 7.3±0.7 | 9.89±.46 / 8.78 / 9.44 | 1.70±.08 / 1.45 / 1.59 | 3.66±.31 / 3.11 / 3.11 |
 | 16 | 5.3±0.5 | 9.63±.23 / 9.01 / 9.67 | 2.60±.06 / 2.13 / 2.36 | 3.54±.31 / 3.46 / 3.46 |
 
-- Tangent terms agree within 1.8 SE with the n = 128 moments (L = 16: −0.2, +0.2 SE). The gradient term is 7% (L = 4,
-  1.3 SE) and 10% (L = 16, 3.7 SE) low: some gradient-side covariance is missing (candidates: the χ² of W_a^T on the
-  branch path, the backward projection); not resolved.
+- Tangent terms agree within 1.8 SE with the n = 128 moments (L = 16: −0.2, +0.2 SE).
+- The gradient term misses an O(1/n) piece in its active-unit factor (2026-10-29; L = 16, `init_parameters` seeds
+  0..N−1). `control_variate_drop` uses each layer's X^{−1/2}, X^{−1}, Y^{−1/2}, Y^{−1} about their exact means at n
+  as control variates (SE 1.4–5.6× smaller). Drop / prediction (`finite_width_offsets(16, n, factor=...)`):
+
+| n, N | gradient | gradient, X | gradient, Y | tangent | tangent, X | tangent, Y |
+|---|---|---|---|---|---|---|
+| 128, 4000 | 2.60±.05 / 2.36 | 1.82±.04 / 1.57 | .78±.03 / .80 | 9.58±.08 / 9.67 | 6.33±.07 / 6.29 | 3.50±.05 / 3.48 |
+| 512, 3000 | 2.42±.05 / 2.19 | — | — | 9.19±.08 / 9.17 | — | — |
+
+  The gradient gap, .24±.05 and .23±.05 in n units, does not shrink with n, so it is not a higher order in 1/n; it
+  sits in X (the active units: K and relu a), not in W_b's χ² Y, and the earlier candidates (W_a^T's χ², the backward
+  projection) are independent of X at O(1/n). Everything else agrees within 1.1 SE. One mask-level candidate (the
+  |MQ| normalisation of W_a's Z-dot term changing its covariance with the branch factor) was tested and is rejected
+  because it would shift the tangent too. Open: +0.24±0.035 (n units) in the gradient term, about 10% of it and 4%
+  of μ.
+- Reproduce: `samples = branch_rms_samples(n, 16, range(N), cases)` with cases `{"replace": (name,), "where":
+  (place,)}` for name in "branch_rms", "branch_rms_relu", "branch_rms_wb" (n = 512: "branch_rms" only) and place in
+  "gradient", "tangent"; then `control_variate_drop(samples, case, n, 16)` for each case row (1, 2, ...).
 - The other replacements at L = 16 (same seeds): projections in the tangent −2.43±.06, in the gradient +3.81±.08.
 
 Not derived: the projections, the overlaps, the missing gradient-side term and the next order, so b as a whole is
-still not derived. Test: `test_finite_width_offsets_match_the_tangent_rms_replacements` (L = 4, 2000 seeds). Raw
-arrays: the gitignored `results/kink/switch*` of the measurement worktree.
+still not derived. Tests: `test_finite_width_offsets_match_the_tangent_rms_replacements` (L = 4, 2000 seeds),
+`test_branch_factor_moments_match_the_network_and_split_additively`, `test_control_variate_drop_removes_the_branch_factor_noise`.
+Raw arrays: the gitignored `results/kink/switch*` of the measurement worktree; the control-variate samples in
+`results/r4drift/cv_n*` of the r4drift worktree.
 
 **lr non-linearity (derived 2026-10-28; same heuristic Z-dot framework, batch 1).**
 - Symmetry: flipping W_out flips every gradient, so the sign step maps λ to −λ; W_out's law is symmetric, so E m²
@@ -507,7 +526,8 @@ arrays: the gitignored `results/kink/switch*` of the measurement worktree.
 
 Shipped path, n = 128, seeds 0..127 (0..63 at L = 1024), rates 0.0005, 0.005, 0.01, 0.02, 0.05 on the same models.
 `kink_fit` fits y = (r − 1)/Δλ = k + j(λ + λ₀) by GLS on the seed-bootstrap covariance of the four y (1000
-resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + .0025j)/(1 + .0005k), j = 0 or derived:
+resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + .0025j)/(1 + .0005k), j = 0 or derived,
+or to all orders in λ (evaluator, below; at L = 512, 1024 subject to its ~1% particle bias in k, about 2e-4 in r0):
 
 | L | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
 |---|---|---|---|---|---|---|---|
@@ -517,8 +537,10 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + 
 | j | −4.7±1.1 | — | −3.8±0.8 | — | −2.5±0.8 | — | −2.2±1.1 |
 | r0 theory, k only | .9691 | .9741 | .9775 | .9796 | .9810 | .9819 | .9826 |
 | r0 z, k only | −5.2 | −5.9 | −5.7 | −5.7 | −3.9 | −6.1 | −5.9 |
-| r0 theory, k and j | .9586 | .9650 | .9695 | .9725 | .9744 | .9753 | .9764 |
-| r0 z, k and j | −0.2 | −1.1 | −0.4 | −1.0 | +0.8 | −1.4 | −0.8 |
+| r0 theory, k and j | .9586 | .9654 | .9698 | .9726 | .9744 | .9756 | .9764 |
+| r0 z, k and j | −0.2 | −1.3 | −0.6 | −1.1 | +0.8 | −1.6 | −0.7 |
+| r0 width limit, all orders in λ (evaluator) | .9599 | .9662 | .9706 | .9731 | .9751 | .9763 | .9770 |
+| r0 z, evaluator | −0.8 | −1.7 | −1.1 | −1.4 | +0.3 | −2.1 | −1.2 |
 
 - The GLS k is consistent with the theory at every measured depth (z = +0.2, +0.3, +0.3, −0.3; λ ≤ 0.01: +0.8, −0.7,
   −0.3, −1.4). The GLS z are under-dispersed (Σz² ≈ 0.3 on 4 dof, p ≈ .01), but not because the SE is conservative: on
@@ -527,13 +549,17 @@ resamples), and the j-free constant k over λ ≤ 0.01; r0 theory = (1 + .05k + 
   and the two depths' k correlate at −.19 under a joint seed bootstrap. The small Σz² is consistent with chance. k = 0
   is rejected (χ² 203 on 4 dof); a depth-constant k (−0.43) is only weakly disfavoured (χ² 8.0 on 3 dof, p = 0.045), so
   the depth dependence of k is not itself established.
-- r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with j from "The O(λ²) term j" below (j_x measured) every depth
-  is within 1.4 SE (Σz² 5.5 on 7 dof). This confirms k and the chord term only: j_flip and j_x nearly cancel at every
-  L ≥ 16 (chord alone: Σz² 7.7; chord + j_flip without j_x: 15.0). The agreement holds only up to omitted terms of
-  1–2 SE each: the O(|λ|³) term (about 0.003 at λ = 0.05 if as at L = 2) and the O(1/n) shift of k at n = 128
-  (about 0.0025). The fitted j agree with the derived ones (−4.19, −3.19, −2.65, −2.44) within 0.8 SE, though a fit
-  linear in λ is biased by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same
-  seeds and models.
+- r0 at λ = 0.05 is 4 to 6 SE below the k-only value; with the derived j ("The O(λ²) term j" below, j_x evaluated
+  from the law) every depth is within 1.6 SE (Σz² 6.9 on 7 dof). j_flip and j_x nearly cancel at every L ≥ 16, so this
+  mostly confirms k and the chord term (chord alone: Σz² 7.7). The evaluator adds the O(|λ|³) and higher terms, +.0005
+  to +.0013 in r0. Against it the n = 128 values sit low: 6 of 7 z negative, Σz = −8.1, weighted mean offset
+  −.0017±.0006 (SE as if the depths were independent; they share seed indices). Unexplained; an untested candidate is
+  the O(1/n) shift of k at n = 128 (about .0025 in r0 if as at L = 4, n = 256); the n = 256 values (L = 16, 256) sit
+  −0.4 and −0.7 SE low. The
+  fitted j agree with the derived ones (−4.20, −3.06, −2.64, −2.47) within 0.9 SE, though a fit linear in λ is biased
+  by y's λ² term (+1.4 in j at L = 2, below). The r0 rows and the λ = 0.05 point use the same seeds and models.
+- Reproduce the evaluator row: r0 = √(m²[2]/m²[1])/100 with m² = `width_limit_sign_step(L, [0, .0005, .05], 100_000,
+  seed)`, seeds 0..N−1, N = 8, 6, 4, 3, 3, 2, 2 at L = 16..1024.
 - Reproduce: `kink_fit(paired_movements(128, L, range(N), rates), rates)` with N = 128 (64 at L = 1024); raw arrays in
   the gitignored `results/lr2/` of the drift2 worktree.
 
@@ -567,29 +593,50 @@ Reproduce: `symmetric_kink_fit(kink_samples(n, L, range(N), lrs), lrs)`; per-see
   active units' flips raise the W_b step's mean relu by λ² E D²/4 (relative: φ(0)w²/2 per active unit with w < 0, even
   in λ; missed in the |λ| analysis because it is not |λ|-odd). Odd-in-λ cross terms vanish by the W_out symmetry.
 - j_x: the λ² coefficient of x without flips (curvature of the intermediate norms, the step × branch product, overlap
-  shifts). Measured with `kink_samples(..., flips=False)` (init masks kept after the step), ratio of means at
-  λ = .0025; at L = 1 a closed form (test helper) gives −0.196, and the Monte Carlo −0.19 to −0.20 (n = 256 to 4096).
-  Not derived for L ≥ 2: that needs the flip-free second and third orders of the Z-dot recursion.
+  shifts), evaluated exactly in λ below (a number from the law, no closed form for L ≥ 2; L = 1: −0.1961, test helper).
 
-| L | 1 | 2 | 3 | 4 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| −(3/8)slope² | −2.117 | −4.556 | −5.771 | −6.031 | −4.230 | −3.507 | −3.051 | −2.763 | −2.576 | −2.452 | −2.369 |
-| j_flip | .032 | .104 | .329 | .523 | .544 | .423 | .346 | .298 | .268 | .249 | .236 |
-| j_x | −.196 | −.1±.07 | −.36±.07 | −.63±.05 | −.5±.1 | −.56±.09* | −.48±.07 | −.38±.06* | −.34±.07* | −.45±.13* | −.31±.12* |
-| j | −2.281 | −4.55 | −5.80 | −6.14 | −4.19 | −3.64 | −3.19 | −2.84 | −2.65 | −2.65 | −2.44 |
+**Exact-in-λ width limit (2026-10-29).** `width_limit_sign_step` evaluates the same Z-dot law exactly in λ and shares
+no modelling code with the recursion (only quadrature nodes and constants). Per coordinate every state is linear in independent Gaussians (H_0; per layer Z_l, a fresh
+ξ_l and the backward pair G_{l+1} = A G_l + B Y_l, X_l = B G_l − A Y_l), with scalar coefficients and the init sign
+patterns as factors. The coefficients come from four integrals per layer over (U_l, Q_l, the fresh part of W_a h_l'),
+done by quadrature split where an active unit's moved mean crosses zero. The ReLU flips live only in those integrals, so
+they add no sampling noise; on networks they were the noise that hid j_flip. The remaining Gaussians are sampled
+(M particles, eightfold antithetic: odd moments vanish, so k = 0 exactly without flips; normalisations use the sample).
+`width_limit_lr_coefficients` interpolates E m²/λ² at λ = .001–.006 (within 1e-4 of .002–.012) and returns k, j,
+j_flip = j − j_free and j_x = j_free + (3/8)slope² (the sample's own slope). Errors are seed SEs over N samples:
 
-- j_x = `flip_free_remainder(kink_samples(n, L, range(N), [.0025], flips=False), .0025, L)`: the flip-free ratio's
-  λ² coefficient plus (3/8)·slope² with the width-limit slope, so it carries the width's O(1/n) shift, about
-  −100/n at L = 4 (n = 256, 512, 1024: −1.04±.03, −.80±.04, −.74±.05; 4000, 1000, 300 seeds; a + b/n over these and
-  n = 2048 gives −.63±.05, χ² 1.7/2). L = 2, 16: a + b/n or the mean over n = 256–2048 (trend unresolved, wider
-  error); L = 3: n = 1024, 2048; L = 64: n = 256–1024, no visible trend. *: one width only (n = 512 at L = 32, 128;
-  256 at L ≥ 256, 6–12 seeds), finite-width values with an unquantified bias of the order of their error or more.
+| L | 1 | 2 | 3 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| N × M | 10×1e5 | 200×4e5 | 40×4e5, 40×2e5 | 10×1.6e6 | 20×1e5 | 12×1e5 | 8×1e5 | 6×1e5 | 4×1e5 | 4×1e5, 2×4e5 | 2×1e5 | 2×1e5 |
+| j_flip, recursion | .0325 | .1040 | .3294 | .5231 | .6697 | .5441 | .4233 | .3458 | .2982 | .2683 | .2491 | .2363 |
+| z (evaluator) | +1.1 | +1.2 | +2.1, +0.4 | −0.3 | −0.4 | −0.6 | +0.4 | −0.1 | −0.8 | ‡ | ‡ | ‡ |
+| k z (evaluator) | −0.2 | −1.2 | −2.6, +0.1 | −0.3 | +0.3 | +0.5 | −0.6 | +0.1 | +0.7 | ‡ | ‡ | ‡ |
+| j_x, evaluator | −.1955±.0018 | −.1061±.0005 | −.403, −.398 (±.002) | −.616±.003 | −.685±.008 | −.515±.005 | −.407±.004 | −.355±.002 | −.341±.001 | −.335±.002 | −.334±.003 | −.333±.002 |
+| j_x, measured | — | −.1±.07 | −.36±.07 | −.63±.05 | — | −.5±.1 | −.56±.09* | −.48±.07 | −.38±.06* | −.34±.07* | −.45±.13* | −.31±.12* |
+| j | −2.281 | −4.558 | −5.845 | −6.124 | −5.290 | −4.200 | −3.490 | −3.061 | −2.805 | −2.643 | −2.537 | −2.466 |
+
+- j_flip and k: the recursion's flip bookkeeping is complete at O(λ²) within the framework. At L = 2 the evaluator
+  gives j_flip = .10400±.00005 (also .1040±.0001 at M = 1e5: no particle-count bias in j_flip at L = 2 at 0.1%).
+  Without its mean-relu term, or with the kinks at the first-order input moments, the recursion's j_flip is .081 /
+  −.020 (L = 2) and .062 / .154 (L = 3), excluded by the evaluator (tested; `movement_flip_curvature(L, terms=...)`).
+  Seeds 0..39 at M = 4e5 (whose early draws L = 2–4 share) gave z +2.8, +2.1, +2.7 for j_flip and −2.4, −2.6, −2.2
+  for k; 200 samples at L = 2, the M = 2e5 run at L = 3 and ten at M = 1.6e6, L = 4 do not repeat it. ‡: deep
+  stacks carry an O(1/M) particle bias: at L = 256, M = 1e5 / 4e5 give j_flip .2647 / .2673 and k −.3804 / −.3830,
+  which extrapolate in 1/M to .2682 and −.3839 (recursion .2683, −.3839); at L = 64 the two M agree within 1 SE.
+  L = 512, 1024 were run only at M = 1e5 (z −0.9, −0.7 for j_flip; +0.9, +1.1 for k, 2 samples each) and are not
+  counted as agreement; their j_x may be off by about 1% (L = 256: −.3325 / −.3349 at M = 1e5 / 4e5). Tests:
+  `test_width_limit_sign_step_matches_the_one_layer_closed_forms` (m(λ) up to λ = 0.3 with and without flips, k, j_flip,
+  j_x), `test_flip_curvature_matches_the_exact_in_lr_width_limit` (L = 2, 3; 16 samples).
+- j_x: the measured values (finite-width networks with the init masks kept, `flip_free_remainder(kink_samples(n, L,
+  range(N), [.0025], flips=False), .0025, L)`; L = 4: a + b/n over n = 256–2048, L = 2, 16: a + b/n or the mean over
+  n = 256–2048, L = 3: n = 1024, 2048, L = 64: n = 256–1024; *: one width, biased by O(1/n)) agree within 1.8 SE
+  (Σz² 7.9 on 10 dof). j_x is −0.333 to −0.336 from L = 256 to 1024 (within the particle bias), its depth limit to
+  that precision if it stays flat.
+- Depth limit: j∞ ≈ −2.180 + 0.21 − 0.33 = −2.30, to about 1% (chord −(3/8)·2.4111², j_flip extrapolated from the recursion at
+  L = 256, 1024, 4096).
 - The exact one-layer step (L = 1) has j = −2.2813, the closed forms' −2.1175 − 0.1961 + 0.0325 = −2.2811 (tested).
-  At L ≥ 2 j_flip is not separately checked: the full Monte Carlo j (n = 256, 4000 seeds: −5.6±0.8, −7.4±1.0,
-  −5.6±1.1 at L = 2, 3, 4; n = 512: −4.9±0.7, —, −7.3±1.1) agrees with the j row taken at the same width within
-  1.6 SE, but its SE exceeds j_flip, so j_flip is not checkable at this seed count.
-- Depth limit: −(3/8)·2.4111² = −2.180, j_flip → 0.21 (recursion at L = 256, 1024, 4096 extrapolated); j_x at
-  L ≥ 128 is −0.3 to −0.45 at one finite width, its limit is not resolved.
+- Reproduce: `width_limit_lr_coefficients(L, M, seed)` for seeds 0..N−1 (L = 2: also 0..199 at M = 1e5; M = 1.6e6 at
+  L = 4: seeds 1000..1009; M = 4e5 at L = 64, 256: seeds 100..103, 100..101); per-sample rows in the gitignored `results/r4drift/` of the r4drift worktree.
 
 **Shipped path, small lr (`movement_profile`, base lr 0.005, float64).** Mean±sd over seeds of m/λ:
 
@@ -868,6 +915,16 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `e_1^⊥` are i.i.d., `||T_{m<-l}|| = ||Ã_{m-1}...Ã_l||` for all `l < m`, and Schur over `O(n-1)` gives
    `E Ã = λ I` (the norm identity and the scalar mean are tested on the shipped path; independence is not). An adapted unit tangent's `|T v|` is a product of i.i.d. copies of
    `|Ãe|`, so `E ||T_{L<-0}||_F^2 = (n-1) (E|Ãe|^2)^L`.
+   Lean (`Proofs/StreamTransport/{MovingFrame,FrameLaw,BlockFrame}.lean`): the norm identity for any isometric frames
+   (`stream_transport_frame_change`); the scalar mean from invariance under conjugation by line reflections alone, no
+   Haar measure (`stream_transport_scalar_mean`); a past-driven reframing that keeps the weight law keeps i.i.d.
+   weights i.i.d. (`iIndepFun_reframe`); and, composed with item 2, `stream_transport_moving_frame`: on an abstract
+   block model whose weight law is `O(n)`-invariant and whose block map, tangent map and `R` are `O(n)`-equivariant,
+   the `Ã_j` are i.i.d. with mean `λ I` and Doob over intervals holds for `||T_{m<-l}||` on `h_l^⊥`. Not proved for
+   the shipped code: those hypotheses are tested (block and tangent maps, `R`), `R` must be extended to antipodal
+   pairs (`-I`, or the Householder reflection across `h^⊥`; the code raises there, a null event) and to zero
+   vectors, `F` to a zero pre-normalisation state (NaN in the code at `ε = 0`), `h_0` is fixed (a random embedding
+   needs conditioning on it), and stream `ε = 0` (`R h = h'` needs `|h| = |h'|`).
 2. **Doob over intervals (proof).** For independent integrable matrices with `E Ã_j = λ I ≠ 0` let
    `f(l,m) = |λ|^-(m-l) ||Ã_{m-1}...Ã_l||` and `Y = sup_l f(l,L)`. Jensen gives `f(l,m) <= E[Y | Ã_<m]` and
    `f(l,L) <= E[f(0,L) | Ã_>=l]`; Doob in `m`, then reversed Doob for `Y`:
@@ -877,7 +934,7 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    `λ 1`, in a second-countable Banach algebra with its Borel σ-algebra, e.g. finite-dimensional operators, or matrices
    with an operator norm and `borel`), via `lintegral_runMax_rpow_le` (Doob's Lᵖ inequality, derived from Mathlib's
    weak one by the layer cake and Hölder) and `lintegral_sup_interval_rpow_le`.
-3. **Per-block moments (proof up to quadrature error, 2026-10-28; constants in
+3. **Per-block moments (proof, 2026-10-28; certified sums 2026-10-29; constants in
    `experiments/normalized_stream_constants.py`).** One block in its frame: `|h|^2 = n`, unit `e ⊥ h`, `c' = c/(1-c)`,
    branch output `b` (`|b|^2 = nβ^2 <= n`), `g = Db e`, `a = <e,g>`, `ρ = <h,b>/n`, `σ = <b,e>`, `τ = <h,g>`,
    `ν = <b,g>`, `N' = 1 + 2c'ρ + c'^2β^2 >= (1-c')^2`, `G_p = E|g|^p`, `μ_2 = E|Ãe|^2`.
@@ -919,10 +976,12 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
       The exact even forms, the decomposition and its pointwise bounds are tested on shipped scalars and on the
       whole constraint set.
    5. *Moments:* given `k` active units, the activation `R = |relu(W_a h)|^2 ~ χ²_k` and `V ~ χ²_n`, the Gaussian
-      reduction gives `E[|g|^2 | k,R,V] = (k-1)(n-1)/(n²s²) + ε²(V+k-1)/(n²s⁶)`, `s² = RV/n² + ε` (quadrature
-      matches shipped samples; it is proved up to quadrature error, checked by grid refinement to 1e-6, and k >= 3
-      terms below probability 1e-18 enter through the explicit bound `E[1/s² | k] <= n²/((k-2)(n-2))`). So every
-      moment used is finite for `ε > 0`, and `G_1` is bounded uniformly in ε.
+      reduction gives `E[|g|^2 | k,R,V] = (k-1)(n-1)/(n²s²) + ε²(V+k-1)/(n²s⁶)`, `s² = RV/n² + ε` (matches shipped
+      samples). Every integrand is decreasing in `(R, V)` times 1 or `V`, so left-edge Riemann sums over a partition
+      of `[0,∞)²` with exact χ² cell masses and partial means are upper bounds, with no truncation (floating point
+      aside; the right-edge lower sums are within 1.5%, 3% for the k = 2 part). k >= 3 terms below probability
+      1e-18 enter through `E[1/s² | k] <= n²/((k-2)(n-2))`. So every moment used is finite for `ε > 0`, and `G_1`
+      is bounded uniformly in ε.
       `G_2` is not. Its k = 1 part, one active unit with pre-activation within `~√(nε)` of 0, is the *window*: `b`
       jumps from 0 to `±√n ŵ`, contributing `→ 2^-n E√V (3π/8)/√(2πε)`. The k = 2 part is `O(n² 2^-n log 1/ε)`, and
       for `k >= 3` the term is `(n-1)(k-1)/((n-2)(k-2))` at ε = 0.
@@ -933,20 +992,31 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
       `(n-1) Σ_{l<m} μ_2^(m-l)`. The minimum of the two is finite for every `L >= 5` and tends to
       `K_∞ = 16 w e^{M_2 + 2Λ_2}`.
    7. *Operator norm, uniform in `n >= n_0(ε)` (`P_op`, proof).* `R^T P_{ĥ'} = P_h R^T` (R maps `ĥ` to `ĥ'`), so
-      `Ã - I = P(R^T - I)P/√N' + (1/√N' - 1)P + c' R^T P_{ĥ'} Db P/√N'`. The rotation angle satisfies
-      `θ <= (π/2) sin θ <= (π/2)c'/(1-c')`. So `||Ã - I|| <= c'(a_0 + X/(1-c'))` with
-      `a_0 = (π/2)(1-c')^-2 + (1-c')^-1` and `X = ||Db P_h||`. Item 3.4 gives `λ >= 1 - c'^2(Λ_2 + c'^2Λ_4)`, and
-      `λ <= E|Ãe| <= √μ_2 <= 1 + c'^2(M_2 + c'M_3 + c'^2M_4)/2`, so `|1-λ| <= c'^2 Γ` with
-      `Γ = max(Λ_2 + c'^2Λ_4, (M_2 + c'M_3 + c'^2M_4)/2)`. Hence `E||Ã - λI||^2 <= κ c^2 λ^2`, where
-      `κ = (1-c)^-2 (4a_0^2 + 4H_2(1-c')^-2 + 2c'^2Γ^2)/λ^2` and `H_2 >= E X^2` (step (P) below;
-      `operator_variance`, `operator_constant`).
-      `H_2` is bounded uniformly in `n >= n_0(ε)`: the Gordon factors are `<= 5`, `Σ_k P(k) n²/((k-2)(n-2))` is
-      bounded, and the k <= 2 parts are `O(n^3 2^-n (ε^{-1/2} + log 1/ε))`. Values: `H_2 = 41, 37, 35` at
-      n = 32, 64, 128 give `κ <= 356, 328, 316` at L = 64 and
-      `191, 175, 168` as L → ∞. At n = 16 the window gives `H_2 = 2850` and `κ = 2.1e4` (truncated: 55 and 456).
-      `H_2` (Gordon) dominates κ. Measured on the shipped path (`--operator`, `λ` estimated by `tr Ã/(n-1)`):
-      `E||Ã-λI||^2/c'^2` is 6.7–7.6 at L = 16 and 7.9–8.4 at L = 256 (3 seeds pooled, SE <= .8), flat in
-      n = 16–128. So `P_op` holds, with `κ` 20–40× loose.
+      `Ã - λI = P(R^T - I)P/√N' + (1/√N' - 1)P + (1-λ)P + c' R^T P_{ĥ'} Db P/√N'`. Minkowski in L² over the four
+      terms, with `N' >= (1 - c'|ρ|)²` and `ρ = βu`, `u` a uniform sphere coordinate independent of every
+      rotation-invariant scalar (`W_b -> QW_b`; `sphere_mean`, certified upper sums):
+      - `||P(R^T-I)P|| = 1 - cos θ <= sin²θ <= c'²/N'`;
+      - `|1/√N' - 1| <= |N'-1|/(√N'(1+√N'))`, `|N'-1| <= c'(2|u| + c')`;
+      - `|1-λ| <= c'^2 Γ`, `Γ = max(Λ_2 + c'^2Λ_4, (M_2 + c'M_3 + c'^2M_4)/2)` (item 3.4 and `λ <= √μ_2`);
+      - `E[X²/N'] <= H_2 E(1-c'|u|)^-2`, `X = ||Db P_h||`, `H_2 >= E X²`.
+
+      With `x = relu(W_a h)` and `u_b = W_b x`, `Db P_h = s^-1 M W_b D W_a P_h` with `||M|| <= 1`, and
+      `W_b D W_a P_h = u_b (x^T W_a P_h)/R + (W_b P_x^⊥)(P_x^⊥ W_a P_h)`. The rank-one part has
+      `E[· | k,R,V] = ε²(n-1)V/(n²s⁶)` (`M u_b = (ε/s²)u_b`). The rest is a product of independent Gaussian blocks
+      `G_1` (n × (k-1)) and `G_2` ((k-1) × (n-1)), independent of `(R, V)`. Given `G_2`, Sudakov–Fernique against
+      `||G_2||<g, v> + <g', G_2 w>` (v on the sphere, so Chevet's cross term vanishes) and Poincaré give
+      `E[||G_1G_2||² | G_2] <= (||G_2|| + ||G_2||_F/√n)² + ||G_2||²/n`; Cauchy–Schwarz with Gordon's `E||G_2||²` and
+      `E||G_2||_F² = (k-1)(n-1)/n` ends it (`_product_operator`). The two parts join by Minkowski. So
+      `E||Ã - λI||² <= κ c² λ²` (`operator_variance`, `operator_constant`), with `κ → (n^-1/2 + √H_2)²` as L → ∞.
+      `H_2` is bounded uniformly in `n >= n_0(ε)`: the product bound is `<= 9 + O(1/n)`, `Σ_k P(k) n²/((k-2)(n-2))` is
+      bounded, and the k <= 2 parts are `O(n^3 2^-n (ε^{-1/2} + log 1/ε))`. `H_2 = 15.1, 12.7, 12.2` at
+      n = 32, 64, 128 (Gordon on both blocks and `(a+b)² <= 2a²+2b²` gave 41, 37, 35), so `κ <= 26, 22, 20` at
+      L = 64 and `16.5, 13.6, 12.8` as L → ∞ (were 356–316 and 191–168). At n = 16 the window gives `H_2 = 624`
+      (truncated 19.5). Against the shipped path (`--operator`, `λ` by `tr Ã/(n-1)`; 3 seeds, SE <= .8): the
+      proved `E||Ã-λI||²/c'^2` is 25 / 19 at L = 16 and 18 / 14 at L = 256 (n = 32 / 128), measured 6.7–7.6 and
+      7.9–8.4, flat in n = 16–128. So `P_op` holds, 2.5–3.7× loose at L = 16 and 1.7–2.3× at L = 256 for
+      n = 32 / 128, about 5× at n = 16 truncated (was 20–40×). The rest is the product bound (1.4–1.65× the sampled
+      `E||G_1G_2||²`) and, at L = 16, `1/√N'` and Γ.
 
    **Window truncation (proof).** `B_j` = {block j has one active unit, pre-activation `< ε^{1/4}`} is a `W_a`
    event, flip- and frame-invariant, so conditioning on `∩ B_j^c` keeps items 1–2. `P(B_j) <= √(2/π) n 2^-n ε^{1/4}`,
@@ -954,19 +1024,19 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
    Then `P(sup > t) <= K^trunc/t² + L √(2/π) n 2^-n ε^{1/4}`. The k = 2 part `O(n² 2^-n log 1/ε)` stays, so the
    truncated constant is free of ε only up to that log term.
 
-   Branch ε = 1e-12, proved values up to quadrature error (`python -m experiments.normalized_stream_constants`; `L_0` =
+   Branch ε = 1e-12, certified values (`python -m experiments.normalized_stream_constants`; `L_0` =
    first L with bound `<= 2K_∞`; `sup_L` over `L >= 16`: every L <= 1e5 is evaluated, and beyond it the Doob form is
    non-increasing in L because `Lc'^2 = (1-c)^-2` and every per-block bound fall with c):
 
    | n | G_2 (window) | G_1 | H_2 | M_2 | M_3, M_4, Λ_4 at c' = 1/3 | K_∞ | L_0 | sup_L bound |
    |--:|--:|--:|--:|--:|--:|--:|--:|--:|
-   | 16 | 29.5 (28.2) | 1.058 | 2850 | 26.9 | 3.92, 33.5, .278 | 2.7e14 | 8561 | 6.0e27 |
-   | 16, truncated | 1.302 (9.5e-8) | 1.058 | 54.9 | 0.408 | .295, 8.32, .278 | 866 | 49 | 1.8e4 |
-   | 32 | 1.111 (6.1e-4) | 1.026 | 41.1 | 0.170 | .135, 8.07, .128 | 1.5e3 | 40 | 2.2e4 |
-   | 64 | 1.051 (2.0e-13) | 1.012 | 37.2 | 0.081 | .066, 7.98, .061 | 2.9e3 | 37 | 3.7e4 |
-   | 128 | 1.024 (1.6e-32) | 1.006 | 35.5 | 0.040 | .032, 7.94, .030 | 5.7e3 | 35 | 6.9e4 |
+   | 16 | 29.7 (28.4) | 1.060 | 624 | 27.1 | 3.94, 33.6, .278 | 3.3e14 | 8667 | 8.6e27 |
+   | 16, truncated | 1.309 (9.5e-8) | 1.060 | 19.5 | 0.415 | .296, 8.33, .278 | 872 | 49 | 1.8e4 |
+   | 32 | 1.115 (6.2e-4) | 1.027 | 15.1 | 0.174 | .136, 8.08, .128 | 1.5e3 | 40 | 2.2e4 |
+   | 64 | 1.053 (2.0e-13) | 1.013 | 12.7 | 0.083 | .066, 7.99, .061 | 2.9e3 | 37 | 3.7e4 |
+   | 128 | 1.026 (1.6e-32) | 1.007 | 12.2 | 0.041 | .032, 7.95, .030 | 5.7e3 | 35 | 6.9e4 |
 
-   `Λ_2 = 1/2 - 1/n`. Complete up to quadrature error (checked by refinement, not bounded). `μ_2` and `λ` carry
+   `Λ_2 = 1/2 - 1/n`. Every entry is a bound (upper Riemann sums), not an estimate. `μ_2` and `λ` carry
    only `O(c'^4)` remainders (and the `O(G_2/n)` term `c'M_3`), so `sup_L` is 12–21× `K_∞` (n = 16 untruncated
    aside). `K_∞` grows like `16(n-1)` (Frobenius). Any proof through the endpoint second moment pays
    `μ_2^L <= E||T_{L<-0}||^2`, and the window enters `μ_2 - 1` at order `c'^2` (sketch: on the window `g` lies
@@ -979,14 +1049,14 @@ Shipped α = ½ MLP stack at init, one sample: `a = 1`, `W_a, W_b ~ N(0, 1/n)` i
 
    | n | L | (μ_2 - 1)/c'^2 | M_2^ex | remainder | (λ - 1)/c'^2 | Λ_2^ex | remainder | proved M_2 + c'M_3 + c'²M_4 | proved -(Λ_2 + c'²Λ_4) |
    |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-   | 16 | 16 | 0.351 ± 0.013 | 0.388 ± 0.015 | -0.037 ± 0.001 | -0.415 ± 0.001 | -0.438 ± 0.001 | 0.023 ± 0.0001 | 31.9 | -0.468 |
-   | 16 | 256 | 0.405 ± 0.011 | 0.407 ± 0.011 | -0.0016 ± 4e-05 | -0.436 ± 0.001 | -0.437 ± 0.001 | 0.00094 ± 5e-06 | 27.3 | -0.439 |
-   | 32 | 16 | 0.148 ± 0.004 | 0.167 ± 0.004 | -0.019 ± 0.0004 | -0.439 ± 0.000 | -0.469 ± 0.000 | 0.03 ± 6e-05 | 1.11 | -0.483 |
-   | 32 | 256 | 0.160 ± 0.004 | 0.161 ± 0.004 | -0.00083 ± 2e-05 | -0.468 ± 0.000 | -0.469 ± 0.000 | 0.0013 ± 3e-06 | 0.191 | -0.469 |
-   | 64 | 16 | 0.068 ± 0.003 | 0.077 ± 0.003 | -0.0097 ± 0.0003 | -0.451 ± 0.000 | -0.485 ± 0.000 | 0.034 ± 3e-05 | 0.990 | -0.491 |
-   | 64 | 256 | 0.077 ± 0.003 | 0.077 ± 0.003 | -0.00044 ± 1e-05 | -0.483 ± 0.000 | -0.484 ± 0.000 | 0.0015 ± 2e-06 | 0.094 | -0.485 |
-   | 128 | 16 | 0.037 ± 0.002 | 0.042 ± 0.002 | -0.0054 ± 0.0002 | -0.456 ± 0.000 | -0.492 ± 0.000 | 0.036 ± 2e-05 | 0.933 | -0.496 |
-   | 128 | 256 | 0.038 ± 0.002 | 0.038 ± 0.002 | -0.00023 ± 8e-06 | -0.491 ± 0.000 | -0.492 ± 0.000 | 0.0016 ± 8e-07 | 0.049 | -0.492 |
+   | 16 | 16 | 0.351 ± 0.013 | 0.388 ± 0.015 | -0.037 ± 0.001 | -0.415 ± 0.001 | -0.438 ± 0.001 | 0.023 ± 0.0001 | 32.1 | -0.468 |
+   | 16 | 256 | 0.405 ± 0.011 | 0.407 ± 0.011 | -0.0016 ± 4e-05 | -0.436 ± 0.001 | -0.437 ± 0.001 | 0.00094 ± 5e-06 | 27.5 | -0.439 |
+   | 32 | 16 | 0.148 ± 0.004 | 0.167 ± 0.004 | -0.019 ± 0.0004 | -0.439 ± 0.000 | -0.469 ± 0.000 | 0.03 ± 6e-05 | 1.12 | -0.483 |
+   | 32 | 256 | 0.160 ± 0.004 | 0.161 ± 0.004 | -0.00083 ± 2e-05 | -0.468 ± 0.000 | -0.469 ± 0.000 | 0.0013 ± 3e-06 | 0.194 | -0.469 |
+   | 64 | 16 | 0.068 ± 0.003 | 0.077 ± 0.003 | -0.0097 ± 0.0003 | -0.451 ± 0.000 | -0.485 ± 0.000 | 0.034 ± 3e-05 | 0.993 | -0.491 |
+   | 64 | 256 | 0.077 ± 0.003 | 0.077 ± 0.003 | -0.00044 ± 1e-05 | -0.483 ± 0.000 | -0.484 ± 0.000 | 0.0015 ± 2e-06 | 0.096 | -0.485 |
+   | 128 | 16 | 0.037 ± 0.002 | 0.042 ± 0.002 | -0.0054 ± 0.0002 | -0.456 ± 0.000 | -0.492 ± 0.000 | 0.036 ± 2e-05 | 0.935 | -0.496 |
+   | 128 | 256 | 0.038 ± 0.002 | 0.038 ± 0.002 | -0.00023 ± 8e-06 | -0.491 ± 0.000 | -0.492 ± 0.000 | 0.0016 ± 8e-07 | 0.050 | -0.492 |
 
    The remainders fall about 20× from L = 16 to 256 (c' from 1/3 to 1/15). They are `O(c'^2)`, not `O(c')`,
    because the flip makes `μ_2` and `λ` even in c'. `M_2^ex` matches the exact `M_2 = G_2(1-1/n) - Eβ²(1-3/n)`
@@ -1069,25 +1139,30 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    - `S = sup_(a<m) E[||Ψ_(L<-0)|| | ω_[a,m)]` satisfies `E S² <= 16 E||Ψ_(L<-0)||_F² <= 16 (n-1) Π_j sup_r μ_2(r)`;
    - `C_Λ = sup 1/(Λ_a Λ_(m,L))` and `B = sup_a E||Ψ_(a<-0)||/Λ_a`.
 
-   (P) is the following per-block bounds (proof, 2026-10-28; `stream_eps_bounds`; `η = 64ε`, `ℓ = 40ε` from
-   item 2). On `r ∈ [1-η, 1]`, `Ψ(r)` is
-   init-suffix item 3's block with step `γ ∈ [c, c/((1-c)(1-η)+c)]` and branch `ε' = ε_b/r² ∈ [ε_b, ε_b(1-η)^-2]`.
-   Item 3 applies with its moments widened by `(1-η)^-4` (`G_2`, `H_2`) and `(1-η)^-2` (`G_1`, the `β` defect),
-   because `1/s²` falls in ε and `ε'^2/s'^6 <= (ε'/ε)² ε²/s⁶`. The start block has `r_0 ∈ [1/2, 1]`, so step
-   `<= 2c/(1+c)` (`γ' <= 2c'`) and branch ε `<= 4ε_b` (moments widened by 16 and 4): this gives `μ_0 = sup μ_2(r_0)`
-   and a lower bound `λ_0` on `λ(r_0)`.
+   (P) is the following per-block bounds (proof, 2026-10-28, tightened 2026-10-29; `stream_eps_bounds`; `η = 64ε`,
+   `ℓ = 40ε` from item 2). On `r ∈ [1-η, 1]`, `Ψ(r)` is init-suffix item 3's block with step
+   `γ ∈ [c, c/((1-c)(1-η)+c)]` (`γ' = c'/(1-η)`) and branch `ε' = ε_b/r² ∈ [ε_b, ε_b(1-η)^-2]`. Item 3 applies with
+   only the `ε²`-parts of its moments widened by `(1-η)^-4` (`1/s²` falls in ε and `ε'^2/s'^6 <= (ε'/ε)² ε²/s⁶`;
+   `widened`), `G_1` by `(1-η)^-2 - 1` times the root of the `ε²`-part of `G_2`, and the `β` defect by `(1-η)^-2`.
+   The start block is the same with `η_0 = √ε` in place of `η` (`r_0 ∈ [1-√ε, 1]`, theorem below): this gives
+   `μ_0 = sup μ_2(r_0)` and a lower bound `λ_0` on `λ(r_0)`.
    - `sup_r μ_2 <= 1 + γ'^2(M_2 + γ'M_3 + γ'^2M_4)` (item 3.3), so `μ_2 <= 1 + κc²`; likewise `λ(r)` from item 3.4.
-   - `|λ(r) - λ(1)| <= (γ'-c')γ' K_c + η γ'^2 K_ε = O(c²η)`. Item 3.1 gives `λ - 1 = E(T_1 + ... + T_4)` with
-     `T_1 = (1 + (C-1)p²)/√N' - 1 + c'ρ`, `T_2 = c'a(1/√N' - 1)`, `T_3 = c'p<d,g>(C-1)/√N'` and
-     `T_4 = -c'pS<h,g>/√(nN')`. Each is `O(c'^2)`, and `|∂_c' T_i| <= c'(k_i + k'_i|g|)`, with the k's from bounds
-     on `N'^-1/2`, `C`, `S` and their first two `c'`-derivatives.
-     Changing `ε'` rescales `b` by `ϰ = s/s' ∈ [1-η, 1]`, so `T_i(ε')` is `T_i` at `ϰc'` in its bounded arguments.
-     It moves `a, <d,g>, <h,g>/√n` by at most `(1 + ((1-η)^-2 - 1)/(η(1-η))) η|g|` (`≈ 3η|g|`), since
-     `|Dϰ·e| <= ((1-η)^-2 - 1)|ν|/(n(1-η))`. `K_c` and `K_ε` are linear
-     in `G_1`, so the window does not enter.
-   - `E sup_r ||Ψ||² <= 2(1+γ²H_2)/(1-2γ)²` and `E sup_r ||∂_r Ψ||² <= 2(α_0² + α_1²H_2) = O(c²)`, where
-     `H_2 >= E||Db P_h||²`. `H_2` comes from Gordon's bound on the active Gaussian blocks, and its k = 1 part is about `4n`
-     times the window. This uses `||∂_γΨ|| <= ((1+X) + 6(1+γX)/ν)/ν`, `||ε'∂_ε'Ψ|| <= γ(1.5X + 1.5(1+γX)/ν)/ν`,
+   - `|λ(r) - λ(1)| <= (γ'-c')γ' K_c + η γ'^2 K_ε = O(c²η)` (`drift_bounds`). Item 3.1 gives
+     `λ - 1 = E(T_1 + ... + T_4)` with `T_1 = (1 + (C-1)p²)/√N' - 1 + c'ρ`, `T_2 = c'a(1/√N' - 1)`,
+     `T_3 = c'p<d,g>(C-1)/√N'` and `T_4 = -c'pS<h,g>/√(nN')` (`E a = E ρ = 0`). Each `T_i'` vanishes at 0, and
+     `sup |Σ T_i'| <= c'(k(|ρ|) + k'(|ρ|)|g|)` (`drift_terms`), from `N' >= (1-c'|ρ|)²`, `|C| <= 1`, `1-C <= S²`,
+     `|f-1| <= c' max(|ρ|f_0, |ρ| + c'/2)` and bounds on `f = N'^-1/2`, `C`, `S` and their first two
+     `c'`-derivatives, all increasing in `|ρ|`. `|ρ| <= |u|` with `u` independent of `|g|`, so
+     `K_c = E k(|u|) + G_1 E k'(|u|)`: averaging over `ρ` instead of `|ρ| <= 1` cuts `K_c` from 242 to 11 at
+     `c' = 1/3` and from 20 to 5 as `c' → 0` (n = 32). Changing `ε'` rescales `b` by `ϰ = s/s' ∈ [1-η, 1]`, so
+     `F(ε') = F(ϰc'; g'/ϰ)`: the `ϰc'` change costs `ηc'^2 K_c` (its `c'(a-ρ)` part has mean 0: `a` is `S`-odd,
+     `ρ` flip-odd, `ϰ` even under both), and `|g'/ϰ - g| <= ((1-η)^-2 - 1)|<û_b, g>|` moves
+     `a, <d,g>, <h,g>/√n`, whose coefficients in `T_2 + T_3 + T_4` sum to `<= c'^2 k''(|ρ|)` (the bare `c'a` term
+     has mean 0 at both: `a` is `S`-odd, `ϰ` `S`-even). So `K_ε = K_c + ((1-η)^-2-1)/η · G_1 E k''(|u|)`. Both are linear in `G_1`, so the window
+     does not enter.
+   - `E sup_r ||Ψ||² <= (1+γ√H_2)²/(1-2γ)²` and `E sup_r ||∂_r Ψ||² <= (α_0 + α_1√H_2)² = O(c²)` (Minkowski on the
+     pointwise bounds, with `sup_r ||Db P_h|| <=` the main part plus `(1-η)^-2` times the rank-one part of
+     item 3.7). This uses `||∂_γΨ|| <= ((1+X) + 6(1+γX)/ν)/ν`, `||ε'∂_ε'Ψ|| <= γ(1.5X + 1.5(1+γX)/ν)/ν`,
      `X = ||Db P_h||`, `ν >= 1-2γ`, and `||ε∂_ε Db|| <= 1.5||Db||`.
 
    **Mean products (proof).** Let `λ` be a lower bound on `λ(1)`, `μ̄ = sup_r μ_2(r)`, and
@@ -1101,10 +1176,13 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    `B <= 2B_0` are finite, and `P(η Z* (1+B) > 1/2) <= 4 η² (1+B)² Σ_a E Z_a² = O(L c² η²) = O(ε²)`.
 
    **Theorem.** (P) holds (above). Take `n >= 4` (`n >= 5` truncated), `L >= L_*(n, ε_b)` and
-   `ε <= ε_0(n, ε_b)` (free of L; values below), conditionally on an embedding with `r_0 >= 1/2`. Let `G = {η Z* (1+B) <= 1/2}`. Then
-   `P(G^c) <= C_1(n, ε_b) ε²` and `E[sup_(l<m) ||T_(m<-l)||² ; G] <= C_2(n, ε_b)`. So
-   `P(sup > t) <= C_2/t² + C_1 ε²` uniformly in L, with no `ε √L` condition. At ε = 0, `G = Ω` and this is
-   init-suffix item 2's bound.
+   `ε <= ε_0(n, ε_b)` (free of L; values below), conditionally on an embedding with `r_0 >= 1 - √ε`. Let
+   `G = {η Z* (1+B) <= 1/2}`. Then `P(G^c) <= C_1(n, ε_b) ε²` and `E[sup_(l<m) ||T_(m<-l)||² ; G] <= C_2(n, ε_b)`.
+   So `P(sup > t) <= C_2/t² + C_1 ε² + P(r_0 < 1-√ε)` uniformly in L, with no `ε √L` condition. For the shipped
+   one-sample embedding (`r_0² = m/(m+ε)`, `m = σ²|x|²χ²_n/n`), `P(r_0 < 1-√ε) = P(m < ε(1-√ε)²/(√ε(2-√ε)))` is
+   `O(ε^{n/4})`, so `O(ε²)` for `n >= 8` (`embedding_probability`; 1.6e-48 at n = 16, ε = 1e-12, `σ|x| = 1`).
+   An embedding ε below the stream ε only shrinks `{r_0 < 1-√ε}`, so the same bound holds (the `--stream-eps`
+   runs keep it at 1e-12). At ε = 0, `G = Ω` and this is init-suffix item 2's bound.
 
    **C_2 (proof, 2026-10-29).** On `G`, `X <= 2 C_Λ S`. With `||T_(m<-l)|| <= 2X` (`r_l >= 1/2`) and Cairoli,
    `C_2 = 256 C_Λ² w μ_0 μ̄^(L-1)`. The mean products give
@@ -1117,7 +1195,7 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    - *Radius chain.* The ω_j stay i.i.d. on `∩ B_j^c` (a product set) and `B_j` is also invariant under the frame
      rotations fixing `e_1` and `W_b -> QW_b`, so the Schur means, item 3.2's averages, the mean-product peeling,
      Cairoli over windows and the radius item 2 hold unchanged.
-   - *Widening.* At `ε' = ε_b/r² <= 4ε_b` the k = 1 part off `B_j` is `<= ε'^2 n⁴/(R³V²) <= (ε'/ε_b)² √ε_b n⁴/V²`
+   - *Widening.* At `ε' = ε_b/r² <= (1-√ε)^-2 ε_b` the k = 1 part off `B_j` is `<= ε'^2 n⁴/(R³V²) <= (ε'/ε_b)² √ε_b n⁴/V²`
      (`R >= √ε_b`), the truncated moment widened by `(ε'/ε_b)²` as in (P). So every constant changes only through
      `truncated_moments` and `(1 - p_w)^-1` (`G_2, H_2` and with them `M_2–M_4, μ̄, μ_0, N², D², B_0`, the budget,
      `C_1`, `C_2`; `Λ_2, Λ_4` do not depend on `g`).
@@ -1135,25 +1213,27 @@ so `r_(j+1)^2 = m_j/(m_j + ε)` with `m_j` the pre-normalisation mean square.
    1e-12. Every L <= 2000 is evaluated. Beyond it `stream_eps_tail` bounds all L at once (with `w = n - 1`): every
    per-block bound grows with c', and the L-weighted factors (`L(γ'-c')γ'`, `Lγ'^2`, `Lc'^2`, so `L·drift`,
    `L·E D²` and the exponents of `(√μ̄/λ)^L` and `μ̄^L λ^-2L`) are non-increasing in L, so their value at L = 2001
-   bounds the rest. That value is within about 1% of the exact one there. Values
+   bounds the rest. That value is within about 1% of the exact one there. The start block (`μ_0`, `λ_0`) falls
+   with c too. Values
    (`python -m experiments.normalized_stream_constants`):
 
    | n | L_* | ε_0 over L >= L_* | ε_0 over L >= 256 | P(G^c) bound at 1e-12, L >= L_* | C_2, L >= L_* / L >= 256 |
    |--:|--:|--:|--:|--:|--:|
-   | 16 | 225 | 1.0e-12 | 1.1e-12 | 28 (vacuous) | 1.8e18 / 1.5e18 |
-   | 16, truncated | 16 | 1.1e-8 | 5.4e-6 | 3.8e-10 | 9.3e7 / 7.4e4 |
-   | 32 | 16 | 1.0e-8 | 4.3e-6 | 3.2e-10 | 1.1e8 / 1.2e5 |
-   | 64 | 16 | 8.1e-9 | 3.2e-6 | 4.8e-10 | 1.8e8 / 2.2e5 |
-   | 128 | 16 | 6.0e-9 | 2.3e-6 | 8.5e-10 | 3.2e8 / 4.3e5 |
+   | 16 | 16 | 8.8e-12 | 1.2e-11 | 0.79 (useless) | 2.6e17 / 2.2e17 |
+   | 16, truncated | 16 | 1.9e-6 | 2.5e-5 | 1.1e-12 | 7.2e5 / 5.5e4 |
+   | 32 | 16 | 2.1e-6 | 2.3e-5 | 1.2e-12 | 9.5e5 / 9.1e4 |
+   | 64 | 16 | 1.9e-6 | 1.8e-5 | 1.8e-12 | 1.6e6 / 1.7e5 |
+   | 128 | 16 | 1.6e-6 | 1.4e-5 | 3.3e-12 | 3.1e6 / 3.3e5 |
 
-   So the shipped 1e-12 satisfies the hypotheses at n >= 32 for every `L >= 16` (the radius item's floor), with a
-   margin of 6000–10000× (from L = 256 on, 2–4e6×). `λ_0` is now positive at every L >= 16 (0.76 at L = 16, n = 32).
-   The binding condition is the budget at small L, where the start block (`γ' <= 2c'`, moments widened by 16) gives
-   `μ_0 = 83` and `B_0 = 430`. Its drift factor (`slope`, `scale`: first-derivative bounds, not tightened here) and
-   `B_0`'s Frobenius `√(n-1)` make the margin fall with n. `C_2` is set by the same start block (`μ_0`, `λ^-2L`).
-   At n = 16 untruncated the window's `e^{G_2/2}` keeps a condition failing at L = 224, and the `P(G^c)`
-   bound is vacuous. The truncation fixes it at a cost of `L p_w`. Not reached: an expectation bound on `G^c`, and
-   ε of order one.
+   (Before 2026-10-29: `ε_0` 6.0e-9–1.1e-8 over L >= 16, `P(G^c)` 3–9e-10, `C_2` 1e8–3e8.) So the shipped 1e-12
+   satisfies the hypotheses at n >= 16 truncated and n >= 32 for every `L >= 16`, with a margin of 1.6–2.1e6×
+   (from L = 256 on, 1.4–2.5e7×). The binding condition is still the budget at small L: at L = 16, n = 32,
+   `B_0 = 40` (`√(n-1)`, `(√μ̄/λ)^L = 6`, the `c'^4M_4` terms at `c' = 1/3`) and `K_c, K_ε ≈ 11, 15`. The
+   start block no longer binds (`μ_0 = μ̄ = 1.12`, `λ_0 = λ = .95`; with `r_0 >= 1/2` it gave `μ_0 = 83`).
+   `B_0`'s Frobenius `√(n-1)` makes the margin fall slowly with n. At n = 16 untruncated the window's `e^{G_2/2}`
+   leaves the `P(G^c)` bound useless; the truncation fixes it at a cost of `L p_w`. Not reached: an expectation
+   bound on `G^c` (Cauchy–Schwarz needs `E sup ||T||⁴`, i.e. `E|Ãe|⁴ <= 1 + O(c'^2)`, which brings in `G_4`
+   (window `∝ ε_b^{-3/2}`) and a fourth-moment version of the adapted chain), and ε of order one.
 
 `--stream-eps` (shipped path with the residual's ε replaced; embedding and branch ε stay 1e-12; float64, seeds 0–2,
 paired with the ε = 0 run on the same weights; `Δ` is the change of the interval sup):
@@ -1190,7 +1270,8 @@ Theorem 5.1, q = 2, `C_p = p - 1`) gives it without the Frobenius factor `n - 1`
 concentration is needed. It is numerically useless: the sampled `v = Σ_j ||Ã_j - λ(c)I||²/λ²` (`--init-only`, column
 `operator_variance`, seeds 0–2; n = 256 at L = 64 seed 0 only) is 13.3 / 14.4 / 14.3 / 15.0 / 15.7 at L = 16 and
 10.6 / 10.2 / 10.8 / 10.6 / 11.3 at L = 64 for n = 16 / 32 / 64 / 128 / 256 (seed sd ≤ 3.7, ≤ 0.9 from n = 64):
-consistent with an n-uniform κ (the L = 16 row rises slowly) and far below the proved κ (168–356 at n >= 32). It is
+consistent with an n-uniform κ (the L = 16 row rises slowly) and 2–2.5× below the proved κ (26 / 20 at L = 64,
+n = 32 / 128). It is
 centred at the large-n `λ(c)`, not the exact mean; at the exact mean `v` is at most
 `2(v_sampled + L (λ - λ(c))²/λ²)`. The bound beats `16(n - 1)` only once `log n > 8v`. A usable constant needs
 strong convergence to the free multiplicative walk, which no result covers for ReLU factors.
@@ -1209,7 +1290,7 @@ step `γ'` with widened moments (`operator_variance`). Then `E||Ψ_(L<-0)||² <=
 with `v <= σ_0² + Lσ²`. This is bounded in L (`Lγ'^2 <= (1-η-c)^-2`) and uniformly in `n >= n_0(ε)`. So
 `w = min(n-1, e^(2(2v log n)^(1/2)))` in `C_2` and, through `B_0` (`E||Ψ_(j<-0)|| <= (w μ_0 μ̄^(j-1))^(1/2)`), in
 `C_1` and the budget: the stream ε > 0 theorem is width-uniform up to `n^{o(1)}` as well. It is just as useless
-numerically: `v = 874 / 514 / 300` at L = 16 / 64 / 256 (n = 32; start block 174 / 171 / 49, the rest
+numerically: `v = 40 / 26 / 20` at L = 16 / 64 / 256 (n = 32; start block 2.5 / .40 / .08, the rest
 `(L-1)σ²`), so `w = n - 1` for every width evaluated.
 
 The naive coupling to the i.i.d. radius-1 chain `Ψ(1, ω_j)` (the stream ε = 0 block) costs `η√L`: `r_j` stays near
@@ -1376,7 +1457,7 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
   random signs. De la Peña–Montgomery-Smith decoupling covers U-statistics with kernels `h_jk(X_j, X_k)`, but
   `<X_j, X_k>` depends on every block's variables, not only on blocks j and k. So the norm-based second-order bounds
   (sign-derivative norms, matrix Efron–Stein, decoupling) do not close (a). Hypercontractivity / noise-sensitivity
-  arguments, exchangeable pairs and a direct second-moment computation are not ruled out.
+  arguments and a direct second-moment computation are not ruled out; exchangeable pairs: below.
 - *Measured cancellation.* The cross ratio `sum_(j≠k)<X_j, X_k>_F / sum_j ||X_j||_F^2` against independent block-sign
   nulls (20 draws per seed; null mean 0, per-seed null sd .06–.17 at n = 32, .03–.11 at n = 64). n = 32, step 2,
   mean ± sd over 3 seeds:
@@ -1401,6 +1482,66 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
   at lr .5 (L = 256: 3.47 / 3.55 / 2.37). None of the cross ratio, full-interval `B_1`, diagonal and trained supremum
   grows with L at fixed n (full interval to L = 4096, all intervals to L = 1024), while `sum ||E_j||` grows 6.4×
   (lr .05; 7.1× at lr .5): no counterexample.
+- *Exchangeable pair (2026-10-29; coupling and identity proved; the bootstrap's hypothesis contradicted by
+  measurement: `G_j` at j = L/2 falls like −.36 ± .04 against −.57 ± .07 with GELU, 6 seeds, 2.7 SE;
+  `--rotation-coupling`).* Chosen over the other two routes: Bonami's inequality compares moments within one Walsh
+  level and does not make the level-2 mass small, and after one step the signs of `ΔW` come from the whole backward
+  pass, so a direct expansion of `E||sum X_j||^2` is the mixed sum itself. A pair turns it into first differences.
+  - *Rotation coupling (proof).* For block j let `h^±` be `h_(j+1)` with `±W_b^j` and `R` the minimal rotation
+    `h^+ → h^-` (never antipodal for c < ½). `T_j`: `W_b^j → -W_b^j`, and `W_a^m → W_a^m R^T`, `W_b^m → R W_b^m`
+    (m > j), `W_out → W_out R^T`. `R` depends on `W_b^j` only through the pair `{h^+, h^-}` and becomes `R^T` after
+    `T_j`, so `T_j` is an involution; given the earlier weights `R` is fixed and the later Gaussians are rotation
+    invariant (steps are 1 at init), so `T_j` keeps the init law. A later block has
+    `Φ(Rh; W_a R^T, R W_b) = R Φ(h; W_a, W_b)` (RMS norms are rotation invariant), so the loss is unchanged, the later
+    init states, cotangents and tangent maps are exactly R-conjugated and no later ReLU pattern changes: the init
+    couplings that refuted (M1) under a plain flip vanish, and at init only block j's map changes
+    (`R^T A_j^- - A_j = O(c)`). Trained points are not equivariant: Adam's stream-coordinate operations (`sign(h)` in
+    `ΔW_a`, `sign(q)` in `ΔW_b`, the step's coordinatewise gradient) do not commute with `R`, and block j's branch
+    moves the earlier cotangents by O(c).
+  - *Identity and bootstrap (proof).* With `X~_k = R^T (X_k ∘ T_j)` (pairings are frame invariant),
+    `X~_j = -X_j + Δ_j`, `G_j = sum_(k≠j)(X~_k - X_k)` and `S = sum X_k`, `E<X_j, S> = E<X~_j, S~>` gives
+    `E||S||^2 = sum_j E||X_j||^2 - ½ sum_j E<X_j, Δ_j + G_j> + ½ sum_j E<Δ_j, S~>`. With L² norms `x_j, d_j, g_j`,
+    `m = ||S||`, `D = sum x_j^2`, c = L^-1/2 (so `c sum x_j <= c √(L D) = √D`): if `d_j <= β c x_j` and
+    `g_j <= γ c (m + √D)`, Cauchy–Schwarz gives `m^2 <= (1 + β/2 + γ/2) D + ½(β + γ) √D m`, so `m <= C(β, γ) √D`
+    uniformly in L (per interval alike, m the maximum over intervals).
+  - *Measured* (shipped path, one Adam step, n = 32, j = L/2, 3 seeds; seed means at L = 64 / 256 / 1024 and the
+    log-slope 64 → 1024 ± SE from the two endpoint seed variances, about 3 Welch dof). Over `||S||_F`: `G_j`, its
+    algebraic part (the sub-interval insertion sums times `R^T A_j^- - A_j`; all of `G_j` if every other map and
+    perturbation were conjugated) and the rest; `f = sum_(k≠j) |S_k^+ xor S_k^-| / sum_(k≠j) |S_k^+|`, the flip-set
+    change over all blocks but j (the flip-coupling probe counts the earlier blocks only); the trained input change
+    at block j over its displacement; the earlier blocks' update change.
+
+    | Adam, activation | lr | `G_j` | algebraic | rest | `√f` | input | updates |
+    |:--|--:|:--|:--|:--|:--|:--|:--|
+    | shipped, ReLU | .05 | .65 / .32 / .24 (−.36 ± .04) | .27 / .14 / .055 (−.58 ± .08) | .60 / .29 / .23 (−.34 ± .06) | .58 / .32 / .25 | .29 / .13 / .062 (−.56 ± .07) | .58 / .38 / .26 (−.28 ± .05) |
+    | shipped, ReLU | .5 | .43 / .29 / .15 (−.37 ± .05) | .27 / .15 / .055 (−.57 ± .06) | .33 / .24 / .15 (−.29 ± .06) | .50 / .34 / .24 | .30 / .13 / .064 (−.56 ± .07) | same |
+    | linear, ReLU | .05 | .47 / .34 / .19 (−.33 ± .07) | .28 / .14 / .052 (−.60 ± .07) | .39 / .32 / .18 (−.29 ± .07) | .47 / .37 / .24 | .25 / .14 / .062 (−.51 ± .10) | .28 / .14 / .059 (−.56 ± .10) |
+    | linear, GELU | .05 | .41 / .20 / .10 (−.51 ± .11) | .27 / .13 / .068 (−.50 ± .08) | .32 / .14 / .065 (−.57 ± .13) | — | .34 / .14 / .073 (−.55 ± .14) | .34 / .14 / .074 (−.55 ± .12) |
+
+    "Linear": the flip-coupling control's linear-response Adam (`--linear-adam`; `--gelu` swaps the activation,
+    `--control` does both). The first step's direction is free of lr, so the update change is the same at both lrs.
+    With GELU, `f` counts sign changes of pre-activations, which are not thresholds there and do not enter `G_j`.
+  - Isolation (6 seeds, L = 64 → 1024, slope of the rest; difference in Welch SE, 12–13 dof):
+
+    | | ReLU | GELU | difference |
+    |:--|--:|--:|--:|
+    | shipped Adam | −.34 ± .04 | −.61 ± .07 | 3.2 SE |
+    | linear Adam | −.29 ± .05 | −.61 ± .08 | 3.3 SE |
+
+    Swapping Adam at a fixed activation changes nothing (ReLU −.34 / −.29, GELU −.61 / −.61), although the shipped
+    sign step leaves the updates Hölder-½ (−.30 ± .04 with ReLU, −.29 ± .04 with GELU, against −.58 / −.57 with linear
+    Adam): the root that binds comes from the ReLU flip sets. The algebraic part, the trained input change and `f`
+    fall like c in all four (−.52 to −.59): the coupling makes the init-level and trained-input dependence Lipschitz
+    (measured).
+  - *Mechanism (heuristic).* An input change ι moves about nι/π memberships (Sheppard), so `f ∝ c`, and each changed
+    flip is an O(c) rank-one term with its own sign, so `||G_j|| ≈ √f ||S|| ∝ c^(1/2)` and the bootstrap's
+    `sum_j x_j g_j` grows like `L^(1/4)`. Measured: the rest is `≈ √f` at lr .05 (about .65 `√f` at lr .5, where the
+    block-common component inflates `||S||`), but its slope −.34 ± .04 is about 2 SE steeper than −¼, so the
+    asymptotic exponent is not pinned down. The oddness defect `d_j / x_j` (block j's own flip set, the same root)
+    is too noisy at one block per seed to read (−.37 ± .30). A plain flip gives `G_j` 1.28 / 1.07 / .82 (−.16 ± .03).
+  - So the pair does not close (a) through norms either. By the identity it reduces the open core to signed sums:
+    `sum_j E<X_j, Δ_j + G_j>` and `sum_j E<Δ_j, S~>` of size `O(D + √D m)`, i.e. the flips changed by `T_j` correlate
+    with `X_j` (and `S~`) only at `O(c x_j m)` per block: a correlation bound where Cauchy–Schwarz loses `L^(1/4)`.
 
 **Status (2026-10-28).**
 - *Exponents.* The α = ½ exponents enter through `|h'_m - h_m| <= K sum_l |own_l|` along the interpolation (Duhamel),
@@ -1422,17 +1563,21 @@ trained input departs at n = 64 (3.1 SE) but not at n = 32 (0.7 SE): not refuted
 - *Branch RMS.* Its minimum over L blocks fails at fixed n (`n >~ log L`), but it enters each block's own change once,
   so the assumption now asks only for its block average.
 
-**Open.** (b) at fixed n, uniformly in L: (M1) is refuted (flip coupling), and fixed-n counting and the norm-based
-second-order bounds do not close it: what is needed is a cancellation of the mixed sign terms `E[D_j D_k <Y_j, Y_k>]`
-(fixed-n routes, above). Martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of
-Pisier–Xu and Junge–Xu) need a filtration, and the insertion series has none (each term depends on its prefix and its
-suffix). The product bound's adapted version (`docs/papers/products_random_matrices.md`, Theorem 7.4) needs each factor
-measurable with respect to a filtration in depth, but backprop makes every trained factor depend on the later blocks. A
-route without the sign expansion is *robust transport*: bound the init weights' Jacobian products along every
-pseudo-orbit whose per-block weights stay in Adam's step box (`|ΔW|_max <= C_t lr`). Adam always stays in that box, so
-this is a property of the init alone. It meets the same moved-input flips, now placed adversarially, and is unproved.
-Also open: a proof for the base-lr interval (measured below); n > 256. n ≤ 256 shows no trend in `B_1` at L ≤ 64:
-consistent with, not evidence for, a width-first limit.
+**Open.** (b) at fixed n, uniformly in L: (M1) is refuted (flip coupling). Fixed-n counting, the norm-based second-order
+bounds and the exchangeable-pair bootstrap all lose the threshold square root: the rotation coupling makes the
+trained-input dependence Lipschitz (measured), but the moved-input flip sets change in proportion and each changed flip
+is an O(c) rank-one term of its own sign, so their L² change is `c^(1/2)`, not c (heuristic; measured L^-0.34 at one
+block, against L^-0.61 with GELU; fixed-n routes, above). What is needed is a signed bound (the pair form of the
+cancellation of `E[D_j D_k <Y_j, Y_k>]`): the flips changed by `T_j` correlate with `X_j` only at `O(c x_j m)`.
+Martingale inequalities (matrix Freedman; the noncommutative Burkholder inequalities of Pisier–Xu and Junge–Xu) need a
+filtration, and the insertion series has none (each term depends on its prefix and its suffix). The product bound's
+adapted version (`docs/papers/products_random_matrices.md`, Theorem 7.4) needs each factor measurable with respect to a
+filtration in depth, but backprop makes every trained factor depend on the later blocks. A route without the sign
+expansion is *robust transport*: bound the init weights' Jacobian products along every pseudo-orbit whose per-block
+weights stay in Adam's step box (`|ΔW|_max <= C_t lr`). Adam always stays in that box, so this is a property of the init
+alone. It meets the same moved-input flips, now placed adversarially, and is unproved. Also open: a proof for the
+base-lr interval (measured below); n > 256. n ≤ 256 shows no trend in `B_1` at L ≤ 64: consistent with, not evidence
+for, a width-first limit.
 
 **n = 256** (step 2, `B_1` max over intervals, mean ± sd over 3 seeds; nulls over seeds and draws; L = 256 not run: about
 4 h per seed from the L² interval cost, L = 16 took 1 min):

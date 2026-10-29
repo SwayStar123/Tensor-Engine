@@ -3,6 +3,35 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-29 — Exchangeable pairs for trained transport: the ReLU flip sets leave a square-root coupling
+
+Refines 2026-10-28 "Trained transport: the decoupling lemma fails". A rotation coupling (flip W_b at block j,
+rotate every later block by the minimal rotation between the two block-(j+1) states) is a law-preserving
+involution that makes every later init quantity exactly conjugate (proof). On the shipped one-step path (n = 32,
+j = L/2, 6 seeds, L = 64 to 1024) the trained input then moves O(c), but the rest of the coupled change of the
+insertion sum falls only like L^-0.34 ± .04 with ReLU against L^-0.61 with GELU, under either Adam (3.2–3.3 Welch SE):
+ReLU threshold noise sensitivity (≈ the square root of the flip-set change; the asymptotic −1/4 is a heuristic), not
+Adam's sign step. Norm bounds therefore lose about L^(1/4); a signed bound is needed.
+
+## 2026-10-29 — The alpha-half O(lr^2) bookkeeping checks out exactly in lr
+
+Refines 2026-10-29 "The alpha-half O(lr^2) term is the normalisation's chord". An exact-in-λ evaluator of the
+width-limit Z-dot law (`width_limit_sign_step`: flips by quadrature, antithetic particles, no modelling code shared
+with the recursion) reproduces k and j_flip at L = 1–256 (L = 2: .10400 ± .00005 vs .10397) and evaluates j_x (no
+closed form; −0.11 at L = 2, −0.62 at L = 4, about −0.33 for L ≥ 256), matching the width-extrapolated network
+values within 1.8 SE. r0 at λ = 0.05 then agrees within 1.6 SE at every depth, with a coherent unexplained offset of
+−.0017 ± .0006 at n = 128. The RMS delta method's gradient gap is a genuine O(1/n) term (+0.24 ± 0.035 n-units at
+n = 128 and 512) in the active-unit factor of the branch RMS; its cause is open.
+
+## 2026-10-29 — Init transport constants are within a few times of the measured moments
+
+Refines 2026-10-29 "Init transport constants are tight enough to read". A conditional Sudakov–Fernique bound on the
+product of the two independent Gaussian blocks of the branch Jacobian (plus its exact rank-one part) cuts H₂ from
+35–41 to 12–15, so κ in (P_op) drops from 168–432 to 13–26 (measured about 8; 1.7–3.7× loose at n = 32–128). With the
+start radius conditioned on r₀ ≥ 1 − √ε (shipped Gaussian embedding: probability O(ε^{n/4})) and drift bounds averaged
+over the uniform sphere coordinate, ε₀ rises from about 1e-8 to about 2e-6 for every L ≥ 16, and C₂ falls about 100×.
+All moments are certified upper Riemann sums over exact χ² cell masses (floating point aside), not quadrature.
+
 ## 2026-10-29 — The alpha-half O(lr^2) term is the normalisation's chord; the kink matches exact finite-width steps
 
 Refines 2026-10-28 "The alpha-half lr non-linearity is a |lr| kink from ReLU mask flips". An exact finite-width sign
