@@ -12,7 +12,9 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
   slope of (dx dw) / (first order) +0.004 at the derived lr, +0.50 re-derived without the term.
 - **Concat part sizes: confirmed, builder fixed.** Unequal parts (n + n/4, n + 8) conform in forward, delta,
   per-part gradients (within 0.1); a diluted part reads -0.5, not the max-of-scales 0. The builder now refuses a
-  joined dim that is not the parts' leading order (one declared fixed next to width parts derived silently).
+  joined dim that is not the parts' leading order (one declared fixed next to width parts derived silently). The
+  backward's training term x_i - x_cat (engine gap 1/2 for a diluted part) is what SGD and Muon give after one step
+  (slope 0.44-0.50, n 128-4096); Adam's column-invariant update leaves the slices alike (0.00): an over-estimate.
 - **Softmax under sharp attention: narrowed, lrs confirmed.** E|Jv|^2 = s^2 (S2 - 2 S3 + S2^2), so per-entry
   readings under-estimate by keys / K_eff; through attend the output change and the score gradient are
   p-covariances bounded by their aligned readings, so W_q / W_k lrs hold for Adam and SGD. Sharp / spread output
