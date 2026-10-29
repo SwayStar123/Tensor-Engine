@@ -106,6 +106,23 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     raise TypeError(f"Acting over {type(e).__name__}: a Cat or a present Claim")
 
 
+def _eval_Acting(node, env) -> list:
+    components = _components(node.e, env)
+    count = len(node.e.parts) if isinstance(node.e, Cat) else len(getattr(claims_package, node.e.name).terms)
+    if not set(node.init) | set(node.grown) <= set(range(count)) or set(node.init) & set(node.grown):
+        raise ValueError(f"Acting: init {node.init} and grown {node.grown} must be distinct components of {count}")
+    to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
+    out = []
+    for i, terms in components:
+        to = to_init if i in node.init else to_grown if i in node.grown else None
+        if to is None:
+            out += terms
+        else:
+            for t in terms:
+                env.ctx.emit(to, t)
+    return out
+
+
 def holds(cond: Cond, env) -> bool:
     if isinstance(cond, Absent):
         return not evaluate(cond.e, env)
@@ -265,19 +282,6 @@ def _eval_Emit(node, env) -> list:
     for t in evaluate(node.e, env):
         env.ctx.emit(rules.Channel(node.channel), t)
     return []
-
-
-def _eval_Acting(node, env) -> list:
-    to_init, to_grown = rules.acting_routes(env.ctx.channel, node.decorrelates)
-    out = []
-    for i, terms in _components(node.e, env):
-        to = to_init if i in node.init else to_grown if i in node.grown else None
-        if to is None:
-            out += terms
-        else:
-            for t in terms:
-                env.ctx.emit(to, t)
-    return out
 
 
 def _eval_Do(node, env) -> list:

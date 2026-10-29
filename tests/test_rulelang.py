@@ -9,9 +9,9 @@ import pytest
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let, MaxOf,
-                                    Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
-from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let,
+                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
@@ -148,6 +148,47 @@ def test_effects_run_in_evaluation_order_and_have_no_terms():
     out = _forward(Do(Cat(Require(Input(0), "{kind} {name}"), Emit("local", Input(1))), Input(1)), [W, L], ctx)
     assert out == [L]
     assert ctx.calls == [("require", W, "test y"), ("emit", rules.Channel.LOCAL, L)]
+
+
+def test_a_requirement_compares_with_its_bound_and_lean_reads_the_difference():
+    ctx = _Ctx()
+    ctx.require_le = lambda expr, bound, why: ctx.calls.append(("require", expr, bound, why))
+    assert _forward(Require(Input(0), "{name}", bound=Input(1)), [W, L], ctx) == []
+    assert ctx.calls == [("require", W, L, "y")]
+    assert expr(Require(Input(0), "w", bound=Input(1))) == "(.require (.sub (.input 0) (.input 1)))"
+    assert expr(Require(Input(0), "w")) == "(.require (.input 0))"
+
+
+ACTED = Cat(Input(0), Change(0), Change(1))         # own, init and grown parts
+
+
+@pytest.mark.parametrize("channel,decorrelates,kept,emitted", [
+    (rules.Channel.SHARED, True, [W, L, W * 2], []),
+    (rules.Channel.PROP, True, [W, L], [(rules.Channel.PROP_GROWN, W * 2)]),
+    (rules.Channel.PROP, False, [W, L], [(rules.Channel.PROP_GROWN, W * 2)]),
+    (rules.Channel.PROP_GROWN, True, [W, W * 2], [(rules.Channel.PROP, L)]),
+    (rules.Channel.PROP_GROWN, False, [W, L, W * 2], []),       # a constant init map keeps the incoming channel
+])
+def test_acting_routes_a_maps_init_and_grown_parts_and_keeps_the_rest_in_order(channel, decorrelates, kept, emitted):
+    ctx = _Ctx(channel)
+    e = Acting(ACTED, init=(1,), grown=(2,), decorrelates=decorrelates)
+    assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], [L, W * 2], None, ctx) == kept
+    assert ctx.calls == [("emit", c, t) for c, t in emitted]
+    assert expr(e) == expr(ACTED)          # Lean reads both parts in its one propagated channel (decision B)
+
+
+def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
+    # GAIN_DELTA = [sigma + dx, mu + x, grown + dx]
+    gain = present("GAIN_DELTA", sigma=Input(1), dx=Change(0), mu=Input(2), x=Input(0), grown=Input(3))
+    ctx = _Ctx(rules.Channel.PROP)
+    e = Acting(gain, init=(0,), grown=(2,), decorrelates=False)
+    xs = [W, L, W * 3, L * 2]
+    assert run_delta(RuleSet("t", NOTHING, e, ()), _Op(), xs, [W * 5], None, ctx) == [L + W * 5, W * 4]
+    assert ctx.calls == [("emit", rules.Channel.PROP_GROWN, L * 2 + W * 5)]
+    with pytest.raises(ValueError, match="distinct components"):
+        run_delta(RuleSet("t", NOTHING, Acting(gain, (0,), (3,), False), ()), _Op(), xs, [W], None, _Ctx())
+    with pytest.raises(TypeError, match="a Cat or a present Claim"):
+        run_delta(RuleSet("t", NOTHING, Acting(Change(0), (), (), False), ()), _Op(), xs, [W], None, _Ctx())
 
 
 @pytest.mark.parametrize("saturates", (False, True))

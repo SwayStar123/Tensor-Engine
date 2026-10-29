@@ -8,7 +8,7 @@ from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, param
 from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Propagation
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
-from tensor_engine.primitives import depth_read
+from tensor_engine.primitives import depth_read, residual
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Require, semantics
 from tests.patching import patch_claim
@@ -154,10 +154,11 @@ def _residual_grown_response(alpha):
     stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
     op = graph.residual(stream, x, "res", scale=Mono.of(depth=-alpha)).producer
     ctx = _DeltaContext(rules.Channel.PROP_GROWN, Mono.of(depth=-alpha))
-    terms = rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+    stream = Mono.of(width=1)
+    terms = rules.delta(op, [Mono(), Mono()], [stream, stream], None, ctx)
     (expr, bound, _), = ctx.requirements           # the near-identity row: per_block + depth <= stream
-    assert (expr, bound) == (Mono.of(depth=1 - alpha), Mono())
-    return terms
+    assert (expr, bound) == (stream + Mono.of(depth=1 - alpha), stream)
+    return [t - stream for t in terms]
 
 
 def test_residual_grown_response_reads_near_identity_exponent(monkeypatch):
@@ -197,7 +198,7 @@ def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, al
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):          # the near-identity row: per_block + depth <= stream
-        if node.why.startswith("per-block grown-map action"):
+        if node is residual.GROWN_RESPONSE.body.effect:
             (stream,) = semantics.evaluate(node.bound, env)
             checked.extend((t, stream) for t in semantics.evaluate(node.e, env)
                            if isinstance(t, Mono) and isinstance(stream, Mono))

@@ -181,6 +181,8 @@ def copy_common(op: Op, assumptions: Assumptions) -> bool:
     """Whether training built a part of the gradients of ``op``'s copies they share (`Assumptions.copy_common`;
     underived assumptions read every sum over copies as having one)."""
     return assumptions.copy_common is None or op.output.name in assumptions.copy_common
+
+
 def stream_depth_tied(op, assumptions) -> bool:
     """Whether the repeated stream update ``op`` is structurally marked as sharing its whole block over depth."""
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
