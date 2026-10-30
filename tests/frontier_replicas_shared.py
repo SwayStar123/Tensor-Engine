@@ -44,7 +44,8 @@ STREAM = "stream:ancestors:-;outputs:1:write:"
 # combinations: `python -m experiments.frontier_rules`)
 CASES = cases()
 
-# (model, optimizer) -> file suffix for a derivation case; (model, None) -> file suffix for the model's trace-level tests
+# (model, optimizer) -> file suffix for a derivation case; (model, None) -> file suffix for the model's trace-level
+# tests
 SHARDS = {
     **{("deepseek_v4", o): "deepseek_v4_adam_muon" for o in ("adam", "muon", None)},
     **{("deepseek_v4", o): "deepseek_v4_dual_hyperp" for o in ("dual", "hyperp")},
@@ -148,7 +149,8 @@ def check_replica_issues(model, optimizer):
         kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "coupled-rule evaluation failed" in note
                 and note.endswith("per-axis product kept, joint optimality is not checked")}
         assert kept == {f"mu[{name}]" for name in routers}
-    names = {traced(model).engine_name(n) for n, _ in REPLICAS[model].build(**REPLICAS[model].defaults).named_parameters()}
+    module = REPLICAS[model].build(**REPLICAS[model].defaults)
+    names = {traced(model).engine_name(n) for n, _ in module.named_parameters()}
     assert set(r) == names
 
 
