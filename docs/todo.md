@@ -162,7 +162,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      only (`batch_relu_kinks_ok`, `batch_relu_mlp_t_steps_fresh`, `batch_relu_network_law_fresh`). At T = 1 it holds
      iff every input is nonzero, no freshness (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law); a
      zero input with T ≥ 1 breaks the syntactic hypothesis only. Freshness is witnessed for B = 1 at every T and for
-     B ≥ 2 only at T = 1, where it is not needed (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness (needs
+     B = 2 at T = 1, where it is not needed (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness (needs
      the pivot of a step's second example and the transposed pivots of the last step), and a freshness-free statement
      for T ≥ 2 (cancelling histories, e.g. a repeated input with conflicting labels, fail freshness);
    - Adam + ReLU: the instance act' = step(var 0) of the act-generic limits (MLP, batch, NormAdam; frozen piecewise

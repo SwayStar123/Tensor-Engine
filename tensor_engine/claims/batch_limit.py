@@ -294,7 +294,7 @@ _HX_BODY = ("every input x_b, b < B + E, has a nonzero entry (for an evaluation 
             "nodes enter h1_s with coefficient 0)")
 _HX = "hX: if T ≥ 1, " + _HX_BODY
 _REF = "hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`"
-FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B ≥ 2 only at T = 1 (where it is not needed); B ≥ 2 "
+FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B = 2 at T = 1 (where it is not needed); B ≥ 2 "
                "with T ≥ 2 is open (`batch_relu_fresh_witness`).")
 _COVER = ("No `NonDegenerateG` is assumed; freshness, a pivot-like condition on the limit Cholesky factor, replaces "
           "it. T ≥ 2 histories in which a step cancels (e.g. a repeated input with conflicting labels) fail freshness "

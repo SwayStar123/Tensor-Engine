@@ -276,5 +276,6 @@ def test_relu_outputs_concentrate(monkeypatch):
     assert errs[-1] < errs[0], errs
     slope = np.polyfit(np.log(widths), np.log(errs), 1)[0]
     assert -0.9 < slope < -0.3, (errs, slope)
-    # n^(-1/2) from the smallest width, with a factor 2 for the seed noise of the RMS estimates
+    # heuristic: the slope window brackets −1/2; the bound extrapolates n^(-1/2) from the smallest width,
+    # with a factor 2 for the seed noise of the RMS estimates and the Monte Carlo error of the limit
     assert np.all(errs[-1] < 2 * errs[0] * np.sqrt(widths[0] / widths[-1])), (errs, lim)

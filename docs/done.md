@@ -1,8 +1,8 @@
 # Done
 - **Task 32: Tensor Programs part 2 (2026-10-30).** Batch ReLU SGD: `KinksOK` discharged under nonzero inputs and
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`batch_relu_kinks_ok_one_step`), with limits, trained
-  averages and network laws for both (`_fresh`, `_one_step`) and witnesses (`batch_relu_fresh_witness`: B = 1 at every T, B ≥ 2 at T = 1 only). Adam: every
-  degree under `Reg` except h2_t, which needs the transposed pivots (`adam_net_avg_all_degrees`, network law). ε = 0
+  averages and network laws for both (`_fresh`, `_one_step`) and witnesses (`batch_relu_fresh_witness`: B = 1 at
+  every T, B = 2 at T = 1). Adam: every degree under `Reg` except h2_t, which needs the transposed pivots (`adam_net_avg_all_degrees`, network law). ε = 0
   at a degenerate limit gradient: Muon and Adam have no limit (`muon_eps0_degenerate_no_limit`,
   `adam_eps0_degenerate_no_limit`), Muon's limit is not a function of the limit program
   (`muon_eps0_degenerate_undetermined`). Act-generic batch Adam and NormAdam limits (no bounded act); relu Adam on

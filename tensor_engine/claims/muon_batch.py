@@ -145,9 +145,10 @@ _HYPS_TEXT = ("Hypotheses: B ≥ 1; act, act' (dact), every ℓ'_b (dl b) Lipsch
               "`tauB C μ muMomStar w` = tr(C_wᵀ P*_w C_w Q*_w) is the limit of n ‖N_w‖_F² for the Nesterov input N_w, "
               "computed from the executed program's limit moments (`muMomStar` with nz = `nzExec ε0`): the executed "
               "normalisation τ ↦ 1/(√τ + ε0) is then continuous at every τ*_w the program reads (`continuousAt_nzExec`). "
-              "For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under `muon_batch_pivots`, and some "
-              "condition is needed there (the counterexample, `muon_mlp_t_steps_limit`'s squared-loss example, is in the "
-              "MLP program at B = 1, not in the batch layout). NO "
+              "For ε0 > 0 there is no condition on the limit; for ε0 = 0, τ*_w > 0 holds under `muon_batch_pivots`; "
+              "dropping "
+              "`0 < ε0 ∨ τ*_w > 0` is refuted for the MLP program at B = 1 (`muon_tau_alternative_needed`), not "
+              "proved for the batch layout. NO "
               "pivot, rank or input condition: repeated, linearly dependent, zero and antipodal inputs and B > d are all "
               "covered, any μ and η.")
 

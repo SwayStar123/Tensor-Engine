@@ -375,7 +375,8 @@ def test_tau_condition_is_needed_at_eps0_zero():
     gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
     f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
     n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 300
-    is a proxy for that slow n → ∞ limit at these widths. The setting is the proved witness of
+    (at η = 0, ε0 = 30 shows no decay by width 1024) is a proxy for that slow n → ∞ limit at these
+    widths. The setting is the proved witness of
     `muon_eps0_degenerate_no_limit`: μ = 0, act = id, η = 0 (U and v frozen), x0 = (1, 0)."""
     rms = {}
     for width in (256, 1024):
