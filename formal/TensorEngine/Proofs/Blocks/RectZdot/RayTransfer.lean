@@ -268,4 +268,45 @@ lemma block_empUI (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzW
 
 end BlockFacts
 
+/-! ### Deterministic estimates -/
+
+section Det
+
+/-- Pointwise bound of the input difference of two masked, rescaled rows (class sizes p1 ≤ p2). -/
+lemma input_pt {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ u1 u2 : ℝ) (j : ℕ) :
+    ((if j < p1 then a1 * (σ * u1) else 0) - (if j < p2 then a2 * (σ * u2) else 0)) ^ 2
+      ≤ 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 + 4 * σ ^ 2 * (a1 - a2) ^ 2 * (if j < p2 then u2 ^ 2 else 0)
+        + 2 * σ ^ 2 * a2 ^ 2 * (if p1 ≤ j ∧ j < p2 then u2 ^ 2 else 0) := by
+  have h1 : 0 ≤ 4 * σ ^ 2 * a1 ^ 2 * (u1 - u2) ^ 2 := by positivity
+  by_cases hj1 : j < p1
+  · have hj2 : j < p2 := lt_of_lt_of_le hj1 hp
+    have h3 : ¬ (p1 ≤ j ∧ j < p2) := fun h => absurd h.1 (not_le.2 hj1)
+    simp only [hj1, hj2, h3, if_true, if_false, mul_zero, add_zero]
+    nlinarith [sq_nonneg (σ * a1 * (u1 - u2) - σ * (a1 - a2) * u2)]
+  · by_cases hj2 : j < p2
+    · have h3 : p1 ≤ j ∧ j < p2 := ⟨not_lt.1 hj1, hj2⟩
+      simp only [hj1, hj2, h3, if_true, if_false, and_self]
+      have : 0 ≤ 4 * σ ^ 2 * (a1 - a2) ^ 2 * u2 ^ 2 := by positivity
+      nlinarith [sq_nonneg (σ * a2 * u2)]
+    · simp only [hj1, hj2, if_false, mul_zero, sub_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow]
+      positivity
+
+lemma ms_input_le {w : ℕ} {p1 p2 : ℕ} (hp : p1 ≤ p2) (a1 a2 σ : ℝ) (u1 u2 : Fin w → ℝ) :
+    Stab.ms (fun j : Fin w => (if (j : ℕ) < p1 then a1 * (σ * u1 j) else 0)
+        - (if (j : ℕ) < p2 then a2 * (σ * u2 j) else 0))
+      ≤ 4 * σ ^ 2 * a1 ^ 2 * Stab.ms (fun j => u1 j - u2 j)
+        + 4 * σ ^ 2 * (a1 - a2) ^ 2 * ((∑ j : Fin w, if (j : ℕ) < p2 then u2 j ^ 2 else 0) / w)
+        + 2 * σ ^ 2 * a2 ^ 2 * ((∑ j ∈ Finset.univ.filter (fun j : Fin w => p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2), u2 j ^ 2) / w) := by
+  unfold Stab.ms
+  rw [← Finset.sum_filter, ← mul_div_assoc, ← mul_div_assoc, ← mul_div_assoc, ← add_div, ← add_div]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg w)
+  rw [Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+  refine Finset.sum_le_sum fun j _ => ?_
+  have := input_pt hp a1 a2 σ (u1 j) (u2 j) j
+  have e : (∑ j ∈ Finset.univ.filter (fun j : Fin w => p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2), u2 j ^ 2) =
+      ∑ j : Fin w, if p1 ≤ (j : ℕ) ∧ (j : ℕ) < p2 then u2 j ^ 2 else 0 := Finset.sum_filter _ _
+  sorry
+
+end Det
+
 end TensorEngine.Blocks
