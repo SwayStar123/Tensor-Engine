@@ -1673,41 +1673,67 @@ is q̂·k̂ alignment, inside item 2's bound (4 × .066 = .27, ~3× slack); this
 ## Attention blocks: transport measured (2026-10-29)
 
 `experiments.normalized_stream_attention` runs the transport probe on `deep_transformer(stream="normalized",
-branch_scale=L^-1/2)` through `GraphModel` / `EngineOptimizer` (Adam, betas .9/.99, base ε 1e-4, all parameters
-trained, cross-entropy on one sequence of T = 4 random tokens; float64; d_model 32 / 64 with heads growing,
-head_dim 16, base shape d_model 32). Each residual (attention, then MLP) is one block, so there are 2L blocks at
-c = L^-1/2. The stream is (T, d) normalised per token, so it lies on a product of T spheres: each block Jacobian
-(one batched JVP, checked against autograd) is restricted by the per-token projection `I - blockdiag_t(u_t u_tᵀ)`.
-The MLP probe's flattened `_tangent` would keep T - 1 radial directions (test
-`tests/test_normalized_stream_attention.py`). `sup` is the exact maximum over all intervals (Lanczos norm, checked
-against SVD); `suffix max` is max_l ||T_(2L<-l)|| (a lower bound on `sup`; per run `sup` / `suffix max` <= 1.14 at
-lr .01, <= 1.28 at lr .1, <= 1.21 in the unit corner, <= 1.04 / 1.16 in the ginibre / fixed-step nulls). Branch
-and pre-normalisation RMS are minima over blocks and tokens.
+branch_scale=L^-1/2)` through `GraphModel` / `EngineOptimizer`. Setup:
+- Adam, betas .9/.99, base ε `validate.BASE_EPS`; all parameters trained; cross-entropy on one sequence of T = 4
+  random tokens; float64.
+- d_model 32 / 64 with heads growing, head_dim 16, base shape d_model 32.
+- The derivation must report exactly its expected issues: in the derived corner, the softmax's L^-1/2 score read
+  (section "The L^-1/2 score read at α = ½ is real"); in the unit corner, none.
 
-Nulls: the MLP probe's `null_maps` on R^(T(d-1)), 2L i.i.d. blocks ((1-c+cξ)I + cG)/√(1-2c+2c²). This is the
-generic matched-moment product: it ignores the token structure, so it is a calibration scale, not a model of
-attention. `ginibre` uses c = L^-1/2. `fixed_step` uses c = 1/4 and is the positive control; at L = 4 its c is the
-smaller one. At L = 256 the nulls are the suffix max (all-interval null at L = 256 not run). Seeds 0–2, mean ± sd. The derived corner at base lr .01
-(derivation issue: the known degenerate score read, section "The L^-1/2 score read at α = ½ is real"):
+Each residual (attention, then MLP) is one block, so there are 2L blocks. Each block's init step is
+c = factor × step parameter = ½ L^-½, read from the model: the step parameter is ½ at init on every channel, and the
+probe raises if it is not constant.
+
+The stream is (T, d), normalised per token, so it lies on a product of T spheres. Each block Jacobian is restricted
+by the per-token projection `I - blockdiag_t(u_t u_tᵀ)`; the MLP probe's flattened `_tangent` would keep T − 1
+radial directions. The Jacobian is one batched JVP. Tests (`tests/test_normalized_stream_attention.py`) cover the
+projection, the Jacobian against autograd, and `sup` on the shipped L = 2 maps against brute-force SVD.
+
+Columns:
+- `sup`: the exact maximum over all intervals (Lanczos norm).
+- `suffix max`: max_l ||T_(2L<-l)||, a lower bound on `sup`. Per run, `sup` / `suffix max` is at most 1.14 at
+  lr .01, 1.28 at lr .1 and 1.21 in the unit corner.
+- Branch and pre-normalisation RMS: minima over blocks and tokens.
+
+Nulls use the MLP probe's `null_maps` on R^(T(d-1)): blocks ((1-c+cξ)I + cG)/√(1-2c+2c²), in residual order, each at
+its residual's init step.
+- `ginibre` uses the model's c = ½ L^-½.
+- `fixed_step` holds c at its L = 4 value (¼), as an α = 0 positive control. So the two nulls coincide at L = 4.
+- The model's c is a learned per-channel step, the null's a scalar. The null ignores token structure, so it is a
+  calibration scale, not a model of attention.
+- At L = 256 the nulls report suffix max.
+
+Seeds 0–2, mean ± sd. Derived corner, base lr .01:
 
 | n | L | sup init / step 1 / 2 | suffix max init / 2 | null ginibre | null fixed_step | min branch RMS attn / mlp (init) | min pre-norm RMS (init) |
 |--:|--:|:--|:--|--:|--:|:--|--:|
-|32|4|3.80 ± 0.64 / 2.91 ± 0.11 / 2.71 ± 0.20|3.73 ± 0.56 / 2.63 ± 0.14|3.98 ± 0.70|2.42 ± 0.17|0.39 ± 0.02 / 0.31 ± 0.03|0.72 ± 0.02|
-|32|16|3.05 ± 0.42 / 2.84 ± 0.22 / 2.63 ± 0.19|3.05 ± 0.42 / 2.51 ± 0.11|4.27 ± 0.44|4.27 ± 0.44|0.41 ± 0.09 / 0.30 ± 0.02|0.83 ± 0.01|
-|32|64|2.81 ± 0.27 / 2.54 ± 0.23 / 2.35 ± 0.24|2.74 ± 0.24 / 2.25 ± 0.21|4.22 ± 0.64|9.62 ± 4.27|0.42 ± 0.03 / 0.27 ± 0.01|0.91 ± 0.00|
-|32|256|3.38 ± 0.56 / 2.97 ± 0.36 / 2.74 ± 0.34|3.18 ± 0.60 / 2.62 ± 0.39|3.89 ± 0.64|9.65 ± 5.51|0.31 ± 0.01 / 0.22 ± 0.02|0.95 ± 0.00|
-|64|4|4.13 ± 0.37 / 3.46 ± 0.32 / 3.07 ± 0.47|4.03 ± 0.35 / 3.03 ± 0.45|4.04 ± 0.21|2.43 ± 0.11|0.49 ± 0.02 / 0.47 ± 0.03|0.71 ± 0.01|
-|64|16|3.21 ± 0.53 / 2.85 ± 0.31 / 2.59 ± 0.27|3.18 ± 0.53 / 2.51 ± 0.40|4.04 ± 0.26|4.04 ± 0.26|0.45 ± 0.07 / 0.42 ± 0.07|0.84 ± 0.01|
-|64|64|2.98 ± 0.15 / 2.80 ± 0.25 / 2.64 ± 0.25|2.95 ± 0.10 / 2.58 ± 0.29|3.82 ± 0.23|6.84 ± 1.25|0.45 ± 0.00 / 0.32 ± 0.08|0.92 ± 0.00|
-|64|256|not run (O(L²) norms)|2.99 ± 0.28 / 2.54 ± 0.08|3.68 ± 0.07|15.77 ± 7.35|0.37 ± 0.02 / 0.30 ± 0.03|0.96 ± 0.00|
+|32|4|3.80 ± 0.64 / 2.91 ± 0.11 / 2.71 ± 0.20|3.73 ± 0.56 / 2.63 ± 0.14|2.42 ± 0.17|2.42 ± 0.17|0.39 ± 0.02 / 0.31 ± 0.03|0.72 ± 0.02|
+|32|16|3.05 ± 0.42 / 2.84 ± 0.22 / 2.63 ± 0.19|3.05 ± 0.42 / 2.51 ± 0.11|2.38 ± 0.11|4.27 ± 0.44|0.41 ± 0.09 / 0.30 ± 0.02|0.83 ± 0.01|
+|32|64|2.81 ± 0.27 / 2.54 ± 0.23 / 2.35 ± 0.24|2.74 ± 0.24 / 2.25 ± 0.21|2.33 ± 0.20|9.62 ± 4.27|0.42 ± 0.03 / 0.27 ± 0.01|0.91 ± 0.00|
+|32|256|3.38 ± 0.56 / 2.97 ± 0.36 / 2.74 ± 0.34|3.18 ± 0.60 / 2.62 ± 0.39|2.28 ± 0.20|9.65 ± 5.51|0.31 ± 0.01 / 0.22 ± 0.02|0.95 ± 0.00|
+|64|4|4.13 ± 0.37 / 3.46 ± 0.32 / 3.07 ± 0.47|4.03 ± 0.35 / 3.03 ± 0.45|2.43 ± 0.11|2.43 ± 0.11|0.49 ± 0.02 / 0.47 ± 0.03|0.71 ± 0.01|
+|64|16|3.21 ± 0.53 / 2.85 ± 0.31 / 2.59 ± 0.27|3.18 ± 0.53 / 2.51 ± 0.40|2.28 ± 0.05|4.04 ± 0.26|0.45 ± 0.07 / 0.42 ± 0.07|0.84 ± 0.01|
+|64|64|2.98 ± 0.15 / 2.80 ± 0.25 / 2.64 ± 0.25|2.95 ± 0.10 / 2.58 ± 0.29|2.22 ± 0.07|6.84 ± 1.25|0.45 ± 0.00 / 0.32 ± 0.08|0.92 ± 0.00|
+|64|256|not run (O(L²) norms)|2.99 ± 0.28 / 2.54 ± 0.08|2.20 ± 0.02|15.77 ± 7.35|0.37 ± 0.02 / 0.30 ± 0.03|0.96 ± 0.00|
 
-Log-log slopes in L for L >= 16 (SE over all (L, seed) rows; `--summarise`):
-- Suffix max, init / step 1 / step 2: n = 32: +.014 ± .043 / +.002 ± .034 / +.013 ± .035; n = 64: −.020 ± .031 /
-  −.001 ± .026 / +.008 ± .032.
+**Level.** The shipped init norms sit above the matched ginibre null. Suffix max / null at L = 16 / 64 / 256 is
+1.29 / 1.18 / 1.39 for n = 32 and 1.40 / 1.33 / 1.36 for n = 64. After two steps it is 0.97–1.16. The excess does not
+grow with L at n = 64. At n = 32 it is too noisy to tell. Compare the MLP probe at n = 32, which ran 29–40% above its
+own null.
+
+**Slopes.** Log-log slopes in L for L >= 16 (`--summarise`). The SEs treat every (L, seed) row as independent.
+- Suffix max, init / step 1 / step 2:
+
+  | n | suffix max | null ginibre | null fixed_step |
+  |--:|:--|--:|--:|
+  |32|+.014 ± .043 / +.002 ± .034 / +.013 ± .035|−.014 ± .022|+.27 ± .12|
+  |64|−.020 ± .031 / −.001 ± .026 / +.008 ± .032|−.011 ± .007|+.47 ± .08|
+
 - `sup` at n = 32 (L = 16..256): +.037 ± .042 / +.014 ± .035 / +.014 ± .035.
-- Nulls: ginibre −.030 ± .040 (n = 32) and −.029 ± .016 (n = 64); fixed_step +.27 ± .12 and +.47 ± .08.
 
-So the null at the operating point does fire, and the shipped slopes are an order of magnitude below it.
+Detection floor: the shipped SEs are .026–.043, so "flat" here means |slope| ≲ .05–.09 at 2 SE. Smaller power laws
+are not excluded. The positive control fires clearly at n = 64 (5.9 SE). At n = 32 it is weak: 2.3 SE, and flat from
+L = 64 to 256 (9.62 → 9.65, sd ~5). So the n = 32 data cannot detect growth over 64 → 256 either way.
 
 Two arms, each with 3 seeds (`sup` for L <= 64, suffix max at 256), step 1 / step 2:
 
@@ -1725,16 +1751,21 @@ Two arms, each with 3 seeds (`sup` for L <= 64, suffix max at 256), step 1 / ste
 Their suffix-max slopes for L >= 16 lie in [−.025, +.064], with SE .03–.10. The large sd at n = 64, L = 64, lr .1,
 step 2 is one seed rising to 3.69, above its init 3.14.
 
-**Conclusion (observations, three seeds, T = 4, two steps).** With attention, the transport supremum is flat in L
-from 16 to 256 at both widths, in both Q/K corners and at both learning rates. It sits at or below the ginibre null,
-and it is separated from the fixed-step null, which grows like L^0.3–0.5. As in the MLP case, training lowers it.
-The minimum pre-normalisation RMS rises toward 1 (as 1 − O(c)). The minimum branch RMS falls slowly with L at fixed
-n (init slope −.03 to −.12), larger at n = 64: the min-over-2L-blocks decline the MLP section proves for its per-block
-law, not calibrated here against an attention extreme-value null. Trained / init minimum branch RMS is >= .71 in
-every cell, with no depth trend.
+**Conclusion (observations, three seeds, T = 4, two steps).** With attention, the transport supremum shows no growth
+in L from 16 to 256, within the floor above. This holds at both widths, in both Q/K corners, at init, and after one
+and two steps at lr .01 and .1.
+- It runs 1.2–1.4× above the matched ginibre null at init and roughly at it after training. That excess is not
+  growing at n = 64.
+- The fixed-step null grows (decisively at n = 64 only).
+- As in the MLP case, training lowers the supremum.
+- The minimum pre-normalisation RMS rises toward 1 (as 1 − O(c)).
+- The minimum branch RMS at init has slope −.03 to −.12 in L at fixed n, and its level is higher at n = 64. This is
+  the min-over-2L-blocks decline the MLP section proves for its per-block law, not calibrated here against an
+  attention extreme-value null. Trained / init minimum branch RMS is >= .71 in every cell, with no depth trend.
 
-Open: n = 32 rises from L = 64 to 256 (`sup` 2.81 → 3.38, +1.6 pooled SE; suffix max +1.2 SE), still below its
-ginibre null (3.89). n = 64 is flat there, but the n = 32 rise is unresolved at three seeds. Also untested:
-T > 4, batches (block-diagonal over sequences, so a max over sequences), and more than two steps. At the derived
-corner the scores are L^-1/2 and the attention is near-uniform for large L, so there the score path barely enters
-the Jacobian. The unit corner, with Θ(1) attention patterns, gives the same picture.
+Open:
+- n = 32 rises from L = 64 to 256: `sup` 2.81 → 3.38, +1.6 pooled SE; suffix max +1.2 SE. With three depth points
+  and a weak positive control there, the dip-then-rise is unresolved.
+- Untested: T > 4; batches (block-diagonal over sequences, so a max over sequences); more than two steps.
+- At the derived corner the scores are L^-1/2 and attention is near-uniform for large L, so there the score path
+  barely enters the Jacobian. The unit corner, with Θ(1) attention patterns, gives the same picture.
