@@ -4,8 +4,9 @@
    per-channel Cholesky factor is [[c, 0], [c, 1]], the directions c/c = 1 and g, and the block coefficients (2c, 1);
    the class-normalised Gram [[5/2, 5/2], [5/2, 7/2]] has Cholesky factor [[√(5/2), 0], [√(5/2), 1]], and the class
    normal equations (`cChol_cZdotC`) give the class coefficients (√10, 1). -/
-import TensorEngine.Proofs.Blocks.RectZdot.Profile
 import TensorEngine.Proofs.Blocks.RectZdot.Class
+import TensorEngine.Proofs.Blocks.RectZdot.FirstUse
+import TensorEngine.Proofs.Blocks.RectZdot.Profile
 
 set_option linter.deprecated false
 
@@ -18,95 +19,22 @@ namespace TensorEngine.Blocks
 open Programs Programs.GenX
 open Limits (PseudoLipschitz)
 
-
-section Gen
-
-variable {D : ℕ} (S : Spec D)
-
-/-! ### Rows of a use with no earlier opposite use -/
-
-/-- A Cholesky row whose Gram row vanishes is zero. -/
-lemma cholRec_row_zero {M : ℕ} (c : ℕ → Fin M) (Γ : ℕ → ℕ → ℝ) (e : ℕ) (h : ∀ v, Γ e v = 0) :
-    ∀ u, cholRec c Γ e u = 0 := by
-  intro u
-  induction u using Nat.strong_induction_on with
-  | _ u ih =>
-  rcases lt_trichotomy u e with hu | rfl | hu
-  · by_cases hm : c u = c e
-    · rw [cholRec_lt_same c Γ hu hm, h u, Finset.sum_eq_zero fun t _ => ?_]
-      · simp
-      · by_cases ht : c t = c e
-        · rw [if_pos ht, ih t t.isLt, mul_zero]
-        · rw [if_neg ht]
-    · exact cholRec_lt_ne c Γ hu hm
-  · rw [cholRec_diag, h, Finset.sum_eq_zero fun t _ => ?_]
-    · simp
-    · by_cases ht : c t = c u
-      · rw [if_pos ht, ih t t.isLt]
-        simp
-      · rw [if_neg ht]
-  · exact cholRec_gt c Γ hu
-
-/-- The Gaussian part of a padding pair vanishes. -/
-lemma eGauss_pad (hPL : BlockPL S) {K k : ℕ} (hk : k < K) (a b : Fin D)
-    (hp : ¬ ((a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) :
-    eGauss S K (eIdx k a b) ξ = 0 := by
-  have hpg : ∀ u ≤ eIdx k a b, GenX.pg (rθ S K) 0 (eIdx k a b) u = 0 := by
-    intro u hu
-    rw [pg_star_chol (eMat S) (eTr S) (eσ S) (eψ S) (jointPL_eφ S hPL) (eIdx_lt hk a b) hu]
-    exact cholRec_row_zero _ _ _ (fun v => by simp [GenX.gramG, inpM_pad S k a b hp]) u
-  rw [eGauss_eq S (eIdx_lt hk a b) ξ, Finset.sum_eq_zero fun s _ => ?_, hpg _ le_rfl]
-  · simp
-  · split_ifs
-    · rw [hpg s s.isLt.le, zero_mul]
-    · rfl
-
-/-- The assembled row of a use with no earlier opposite use is the Gaussian part of its channel. -/
-lemma asmRow_gauss (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (hnopp : ∀ s < k, ¬ OppUse S s k)
-    (b : Fin D) (ξ : Fin (K * (D * D)) → ℝ) :
-    asmRow D (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) k b = bGauss S K k b ξ := by
-  unfold asmRow bGauss
-  have h1 : ∀ c : Fin D, rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ)
-      (k * (D * D) + ((c : ℕ) + D * (b : ℕ)))
-      = if (c : ℕ) < S.inD k then eGauss S K (eIdx k b c) ξ else 0 := by
-    intro c
-    have : k * (D * D) + ((c : ℕ) + D * (b : ℕ)) = eIdx k b c := rfl
-    rw [this, zG_eq_eGauss S hPL hlab hk hnopp b c ξ]
-    by_cases hc : (c : ℕ) < S.inD k
-    · rw [if_pos hc]
-    · rw [if_neg hc]
-      exact eGauss_pad S hPL hk b c (fun h => hc h.2) ξ
-  rw [Finset.sum_congr rfl fun c _ => h1 c,
-    sum_fin_pad (S.inD k) (S.inD_le k) fun c => eGauss S K (eIdx k b c) ξ]
-
-/-- The row at a pair of a first use of its class, with no earlier opposite use, is its pivot times its coordinate. -/
-lemma zG_first_pair (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
-    (hfirst : ∀ s < k, cls S.mat S.tr s ≠ cls S.mat S.tr k) (hnopp : ∀ s < k, ¬ OppUse S s k) (a b : Fin D)
-    (ξ : Fin (K * (D * D)) → ℝ) :
-    rd (GenX.zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (rθ S K) ξ) (eIdx k a b)
-      = (if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then (Real.sqrt (S.dI (S.mat k)))⁻¹ * bChol S K b k k else 0)
-        * rd ξ (eIdx k a b) := by
-  rw [zG_eq_eGauss S hPL hlab hk hnopp a b ξ, eGauss_first S hlab hk a b hfirst ξ,
-    pg_first_pair S hPL hlab hk hfirst a b]
-
-/-- E[ξ_(w; c, a) Ẑ_t(c)] for opposite uses w, t of k: the transposed channel Cholesky entry over √(dI w). -/
-lemma integral_rd_bGauss (hPL : BlockPL S) (hlab : LabInj S) {K k t w : ℕ} (hk : k < K) (ht : t < k)
-    (hto : OppUse S t k) (hw : w < k) (b : Fin (S.inD k)) (a : Fin (S.outD k)) :
-    ∫ ξ, rd ξ (eIdx w (S.chI k b) (S.chO k a)) * bGauss S K t (S.chI k b) ξ ∂(stdPi (K * (D * D)))
-      = (Real.sqrt (S.dI (S.mat k)))⁻¹ *
-        (if cls S.mat S.tr w = cls S.mat S.tr t then bChol S K (S.chO k a) t w else 0) := by
-  simp only [bGauss_eq_lin S hPL hlab hk ht hto b]
-  exact integral_rd_mul_lin (N := K * (D * D)) (Finset.univ : Finset (Fin (S.outD k) × Fin k))
-    (fun q => (Real.sqrt (S.dI (S.mat k)))⁻¹ *
-      if cls S.mat S.tr q.2 = cls S.mat S.tr t then bChol S K (S.chO k q.1) t q.2 else 0)
-    (fun q => eIdx q.2 (S.chI k b) (S.chO k q.1)) (a, ⟨w, hw⟩) (Finset.mem_univ _)
-    (fun q _ q' _ h => eIdx_chan_injective S _ h) (fun q _ => eIdx_lt (q.2.isLt.trans hk) _ _)
-
-end Gen
-
 section Two
 
 variable (dI : ℕ)
+
+/-- Two opposite uses with correlated, channel-dependent inputs. Matrices W (0: (2 m) × (m dI)) and V (1: (2 m) × m).
+    Vector 0 = V 1/√m (g, 2 channels, iid N(0, 1)); vector 1 = Wᵀ c; vector 2 = Wᵀ (g + c); vector 3 = W (v1 + v2). -/
+abbrev pr2Spec (dI : ℕ) : Spec (2 + dI) :=
+  Spec.mk' 2 (fun _ => 2) ![dI, 1] (fun k => if k = 0 then 1 else 0) (fun k => decide (k = 1 ∨ k = 2)) (fun _ => 1)
+    (fun k _ u b => if k = 0 then 1 else if k = 1 then prc b else if k = 2 then rdc u 0 b + prc b
+      else if k = 3 then rdc u 1 b + rdc u 2 b else 0)
+    (fun _ _ _ => 0) (by omega) (fun _ => by omega) (fun w => by
+      fin_cases w
+      · show dI ≤ 2 + dI
+        omega
+      · show 1 ≤ 2 + dI
+        omega)
 
 /-! ### The program -/
 

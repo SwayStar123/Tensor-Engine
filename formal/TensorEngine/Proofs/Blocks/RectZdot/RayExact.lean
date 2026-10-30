@@ -18,7 +18,7 @@ open Limits (PseudoLipschitz)
 
 variable (P : CSpec)
 
-/-! ### J1: the class weights are the top-left part of the square weights -/
+/-! ### The class weights are the top-left part of the square weights -/
 
 /-- The class program at sizes n ≤ N inside N × N square matrices (one per matrix w, top-left block). -/
 def cRestrict (n : Fin P.C → ℕ) {N : ℕ} (hn : ∀ c, n c ≤ N) (Ws : Programs.Idx P.M N → ℝ) :
@@ -37,7 +37,7 @@ lemma cLaw_restrict (n : Fin P.C → ℕ) {N : ℕ} (hn : ∀ c, n c ≤ N) :
     (Programs.matsLaw P.M N).map (cRestrict P n hn) = cLaw P n :=
   pi_map_comp_inj _ (cRestrict_inj P n hn)
 
-/-! ### J2: the masked square program -/
+/-! ### The masked square program -/
 
 /-- The input map of the masked square realisation, class sizes `nf N` at square width N: row j < n_(inC a) is
     √(N / n_(colC w)) σ_a φ_a(row j of the vectors of the input class), the other rows are 0. -/
@@ -111,7 +111,7 @@ lemma scaled_sum' {N n n' : ℕ} (hnN : n ≤ N) (hpos : 0 < n) (c w : Fin n' �
 
 end Masked
 
-/-- **J2: the class program is the masked square program.** For class sizes `nf N` at square width N (all ≤ N), the
+/-- **The class program is the masked square program.** For class sizes `nf N` at square width N (all ≤ N), the
     G-var of the square program with input map `cX` on the matrices `Ws`, at row i < n_(outC t) and column t, is the
     class program at the restricted weights. -/
 theorem gvarsT_cX (nf : ℕ → Fin P.C → ℕ) {N : ℕ} (hn : ∀ c, nf N c ≤ N) (Ws : Programs.Idx P.M N → ℝ) :
@@ -168,7 +168,7 @@ lemma cAvg_eq_gvarsT (nf : ℕ → Fin P.C → ℕ) {N : ℕ} (hn : ∀ c, nf N 
     exact (gvarsT_cX P nf hn Ws K t i (by rw [ht]; exact i.2)).symm
   · simp only [ht, ite_false]
 
-/-! ### J3: exact sizes n_c = m d_c are the block program -/
+/-! ### Exact sizes n_c = m d_c are the block program -/
 
 section Exact
 
@@ -196,7 +196,7 @@ lemma flatIn_binp (m k : ℕ) (dd : ℕ) (hdd : dd = d (P.inC k)) (G : Fin m →
     exact h.symm
   · simp only [ht, ite_false]
 
-/-- **J3: exact sizes.** At class sizes n_c = m d_c, coordinate a + d_c j of the class vector t is channel a of block j
+/-- **Exact sizes.** At class sizes n_c = m d_c, coordinate a + d_c j of the class vector t is channel a of block j
     of the block program `toBlock`, under the weight correspondence `CIdx P (m d) = DIdx (toBlock …) m`. -/
 theorem cvars_eq_bvars (m : ℕ) (W : CIdx P (fun c => m * d c) → ℝ) :
     ∀ (k : ℕ) (t : Fin k) (j : Fin m) (a : Fin D), (a : ℕ) < d (P.outC t) →

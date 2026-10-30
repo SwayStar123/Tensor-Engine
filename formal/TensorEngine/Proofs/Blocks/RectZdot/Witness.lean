@@ -5,6 +5,7 @@
    E res² = dO, the gain with equality) and the observable: the limit of the forward output summed over its dO
    channels is dO, the sum of the per-channel limits `TwoUse.blockLimit1`. -/
 import TensorEngine.Proofs.Blocks.RectZdot.Profile
+import TensorEngine.Proofs.Blocks.RectZdot.Ray
 
 set_option linter.deprecated false
 
@@ -16,6 +17,31 @@ namespace TensorEngine.Blocks
 
 open Programs Programs.GenX
 open Limits (PseudoLipschitz)
+
+/-! ### The program -/
+
+/-- Two classes (0: the dO side, 1: the dI side), one matrix W (class 1 → class 0): W used transposed on the constant 1
+    (vector 0 = Wᵀ 1/√n_1, class 1), then forward on vector 0 (vector 1 = W Wᵀ 1/n_1, class 0): the Ż term of the
+    forward use is the whole transposed input. -/
+def rzP : CSpec where
+  C := 2
+  M := 1
+  rowC := fun _ => 0
+  colC := fun _ => 1
+  mat := fun _ => 0
+  tr := fun k => decide (k = 0)
+  σ := fun _ => 1
+  φ := fun k u => if k = 0 then 1 else if h : 0 < k then u ⟨0, h⟩ else 0
+
+/-- The block sizes (dO, dI) of the witness. -/
+def rzD (dO dI : ℕ) : Fin 2 → ℕ := ![dO, dI]
+
+lemma rzD_le (dO dI : ℕ) : ∀ c, rzD dO dI c ≤ dO + dI := by
+  intro c
+  fin_cases c <;> simp [rzD]
+
+/-- The witness as a block program (block size bound dO + dI). -/
+abbrev rzSpec (dO dI : ℕ) (hO : 0 < dO) : Spec (dO + dI) := toBlock rzP (rzD dO dI) (by omega) (rzD_le dO dI)
 
 section Rz
 

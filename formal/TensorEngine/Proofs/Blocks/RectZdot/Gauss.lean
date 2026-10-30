@@ -1,5 +1,6 @@
-/- Gaussian-row facts for the rectangular Ż: E[ξ_e F] = 0 when F does not depend on coordinate e, and
-   E[⟨δ, ξ⟩ F] = 0 when F is invariant along δ (the reflection ξ ↦ ξ - 2 (⟨δ, ξ⟩ / ‖δ‖²) δ preserves N(0, I)). -/
+/- Gaussian-row calculus for the rectangular Ż: the coordinates `rd ξ e` are orthonormal (`integral_rd_mul_rd`,
+   `integral_lin_mul_lin`), E[ξ_e F] = 0 when F does not depend on coordinate e, and E[⟨δ, ξ⟩ F] = 0 when F is
+   invariant along δ (the reflection ξ ↦ ξ - 2 (⟨δ, ξ⟩ / ‖δ‖²) δ preserves N(0, I)). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Defs
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.Programs.General.X.MStein
@@ -13,28 +14,115 @@ namespace TensorEngine.Blocks
 open Programs
 open Limits (PseudoLipschitz)
 
+/-! ### Coordinates of the Gaussian row -/
+
+lemma continuous_rd {N : ℕ} (e : ℕ) : Continuous fun ξ : Fin N → ℝ => rd ξ e := by
+  unfold rd
+  by_cases h : e < N
+  · simp only [dif_pos h]
+    exact continuous_apply _
+  · simp only [dif_neg h]
+    exact continuous_const
+
+lemma abs_rd_le {N : ℕ} (ξ : Fin N → ℝ) (e : ℕ) : |rd ξ e| ≤ 1 + ‖ξ‖ := by
+  have h := norm_rd_sub_le ξ 0 e
+  have h0 : rd (0 : Fin N → ℝ) e = 0 := by
+    unfold rd
+    split_ifs <;> rfl
+  rw [h0, sub_zero, sub_zero] at h
+  linarith [norm_nonneg ξ]
+
+lemma integrable_rd (N e : ℕ) : Integrable (fun ξ : Fin N → ℝ => rd ξ e) (stdPi N) :=
+  integrable_stdPi_of_growth (continuous_rd e).aestronglyMeasurable (C := 1) (r := 1) fun ξ => by
+    rw [one_mul, pow_one]
+    exact abs_rd_le ξ e
+
+lemma integrable_rd_mul (N e e' : ℕ) : Integrable (fun ξ : Fin N → ℝ => rd ξ e * rd ξ e') (stdPi N) :=
+  integrable_stdPi_of_growth ((continuous_rd e).mul (continuous_rd e')).aestronglyMeasurable (C := 1) (r := 2)
+    fun ξ => by
+      rw [abs_mul, one_mul]
+      calc |rd ξ e| * |rd ξ e'| ≤ (1 + ‖ξ‖) * (1 + ‖ξ‖) :=
+            mul_le_mul (abs_rd_le ξ e) (abs_rd_le ξ e') (abs_nonneg _) (by positivity)
+        _ = (1 + ‖ξ‖) ^ 2 := by ring
+
+lemma integral_rd (N e : ℕ) : ∫ ξ : Fin N → ℝ, rd ξ e ∂(stdPi N) = 0 := by
+  by_cases he : e < N
+  · have h : ∀ ξ : Fin N → ℝ, rd ξ e = ξ ⟨e, he⟩ := fun ξ => by simp [rd, he]
+    simp_rw [h]
+    exact integral_coord N ⟨e, he⟩
+  · simp [rd, he]
+
+/-- The coordinates of the Gaussian row are orthonormal. -/
+lemma integral_rd_mul_rd (N e e' : ℕ) :
+    ∫ ξ : Fin N → ℝ, rd ξ e * rd ξ e' ∂(stdPi N) = if e = e' ∧ e < N then 1 else 0 := by
+  by_cases he : e < N
+  · by_cases he' : e' < N
+    · have h : ∀ ξ : Fin N → ℝ, rd ξ e * rd ξ e' = ξ ⟨e, he⟩ * ξ ⟨e', he'⟩ := fun ξ => by simp [rd, he, he']
+      simp_rw [h]
+      rw [integral_coord_mul]
+      simp [Fin.ext_iff, he]
+    · have : ∀ ξ : Fin N → ℝ, rd ξ e' = 0 := fun ξ => by simp [rd, he']
+      simp only [this, mul_zero, integral_zero]
+      rw [if_neg]
+      rintro ⟨rfl, -⟩
+      exact he' he
+  · have : ∀ ξ : Fin N → ℝ, rd ξ e = 0 := fun ξ => by simp [rd, he]
+    simp [this, he]
+
+/-- The pairing of two linear combinations of distinct coordinates. -/
+lemma integral_lin_mul_lin {N : ℕ} {ι : Type*} (s : Finset ι) (u w : ι → ℝ) (e : ι → ℕ)
+    (hinj : Set.InjOn e s) (hlt : ∀ i ∈ s, e i < N) :
+    ∫ ξ : Fin N → ℝ, (∑ i ∈ s, u i * rd ξ (e i)) * ∑ j ∈ s, w j * rd ξ (e j) ∂(stdPi N)
+      = ∑ i ∈ s, u i * w i := by
+  simp_rw [Finset.sum_mul]
+  rw [integral_finset_sum _ fun i _ => ?_]
+  · refine Finset.sum_congr rfl fun i hi => ?_
+    simp_rw [Finset.mul_sum]
+    rw [integral_finset_sum _ fun j _ => ?_]
+    · have hij : ∀ j ∈ s, ∫ ξ : Fin N → ℝ, u i * rd ξ (e i) * (w j * rd ξ (e j)) ∂(stdPi N)
+          = u i * w j * (if e i = e j then 1 else 0) := by
+        intro j hj
+        have h : ∀ ξ : Fin N → ℝ, u i * rd ξ (e i) * (w j * rd ξ (e j)) = (u i * w j) * (rd ξ (e i) * rd ξ (e j)) :=
+          fun ξ => by ring
+        simp_rw [h]
+        rw [integral_const_mul, integral_rd_mul_rd]
+        by_cases hh : e i = e j
+        · rw [if_pos hh, if_pos ⟨hh, hlt i hi⟩, mul_one]
+        · rw [if_neg hh, if_neg (fun h => hh h.1), mul_zero]
+      rw [Finset.sum_congr rfl hij, Finset.sum_eq_single_of_mem i hi]
+      · simp
+      · intro j hj hji
+        rw [if_neg (fun h => hji (hinj hj hi h.symm)), mul_zero]
+    · have h : ∀ ξ : Fin N → ℝ, u i * rd ξ (e i) * (w j * rd ξ (e j)) = (u i * w j) * (rd ξ (e i) * rd ξ (e j)) :=
+        fun ξ => by ring
+      simp_rw [h]
+      exact (integrable_rd_mul N _ _).const_mul _
+  · have h : ∀ ξ : Fin N → ℝ, (u i * rd ξ (e i)) * ∑ j ∈ s, w j * rd ξ (e j)
+        = ∑ j ∈ s, (u i * w j) * (rd ξ (e i) * rd ξ (e j)) := fun ξ => by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    simp_rw [h]
+    exact integrable_finset_sum _ fun j _ => (integrable_rd_mul N _ _).const_mul _
+
+/-- The pairing of one coordinate with a linear combination of distinct coordinates. -/
+lemma integral_rd_mul_lin {N : ℕ} {ι : Type*} (s : Finset ι) (w : ι → ℝ) (e : ι → ℕ) (i0 : ι) (hi0 : i0 ∈ s)
+    (hinj : Set.InjOn e s) (hlt : ∀ i ∈ s, e i < N) :
+    ∫ ξ : Fin N → ℝ, rd ξ (e i0) * ∑ j ∈ s, w j * rd ξ (e j) ∂(stdPi N) = w i0 := by
+  classical
+  have h := integral_lin_mul_lin (N := N) s (fun i => if i = i0 then 1 else 0) w e hinj hlt
+  simpa [ite_mul, Finset.sum_ite_eq', hi0] using h
 /-- E[ξ_e F] = 0 when F does not depend on coordinate e. -/
 lemma integral_rd_mul_eq_zero_of_update {N : ℕ} (e : ℕ) {F : (Fin N → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hF : PseudoLipschitz F L p) (hinv : ∀ ξ (x : ℝ), F (updAt ξ e x) = F ξ) :
     ∫ ξ, rd ξ e * F ξ ∂(stdPi N) = 0 := by
   by_cases he : e < N
-  · obtain ⟨m, rfl⟩ : ∃ m, N = m + 1 := ⟨N - 1, by omega⟩
-    set j : Fin (m + 1) := ⟨e, he⟩ with hj
-    have hrd : ∀ ξ : Fin (m + 1) → ℝ, rd ξ e = ξ j := fun ξ => by simp [rd, he, hj]
+  · have hrd : ∀ ξ : Fin N → ℝ, rd ξ e = ξ ⟨e, he⟩ := fun ξ => by simp [rd, he]
     simp_rw [hrd]
-    rw [integral_stdPi_insertNth j (GenX.integrable_coord_mul_pl j hF)]
-    refine integral_eq_zero_of_ae (Filter.Eventually.of_forall fun y => ?_)
-    have hupd : ∀ t : ℝ, F (Fin.insertNth (α := fun _ => ℝ) j t y)
-        = F (Fin.insertNth (α := fun _ => ℝ) j 0 y) := fun t => by
-      rw [← hinv (Fin.insertNth (α := fun _ => ℝ) j 0 y) t]
-      congr 1
-      funext i
-      refine Fin.succAboveCases j ?_ (fun i' => ?_) i
-      · simp [updAt, hj]
-      · have : (j.succAbove i' : ℕ) ≠ e := fun h => Fin.succAbove_ne j i' (Fin.ext h)
-        simp [updAt, this]
-    simp only [Fin.insertNth_apply_same, hupd, Pi.zero_apply]
-    rw [integral_mul_const, integral_id_gaussianReal, zero_mul]
+    refine GenX.integral_coord_mul_eq_zero ⟨e, he⟩ hF fun ξ x => ?_
+    rw [← hinv ξ x]
+    congr 1
+    funext i
+    simp [updAt, Function.update_apply, Fin.ext_iff]
   · have : ∀ ξ : Fin N → ℝ, rd ξ e = 0 := fun ξ => by simp [rd, he]
     simp [this]
 

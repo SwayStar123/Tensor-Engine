@@ -5,7 +5,7 @@
    module (`cXi_orth0`, `rect_class_gs`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGS
 import TensorEngine.Proofs.Blocks.RectZdot.Factor
-import TensorEngine.Proofs.Blocks.RectZdot.Profile
+import TensorEngine.Proofs.Blocks.RectZdot.Gauss
 
 set_option linter.deprecated false
 
@@ -124,6 +124,19 @@ lemma eIdx_chan_injective {k : ℕ} (c : Fin D) :
   intro q q' h
   obtain ⟨h1, -, h3⟩ := eIdx_injective h
   exact Prod.ext (Fin.ext (Fin.ext_iff.1 (Fin.castLE_injective _ h3))) (Fin.ext h1)
+
+/-- E[ξ_(w; c, a) Ẑ_t(c)] for opposite uses w, t of k: the transposed channel Cholesky entry over √(dI w). -/
+lemma integral_rd_bGauss (hPL : BlockPL S) (hlab : LabInj S) {K k t w : ℕ} (hk : k < K) (ht : t < k)
+    (hto : OppUse S t k) (hw : w < k) (b : Fin (S.inD k)) (a : Fin (S.outD k)) :
+    ∫ ξ, rd ξ (eIdx w (S.chI k b) (S.chO k a)) * bGauss S K t (S.chI k b) ξ ∂(stdPi (K * (D * D)))
+      = (Real.sqrt (S.dI (S.mat k)))⁻¹ *
+        (if cls S.mat S.tr w = cls S.mat S.tr t then bChol S K (S.chO k a) t w else 0) := by
+  simp only [bGauss_eq_lin S hPL hlab hk ht hto b]
+  exact integral_rd_mul_lin (N := K * (D * D)) (Finset.univ : Finset (Fin (S.outD k) × Fin k))
+    (fun q => (Real.sqrt (S.dI (S.mat k)))⁻¹ *
+      if cls S.mat S.tr q.2 = cls S.mat S.tr t then bChol S K (S.chO k q.1) t q.2 else 0)
+    (fun q => eIdx q.2 (S.chI k b) (S.chO k q.1)) (a, ⟨w, hw⟩) (Finset.mem_univ _)
+    (fun q _ q' _ h => eIdx_chan_injective S _ h) (fun q _ => eIdx_lt (q.2.isLt.trans hk) _ _)
 
 /-- **The covariance of the Gaussian parts.** -/
 lemma integral_bGauss_mul (hPL : BlockPL S) (hlab : LabInj S) {K k t j : ℕ} (hk : k < K) (ht : t < k) (hj : j < k)

@@ -10,11 +10,12 @@
      uses with class-filtered Gaussian projection coefficients), `rect_zdot_bessel`, `rect_zdot_gia`, `rect_zdot_gia_all`;
    * `Gain`: `rect_zdot_gain`, the coherent gain κ² n_in (n_in / n_out) at fixed block sizes;
    * `Class`, `ClassGauss`: the class-normalised Gram-Schmidt recursion (`rect_zdot_class`, `rect_class_gs`);
-   * `Witness`, `Profile`, `TwoUses`: explicit programs attaining the bounds (`rect_zdot_witness`, `rect_zdot_profile`,
+   * `Gauss`, `FirstUse`: the Gaussian-row calculus and the rows of a first use of its class, used by the witnesses;
+   * `Witness`, `Profile`, `OppPair`: explicit programs attaining the bounds (`rect_zdot_witness`, `rect_zdot_profile`,
      `rect_zdot_two_uses`);
-   * `RayWit`, `RayWit2`, `RayWitBlock`, `RayTransfer`: arbitrary class sizes (`rect_ray_witness`, `class_ray_witness`,
+   * `RectRay`, `ClassRay`, `RayTransfer`: arbitrary class sizes (`rect_ray_witness`, `class_ray_witness`,
      `class_ray_witness_block`, `class_ray_transfer`), and `RayReal` (`class_ray_transfer_real`, real ratios). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Witness
-import TensorEngine.Proofs.Blocks.RectZdot.TwoUses
+import TensorEngine.Proofs.Blocks.RectZdot.OppPair
+import TensorEngine.Proofs.Blocks.RectZdot.ClassRay
 import TensorEngine.Proofs.Blocks.RectZdot.RayReal
-import TensorEngine.Proofs.Blocks.RectZdot.RayWitBlock

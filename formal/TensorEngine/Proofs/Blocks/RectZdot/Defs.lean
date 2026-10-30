@@ -8,7 +8,7 @@
    summed over the output channels (`cGram`: the class-normalised Gram, average over the outD k channels), its
    Gram-Schmidt recursion (`cChol`, `cDir`) and its Gaussians (`bGauss` the Gaussian part of channel b of t's output,
    `cXi` standardised by `cChol`). `bZdot` is the embedded row map's Ż term (`newG`) summed over the input channels;
-   `cZdotC` the class-level coefficient. Statements in `RectZdot.lean`. -/
+   `cZdotC` the class-level coefficient. Statements: see the index in `RectZdot.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Block
 

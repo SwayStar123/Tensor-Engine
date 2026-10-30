@@ -1,9 +1,12 @@
-/- The goal-3 witness on any class sizes (`class_ray_witness`): the dimension-class program `rayP` (W forward on 1, then
-   transposed on its output) at sizes n_c(N) / N → ρ_c. The weights `CIdx rayP n` are the entries of the single matrix U,
-   vector 0 is the hidden layer U 1/√n_1 and vector 1 is Uᵀ v0/√n_1, so the class-1 mean is the adjoint identity of
-   `rect_ray_witness` with the identity activation; its limit is ρ_0/ρ_1 · E[ξ²]. -/
-import TensorEngine.Proofs.Blocks.RectZdot.RayWit
+/- The class-level ray witness on any class sizes: the dimension-class program `rayP` (W forward on 1, then transposed on
+   its output) at sizes n_c(N) / N → ρ_c. The weights `CIdx rayP n` are the entries of the single matrix U, vector 0 is
+   the hidden layer U 1/√n_1 and vector 1 is Uᵀ v0/√n_1, so the class-1 mean is the adjoint identity of `rect_ray_witness`
+   with the identity activation; its limit is ρ_0/ρ_1 · E[ξ²] (`class_ray_witness`). At exact sizes n_c(N) = d_c N the
+   class average of the executed program converges to the block limit (`class_ray_transfer`) and to d_0 / d_1, and
+   limits in probability are unique, so the block limit is d_0 / d_1 (`class_ray_witness_block`). -/
+import TensorEngine.Proofs.Blocks.RectZdot.RectRay
 import TensorEngine.Proofs.Blocks.RectZdot.Ray
+import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 import TensorEngine.Proofs.Blocks.Iid
 import TensorEngine.Proofs.ElementwiseBasic
 
@@ -14,6 +17,21 @@ noncomputable section
 namespace TensorEngine.Blocks
 
 open Programs
+open Limits (PseudoLipschitz)
+
+/-- Two classes, one matrix W (class 1 → class 0), used forward on the constant 1 (vector 0 = W 1/√n_1,
+    class 0) and transposed on vector 0 (vector 1 = Wᵀ W 1/n_1, class 1). -/
+def rayP : CSpec where
+  C := 2
+  M := 1
+  rowC := fun _ => 0
+  colC := fun _ => 1
+  mat := fun _ => 0
+  tr := fun k => decide (k = 1)
+  σ := fun _ => 1
+  φ := fun k u => if k = 0 then 1 else if h : 0 < k then u ⟨0, h⟩ else 0
+
+instance : NeZero rayP.C := ⟨by simp [rayP]⟩
 
 /-- The matrix of `rayP` at class sizes n. -/
 def rayU (n : Fin rayP.C → ℕ) (W : CIdx rayP n → ℝ) : Fin (n 0) → Fin (n 1) → ℝ :=
@@ -68,7 +86,7 @@ lemma rayP_avg (n : Fin rayP.C → ℕ) (W : CIdx rayP n → ℝ) :
   simp only [hc, ite_true]
   exact rayP_vec1 n W j
 
-/-- **The goal-3 witness on any sizes** (`rayP`: W forward on 1, then transposed on its output). Exactly, the class-1
+/-- **The class-level ray witness** (`rayP`: W forward on 1, then transposed on its output). Exactly, the class-1
     mean of vector 1 is (n_0 / n_1) times the class-0 mean square of vector 0; for class sizes n_c(N) / N → ρ_c > 0 it
     converges in probability to ρ_0 / ρ_1. Its unbounded nonlinearity puts it outside `class_ray_transfer_real`. -/
 theorem class_ray_witness (n : ℕ → Fin rayP.C → ℕ) (ρ : Fin rayP.C → ℝ) (hρ : ∀ c, 0 < ρ c)
@@ -113,5 +131,35 @@ theorem class_ray_witness (n : ℕ → Fin rayP.C → ℕ) (ρ : Fin rayP.C → 
     calc cLaw rayP (n N) _ ≤ cLaw rayP (n N) (rayU (n N) ⁻¹' _) := measure_mono hsub
       _ ≤ ((cLaw rayP (n N)).map (rayU (n N))) _ := Measure.le_map_apply (measurable_rayU _).aemeasurable _
       _ = _ := by rw [cLaw_rayU]
+
+lemma rayP_lip : ∀ k, ∃ L : NNReal, LipschitzWith L (rayP.φ k) := by
+  intro k
+  by_cases hk : k = 0
+  · exact ⟨0, by simp [rayP, hk]⟩
+  · have hk' : 0 < k := Nat.pos_of_ne_zero hk
+    exact ⟨1, by simpa [rayP, hk, hk'] using LipschitzWith.eval (α := fun _ : Fin k => ℝ) (⟨0, hk'⟩ : Fin k)⟩
+
+/-- The limit object of `class_ray_transfer` for the witness: the block program of `rayP` at exact block sizes d has
+    the class-1 limit d_0 / d_1. -/
+theorem class_ray_witness_block (d : Fin rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D)
+    (hdD : ∀ c, d c ≤ D) :
+    blockLimit (toBlock rayP d hD hdD) 2 (classTest rayP d hdD 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1 := by
+  have hf : PseudoLipschitz (fun r : Fin 2 → ℝ => r 1) 1 1 := by
+    simpa using PLx.mono (pl_coord (1 : Fin 2)) (Nat.zero_le 1)
+  have h1 := class_ray_transfer rayP d hD hdD hd rayP_lip (fun N c => N * d c) id tendsto_id
+    (fun c => by
+      refine tendsto_const_nhds.congr' ?_
+      filter_upwards [eventually_gt_atTop 0] with N hN
+      simp [mul_comm])
+    2 1 (fun r => r 1) 1 hf
+  have h2 := (class_ray_witness (fun N c => N * d c) (fun c => (d c : ℝ)) (fun c => by exact_mod_cast hd c)
+    (fun c => by
+      refine tendsto_const_nhds.congr' ?_
+      filter_upwards [eventually_gt_atTop 0] with N hN
+      have : (N : ℝ) ≠ 0 := by exact_mod_cast hN.ne'
+      push_cast
+      field_simp)).2
+  exact prob_limit_unique (fun N => cLaw rayP (fun c => N * d c))
+    (fun N W => cAvg rayP (fun c => N * d c) W 2 1 (fun r => r 1)) h1 h2
 
 end TensorEngine.Blocks
