@@ -761,11 +761,21 @@ def _theta_features(U, v, act, thetas, betas):
     return feats
 
 
-def _assert_moving_dichotomy(before, after, predicted, what):
-    """Null side exact (every unit bitwise unchanged); moving side: at least a quarter of the units moves (about half
-    the rows of a one-sided activation are live at init)."""
+LIVE_REGION = {"relu": (0.0, math.inf), "relu6": (0.0, 6.0), "hardsigmoid": (-3.0, 3.0)}   # φ' ≠ 0 there; else on R
+
+
+def _live_fraction(act):
+    """Width-limit fraction of units a step can move: h ~ N(0, |ξ|²/d) at init, a unit is live iff φ'(h) ≠ 0."""
+    lo, hi = LIVE_REGION.get(act, (-math.inf, math.inf))
+    scale = math.sqrt(2 * float(XI @ XI) / D_IN)
+    return 0.5 * (math.erf(hi / scale) - math.erf(lo / scale))
+
+
+def _assert_moving_dichotomy(before, after, predicted, act, what):
+    """Null side exact (every unit bitwise unchanged); moving side: at least half the live fraction of the units
+    moves (the other half allows rows that cross a kink within the t steps)."""
     if predicted:
-        assert float(((after - before).abs() > MOVE_FLOOR).double().mean()) >= 0.25, what
+        assert float(((after - before).abs() > MOVE_FLOOR).double().mean()) >= _live_fraction(act) / 2, what
     else:
         assert torch.equal(after, before), what
 
@@ -778,8 +788,8 @@ def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
     """`adam_moving_event_iff` (`_slow` for tanh/sigmoid): step t+1 moves φ(h) iff θ_t ≠ 0 or (β₁ > 0 and an earlier
     θ_q ≠ 0); `adam_cumulative_moving_event_iff` (`_exp`, `_flat`, `_flat_left`): φ(h^t) ≠ φ(h^0) iff some θ_q ≠ 0,
     q < t. Executed at width n: the false side is exactly zero on every unit (zero first moments); the true side (a
-    positive-measure row set in the limit) must move a quarter of the units. Each check runs only where it is
-    proved: per step not for relu6/hardsigmoid (it can fail, `relu6_adam_moving_event_counterexample`); cumulative
+    positive-measure row set in the limit) must move half the live fraction of units. Each check runs only where
+    it is proved: per step not for relu6/hardsigmoid (it can fail, `relu6_adam_moving_event_counterexample`); cumulative
     for any β₂ except silu/gelu, which need β₂ > 0."""
     torch.set_num_threads(2)
     b1, b2 = betas
@@ -792,10 +802,10 @@ def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
             for t in range(len(thetas)):
                 if per_step:
                     step = thetas[t] != 0 or (b1 > 0 and any(q != 0 for q in thetas[:t]))
-                    _assert_moving_dichotomy(feats[t], feats[t + 1], step, ("step", seed, thetas, t + 1))
+                    _assert_moving_dichotomy(feats[t], feats[t + 1], step, act, ("step", seed, thetas, t + 1))
                 if cumulative:
                     _assert_moving_dichotomy(feats[0], feats[t + 1], any(q != 0 for q in thetas[:t + 1]),
-                                             ("cumulative", seed, thetas, t + 1))
+                                             act, ("cumulative", seed, thetas, t + 1))
 
 
 def test_engine_adam_rules_run_the_same_multistep_run():

@@ -22,7 +22,6 @@ the lr of the parameters owned by graph ops of primitive KIND (e.g. norm: the no
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import pickle
 import time
@@ -188,10 +187,11 @@ def main():
     assert not derivation.issues, derivation.issues
     rules = parameterize(derivation, ADAM)
     scaled = frozenset(op.param.name for op in traced.graph.ops if op.param is not None and op.kind == args.scale_op)
-    if args.scale_op is not None and (not scaled or len(lrs) != 1 or args.params != "engine"):
+    if args.scale_op is None:
+        if args.log2_mults != "0" or args.scale_width_exponent:
+            raise SystemExit("--log2-mults and --scale-width-exponent need --scale-op")
+    elif not scaled or len(lrs) != 1 or args.params != "engine":
         raise SystemExit("--scale-op needs a kind that owns parameters, one --log2-lrs value and --params engine")
-    if args.scale_op is None and (args.log2_mults != "0" or args.scale_width_exponent):
-        raise SystemExit("--log2-mults and --scale-width-exponent need --scale-op")
     sweep = [float(e) for e in args.log2_mults.split(",")] if scaled else [math.log2(lr) for lr in lrs]
 
     def run(w, x, s, param):
@@ -218,7 +218,6 @@ def main():
             seeds = " ".join("edge" if f is None else f"{f:.3f}" for f in fits)
             print(f"{w:<7} " + "  ".join(f"{v:7.4f}" for v in row) + f"   {fitted}   per seed: {seeds}"
                   f"   ({time.time() - t0:.0f}s)", flush=True)
-            print(f"raw {w} (rows: sweep, columns: seeds): {json.dumps(per_seed.round(5).tolist())}", flush=True)
 
 
 if __name__ == "__main__":

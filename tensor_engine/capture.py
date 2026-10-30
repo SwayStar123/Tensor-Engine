@@ -394,7 +394,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                                      f"(<G, U> >= {CAPTURE_DESCENT.value('lower')} |G|_F^2 / (|G|_F + eps)); "
                                      "connecting this descent to the residual tangent, its uniform share, cone "
                                      "geometry and order-one transport remain stated",
-                                     (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY))
+                                     (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY, NORMALISATION_FLOOR))
         out[name] = Capture(
             law, null, updates[name], own, population, persistence,
             depth_obligation, premises)

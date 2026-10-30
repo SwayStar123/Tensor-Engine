@@ -460,7 +460,7 @@ def test_persistence_and_depth_obligations():
     stack = derive_for(prenorm_mlp_stack(), MUON)
     repeated = {op.param.name for block in blocks(stack.graph).values() for op in block.ops if op.param is not None}
     assert repeated and all((c.depth is not None) == (name in repeated) for name, c in stack.capture.items())
-    assert all(c.depth.stated == (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY)
+    assert all(c.depth.stated == (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY, NORMALISATION_FLOOR)
                for name, c in stack.capture.items() if name in repeated)
     assert ORTHOGONAL_INPUT_CAPTURE in stack.stated
     from tensor_engine.model_zoo.models import deep_transformer
@@ -473,7 +473,7 @@ def test_persistence_and_depth_obligations():
     assert all("syntactic sharing" in tied.capture[name].depth.reason for name in shared)
     assert all("depth-varying values or Jacobian transport" in tied.capture[name].depth.reason for name in shared)
     assert all(untied.capture[name].depth.outcome is Outcome.CONDITIONAL for name in shared)
-    assert all(untied.capture[name].depth.stated == (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY) for name in shared)
+    assert all(untied.capture[name].depth.stated == (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY, NORMALISATION_FLOOR) for name in shared)
 
 
 def test_executed_shared_update_counterexample():
