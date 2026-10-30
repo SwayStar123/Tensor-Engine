@@ -43,7 +43,8 @@ class ScoreBias(Bias):
         stored = (rows, *dims)
         p = graph.params.get(param_name) if param_name else None
         if p is not None and p.out_dims != stored:
-            raise ValueError(f"score bias {name}: shared parameter {p.name!r} has shape {p.out_dims}, expected {stored}")
+            raise ValueError(f"score bias {name}: shared parameter {p.name!r} has shape {p.out_dims}, expected "
+                             f"{stored}")
         if p is None:
             p = graph._param(param_name or name, stored, zero_init=zero_init)
         return graph._op(ScoreBias.kind, (x,), x.dims, name, param=p,
@@ -75,7 +76,7 @@ class ScoreBias(Bias):
 
     def conformance_case(self):
         from ..validate import ConformanceCase
-        base = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
+        base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
         return ConformanceCase(conformance_graph, tol=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4),
                                                                    ("seeds", 3), ("base", base)))
 
@@ -84,9 +85,9 @@ def conformance_graph() -> Graph:
     """Causal attention whose scores get a random (bucket, head) table read at the buckets min(query - key, 3) (the
     masked pairs read none), the heads growing with width."""
     g = Graph()
-    vocab, d, classes = g.dim("vocab"), g.dim("d_model", width=1), g.dim("classes")
+    feats, d, classes = g.dim("feats"), g.dim("d_model", width=1), g.dim("classes")
     heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=4)
-    h = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "embed")     # dense: no repeated token ties two keys
     q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     index = [[min(query - key, 3) if key <= query else -1 for key in range(SEQ)] for query in range(SEQ)]

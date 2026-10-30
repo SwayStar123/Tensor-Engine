@@ -82,7 +82,7 @@ class Softmax(Primitive):
         return grads, centered
 
     def visible_keys(self, op):
-        return KeyRestriction(op.attrs["keys"], ZERO)     # its probabilities are spread over these (an attend sums them)
+        return KeyRestriction(op.attrs["keys"], ZERO)     # its weights are spread over these (an attend sums them)
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
