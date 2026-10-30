@@ -382,17 +382,17 @@ def proxy_lr(rows, arch, arm="engine", gauge="mup"):
 
 
 def qualifying_transfers(rows):
-    """Exploratory step 5: the best-point runs of (b) and (c), per gauge, whose 3-seed test mean is within the larger
-    3-seed range of (a)'s (one-sided)."""
+    """Exploratory step 5: the best-point runs of (b) and (c), per gauge, whose 3-seed val mean
+    (val selects every constant) is within the larger 3-seed range of (a)'s (one-sided)."""
     qualifying = []
     for gauge in ("mup", "unit"):
         runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek" and row.get("gauge") == gauge]
-        own = [analyze.measured_loss(row, "test_loss") for row in runs if row.get("transfer_source") == "own"]
+        own = [analyze.measured_loss(row, "val_loss") for row in runs if row.get("transfer_source") == "own"]
         if len(own) != 3:
             continue
         for source in ("llama-zero", "llama-retuned"):
             point = analyze.best_point([row for row in runs if row.get("transfer_source") == source])
-            losses = [analyze.measured_loss(row, "test_loss") for row in point]
+            losses = [analyze.measured_loss(row, "val_loss") for row in point]
             if len(losses) == 3 and analyze.within_seed_noise(losses, own, one_sided=True):
                 qualifying.append(point)
     return qualifying

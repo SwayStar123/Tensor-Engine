@@ -145,12 +145,12 @@ def _x(gauge, source, seed, lr, val, test):
     }
 
 
-def _transfer_rows(gap, gauges=("mup", "unit"), val=1.0):
-    rows = []
+def _transfer_rows(gap, gauges=("mup", "unit")):
+    rows = []    # the qualification gap is in val loss; test loss is None, so a test-based criterion would see only divergence
     for gauge in ("mup", "unit"):
         for seed, loss in enumerate((1.0, 1.1, 0.9), 1):
-            rows.append(_x(gauge, "own", seed, -8.0, loss, loss))
-            rows.append(_x(gauge, "llama-zero", seed, -8.0, val, loss + (gap if gauge in gauges else 1.0)))
+            rows.append(_x(gauge, "own", seed, -8.0, loss, None))
+            rows.append(_x(gauge, "llama-zero", seed, -8.0, loss + (gap if gauge in gauges else 1.0), None))
     return rows
 
 
@@ -162,17 +162,17 @@ def test_xtarget_criterion_both_ways():
 def test_diverged_selection_inputs_count_as_infinite_loss():
     rows = [{"name": f"r{lr}", "log2_lr": lr, "val_loss": loss} for lr, loss in ((-9, None), (-8, 2.0), (-7, 1.0))]
     assert analyze.best_lr(rows) == -7
-    assert not sweep.qualifying_transfers([{**row, "test_loss": None} if row["transfer_source"] == "llama-zero" else row for row in _transfer_rows(0.1)])
-    assert sweep.qualifying_transfers([{**row, "test_loss": None} if row["transfer_source"] == "own" and row["seed"] == 1 else row for row in _transfer_rows(0.5)])
+    assert not sweep.qualifying_transfers([{**row, "val_loss": None} if row["transfer_source"] == "llama-zero" and row["seed"] == 2 else row for row in _transfer_rows(0.1)])
+    assert sweep.qualifying_transfers([{**row, "val_loss": None} if row["transfer_source"] == "own" and row["seed"] == 1 else row for row in _transfer_rows(0.5)])
 
 
 def test_retuned_transfer_qualifies_only_at_its_seed_1_val_best_point():
     own = [row for row in _transfer_rows(1.0) if row["transfer_source"] == "own"]
-    grid = [_x("mup", "llama-retuned", 1, lr, 2.0 + abs(lr + 9), 5.0) for lr in (-10.0, -9.5, -9.0, -8.5, -8.0)]
-    seeds = [_x("mup", "llama-retuned", seed, -9.0, 2.0, 5.0) for seed in (2, 3)]
-    off_best = [_x("mup", "llama-retuned", seed, -8.0, 9.0, 1.0) for seed in (2, 3)]    # 3 seeds within noise, not the best point
+    grid = [_x("mup", "llama-retuned", 1, lr, 2.0 + abs(lr + 9), 1.0) for lr in (-10.0, -9.5, -9.0, -8.5, -8.0)]
+    seeds = [_x("mup", "llama-retuned", seed, -9.0, 2.0, 1.0) for seed in (2, 3)]
+    off_best = [_x("mup", "llama-retuned", seed, -8.0, 1.0, 9.0) for seed in (2, 3)]    # 3 seeds within noise, not the best point
     assert not sweep.qualifying_transfers(own + grid + seeds + off_best)
-    good = [{**row, "test_loss": 1.0} if row["log2_lr"] == -9.0 else row for row in grid + seeds]
+    good = [{**row, "val_loss": 1.0} if row["log2_lr"] == -9.0 else row for row in grid + seeds]
     assert [[row["name"] for row in point] for point in sweep.qualifying_transfers(own + good)] == [
         ["mup-llama-retuned--9.0-s1", "mup-llama-retuned--9.0-s2", "mup-llama-retuned--9.0-s3"]
     ]
@@ -200,12 +200,15 @@ def test_xtarget_is_one_run_in_the_only_qualifying_gauge(tmp_path):
 
 
 def test_xtarget_selects_the_qualifying_pair_by_val_not_test(tmp_path):
-    rows = _transfer_rows(0.1, val=1.5)
-    rows = [{**row, "test_loss": row["test_loss"] - 0.05} if row["gauge"] == "mup" and row["transfer_source"] == "llama-zero" else row for row in rows]
-    rows = [{**row, "val_loss": 1.2} if row["gauge"] == "unit" and row["transfer_source"] == "llama-zero" else row for row in rows]
-    assert len(sweep.qualifying_transfers(rows)) == 2
+    rows = []
+    for row in _transfer_rows(0.1):
+        if row["transfer_source"] == "llama-zero":
+            val_gap, test = (0.15, 0.5) if row["gauge"] == "mup" else (0.05, 5.0)
+            row = {**row, "val_loss": row["val_loss"] - 0.1 + val_gap, "test_loss": test}
+        rows.append(row)
+    assert len(sweep.qualifying_transfers(rows)) == 2    # unit's test loss is far outside noise, yet it qualifies on val
     (run,) = _xtarget(tmp_path, rows)
-    assert run["gauge"] == "unit"    # mup has the lower test mean, unit the lower val mean
+    assert run["gauge"] == "unit"    # mup has the lower test loss, unit the lower val mean
 
 
 def test_xtarget_refuses_when_no_transfer_qualifies(tmp_path):
