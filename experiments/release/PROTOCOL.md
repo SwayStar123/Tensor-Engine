@@ -350,8 +350,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 
 6. **Stage 1b** (if 1a passes, except 1a.1's logit rows, which fail by construction until the change-log decision
    below): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it reruns the preflight with
-   `--gpu` on every rank first), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and the
-   2-node requeue job (two or three 20-min slices, ≤ 8 GPU-h).
+   `--gpu` on every rank first), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then
+   the 2-node requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
 
    ```bash
    bash experiments/release/slurm/stage1b.sh
@@ -368,8 +368,12 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
 8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h; ≥ 1.1 days on 32
-   GPUs: phases run in sequence, each as long as its longest run, ≈ 7 h for the targets). `advance.sh` submits one phase at a time and a 10-min follow-up job that submits the next, until the
-   ladder finishes or a run fails (it then writes `$RELEASE_ROOT/advance/STOPPED`).
+   GPUs: phases run in sequence, each as long as its longest run, ≈ 7 h for the targets). `advance.sh` submits one
+   phase at a time (one array per node count, together ≤ 8 nodes) and a 10-min follow-up job that submits the next.
+   A diverged run is a result (loss ∞). The ladder stops, writing the reason to `$RELEASE_ROOT/advance/STOPPED`, when
+   a run crashes, a run is missing after its phase ends, or a curve has only diverged runs. After fixing the cause
+   (for a crashed run, delete `$RELEASE_ROOT/runs/<name>`), `bash experiments/release/slurm/stage2.sh --retry`
+   (`stage3.sh --retry`) resubmits the phase's missing runs.
 
    ```bash
    bash experiments/release/slurm/stage2.sh
@@ -446,3 +450,6 @@ test pins the same at smaller vocab / seq / widths):
   Options: (a) gate the logits' change since init, RMS(logits_t − logits_0), which Table 3 makes Θ(1), instead of
   the logits themselves; (b) zero-init the output layer in both arms (TP5's recommendation; an arm change).
   Recommendation: (a).
+- 2026-10-30: implementation of the grid rules, as written above: a diverged run is loss = ∞ and never the minimum, so
+  it neither stops the ladder nor triggers an edge extension; whether a curve extends is decided from its 7 grid
+  points, so it extends at most once (the code had re-decided from the extended curve).
