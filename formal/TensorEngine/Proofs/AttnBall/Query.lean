@@ -509,6 +509,23 @@ theorem integral_meanSquare_gaussian {d : ℕ} (hd : 0 < d) (v : NNReal) :
   have : (d : ℝ) ≠ 0 := by exact_mod_cast hd.ne'
   field_simp
 
+/-- An iid centred Gaussian row with v > 0 is almost surely nonzero. -/
+theorem ae_ne_zero_gaussian {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < v) :
+    ∀ᵐ z ∂(Measure.pi fun _ : Fin d => gaussianReal 0 v), z ≠ 0 := by
+  have hnull : (Measure.pi fun _ : Fin d => gaussianReal 0 v) {z | z = 0} = 0 := by
+    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
+    rw [Measure.pi_singleton]
+    have hn : (gaussianReal 0 v) {0} = 0 :=
+      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hv)) 0
+    simp [hn, hd.ne']
+  rw [ae_iff]
+  simpa only [not_ne_iff] using hnull
+
+theorem sum_sq_pos {d : ℕ} {q : Fin d → ℝ} (hq : q ≠ 0) : 0 < ∑ i, q i ^ 2 := by
+  obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
+  exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
+    (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+
 /-- For a Gaussian query, E[C / (ms(q) + eps)] >= C / (v + eps) (Jensen through the tangent line of 1/x). -/
 theorem inv_meanSquare_lower {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < v) (eps C : ℝ) (heps : 0 ≤ eps)
     (hC : 0 ≤ C) :
@@ -518,15 +535,7 @@ theorem inv_meanSquare_lower {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < v) (e
   set a : ℝ := v + eps
   have ha : 0 < a := by positivity
   obtain ⟨hint, hmean⟩ := integral_meanSquare_gaussian hd v
-  have hnull : μ {z | z = 0} = 0 := by
-    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
-    rw [Measure.pi_singleton]
-    have hn : (gaussianReal 0 v) {0} = 0 :=
-      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hv)) 0
-    simp [hn, hd.ne']
-  have hae : ∀ᵐ z ∂μ, z ≠ 0 := by
-    rw [ae_iff]
-    simpa only [not_ne_iff] using hnull
+  have hae : ∀ᵐ z ∂μ, z ≠ 0 := ae_ne_zero_gaussian hd v hv
   set h : (Fin d → ℝ) → ℝ := fun q => C * (2 / a - (meanSquare d q + eps) / a ^ 2)
   have hh : Integrable h μ := ((integrable_const _).sub ((hint.add (integrable_const eps)).div_const _)).const_mul C
   have hint_h : ∫ q, h q ∂μ = C / a := by
@@ -544,10 +553,7 @@ theorem inv_meanSquare_lower {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < v) (e
     _ ≤ ∫⁻ q, ENNReal.ofReal (h q) ∂μ := ofReal_integral_le_lintegral hh
     _ ≤ ∫⁻ q, ENNReal.ofReal (C / (meanSquare d q + eps)) ∂μ := by
         refine lintegral_mono_ae (hae.mono fun q hq => ENNReal.ofReal_le_ofReal ?_)
-        have hpos : 0 < ∑ i, q i ^ 2 := by
-          obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
-          exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
-            (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+        have hpos : 0 < ∑ i, q i ^ 2 := sum_sq_pos hq
         have hx : 0 < meanSquare d q + eps := by
           rw [meanSquare_eq]
           have : (0 : ℝ) < d := by exact_mod_cast hd
@@ -811,15 +817,7 @@ theorem inv_sqrt_meanSquare_lower {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < 
   have hb : 0 < b := Real.sqrt_pos.2 ha
   have hbb : b * b = a := Real.mul_self_sqrt ha.le
   obtain ⟨hint, hmean⟩ := integral_meanSquare_gaussian hd v
-  have hnull : μ {z | z = 0} = 0 := by
-    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
-    rw [Measure.pi_singleton]
-    have hn : (gaussianReal 0 v) {0} = 0 :=
-      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hv)) 0
-    simp [hn, hd.ne']
-  have hae : ∀ᵐ z ∂μ, z ≠ 0 := by
-    rw [ae_iff]
-    simpa only [not_ne_iff] using hnull
+  have hae : ∀ᵐ z ∂μ, z ≠ 0 := ae_ne_zero_gaussian hd v hv
   set h : (Fin d → ℝ) → ℝ := fun q => C * (3 / (2 * b) - (meanSquare d q + eps) / (2 * (a * b)))
   have hI : Integrable (fun q => (meanSquare d q + eps) / (2 * (a * b))) μ :=
     (hint.add (integrable_const eps)).div_const _
@@ -837,10 +835,7 @@ theorem inv_sqrt_meanSquare_lower {d : ℕ} (hd : 0 < d) (v : NNReal) (hv : 0 < 
     _ ≤ ∫⁻ q, ENNReal.ofReal (h q) ∂μ := ofReal_integral_le_lintegral hh
     _ ≤ ∫⁻ q, ENNReal.ofReal (C / Real.sqrt (meanSquare d q + eps)) ∂μ := by
         refine lintegral_mono_ae (hae.mono fun q hq => ENNReal.ofReal_le_ofReal ?_)
-        have hpos : 0 < ∑ i, q i ^ 2 := by
-          obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
-          exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
-            (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+        have hpos : 0 < ∑ i, q i ^ 2 := sum_sq_pos hq
         have hx : 0 < meanSquare d q + eps := by
           rw [meanSquare_eq]
           have : (0 : ℝ) < d := by exact_mod_cast hd
@@ -1053,15 +1048,7 @@ theorem lintegral_inv_sumSq {d : ℕ} (hd : 3 ≤ d) (v : NNReal) (hv : 0 < v) :
     rw [div_eq_iff (by linarith : -(d : ℝ) + 2 ≠ 0)]
     ring
   -- assemble
-  have hnull : μ {z | z = 0} = 0 := by
-    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
-    rw [Measure.pi_singleton]
-    have hn : (gaussianReal 0 v) {0} = 0 :=
-      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hv)) 0
-    simp [hn, show d ≠ 0 by omega]
-  have hae : ∀ᵐ z ∂μ, z ≠ 0 := by
-    rw [ae_iff]
-    simpa only [not_ne_iff] using hnull
+  have hae : ∀ᵐ z ∂μ, z ≠ 0 := ae_ne_zero_gaussian (by omega) v hv
   have hmeas : AEMeasurable (Function.uncurry fun (q : Fin d → ℝ) (t : ℝ) =>
       ENNReal.ofReal (Real.exp (-(∑ c, q c ^ 2) * t))) (μ.prod (volume.restrict (Set.Ioi 0))) := by
     refine (ENNReal.measurable_ofReal.comp ?_).aemeasurable
@@ -1069,10 +1056,7 @@ theorem lintegral_inv_sumSq {d : ℕ} (hd : 3 ≤ d) (v : NNReal) (hv : 0 < v) :
       ((measurable_pi_apply c).comp measurable_fst).pow_const 2).neg.mul measurable_snd)
   calc ∫⁻ q, ENNReal.ofReal (1 / ∑ c, q c ^ 2) ∂μ
       = ∫⁻ q, (∫⁻ t in Set.Ioi 0, ENNReal.ofReal (Real.exp (-(∑ c, q c ^ 2) * t))) ∂μ := by
-        refine lintegral_congr_ae (hae.mono fun q hq => hlap _ ?_)
-        obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
-        exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
-          (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+        exact lintegral_congr_ae (hae.mono fun q hq => hlap _ (sum_sq_pos hq))
     _ = ∫⁻ t in Set.Ioi 0, ∫⁻ q, ENNReal.ofReal (Real.exp (-(∑ c, q c ^ 2) * t)) ∂μ :=
         lintegral_lintegral_swap hmeas
     _ = ∫⁻ t in Set.Ioi 0, ENNReal.ofReal ((1 + 2 * v * t) ^ a) := by
@@ -1121,15 +1105,7 @@ theorem query_backward_energy_upper {Ω : Type*} [MeasureSpace Ω] [IsProbabilit
     rw [lintegral_sq_lin hg (Q q k) _ hc0]
     exact ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left
       (queryMatrix_sq_le sigma f eps γk heps (scores eps f γq γk q k) k) hc0)
-  have hnull : μQ {z | z = 0} = 0 := by
-    rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
-    rw [Measure.pi_singleton]
-    have hn : (gaussianReal 0 vq) {0} = 0 :=
-      @measure_singleton _ _ _ (nullSingletonClass_gaussianReal (ne_of_gt hvq)) 0
-    simp [hn, hd0.ne']
-  have hae : ∀ᵐ z ∂μQ, z ≠ 0 := by
-    rw [ae_iff]
-    simpa only [not_ne_iff] using hnull
+  have hae : ∀ᵐ z ∂μQ, z ≠ 0 := ae_ne_zero_gaussian hd0 vq hvq
   have hmeasInv : Measurable fun q : Fin d → ℝ => ENNReal.ofReal (1 / ∑ c, q c ^ 2) :=
     ENNReal.measurable_ofReal.comp (measurable_const.div (Finset.measurable_sum _ fun c _ =>
       (measurable_pi_apply c).pow_const 2))
@@ -1143,10 +1119,7 @@ theorem query_backward_energy_upper {Ω : Type*} [MeasureSpace Ω] [IsProbabilit
         simp [μK, keyLaw]
     _ ≤ ∫⁻ q, ENNReal.ofReal (γq ^ 2 * C1 * d) * ENNReal.ofReal (1 / ∑ c, q c ^ 2) ∂μQ := by
         refine lintegral_mono_ae (hae.mono fun q hq => ?_)
-        have hpos : 0 < ∑ i, q i ^ 2 := by
-          obtain ⟨i, hi⟩ := Function.ne_iff.mp hq
-          exact lt_of_lt_of_le (sq_pos_of_ne_zero hi)
-            (Finset.single_le_sum (f := fun i => q i ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i))
+        have hpos : 0 < ∑ i, q i ^ 2 := sum_sq_pos hq
         rw [← ENNReal.ofReal_mul (by positivity)]
         refine ENNReal.ofReal_le_ofReal ?_
         have hms : meanSquare d q = (∑ i, q i ^ 2) / d := meanSquare_eq d q
