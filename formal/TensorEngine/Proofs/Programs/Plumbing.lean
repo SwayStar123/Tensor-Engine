@@ -180,10 +180,30 @@ lemma CvP.const (c : ℝ) : CvP μ (fun _ _ => c) c := by
   simp_rw [this, measure_empty]
   exact tendsto_const_nhds
 
+/-- LLN for iid samples: (1/n) Σ_i ψ(y i) → E ψ in probability under the product law (Chebyshev, ψ ∈ L²). -/
+lemma CvP.pi_mean {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilityMeasure ν] {ψ : X → ℝ}
+    (hψ : MemLp ψ 2 ν) :
+    CvP (fun n => Measure.pi fun _ : Fin n => ν) (fun n y => (∑ i, ψ (y i)) / n) (∫ x, ψ x ∂ν) := by
+  refine CvP.of_le (fun ε n => ENNReal.ofReal (Var[ψ; ν] / (n * ε ^ 2))) (fun ε hε => ?_) (fun ε hε => ?_)
+  · rw [← ENNReal.ofReal_zero]
+    refine ENNReal.tendsto_ofReal ?_
+    have : Tendsto (fun n : ℕ => Var[ψ; ν] / ε ^ 2 / (n : ℝ)) atTop (𝓝 0) :=
+      tendsto_const_div_atTop_nhds_zero_nat _
+    refine this.congr fun n => ?_
+    rw [div_div, mul_comm (ε ^ 2)]
+  · filter_upwards [eventually_gt_atTop 0] with n hn
+    exact lln_pi_gen ν hψ hn hε
+
 lemma CvP.congr {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hXY : ∀ n ω, X n ω = Y n ω) (h : CvP μ X c) :
     CvP μ Y c := by
   intro ε hε
   simpa [hXY] using h ε hε
+
+/-- Observables that agree almost surely (eventually in n) have the same limit in probability. -/
+lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop, ∀ᵐ ω ∂(μ n), X n ω = Y n ω)
+    (hX : CvP μ X c) : CvP μ Y c := fun ε hε =>
+  (hX ε hε).congr' (h.mono fun n hn => measure_congr (Filter.eventuallyEq_set.2
+    (hn.mono fun ω hω => by simp only [Set.mem_ofPred_eq, hω])))
 
 lemma CvP.congr_lim {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hcd : c = d) (h : CvP μ X c) : CvP μ X d :=
   hcd ▸ h
@@ -256,6 +276,28 @@ lemma CvP.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' 
   have := Measure.le_map_apply (μ := μ' n) (hf n).aemeasurable {ω | ε ≤ |X n ω - c|}
   rw [hmap n] at this
   exact this
+
+/-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
+lemma CvP.false_of_cover [∀ n, IsProbabilityMeasure (μ n)] {A B : ∀ n, Set (Ω n)}
+    (hA : Tendsto (fun n => μ n (A n)) atTop (𝓝 0)) (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0))
+    (hcov : ∀ n ω, ω ∈ A n ∨ ω ∈ B n) : False := by
+  have hone : ∀ n, 1 ≤ μ n (A n) + μ n (B n) := fun n =>
+    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
+      _ ≤ μ n (A n ∪ B n) := measure_mono fun ω _ => hcov n ω
+      _ ≤ _ := measure_union_le _ _
+  have := ge_of_tendsto (hA.add hB) (Eventually.of_forall hone)
+  simp at this
+
+/-- A limit in probability of nonnegative variables is nonnegative. -/
+lemma CvP.nonneg [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → ℝ} {a : ℝ} (h : CvP μ X a)
+    (hX : ∀ n ω, 0 ≤ X n ω) : 0 ≤ a := by
+  by_contra ha
+  rw [not_le] at ha
+  refine CvP.false_of_cover (A := fun n => {ω | -a / 2 ≤ |X n ω - a|}) (B := fun _ => ∅)
+    (h _ (by linarith)) (by simp) fun n ω => Or.inl ?_
+  show -a / 2 ≤ |X n ω - a|
+  rw [abs_of_nonneg (by linarith [hX n ω])]
+  linarith [hX n ω]
 
 end CvP
 

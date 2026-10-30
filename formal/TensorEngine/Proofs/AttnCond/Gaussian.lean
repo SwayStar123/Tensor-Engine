@@ -101,7 +101,6 @@ theorem contract_init_forward_gaussian {X : Type*} [MeasurableSpace X] (μX : Me
             (fun t c => Ops.linear kk z.2.2 (inp z.1 t) c) i j) ^ 2
           ∂(μX.prod ((Limits.weightLaw d n).prod (Limits.weightLaw d n)))
         = factor ^ 2 * ((d : ℝ) * (kq ^ 2 * kk ^ 2 * ∫ x, (∑ l, inp x i l ^ 2) * ∑ l, inp x j l ^ 2 ∂μX)) := by
-  have : IsProbabilityMeasure (Limits.weightLaw d n) := by unfold Limits.weightLaw; infer_instance
   have hlin : ∀ (k0 : ℝ) (t : Fin T) (c : Fin d),
       Measurable fun z : X × (Fin d → Fin n → ℝ) => Ops.linear k0 z.2 (inp z.1 t) c := by
     intro k0 t c
@@ -209,7 +208,6 @@ theorem contract_gaussian_rows_not_independent (T n d : ℕ) (kq kk : ℝ) (u : 
   set α : ℝ := ∑ l, u i l ^ 2 with hα
   set β : ℝ := ∑ l, u j l ^ 2 with hβ
   set μ := (gaussianReal 0 1).prod ((Limits.weightLaw d n).prod (Limits.weightLaw d n)) with hμ
-  have : IsProbabilityMeasure (Limits.weightLaw d n) := by unfold Limits.weightLaw; infer_instance
   have h2 : ∫ ξ : ℝ, ξ ^ 2 ∂(gaussianReal 0 1) = 1 := by
     have := integral_sq_gaussianReal_zero 1
     simpa using this

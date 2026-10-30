@@ -123,18 +123,8 @@ lemma memLp_two_of_pl {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ
 
 /-- LLN for the rows: (1/n) Σ_i f(E i) → E f(ξ) in probability, f pseudo-Lipschitz. -/
 lemma lln_rows {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) :
-    CvP (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) := by
-  refine CvP.of_le (fun ε n => ENNReal.ofReal (Var[f; stdPi k] / (n * ε ^ 2))) (fun ε hε => ?_)
-    (fun ε hε => ?_)
-  · rw [← ENNReal.ofReal_zero]
-    refine ENNReal.tendsto_ofReal ?_
-    have : Tendsto (fun n : ℕ => Var[f; stdPi k] / ε ^ 2 / (n : ℝ)) atTop (𝓝 0) :=
-      tendsto_const_div_atTop_nhds_zero_nat _
-    refine this.congr fun n => ?_
-    rw [div_div, mul_comm (ε ^ 2)]
-  · filter_upwards [eventually_gt_atTop 0] with n hn
-    rw [weightLaw_eq_pi]
-    exact lln_pi_gen (stdPi k) (memLp_two_of_pl hf) hn hε
+    CvP (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) :=
+  CvP.pi_mean (stdPi k) (memLp_two_of_pl hf)
 
 /-- **LLN with a random coefficient matrix.** If C n E → Cs entrywise in probability, then
     (1/n) Σ_i ψ(C (E i)) → E ψ(Cs ξ), ξ ~ N(0, I_k), for pseudo-Lipschitz ψ. -/

@@ -19,6 +19,10 @@ namespace TensorEngine.Programs.GenX
 def netLawD (d n : ℕ) : Measure ((Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) :=
   (Limits.weightLaw n d).prod ((Limits.weightLaw n n).prod (stdPi n))
 
+instance (d n : ℕ) : IsProbabilityMeasure (netLawD d n) := by
+  unfold netLawD
+  infer_instance
+
 /-- The network read from distinct blocks: U's column j from block `wU j`, W = block w₀, v from block wv. -/
 def blockNetworkD {M n d : ℕ} (Ws : Idx M n → ℝ) (w₀ wv : Fin M) (wU : Fin d → Fin M) :
     (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) :=
@@ -120,8 +124,7 @@ lemma selD_disjoint (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv
 theorem matsLaw_map_blockNetworkD (hU : Function.Injective wU) (h0 : ∀ j, wU j ≠ w₀) (hv : ∀ j, wU j ≠ wv)
     (h0v : w₀ ≠ wv) : (matsLaw M n).map (fun Ws => blockNetworkD Ws w₀ wv wU) = netLawD d n := by
   rcases Nat.eq_zero_or_pos n with rfl | hn
-  · have : IsProbabilityMeasure (netLawD d 0) := by unfold netLawD Limits.weightLaw; infer_instance
-    exact probMeasure_eq_of_subsingleton _ _
+  · exact probMeasure_eq_of_subsingleton _ _
   have hsum := Blocks.map_sel_sum_var (selD w₀ wv wU) (selD_card hn) (selD_disjoint hU h0 hv h0v)
   have e : (fun Ws => blockNetworkD Ws w₀ wv wU) =
       shapeD ∘ fun (x : Idx M n → ℝ) k => (∑ a ∈ selD w₀ wv wU k, x a) / Real.sqrt (selD w₀ wv wU k).card := by

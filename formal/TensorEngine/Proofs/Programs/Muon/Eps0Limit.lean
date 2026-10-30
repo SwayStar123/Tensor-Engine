@@ -3,7 +3,7 @@
    gradient ℓ' = id (target 0), so f*_0 = 0 and the limit gradient vanishes (τ*_0 = 0).
 
    * `muon_eps0_degenerate_no_limit` (A2): τ*_0 = 0; the executed output after one step has no limit in
-     probability at ε0 = 0 (A1: it is f_0 − λ s sign f_0 √(VH), the sign of an O(n^-1/2) fluctuation, odd under
+     probability at ε0 = 0 (A1: it is f_0 − λ s sign f_0 √(VH), odd under
      v ↦ −v, so a limit would be 0, but |f_1 − f_0| → |λ| s); for every ε0 > 0 it tends to 0;
    * `muon_eps0_degenerate_undetermined` (A3): ℓ' ↦ any ℓ'' with ℓ''(0) = 0 does not change the limit row maps
      (every read of ℓ' is at f*_0 = 0), whatever the normalisation nz, while the executed limits for ℓ'' = |·| and
@@ -15,16 +15,6 @@ import TensorEngine.Proofs.Programs.Muon.TauPos
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
 noncomputable section
-
-namespace TensorEngine.Programs
-
-/-- Observables that agree almost surely (eventually in n) have the same limit in probability. -/
-lemma CvP.congr_ae {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {X Y : ∀ n, Ω n → ℝ}
-    {c : ℝ} (h : ∀ᶠ n in atTop, ∀ᵐ ω ∂(μ n), X n ω = Y n ω) (hX : CvP μ X c) : CvP μ Y c := fun ε hε =>
-  (hX ε hε).congr' (h.mono fun n hn => measure_congr (Filter.eventuallyEq_set.2
-    (hn.mono fun ω hω => by simp only [Set.mem_ofPred_eq, hω])))
-
-end TensorEngine.Programs
 
 namespace TensorEngine.Programs.GenX.Muon
 

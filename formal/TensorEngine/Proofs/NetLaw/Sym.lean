@@ -28,16 +28,6 @@ section Cvp
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
   {X : ∀ n, Ω n → ℝ}
 
-/-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
-lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)} (hA : Tendsto (fun n => μ n (A n)) atTop (𝓝 0))
-    (hB : Tendsto (fun n => μ n (B n)) atTop (𝓝 0)) (hcov : ∀ n ω, ω ∈ A n ∨ ω ∈ B n) : False := by
-  have hone : ∀ n, 1 ≤ μ n (A n) + μ n (B n) := fun n =>
-    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
-      _ ≤ μ n (A n ∪ B n) := measure_mono fun ω _ => hcov n ω
-      _ ≤ _ := measure_union_le _ _
-  have := ge_of_tendsto (hA.add hB) (Eventually.of_forall hone)
-  simp at this
-
 /-- **P2.** Limits in probability are unique. -/
 lemma CvP.unique {c d : ℝ} (hc : CvP μ X c) (hd : CvP μ X d) : c = d := by
   by_contra hne
@@ -78,14 +68,6 @@ namespace TensorEngine.Programs.GenX
 section Law
 
 variable {d n : ℕ}
-
-instance (m k : ℕ) : IsProbabilityMeasure (Limits.weightLaw m k) := by
-  unfold Limits.weightLaw
-  infer_instance
-
-instance (d n : ℕ) : IsProbabilityMeasure (netLawD d n) := by
-  unfold netLawD
-  infer_instance
 
 /-- **P1.** Flipping the sign of the readout v preserves the iid network law. -/
 lemma netLawD_flipV (d n : ℕ) :
@@ -188,19 +170,8 @@ lemma memLp_sq_gaussian : MemLp (fun x : ℝ => x ^ 2) 2 (gaussianReal 0 1) := b
 lemma integral_sq_gaussian : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
   simpa using integral_sq_gaussianReal_zero 1
 
-lemma cvp_sq_stdPi : CvP (fun n => stdPi n) (fun n v => (∑ i, v i ^ 2) / n) 1 := by
-  refine CvP.of_le (fun ε n => ENNReal.ofReal (Var[fun x : ℝ => x ^ 2; gaussianReal 0 1] / (n * ε ^ 2)))
-    (fun ε hε => ?_) (fun ε hε => ?_)
-  · rw [← ENNReal.ofReal_zero]
-    refine ENNReal.tendsto_ofReal ?_
-    have : Tendsto (fun n : ℕ => Var[fun x : ℝ => x ^ 2; gaussianReal 0 1] / ε ^ 2 / (n : ℝ)) atTop (𝓝 0) :=
-      tendsto_const_div_atTop_nhds_zero_nat _
-    refine this.congr fun n => ?_
-    rw [div_div, mul_comm (ε ^ 2)]
-  · filter_upwards [eventually_gt_atTop 0] with n hn
-    have h := lln_pi_gen (gaussianReal 0 1) memLp_sq_gaussian hn hε
-    rw [integral_sq_gaussian] at h
-    exact h
+lemma cvp_sq_stdPi : CvP (fun n => stdPi n) (fun n v => (∑ i, v i ^ 2) / n) 1 :=
+  (CvP.pi_mean (gaussianReal 0 1) memLp_sq_gaussian).congr_lim integral_sq_gaussian
 
 lemma pl_sq_coord {k : ℕ} (j : Fin k) : Limits.PseudoLipschitz (fun u : Fin k → ℝ => u j ^ 2) 1 1 := by
   intro u u'

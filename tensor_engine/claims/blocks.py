@@ -1449,7 +1449,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.head_hasDerivAt", "Blocks.head_adj", "Blocks.adjointA", "Blocks.adjointE",
     "Blocks.rows_gauss", "Blocks.map_rows_eq", "Blocks.gram_chol", "Blocks.integral_mulVec_stdG", "Blocks.gaussInt_tendsto",
     "Blocks.cond_rows", "Blocks.cond_rows_limit", "Blocks.gramX_cvp", "Blocks.cholX_cvp", "Blocks.chol_idG",
-    "Blocks.CvP.comp_pi", "Blocks.CvP.comp_within", "Blocks.CvP.nonneg", "Blocks.rg_joint_law", "Blocks.rg_rows",
+    "Blocks.CvP.comp_pi", "Blocks.CvP.comp_within", "Programs.CvP.nonneg", "Blocks.rg_joint_law", "Blocks.rg_rows",
     "Blocks.rg_qkv", "Blocks.rg_block_integral", "Blocks.rg_block_limit", "Blocks.rg_block_limit_gauss",
     "Blocks.rg_kernel_limit", "Blocks.rg_y", "Blocks.oF_maskO", "Blocks.ro_joint_law", "Blocks.ro_rows",
     "Blocks.condX_oFX", "Blocks.ro_block_integral", "Blocks.gramO_cvp", "Blocks.Ko_posSemidef", "Blocks.kronK_posSemidef",

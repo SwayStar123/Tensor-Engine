@@ -154,7 +154,7 @@ namespace TensorEngine
 #print axioms Blocks.chol_idG
 #print axioms Blocks.CvP.comp_pi
 #print axioms Blocks.CvP.comp_within
-#print axioms Blocks.CvP.nonneg
+#print axioms Programs.CvP.nonneg
 #print axioms Blocks.rg_joint_law
 #print axioms Blocks.rg_rows
 #print axioms Blocks.rg_qkv
