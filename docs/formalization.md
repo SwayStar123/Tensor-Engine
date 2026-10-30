@@ -558,7 +558,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     E[1_E ⟨x_l, b_l⟩] = 0, and HDEPTH, the one hypothesis on the trained network: E[1_E ms(Σ_(l<j) dB_(l,P))] ≤
     κ Σ_(l<j) E[1_E ms dB_(l,P)] for the blocks' propagated changes (κ = 1 orthogonal; 1 + ρL equicorrelated with ρ = O(1/L));
     not implied by the rest (without it the Gronwall factor is exp(O(L)));
-  - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: the stream and its change bounded uniformly over all blocks l ≤ L;
+  - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: `ChangeR` at the evaluation's `stream` / `res` entries of the
+    max over blocks l ≤ L of E[1_E ms x_l] and E[1_E ms s_l] (`qStream`, dominating both tensors' quantities);
   - witnesses on a ray where width AND depth grow (n = m = L = ⌈N⌉ + 1, ε = 1): both α (HORTH by a measure-preserving sign
     flip of each block's second matrix; HDEPTH with κ = 1 for zero changes) with zero history, and α = 1 with a nonzero
     (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).

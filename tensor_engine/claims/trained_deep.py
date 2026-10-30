@@ -24,6 +24,7 @@ from .core import Claim, claim_exports  # noqa: F401
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
                                  "TensorEngine.Proofs.TrainedDeep.Model",
+                                 "TensorEngine.Proofs.TrainedDeep.Uniform",
                                  "TensorEngine.Proofs.TrainedDeep.Witness6")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -40,6 +41,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.hist_adam_nonzero", "Rules.TrainedDeep.Witness.witness_one_hist",
     "Rules.TrainedDeep.Witness.adamDir_frozen", "Rules.TrainedDeep.uniform_of_ctrl",
     "Rules.TrainedDeep.prenorm_stream_uniform_one", "Rules.TrainedDeep.prenorm_stream_uniform_half",
+    "Rules.TrainedDeep.changeR_qStream", "Rules.TrainedDeep.q_le_qStream",
     # round 6
     "Rules.TrainedDeep.integral_ind_odd", "Rules.TrainedDeep.BSymAt.state", "Rules.TrainedDeep.BSymAt.dbW_fix",
     "Rules.TrainedDeep.BSymAt.dbW_flip", "Rules.TrainedDeep.BSymAt.dbG_fix", "Rules.TrainedDeep.BSymAt.b_flip",
@@ -218,28 +220,34 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
 )
 
 _UNIFORM_CONCL = """
-  ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N,
-    Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) (fun N ω => M.xs N ω l) N ≤ C ∧
-    Rules.TrainedDeep.EQT (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) (fun N ω => M.ss N ω l) N ≤ C"""
+  ∃ vs, Rules.EvaluatesTo 1 Rules.PreNorm.{ops} vs ∧ ∀ i ∈ [2, 7], ∃ v, vs[i]? = some v ∧
+    Rules.ChangeR A r (M.qStream (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) Lb) v"""
 
 _UNIFORM_TEXT = (
-    "The RESIDUAL STREAM alone, uniformly over depth (a corollary of the stream controls inside "
-    "`{main}`; the model's representative block reads the stream's quantities as averages over the blocks, this "
-    "gives them at EVERY block index): there is C >= 0 such that for all N >= 1 and every block index l <= L(N) the "
-    "truncated expected mean squares of the base-point stream x_l and of its accumulated change s_l (the total "
-    "change of the stream before block l, carried in the prop channel) are both at most C: the stream's forward "
-    "scale and accumulated change stay Theta(1) through the whole depth, not only on average. Same hypotheses and "
-    "scope as `{main}`{extra}. The RMS norms' quantities (the norm tensors of the evaluation, forward <= 1, "
-    "prop change <= (4/eps) times the stream's change) are the corresponding entries of `{main}`'s conclusion. "
-    "Not covered: the lower bound (the stream's scale attaining Theta(1)), the same exclusions as `{main}`.")
+    "The RESIDUAL STREAM alone, uniformly over depth (a corollary of the stream controls inside `{main}`; the "
+    "model's representative block reads the stream's quantities as averages over the blocks, this gives them at "
+    "EVERY block index). `qStream` takes, for each N, the largest over the block indices l <= L(N) of the truncated "
+    "expected mean squares E[1_E ms x_l] of the base-point stream (forward) and E[1_E ms s_l] of its accumulated "
+    "change (the total change of the stream before block l, in the prop channel; no shared or local change, as the "
+    "model's stream tensors): a maximum over block indices of expectations, not the expectation of a per-draw "
+    "maximum. It dominates the quantities of both stream tensors of the model's evaluation (`EvaluatesTo 1 "
+    "PreNorm.{ops}`, checked equal to the engine's): `stream` (tensor 2, the blocks' input, its average over l < L) "
+    "and `res` (tensor 7, the final stream x_L) (`q_le_qStream`). The statement: at each of these two entries v of the evaluation, "
+    "`ChangeR qStream v`, i.e. both maxima are at most C N^(2 e) with e the entry's forward and prop exponents "
+    "(both depth^0 width^0 in the evaluation), so the stream's forward scale and accumulated change stay Theta(1) "
+    "through the whole depth, not only on average. Same hypotheses and scope as `{main}`{extra}. The RMS norms' "
+    "quantities (forward <= 1, prop change <= (4/eps) times the stream's change) are the corresponding entries of "
+    "`{main}`'s conclusion. Not covered: the lower bound (the stream's scale attaining Theta(1)), a bound on the "
+    "expected maximum over blocks per draw, the same exclusions as `{main}`.")
 
 PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(
     name="prenorm_stream_uniform_alpha_one",
     used_by=("`rules.residual` / the stream loop of `solve.evaluate` on the pre-norm stack at alpha = 1: the stream's "
              "scale and accumulated change Theta(1) at every depth (the stream is stable), trained, no orthogonality"),
-    statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_one", extra=""),
+    statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_one", extra="", ops="ops"),
     terms=(),
-    lean_identity=_binders("", "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _UNIFORM_CONCL,
+    lean_identity=(_binders("", "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))")
+                   + _UNIFORM_CONCL.format(ops="ops")),
 )
 
 PRENORM_STREAM_UNIFORM_ALPHA_HALF = Claim(
@@ -248,10 +256,11 @@ PRENORM_STREAM_UNIFORM_ALPHA_HALF = Claim(
              "stream's scale and accumulated change Theta(1) at every depth, trained, under the depth-sum "
              "hypothesis"),
     statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_half",
-                                   extra=" (including `PNHalf0`: measurability, HORTH, HDEPTH)"),
+                                   extra=" (including `PNHalf0`: measurability, HORTH, HDEPTH)", ops="opsHalf"),
     terms=(),
     lean_identity=(_binders(" Rules.TrainedDeep.PNHalf0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) →" + _MEAS_HYPS,
-                            "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf") + _UNIFORM_CONCL),
+                            "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf")
+                   + _UNIFORM_CONCL.format(ops="opsHalf")),
 )
 
 _W = "Rules.TrainedDeep.Witness"
