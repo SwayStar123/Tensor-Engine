@@ -745,4 +745,81 @@ lemma avg_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWit
 
 end Averages
 
+/-! ### From the square matrices back to the class weights -/
+
+section Core
+
+variable (P : CSpec)
+
+lemma measurable_cvars (hφm : ∀ k, Measurable (P.φ k)) (n : Fin P.C → ℕ) :
+    ∀ (k : ℕ) (t : Fin k) (i : ℕ), Measurable (fun W : CIdx P n → ℝ => cvars P n W k t i) := by
+  intro k
+  induction k with
+  | zero => intro t; exact t.elim0
+  | succ k ih =>
+    intro t i
+    refine Fin.lastCases ?_ (fun t' => ?_) t
+    · simp only [cvars, Fin.snoc_last]
+      have hin : ∀ q : ℕ, Measurable (fun W : CIdx P n → ℝ => cInp P (cvars P n W k) q) := fun q => by
+        unfold cInp
+        refine measurable_const.mul ((hφm k).comp (measurable_pi_iff.2 fun t => ?_))
+        by_cases h : P.outC t = P.inC k
+        · simp only [h, ite_true]
+          exact ih t q
+        · simp only [h, ite_false]
+          exact measurable_const
+      unfold cNext
+      by_cases htr : P.tr k = true
+      · simp only [htr, ite_true]
+        by_cases hi : i < n (P.colC (P.mat k))
+        · simp only [hi, dite_true, Ops.linearT_apply]
+          refine Measurable.mul_const (Finset.measurable_sum _ fun p _ => ?_) _
+          exact (hin p).mul (measurable_pi_apply (show CIdx P n from ⟨P.mat k, p, ⟨i, hi⟩⟩))
+        · simp only [hi, dite_false]
+          exact measurable_const
+      · simp only [htr, ite_false, Bool.false_eq_true]
+        by_cases hi : i < n (P.rowC (P.mat k))
+        · simp only [hi, dite_true, Ops.linear_apply]
+          refine Measurable.mul_const (Finset.measurable_sum _ fun q _ => ?_) _
+          exact (measurable_pi_apply (show CIdx P n from ⟨P.mat k, ⟨i, hi⟩, q⟩)).mul (hin q)
+        · simp only [hi, dite_false]
+          exact measurable_const
+    · simp only [cvars, Fin.snoc_castSucc]
+      exact ih t' i
+
+lemma measurable_cAvg (hφm : ∀ k, Measurable (P.φ k)) (n : Fin P.C → ℕ) (K : ℕ) (c : Fin P.C)
+    {f : (Fin K → ℝ) → ℝ} (hf : Continuous f) : Measurable (fun W : CIdx P n → ℝ => cAvg P n W K c f) := by
+  unfold cAvg
+  refine (Finset.measurable_sum _ fun i _ => hf.measurable.comp (measurable_pi_iff.2 fun t => ?_)).div_const _
+  by_cases h : P.outC t = c
+  · simp only [h, ite_true]
+    exact measurable_cvars P hφm n K t i
+  · simp only [h, ite_false]
+    exact measurable_const
+
+variable {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
+  {μ : ℕ → ℕ} {n1 : ℕ → Fin P.C → ℕ} {ρ : Fin P.C → ℝ}
+
+include hD hdD in
+/-- **The transfer along the widths w, for the class sizes n1 ≤ μ d**: the class average converges in probability
+    to the block limit, in the class law. -/
+theorem ray_core (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+    (H : RaySetup P d μ n1 ρ) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : PseudoLipschitz f L 1)
+    (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun w => cLaw P (n1 w) {W | ε ≤ |cAvg P (n1 w) W K c f
+        - blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)|}) atTop (𝓝 0) := by
+  have hφm : ∀ k, Measurable (P.φ k) := fun k => by
+    obtain ⟨L, hL⟩ := hφ k
+    exact hL.continuous.measurable
+  refine (avg_close P d hD hdD hd hφ H K c f L hf ε hε).congr fun w => ?_
+  have hmeas : Measurable (cRestrict P (n1 w) (H.le1w w)) := measurable_pi_iff.2 fun x => measurable_pi_apply _
+  have hset : MeasurableSet {W : CIdx P (n1 w) → ℝ | ε ≤ |cAvg P (n1 w) W K c f
+      - blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)|} :=
+    measurableSet_le measurable_const (continuous_abs.measurable.comp
+      ((measurable_cAvg P hφm (n1 w) K c hf.continuous).sub measurable_const))
+  rw [← cLaw_restrict P (n1 w) (H.le1w w), Measure.map_apply hmeas hset]
+  rfl
+
+end Core
+
 end TensorEngine.Blocks
