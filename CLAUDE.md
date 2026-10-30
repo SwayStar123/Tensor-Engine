@@ -76,7 +76,10 @@ or stated, never filled in empirically. Results resting on an approximation say 
     asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
   - Local mode (own worktree on this PC) only for work that needs this machine, one heavy job at a time; reviewers
     and searches run `readonly`.
-  - `pool_send` for follow-ups, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.
+  - Keep one `ccpool watch` running under the Monitor tool while pool tasks exist (`py C:\Users\ASUS\ccpool\ccpool.py
+    watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
+    question: act on it. Never wait on or poll agents one by one.
+  - `pool_send` for follow-ups and answers, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.
   - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
     regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
     test claims: merge only on raw logs.
