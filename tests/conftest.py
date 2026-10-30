@@ -51,6 +51,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_rulecheck_differential_model.py::test_lean_rule_model_equals_rules_py",
     "test_tp_limit.py::test_the_particle_noise_test_flags_the_dropout_residue",
+    "test_tp_limit.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
     "test_tp_limit.py::test_the_particle_noise_level_at_005_is_not_several_times_nominal_at_a_boundary_row",
 ))
 
