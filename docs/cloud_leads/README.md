@@ -11,7 +11,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 19 | done (#43) |
 | 8 | start now (`lint()` is on master) |
 | 12, 13 | done; landing in 26 |
-| 14–17 | in progress |
+| 14 | done (#37); landing in train 5 |
+| 15–17 | in progress |
 | 18 | in progress (remove the lr-free research) |
 | 20 | test suite speed and memory; start now |
 | 21 | done; landing in 26 |
@@ -25,6 +26,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 29 | rule language 2: 4-channel Lean model, then port the remaining kinds; start now, merge train 4 when it lands |
 | 30 | superset of Modula: DUAL for tied parameters, manifold steepest descent, certificate exponents; start now |
 | 31 | tie the cited trained-network theorems to the rules they justify (P0.8.4 b); start now |
+| 32 | TP Master Theorem part 2 (#35's open items); from #35's head, merge master after train 4 |
+| 33 | the rectangular-class Z-dot theorem behind the fan_in / fan_out decomposition; start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
