@@ -840,15 +840,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Crossings are evaluated at the user's base constants. The results become lint checks.
       Pathwise effects (cloud task 17; findings 2026-10-29/30). Open:
       - seeded escape (`seeded`): block Jacobians (a nonlinearity, bias or norm between the factors breaks the bilinear
-        pair, so no zoo model has a `symmetric_pairs` finding); λ for Adam / sign / Muon (a noise statistic); the O(1)
-        projection of a rounding error onto the mode (shuffled predictions are anchored); p = 8 escapes 1.3 steps late;
-        sparse seeds (bf16 round-to-nearest storage); `expand` between the factors (not declared homogeneous);
+        pair, so no zoo model has a `symmetric_pairs` finding); λ for Adam / sign / Muon (a noise statistic); λ under
+        gradient-coupled L2, unequal 1-β₁ or lr·wd exponents of the two factors, and a fixed matrix inside a residual
+        block (rotated change not separated from stream feedback); the O(1) projection of a rounding error onto the mode
+        (shuffled predictions are anchored); `coupling` on a right factor dominated by its random init; sparse seeds
+        (bf16 round-to-nearest storage); `expand` between the factors (not declared homogeneous);
       - `adam_eps_above_noise` (fires when `first_update != 1`): decide whether its "finite-width noise" is the TP
         limit's sampling noise (then it stands) or rounding (then zero-init exact zeros carry none and it belongs to
         the `onset.cancelled` parameters);
       - compounding (`compounding`): the sign of v's bias and the noisy-accumulation onset need per-entry gradient SNR
         (task statistics; both branches reported); fused Adam kernel unmodelled; no error bound for the mean-field
-        ratchet / sum; loss-level tests of the ×2 overshoot near the stability edge and of the duration stall; move
+        ratchet / sum; the feedback of deviation-independent multipliers (Adam's stalled-low v: ×1.4-1.95 moves the linear edge to
+        m·f < 1 until frozen v rises), loss spikes at scale and the duration stall; move
         `Grid` onto task 16's `formats` when #41 lands;
       - width and divergence: the TP σ bound needs a forward-mode tangent of a `Series` and an iid-perturbed matrix
         kind (the tape is reverse-mode), and the r^-1/2 rate after init (item 5); widths ≥ 1024 at saturation;

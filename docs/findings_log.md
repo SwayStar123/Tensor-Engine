@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — Quantisation bias leaves a residual deviation, not an instability
+
+A stored round-to-nearest GD step on a quadratic at margin m = ηS/2 stalls (2mk < ½, deviation k in spacings) or
+keeps a period-2 oscillation (m·f ≥ 1 ⇔ k ≤ 1/(4(1-m))) within `compounding.residual_deviation` = 1/(4 min(m, 1-m))
+spacings, and contracts above it, because the quantisation factor f falls to 1 as the deviation grows. The ×2
+overshoot therefore gives a loss floor growing as (1-m)^-2, never a blow-up (torch bf16 and fp32 SGD, exact). Exact
+ties (power-of-two sign steps) are unbiased on the first step, then settle to round-half-even: a stall at r = ½
+(torch bf16 at lr 2^-12: 0.988 then 0.789, as predicted).
+
 ## 2026-10-30 — Round-to-nearest biases structured steps by round(r)/r; noise dithers the accumulation stall
 
 A stored add of a structured increment δ moves by δ rounded to the spacing of its binade: the effective-lr factor is
@@ -61,15 +70,17 @@ larger steps" premise holds only for those two narrow cases. `experiments/compou
 ## 2026-10-29 — Rounding-seeded escape follows ln(c/s)/λ on the shipped path
 
 `GraphModel` + `EngineOptimizer` (SGD, heavy ball) from a symmetric rank-1 saddle whose copies `seeded.symmetric_pairs`
-finds (`experiments/seeded_escape_shipped.py`, 10 seeds, n = 64-1024). Fixed-order fp32 and native CPU bf16 never
-escape (copies bitwise identical). Injected seeds escape at ceil(predicted step) in 60/60 runs. Stochastic rounding:
-escape steps are width-free and match the prediction from the shipped lrs within ~1 step at p = 11-17 (slope vs
-ln(1/u) 1.78 against 1/λ = 1.73; p = 8 is 1.3 steps late, open). The first engine coupling (x ∝ n^-1/4) was refuted
-here and corrected: x = √(η_L η_R)·‖C‖ with C the cross block at training scale gives Θ(1). Shuffled reductions seed
-through the width sum between the factors (√n·u: 3.7 steps earlier from n = 64 to 1024, 2.4 predicted, anchored at
-64); the reordered-sum constant is 0.70-0.97 of the independent-error one. The rule is narrow: `symmetric_pairs` is
-empty on the whole model zoo (it needs consecutive bilinear factors and a computed copy axis indexing both; equal-row
-neurons are outside the IR), and zero-init pairs are the exact deadlock, never rounding-seeded.
+finds (`experiments/seeded_escape_shipped.py`, n = 64-1024). Fixed-order fp32 and native CPU bf16 never escape (copies
+bitwise identical). Injected seeds escape at ceil(predicted step) in 60/60 runs. Stochastic rounding: escape steps are
+width-free and match the prediction from the shipped lrs at every p = 8-17 (offsets within 0.5 steps, 24-40 seeds; an
+earlier "p = 8 is 1.3 steps late" was seed noise). The first engine coupling (x ∝ n^-1/4) was refuted here and
+corrected: x = √(η_L η_R)·‖C‖ with C the cross block at training scale gives Θ(1). Heavy ball and decoupled decay make
+λ = Θ(x / max(√x, 1-β₁, lr·wd)) with escape only if x > (1-β₁)·lr·wd; under the engine's SDE schedule λ ∝ D^-1/4
+along duration (executed pair: slope -0.25 ± 0.03), not x ∝ D^-1/2. Shuffled reductions seed through the reductions
+between the factors, read from structure (a frozen matrix sums fan_in terms, not √fan_in): the shift from n = 64 to
+512 is 2.42 ± 0.86 steps against 1.78 predicted (24 seeds; the earlier 1.4× gap was seed noise). The rule is narrow:
+`symmetric_pairs` is empty on the whole model zoo (it needs consecutive bilinear factors and a computed copy axis
+indexing both; equal-row neurons are outside the IR), and zero-init pairs are the exact deadlock, never seeded.
 
 ## 2026-10-29 — Exact zeros survive floats; cancellation zeros and copies do not
 
