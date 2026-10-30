@@ -33,8 +33,8 @@ from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, const, least
-from ..rulelang import (DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime, Require, Str, Sum, Term,
-                        Var, aligned_gain, claim, common_part, present)
+from ..rulelang import (DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime, Require, Str, Sum,
+                        Term, Var, aligned_gain, claim, common_part, present)
 from .base import Primitive
 
 SPREAD_POOLING = Stated(

@@ -69,8 +69,8 @@ class SinkSoftmax(Primitive):
         "sink_softmax",
         forward=Do(Regime(0, "input"),
                    Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
-        # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k p_sink
-        # db (claims.SINK_SOFTMAX_NORMALISATION)
+        # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k
+        # p_sink db (claims.SINK_SOFTMAX_NORMALISATION)
         delta=Cat(Do(Require(DX, BOUNDED_CHANGE), present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE)),
                   Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
                      Sum(UPDATE, WEIGHT, WEIGHT))),

@@ -5,9 +5,9 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Do, EffectiveCount, Else, Emit, Expr,
-               Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet,
-               Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
+from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Do, EffectiveCount, Else, Emit,
+               Expr, Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require,
+               RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"

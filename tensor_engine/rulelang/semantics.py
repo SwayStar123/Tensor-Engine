@@ -11,9 +11,9 @@ from .. import claims as claims_package
 from .. import rules
 from ..errors import DerivationError
 from ..exponents import ONE
-from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Cond, Do, EffectiveCount, Else, Emit, Expr,
-               Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet,
-               Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
+from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Coef, Cond, Do, EffectiveCount, Else, Emit,
+               Expr, Fail, Flag, If, Input, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Prune, Ref, Regime, Require,
+               RuleSet, Saturate, Scale, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
 _recording: list[set] = []

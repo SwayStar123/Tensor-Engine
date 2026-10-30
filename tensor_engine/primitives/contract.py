@@ -11,8 +11,8 @@ from ..assumptions import Coherence, Stated
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, K, ONE_, X, Attr, Change, Else, Flag, If, Input, Or, Str, Sum, Var, aligned_gain, claim,
-                        present, trained_common)
+from ..rulelang import (DX, G, K, ONE_, X, Attr, Change, Else, Expr, Flag, If, Input, Or, Str, Sum, Var, aligned_gain,
+                        claim, present, trained_common)
 from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
 
 
@@ -25,13 +25,13 @@ INDEPENDENT_ROWS = Stated(
 
 OVER, ALIGNMENT = Var("over_size"), Str("activation_alignment")
 SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
-KEYS = Else(Attr("keys"), ONE_)         # the key positions (default: one)
+KEY_COUNT = Else(Attr("keys"), ONE_)    # the key positions (default: one)
 
 
 def _score_gradient(name: str, other: Expr) -> Expr:
     """An operand's gradient: the keys' (queries') sum of the score gradient times the other operand."""
-    return claim(name, grad=G, factor=K, count=KEYS, noise=other,
-                 mean=Sum(other, trained_common(KEYS, Str("value_independence"))))
+    return claim(name, grad=G, factor=K, count=KEY_COUNT, noise=other,
+                 mean=Sum(other, trained_common(KEY_COUNT, Str("value_independence"))))
 
 
 class Contract(Primitive):

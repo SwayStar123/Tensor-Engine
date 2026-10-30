@@ -68,8 +68,8 @@ open TensorEngine.Rules
 def attendSummed : Expr :=
   (.sub (.var .outputSize) (.var .inputSize))
 
-/-- `primitives.contract.KEYS` -/
-def contractKeys : Expr :=
+/-- `primitives.contract.KEY_COUNT` -/
+def contractKeyCount : Expr :=
   (.orElse (.attr .keys) .unit)
 
 /-- `primitives.grouped.MEMBERS` -/
@@ -196,7 +196,7 @@ def sink_softmaxWeight : Expr :=
 @[simp] def contract : RuleSet where
   forward := (.ite (.or (.flag .sameInputs) (.flag .initCoherent)) (.claim Claims.CONTRACT_SELF_DIAGONAL (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.CONTRACT_INIT_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) (.cons "size" (.var .overSize) (.cons "factor" (.var .factor) .nil)))) false))
   delta := (.sum (.sum (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) (.term (.sumGains (.var .overSize) (.var .activationAlignment)) 0 (some 1))) (.var .factor))
-  backward := [(.claim Claims.CONTRACT_BACKWARD_KEYS (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeys (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.var .valueIndependence))))) .nil))))) false), (.claim Claims.CONTRACT_BACKWARD_QUERIES (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeys (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeys (.var .valueIndependence))))) .nil))))) false)]
+  backward := [(.claim Claims.CONTRACT_BACKWARD_KEYS (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeyCount (.cons "noise" (.input 1) (.cons "mean" (.sum (.input 1) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.var .valueIndependence))))) .nil))))) false), (.claim Claims.CONTRACT_BACKWARD_QUERIES (.cons "grad" (.var .grad) (.cons "factor" (.var .factor) (.cons "count" contractKeyCount (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.ite (.strIn (.var .gradientScale) ["training"]) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.lit "aligned"))) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount contractKeyCount (.var .valueIndependence))))) .nil))))) false)]
   paramActivation := none
 
 /-- `expand` -/
