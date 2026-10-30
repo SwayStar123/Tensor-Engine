@@ -124,11 +124,13 @@ MUON_STEP_OPBOUND = Claim(
 PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_muon_trained_alpha_one",
     used_by=("solve.evaluate on the derived pre-norm residual stack with Muon (orthogonalised steps) at alpha = 1 "
-             "(`PreNorm.ops`): the engine's Muon exponents for the stack equal Adam's, now for the executed Muon trajectory"),
+             "(`PreNorm.ops`): the engine's Muon exponents for the stack equal Adam's, now for the executed Muon "
+             "trajectory"),
     statement=("alpha = 1, TRAINED by Muon. " + _SEMANTICS + _GAUSS + _MUON +
                "Statement: as `prenorm_adam_trained_alpha_one` with Adam's bounded-entry history replaced by a Muon history "
                "(`PNMuon`, squared-gain exponent 0): every tensor's and channel change's truncated expected mean square is at "
-               "most a constant times N^(2 e) for the exponent e of the evaluation of `PreNorm.ops` (the differential test "
+               "most a constant times N^(2 e) for the exponent e of the evaluation of `PreNorm.ops` (the differential "
+               "test "
                "checks Adam's evaluation of this graph; `test_muon_final_evaluation_equals_the_differentially_"
                "checked_adam_one` checks the engine's Muon evaluation equal to it), and E fails with probability "
                "at most "
@@ -146,15 +148,16 @@ PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
 
 PRENORM_MUON_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_muon_trained_alpha_half_sym",
-    used_by=("solve.evaluate on the pre-norm residual stack with Muon at alpha = 1/2 (`PreNorm.opsHalf`, imposed Depth-muP): "
-             "the incoherent propagated-change reading over depth on a Muon-trained stack, HDEPTH and HORTH derived from the "
-             "sign symmetry as for Adam"),
+    used_by=("solve.evaluate on the pre-norm residual stack with Muon at alpha = 1/2 (`PreNorm.opsHalf`, imposed "
+             "Depth-muP): the incoherent propagated-change reading over depth on a Muon-trained stack, HDEPTH and "
+             "HORTH derived from the sign symmetry as for Adam"),
     statement=("alpha = 1/2, TRAINED by Muon, sign-symmetric history. " + _SEMANTICS + _GAUSS + _MUON +
                "Statement: as `prenorm_adam_trained_alpha_half_sym` with the history a Muon history (`PNMuon`, squared-gain "
                "exponent 2 val depth^(-1/2), i.e. the blocks' flat gains depth^-1): measurability (`PNMeas`) and the sign "
                "symmetry of each block's second init matrix (`BSym`) give HORTH and HDEPTH, and every tensor's and channel "
                "change's truncated expected mean square is at most a constant times N^(2 e) for the exponent e of "
-               "the evaluation of `PreNorm.opsHalf` (Adam's, as at alpha = 1). The symmetry holds for histories independent "
+               "the evaluation of `PreNorm.opsHalf` (Adam's, as at alpha = 1). The symmetry holds for histories "
+               "independent "
                "of the blocks' init matrices, NOT for "
                "gradient-based Muon histories, whose directions depend on the init matrices through the backward pass; as "
                "for Adam this is a sufficient condition for HDEPTH, not a theorem about real training. " + _SCOPE +
@@ -210,9 +213,11 @@ _GAIN = (
 _GAIN_REL = (
     "RELATION TO THE ENGINE'S GAIN GRAPH (`prenorm_mlp_stack(gain=True, final_gain=True)`, `tests/test_claims_trained_gain.py`): "
     "its evaluation has the same forward scale and the same total change exponent at every tensor as the gain-free graph "
-    "(the evaluation of `PreNorm.ops`), and the gains' learning rates are width^0 depth^0 (alpha = 1) / depth^-1/2 (alpha = 1/2), final gain 1, "
+    "(the evaluation of `PreNorm.ops`), and the gains' learning rates are width^0 depth^0 (alpha = 1) / depth^-1/2 "
+    "(alpha = 1/2), final gain 1, "
     "the hypotheses here. The engine puts the gain's own change in the norm's SHARED channel (and the next layer's LOCAL "
-    "channel); the absorbed model puts it in the next layer's SHARED channel, so the per-channel entries of that evaluation at "
+    "channel); the absorbed model puts it in the next layer's SHARED channel, so the per-channel entries of that "
+    "evaluation at "
     "the norm and at W_a's local channel are not what is bounded (the bound for them is trivially 0 <= ...): the claim is the "
     "bound of the absorbed model's own channels by the same exponents, not an equality with the engine's gain-graph "
     "channel table. ")
@@ -242,8 +247,10 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
                "Statement: for ANY network of the shape satisfying the base hypotheses `PNBase0` with the engine's alpha = 1 "
                "scales (as `prenorm_adam_trained_alpha_one`) and ANY gain histories in Adam's step form with the gains' "
                "learning-rate scales, every tensor's and channel change's truncated expected mean square of the absorbed "
-               "network is at most a constant times N^(2 e) for the exponent e of the model's evaluation of the gain-free "
-               "graph (`EvaluatesTo 1 PreNorm.ops`), which the differential test checks equal to the engine's, and E fails with "
+               "network is at most a constant times N^(2 e) for the exponent e of the model's evaluation of the "
+               "gain-free "
+               "graph (`EvaluatesTo 1 PreNorm.ops`), which the differential test checks equal to the engine's, and E "
+               "fails with "
                "probability at most the union bound. No orthogonality hypothesis. " + _GAIN_REL + _SCOPE + _GAIN_NOTCOV),
     terms=(),
     lean_identity=_binders(_GBIND.format(us="0"), "(Rules.PreNorm.depth (-1))", "(Rules.PreNorm.width (-1))") + _ONE_ABS,
@@ -252,7 +259,8 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_gain_adam_trained_alpha_half_sym",
     used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains under Adam at alpha = 1/2 "
-             "(`PreNorm.opsHalf`, imposed Depth-muP): the incoherent propagated-change reading over depth on a stack whose "
+             "(`PreNorm.opsHalf`, imposed Depth-muP): the incoherent propagated-change reading over depth on a stack "
+             "whose "
              "norm gains are trained too, HDEPTH and HORTH derived from the sign symmetry"),
     statement=("alpha = 1/2, TRAINED by Adam, learned norm gains trained by Adam, sign-symmetric history. " + _SEMANTICS + _GAUSS +
                _GAIN + "Statement: as `prenorm_gain_adam_trained_alpha_one` with the engine's alpha = 1/2 scales (blocks' lr "
@@ -260,7 +268,8 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
                "every block, a measure-preserving sign flip of its second init matrix (`BSymAt`) under which the input, "
                "every layer's step and grown part AND every gain vector's step and grown part are invariant "
                "(`GainFix`; measurability `PNMeas`, `GainMeas`): HORTH and HDEPTH follow, and every bound holds with the "
-               "exponents of the evaluation of `PreNorm.opsHalf`. The symmetry holds for histories independent of the blocks' second init "
+               "exponents of the evaluation of `PreNorm.opsHalf`. The symmetry holds for histories independent of the "
+               "blocks' second init "
                "matrices (deterministic histories), NOT for gradient-based training whose gradients depend on them; as "
                "for the matrices it is a sufficient condition for HDEPTH, not a theorem about real training. " + _GAIN_REL + _SCOPE +
                _GAIN_NOTCOV),
@@ -291,16 +300,19 @@ _BINDERS_MIX = """∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r 
 PRENORM_GAIN_MUON_TRAINED = Claim(
     name="prenorm_gain_muon_trained",
     used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains when the matrices are trained by Muon "
-             "and the gains by Adam (HyperP-style mixed optimizers: `Optimizer.structure_for`): alpha = 1 (`PreNorm.ops`) and "
+             "and the gains by Adam (HyperP-style mixed optimizers: `Optimizer.structure_for`): alpha = 1 "
+             "(`PreNorm.ops`) and "
              "alpha = 1/2 (`PreNorm.opsHalf`)"),
     statement=("MIXED optimizers: every matrix trained by Muon (`PNMuon`, executed Newton-Schulz directions of ARBITRARY "
                "matrices, flat operator-norm gains of the engine's scales, as `prenorm_muon_trained_alpha_one`), every norm "
                "gain by Adam (`PNGainAdam`). " + _SEMANTICS + _GAUSS + _GAIN + "Two statements. (1) alpha = 1: with `PNCore0` at "
                "the alpha = 1 scales and the squared-gain exponents 0, every tensor's and channel change's truncated "
                "expected mean square of the absorbed network is at most a constant times N^(2 e) for the exponent e of "
-               "the evaluation of `PreNorm.ops` (Adam's), no further hypothesis. (2) alpha = 1/2: with `PNCore0` at the alpha = 1/2 scales, the "
+               "the evaluation of `PreNorm.ops` (Adam's), no further hypothesis. (2) alpha = 1/2: with `PNCore0` at "
+               "the alpha = 1/2 scales, the "
                "squared-gain exponents 2 val depth^(-1/2), and the sign symmetry of every block's second init matrix "
-               "(invariance of every step, grown part and gain vector; `PNMeas`, `GainMeas`), the same for `PreNorm.opsHalf`. "
+               "(invariance of every step, grown part and gain vector; `PNMeas`, `GainMeas`), the same for "
+               "`PreNorm.opsHalf`. "
                "In both E fails with probability at most the union bound. " + _GAIN_REL + _SCOPE + _GAIN_NOTCOV +
                "Muon on a vector parameter (a gain) is not defined; the gains are an Adam group, the engine's "
                "`Optimizer.structure_for` assignment."),

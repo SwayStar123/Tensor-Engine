@@ -483,7 +483,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `trained_in_probability`). `rule_model_mlp2_trained(_gaussian)`, `rule_model_mlp2_adam_trained(_gaussian)`,
   `rule_model_mlp2_muon_trained(_gaussian)`: the Lean model's evaluation of the 2-layer relu MLP
   (`EvaluatesTo 1 Mlp2.ops`, checked equal to the engine's by the differential test) bounds E[1_E ms] of every tensor
-  and channel change (not the unconditional E[ms]; in probability for the network, `trained_output_in_probability`), for ANY training history whose steps are Adam's executed directions (or Muon's
+  and channel change (not the unconditional E[ms]; in probability for the network,
+  `trained_output_in_probability`), for ANY training history whose steps are Adam's executed directions (or Muon's
   orthogonalise) of ARBITRARY gradients (worst case; deterministic η, ε > 0), with no GIA and no assumed actions. Scope:
   the MODEL's channel decomposition at the hybrid base point (layers at W0, grown biases), not the executed activations
   (it drops ΔW·dx_L, ΔW·dx_P, G·x). Remaining hypotheses (`Mlp2TBase`): the forward claims at the base point incl. its

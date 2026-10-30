@@ -109,7 +109,8 @@ def test_engine_muon_flat_gains_have_the_lean_exponents(alpha, block_depth):
 @pytest.mark.parametrize("alpha", ["1", "1/2"])
 def test_muon_and_adam_derivations_agree_on_init_and_branch(alpha):
     """Init scales (and the engine's branch multiplier) are the same for Muon and Adam: the stack's forward rules, hence
-    `PreNorm.vals` / `valsHalf`, do not depend on the optimizer; only the learning rates differ (Muon's in operator-norm units)."""
+    the Lean model's evaluation of `PreNorm.ops` / `opsHalf`, do not depend on the optimizer; only the learning rates
+    differ (Muon's in operator-norm units)."""
     ra, rm = _rules(alpha, "adam"), _rules(alpha, "muon")
     for name in ra:
         assert ra[name].init_std == rm[name].init_std, name
