@@ -4,6 +4,7 @@ import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Backward
 
 set_option linter.unusedSimpArgs false
@@ -93,7 +94,7 @@ theorem backward_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N * qx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have heq : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) factor a).run s
-      = ((·.map some) <$> RMS_NORM_BACKWARD.exponent [("g", g), ("gain", σ), ("x", x)]).run s := by
+      = ((fun ts => [maxList ts]) <$> RMS_NORM_BACKWARD.exponent [("g", g), ("gain", σ), ("x", x)]).run s := by
     simp [backward, hk, hl, nth, need]
   rw [heq] at h
   obtain ⟨ts, h1, rfl⟩ := run_map_ok _ _ _ _ _ h
@@ -114,12 +115,7 @@ theorem backward_norm_rms_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
       simp only [RMS_NORM_BACKWARD, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
       simp
       exact ⟨hg, hw, hx⟩) qgx hq
-  · have hlen := exponent_length _ _ ts s s' h1
-    simp [RMS_NORM_BACKWARD] at hlen
-    obtain ⟨t, rfl⟩ := List.length_eq_one_iff.mp hlen
-    simp [maxList] at hm
-    subst hm
-    exact ⟨t, rfl, hU⟩
+  exact ⟨m, by rw [hm], hU⟩
 
 /-- `backward` of the causal softmax: claims.SOFTMAX_DERIVATIVE (spread attention: Σ_k dS_k² ≤ e^{4M} Σ_k v_k²/K²,
     so the score gradient's mean square is ≤ K' qg/n² for n = N^keys keys; `hid`). `hid` is essentially the
@@ -132,7 +128,7 @@ theorem backward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (h0 : Nonneg qg) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N * n N ^ 2 ≤ K * qg N) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have heq : (backward op xs g p factor a).run s
-      = ((·.map some) <$> SOFTMAX_DERIVATIVE.exponent [("v", g), ("keys", kx)]).run s := by
+      = ((fun ts => [Exp.maxList ts]) <$> SOFTMAX_DERIVATIVE.exponent [("v", g), ("keys", kx)]).run s := by
     simp [backward, hk, hkeys, nth, need]
   rw [heq] at h
   obtain ⟨ts, h1, rfl⟩ := run_map_ok _ _ _ _ _ h
@@ -158,7 +154,7 @@ theorem backward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     obtain ⟨t, rfl⟩ := List.length_eq_one_iff.mp hlen
     simp [maxList] at hm
     subst hm
-    exact ⟨t, rfl, hU⟩
+    exact ⟨t, by simp [maxList], hU⟩
 
 /-- `backward` of `mul`: claims.MUL_BACKWARD, E[(dy · other)²] = E[dy²] E[other²] (gradient independent of the
     other factor): to the first factor g + b, to the second g + a. -/
@@ -177,13 +173,13 @@ theorem backward_mul_sound (op : OpInfo) (hk : op.kind = "mul") (x y : Exp) (xr 
   refine ⟨_, _, rfl, ⟨Cg * Cy, fun N hN => ?_⟩, ⟨Cg * Cx, fun N hN => ?_⟩⟩
   · have hN0 : 0 < N := by linarith
     rw [hidx N hN]
-    simp only [val_add, val_one, zero_add]
+    simp only [List.foldl_nil, val_add, val_one, zero_add]
     calc qg N * qy N ≤ (Cg * N ^ (2 * val A r g)) * (Cy * N ^ (2 * val A r y)) :=
           mul_le_mul (hCg N hN) (hCy N hN) (h0.2.2 N hN) (mul_nonneg hCg0 (Real.rpow_nonneg hN0.le _))
       _ = _ := by rw [mul_add, Real.rpow_add hN0]; ring
   · have hN0 : 0 < N := by linarith
     rw [hidy N hN]
-    simp only [val_add, val_one, zero_add]
+    simp only [List.foldl_nil, val_add, val_one, zero_add]
     calc qg N * qx N ≤ (Cg * N ^ (2 * val A r g)) * (Cx * N ^ (2 * val A r x)) :=
           mul_le_mul (hCg N hN) (hCx N hN) (h0.2.1 N hN) (mul_nonneg hCg0 (Real.rpow_nonneg hN0.le _))
       _ = _ := by rw [mul_add, Real.rpow_add hN0]; ring
@@ -205,7 +201,7 @@ theorem backward_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : 
   · rw [hids N hN]; simpa using hCg N hN
   · have hN0 : 0 < N := by linarith
     rw [hidb N hN]
-    simp only [val_add, val_one, zero_add]
+    simp only [List.foldl_nil, val_add, val_one, zero_add]
     calc kk N * qg N ≤ (Ck * N ^ (2 * val A r k)) * (Cg * N ^ (2 * val A r g)) :=
           mul_le_mul (hCk N hN) (hCg N hN) (h0.1 N hN) (mul_nonneg hCk0 (Real.rpow_nonneg hN0.le _))
       _ = _ := by rw [mul_add, Real.rpow_add hN0]; ring

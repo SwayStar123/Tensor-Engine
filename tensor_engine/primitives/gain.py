@@ -1,11 +1,10 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
-from .. import rules
-from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
-from ..exponents import ONE
+from .. import rulelang
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
+from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import POSITION, Primitive, mapped_parameter, passes
 from .dependence import param_copies, pointwise
 
@@ -31,8 +30,6 @@ class Gain(Primitive):
     affine = True
     constant_param = True                   # starts at ones
 
-    claims = ("GAIN_FORWARD", "GAIN_DELTA", "GAIN_BACKWARD", "GAIN_PARAM_GRADIENT")
-
     builders = ("gain",)
 
     @staticmethod
@@ -52,17 +49,14 @@ class Gain(Primitive):
         return (0,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0], grown=p.grown)
-
-    def backward(self, op, xs, g, p, factor, a):
-        return GAIN_BACKWARD.exponent(g=g, sigma=p.sigma)
-
-    def param_activation(self, op, xs, a, factor=ONE):
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0], mean=ONE, noise=ONE), a, op)
+    rule_set = rulelang.RuleSet(
+        "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
+        # the constant init gain (term 0) and the grown gain (term 2) acting on the input's change
+        delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
+                     init=(0,), grown=(2,), decorrelates=False),
+        backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
+    claims = rule_set.claims()
 
     def homogeneous(self, op):
         return (0, "param")  # x * w

@@ -206,7 +206,7 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     have hrun' : (concat op (es.map some)).run {} = .ok (ts, eff) := by
       have : (forwardPrim op es p ctx).run {} = (concat op (es.map some)).run {} := by
         cases es with
-        | nil => cases hes; simp [forwardPrim, nth, need] at hrun; cases hrun
+        | nil => cases hes; simp [forwardPrim, hk, nth, need] at hrun; cases hrun
         | cons x es => simp [forwardPrim, hk, nth, need]
       rw [← this]; exact hrun
     have hsum := concat_sound hr op (es.map some) _ htot {} ts eff hrun' qOut (qIn.zip ns)

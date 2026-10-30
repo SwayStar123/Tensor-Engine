@@ -122,7 +122,11 @@ theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx 
     (hidP : ∀ N : ℝ, 1 ≤ N → qP N ≤ K * (kk N * s2 N * P N * qdP N + Gq N * (kk N * qG N * qdP N))) :
     UpperSum A r qS tS ∧ UpperSum A r qL tL ∧ UpperSum A r qP tP := by
   obtain ⟨nx, ndS, ndL, ndP, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
-  simp [deltaChannels, delta, hk, hst, hrank, hug, hf, hpg, nth, need, ctxFactor, sumOpt_some4, emit] at h
+  have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ mu gr (some d)
+    xr dr1
+  have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf hpg x σ none gr dL xr dr2
+  have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank gs hug pg k hf hpg x σ none gr dP xr dr3
+  simp [deltaChannels, e1, e2, e3, sumOpt_some4] at h
   obtain ⟨hts, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [Prod.mk.injEq] at hts
   obtain ⟨rfl, rfl, rfl⟩ := hts

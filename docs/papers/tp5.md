@@ -305,3 +305,12 @@ Adam LR & \multicolumn{2}{c}{$1$} & & \hl{$\nicefrac 1 \fanin$} & \ll{($1$)} & &
 \\ % [tex:454]
 The \emph{Maximal Update Parametrization ($\mu$P) for a Transformer} is given by \cref{tab:MUP} and $1/d$ attention instead of $1/\sqrt{d}$, i.e. the attention logit is calculated as $q^\trsp k/d$ instead of $q^\trsp k / \sqrt d$ where query $q$ and key $k$ have dimension $d$. % [tex:520]
 ```
+
+`tp5/TP5.tex`:
+
+```tex
+The $\fanout$ of a bias vector is its dimension (whereas $\fanin$ is 1). % [tex:434]
+In general, the three columns here can be interpreted as linear layers that have \{finite, infinite, infinite\} input dimension and \{infinite, finite, infinite\} output dimension in an infinite-width network; this description generalizes more readily to other parameters such as those of layernorm. % [tex:438]
+Suppose the key dimension $d_{k}$ is tending to infinity with width with number of heads $n_{head}$ fixed. Then the key-query contraction $q^{\trsp}k\in\R$ scales like $\Theta(d_{k})$ by Law of Large Numbers (instead of Central Limit Theorem because $q$ and $k$ are generally correlated) and desideratum \ref{enu:act1}, hence the $1/d_{k}$ we propose rather than $1/\sqrt{d_{k}}$. % [tex:2521]
+Now suppose instead that $n_{head}$ tends to infinity with width with $d_{k}$ fixed. Let $K,Q\in\R^{N\times d_{k}\times n_{head}},V\in\R^{N\times d_{v}\times n_{head}}$ be keys, queries, and values across all heads and tokens. Thinking of $N\times d_{k}$ as constants, we may view attention as a nonlinearity coordinatewise in the $n_{head}$ dimension. Then it's clear that our parametrization described above already works. % [tex:2523]
+```

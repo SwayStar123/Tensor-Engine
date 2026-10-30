@@ -6,21 +6,21 @@ from collections import Counter
 
 import numpy as np
 
-from .. import rules
+from .. import rulelang
 from ..capture import Law
-from ..claims import RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
+from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
+
+OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
 
 
 class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
-
-    claims = ("RESHAPE_FORWARD", "RESHAPE_BACKWARD_SCATTER")
 
     builders = ("reshape", "slice")
 
@@ -64,19 +64,14 @@ class Reshape(Gather, Primitive):
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return RESHAPE_FORWARD.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(RESHAPE_FORWARD, x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        out, inp = op.output.size, op.inputs[0].size
-        if any(out.get(axis) > inp.get(axis) for axis in out.axes | inp.axes):
-            raise ValueError(f"{op.output.name}: the scatter backward needs an injective selection, but the "
-                             f"output ({out}) outgrows the input ({inp})")
-        return RESHAPE_BACKWARD_SCATTER.exponent(
-            g=g, output_size=op.output.size, input_size=op.inputs[0].size)
+    # an injective selection (a slice, a permutation, a regrouping): the backward scatters the output gradient
+    rule_set = rulelang.RuleSet(
+        "reshape", forward=claim("RESHAPE_FORWARD", x=X), delta=present("RESHAPE_FORWARD", x=DX),
+        backward=(If(Le(OUTPUT_SIZE, INPUT_SIZE),
+                     claim("RESHAPE_BACKWARD_SCATTER", g=G, output_size=OUTPUT_SIZE, input_size=INPUT_SIZE),
+                     Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
+                          "the input")),))
+    claims = rule_set.claims()
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

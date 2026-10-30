@@ -30,12 +30,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from .. import provenance
+from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
+from ..claims import KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
+from ..rulelang import DX, G, X, claim, present
 from .base import Primitive
 
 MODES = ("window", "blocks", "topk")
@@ -53,7 +54,6 @@ class Keymask(Primitive):
     affine = True
     first_step_excluded = None
 
-    claims = ("KEYMASK_RESTRICTION", "KEYMASK_VISIBLE_COUNTS")
     assumes = (SELECTION_FIXED,)
 
     builders = ("keymask",)
@@ -100,17 +100,12 @@ class Keymask(Primitive):
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, count=count, block=block)
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return KEYMASK_RESTRICTION.exponent(x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        # the visible scores' change; the selection is held fixed over a step (SELECTION_FIXED)
-        return [] if dxs[0] is None else KEYMASK_RESTRICTION.exponent(x=dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        # the visible scores get g, the masked ones 0; a top-k selector (input 1) gets no gradient through the
-        # selection, so the list holds the scores' entry only
-        return KEYMASK_RESTRICTION.exponent(x=g)
+    # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
+    # visible scores get g, the masked ones 0, and a top-k selector (input 1) gets none through the selection
+    rule_set = rulelang.RuleSet(
+        "keymask", forward=claim("KEYMASK_RESTRICTION", x=X), delta=present("KEYMASK_RESTRICTION", x=DX),
+        backward=(claim("KEYMASK_RESTRICTION", x=G),))
+    claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS",)      # its builder reads the visible count
 
     def visible_keys(self, op):
         return op.attrs["keys"]

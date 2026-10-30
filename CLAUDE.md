@@ -66,13 +66,20 @@ or stated, never filled in empirically. Results resting on an approximation say 
 
 ## Agents
 
-- **Pool agents write the code.** Implementation, fixes, reviews and verification go to the ccpool MCP
-  (`pool_dispatch`), which picks the account with the most headroom.
-  - Cloud mode (default): the VM clones the pushed branch, so push first. A task ends in a pushed `cl-<name>` branch or
-    PR; `pool_result` gives only its status, so reports go into the PR. Leads: "do docs/cloud_leads/N.md"
-    (`docs/cloud_leads/README.md` holds their rules).
-  - Local mode (headless, own worktree on this PC) only for work that needs this machine, one at a time.
-  - Follow-ups go to the same task (`pool_send`); `pool_done` once it is merged or abandoned.
+- **Only the orchestrator uses ccpool.** The main session (`docs/cloud_leads/CTO.md`) sends implementation, fixes,
+  reviews and verification to the ccpool MCP (`pool_dispatch`, `pool_dispatch_many`) in place of the Agent tool; ccpool
+  picks the account with the most headroom. Leads and every other pool agent never call ccpool: they use their native
+  subagents (Agent tool), so each lead's work stays in one session.
+  - Cloud mode: push first. A task ends in a pushed `cl-<name>` branch or PR holding its report. Leads: "do
+    docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
+  - Cloud VMs start bare (Python and numpy only). Cloud agents are allowed to install whatever they need without
+    asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
+  - Local mode (own worktree on this PC) only for work that needs this machine, one heavy job at a time; reviewers
+    and searches run `readonly`.
+  - Keep one `ccpool watch` running under the Monitor tool while pool tasks exist (`py C:\Users\ASUS\ccpool\ccpool.py
+    watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
+    question: act on it. Never wait on or poll agents one by one.
+  - `pool_send` for follow-ups and answers, `pool_stop` for a runaway, `pool_done` once a task is merged or abandoned.
   - Prompts are self-contained, state the binding rules (this file), ask for the real pytest summary line, and forbid
     regenerating the execution golden (it is regenerated on the Windows reference machine). Never trust an agent's
     test claims: merge only on raw logs.
@@ -84,7 +91,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Claude** leads, verifies (suites, goldens, probes), adjudicates review findings, and does what needs this machine
   (GPU, the Windows execution golden). Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
-  names its model. At most 3 local workers per lead (Lean builds are heavy).
+  and pool dispatch names its model. At most 3 local workers per lead (Lean builds are heavy).
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
   (`git commit -- <paths>`), squash-merge to master, push freely (never force-push).
 
@@ -108,6 +115,7 @@ paper's rule from memory.
 
 - `tensor_engine/`: `graph` / `exponents` (IR), `primitives/` (one rule per op), `calculus` (optimizer transforms),
   `solve` (exact-rational LP, desiderata, envelopes), `parameterize` (gauges, `Rule`), `sde` (batch / duration),
+  `rulelang` (the rule language the ported primitives' rules are written in, generated into `Rules/Gen.lean`),
   `frontend` (fx trace with a graph-equals-model check) and `codegen` / `torch_bridge` (init, groups, multipliers),
   `rules_data` (JSON export), `validate` (conformance on `GraphModel` and on the user's module), `torch_optim`
   (`EngineOptimizer`, incl. `lr_free` / `anytime`), `tp/` (Tensor Programs limit calculator), `claims/` (single-source
@@ -124,7 +132,7 @@ paper's rule from memory.
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
-  --write`, `python -m tests.gen_rulecheck_claims`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
+  --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
 - Tests: `python -m pytest -n 8 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow`, `reference` (README).
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
 - Docs: `docs/todo.md` (prioritised, keep current), `docs/done.md`, `docs/findings.md` (current beliefs and open

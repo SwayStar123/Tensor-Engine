@@ -303,3 +303,19 @@ Compared against `docs/research/scion_lmo.md` and `tests/references.py`.
 - `docs/research/scion_lmo.md:173-176` asserts "Scion's rescaled sign $-(1/d_{in})\operatorname{sign}(W)$ for hidden layers reproduces muP's Adam rule per-entry LR $\propto1/$fan_in". This is the note's own interpretation; the paper makes no such claim (it only gives the $1\to\infty$ scaling $\tfrac1{d_{in}}$ derived from the norm bounds, [Method:247], and Table `tbl:parameter:lmo:same-norm`). Likewise lines 183-187 and 188-189 (hypersphere comparison, unit-scaling link) are interpretation.
 - `docs/research/scion_lmo.md:234-236`: "Width only. No depth rule." Consistent with the paper (only width; the 3B run raises depth to 36 using the 124M proxy [Experiments:26-27]).
 - `tests/references.py:37-40` `MUON_SPECTRAL` ("lr ~ sqrt(fan_out/fan_in) (Bernstein et al.; Scion)") has exponents input 1/2, hidden 0 (`ONE` = no width dependence), output -1/2. The paper has no learning-rate exponent table; it only gives the lmo scaling factors (Tables `tbl:parameter:lmo`, `tbl:parameter:lmo:1hot`) with $\gamma$ width-independent. Reading those factors as width exponents: Spectral hidden $\sqrt{d_{out}/d_{in}}$ is $n^0$; Spectral last layer $\sqrt{d_{out}/d_{in}}$ with $d_{out}$ fixed is $n^{-1/2}$; image first layer $\max(1,\sqrt{d_{out}/d_{in}})$ with $d_{in}$ fixed is $n^{1/2}$ for large width; 1-hot Spectral first layer $\sqrt{d_{out}}$ is $n^{1/2}$ (for ColNorm, $\sqrt{d_{out}}$ per column too). This matches `MUON_SPECTRAL` only for the Spectral choices. For the paper's recommended Sign last layer the factor is $\tfrac1{d_{in}}$ (width exponent $-1$ with $d_{in}=n$), and for the RowNorm last layer $\tfrac1{\sqrt{d_{in}}}$ (per row; exponent $-1/2$ in the row's entries); and the paper's recommended first layer for 1-hot input is ColNorm ($\sqrt{d_{out}}$ per unit-norm column) or Sign (factor 1, exponent 0). So `MUON_SPECTRAL` records the all-Spectral configuration (Spectral → Spectral → Spectral, `assumption:lmo_choice` [SuppTransferSetup:47-62]), not the recommended Sign-output configuration, and these quantities are lmo scale factors (spectral-norm radius), not "learning rates".
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`scion/Sections/Method.tex`:
+
+```tex
+\textbf{LMO} % [Method:121]
+& $-\max(1,\sqrt{\nicefrac{d_\mathrm{out}}{d_\mathrm{in}}}) UV^\top$ % [Method:122]
+& $-\sqrt{\nicefrac{d_\mathrm{out}}{d_\mathrm{in}}} UV^\top$ % [Method:123]
+& $-\sqrt{\nicefrac{d_\mathrm{out}}{d_\mathrm{in}}} UV^\top$ % [Method:124]
+& $\operatorname{row}_i(W_L)\mapsto -\tfrac{1}{\sqrt{d_\mathrm{in}}}\tfrac{\operatorname{row}_i(W_L)}{\|\operatorname{row}_i(W_L)\|_2}$ % [Method:125]
+& $-\tfrac{1}{d_\mathrm{in}} \sign(W_L)$ % [Method:126]
+& $-\tfrac{b_\ell}{\|b_\ell\|_\RMS}$ \\ % [Method:127]
+```

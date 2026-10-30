@@ -1,6 +1,6 @@
 /- The part of `Proofs/RuleCheck/ChannelBridge.lean` with the results about the rule model's records and helpers. -/
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeBasic
-import TensorEngine.Rules.Read
+import TensorEngine.Proofs.RuleCheck.GenRules
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
