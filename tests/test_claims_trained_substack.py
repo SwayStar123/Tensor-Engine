@@ -43,7 +43,8 @@ def _derived(qk_norm, alpha):
 
 
 # The scales the hypotheses of `PTAdamW` assume (Proofs/TrainedStack/TfNet.lean `PAAdamW`, `PMAdamW`, `PTAdamW`), as
-# (width, depth) exponents of the scale. Each is a bound `q <= C N^(2 val e)` on the square of the scale: an upper bound.
+# (width, depth) exponents of the scale. Each is a bound `q <= C N^(2 val e)` on the square of the scale: an upper
+# bound.
 HYPOTHESES = {
     "multiplier": (0, 0),             # PAAdamW.kq kk kv ko, PMAdamW.kE ku kd: kf^2 Upper one
     "embedding init": (0, 0),         # PMAdamW.sE: sd^2 Upper one
@@ -62,7 +63,8 @@ HYPOTHESES = {
 @pytest.mark.parametrize("qk_norm", [False, True])
 def test_engine_derivation_is_the_transformer_theorems_hypotheses_and_conclusion(qk_norm, alpha):
     """`PTAdamW`'s hypotheses are the engine's Adam scales for `deep_transformer(scale_heads=False)`, plain and QK-norm;
-    its conclusion holds in the engine's final evaluation: every stream tensor forward O(1), its changes O(1), not zero."""
+    its conclusion holds in the engine's final evaluation: every stream tensor forward O(1), its changes O(1), not
+    zero."""
     rules, factors, graph, values = _derived(qk_norm, alpha)
     assumed = {name: Mono.of(width=w, depth=d) for name, (w, d) in HYPOTHESES.items()}
     # the blocks' and gains' lr: at alpha = 1/2 a further depth^-1/2, which the hypotheses (`Upper` bounds) admit

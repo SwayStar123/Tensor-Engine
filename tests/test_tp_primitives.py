@@ -548,8 +548,9 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
 
 
 def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
-    """Only changing values and updates read by a deviation can block its comparison, and a late fixed point is reported;
-    a row that consulted the transient orders names `TRANSIENT_PROPAGATION`, one with no dependency does not."""
+    """Only changing values and updates read by a deviation can block its comparison, and a late fixed point is
+    reported; a row that consulted the transient orders names `TRANSIENT_PROPAGATION`, one with no dependency does
+    not."""
     from types import SimpleNamespace
 
     import torch

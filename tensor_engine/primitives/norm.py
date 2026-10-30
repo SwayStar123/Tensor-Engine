@@ -292,9 +292,10 @@ class Norm(Primitive):
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
-        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`); LayerNorm
-        # also projects out the constant direction: its (1 + r(2-r))/n is NOT derived from a claim. r = ms/(ms+eps) and
-        # 1/sqrt(ms+eps) take the expected (centred) ms: a concentration step, O(1/sqrt n) at fixed width.
+        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`);
+        # LayerNorm also projects out the constant direction: its (1 + r(2-r))/n is NOT derived from a claim.
+        # r = ms/(ms+eps) and 1/sqrt(ms+eps) take the expected (centred) ms: a concentration step, O(1/sqrt n) at
+        # fixed width.
 
         def backward(g):
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n

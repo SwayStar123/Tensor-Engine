@@ -176,7 +176,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
     for claim in regime_claims:
         for label in readers().get(claim.name, ()):
             area, module = label.split(".")[:2]
-            assert area == "primitives", f"{claim.name} is read by {label}, outside the primitives: state its regime there"
+            assert area == "primitives", \
+                f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
             ops = [(graph, op, derivation) for graph, derivation, read in read_in if claim.name in read
@@ -185,7 +186,8 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
             if label.endswith(".backward"):
                 assert any(_regime_reaches_upstream(claim.regime, op, graph, derivation)
                            for graph, op, derivation in ops), \
-                    f"{label} reads {claim.name} but no trained parameter strictly upstream states `{claim.regime.name}`"
+                    f"{label} reads {claim.name} but no trained parameter strictly upstream states " \
+                    f"`{claim.regime.name}`"
             else:
                 assert any(claim.regime in of(op).stated(op, derivation.assumptions) for _, op, derivation in ops), \
                     f"{label} reads {claim.name} but states no `{claim.regime.name}`"
@@ -211,13 +213,12 @@ def _regime_reaches_upstream(regime, op, graph, derivation) -> bool:
     return False
 
 
-
-
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     """On the pre-norm, normalised-stream and hierarchical-DiT test graphs under Adam and SGD, each derivation that
     reads a claim with a `Claim.regime` (`claims_used`) lists that regime in `Derivation.stated`; every such claim read
     by an engine function (`claim_readers.readers`) is read by one of these derivations, and the claims with no reader
-    are the listed ones."""
+    are the listed ones. Only claims read by forward readers only: a backward regime is stated only when a trained
+    parameter is upstream (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
     from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
@@ -232,13 +233,15 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     unread = {claim.name for claim in regime_claims if claim.name not in readers()}
     assert unread == {"rms_norm_output_nonuniform"}
-    for claim in regime_claims:
-        if claim.name in unread:
-            continue
+    forward_only = [claim for claim in regime_claims if claim.name not in unread
+                    and not any(label.endswith(".backward") for label in readers()[claim.name])]
+    assert forward_only
+    for claim in forward_only:
         reading = [derivation for derivation, read in read_in if claim.name in read]
         assert reading, f"no graph here reads {claim.name} ({readers()[claim.name]}): extend the graphs"
         for derivation in reading:
-            assert claim.regime in derivation.stated, f"a derivation reads {claim.name} without stating `{claim.regime.name}`"
+            assert claim.regime in derivation.stated, \
+                f"a derivation reads {claim.name} without stating `{claim.regime.name}`"
 
 
 # ----- the Lean checks --------------------------------------------------------------------------------------------

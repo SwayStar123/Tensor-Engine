@@ -246,8 +246,8 @@ MUON_RANK_CAP = Claim(
                "(`torch_optim.orthogonalise`: Frobenius-normalise by ‖g‖_F + eps, then `steps` Newton-Schulz quintic steps; "
                "any shape, any g, any steps, eps ≥ 0), with the constants delta, lo, hi of `newton_schulz_band` "
                f"({_DELTA}, {_LO}, {_HI}). With X = `normalised eps g` = g/(‖g‖_F + eps): "
-               "(1) RANK CAP. If rank g ≤ R then ‖orthogonalise g‖_F² ≤ hi² R: the update's entries have mean square at "
-               "most hi² R/(m n), whatever the spectrum of g (the sum over the eigenvalues d_j of the oriented Gram "
+               "(1) RANK CAP. If rank g ≤ R then ‖orthogonalise g‖_F² ≤ hi² R: the update's entries have mean square "
+               "at most hi² R/(m n), whatever the spectrum of g (the sum over the eigenvalues d_j of the oriented Gram "
                "matrix of φ^steps(d_j), φ(t) = t (a + b t + c t²)², φ(0) = 0, φ^k ≤ hi² on [0, 1]; at most "
                "rank-many d_j are nonzero). In the TP regime (R = batch x positions x momentum horizon, fixed) this is the "
                "rank-one-like scale O(1/n) of `muon_batch_limit` (the momentum has (w + 1) B columns): entries sqrt(R)/n for "
@@ -261,9 +261,9 @@ MUON_RANK_CAP = Claim(
                "`Orthogonal.entry` is accurate to those constants there. Beyond it, or for a decaying spectrum, "
                "this bound counts only the directions with d_j ≥ delta²; the smaller ones grow at least "
                f"{NEWTON_SCHULZ_BAND.value('growth')}-fold per step (`newton_schulz_band` (2)) but need not reach "
-               "the band, and the effective rank can be smaller than min(R, m, n) (the `orthogonal_flat_spectrum` assumption). (3) The "
-               "eigendecomposition in (2) exists for every g (spectral theorem), so the hypotheses are not vacuous. "
-               "NOT shown: that R is the "
+               "the band, and the effective rank can be smaller than min(R, m, n) (the `orthogonal_flat_spectrum` "
+               "assumption). (3) The eigendecomposition in (2) exists for every g (spectral theorem), so the "
+               "hypotheses are not vacuous. NOT shown: that R is the "
                "hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), the momentum "
                "horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about training dynamics."),
     terms=(),

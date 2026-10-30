@@ -623,15 +623,15 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     from tensor_engine.rules import ParamScales
     from tensor_engine.solve import _for, evaluate
     d = derive_for(_attention(None), MUON)
-    assert d.factors["scores"] == -n and score_clip_factors(d) == ({"scores": ONE}, (CLIP_AS_MULTIPLIER,))
+    assert d.factors["scores"] == -n and score_clip_factors(d) == {"scores": ONE}
     assert score_clip_factors(derive_for(deep_transformer(modern=True), MUON, init_independent_of=("depth",))) == \
-        ({"scores": ONE}, (CLIP_AS_MULTIPLIER,))
+        {"scores": ONE}
     sp = _attention(n * F(-1, 2))
     scales = {name: ParamScales(p.fan_in * F(-1, 2), MUON.transform.entry(ONE, p.fan_in, p.fan_out),
                                 MUON.transform.entry(ONE, p.fan_in, p.fan_out)) for name, p in sp.params.items()}
     e = evaluate(sp, scales, _for(sp, MUON, Assumptions()))
     assert e.trained("scores") == n * F(1, 2) and any("scores changes" in i for i in e.issues)
-    factor = score_clip_factors(e)[0]["scores"]
+    factor = score_clip_factors(e)["scores"]
     assert factor == n * F(-1, 2) and n * F(-1, 2) + factor == d.factors["scores"]
     clipped = _attention(n * F(-1, 2) + factor)
     e2 = evaluate(clipped, scales, _for(clipped, MUON, Assumptions()))
@@ -641,8 +641,8 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     assert ScoreClip.assumes == (CLIP_AS_MULTIPLIER,)
 
 
-def test_clip_factors_report_the_multiplier_assumption_only_with_a_score_to_read():
-    assert score_clip_factors(derive_for(mlp(), MUON)) == ({}, ())
+def test_clip_factors_are_empty_without_a_score():
+    assert score_clip_factors(derive_for(mlp(), MUON)) == {}
 
 
 def test_homogeneous_declarations_hold_on_the_executed_ops():
