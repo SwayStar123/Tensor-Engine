@@ -1,9 +1,9 @@
 /- Proofs of the generated claim statements of area Lipschitz (`TensorEngine/Generated/Lipschitz.lean`, generated
-   from `tensor_engine/claims/lipschitz.py`): l1-combined Lipschitz bounds compose by the matrix product; exponents
-   (limits of log f / log n) of positive functions combine by +, max and min; products of residual factors 1 + c lie
-   between 1 + sum c, exp(sum min(c, 1) / 2) and exp(sum c). -/
+   from `tensor_engine/claims/lipschitz.py`): l1-combined Lipschitz bounds compose by the matrix product; upper
+   exponents and exponents (limits of log f / log n) combine by +, max and min; products of residual factors 1 + c lie
+   between 1 + sum c, exp(sum min(c, 1) / 2) and exp(sum c), and exp(c n^eps) eventually exceeds every power. -/
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import TensorEngine.Generated.Lipschitz
 
 namespace TensorEngine
@@ -85,8 +85,64 @@ private lemma ratio_le_max {f g : ℕ → ℝ} (hf : ∀ᶠ n in atTop, 0 < f n)
     rw [← h]
     exact le_max_left _ _
 
+/-! ### Upper exponents: f n <= n ^ (a + eps) eventually, for every eps > 0 -/
+
+private lemma one_le_nat : ∀ᶠ n : ℕ in atTop, (1 : ℝ) ≤ n := by
+  filter_upwards [eventually_ge_atTop 1] with n hn
+  exact_mod_cast hn
+
+private lemma upper_mono {f : ℕ → ℝ} {a a' : ℝ} (h : a ≤ a')
+    (hf : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n ≤ (n : ℝ) ^ (a + ε)) :
+    ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n ≤ (n : ℝ) ^ (a' + ε) := fun ε hε => by
+  filter_upwards [hf ε hε, one_le_nat] with n hn h1
+  exact hn.trans (Real.rpow_le_rpow_of_exponent_le h1 (by linarith))
+
+private lemma upper_mul {f g : ℕ → ℝ} {a b : ℝ} (hf0 : ∀ᶠ n in atTop, 0 ≤ f n) (hg0 : ∀ᶠ n in atTop, 0 ≤ g n)
+    (hf : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n ≤ (n : ℝ) ^ (a + ε))
+    (hg : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, g n ≤ (n : ℝ) ^ (b + ε)) :
+    ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n * g n ≤ (n : ℝ) ^ ((a + b) + ε) := fun ε hε => by
+  filter_upwards [hf (ε / 2) (by linarith), hg (ε / 2) (by linarith), hf0, hg0, one_le_nat]
+    with n h1 h2 _ h4 h5
+  have hn : (0 : ℝ) < n := by linarith
+  calc f n * g n ≤ (n : ℝ) ^ (a + ε / 2) * (n : ℝ) ^ (b + ε / 2) :=
+        mul_le_mul h1 h2 h4 (Real.rpow_nonneg hn.le _)
+    _ = (n : ℝ) ^ ((a + b) + ε) := by rw [← Real.rpow_add hn]; congr 1; ring
+
+private lemma upper_max {f g : ℕ → ℝ} {a b : ℝ}
+    (hf : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n ≤ (n : ℝ) ^ (a + ε))
+    (hg : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, g n ≤ (n : ℝ) ^ (b + ε)) :
+    ∀ ε > 0, ∀ᶠ n : ℕ in atTop, max (f n) (g n) ≤ (n : ℝ) ^ (max a b + ε) := fun ε hε => by
+  filter_upwards [upper_mono (le_max_left a b) hf ε hε, upper_mono (le_max_right a b) hg ε hε] with n h1 h2
+  exact max_le h1 h2
+
+private lemma upper_min {f g : ℕ → ℝ} {a b : ℝ}
+    (hf : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n ≤ (n : ℝ) ^ (a + ε))
+    (hg : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, g n ≤ (n : ℝ) ^ (b + ε)) :
+    ∀ ε > 0, ∀ᶠ n : ℕ in atTop, min (f n) (g n) ≤ (n : ℝ) ^ (min a b + ε) := by
+  rcases le_total a b with h | h
+  · rw [min_eq_left h]
+    exact fun ε hε => (hf ε hε).mono fun n hn => (min_le_left _ _).trans hn
+  · rw [min_eq_right h]
+    exact fun ε hε => (hg ε hε).mono fun n hn => (min_le_right _ _).trans hn
+
+/-- f + g <= 2 n^(max + eps / 2) <= n^(eps / 2) n^(max + eps / 2) once n^(eps / 2) >= 2. -/
+private lemma upper_add {f g : ℕ → ℝ} {a b : ℝ}
+    (hf : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n ≤ (n : ℝ) ^ (a + ε))
+    (hg : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, g n ≤ (n : ℝ) ^ (b + ε)) :
+    ∀ ε > 0, ∀ᶠ n : ℕ in atTop, (f n + g n) ≤ (n : ℝ) ^ (max a b + ε) := fun ε hε => by
+  have h2 : ∀ᶠ n : ℕ in atTop, (2 : ℝ) ≤ (n : ℝ) ^ (ε / 2) :=
+    tendsto_atTop.1 ((tendsto_rpow_atTop (by linarith : 0 < ε / 2)).comp tendsto_natCast_atTop_atTop) 2
+  filter_upwards [upper_mono (le_max_left a b) hf (ε / 2) (by linarith),
+    upper_mono (le_max_right a b) hg (ε / 2) (by linarith), h2, one_le_nat] with n h1 h3 h4 h5
+  have hn : (0 : ℝ) < n := by linarith
+  have hsplit : (n : ℝ) ^ (max a b + ε) = (n : ℝ) ^ (ε / 2) * (n : ℝ) ^ (max a b + ε / 2) := by
+    rw [← Real.rpow_add hn]; congr 1; ring
+  rw [hsplit]
+  nlinarith [mul_le_mul_of_nonneg_right h4 (Real.rpow_nonneg hn.le (max a b + ε / 2))]
+
 theorem lipschitz_growth_algebra_identity_holds : lipschitz_growth_algebra_identity := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨fun f g a b hf0 hg0 hf hg => ⟨upper_mul hf0 hg0 hf hg, upper_add hf hg, upper_min hf hg, upper_max hf hg⟩,
+    ?_, ?_, ?_⟩
   · intro f g a b hf hg ha hb
     obtain ⟨hmul, hmax, hmin⟩ := ratio_splits hf hg
     obtain ⟨hlow, hup⟩ := ratio_sum_bounds hf hg
@@ -135,9 +191,26 @@ private lemma exp_half_le_one_add {x : ℝ} (h0 : 0 ≤ x) (h1 : x ≤ 1) : Real
   have hhalf : 0 < 1 - x / 2 := by linarith
   nlinarith [mul_le_mul_of_nonneg_left hneg hpos.le, mul_nonneg h0 (sub_nonneg.2 h1)]
 
+/-- n^k = exp(k log n) <= exp(c n^eps) eventually, as log n = o(n^eps). -/
+private lemma pow_le_exp_rpow {ε c k : ℝ} (hε : 0 < ε) (hc : 0 < c) :
+    ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ k ≤ Real.exp (c * (n : ℝ) ^ ε) := by
+  have hb := (Real.isLittleO_log_rpow_atTop hε).def (div_pos hc (by positivity : (0 : ℝ) < |k| + 1))
+  filter_upwards [tendsto_natCast_atTop_atTop.eventually hb,
+    tendsto_natCast_atTop_atTop.eventually (eventually_gt_atTop (0 : ℝ))] with n h hpos
+  simp only [Real.norm_eq_abs] at h
+  rw [abs_of_nonneg (Real.rpow_nonneg hpos.le ε)] at h
+  rw [Real.rpow_def_of_pos hpos]
+  refine Real.exp_le_exp.2 ?_
+  have hk : c / (|k| + 1) * |k| ≤ c := by
+    rw [div_mul_eq_mul_div, div_le_iff₀ (by positivity)]
+    nlinarith [abs_nonneg k]
+  calc Real.log n * k ≤ |Real.log n| * |k| := by rw [← abs_mul]; exact le_abs_self _
+    _ ≤ c / (|k| + 1) * (n : ℝ) ^ ε * |k| := mul_le_mul_of_nonneg_right h (abs_nonneg k)
+    _ = c / (|k| + 1) * |k| * (n : ℝ) ^ ε := by ring
+    _ ≤ c * (n : ℝ) ^ ε := mul_le_mul_of_nonneg_right hk (Real.rpow_nonneg hpos.le ε)
+
 theorem lipschitz_residual_product_identity_holds : lipschitz_residual_product_identity := by
-  intro s c hc
-  refine ⟨one_add_sum_le_prod s c hc, ?_, ?_⟩
+  refine ⟨fun s c hc => ⟨one_add_sum_le_prod s c hc, ?_, ?_⟩, fun ε c k hε hc => pow_le_exp_rpow hε hc⟩
   · rw [Real.exp_sum]
     exact Finset.prod_le_prod₀ (fun i hi => by linarith [hc i hi])
       fun i _ => (add_comm 1 (c i)).le.trans (Real.add_one_le_exp _)

@@ -1,10 +1,9 @@
 # Done
 - **Lipschitz certificates' growth (Modula superset, task 30 goal 3, 2026-10-30).** Size factors are `Bound` constants
-  carrying their monomial (`extent`, `factor`); `Certificate.exponents` derives each constant's growth per axis by
-  `claims.GROWTH_ALGEBRA`, weight norms by `weight_scales` (init and step parts from the derivation), and along depth
-  from one block's recurrence (`Stack`) by `claims.RESIDUAL_PRODUCT` (Theta(1), a power, faster than every power, or
-  open with the reason). Attention's rules take a stated head-spread premise (`spread`, `measured_spreads`), which
-  makes gpt's constants Theta(1) in width (findings 2026-10-30). Lean proofs drafted, not yet built.
+  carrying their monomial (`extent`, `factor`); `lipschitz_growth.exponents` derives each constant's upper exponent
+  per axis (`claims.GROWTH_ALGEBRA`), weight norms by `weight_scales`, and along depth from one block's recurrence
+  (`Stack`, `claims.RESIDUAL_PRODUCT`), with its assumptions. Attention's rules take a stated head-spread premise
+  (`spread`, `measured_spreads`), which makes gpt's constants Theta(1) in width (findings 2026-10-30).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

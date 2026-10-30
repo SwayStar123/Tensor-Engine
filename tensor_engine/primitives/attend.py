@@ -123,12 +123,14 @@ class Attend(Primitive):
         # sum_h max_k ||u_kh||^2 <= s^2 N max_k RMS(u_k)^2 over the N features, s^2 = H at worst or the spread premise:
         # RMS at most s ||p|| RMS(u); entrywise at most ||p|| max |u|. dout = dp v + p' dv
         p, v = xs
-        s = least(extent(ctx, op.inputs[0].dims) ** 0.5, spread(op))
+        s = extent(ctx, op.inputs[0].dims) ** 0.5
+        if self.spread_heads(op):
+            s = least(s, spread(op))
         mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
         return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
 
     def spread_heads(self, op):
-        return {1: op.inputs[0].dims}           # a value's features per probability (head)
+        return {1: op.inputs[0].dims} if op.inputs[0].dims else {}      # a value's features per probability (head)
 
     def constants(self, op, step):
         import torch

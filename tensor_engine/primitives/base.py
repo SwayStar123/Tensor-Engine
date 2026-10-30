@@ -588,6 +588,10 @@ class Primitive:
         parameter as used (torch), what its premise symbol bounds from below (`lipschitz.measured_floors`)."""
         raise NotImplementedError(f"{self.kind} normalises nothing")
 
+    def spread_heads(self, op: Op) -> dict:
+        """Operand index -> the dims indexing the heads it is read per (its `lipschitz.spread` premise); {}: none."""
+        return {}
+
     def lipschitz_layouts(self, op: Op) -> bool:
         """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
         them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""

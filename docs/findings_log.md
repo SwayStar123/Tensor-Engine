@@ -5,24 +5,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-30 — Certificate growth: which constants stay Theta(1), derived
 
-`Certificate.exponents` derives each certified constant's growth per scaling axis from the rules' monomials, the
-derived weight-norm scales (`weight_scales`) and, along depth, the blocks' recurrence (`Stack`, `claims.RESIDUAL_PRODUCT`);
-log-slopes of the bounds at growing shapes agree within 0.2 (`test_derived_exponents_match_the_bounds_at_growing_shapes`).
-
-- MLP under the Adam rules: every constant Theta(1) in width (as the 2026-10-24 Stiefel probe measured).
-- Pre-norm residual MLP stack at the derived alpha = 1: magnitude, input, embedding and head constants Theta(1) in
-  depth, each block parameter's Theta(1/L). With alpha = 1/2 imposed, every constant upstream of the stack grows faster
-  than every power, like exp(Theta(L^(1/2))) (log-slope 7.8 then 16.5 from L = 16 to 256).
-- gpt (heads grow with width at fixed head size), worst case: each attention layer multiplies what passes through it by
-  Theta(width^(3/2)) (a score's operands each sqrt(width) through one head, the average sqrt(heads)): the first layer's
-  sources Theta(width^3). Under the spread premise (every head's RMS within s of its slot's, at both points and in their
-  difference) all are Theta(1). A premise on the points alone is not enough: a perturbation inside one head stays
-  admissible, so one sqrt(heads) factor would remain. At head size 2 the measured s grows like sqrt(log heads),
-  invisible to exponents but not to finite-width slopes.
-- Deep (streamed) transformer at alpha = 1: stream constants Theta(1) in depth, block parameters Theta(1/L), but the
-  constant is about exp(K), K = L (J - 1) the blocks' summed branch constants: 69 worst case, 17 under the spread
-  premise, at the base shape (2.6 for the MLP stack). Depth slopes stay pre-asymptotic (26 at L = 32), so depth is
-  validated only on the MLP stack, plus the recurrence reproducing the unrolled certificate exactly on both.
+`lipschitz_growth.exponents` (upper exponents; bound log-slopes at growing shapes agree within 0.2):
+- MLP under the Adam rules: every constant Theta(1) in width. Pre-norm MLP stack at the derived alpha = 1: stream
+  constants Theta(1) in depth, block parameters Theta(1/L); at alpha = 1/2 faster than every power (exp(L^(1/2))).
+- gpt, heads growing at fixed head size: worst case Theta(width^(3/2)) per attention layer (first-layer sources
+  width^3); all Theta(1) under the spread premise, which must also cover the points' difference (a perturbation
+  inside one head is admissible).
+- Deep transformer at alpha = 1: Theta(1) in depth, but about exp(K), K = L (J - 1) = 69 worst case, 17 under the
+  spread premise at the base shape (2.6 for the MLP stack): depth slopes stay pre-asymptotic at L = 32.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
