@@ -933,12 +933,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
       and Muon spectral-gap condition remain unproved.
 
-12. **Test runtime follow-up.** The full suite (no Lean) takes ~1 h under `pytest -n 4 --dist loadfile` (4 cores, 15 GB;
-    2026-10-30). Most of its CPU is `derive_for` on large graphs: one frontier-replica derivation takes 3-10 min, spent
-    in `solve._propagate` / `rules.delta` on exact `Fraction` monomials (cProfile of DeepSeek-V4: 1.5e9 calls). Next:
-    engine hot paths (pure per-op rule calls, `Mono` arithmetic), checked by the derivation golden. The rulecheck
-    attribute corpus peaks at ~3.2 GB (a 1.8 GB live build plus its 0.36 GB payload and a loaded copy); building it in a
-    child process would leave only the payload and one copy, but coverage would then need subprocess measurement. Lean
+12. **Test runtime follow-up.** The full suite (no Lean) takes 55-59 min under `pytest -n 4 --dist loadfile` (4 cores,
+    15 GB; 2026-10-30). Most of its CPU is `derive_for` on large graphs: one frontier-replica derivation takes 2-5 min
+    (the LoRA graph of `test_xarch_smoke` ~4 min), spent in `solve._propagate` / `rules.delta` on exact `Fraction`
+    monomials (cProfile of DeepSeek-V4: 1.5e9 calls). Next: engine hot paths (pure per-op rule calls, `Mono`
+    arithmetic), checked by the derivation golden; and the TP limit's norm VJP under functorch (`tp/series.py`
+    `derivative` -> `torch_ops.norm`, Python decompositions: `test_grouped_heads_limit[sgd]` 205 s vs 12 s for Adam).
+    The rulecheck attribute corpus file peaks at 3.7 GB (a 1.8 GB live build, its 0.36 GB payload and a loaded copy);
+    building it in a child process would leave only the payload and one copy, but coverage would then need subprocess
+    measurement. Other files above 2 GB are single engine runs a test exists for: `test_release_train` (the release-dims
+    trace, 3.4 GB), `test_copy_sum` (one `LimitModel.train`, 3.4 GB), `test_tp_limit`, `test_claims_blocks`. Lean
     fan-out (~230 proofs import the whole rule model) stays parked. Lean incremental cost (`docs/done.md` 2026-10-14): a
     `delta` edit rebuilds 84 modules (2.7x), as `forward` calls `delta` and every whole-graph theorem is stated about
     `forward`; isolating it needs per-rule statements. `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs (160-850
