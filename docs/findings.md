@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified](findings_log.md#2026-10-30--post-moment-muons-rest-on-attained-step-magnitude-adamuons-capture-is-not-certified)
 - [Open rule findings settled: four narrowed conditions, one double count, one table misreading](findings_log.md#2026-10-29--open-rule-findings-settled-four-narrowed-conditions-one-double-count-one-table-misreading)
 - [Optimizer calculus additions: what the derivations say about the papers' rules](findings_log.md#2026-10-29--optimizer-calculus-additions-what-the-derivations-say-about-the-papers-rules)
 - [Gain-only lr transfer across width (CPU, short horizon)](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)
@@ -327,7 +328,8 @@ batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
-update its transform's own assumptions do not entail (Muon's input capture does); trained attainment reduces to a
+update its transform's own assumptions do not entail (Muon's input capture does, but not for NorMuon's or AdaMuon's
+own post-moment eps); trained attainment reduces to a
 nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
 premise fails for trained weights

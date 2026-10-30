@@ -123,8 +123,9 @@ OWN_FRAME_GAP = Stated(
     "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.")
 NORMALISATION_FLOOR = Stated(
     "damped normalisation floor",
-    "The filtered gradient Y keeps ||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the damping part of "
-    "`attained step magnitude`, which every capture bound carries (claim `capture_frame`).")
+    "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
+    "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
+    "magnitude`, which every capture bound carries (claim `capture_frame`).")
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")

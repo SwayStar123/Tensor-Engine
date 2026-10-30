@@ -34,9 +34,9 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import USES_RANK, Stated, Structure
-from .calculus import (Chain, Elementwise, MemoryClass, Momentum, Orthogonal, SecondMoment, Transform, Wrapper,
-                       _composed_memory_class, _linear_map)
+from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
+from .calculus import (ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise, MemoryClass, Momentum, Orthogonal, SecondMoment,
+                       Transform, Wrapper, _composed_memory_class, _linear_map)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -343,6 +343,12 @@ SIGN_CORRELATION_MAP = Stated(
     "sign_correlation_map",
     "The walk reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid for sign "
     "matrices only by universality; the confinement null measures the executed map (`null_map_sampler`).")
+SIGN_INPUT_CAPTURE = Stated(
+    "sign_input_capture",
+    "The lr width exponent assumes kappa_in = Theta(1) (`orthogonal input-covariance capture`) for the executed "
+    "Newton-Schulz of Sign(M), which includes `attained step magnitude` as Muon's does (||Sign(M)||_F is fixed by M's "
+    "support). Not certified per parameter: Sign's rows leave the input span the capture rules (`capture.py`) need.",
+    entails=(ATTAINED_STEP_MAGNITUDE,))
 
 
 @dataclass(frozen=True)
@@ -351,7 +357,8 @@ class SignOrthogonal(Orthogonal):
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
     it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
     spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless there is one use and no momentum; a growing rank
-    cap R is refused (Sign does not keep it). Not a variant on its own (`ADAMUON`)."""
+    cap R is refused (Sign does not keep it). Its input capture is stated, not certified (`SIGN_INPUT_CAPTURE`). Not a
+    variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     damping_homogeneity = (0, 0)
 
@@ -371,7 +378,7 @@ class SignOrthogonal(Orthogonal):
     @property
     def assumes(self):
         regime = () if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, *Orthogonal(rank="one").assumes)
+        return SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, ORTHOGONAL_SATURATED_BRANCH, SIGN_INPUT_CAPTURE
 
     def resolved(self, geometry):
         if self.rank != "auto":
@@ -442,13 +449,15 @@ class PostSecondMoment(Wrapper):
     or, where smaller, the inner's damped quantity (one group eps, `POST_MOMENT_SHARED_DAMPING`). A row or column block is a diagonal
     rescaling D Q (rank and cap kept; flat under `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned
     (`ENTRY_REWEIGHT_ALIGNED`), a full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused.
-    Vectors run the inner's vector rule; the walk is the inner's, V read as slowly varying and even over blocks (Adam's
-    approximation)."""
+    Its eps is a damping of its own (``own_damping``): no inner assumption covers it, so the step rests on `attained
+    step magnitude` whatever the inner. Vectors run the inner's vector rule; the walk is the inner's, V read as slowly
+    varying and even over blocks (Adam's approximation)."""
     inner: Transform = Orthogonal()
     block: SecondMoment = SecondMoment.ENTRY
     beta: float | None = 0.95
     normalises_after_filter = True
     second_moment_normalised = True
+    own_damping = True
     output_homogeneity = (0, 0)
     stationary_response_degree = None
     weight_relative = False         # the division removes a weight-relative inner's scale

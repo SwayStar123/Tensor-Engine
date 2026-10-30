@@ -122,6 +122,7 @@ ASSUMPTION_DISPOSITIONS = {
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
     "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality; the confinement null measures it",
     "sign_full_rank": "conditional modelling assumption with a measured scope: flat below n ~ 1e3, rank-capped beyond (modes pinned by a test); open across the crossover",
+    "sign_input_capture": "conditional modelling assumption, not proved: Newton-Schulz of Sign(M) captures a Theta(1) input share; the capture rules need rows in the input span, which Sign leaves",
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
