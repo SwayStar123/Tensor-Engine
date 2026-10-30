@@ -2,6 +2,7 @@
 checked numerically (random points and a gradient ascent on the ratio), and composed certificates of whole models."""
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 from dataclasses import dataclass
@@ -11,7 +12,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, derive, lipschitz as L, parameterize
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
 from tensor_engine.claims import lipschitz as lipschitz_claims
@@ -781,12 +782,12 @@ def test_projected_norms_hold_through_training(constraint):
     assert projected_any
 
 
-BALL_SIZE, BALL_RADIUS = 6, 0.5          # the table's column length (and vocabulary), and the radius
+BALL_VOCAB, BALL_DIM, BALL_CLASSES, BALL_RADIUS = 7, 6, 5, 0.5      # vocabulary, column length, head outputs, radius
 
 
-def _ball_table_model(p, tied):
-    """A float64 model: a lookup of a table whose columns lie in the p-norm ball (torch's ``max_norm``), tanh, and a head
-    (``tied``: the table's transpose, reading every column)."""
+def _ball_table_model(p, tied, multiplier=1.0):
+    """A float64 model: a lookup of a table whose columns lie in the p-norm ball (torch's ``max_norm``), tanh, and a
+    head (``tied``: the table's transpose, reading every column). ``multiplier``: the table's rule multiplier."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d")
     table = g.linear(g.input("tokens", vocab), d, "table")
@@ -796,9 +797,11 @@ def _ball_table_model(p, tied):
            g.linear(hidden, g.dim("classes", width=1), "head"))
     derivation = derive(g)
     assert not derivation.issues
+    rules = parameterize(derivation, ADAM)
+    rules["table"] = dataclasses.replace(rules["table"], multiplier=Mono.of(scale=1))
     torch.manual_seed(0)
-    shape = Shape({n: BALL_SIZE for n in g.dims}, {"width": 1.0}, {})
-    return GraphModel(g, derivation, parameterize(derivation, ADAM), shape).double()
+    sizes = {"vocab": BALL_VOCAB, "d": BALL_DIM, "classes": BALL_CLASSES}
+    return GraphModel(g, derivation, rules, Shape(sizes, {"width": 1.0, "scale": multiplier}, {})).double()
 
 
 def _adam(model):
@@ -809,49 +812,56 @@ def _adam(model):
 
 def _ids(ids):
     """The one-hot ``tokens`` input of the given ids ((batch, positions))."""
-    return {"tokens": torch.nn.functional.one_hot(torch.as_tensor(ids), BALL_SIZE).double()}
+    return {"tokens": torch.nn.functional.one_hot(torch.as_tensor(ids), BALL_VOCAB).double()}
 
 
 @pytest.mark.parametrize("p", [1.0, 1.5, 2.0, 3.0, math.inf])
-def test_ball_norm_bounds_a_columns_rms_and_attains_it(p):
+def test_column_rms_bounds_a_columns_rms_and_attains_it(p):
     """A column clipped into the ball by torch's own renormalisation has RMS at most the bound, and the extremal column
     (a basis vector for p <= 2, a constant column for p >= 2) in the ball attains it."""
-    bound = L._ball_norm(NormBall(BALL_RADIUS, p), BALL_SIZE)
+    bound = NormBall(BALL_RADIUS, p).column_rms(BALL_DIM)
     gen = torch.Generator().manual_seed(0)
-    columns = torch.randn(40, BALL_SIZE, generator=gen, dtype=torch.float64) * 10.0
+    columns = torch.randn(40, BALL_DIM, generator=gen, dtype=torch.float64) * 10.0
     torch.embedding_renorm_(columns, torch.arange(40), BALL_RADIUS, p)
     assert L.measure(columns, "rms", 1) <= bound * TOL
-    extremal = torch.zeros(BALL_SIZE, dtype=torch.float64)
+    extremal = torch.zeros(BALL_DIM, dtype=torch.float64)
     if p <= 2:
         extremal[0] = BALL_RADIUS
     else:
-        extremal += BALL_RADIUS * BALL_SIZE ** (-1 / p)
+        extremal += BALL_RADIUS * BALL_DIM ** (-1 / p)
     assert torch.linalg.vector_norm(extremal, p).item() == pytest.approx(BALL_RADIUS, rel=1e-12)
     assert L.measure(extremal, "rms", 1) == pytest.approx(bound, rel=1e-12)
 
 
+@pytest.mark.parametrize("multiplier", [1.0, 3.0])
 @pytest.mark.parametrize("tied", [False, True])
 @pytest.mark.parametrize("p", [1.0, 2.0, 3.0, math.inf])
-def test_projected_norms_read_a_max_norm_tables_radius(p, tied):
-    """A lookup's table with a norm ball (every column read, so every column renormalised) has the radius-derived column
-    RMS as its projected norm at every step, which bounds the measured one (the unclipped table's is larger, so the ball
-    binds); the tied head, which reads every column through the table, stays measured; the certificate at the projected
-    norms bounds the output's magnitude and its change between two inputs."""
-    model = _ball_table_model(p, tied)
+def test_projected_norms_read_a_max_norm_tables_radius(p, tied, multiplier):
+    """A lookup's table with a norm ball (every column read, so every column renormalised; the ball constrains the
+    effective weight, multiplier x stored) has the radius-derived column RMS as its projected norm at every step, which
+    bounds the measured one (strictly where the ball is slack; the unclipped table's norm is larger, so the ball binds);
+    the tied head, which reads every column through the table, stays measured. The end-to-end assertions (the
+    certificate at the projected norms bounds the output's magnitude and its change between two inputs) are a sanity
+    check, not a tightness check."""
+    model = _ball_table_model(p, tied, multiplier)
     opt = _adam(model)
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     lookup, head = "table__0|table", "table__0|head" if tied else "head__0|head"
     assert set(certificate.weights) == {lookup, head}
-    expected = BALL_RADIUS * BALL_SIZE ** -min(0.5, 1 / p)
-    first, second = _ids([[0, 1, 2, 3, 4], [5, 0, 1, 2, 3]]), _ids([[5, 4, 3, 2, 1], [0, 1, 2, 3, 5]])
+    assert model.use_multiplier(certificate.weights[lookup][1]) == multiplier
+    expected = BALL_RADIUS * BALL_DIM ** -min(0.5, 1 / p)
+    first, second = _ids([[0, 1, 2, 3, 4], [5, 6, 0, 1, 2]]), _ids([[6, 5, 4, 3, 2], [0, 1, 2, 3, 6]])
     unclipped = L.weight_norms(certificate, model)[lookup]
     for _ in range(5):
         opt.zero_grad()
         (y,), _ = model(None, inputs=first)                  # renormalises the columns it reads, in place
         measured, projected = L.weight_norms(certificate, model), L.projected_norms(certificate, model, opt)
-        assert projected[lookup] == pytest.approx(expected, rel=1e-12) and measured[lookup] < projected[lookup]
-        assert projected[head] == measured[head] and unclipped > projected[lookup]
+        assert projected[lookup] == pytest.approx(expected, rel=1e-12) and unclipped > projected[lookup]
+        assert measured[lookup] <= projected[lookup] * TOL
+        if p != 2.0:                                         # at p = 2 a clipped column is at the radius up to 1e-7
+            assert measured[lookup] < projected[lookup]
+        assert projected[head] == measured[head]
         (y2,), _ = model(None, inputs=second)
         (lip,) = certificate.input_lipschitz(name_out).values()
         allowed = lip.evaluate(projected) * L.measure(first["tokens"] - second["tokens"], "l1", 1)
@@ -903,7 +913,8 @@ def test_projected_norms_read_the_max_norm_of_a_traced_nn_embedding_through_its_
     (lookup,) = [n for n, (_, op, _) in certificate.weights.items() if "parameter_map" in op.attrs and op.param.ball]
     engine(tokens)
     measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, _adam(engine))
-    assert projected[lookup] == pytest.approx(BALL_RADIUS * 16 ** (-1 / 3), rel=1e-12) and measured[lookup] < projected[lookup]
+    assert projected[lookup] == pytest.approx(BALL_RADIUS * 16 ** (-1 / 3), rel=1e-12)
+    assert measured[lookup] < projected[lookup]
     assert {n for n in measured if projected[n] != measured[n]} == {lookup}
 
 

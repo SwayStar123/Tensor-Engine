@@ -32,6 +32,12 @@ class NormBall:
         """The growth of a column's norm with its length n at Theta(1) entries: n^(1/p), p read as the decimal given."""
         return Fraction(0) if self.p == float("inf") else 1 / Fraction(repr(self.p))
 
+    def column_rms(self, length: int) -> float:
+        """The largest RMS a column of ``length`` entries has in the ball: ||x||_2 <= length^max(0, 1/2 - 1/p) ||x||_p
+        (Hoelder; attained by a constant column for p >= 2, by a basis vector for p <= 2), so
+        RMS <= radius length^-min(1/2, 1/p), with 1/inf = 0."""
+        return self.radius * length ** -min(0.5, 1 / self.p)
+
 
 def is_column_lookup(op: Op) -> bool:
     """Whether ``op`` is a lookup of a matrix's columns: an untransposed linear with one fan-in dim on a one-hot or
@@ -39,6 +45,11 @@ def is_column_lookup(op: Op) -> bool:
     from .param_geometry import is_lookup_input
     return (op.kind == "linear" and not op.param.group_dims and len(op.param.in_dims) == 1
             and not op.attrs.get("transpose") and is_lookup_input(op.inputs[0]))
+
+
+def applies_ball(op: Op) -> bool:
+    """Whether ``op`` is a column lookup of a table with a norm ball: the use that renormalises the columns it reads."""
+    return op.param.ball is not None and is_column_lookup(op)
 
 
 def renorm(op: Op, xs: list, stored, multiplier: float) -> None:

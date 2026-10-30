@@ -72,7 +72,8 @@
   `claims.LIPSCHITZ_COMPOSITION` (Lean-proved), for graph models and traced modules; every rule is checked numerically
   (random points and gradient ascent on the ratio). `Stiefel` and `SpectralBall` run in `EngineOptimizer`, with a
   derived check that they do not bind at scale; `projected_norms` evaluates a certificate at their radii.
-  It also reads a `max_norm` table's radius for its lookup use (column RMS from the p-norm ball); a tied head stays measured.
+  It also bounds a `max_norm` table's lookup use by the column RMS its radius implies (read columns only); a tied
+  head stays measured.
 
 - **Modula follow-ups (2026-10-23).** `InitLaw.ORTHOGONAL` in `Traced.init_`, codegen and `GraphModel`: no exponent
   changes; the operator-norm constant and the first-step readout anisotropy (`haar_inv_width`) do (tested, not proved);

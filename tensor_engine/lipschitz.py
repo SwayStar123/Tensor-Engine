@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from typing import Mapping
 
 from .claims import LIPSCHITZ_COMPOSITION
+from .norm_ball import applies_ball
 
 NORMS = ("rms", "max", "l1", "keys_l1")
 
@@ -429,15 +430,14 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
     """`weight_norms` with every matrix an `torch_optim.EngineOptimizer` keeps on a sphere, Stiefel manifold or spectral
     ball bounded from its constraint's radius (`param_geometry.spectral_factor`) instead of measured: a bound that holds at
     every step of training (exact for a Stiefel matrix measured in RMS -> RMS, unless a score clip rescales it after
-    the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured. A `certify_module`
-    certificate's model holds copies of the module's parameters, so an optimizer of the module does not apply.
+    the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured, but for the ball
+    below. A `certify_module` certificate's model holds copies of the module's parameters, so an optimizer of the module
+    does not apply.
 
-    A column lookup of a table with a `norm_ball.NormBall` (torch's ``max_norm``) is bounded by the ball's radius in the
-    lookup's column RMS (`_ball_norm`), whatever the optimizer: the forward pass renormalises the columns an input
-    selects into the ball before reading them, and the certificate's lookup constants involve only those columns, so the
-    bound holds for the table as the forward pass reads it (a column no input selects, or the table between a step and
-    the next forward, is not bounded). The table's other uses read every column and stay measured."""
-    from .norm_ball import is_column_lookup
+    A column lookup of a table with a `norm_ball.NormBall` (torch's ``max_norm``) is bounded, whatever the optimizer, by
+    the column RMS the radius implies (`NormBall.column_rms`), also through a layout map. Only the columns a forward
+    pass reads are bounded, and the weight terms are those of the weights as that pass reads them (the clipped values).
+    The table's other uses stay measured."""
     from .param_geometry import block_shape, spectral_factor, use_norm
     groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
     norms = weight_norms(certificate, model)
@@ -445,11 +445,11 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
         key, op, _ = certificate.weights[name]
         p = model.params[key]
         group, state = groups.get(id(p)), optimizer.state.get(p)
+        if applies_ball(op):
+            norms[name] = op.param.ball.column_rms(model.ctx.numel(op.param.out_dims))
+            continue
         if group is None and p.requires_grad:
             raise ValueError(f"parameter {key} is trained but not by this optimizer")
-        if op.param.ball is not None and is_column_lookup(op):
-            norms[name] = _ball_norm(op.param.ball, model.ctx.numel(op.param.out_dims))
-            continue
         if (group is None or not state or "parameter_map" in op.attrs or not op.param.is_matrix
                 or not (group["sphere"] or group.get("constraint"))):
             continue
@@ -464,13 +464,6 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
         spectral = max(_spectral_radius(group, member, side) for member in state.get("members", [state]))
         norms[name] = factor * abs(model.use_multiplier(op)) * spectral
     return norms
-
-
-def _ball_norm(ball, length: int) -> float:
-    """The largest RMS a column of ``length`` entries has in the p-norm ball ``ball``: ||x||_2 <= length^max(0, 1/2 - 1/p)
-    ||x||_p (Hoelder; attained by a constant column for p >= 2, by a basis vector for p <= 2), so
-    RMS <= radius length^-min(1/2, 1/p), and 1 / inf = 0."""
-    return ball.radius * length ** -min(0.5, 1 / ball.p)
 
 
 def _spectral_radius(group, state, side: int) -> float:
