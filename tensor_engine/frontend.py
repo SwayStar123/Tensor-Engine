@@ -561,7 +561,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Depth axes are found by building: an axis of ``axes`` whose build has parameters the base build does not
     (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
     `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
-    ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced.
+    ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
+    must hold exactly one block under each ``stacks`` prefix.
 
     ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
@@ -610,6 +611,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     axes = {a: v for a, v in axes.items() if a not in found.values()}
     stacks = {**found, **(stacks or {})}
     models = [built[None]] + [built[a] for a in axes]
+    _check_stacks(stacks, models)
     examples = [example(m) for m in models]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     for gm, model in zip(gms, models):
@@ -1601,6 +1603,24 @@ def _apply_parameter_operation(node, record, source_node, modules, replacement, 
         raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} "
                             f"is not an elementwise map: {exc}") from exc
     raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
+
+
+def _check_stacks(stacks: Mapping[str, str], models: list[nn.Module]) -> None:
+    """Each stack is a module holding exactly one block in every traced build, and no stack lies inside another."""
+    nested = next(((outer, inner) for outer in stacks for inner in stacks if inner.startswith(outer + ".")), None)
+    if nested is not None:
+        raise FrontendError(f"stacks {nested[0]!r} and {nested[1]!r} are nested: a stack inside another stack's block "
+                            "is not traced")
+    for prefix in stacks:
+        for model in models:
+            try:
+                container = model.get_submodule(prefix)
+            except AttributeError:
+                raise FrontendError(f"stack {prefix!r}: the model has no module {prefix!r}") from None
+            blocks = [name for name, _ in container.named_children()]
+            if len(blocks) != 1:
+                raise FrontendError(f"stack {prefix!r}: trace one block per stack (the build has {len(blocks)} "
+                                    f"blocks: {blocks})")
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
