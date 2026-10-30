@@ -468,6 +468,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         ops lists + differential builtins + `evaluates` lemmas for `deep_transformer(scale_heads=False)` (both qk_norm,
         α = 1 and imposed ½; engine stream (1, -, -, 1)), and a ChangeQ of the stream (sup over sublayers, tokens,
         bounded inputs on `PTEvent`; α = ½ with its own-sum / prefix antecedents for every N) for `stream`, `res_*`;
+      - `provenance.backward_regimes` gives an op's backward regimes to the parameters upstream of all its inputs, not
+        per input (Mix's values path carries the weights' coefficient-gradient regime): conservative; exact needs the
+        claims each input's gradient reads, i.e. per-input rule evaluation;
       - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
         `positivity.rms_norm_backward_lower_init`; positivity area);
       - `coefficient_certificates.NS_DELTA` (7/2500) still uses the older Newton-Schulz band; `newton_schulz_band` now
