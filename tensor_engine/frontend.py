@@ -1238,6 +1238,8 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
     # the map, and no gradient flows to it in the graph
     graph_inputs = {name for name, tensor in traced.graph.tensors.items() if tensor.producer is None}
     placeholders = [node.name for node in gm.graph.nodes if node.op == "placeholder"]
+    if len(placeholders) != len(inputs):
+        raise FrontendError(f"graph check: {len(inputs)} inputs for {len(placeholders)} module inputs")
     check_inputs = tuple(value.detach().to(torch.float64).requires_grad_(name in graph_inputs)
                          if isinstance(value, torch.Tensor) and value.is_floating_point()
                          else copy.deepcopy(value) for name, value in zip(placeholders, inputs))
@@ -2993,6 +2995,13 @@ class _Builder:
             "and fixed tables (e.g. a sinusoidal timestep embedding) is a dense input of O(1) entries")
         if assumption not in self.g.stated:
             self.g.stated.append(assumption)
+        largest = [float(record[node.name].abs().max()) for record in self.exact_records]
+        for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), largest[1:]):
+            # growth finer than the 1/16 exponent resolution of `exponents` is no growth (a sin-cos map's extra rows)
+            if largest[0] == 0 < value or largest[0] > 0 and value > 0 \
+                    and math.log(value / largest[0]) / math.log(ratio) >= 1 / 16:
+                raise FrontendError(f"{node.name}: the input feature map's largest entry grows with {axis} {largest}; "
+                                    "its entries are stated O(1)")
         features = self.dim(*self.sizes(node, 1))
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
 
@@ -4320,7 +4329,10 @@ class _Builder:
                                         for k, axis in enumerate(x.axes) if axis.role == role)),)
         selection = self.val(table_node).selection
         if selection is not None:
-            return {"table_selection": selection[1] + steps} | ({} if table is None else {"table_value": table.tolist()})
+            attrs = {"table_selection": selection[1] + steps}
+            if table is not None:           # a loaded buffer (`add_loaded_table`) records no values
+                attrs["table_value"] = table.tolist()
+            return attrs
         if table.numel() == 1:
             return {"table_value": table.reshape(()).tolist()}
         return {"table_value": selected_table(table, steps, None).tolist()}
@@ -4444,25 +4456,28 @@ class _Builder:
         output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix("torch.")
         return replace(x, tensor=output)
 
-    def add_loaded_table(self, n, x: Value, x_node, table_node, shapes) -> Value:
+    def add_loaded_table(self, n, x: Value, x_node, table_node, source_shapes) -> Value:
         """x + T for a module buffer T (read through casts and leading broadcast axes) whose shape grows with a
         scaling axis along features: the graph loads the buffer at each scale instead of recording one
         (`LOADED_TABLE_ENTRIES`)."""
         selection = self.val(table_node).selection
         buffer = self.groups[selection[0]][0] if selection is not None else _table_source(table_node)
         if not module_buffer(self.models[0], buffer):
-            raise FrontendError(f"{n.name}: an added table that grows with a scaling axis {shapes} is not read from "
-                                "a module buffer, so the graph has no values for it at other scales (it is computed "
-                                "in forward, a plain tensor attribute, or a constant FX folded from a buffer view, "
-                                "which use_export=True keeps)")
-        stored = [tuple(record[buffer.name].shape) for record in self.records]
-        if selection is None and any(shape[len(shape) - len(own):] != own or set(shape[:len(shape) - len(own)]) - {1}
-                                     for shape, own in zip(shapes, stored)):
-            raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a view other than "
-                                "leading broadcast axes")
-        rank, shapes = len(x.axes), [tuple(record[table_node.name].shape) for record in self.records]
-        for j, sizes in enumerate(zip(*shapes)):
-            k = rank - len(shapes[0]) + j
+            raise FrontendError(f"{n.name}: an added table that grows with a scaling axis {source_shapes} is not "
+                                "read from a module buffer, so the graph has no values for it at other scales (it is "
+                                "computed in forward, a plain tensor attribute, or a constant FX folded from a buffer "
+                                "view, which use_export=True keeps)")
+        table_shapes = [tuple(record[table_node.name].shape) for record in self.records]
+        if selection is None:
+            for shape, record in zip(table_shapes, self.records):
+                own = tuple(record[buffer.name].shape)
+                leading = shape[:len(shape) - len(own)]
+                if shape[len(leading):] != own or set(leading) - {1}:
+                    raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a view other "
+                                        "than leading broadcast axes")
+        rank = len(x.axes)
+        for j, sizes in enumerate(zip(*table_shapes)):
+            k = rank - len(table_shapes[0]) + j
             if len(set(sizes)) != 1 and (x.axes[k].role != "feat" or sizes != self.sizes(x_node, k)):
                 raise FrontendError(f"{n.name}: an added table grows along axis {k} ({x.axes[k].role}), not as a "
                                     "feature axis of the tensor it is added to")
@@ -4897,9 +4912,9 @@ class _Builder:
         if same_features:
             return replace(x, axes=axes)
         if x.physical_axes is not None:
-            raise FrontendError(f"{n.name}: reshape changes the features of a tensor in a recorded physical layout "
-                                f"{x.physical_axes} (e.g. a conv-patched position grid); only a canonical one splits "
-                                "features")
+            raise FrontendError(f"{n.name}: reshape changes the features of a tensor whose positions come from a "
+                                f"conv or flatten (a recorded physical layout {x.physical_axes}); splitting its "
+                                "features needs a redistribution rule")
         if select is None and sum((d.size for d in new), ONE) == x.tensor.size:
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
         return Value(self.g.slice(x.tensor, new, n.name, select), axes)   # e.g. positions folded into features

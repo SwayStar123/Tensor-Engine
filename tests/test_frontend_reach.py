@@ -247,21 +247,69 @@ class _Timestep(nn.Module):
         return self.out(self.proj(x) + self.embed(features)[:, None])
 
 
+class _PerSample(_Timestep):
+    """SD3's timestep: one float per sample (layout "B"), embedded sin-cos."""
+
+    def forward(self, x, timestep):
+        angles = timestep[:, None].float() * self.frequencies[None]
+        features = torch.cat([angles.sin(), angles.cos()], dim=-1)
+        if self.consume:
+            return self.out(self.proj(x) + features.sum())
+        return self.out(self.proj(x) + self.embed(features)[:, None])
+
+
+class _Ramp(nn.Module):
+    """A per-sample scalar times a ramp over the width: a feature map whose entries grow with the width."""
+
+    def __init__(self, width, sincos=False):
+        super().__init__()
+        self.width, self.sincos = width, sincos
+        self.register_buffer("ramp", torch.arange(width).float())
+        self.register_buffer("frequencies", _inverse_frequencies(width))
+        self.embed = nn.Linear(width, width)
+        self.out = nn.Linear(width, 3)
+
+    def forward(self, x, sig):
+        if self.sincos:
+            angles = sig[:, None] * self.frequencies[None]
+            features = torch.cat([angles.sin(), angles.cos()], dim=-1)
+        else:
+            features = sig[:, None] * self.ramp[None]
+        return self.out(x + self.embed(features)[:, None])
+
+
+@pytest.mark.parametrize("sincos", [False, True])
+def test_input_feature_map_whose_entries_grow_with_the_width_rejects(sincos):
+    """The stated O(1) entries are checked across the builds: a ramp over the width grows, sin-cos does not."""
+    example = lambda m: (torch.randn(2, 4, m.width), torch.tensor([0.3, 2.5]))  # noqa: E731
+    build = lambda width: _Ramp(width, sincos)  # noqa: E731
+    if sincos:
+        trace(build, example, (8, 16), {"x": "BTF", "sig": "B"})
+    else:
+        with pytest.raises(FrontendError, match="mul: the input feature map's largest entry grows with width"):
+            trace(build, example, (8, 16), {"x": "BTF", "sig": "B"})
+
+
+def test_graph_check_compares_input_gradients():
+    """A module equal in value and parameter gradients but not in its input's gradient fails the check."""
+    class Shifted(_Block):
+        def forward(self, x):
+            return super().forward(x) + (x - x.detach()).sum()
+
+    traced = _trace(lambda self, y: y)
+    model, inputs = Shifted(8, lambda self, y: y), (torch.randn(2, 4, 8),)
+    gm = _symbolic_trace(model, inputs)
+    with pytest.raises(FrontendError, match="graph check input gradient for input 0 differs"):
+        _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs))
+
+
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("timestep, layout", [(torch.tensor(7), ""), (torch.tensor([0.3, 2.5]), "B")],
                          ids=["integer", "per-sample float"])
 def test_input_feature_map_enters_through_a_linear_map(timestep, layout, use_export):
     """A diffusion timestep's sinusoidal embedding (an integer, or SD3's float per sample) is a dense input of the
     time-embedding linear map; any other use rejects."""
-    class PerSample(_Timestep):
-        def forward(self, x, timestep):
-            angles = timestep[:, None].float() * self.frequencies[None]
-            features = torch.cat([angles.sin(), angles.cos()], dim=-1)
-            if self.consume:
-                return self.out(self.proj(x) + features.sum())
-            return self.out(self.proj(x) + self.embed(features)[:, None])
-
-    module = _Timestep if layout == "" else PerSample
+    module = _Timestep if layout == "" else _PerSample
     example = lambda m: (torch.randn(len(timestep.reshape(-1)), 4, 8), timestep)  # noqa: E731
     traced = trace(module, example, (8, 16), {"x": "BTF", "timestep": layout}, use_export=use_export)
     assert any(s.name == "input feature map" for s in traced.graph.stated)
@@ -429,6 +477,7 @@ def test_runtime_selection_of_a_growing_buffer_replays_on_the_loaded_buffer(view
 
 @pytest.mark.parametrize("use_export", [False, True])
 def test_runtime_selection_of_a_growing_table_that_is_no_buffer_rejects(use_export):
+    """A growing table that is a plain attribute has no values at other scales to replay the selection on."""
     class Growing(_Block):
         def __init__(self, width):
             super().__init__(width, lambda self, y: y + self.table[: y.shape[1]])
