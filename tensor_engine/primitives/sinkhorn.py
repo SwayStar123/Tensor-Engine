@@ -1,6 +1,8 @@
 """Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
+import math
+
 from .. import provenance, rules
 from ..capture import Law
 from ..assumptions import Stated
@@ -8,6 +10,7 @@ from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound, const
 from .base import MixingBound, Primitive, RegimeRead
 
 BOUNDED_LOGITS = Stated(
@@ -216,7 +219,23 @@ class Sinkhorn(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
+    def demand(self, op, step, out):
+        # every entry of the matrix (the last two dims) moves every entry through the normalisations, unless a row
+        # has one entry: its softmax is the constant 1, and so is all that follows
+        read = out.any((-2, -1), keepdim=True) & (step.shapes[0][-1] > 1)
+        return [read.expand(step.shapes[0]).clone()], None
+
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # in log coordinates the softmax moves an entry by at most 2 max |dz| (its row's spread) and each of the
+        # 2 iters - 1 normalisations x / (sum + eps), eps >= 0, at most doubles that: |d log y| <= 4^iters max |dz|.
+        # y >= 0 with column sums below 1, so entries are at most 1 and a column's l2 norm at most 1: |dy| <=
+        # y |d log y| integrates to an RMS change of at most 4^iters max |dz| / sqrt(rows)
+        rows = ctx.size(op.attrs["rows"])
+        unit = 1 / math.sqrt(rows)
+        return OpBound(("max",), (const(4.0 ** op.attrs["iters"] * unit),), const(unit),
+                       also={"max": const(1.0), "l1": const(ctx.numel(op.output.dims) / rows)})
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))

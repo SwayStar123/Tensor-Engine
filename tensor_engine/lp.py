@@ -1,7 +1,7 @@
 """HiGHS linear programs with exact rational certificate reconstruction and verification."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -80,7 +80,13 @@ class SearchCertificate:
         return self.result or []
 
 
-def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns: list[int]) -> dict[int, Fraction] | None:
+def rational(value: float) -> Fraction:
+    """A solver float as a fraction of denominator at most DENOMINATOR."""
+    return Fraction(float(value)).limit_denominator(DENOMINATOR)
+
+
+def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],
+                unknowns: list[int]) -> dict[int, Fraction] | None:
     """Solve sparse rational equations, setting free unknowns to zero."""
     column = {unknown: i for i, unknown in enumerate(unknowns)}
     matrix = [[Fraction(0)] * (len(unknowns) + 1) for _ in equations]
@@ -111,6 +117,12 @@ def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns
     return solution
 
 
+def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
+    """The row's bound less its terms in the fixed coordinates."""
+    form, bound = row
+    return bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+
+
 def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
     result: dict[int, Fraction] = {}
     for r, multiplier in dual.items():
@@ -119,30 +131,50 @@ def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fra
     return result
 
 
-def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
+def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Fraction],
                multipliers: Sequence[float]) -> dict[int, Fraction]:
-    """Rationalise a HiGHS dual, repairing its support by exact elimination."""
-    dual = {r: Fraction(float(value)).limit_denominator(DENOMINATOR)
-            for r, value in enumerate(multipliers) if value > TOL}
+    """Exact multipliers y >= 0 with sum_r y_r form_r = ``form`` off the fixed coordinates (they bound ``form`` over
+    the rows), from a HiGHS dual: the
+    rationalised dual, else the exact solution on its support, else on the support of a basic solution over the rows
+    the dual uses (a degenerate dual's support is dependent, and its exact solve can go negative)."""
+    dual = {r: rational(value) for r, value in enumerate(multipliers) if value > TOL}
 
     def residual(candidate):
         combined = combination(rows, candidate)
-        combined[target] = combined.get(target, Fraction(0)) - 1
+        for i, coefficient in form.items():
+            combined[i] = combined.get(i, Fraction(0)) - coefficient
         return {i: value for i, value in combined.items() if i not in fixed and value}
 
     if not residual(dual) and all(value >= 0 for value in dual.values()):
         return dual
-    support = sorted(dual)
-    equations = []
-    for i in range(n):
-        if i in fixed:
-            continue
-        equation = {r: rows[r][0][i] for r in support if i in rows[r][0]}
-        rhs = Fraction(1) if i == target else Fraction(0)
-        if equation or rhs:
-            equations.append((equation, rhs))
-    repaired = _solve_exact(equations, support)
-    if repaired is None or any(value < 0 for value in repaired.values()):
+    used = [r for r, value in enumerate(multipliers) if value > 0]
+    free = sorted({i for r in used for i in rows[r][0]} - set(fixed) | {i for i in form if i not in fixed})
+
+    def solved_on(support):
+        equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, form.get(i, Fraction(0)))
+                     for i in free]
+        return solve_exact(equations, support)
+
+    def basic_support():
+        from scipy.optimize import linprog
+
+        column = {i: k for k, i in enumerate(free)}
+        entries = [(float(c), column[i], k) for k, r in enumerate(used) for i, c in rows[r][0].items() if i in column]
+        data, at, by = zip(*entries) if entries else ((), (), ())
+        matrix = _sparse().csr_matrix((data, (at, by)), shape=(len(free), len(used)))
+        result = linprog(np.zeros(len(used)), A_eq=matrix, b_eq=[float(form.get(i, 0)) for i in free],
+                         bounds=(0, None), method="highs-ds")
+        if not result.success:
+            raise ValueError("could not repair dual multipliers: no basic dual on their support")
+        return [used[k] for k, value in enumerate(result.x) if value > 0]
+
+    def valid(candidate):
+        return candidate is not None and all(value >= 0 for value in candidate.values())
+
+    repaired = solved_on(sorted(dual))
+    if not valid(repaired):
+        repaired = solved_on(basic_support())
+    if not valid(repaired):
         raise ValueError("could not repair dual multipliers")
     return {r: value for r, value in repaired.items() if value}
 
@@ -150,7 +182,7 @@ def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
 def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[float]) -> list[Fraction]:
     """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
     n = len(values)
-    point = [fixed[i] if i in fixed else Fraction(float(values[i])).limit_denominator(DENOMINATOR) for i in range(n)]
+    point = [fixed[i] if i in fixed else rational(values[i]) for i in range(n)]
     if all(sum(c * point[i] for i, c in form.items()) <= bound for form, bound in rows):
         return point
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
@@ -158,7 +190,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     equations = [({i: c for i, c in form.items() if i in free},
                   bound - sum(c * fixed[i] for i, c in form.items() if i in fixed))
                  for (form, bound), gap in zip(rows, slack) if abs(gap) < TOL]
-    repaired = _solve_exact(equations, free)
+    repaired = solve_exact(equations, free)
     if repaired is None:
         raise ValueError("could not reconstruct exact primal point")
     point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
@@ -167,26 +199,58 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     return point
 
 
+class FeasibleRows(ValueError):
+    """The rows (with the fixed coordinates) have a point, so there is no infeasibility witness."""
+
+
+def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
+                   cost: Sequence[float]) -> list[int] | None:
+    """Float support of a Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates (None when they are
+    feasible); among witnesses, one minimising ``cost``. HiGHS directly: `linprog`'s overhead dominated small LPs."""
+    free = {i: k for k, i in enumerate(i for i in range(n) if i not in fixed)}
+    data, rows_at, columns = [], [], []
+    for r, (form, bound) in enumerate(rows):
+        for i, coefficient in form.items():
+            if i in free:
+                data.append(float(coefficient))
+                rows_at.append(free[i])
+                columns.append(r)
+        rest = adjusted((form, bound), fixed)
+        if rest:
+            data.append(float(rest))
+            rows_at.append(len(free))
+            columns.append(r)
+    matrix = _sparse().csc_matrix((data, (rows_at, columns)), shape=(len(free) + 1, len(rows)))
+    lp = highspy.HighsLp()
+    lp.num_col_, lp.num_row_ = len(rows), len(free) + 1
+    lp.col_cost_ = np.array(cost, dtype=float)
+    lp.col_lower_, lp.col_upper_ = np.zeros(len(rows)), np.full(len(rows), highspy.kHighsInf)
+    lp.row_lower_ = lp.row_upper_ = np.concatenate([np.zeros(len(free)), [-1.0]])
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = matrix.indptr, matrix.indices, matrix.data
+    model = highspy.Highs()
+    model.setOptionValue("output_flag", False)
+    model.passModel(lp)
+    status = highs_status(model)
+    if status == highspy.HighsModelStatus.kInfeasible:      # exactly when the rows are feasible
+        return None
+    if status != highspy.HighsModelStatus.kOptimal:
+        raise ValueError("could not construct an infeasibility witness")
+    return [r for r, value in enumerate(model.getSolution().col_value) if value > 0]     # nonbasic: exact zeros
+
+
 def infeasibility_witness(rows: Sequence[Row], n: int,
                           fixed: dict[int, Fraction]) -> dict[int, Fraction]:
     """Return an exact Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates."""
-    from scipy.optimize import linprog
-
-    free = [i for i in range(n) if i not in fixed]
-    adjusted = [bound - sum(form.get(i, Fraction(0)) * value for i, value in fixed.items())
-                for form, bound in rows]
-    equalities = [[float(form.get(i, 0)) for r, (form, _) in enumerate(rows)] for i in free]
-    equalities.append([float(value) for value in adjusted])
-    result = linprog([0.0] * len(rows), A_eq=equalities,
-                     b_eq=[0.0] * len(free) + [-1.0], bounds=(0, None), method="highs")
-    if not result.success:
-        raise ValueError("could not construct an infeasibility witness")
-    support = [r for r, value in enumerate(result.x) if value > TOL]
-    equations = []
-    for i in free:
-        equations.append(({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0)))
-    equations.append(({r: adjusted[r] for r in support}, Fraction(-1)))
-    repaired = _solve_exact(equations, support)
+    if not rows:
+        raise FeasibleRows("no rows")
+    support = farkas_support(rows, n, fixed, [0.0] * len(rows))
+    if support is None:
+        raise FeasibleRows("the rows are feasible")
+    equations = [({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0))
+                 for i in range(n) if i not in fixed]
+    equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
+    repaired = solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
         raise ValueError("could not repair an infeasibility witness")
     return {r: value for r, value in repaired.items() if value}

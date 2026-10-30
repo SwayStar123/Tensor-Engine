@@ -9,7 +9,9 @@ from ..capture import join_scaled, leading_indices
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound
 from .base import Primitive
+from .dependence import param_copies, pointwise
 
 
 class Lerp(Primitive):
@@ -77,6 +79,9 @@ class Lerp(Primitive):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
                                                         noise=ONE), a, op)
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
+
     def carried(self, op):
         return op.inputs
 
@@ -96,7 +101,28 @@ class Lerp(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
+    def constants(self, op, step):
+        a, b = step.constants
+        return a.where((a == 0) & (b == 0), float("nan"))
+
+    def demand(self, op, step, out):
+        import torch
+        zeros, ones = (torch.full(s, v, dtype=torch.float64) for s, v in zip(step.shapes, (0.0, 1.0)))
+        moved = step.constants[1] - step.constants[0] != 0          # the weight multiplies b - a
+        moved &= not step.same(0, 1)
+        return pointwise(step, out), param_copies(step, out, [zeros, ones], guard=moved)
+
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # y - y' = (1 - w)(a - a') + w (b - b') + (w - w')(b' - a') entrywise, with |w| <= W (its largest entry)
+        a, b = xs
+        norm = "max" if a.norm == b.norm == "max" else "rms"
+
+        def size(n):
+            return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
+        return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
+                       weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
+
     def run(self, op, xs, w, ctx):
         return xs[0] + w * (xs[1] - xs[0])
 
@@ -134,7 +160,7 @@ class Lerp(Primitive):
         kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
         diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
-                    diff_uses.across if diff_uses else 0.0, diff_uses)
+                    diff_uses.across_mean if diff_uses else 0.0, diff_uses, positions=a.positions)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
@@ -146,7 +172,8 @@ class Lerp(Primitive):
             mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
             spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
             return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
-                               corr=sc.pair_correlation(diff), coherence=sc.coherence(diff, g), mean=mean, mean_sd=spread)
+                               corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
+                               mean_sd=spread)
 
         def through(g, factor):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with

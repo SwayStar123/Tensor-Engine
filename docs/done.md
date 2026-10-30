@@ -1,22 +1,31 @@
 # Done
-- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit without pivot or rank
-  hypotheses (ε > 0): the executed program is compared with the frozen ideal program, which reads the limit moments and
-  is moment-free (`GenX.phiFrozen`, `Degenerate/FrozenRows.lean`): MLP, batch (any inputs, cancelling classes
-  included), NormAdam with a trained gain and ε_norm ≥ 0, attention for every S, d, T and Lipschitz loss
+- **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit without pivot or rank hypotheses
+  (ε > 0): the executed program is compared with the frozen ideal program, which reads the limit moments and is
+  moment-free (`GenX.phiFrozen`, `Degenerate/FrozenRows.lean`): MLP, batch (any inputs, cancelling classes included),
+  NormAdam with a trained gain and ε_norm ≥ 0, attention for every S, d, T and Lipschitz loss
   (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_t_steps_limit`, `norm_mlp_adam_eps0_limit`,
   `attention_adam_limit`), and the MLP network laws. Pivot facts kept as structure: batch pivots for sign-distinct
   inputs, the zero pivot of a cancelling class, NormAdam pivots for acts without a zero (sigmoid), the vanishing
   step-1 attention pivot, the step-1 attention output sign. NormNet's gain is a vector with its derivative. Attention
   step 2 for any tokens and target, one head (`attention_step2_tokens`) or H heads with a trained embedding
   (`heads_step2_tokens`). Batch Adam/Muon/SGD: unequal multiplicities, dependent inputs and B > d, zero and antipodal
-  inputs (signed dedup). Muon limits on the same frozen route: no pivot or input condition (ε0 > 0 or τ*_w > 0),
-  batch and B = 1 trained averages (`muon_batch_limit`, `muon_mlp_trained_averages`). Attention Adam row averages
-  and iid network law (`attention_adam_avg_limit`, `attention_adam_network_law`). Piecewise programs: rank stability
-  from `KinksOK` alone (`netsor_piecewise_rank_stable`), so batch ReLU SGD needs no `NonDegenerateG` and gets trained
+  inputs (signed dedup). Muon limits on the same frozen route: no pivot or input condition (ε0 > 0 or τ*_w > 0), batch
+  and B = 1 trained averages (`muon_batch_limit`, `muon_mlp_trained_averages`). Attention Adam row averages and iid
+  network law (`attention_adam_avg_limit`, `attention_adam_network_law`). Piecewise programs: rank stability from
+  `KinksOK` alone (`netsor_piecewise_rank_stable`), so batch ReLU SGD needs no `NonDegenerateG` and gets trained
   averages (`batch_relu_mlp_t_steps`, `batch_relu_trained_averages`, and under the network law); witness of a zero
-  pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). The five Adam closeness inductions (MLP, batch,
-  NormAdam, attention, ReLU) are instances of one generic theorem (`GenX.rows_close`, `Degenerate/FrozenClose.lean`). iid network laws for every MLP
-  program on one transport (`netLawD_tendsto`); Monte Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
+  pivot that only `KinksOK` rank stability covers (`rankStableG_pw_ae`). The five Adam closeness inductions (MLP,
+  batch, NormAdam, attention, ReLU) are instances of one generic theorem (`GenX.rows_close`,
+  `Degenerate/FrozenClose.lean`). iid network laws for every MLP program on one transport (`netLawD_tendsto`); Monte
+  Carlo checks of the NormAdam and the one- and two-position (step-1) attention-Adam limits.
+- **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
+  (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
+  Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and
+  Lipschitz rules, orthogonal init covers raw stored tables, `lint` reports head collapse as a diagnostic, and
+  `Stiefel` / `SpectralBall` compose with DUAL (tested). First-step signals keep their position variances through an
+  activation's and a dropout's backward (both had reset them to 1), checked against executed signals behind a
+  position selection.
+
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the
   coherence step rests on the route's stated balance, independent selections and spread weights); the Lean rule model
@@ -32,6 +41,54 @@
 
 - **P0.10.1 parameter views, partial (2026-10-22).** Execute indexed and axis-preserving views, including composed
   singleton reshapes at new scaling sizes, exactly; reject matrix views whose raw-axis lineage is unknown.
+
+- **Automatic duality-based optimizer (2026-10-23).** `ParamNorm` reads each parameter's norm off its uses
+  (`Primitive.param_roles`: in / out / diag axes, one-hot inputs as ℓ1): spectral, unit-RMS columns, rows or sign.
+  `dual.DUAL` steps in it (claim `dual_step`, Lean-proved); every derived width and depth lr exponent of the reference
+  transformer is 0. Modula's GPT / MLP step scales are recorded in `tests/references.py` (findings 2026-10-23).
+
+- **Lipschitz certificates and constraints (Modula superset part 2, 2026-10-23).** `lipschitz.certify` composes one rule
+  per primitive (input / weight constants and magnitude bounds, or unbounded with its reason) over the unrolled graph by
+  `claims.LIPSCHITZ_COMPOSITION` (Lean-proved), for graph models and traced modules; every rule is checked numerically
+  (random points and gradient ascent on the ratio). `Stiefel` and `SpectralBall` run in `EngineOptimizer`, with a
+  derived check that they do not bind at scale; `projected_norms` evaluates a certificate at their radii.
+
+- **Modula follow-ups (2026-10-23).** `InitLaw.ORTHOGONAL` in `Traced.init_`, codegen and `GraphModel`: no exponent
+  changes; the operator-norm constant and the first-step readout anisotropy (`haar_inv_width`) do (tested, not proved);
+  README "Scaling rules in plain language"; a normalised-update global default rejected (findings 2026-10-23).
+
+- **Architecture lint, part 1 (2026-10-23).** `liveness` per primitive over every executed axis and parameter entry,
+  checked exactly against autograd (per rule, random graphs, held-out MMDiT / CLS / causal / registers / masked
+  expert); `lint()` ranks dead parameters, conflicts, vanishing reads, lazy tensors and undetermined coefficients.
+
+- **P0.10.3 query-side score rows (2026-10-23).** A score contraction's query and key gradients take their position
+  covariance from the softmax rows' second moments (`softmax.ScoreRows`, the key side through the values' covariance;
+  findings 2026-10-23, 2026-10-24), checked executed for covariance and RMS; rules state what they applied
+  (`StepContext.state`).
+
+- **P0.10.1 physical-axis L2 reductions (2026-10-24).** A norm's `over` is one `Reduction`: its feature dims, or batch /
+  position `Count`s at executed axes (BatchNorm, `F.normalize` over any axis). The graph records each traced input
+  extent with its scale, so a count follows the run's shape (`Context.position_count`, `Graph.along`); one evaluator
+  (`graph.count_value`) serves executed reshapes and predicted counts.
+  `F.normalize(eps)` clamps at eps; its TP limit drops the clamp where the norm's dominant term grows past eps (a row
+  whose leading coefficient vanishes could still clamp) and rejects otherwise.
+
+- **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
+  sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention
+  and position selection, merged by energy; a gradient without one is refused). The key gradient's covariance is the
+  softmax rows' sum-zero blocks; checked against executed backward signals at square causal attention (T = 4, width 8,
+  Adam, `tests/step_constants_cases.py`) with failing mutants. Unequal-length,
+  windowed and appended-key/value attention reject.
+
+- **P0.10.3 embedding `max_norm` as a column norm ball (2026-10-23).** `Param.ball` (`norm_ball.NormBall`) is executed
+  exactly by `GraphModel` (torch's in-place renorm of the looked-up rows; tracing restores the tables it renormalised).
+  `derive` reports a binding ball or a sup-norm ball over a growing length as not derived, else states the ball
+  inactive or clipping at most an O(1) factor; `derive_for` also reports a ball on a weight manifold. A gauge
+  multiplier on a balled table rejects.
+
+- **P0.10 infeasible LPs name a minimal conflicting row set (2026-10-23).** LP infeasibility raises `Infeasible` naming
+  the canonical minimal conflicting rows (the reverse-row-order deletion filter, exactly certified) and the pins they
+  use (computed when read); a missing witness is a `CertificateValidationError`.
 
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their

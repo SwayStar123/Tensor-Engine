@@ -102,7 +102,7 @@ def test_norm_output_lower_matches_the_rule(kind, lower):
         p = rules.ParamScales(SIGMA, None) if op.param is not None else None
         inputs = {"gain": SIGMA if p else Mono()}
         if kind == "l2":
-            inputs["size"] = total_size(op.attrs["over"])
+            inputs["size"] = op.attrs["over"].size
         assert lower.exponent(**inputs) == rules.forward(op, [X], p, _Ctx())
 
 
@@ -112,7 +112,7 @@ def test_norm_backward_lower_matches_the_rule(kind, lower):
         p = rules.ParamScales(SIGMA, None) if op.param is not None else None
         inputs = {"g": G, "gain": SIGMA if p else Mono(), "x": X}
         if kind == "l2":
-            inputs["size"] = total_size(op.attrs["over"])
+            inputs["size"] = op.attrs["over"].size
         assert lower.exponent(**inputs) == rules.backward(op, [X], G, p, None, Assumptions())
 
 

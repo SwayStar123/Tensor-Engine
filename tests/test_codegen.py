@@ -32,19 +32,20 @@ def _states_after(init, model, seed):
     return {k: v.clone() for k, v in model.state_dict().items()}
 
 
-def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=None, base_weight_decay=None):
+def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=None, base_weight_decay=None,
+           init_law="gaussian"):
     model = build()
     depths = depths or {}
     scales = derive(traced.graph).numeric_scales
     code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
                     base_weight_decay=base_weight_decay,
-                    numeric_scales=scales)
+                    numeric_scales=scales, init_law=init_law)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
 
     # init: the same tensors, bit for bit (same RNG calls in the same order)
-    engine = _states_after(lambda m: traced.init_(m, rules, {"width": width, **depths}), model, 0)
+    engine = _states_after(lambda m: traced.init_(m, rules, {"width": width, **depths}, init_law), model, 0)
     ours = _states_after(generated["init_"], model, 0)
     assert engine.keys() == ours.keys()
     for k in engine:
@@ -88,11 +89,13 @@ def test_readme_mlp():
     _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8)
 
 
-def test_small_gpt_with_tied_head_multiplier():
+@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+def test_small_gpt_with_tied_head_multiplier(init_law):
     traced = trace(lambda w: GPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"}, free={"lm_head": ("width",)})
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
-    code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, base_eps=1e-8, factors=d.factors)
+    code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, base_eps=1e-8, factors=d.factors,
+                  init_law=init_law)
     assert code.factors == {"lm_head": d.factors["lm_head"].value(traced.ratios({"width": 256}))} == {"lm_head": 32 / 256}
     model, idx = GPT(256, tied=True), torch.randint(0, 64, (2, 16))
     plain = model(idx)

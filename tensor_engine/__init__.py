@@ -13,11 +13,13 @@ from .assumptions import (Assumptions, Beta, BroadcastMean, Coherence, GradientS
                           Structure)
 from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
+from .init_law import InitLaw
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep,
                        MemoryClass, MemoryClocks, Optimizer,
                        Orthogonal, Rotated,
-                       Sphere, Transform)
+                       SpectralBall, Sphere, Stiefel, Transform)
+from .dual import DUAL, Dual
 from .geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
@@ -30,17 +32,18 @@ from .damping import Damping, damping
 __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
-    "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "ManifoldPer", "ManifoldStep", "DecayRadius",
+    "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "Stiefel", "SpectralBall", "ManifoldPer",
+    "ManifoldStep", "DecayRadius",
     "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Exposure", "MemoryClass", "MemoryClocks",
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
     "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
-    "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
+    "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP", "DUAL", "Dual",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "BLOCK_UNIT_RMS", "DEEPSEEK_V41",
     "Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
     "Rule", "LoadedRules", "Envelope", "Mono",
-    "Graph", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
-    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
+    "Graph", "InitLaw", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
+    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate", "lipschitz", "lint", "Finding",
 ]
 
 # public name -> (module, attribute); attribute None means the module itself
@@ -49,7 +52,9 @@ _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
          "EngineOptimizer": ("torch_optim", "EngineOptimizer"),
          "linear_effective_positions": ("probes", "linear_effective_positions"),
          "optimizer_response_fraction": ("probes", "optimizer_response_fraction"),
-         "codegen": ("codegen", None), "validate": ("validate", None)}
+         "codegen": ("codegen", None), "validate": ("validate", None),
+         "lipschitz": ("lipschitz", None),
+         "lint": ("lint", "lint"), "Finding": ("lint", "Finding")}
 
 
 def __getattr__(name):

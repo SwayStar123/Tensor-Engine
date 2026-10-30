@@ -182,7 +182,7 @@ def _network(U, W, v, n, gain=GAMMA, eps=EPS):
     """The executed network (torch_ops): returns f and the intermediates (a, x1 are leaves for autograd)."""
     a = torch.tanh(U)
     a.retain_grad()
-    x1 = gain * torch_ops.norm(a, 1, None, eps, "rms")
+    x1 = gain * torch_ops.norm(a, (-1,), None, eps, "rms")
     x1.retain_grad()
     h2 = torch_ops.linear(x1, W, 1, 1, factor=1 / math.sqrt(n))
     f = (v * torch.tanh(h2)).sum() / n
@@ -314,7 +314,7 @@ def test_engine_sgd_rules_are_this_network():
                   (v / nn_w).requires_grad_(True))
     for t in range(T + 1):
         a = torch.tanh(wi)
-        x1 = GAMMA * torch_ops.norm(a, 1, None, EPS, "rms")
+        x1 = GAMMA * torch_ops.norm(a, (-1,), None, EPS, "rms")
         f = (wo * torch.tanh(wh @ x1)).sum()
         assert abs(float(f.detach()) - ref[t]) < 1e-10, (t, float(f.detach()), ref[t])
         torch.nn.functional.softplus(-f).backward()
@@ -393,14 +393,14 @@ def test_l2_norm_is_rms_over_sqrt_n():
     gen = torch.Generator().manual_seed(2)
     x = torch.randn(1, 1, n, generator=gen, dtype=D)
     gain = torch.randn(n, generator=gen, dtype=D)
-    l2 = torch_ops.norm(x, 1, gain, n * EPS, "l2")
-    rms = torch_ops.norm(x, 1, gain, EPS, "rms")
+    l2 = torch_ops.norm(x, (-1,), gain, n * EPS, "l2")
+    rms = torch_ops.norm(x, (-1,), gain, EPS, "rms")
     assert torch.allclose(l2, rms / math.sqrt(n), rtol=1e-12, atol=1e-14)
     dy = torch.randn(1, 1, n, generator=gen, dtype=D)
     grads = []
     for kind, eps in (("l2", n * EPS), ("rms", EPS)):
         xx = x.clone().requires_grad_(True)
-        (gr,) = torch.autograd.grad(torch_ops.norm(xx, 1, gain, eps, kind), xx, grad_outputs=dy)
+        (gr,) = torch.autograd.grad(torch_ops.norm(xx, (-1,), gain, eps, kind), xx, grad_outputs=dy)
         grads.append(gr)
     assert torch.allclose(grads[0], grads[1] / math.sqrt(n), rtol=1e-10, atol=1e-13)
     # the networks
@@ -411,10 +411,10 @@ def test_l2_norm_is_rms_over_sqrt_n():
     for kind in ("rms", "l2"):
         a = torch.tanh(U)
         if kind == "rms":
-            x1 = GAMMA * torch_ops.norm(a, 1, None, EPS, "rms")
+            x1 = GAMMA * torch_ops.norm(a, (-1,), None, EPS, "rms")
             h2 = torch_ops.linear(x1, W, 1, 1, factor=1 / math.sqrt(n))
         else:
-            x1 = GAMMA * torch_ops.norm(a, 1, None, n * EPS, "l2")
+            x1 = GAMMA * torch_ops.norm(a, (-1,), None, n * EPS, "l2")
             h2 = torch_ops.linear(x1, W, 1, 1, factor=1.0)
         f = (v * torch.tanh(h2)).sum() / n
         (gu,) = torch.autograd.grad(f, U)
