@@ -8,8 +8,8 @@ X in G + N. The step is found by ADMM on A = Z, A tangent, Z in the ball (plain 
 is no extreme point of the ball: the ℓ∞ ball's linear program, a rank-deficient spectral optimum): its scaled
 multiplier U gives the dual point X = P_T G + P_N(rho U), its tangent iterate the primal, normalised to unit norm.
 ADMM iterates in float32 (float64 for a float64 parameter) from the previous step's U; the primal, its projection
-and the certificate are float64, so the step is exactly tangent with unit norm and optimal to the relative gap
-``gap``. Not reaching it in ``iterations`` raises.
+and the certificate are float64, so the step is tangent to float64 rounding (amplified by cond(W^T W) on a Stiefel
+manifold) with unit norm and optimal to the relative gap ``gap``. Not reaching it in ``iterations`` raises.
 
 Cost per step, machine-dependent; measured single-threaded on one CPU (float32, gap 1e-3; another machine measured
 1.8-2.4 s, 220-280x, at 512 x 256): Muon's ~15x a raw Newton-Schulz step for a square
@@ -46,8 +46,8 @@ class UnitBall:
         return x.norm(dim=0 if self.blocks == "columns" else 1, keepdim=True)
 
     def lmo(self, x):
-        """A maximiser of <x, A> over the ball, so <x, lmo(x)> is the dual norm (blocks of x that vanish contribute 0
-        with any choice: claim `tangent_duality`'s bounds, and `dual_step` (c) for the matrix)."""
+        """A maximiser of <x, A> over the ball, so <x, lmo(x)> is the dual norm r Sum |x_block| (blocks of x that vanish
+        contribute 0 with any choice; claim `tangent_duality`'s attainment and bounds at radius r)."""
         import torch
 
         r = self._r(x)
@@ -86,8 +86,9 @@ class UnitBall:
 def normal(w, constraint: str | None, per: str, side: str):
     """P_N, the Frobenius projection onto the normal space at w (claim `tangent_duality`), as a function. Stiefel
     (tall, of full column rank, else it raises): a -> W S, S symmetric solving W^T W S + S W^T W = W^T a + a^T W in
-    W^T W's eigenbasis; a per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of w_i. The wide Stiefel,
-    per-column and per-matrix cases are these for the transpose or the flattened matrix (one row)."""
+    W^T W's eigenbasis (the claim's solve conjunct); a per-vector sphere: each row's multiple <w_i, a_i> / |w_i|^2 of
+    w_i. The wide Stiefel, per-column and per-matrix cases are these for the transpose or the flattened matrix (one
+    row)."""
     import torch
 
     if constraint == "stiefel" and w.shape[0] < w.shape[1] or constraint is None and per == "row" and side == "out":
@@ -117,8 +118,8 @@ def _checked(k: int) -> bool:
 
 def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, gap: float, iterations: int,
              state: dict):
-    """The tangent step at w for the (filtered) gradient g, exactly tangent in float64 (the caller casts it to the
-    parameter's dtype after), of unit norm in ``ball``, with
+    """The tangent step at w for the (filtered) gradient g, tangent to float64 rounding (amplified by cond(W^T W) on a
+    Stiefel manifold; the caller casts it to the parameter's dtype after), of unit norm in ``ball``, with
     certified relative gap (||X||_* - <g, A>) / ||X||_* <= ``gap``. ADMM starts from the cold iterate lmo(P_T g) and
     the previous step's multiplier (``state``'s ``tangent_u``); ``state`` records the gap reached, the iterations
     taken and the share ||P_T g||_F / ||g||_F of g's tangent part. Zero when that part is exactly zero (every feasible
@@ -149,7 +150,7 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
     primal, best, dual = -math.inf, None, math.inf
 
     def record(a, u) -> None:
-        """Add the bounds at (a, u): the primal a made exactly tangent, of unit norm (if it ascends); the dual at u."""
+        """Add the bounds at (a, u): the primal a made tangent, of unit norm (if it ascends); the dual at u."""
         nonlocal primal, best, dual
         step = a.double() - exact(a.double())
         if (tangent_g * step).sum() > 0:

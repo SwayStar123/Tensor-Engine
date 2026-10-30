@@ -123,6 +123,12 @@ def test_bound_is_the_attained_sup_of_the_ratio(j, k):
         assert _atom_norm(a, x) / _atom_norm(b, x) <= limit * (1 + 1e-12)
 
 
+def test_a_rescaling_without_a_governing_use_raises():
+    """`rescaled` over no ball raises: claim `max_norm_step` (g) rescales into the balls of a governing use's group."""
+    with pytest.raises(ValueError, match="governing use's ball"):
+        rescaled((), torch.ones(2, 3))
+
+
 EXACT = Chain(Dual(exact=True), "dual_exact")
 
 
