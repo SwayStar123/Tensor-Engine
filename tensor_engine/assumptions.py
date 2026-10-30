@@ -206,6 +206,19 @@ CONTRACT_GRADIENT_INDEPENDENCE = Stated(
     "part (value_independence beta) is exact for repeated content only",
     consequence=("contract_backward_keys", "contract_backward_queries"))
 
+COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
+    "coefficient-gradient independence",
+    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
+    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
+    "the two are correlated, which the aligned (training) reading takes as complete alignment")
+
+ALIGNED_MEMBERS = Stated(
+    "aligned members",
+    "the row blocks of a weight's grown part that receive a gradient (a broadcast group's members, a routed output's "
+    "blocks) act on it along the shared input's past directions, so their contributions to the input's gradient are "
+    "aligned (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); blocks trained on unrelated inputs "
+    "would add incoherently")
+
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "

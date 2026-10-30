@@ -376,8 +376,12 @@ def test_erasure_requires_beta_k_squared_bounded():
 
 
 def test_derivation_reports_the_stated_assumptions():
+    """The scan's gradient independence only where its backward sums are read as CLT sums (the init gradient scale)."""
     stated = {s.name for s in derive_for(_kda_graph(), ADAM).stated}
-    assert {"uncorrelated scores", "effective memory", "first-order change", "scan gradient independence"} <= stated
+    assert {"uncorrelated scores", "effective memory", "first-order change"} <= stated
+    assert "scan gradient independence" not in stated
+    at_init = {s.name for s in derive_for(_kda_graph(), ADAM, Assumptions(gradient_scale="init")).stated}
+    assert "scan gradient independence" in at_init
 
 
 def test_builder_validates_dims():

@@ -8,6 +8,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
+from ..claims.core import read_under
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
@@ -21,9 +22,8 @@ FIXED_MIXING = Stated(
 
 STREAM_GRADIENT_INDEPENDENCE = Stated(
     "stream-gradient independence",
-    "the mixing's and write's gradients (sums of g x over the stream's features) and the branch's (sum_k c_k g_k "
-    "over the streams) are read with the output gradient independent of the vectors it multiplies at init and fully "
-    "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
+    "the branch's gradient sum_k c_k g_k over the streams is read with the output gradient independent of the write c "
+    "at init (claims.WEIGHTED_SUM_ORTHOGONAL) and fully aligned with it in training (claims.WEIGHTED_SUM_COHERENT)")
 
 
 class HyperResidual(Primitive):
@@ -34,7 +34,7 @@ class HyperResidual(Primitive):
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
+    assumes = (FIXED_MIXING,)
 
     claims = ("FIXED_SUM_ANNIHILATION", "COLUMN_SUBSTOCHASTIC_TRANSPORT", "HYPER_STREAM_DEVIATION",
               "HYPER_DEPTH_BOUND", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT",
@@ -222,6 +222,7 @@ class HyperResidual(Primitive):
         d_write = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=branch + common, noise=branch,
                                                          factor=factor))
         # the branch: sum_k c_k g_k over the n streams, aligned in training, orthogonal at init
+        read_under(STREAM_GRADIENT_INDEPENDENCE)
         claim = WEIGHTED_SUM_COHERENT if training else WEIGHTED_SUM_ORTHOGONAL
         d_branch = mono_max(claim.exponent(size=op.inputs[0].dims[0].size, weight=write, x=g, factor=factor))
         return [d_stream, d_mixing, d_write, d_branch]

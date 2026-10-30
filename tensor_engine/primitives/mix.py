@@ -36,12 +36,6 @@ ORTHOGONAL_TERMS = Stated(
     "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
     "rows of one random matrix are orthogonal, others need not be")
 
-GRADIENT_INDEPENDENCE = Stated(
-    "coefficient-gradient independence",
-    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
-    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
-    "the two are correlated, which the aligned (training) reading takes as complete alignment")
-
 
 def _laid_out(op, step):
     """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
@@ -79,7 +73,7 @@ def mix(weights, values):
 class Mix(Primitive):
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
-    assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE)
+    assumes = (ORTHOGONAL_TERMS,)
     output_factor = True
 
     claims = ("WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_VJP",

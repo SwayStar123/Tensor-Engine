@@ -309,6 +309,119 @@ def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_
     assert _carriers(g, CONTRACT_GRADIENT_INDEPENDENCE) == set()
 
 
+def _scan_graph():
+    """x -> V -> L2-normalised q (Q), k (frozen K); x -> U -> stop_gradient -> values (Wv); a delta-rule scan, R."""
+    from tensor_engine import Graph
+    g = Graph()
+    d_in, n, heads, out = g.dim("in"), g.dim("hidden", width=1), g.dim("heads"), g.dim("out")
+    dk, dv, merged = g.dim("dk", width=1), g.dim("dv", width=1), g.dim("merged", width=1)
+    x = g.input("x", d_in, encoding="dense")
+    h = g.linear(x, n, "V")
+    q = g.norm(g.linear(h, (heads, dk), "Q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.norm(g.linear(h, (heads, dk), "K"), "k", gain=False, over=(dk,), kind="l2")
+    v = g.linear(g.stop_gradient(g.linear(x, n, "U"), "u_detached"), (heads, dv), "Wv")
+    g.loss(g.linear(g.reshape(g.delta_rule(q, k, v, None, None, "o"), (merged,), "merge"), out, "R"))
+    g.freeze("K")
+    return g
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_scan_gradient_independence_rests_on_the_parameters_upstream_of_the_scan(gradient_scale):
+    """The delta rule's backward sums are CLT sums at the init gradient scale only (aligned in training): there the
+    trained parameters upstream of q, k, v carry it, not the frozen K, U behind a stop_gradient or the readout R."""
+    from tensor_engine.primitives.delta_rule import DeltaRule, GRADIENT_INDEPENDENCE
+    assert GRADIENT_INDEPENDENCE not in DeltaRule.assumes
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    expected = {"V", "Q", "Wv"} if gradient_scale == "init" else set()
+    assert _carriers(_scan_graph(), GRADIENT_INDEPENDENCE, assumptions=assumptions) == expected
+
+
+def _mix_graph(cut=None):
+    """x -> V -> sigmoid(Ww h) weights and Wx h values (n of them) -> mix -> R. ``cut``: Ww frozen, or V's output
+    detached."""
+    from tensor_engine import Graph
+    g = Graph()
+    d_in, n, streams, out = g.dim("in"), g.dim("hidden", width=1), g.dim("streams"), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
+    if cut == "stop_gradient":
+        h = g.stop_gradient(h, "h_detached")
+    w = g.act(g.linear(h, (streams,), "Ww"), "sigmoid", "w")
+    g.loss(g.linear(g.mix(w, g.linear(h, (streams, n), "Wx"), streams, "read"), out, "R"))
+    if cut == "frozen":
+        g.freeze("Ww")
+    return g
+
+
+@pytest.mark.parametrize("cut,expected", [(None, {"V", "Ww", "Wx"}), ("frozen", {"V", "Wx"}),
+                                          ("stop_gradient", {"Ww", "Wx"})])
+def test_coefficient_gradient_independence_rests_on_the_parameters_upstream_of_the_weights(cut, expected):
+    """claims.COEFFICIENT_GRADIENT's regime (the mix weights' gradient) on the parameters upstream of the mix's inputs
+    (`provenance.backward_regimes` gives an op's regimes to all of them, so the values' Wx too), not the readout R."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    from tensor_engine.primitives.mix import Mix
+    assert COEFFICIENT_GRADIENT_INDEPENDENCE not in Mix.assumes
+    assert _carriers(_mix_graph(cut), COEFFICIENT_GRADIENT_INDEPENDENCE) == expected
+
+
+def test_stream_gradient_independence_rests_on_the_parameters_upstream_of_the_branch():
+    """The multi-stream residual's branch gradient sum_k c_k g_k: the block's parameters and the embedding (upstream
+    through the stream), not the head's collapse gate or readout, which carry only the coefficient gradients' regime
+    (the collapse mix's weights); frozen block parameters carry neither."""
+    from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
+    from tensor_engine.primitives import hyper_residual
+    from tensor_engine.primitives.hyper_residual import HyperResidual, STREAM_GRADIENT_INDEPENDENCE
+    assert STREAM_GRADIENT_INDEPENDENCE not in HyperResidual.assumes
+    block = {"embed", "ln", "W_pre", "S_pre", "W_post", "S_post", "W_res", "S_res", "W_up", "W_down"}
+    g = hyper_residual.conformance_graph()
+    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block
+    assert _carriers(g, COEFFICIENT_GRADIENT_INDEPENDENCE) == block | {"W_head_pre", "S_head_pre"}
+    g.freeze("W_up", "W_down")
+    assert _carriers(g, STREAM_GRADIENT_INDEPENDENCE) == block - {"W_up", "W_down"}
+
+
+def _routed_experts(cut=None):
+    """x -> A -> router (a linear map on the routed experts dim); x -> B -> broadcast experts -> batched experts C; a
+    top-k route -> R. ``cut``: A frozen, or B's output detached before the experts (B then reaches the loss through a
+    dense readout D only)."""
+    from tensor_engine import Graph, Mono
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    x = g.input("x", d_in, encoding="dense")
+    a, b = g.linear(x, d, "A"), g.linear(x, d, "B")
+    scores = g.act(g.linear(a, experts, "router"), "sigmoid", "scores")
+    member_in = g.stop_gradient(b, "b_detached") if cut == "stop_gradient" else b
+    values = g.grouped(g.act(g.grouped(member_in, experts, d, "expert"), "relu", "hidden"), experts, d, "C")
+    y = g.linear(g.route(scores, values, experts, top, "routed"), out, "R")
+    g.loss(g.add(y, g.linear(b, out, "D"), "sum") if cut == "stop_gradient" else y)
+    if cut == "frozen":
+        g.freeze("A")
+    return g
+
+
+@pytest.mark.parametrize("cut,expected", [(None, {"A", "B"}), ("frozen", {"B"}), ("stop_gradient", {"A"})])
+def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut, expected):
+    """claims.SPARSE_ALIGNED_SUM's regime: the routed router's and the broadcast experts' grown blocks summed over the
+    active ones (A, B), not the batched experts' input (expert: C sums no members) or the readouts; at the init
+    gradient scale the grown parts are not read, so nothing rests on it."""
+    from tensor_engine.assumptions import ALIGNED_MEMBERS
+    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS) == expected
+    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == set()
+
+
+def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
+    """Replacing claims.SPARSE_ALIGNED_SUM's regime moves what both readers' upstream parameters rest on."""
+    from dataclasses import replace
+
+    from tensor_engine import claims
+    from tensor_engine.assumptions import ALIGNED_MEMBERS, Stated
+    from tests.patching import patch_claim
+    other = Stated("other members", "a replaced regime")
+    patch_claim(monkeypatch, claims, "SPARSE_ALIGNED_SUM", replace(claims.SPARSE_ALIGNED_SUM, regime=other))
+    assert _carriers(_routed_experts(), other) == {"A", "B"}
+    assert _carriers(_routed_experts(), ALIGNED_MEMBERS) == set()
+
+
 def _stream_graph(normalized):
     """tokens -> embedding -> a stream with one block (a linear layer) -> readout; no norm op: only the residual
     renormalises, when ``normalized``."""

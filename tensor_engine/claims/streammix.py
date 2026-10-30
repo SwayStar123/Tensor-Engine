@@ -1,6 +1,7 @@
 """Finite weighted sums, executed Sinkhorn bounds, and multi-stream residual identities."""
 from __future__ import annotations
 
+from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
@@ -91,6 +92,7 @@ COEFFICIENT_GRADIENT = Claim(
     = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * m + {c0_factor} * κ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ + {c1_factor} * κ)) ^ 2
 """,
+    regime=COEFFICIENT_GRADIENT_INDEPENDENCE,
 )
 
 WEIGHTED_SUM_VJP = Claim(

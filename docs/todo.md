@@ -468,9 +468,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         ops lists + differential builtins + `evaluates` lemmas for `deep_transformer(scale_heads=False)` (both qk_norm,
         α = 1 and imposed ½; engine stream (1, -, -, 1)), and a ChangeQ of the stream (sup over sublayers, tokens,
         bounded inputs on `PTEvent`; α = ½ with its own-sum / prefix antecedents for every N) for `stream`, `res_*`;
-      - backward reliances not yet carried upstream by a claim regime (`provenance.backward_regimes`): DeltaRule's scan
-        gradient independence, Mix's coefficient-gradient independence, HyperResidual's stream-gradient independence,
-        Grouped's aligned members (read through `SPARSE_ALIGNED_SUM`, shared with linear's routed grown part);
       - LayerNorm's backward centring term `(1 + r(2 - r))/n` is not derived from a claim (a centred analogue of
         `positivity.rms_norm_backward_lower_init`; positivity area);
       - `coefficient_certificates.NS_DELTA` (7/2500) still uses the older Newton-Schulz band; `newton_schulz_band` now
