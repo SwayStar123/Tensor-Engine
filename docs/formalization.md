@@ -979,7 +979,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   `batch_mlp_t_steps_executed_free`, `batch_mlp_trained_averages`), tanh + logistic with no hypothesis, any batch incl.
   repeated inputs and B > d (`batch_mlp_tanh_logistic`). Unequal multiplicities converge to the weighted distinct batch's limit (`batch_mlp_tanh_weighted`). relu (`batch_relu_mlp_t_steps`, task 12)
   assumes only `KinksOK` (no pivot condition: repeated inputs included; degree-1 tests; every degree under
-  `NonDegenerateG`) and gives trained averages (`batch_relu_trained_averages`). KinksOK has no Lean witness for B > 1;
+  `NonDegenerateG`) and gives trained averages (`batch_relu_trained_averages`). KinksOK has no Lean witness for any `BatchLimit.Cfg` (any B), so both theorems are conditional and may be vacuous;
   tests check the limit kink mass shrinks like δ at a generic and a repeated batch. The step is torch's relu'(0) = 0
 - [x] RMSNorm / L2 norm (`claims/norm_limit.py`): pre-norm MLP x ↦ ⟨v, act(W x1/√n)⟩/n, x1 = γ a/sqrt(ms(a) + ε)
   (executed `Ops.rmsnormGain`, fixed scalar γ), T μP SGD steps: exact executed program and gradients through the norm
@@ -1019,7 +1019,7 @@ network form is restated for every MLP instance, batch programs included (`*_net
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
   late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: outputs, scores, attention weights and
-  attendBackP converge for every S, d, T, tokens and Lipschitz loss under `Prog.Reg` alone (`attention_adam_limit`, T2
+  attendBackP converge for every S, d, T, tokens and loss with Lipschitz ℓ' under `Prog.Reg` alone (`attention_adam_limit`, T2
   below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
   trained embedding at step 2: `heads_step2_tokens`
 
@@ -1173,7 +1173,7 @@ T2 (attention):
   bounded and Lipschitz for positive epsilon. Task 12: the outer-event GenX program and its execution induction
   (`attention_adam_t_steps_executed`, engine μP Adam rates), consistent outer functions (`attention_adam_outer_consistent`),
   and the limit of outputs, scores, attention weights and attendBackP for every S, d, T, tokens (dependent included)
-  and Lipschitz loss under `Prog.Reg` only (`attention_adam_limit`): the executed program is compared with the frozen
+  and loss with Lipschitz ℓ' under `Prog.Reg` only (`attention_adam_limit`): the executed program is compared with the frozen
   ideal program (inputs read the limit moments `Prog.mStar`), moment-free and so with no rank hypothesis
   (`Prog.good_all`). The moment-reading ideal program is not rank stable for S ≥ 2: a step-1 W_O pivot is 0 in the
   limit (`attention_adam_step1_pivot_vanishes`). Sign law: η⟨x_0, k_0⟩ f*_10 < 0, witnessed at every S

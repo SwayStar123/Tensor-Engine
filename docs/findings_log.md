@@ -99,18 +99,21 @@ Refines "Adam feature learning" (todo 11.6). For relu6 the per-step iff that hol
 activations fails: at η = 1000, ε = 1, β₁ = 0 and any β₂, θ = (3/1000, −3/1000, 1, ...) has θ₂ ≠ 0 yet no row of the
 width limit moves at step 3 (`relu6_adam_moving_event_counterexample`, Lean): saturation is absorbing and these θ push
 every in-window row out within two steps (hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found
-numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`), and the
-per-step one while the total drift stays inside the linear piece (η‖c‖₁Σ adamC < half its length; shrinks with t). ReLU
+numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`). Under
+the window (total drift η‖c‖₁Σ adamC < half the linear piece; shrinks with t) the per-step event holds iff θ_t ≠ 0 at
+β₁ = 0 (`adam_moving_event_iff_of_window`); for β₁ > 0 only the sufficient condition tailP_t = Σ_j β₁^(t−j) θ_j ≠ 0
+(`adam_moving_event_of_window`), which can vanish while θ_t ≠ 0. ReLU
 fails the same way at β₂ = 0 < β₁ (η ≥ 4ε; `..._beta2_zero`), so `adam_moving_event_iff`'s β₂ = 0 ⇒ β₁ = 0 restriction
 is necessary; ReLU's cumulative iff holds for every β₂. The shipped hardsigmoid backward multiplies by float32(1/6), not
 1/6.
 
-## 2026-10-29 — Muon limits need no pivot condition; with a vanishing gradient Gram, ε0 concentrates the output only slowly
+## 2026-10-29 — Muon limits need no pivot condition when ε0 > 0; with a vanishing gradient Gram, ε0 concentrates the output only slowly
 
 The frozen route carries over to Muon: its Newton–Schulz core is continuous in the moments where the normaliser is
 (`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their
 outputs and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under
-act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
+act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (at ε0 = 0, τ*_w > 0 is proved only under `muon_batch_pivots` /
+`muon_mlp_t_steps_pivots`) (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
 `muon_mlp_trained_averages`). The alternative is needed: with squared loss and target 0, τ*_0 = 0 and at ε0 = 0 the
 shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms not shrinking from n = 256 to 1024). ε0 > 0 is
 a limit statement only: Newton–Schulz amplifies small singular values up to a^ks ≈ 485× before ε0/√n dominates, so
@@ -126,9 +129,9 @@ condition is needed for Adam's limits. With ε > 0 Adam's update is Lipschitz in
 program can be compared with the frozen ideal program, whose inputs read the limit moments m* instead of its own
 (`GenX.phiFrozen`). It is moment-free, hence rank stable, obeys the master theorem with no pivot hypothesis and has the
 same limit rows; every executed column, event and moment stays close to it. So the MLP, batch (cancelling classes
-included), NormAdam (ε_norm = 0 included) and attention (every S, d, T, Lipschitz loss, dependent tokens) Adam limits
+included), NormAdam (ε_norm = 0 included) and attention (every S, d, T, loss with Lipschitz ℓ', dependent tokens) Adam limits
 hold under regularity alone (`adam_mlp_t_steps_limit`, `adam_batch_limit`, `norm_mlp_adam_eps0_limit`,
-`attention_adam_limit`). The zero pivots of the moment-reading ideal program (cancelling classes, step-1 attention at
+`attention_adam_limit`; ε_norm = 0 additionally assumes |act| ≥ m > 0 on a half-line). The zero pivots of the moment-reading ideal program (cancelling classes, step-1 attention at
 S ≥ 2) stand, as structure of the limit rather than gaps. Scope: degree-1 tests and moments; ε → 0 excluded; Adam with
 ReLU still needs `NonDegenerateG` and no-atom (the piecewise master theorem takes them).
 

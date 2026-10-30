@@ -2,7 +2,7 @@
    hidden-feature movement converges in probability to a constant `c ≥ 0`, positive exactly when
    `θ*_t ≠ 0 ∨ (β₁ > 0 ∧ ∃ q < t, θ*_q ≠ 0)` (θ* = `thetaStarA`, `θ*_0 = ℓ'_0(0)`) and otherwise 0; its movement from
    initialisation after `t` steps converges to `c ≥ 0`, positive exactly when some `θ*_q ≠ 0`, `q < t` (ReLU also:
-   bounded ℓ' and the small-lr no-atom condition). For bounded activations (`SlowTail`) the per-step iff holds as
+   bounded ℓ' and η/ε below the no-atom threshold). For bounded activations (`SlowTail`) the per-step iff holds as
    stated; the cumulative iff needs an exponential tail of φ' (`ExpTail`, tanh and sigmoid) or a flat edge
    (`FlatEdge`, relu6 and hardsigmoid; limit side only). A
    nondegeneracy witness for the `non-lazy tensors` desideratum on a hidden layer under Adam; no lower bound uniform in
@@ -424,7 +424,7 @@ theorem gelu_adam_feature_moves {dloss : ℕ → ℝ → ℝ} {η ε β₁ β₂
     (fun _ _ hF _ => hF.comp fun a b => by simpa only [Gelu.geluVjp_one] using Coefficients.gelu_sups.2.2 a b)
     (fun _ _ => trivial)
 
-/-- ReLU (bounded loss derivative, learning rate below the no-atom threshold `a_(t+1) < 1` of
+/-- ReLU (bounded loss derivative, η/ε below the no-atom threshold `a_(t+1) < 1` of
     `adamT_limit_twoSlope_le`): the executed Adam run's hidden-feature movement at step `t+1` converges to `c ≥ 0`,
     positive exactly under the `thetaStarA` condition (batch 1, one repeated input, any `d`); the movement from
     initialisation after `t+1` steps converges to `c ≥ 0`, positive iff some `θ*_q ≠ 0`, `q ≤ t`. No bound uniform
@@ -491,7 +491,7 @@ theorem gelu_adam_feature_moves_pos {dloss : ℕ → ℝ → ℝ} {η ε β₁ �
   moves_pos_of_iff (by rwa [thetaStarA_zero Gelu.gelu_lipschitz])
     (gelu_adam_feature_moves hℓ hx hη hε hβ₁ hβ₁' hβ₂ hβ₂' t)
 
-/-- ReLU (bounded loss derivative, learning rate below the no-atom threshold of `relu_adam_feature_moves`): the
+/-- ReLU (bounded loss derivative, η/ε below the no-atom threshold of `relu_adam_feature_moves`): the
     executed Adam run's hidden features move when `ℓ'_0(0) ≠ 0`: the mean square of `φ(h^(t+1)(x)) − φ(h^0(x))`
     converges in probability to a positive constant, and with `β₁ > 0` so does that of `φ(h^(t+1)(x)) − φ(h^t(x))`
     (batch 1, one repeated input, any `d`; no bound uniform in `t`). -/

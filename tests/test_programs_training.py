@@ -742,8 +742,8 @@ MOVE_FLOOR = 1e-12      # float64 rounding of an O(1) recompute is ~1e-16; real 
 
 
 def _theta_features(U, v, act, thetas, betas):
-    """`trajA` with batch 1, the input XI repeated and prescribed loss derivatives (L_s(f) = θ_s f, ∂L/∂f = θ_s)
-    through the shipped `EngineOptimizer` Adam (lr η, eps ε/n): φ(h^s(XI)) for s = 0..T."""
+    """The row `rsA` at a prescribed θ (not `trajA`): batch 1, the input XI repeated, time-varying loss
+    L_s(f) = θ_s f (∂L/∂f = θ_s) through the shipped `EngineOptimizer` Adam (lr η, eps ε/n): φ(h^s(XI)) for s = 0..T."""
     n = v.shape[0]
     U = U.clone().requires_grad_(True)
     v = v.clone().requires_grad_(True)
