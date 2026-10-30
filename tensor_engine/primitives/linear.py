@@ -244,7 +244,7 @@ class Linear(Primitive):
     def init_parity(self, op, xs, sweep):
         p, x = op.param, xs[0]
         src = provenance.source(p.name)
-        if p.zero_init:
+        if p.name in sweep.out.zero:
             return {}
         transpose = bool(op.attrs.get("transpose"))
         after = (p.name, not transpose) in sweep.hist          # x passed through the other side

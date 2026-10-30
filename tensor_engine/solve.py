@@ -1541,7 +1541,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     branch_token = _branch_requests.set([])
     evaluator_token = _gradient_evaluators.set({})
     try:
-        with memoized():
+        with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
         _report_balls(graph, derivation)
         certificates = derivation.certificates

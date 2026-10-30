@@ -138,6 +138,7 @@ class GraphModel(torch.nn.Module):
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
+        self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -217,7 +218,7 @@ class GraphModel(torch.nn.Module):
         """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with
         their records: every constant read from their independence rejects."""
         out = {}
-        for c in correlated_operands(self.graph)[0]:
+        for c in correlated_operands(self.graph, self.derivation_init)[0]:
             out.setdefault(c.op, []).append(c)
         return out
 

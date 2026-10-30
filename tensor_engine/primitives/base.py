@@ -107,11 +107,12 @@ class Dependence:
     """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim
     (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
     are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
-    fixed count."""
+    fixed count; ``weights``: the parameter whose zero init makes it that average (random: a convex bound)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
     averaged: Mono | None = None
+    weights: str | None = None
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -404,7 +405,7 @@ class Primitive:
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
         raise NotImplementedError(f"{self.kind}: carried")
 
-    def dependence(self, op: Op) -> "Dependence":
+    def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Default: nothing."""

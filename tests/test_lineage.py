@@ -408,9 +408,8 @@ def test_a_weight_shared_with_an_op_outside_the_block_is_one_source_across_layer
     assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("res", "residual", "stream", "branch", "W_s")]
 
 
-def test_a_stream_whose_lineage_keeps_moving_is_widened_to_its_fixed_point():
-    """A block rolling the stream's features by 1/16 reaches every coordinate after 16 layers: what still changes after
-    a sweep is read as reading every entry, so the sweep settles."""
+def _rolled_stream():
+    """A block rolling the stream's features by 1/16: its writes reach every coordinate after 16 layers."""
     from fractions import Fraction
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
@@ -423,7 +422,85 @@ def test_a_stream_whose_lineage_keeps_moving_is_widened_to_its_fixed_point():
                        g.slice(hn, (head,), "first", select={0: (Fraction(0), Fraction(1, 16))})], (d,), "rolled")
     h = g.residual(h, g.mul(g.act(rolled, "tanh", name="t"), g.linear(hn, d, "W_g"), "branch"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head_out"))
-    assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("res", "residual", "stream", "branch", "W_e")]
+    return g
+
+
+def test_a_stream_whose_entries_keep_growing_is_widened_and_stated(monkeypatch):
+    """Without widening the roll needs a sweep per shifted coordinate; widened after WIDEN_AFTER growing sweeps it
+    settles early, reaches the same finding and states the over-approximation."""
+    sweeps = []
+    original = provenance._sweep
+
+    def counted(*args):
+        sweeps.append(1)
+        return original(*args)
+    monkeypatch.setattr(provenance, "_sweep", counted)
+    found, stated = correlated_operands(_rolled_stream())
+    widened = len(sweeps)
+    assert [str(c) for c in found] == [_correlated("res", "residual", "stream", "branch", "W_e")]
+    assert [s.name for s in stated] == [NONCANCELLING.name, "widened stream lineage"]
+    assert stated[1].statement.startswith("{'stream': ['W_e']}: ")
+    bound = 2 + provenance.WIDEN_AFTER + 1          # the parities settle, the entries grow, the widened sweep settles
+    monkeypatch.setattr(provenance, "WIDEN_AFTER", 10 ** 6)
+    sweeps.clear()
+    assert [str(c) for c in correlated_operands(_rolled_stream())[0]] == [str(c) for c in found]
+    assert widened <= bound < 16 < len(sweeps)
+
+
+def test_the_first_propagation_of_tied_writes_is_not_widened():
+    """q and k: disjoint row halves of the depth-tied W_p over the normalised stream, q + ln contracted with k:
+    flipping W_p's second-half rows negates k and leaves q + ln, so the score is a CLT sum (n^-1/2), as measured
+    (10.3, 4.2, 1.9 at n = 64, 256, 1024); the tied writes change the stream's entries once, which is no reason to
+    widen them."""
+    from fractions import Fraction
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    hn = g.norm(h, "ln", gain=False)
+    p = g.linear(hn, d2, "W_p")
+    q = g.slice(p, (d,), "q", select={0: (Fraction(0), Fraction(1, 2))})
+    k = g.slice(p, (d,), "k", select={0: (Fraction(1, 2), Fraction(1))})
+    g.contract(g.add(q, hn, "qq"), k, (d,), "scores")
+    g.loss(g.linear(g.norm(g.residual(h, g.act(q, "tanh", name="w"), "res"), "ln_f"), vocab, "head"))
+    g.loss(g.softmax(g.tensors["scores"], "probs"))
+    g.tie_depth("W_p")
+    (scores,) = [c for c in provenance.init_coherence(g) if c.kind == "contract"]
+    assert not scores.coherent
+    assert provenance.init_provenance(g).widened == {}
+    assert derive_for(g, ADAM).forward["scores"] == Mono.of(width="-1/2")
+
+
+def test_a_read_zeroed_by_the_derivation_s_init_is_an_average():
+    """A read built with a random query but zeroed by ``derive(init=...)`` averages (claims.depthmix_mean): refused over
+    entries every layer writes through tied weights."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
+    m = g.norm(g.depth_read(stack, "read0", zero_init=False), "ln0")
+    stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=False), "ln_f"), vocab, "unembed"))
+    g.tie_depth("W_up", "W_down", "ln0", "read0")
+    derive_for(g, ADAM)                                     # random queries: convex bounds
+    with pytest.raises(DerivationError, match=r"^read0: depth_read reads the entries of stack over its stream's layers"):
+        derive_for(g, ADAM, init={"read0": "zero", "read_out": "zero"})
+
+
+def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
+    """a(x^2) . b(x^2): odd under a and b, symmetries of a random init but not of pretrained weights' law."""
+    def scores(**options):
+        def frozen(m):
+            m.a.weight.requires_grad_(False)
+            m.b.weight.requires_grad_(False)
+        graph = _trace(lambda m, x: F.scaled_dot_product_attention(m.a(x * x), m.b(x * x), m.b(x)), frozen,
+                       **options).graph
+        (contraction,) = [c for c in provenance.init_coherence(graph) if c.kind == "contract"]
+        return contraction.coherent
+    assert not scores() and scores(pretrained=True)
 
 
 def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_refused():
@@ -534,7 +611,7 @@ def test_a_packed_projection_s_query_and_key_rows_contract_as_a_clt_sum():
     assert not packed.coherent and "other entries of packed.weight" in packed.reason
     assert contraction(lambda m, x: (m.a(x), m.a(x))).coherent
     frozen_packed = contraction(lambda m, x: m.packed(x).chunk(2, -1), _frozen_packed, pretrained=True)
-    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight, packed.weight"
+    assert frozen_packed.coherent and frozen_packed.reason == "operands share inp.weight"
 
 
 def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
@@ -561,9 +638,9 @@ def test_one_derivation_sweeps_the_graph_once(monkeypatch):
     sweeps = []
     original = provenance._init_provenance
 
-    def counted(g):
+    def counted(g, *args):
         sweeps.append(g)
-        return original(g)
+        return original(g, *args)
     monkeypatch.setattr(provenance, "_init_provenance", counted)
     derive(graph)
     assert sum(g is graph for g in sweeps) == 1

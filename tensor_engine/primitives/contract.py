@@ -125,16 +125,18 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        pb = provenance.apart(a, b, xs[1], sweep.out)          # sources read at distinct coordinates: flipped apart
-        coherent = not provenance.odd_product(xs[0], pb)
+        # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
+        pa, pb = (provenance.without_sources(p, sweep.out.pretrained)
+                  for p in (xs[0], provenance.apart(a, b, xs[1], sweep.out)))
+        coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
         elif coherent:
-            shared = [k for k in provenance.shared_sources(xs[0], pb) if not k.endswith(provenance.OWN)]
+            shared = [k for k in provenance.shared_sources(pa, pb) if not k.endswith(provenance.OWN)]
             reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
         else:
             reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
-                                              for k in provenance.odd_sources(xs[0], pb))
+                                              for k in provenance.odd_sources(pa, pb))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
                                                              reason, a is b))
         return {}                           # an LLN limit is deterministic

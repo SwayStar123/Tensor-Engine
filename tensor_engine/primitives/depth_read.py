@@ -177,10 +177,9 @@ class DepthRead(Primitive):
 
     def dependence(self, op):
         # claims.depthmix_mean's uncorrelated sources (UNCORRELATED states a hypothesis, not a structural dependence):
-        # the stack's entries over the layers and the partial sum; the mean's exponent at uniform weights (a zero
-        # query) only, a random one reads the convex bound
-        uniform = op.param.zero_init and not op.param.pretrained
-        return Dependence(((0, 1),) if _partial(op) else (), layers=(0,), averaged=sources(op) if uniform else None)
+        # the stack's entries over the layers and the partial sum, averaged at a zero query (a random one reads the
+        # convex bound)
+        return Dependence(((0, 1),) if _partial(op) else (), layers=(0,), averaged=sources(op), weights=op.param.name)
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def forward_zero(self, op, z, pz):
@@ -193,7 +192,7 @@ class DepthRead(Primitive):
         return any(d) or (dp and not all(z1))
 
     def init_parity(self, op, xs, sweep):
-        if op.param.zero_init:              # uniform weights: a fixed linear combination of the sources
+        if op.param.name in sweep.out.zero:     # uniform weights: a fixed linear combination of the sources
             out = xs[0]
             for x in xs[1:]:
                 out = provenance.par_merge(out, x)
