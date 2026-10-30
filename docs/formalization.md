@@ -402,7 +402,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.
   The sweep takes solve's copy deviations (hyper_residual) as input; Lean does not derive them.
   The symbolic affine branch of `Saturate` (`_LPContext.minimum`), including its LP rows and disjunction, is Python-only
-  and is not covered by `LangSound`. Python's `Saturate` is the context's piecewise minimum (an Envelope for unordered
+  and is not covered by `LangSound`; likewise `Flag("factor_unknown")` (the factor is an LP variable: dropout's
+  requirement that a derived ratio is O(1)), which is never true in the Mono-only Lean model. Python's `Saturate` is the context's piecewise minimum (an Envelope for unordered
   monomials), Lean's the ordered choice: equal on ordered inputs, an upper bound otherwise. A negative `Scale` of a
   multi-term argument raises in Python only.
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of

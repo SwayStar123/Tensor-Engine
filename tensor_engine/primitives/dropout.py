@@ -17,6 +17,7 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 """
 from __future__ import annotations
 
+import functools
 import math
 
 from .. import rulelang, rules
@@ -25,17 +26,17 @@ from ..capture import averaged
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from ..rulelang import (DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Not, Or, Require, Str, StrIn, claim, present,
+from ..rulelang import (DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present,
                         str_eq)
 from .base import Primitive
 from .dependence import pointwise
 
-PER = ("coordinate", "example")
+NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
+PER = tuple(NOISE_CHANNEL)
 NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
 # the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
-COORDINATE = str_eq(Str("per"), "coordinate")
-OWN_CHANNEL = Or(And(COORDINATE, str_eq(Str("channel"), rules.Channel.NOISE.value)),
-                 And(Not(COORDINATE), str_eq(Str("channel"), rules.Channel.EXAMPLE_NOISE.value)))
+OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
+                                    for per, channel in NOISE_CHANNEL.items()))
 
 MASK_INDEPENDENCE = Stated(
     "fresh masks",
@@ -97,7 +98,7 @@ class Dropout(Primitive):
     claims = rule_set.claims()
 
     def noise_channel(self, op):
-        return rules.Channel.NOISE if op.attrs["per"] == "coordinate" else rules.Channel.EXAMPLE_NOISE
+        return NOISE_CHANNEL[op.attrs["per"]]
 
     def homogeneous(self, op):
         return (0,)  # m x / q

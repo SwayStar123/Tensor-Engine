@@ -433,8 +433,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
    2. **One source for the rules** (first fragment done 2026-10-23: 26 of 40 kinds; `done.md`). Open:
-      - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
-        (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
+      - port the other kinds: concat (`concat_total`), the depth read (upstream structure), delta_rule (slots),
+        route, hyper_residual, contract, attend, mix, pool,
         shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
       - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
         reads both parts in its one propagated channel and takes the alternative of a branch on the grown-map channel
@@ -444,8 +444,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
       - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine
-        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction are Python-only,
-        tested there, and outside `LangSound`;
+        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction, and
+        `Flag("factor_unknown")` (dropout's derived-ratio requirement, never true in Lean) are Python-only, tested
+        there, and outside `LangSound`;
       - soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every
         activation, identity rules and the linear op at init; the other ported forward rules, and every ported delta /
         backward rule, are covered by their per-op theorems (which run the generated rules), not by `Reads`

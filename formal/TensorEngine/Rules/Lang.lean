@@ -162,7 +162,7 @@ def Env.str (env : Env) : Str → RuleM String
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
-  | .factorUnknown => false
+  | .factorUnknown => false    -- true only for an LP variable, which the Mono model never has
   | .initCoherent => initCoherent env.op env.ctx.assumptions
   | .depthTied => env.ctx.assumptions.depthTied.contains env.op.outputName
   | .selects => env.op.selects

@@ -77,7 +77,7 @@ VARS: dict[str, Callable] = {
     "input_size": lambda env: env.op.inputs[0].size,
     "over_size": lambda env: env.op.attrs["over"].size,
     "rows_size": lambda env: env.op.attrs["rows"].size,
-    "stream_depth": _stream_depth,
+    "stream_depth": _stream_depth,          # Lean reads `OpInfo.depth`
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
@@ -98,6 +98,7 @@ STRS: dict[str, Callable] = {
 }
 FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
+    # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model
     "factor_unknown": lambda env: not isinstance(env.factor(), Mono),
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
