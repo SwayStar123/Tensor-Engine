@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import MUON, Assumptions, Graph, derive_for, parameterize
+from tensor_engine import Assumptions, Graph, derive_for, parameterize
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
-                                   DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
+                                   DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
 from tensor_engine.claims.capture import LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono

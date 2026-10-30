@@ -16,7 +16,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, FRONTIER_KEYS, OLD, check_derived_frozen
+from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, OLD
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -201,7 +201,10 @@ def _at(value, path):
 @pytest.mark.slow
 @pytest.mark.parametrize("key", CASE_KEYS)
 def test_derived_predictions_are_frozen(key):
-    check_derived_frozen(key)
+    name, opt = key.rsplit("/", 1)
+    case = {c.name: c for c in P.CASES}[name]
+    got = P.snapshot(case.build(), P.OPTIMIZERS[opt], Assumptions(**case.assumptions))
+    assert got == DERIVED[key]["engine"]
 
 
 @pytest.mark.parametrize("key", sorted(DERIVED))
@@ -316,4 +319,3 @@ def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt)
                        tuple(d.issues))
     assert ends["whole"] == ends["nothing"] == ends["weak"], ends
     assert ends["whole"][2] == ()
-

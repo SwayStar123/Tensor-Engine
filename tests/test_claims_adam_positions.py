@@ -84,7 +84,7 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
     At, gt = torch.tensor(A, dtype=D), torch.tensor(gs, dtype=D)
     out, ss_terms = [], []
     k = A.shape[1]
-    chunk = min(chunk, max(16, 2 ** 24 // (n * k) // 16 * 16))   # at most 2^24 values at once, a multiple of 16 trials
+    chunk = min(chunk, max(16, 2 ** 24 // (n * k) // 16 * 16))   # at most 2^24 values at once (n*k is a multiple of 16)
     for Z in randn_blocks(trials, (n, k), chunk, gen, D):
         tested = (Z @ At[q]).unsqueeze(-1)                    # (c, n, 1)
         G = Z @ (At.T @ gt.T)                                 # (c, n, m)

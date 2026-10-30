@@ -409,12 +409,12 @@ class GaussWitness:
         sh = 1.0 / math.sqrt(N)
 
         def project(gen_, spec, x):
-            """einsum(spec, W / sqrt(N), x) over the B draws W of torch.randn(B, n, n, generator=gen_), drawn 64 at a
-            time (the same draws as at once); also the first 100 of the W."""
-            out, head = [], []
-            for i, w in enumerate(randn_blocks(B, (n, n), 64, gen_, D64)):
-                out.append(torch.einsum(spec, w * sh, x[64 * i:64 * i + len(w)]))
-                head.append(w[:max(0, 100 - 64 * i)])
+            """einsum(spec, W / sqrt(N), x) over the B draws W of torch.randn(B, n, n, generator=gen_), drawn `block` at
+            a time (the same draws as at once); also the first 100 of the W."""
+            block, out, head = 64, [], []
+            for i, w in enumerate(randn_blocks(B, (n, n), block, gen_, D64)):
+                out.append(torch.einsum(spec, w * sh, x[block * i:block * i + len(w)]))
+                head.append(w[:max(0, 100 - block * i)])
             return torch.cat(out), torch.cat(head)
 
         self.Ze = torch.randn(B, n, self.V, generator=g, dtype=D64)

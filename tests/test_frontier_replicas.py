@@ -4,6 +4,8 @@ along width, depth and experts and derive with no issues under every optimizer, 
 replica and the role / gate structure on small models; the frontier derivations are split over
 `test_frontier_replicas_<model>_<optimizers>.py` (see `tests/frontier_replicas_shared.py`)."""
 
+import importlib
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,7 @@ from experiments.models import deepseek, kimi
 from tests.references import KIMI_K2_MLA_QK_CLIP
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import STREAM, traced
+from tests.propagation_prereg_shared import FRONTIER_KEYS
 
 
 shared.define_tests(globals())
@@ -390,7 +393,25 @@ def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
 
 
 def test_shards_and_shard_files_are_the_same_set():
-    """No shard is orphaned (a value without a file) and no file selects nothing (a file that is no shard value)."""
+    """No shard is orphaned (a value without a file), no file selects nothing (a file that is no shard value), and
+    over the shard files the parametrisations of each `define_tests` test are exactly its source of truth."""
     files = {path.stem.removeprefix("test_frontier_replicas_") for path in Path(__file__).parent.glob(
         "test_frontier_replicas_*.py")}
     assert files == set(shared.SHARDS.values())
+    expected = {
+        "test_replica_issues_are_exactly_the_known_degenerate_reads": shared.CASES,
+        "test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate": shared.CASES,
+        "test_derived_predictions_are_frozen": FRONTIER_KEYS,
+        "test_moe_replica_runs_and_traces_along_each_axis": sorted(set(REPLICAS) - {"kimi_kda"}),
+        "test_liveness_matches_the_replica_modules_gradients": sorted(REPLICAS),
+        "test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry": shared.MHC_PAIRS,
+        "test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric": shared.MHC_PAIRS,
+    }
+    ran = {test: Counter() for test in expected}
+    for path in Path(__file__).parent.glob("test_frontier_replicas*.py"):
+        module = importlib.import_module(f"tests.{path.stem}")
+        for test in ran:
+            for mark in getattr(getattr(module, test, None), "pytestmark", []):
+                if mark.name == "parametrize":
+                    ran[test].update(mark.args[1])
+    assert ran == {test: Counter(values) for test, values in expected.items()}
