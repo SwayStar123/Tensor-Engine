@@ -55,6 +55,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_dryrun.py::test_every_arm_and_architecture_finishes",
     "test_release_dryrun.py::test_hard_kill_resume_equals_the_uninterrupted_run",
     "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
+    "test_release_advance.py::test_ladder_runs_the_unit_global_seeds_between_the_global_grid_and_the_role_scans",
+    "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
     "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
     "test_release_tools.py::test_gate_1a2_runs_the_real_collect_flow",
