@@ -1153,7 +1153,8 @@ def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
         engine_name = traced.engine_name(name)
         if engine_name not in balled:
             continue
-        stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))].detach().reshape_as(parameter)
+        key = engine.key(engine_name, _stack_layer(traced, name, members))
+        stored = engine.params[key].detach().reshape_as(parameter)
         _compare_check_tensor(parameter.detach(), stored, f"constrained parameter {name!r} after the forward pass",
                               max(1.0, float(parameter.detach().abs().max())))
 
