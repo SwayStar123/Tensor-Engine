@@ -304,6 +304,29 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
             traced.apply_multipliers(model, rules, {"width": 64})
 
 
+class FrozenZeroBias(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a = torch.nn.Linear(8, width)
+        self.b = torch.nn.Linear(width, 8)
+        torch.nn.init.zeros_(self.a.bias)
+        self.a.bias.requires_grad_(False)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)))
+
+
+def test_frozen_zero_bias_left_out_of_the_graph_gets_no_generated_multiplier():
+    traced = trace(FrozenZeroBias, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    assert "a.bias" not in traced.graph.params
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM, gauge=UnitInit())
+    code = generate(traced, FrozenZeroBias(64), rules, {"width": 64}, 1e-3, numeric_scales=derivation.numeric_scales)
+    ratios = traced.ratios({"width": 64})
+    expected = {name: value for name, rule in rules.items() if (value := rule.multiplier.value(ratios)) != 1}
+    assert expected and code.parameter_multipliers == expected
+
+
 class TiedHidden(torch.nn.Module):
     def __init__(self, width):
         super().__init__()

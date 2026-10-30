@@ -379,13 +379,48 @@ class Traced:
         return {axis for rule in rules.values() for attribute in attributes
                 if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
 
+    def _numel(self, extents, ratios: Mapping[str, float]) -> int:
+        """Entries of a shape of dims (sized at ``ratios``) and fixed integer extents."""
+        return math.prod(round(self.base_sizes[extent.name] * extent.size.value(ratios)) if hasattr(extent, "name")
+                         else extent for extent in extents)
+
+    def _check_built_at(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+        """Raise unless ``model`` is the traced model built at ``scale``: each graph parameter present at its stored
+        size (a use's ``parameter_shape``, as `GraphModel` stores it), each stack one block per unit of its depth axis
+        (one block is traced), and every other parameter a frozen one the graph leaves out."""
+        storage = {op.param.name: op.attrs.get("parameter_shape", op.param.shape)
+                   for op in reversed(self.graph.ops) if op.param is not None}
+        axes = {axis for shape in storage.values() for extent in shape if hasattr(extent, "name")
+                for axis in extent.size.axes}
+        ratios = self.ratios(scale, axes | set(self.stacks.values()))
+        named = [(original_parameter_name(name), p) for name, p in model.named_parameters(remove_duplicate=False)]
+        present = set()
+        for name, p in named:
+            param = self.graph.params.get(self.engine_name(name))
+            if param is None:
+                if p.requires_grad:
+                    raise ValueError(f"{name}: the traced forward never reads it, so the engine has no rule for it")
+                continue
+            present.add(param.name)
+            if self._numel(storage[param.name], ratios) != p.numel():
+                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
+        absent = sorted(set(self.graph.params) - present)
+        if absent:
+            raise ValueError(f"the model has no parameter for engine parameters {absent}: it is not the traced model")
+        for prefix, axis in self.stacks.items():
+            blocks = {name[len(prefix) + 1:].split(".")[0] for name, _ in named if name.startswith(prefix + ".")}
+            if len(blocks) != ratios[axis]:
+                raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}")
+
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None,
                      optimizer=None, base_weight_decay: float | None = None,
                      base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
-        descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
+        descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the
+        one the model is built at."""
+        self._check_built_at(model, scale)
         required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
         required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
         ratios = self.ratios(scale, required)
@@ -429,11 +464,12 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
+        self._check_built_at(model, scale)
         ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | {
             axis for param in self.graph.params.values() for dim in param.shape for axis in dim.size.axes})
 
         def numel(dims):
-            return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
+            return self._numel(dims, ratios)
 
         plan = []
         for stored_name, p in model.named_parameters():
@@ -442,6 +478,8 @@ class Traced:
             graph_param = self.graph.params.get(engine)
             if graph_param is not None and graph_param.pretrained:
                 continue
+            if engine not in self.base_init:
+                raise ValueError(f"{name}: the traced forward never reads it, so the engine has no init for it")
             kind, value = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
@@ -451,8 +489,6 @@ class Traced:
                 plan.append((name, "zero", 0.0))
                 continue
             scaled = value * rule.init_std.value(ratios)
-            if kind == "normal" and numel(graph_param.shape) != p.numel():
-                raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
             else:
@@ -476,7 +512,8 @@ class Traced:
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
-        """Apply gauge multipliers to every parameter use and derived ``free`` module factors.
+        """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
+        model is built at).
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
@@ -485,6 +522,7 @@ class Traced:
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``).
         """
+        self._check_built_at(model, scale)
         factors = dict(factors or {})
         required = self._axes(rules, ("multiplier",))
         required.update(axis for factor in factors.values() for axis in factor.axes)
