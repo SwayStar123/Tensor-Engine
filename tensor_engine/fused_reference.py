@@ -1,13 +1,13 @@
 """Per-op reference paths of the torch ops the frontend lowers to several engine ops, for measurement only.
 
 A reference computes the op's output explicitly and returns the engine tensors no FX node holds, by role. It declares
-its roles and when it cannot reproduce the op; `validate._ModuleRecorder` proves it equal to the op at every pass.
+its roles and when it cannot reproduce the op; `validate._ModuleRecorder` checks it equal to the op at every pass.
 """
 from __future__ import annotations
 
 import math
 import operator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import torch
@@ -21,6 +21,7 @@ KEY_SHARED, VALUE_SHARED, OPERAND_SHARED = "key_shared", "value_shared", "operan
 class Reference:
     run: Callable                               # the op's arguments -> (output, {role: intermediate})
     roles: frozenset[str]
+    ops: dict[str, str] = field(default_factory=dict)   # engine op kind of the frontend's lowering -> its output's role
     obstacle: Callable[..., str | None] = lambda **literals: None   # why `run` cannot equal the op, per literal argument
 
 
@@ -50,7 +51,8 @@ def matmul(a, b):
     return a @ shared, {OPERAND_SHARED: shared}
 
 
-_SDPA = Reference(sdpa, frozenset({SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED}),
+_SDPA_OPS = {"contract": SCORES, "keymask": MASKED, "softmax": PROBS}
+_SDPA = Reference(sdpa, frozenset({*_SDPA_OPS.values(), KEY_SHARED, VALUE_SHARED}), _SDPA_OPS,
                   lambda dropout_p=(0.0,): "dropout mask no reference path reproduces" if any(dropout_p) else None)
 _MATMUL = Reference(matmul, frozenset({OPERAND_SHARED}))
 REFERENCES = {("call_function", F.scaled_dot_product_attention): _SDPA, ("call_function", operator.matmul): _MATMUL,
@@ -64,3 +66,9 @@ def usable_roles(node, **literals) -> tuple[frozenset[str], str | None]:
         return frozenset(), None
     obstacle = reference.obstacle(**literals)
     return (frozenset() if obstacle else reference.roles), obstacle
+
+
+def op_roles(node, roles: frozenset[str]) -> dict[str, str]:
+    """Engine op kind -> role, for the ``roles`` of ``node``'s reference that an engine op of its lowering returns."""
+    reference = REFERENCES.get((node.op, node.target))
+    return {} if reference is None else {kind: role for kind, role in reference.ops.items() if role in roles}

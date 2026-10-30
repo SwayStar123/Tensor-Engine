@@ -85,7 +85,7 @@ from .activations import (ACTIVATIONS, resolve, traced_formulas, traced_function
                           traced_shifted)
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .fused_reference import KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, SCORES, VALUE_SHARED, usable_roles
+from .fused_reference import KEY_SHARED, OPERAND_SHARED, VALUE_SHARED, op_roles, usable_roles
 from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .init_law import InitLaw, matrices, orthogonal_
 from .norm_ball import NormBall
@@ -2836,11 +2836,11 @@ class _Builder:
 
     def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
                   output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes,
-                  roles: frozenset[str] = frozenset(), obstacle: str | None = None):
+                  roles: dict[str, str] | None = None, obstacle: str | None = None):
         """Compose attention once for module and functional frontends. A key position extent that differs from
         the query's (cross-attention, appended positions) is the finite key count. Its intermediates of the
-        ``roles`` the caller's reference path returns are measured there; the others are hidden (``obstacle``: why
-        the reference cannot return them)."""
+        ``roles`` (engine op kind -> role) the caller's reference path returns are measured there; the others are
+        hidden (``obstacle``: why the reference cannot return them)."""
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
         first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
@@ -2860,11 +2860,11 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        role_of = {"contract": SCORES, "keymask": MASKED, "softmax": PROBS}      # engine op kind -> role
         reason = f"internal to the fused attention {n.name}" + (f", whose {obstacle}" if obstacle else "")
+        roles = roles or {}
         for op in self.g.ops[first_op:]:
-            if role_of.get(op.kind) in roles:
-                self.traced.internal_nodes[op.output.name] = (n.name, role_of[op.kind])
+            if op.kind in roles:
+                self.traced.internal_nodes[op.output.name] = (n.name, roles[op.kind])
             else:
                 self.hide(op.output.name, reason)
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
@@ -4136,7 +4136,7 @@ class _Builder:
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(n, q),
                                      key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,
-                                     roles=roles, obstacle=obstacle)
+                                     roles=op_roles(n, roles), obstacle=obstacle)
         return attended
 
     def reshape(self, n, x: Value) -> Value:
