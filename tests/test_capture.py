@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine import MUON, Assumptions, Graph, derive_for, parameterize
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
-from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
+from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
                                    DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
@@ -1002,3 +1002,17 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert not round_tripped.position_null
         assert round_tripped.population.outcome is Outcome.CONDITIONAL
         assert round_tripped.population.stated == (DICTIONARY_GAP,)
+
+
+def test_a_wrapper_over_an_unexecuted_inner_has_no_filter_to_bound():
+    """A Wrapper forwards the inner's filter, so an unexecuted inner (a graft) leaves persistence undetermined (the
+    certificate asks for the filter, it does not read the class); over Muon it is derived."""
+    from tensor_engine.update_norms import UnitRMS
+    graph = _block("gelu", False, rope=False)
+    for opt in (Chain(UnitRMS(Grafted(Orthogonal(), Elementwise())), "graft_rms"),
+                Chain(Grafted(Orthogonal(), Elementwise()), "graft")):
+        capture = derive_for(graph, opt).capture.values()
+        assert {c.persistence.outcome for c in capture} == {Outcome.UNDETERMINED}
+        assert all("not executed" in c.persistence.reason for c in capture)
+    executed = derive_for(graph, Chain(UnitRMS(Orthogonal()), "muon_rms")).capture
+    assert {c.persistence.outcome for c in executed.values()} == {Outcome.DERIVED}

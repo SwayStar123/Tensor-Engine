@@ -289,7 +289,7 @@ def _nesterov_momentum(filt) -> float | None:
 
 def _persistence(law: Law, drift: str, spans: bool, filt) -> Obligation:
     if filt is None:
-        return Obligation(Outcome.UNDETERMINED, "the transform states no momentum filter to bound")
+        return Obligation(Outcome.UNDETERMINED, "the transform is not executed: it has no momentum filter to bound")
     if not filt.tails and len(filt.taps) == 1:
         return Obligation(Outcome.DERIVED, "no momentum: every update is a first update")
     if spans:
@@ -327,7 +327,7 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
 
 
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
-    from .calculus import FLAT_SPECTRUM, Transform
+    from .calculus import FLAT_SPECTRUM
     from .onset import invariances
     from .param_geometry import param_geometry
     from .primitives import of
@@ -372,8 +372,10 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             single_plain_linear_use = _uses_executed_linear(uses)
             own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
-            stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
-            filt = momentum_filter(transform) if stated_filter else None
+            try:
+                filt = momentum_filter(transform)
+            except NotImplementedError:     # not executed: no filter to bound
+                filt = None
             persistence = _persistence(law, drift, g.read_fan_in.le(frame), filt)
         if name not in depth:
             depth_obligation = None
