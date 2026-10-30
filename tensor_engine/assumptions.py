@@ -142,9 +142,15 @@ USES_RANK = "uses"
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
     that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
-    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank)."""
+    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank).
+
+    ``consequence``: claims (`Claim.name`) proving what the rule computes from this assumption, taking it as a
+    hypothesis. ``special_cases``: claims proving the assumption itself in a narrower setting their statements name.
+    Neither discharges it; `tools/formalization_map.py` reports both with the flag."""
     name: str
     statement: str
+    consequence: tuple[str, ...] = ()
+    special_cases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
