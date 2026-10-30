@@ -69,8 +69,12 @@ def _dominant_input_size(env):
 
 
 def _stack_depth(env):
+    """The depth of the residual stream or depth stack input 0 is a view of (absent if it is neither)."""
     from ..primitives.depth_stack import stack_depth
-    return stack_depth(env.op.inputs[0])
+    try:
+        return stack_depth(env.op.inputs[0])
+    except ValueError:
+        return None
 
 
 def _item(env) -> int:

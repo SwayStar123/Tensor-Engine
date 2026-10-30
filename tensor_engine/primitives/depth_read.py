@@ -38,7 +38,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, normaliser
-from ..rulelang import (DX, G, NOTHING, ONE_, X, Absent, Acting, Cat, Do, Each, Expr, Flag, If, Item, Let, MaxOf,
+from ..rulelang import (DX, G, NOTHING, ONE_, X, Absent, Acting, Cat, Do, Each, Expr, Flag, If, Item, Let, MaxOf, Need,
                         PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains, Var, broadcast_pick, claim,
                         present, present_)
 from . import linear
@@ -63,19 +63,19 @@ QUERY_UPDATE = Stated(
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
 
 
-SOURCES = Var("stack_depth")        # how many entries the read mixes (the in-block partial sum adds one source)
-SIGMA = Var("sigma")                # the query's random part (absent: zero init)
+SOURCES = Need(Var("stack_depth"), "the depth stack's sources")      # entries mixed (the in-block partial sum adds one)
+RANDOM = Var("sigma")               # the query's random part (absent: zero init)
 WEIGHT = claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=SOURCES)    # each source's weight at a zero query
-PARTIAL = Each(Item("input"), first=1)                         # the in-block partial sum (the second input), if any
+PARTIAL = Each(Item("input"), first=1)        # the in-block partial sum, if any (the builder gives a read one or two inputs)
 SOURCE_GAIN = Term(SumGains(SOURCES, Str("activation_alignment")), 0, 1)       # the sources' sum, aligned as learned
 CHANGED = present_(Each(Item("change")))
 FORWARD = If(
-    Absent(SIGMA),
+    Absent(RANDOM),
     # a zero query: exactly uniform weights (claims.DEPTHMIX_UNIFORM_WEIGHTS), the mean of uncorrelated sources
     present("DEPTHMIX_MEAN", x=X, sources=SOURCES, p=PARTIAL),
     # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the sources,
     # so the read is bounded by its sources (claims.DEPTHMIX_CONVEX_BOUND)
-    Do(Require(Sum(SIGMA, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
+    Do(Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
                "{name}: the mixture's logits are O(1) at init"),
        Each(claim("DEPTHMIX_CONVEX_BOUND", x=Item("input")))))
 

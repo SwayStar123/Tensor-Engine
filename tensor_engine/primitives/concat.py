@@ -40,7 +40,7 @@ class Concat(Gather, Primitive):
 
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,
-        delta=Each(If(Absent(Item("change")), NOTHING, _share("change"))),      # a part without a change adds nothing
+        delta=Each(If(Absent(Item("change")), NOTHING, _share("change"))),      # no change adds nothing, and must not read the total (it can raise)
         backward=Each(If(str_eq(Str("gradient_scale"), "training"),
                          MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
     claims = rule_set.claims()

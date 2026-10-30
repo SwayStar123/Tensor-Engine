@@ -273,13 +273,13 @@ def render() -> str:
         names[id(e)] = lean_name
     for rs in rule_sets():
         if isinstance(rs.backward, Each):
-            backward = ["  backward := []", f"  backwardEach := some {expr(rs.backward.body, names)}"]
+            backward = f".each {expr(rs.backward.body, names)}"
         else:
-            backward = [f"  backward := [{', '.join(expr(e, names) for e in rs.backward)}]"]
+            backward = f".inputs [{', '.join(expr(e, names) for e in rs.backward)}]"
         param = "none" if rs.param_activation is None else f"some {expr(rs.param_activation, names)}"
         lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : RuleSet where",
                   f"  forward := {expr(rs.forward, names)}", f"  delta := {expr(rs.delta, names)}",
-                  *backward, f"  paramActivation := {param}", ""]
+                  f"  backward := {backward}", f"  paramActivation := {param}", ""]
     for direction, kinds in dispatch().items():
         table = textwrap.wrap(", ".join(f"({_string(kind)}, {rs.name})" for kind, rs in kinds.items()), 112,
                               break_long_words=False, break_on_hyphens=False)

@@ -95,13 +95,17 @@ inductive Cond
   | or (a b : Cond)
 end
 
-/-- `rulelang.RuleSet`: `backward` has one expression per input (each read as the max of its terms); `backwardEach`, if
-    given, is the one expression every input has instead (`Each` as a Python `backward`). -/
+/-- A `RuleSet`'s backward rule: one expression per input, or the one expression every input has (`rulelang.Each` as a
+    `backward`); each is read as the max of its terms. -/
+inductive Backward
+  | inputs (es : List Expr)
+  | each (e : Expr)
+
+/-- `rulelang.RuleSet`. -/
 structure RuleSet where
   forward : Expr
   delta : Expr
-  backward : List Expr
-  backwardEach : Option Expr := none
+  backward : Backward
   paramActivation : Option Expr := none
 
 /-- What a rule reads (`rulelang._Env`): for backward and param_activation, `ctx` carries the assumptions and the
@@ -148,7 +152,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
   | .dominantInputSize => do return [← dominantInputSize env.op]
-  | .stackDepth => do return [← need env.op.depth "the depth stack's sources"]
+  | .stackDepth => pure env.op.stackDepth.toList
 
 def Env.currentItem (env : Env) : RuleM Nat := need env.item "an item read outside an each"
 
@@ -332,9 +336,9 @@ def runBackward (rs : RuleSet) (op : OpInfo) (xs : List Exp) (g : Exp) (p : Opti
     (factor : Option Exp) (a : Assumptions) : RuleM (List (Option Exp)) :=
   let read (item : Option Nat) (e : Expr) : RuleM (Option Exp) := do
     return Exp.maxList (← eval { op, xs, g := some g, p, ctx := { assumptions := a, factor }, item } e)
-  match rs.backwardEach with
-  | some e => (List.range op.inputSizes.length).mapM fun i => read (some i) e
-  | Option.none => rs.backward.mapM (read Option.none)
+  match rs.backward with
+  | .each e => (List.range op.inputSizes.length).mapM fun i => read (some i) e
+  | .inputs es => es.mapM (read Option.none)
 
 def runParamActivation (rs : RuleSet) (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp) :
     RuleM Exp := do
