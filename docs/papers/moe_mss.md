@@ -285,7 +285,7 @@ Each is the final self-consistent system, derived by MSRDJ path integrals, saddl
 
 ### 9b. Discrepancies with our files
 
-No file in `docs/research/` mentions this paper (grep for `2605.14200`, "MSSP", "scale-stable", "Vankadara", "Chennuru" found nothing) and `tests/references.py` has no MoE or router entries. The closest note is `docs/research/complete_mue.md` (a different paper, arXiv 2605.23893, [complete_mue.md:4-5]). Differences between what that note records and what MSSP says; none of these is evidence of an error in either, they mark points the two analyses treat differently:
+No file in `docs/research/` mentions this paper (grep for `2605.14200`, "MSSP", "scale-stable", "Vankadara", "Chennuru" found nothing) and `tests/references.py` records Table 1's router rows (`MSSP_ROUTER_REGIME_I`, `MSSP_ROUTER_REGIME_III`). The closest note is `docs/research/complete_mue.md` (a different paper, arXiv 2605.23893, [complete_mue.md:4-5]). Differences between what that note records and what MSSP says; none of these is evidence of an error in either, they mark points the two analyses treat differently:
 
 1. **Router parameters.** complete_mue.md:69 "Up/gate projections and router readout have fan-in d ⇒ ordinary backbone μP (no MoE rule)" and :144-145 "Router parameters: treated as ordinary backbone μP; router-specific dynamics ... and router gradient scale not analyzed". MSSP gives router-specific rules: init std $N^{-1/2}$ (II, III) / $0$ (I), Adam $\epsilon$ $M^{-1}L^{-1}$ (II, III) or $L^{-1}$ (I) vs $N^{-1}L^{-1}$ for ordinary hidden weights, SGD LR $N^{-1}$ (I), $MN^{-1}$ (II) and $1$ (III) vs $1$ for ordinary hidden weights [main:692-702, 669-685]. The router Adam LR $N^{-1}$ (all regimes) and, in Regimes II and III, init std $N^{-1/2}$ do match the ordinary-hidden rule; the $\epsilon$ and SGD LR do not, and Regime I MSSP uses zero init.
 2. **Expert $\epsilon$.** complete_mue.md:141-142 notes that the $\epsilon$ of expert parameters "is not discussed". MSSP specifies it: expert layer 1 $\epsilon$ $N^{-1}L^{-1}$ (I), $M^{-1}L^{-1}$ (II), $N^{-1}M^{-1}L^{-1}$ (III); expert layer 2 $N^{-1}L^{-1}$ (I), $N^{-1}M^{-1}L^{-1}$ (II, III) [main:715-730]. These differ from the dense hidden-layer $\epsilon\propto N^{-1}L^{-1}$ [main:684] by $M^{-1}$ factors in Regimes II and III (expert layer 1 in II: $M^{-1}$ instead of $N^{-1}$).
@@ -318,4 +318,10 @@ $N^{-1}$ & $MN^{-1}$ & $1$ \\ % [main:696]
 $N^{-1}$ & $N^{-1}$ & $N^{-1}$ \\ % [main:699]
 \textbf{Router Adam $\epsilon$} & % [main:701]
 $L^{-1}$ & $M^{-1}L^{-1}$ & $M^{-1}L^{-1}$ \\ % [main:702]
+```
+
+`moe_mss/neurips_appendix.tex`:
+
+```tex
+\Cref{tab:abc} gives an overview over the most common $abc$-parameterizations for training dense networks with SGD. \citet{yang_feature_2021} use width-dependent weight multipliers $n^{-a}\cdot W$ to scale gradients and avoid layerwise learning rates. This extra degree of freedom introduces an equivalence class of valid $\mu$P $abc$-parameterizations. Mean field parameterization \citep{mei2018mean,chizat2018global,bordelon2022self} is equivalent to $\mu$P, using the multipliers \texttt{fan-in}$^{-1/2}$ except $N^{-1}$ in the output layer. For practical readability, we remove this extra degree of freedom in the main paper by using naive weight multipliers $a=0$ for all trainable weights. % [app:403]
 ```

@@ -64,7 +64,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
-     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 50 concrete init
+     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 45 concrete init
      rows for `deep_normalized_alpha_half` and 65 for `deep_normalized_logit`; a row is identified by model/optimizer,
      parameter report, witness target, and row index; the full corpus remains unverified):
      derive structural conditions for a nonzero attention common component, equal second moments of each
@@ -329,10 +329,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         exponent.
       - Done 2026-10-03 (T1, findings, `docs/done.md`): depth for α ∈ [½, 1) in the pre-norm relu-MLP stack. α = 1 holds for
         Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories (`BSym`), and for
-        gradient-based training HDEPTH remains a hypothesis. The external, unverified width-first calculation in
-        `docs/research/hdepth_one_step.md` proves depth-uniform κ for the full untied propagated channel at one step,
-        with a learning-rate-dependent constant; its grown-weight piece is O(c²), so its possible Theta(L) coherence
-        changes the constant, not the exponent. Multistep training and the joint width-depth ray remain open.
+        gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and limitations:
+        findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
+        certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
+        training and the joint width-depth ray.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
@@ -366,7 +366,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           witness for both plain and QK-normalised attention (the present witness proves only a conditional bound and
           nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
+        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history; one astra attempt
+          2026-10-22 produced nothing): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
@@ -377,10 +378,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - engine (P0.7.4 open; the structural tied/untied selector and its regression tests are done): prospectively
-          specify and run a valid replacement for the failed preregistered small-N block-sign null, and establish the
-          stated whole-channel policy beyond one step. Coherence for momentum, decoupled decay, stale state, and later
-          histories remains a stated assumption rather than a structural derivation.
+        - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
+          2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
+          horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
+          dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
+        - engine (P0.7.4 partial; init-map / grown-map routing done). Open: derive the near-identity premise
+          (`grown-map near identity`) from the residual transform; check it in hyper_residual and depth_push, which
+          sum grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond
+          one step; attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The
+          residual's near-identity row bounds the action by the incoming stream change, which the LP holds only as an
+          upper bound: the row binds exactly in the evaluation pass, not in the LP. Validation
+          only: the cross-layer coherence of grown-map propagation on a small trained pretrained-block or mHC replica.
+          Cost: a derivation takes ~1.5x master's time (deepseek_v41 smoke 226-231 s vs 148 s, near
+          `test_gpu_experiment_smoke`'s 240 s guard): the fourth channel and one more stream-lowering round in `_solve`.
+          Of a deep transformer's `rules.delta` calls only ~half are distinct within a context: a per-context memo
+          that replays emits / requirements would cut ~15-20%.
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the
@@ -416,9 +428,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
-8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
-   second implementation of `rules.py`, tied to it by a differential test (~159k queries), not by construction.
-   Coverage is gated: every registered kind and activation is now modelled.
+8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
+   from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of
+   `rules.py`, tied to it by a differential test (~155k queries), not by construction.
+   Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
+   `unfold`, `zero`).
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list; attribute-value
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
@@ -432,9 +446,25 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       parameter-gradient proofs, graph constructors and concrete Python claim links. Grouped (via linear) and
       shortconv have conditional parameter-gradient theorems, but no concrete claim-to-engine derivations. Routed
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
-   2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
-      arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
-      it, as the claims already are. "The engine is what we proved" then holds by construction.
+   2. **One source for the rules** (first fragment done 2026-10-23: 22 of 40 kinds; `done.md`). Open:
+      - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
+        (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
+        shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
+      - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
+        reads both parts in its one propagated channel and takes the alternative of a branch on the grown-map channel
+        (decision B, `rulelang.lean.LEAN_CHANNELS`; closing it is P0.8.4 (A));
+      - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`); generic
+        attribute reads need `OpInfo` to carry an attribute map (a protocol change);
+      - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
+        evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
+      - the solver's symbolic (`Affine`) pass is not modelled in Lean: the symbolic affine
+        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction are Python-only,
+        tested there, and outside `LangSound`;
+      - soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every
+        activation, identity rules and the linear op at init; the other ported forward rules, and every ported delta /
+        backward rule, are covered by their per-op theorems (which run the generated rules), not by `Reads`
+        derivations; multi-term claim arguments (update gains) are read only through a leaf; the leaves are the claims'
+        real inequalities as hypotheses, derived from their Lean identities only where the Link*.lean bridges do it for `FwdHyp`.
    3. **Statement review in every formalization round.** Lean checks proofs, not statements; rounds 3 and 5 shipped
       vacuous or near-vacuous headline statements. Before a round lands, an adversarial reviewer answers for each
       headline theorem:
@@ -446,11 +476,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Open, from the map:
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
-      - **(c)** regenerate the map after a complete Lean build.
+      - **(A)** a 4-channel Lean rule model (PROP, PROP_GROWN separate), closing the depth coherence gap in
+        `docs/formalization.md`.
    5. **P0.8.5 completed; see `done.md`.**
-
-      Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not
-      finish in the available run, so `docs/formalization_map.md` retains the honest pre-change baseline.
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
    - Lean layout, now with the rules lead (P0.8 import layout; T13 / T14 are done):
@@ -704,7 +732,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
-    3. **Frontend reach.** The community-model corpus records trace outcomes.
+    3. **Frontend reach.** The community-model corpus (`tests/test_community_model_corpus.py`, pinned in
+       `tests/requirements-corpus.txt`) traces and derives GPT-2, Llama, Qwen2/3, Mistral, Gemma, Gemma3, two ViTs,
+       ResNet and the diffusers UNet. Its rejections are the open items: width-dependent fixed tables (RoPE over a
+       growing head_dim, sin-cos tables over the width; Llama with head_dim ∝ width, SD3) need a table recomputed per
+       scale (reading HF's rotation as the rope primitive fails the float64 check by its float32 inv_freq); top-k MoE
+       written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
+       recognition; runtime-derived selectors (SD3's cropped position table); T5's
+       learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
+       (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim of its
+       own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it. GroupNorm (a grouped
+       `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or
+       Lipschitz bound (its statistic couples positions).
+       `lint`'s liveness cannot execute the GPT-2, both ViT and UNet traces (an explicit `[unchecked]` finding): their
+       batch x position flatten, timestep inputs without positions and fixed-length position tables carry concrete traced
+       extents `liveness.executed` does not know (record them in `position_extents`, or execute at the example shapes).
+       DUAL refuses tied embeddings (GPT-2, Gemma, Gemma3: the uses read different blocks, no closed-form dual).
+       Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
+       only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
+       FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
+       rejects (Dynamo keeps the computation).
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
        finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
@@ -752,7 +799,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        graph (`F.embedding` rejects layout views). `_load_check_parameters` reads `traced.transposed` by torch name,
        which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
        transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
-       Runtime key-padding and other runtime attention masks still need a stated visible-count law, a mask-kind rule
+       Masks built from shapes (position comparisons) are classified like fixed masks; runtime key-padding and other
+       data-dependent attention masks still need a stated visible-count law, a mask-kind rule
        and exact broadcast-gradient execution.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
@@ -830,7 +878,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Real architectures are held-out checks, run unchanged after the analysis is built: MMDiT's last joint block
         (text queries dead, text keys and values live), CLS / pooled readouts, causal last-position readouts, register
         tokens, unrouted experts.
-      - Done for every primitive (part 1, `liveness.py`, `lint.py`). Open: gathers' index maps are evaluated by
+      - Done for every primitive (part 1, `liveness.py`, `linting.py`). Open: gathers' index maps are evaluated by
         running the op on integer labels (exact for a copy and checked by a permuted relabelling, but not a declared
         rule; a declared map would duplicate each op's executor); deadness is checked at one executed size; a
         hand-built graph needs `sizes=` consistent with its reshapes (the graph holds growth, not base sizes);
@@ -878,13 +926,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
         soundness (unit-scaling gauge; precision-range lint pending).
 
-11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
-    checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have
-    evidence parsed from literal TeX excerpts in `docs/papers` (strict parser: an undefined symbol is an error), the
-    other 25 carry a reason in `UNSOURCED_PAPER_CLAIMS` and are pinned in the test: `MUON_SPECTRAL` and `POWER_LINES_ADAMW` (all fields); `TP5_TABLE3` input and bias
-    `init_std`; `COMPLETE_D_P_TRANSFORMER` `q_norm0` lr and eps; the two MSSP router multipliers;
-    `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
-    `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`.
+11. **Paper-reference follow-ups.** Every `PAPER_CLAIM_RECORDS` field has TeX evidence (findings 2026-10-25). Open:
+    deriving Adafactor's own geometry (factored moment, relative step, clipping, β₂ schedule); its rules state the
+    reading they rest on (`ADAFACTOR_ENTRYWISE`, `docs/papers/adafactor.md` 9b). `primitives/sinkhorn.py:1` calls its
+    last step a column step without saying its matrix is mHC's H_res transposed. Papers that README and findings cite
+    only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear, ViT, ResNet, LayerNorm, GELU, HDiT,
+    SambaY) have no notes; no rule is attributed to any of them.
     3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise
        (`docs/research/gain_cotangent_nondegeneracy.md`). Open: derive it, including a bound for the actual
        coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and
@@ -948,15 +995,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       and Muon spectral-gap condition remain unproved.
 
 12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
-    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean
-    fan-out (~230 proofs import the whole rule model) stays parked.
-
-12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
-    Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost, remaining (`docs/done.md` 2026-10-14): a
-    `delta` edit rebuilds 84 modules (2.7x), as `forward` calls `delta` and every whole-graph theorem is stated about
-    `forward`; isolating it needs per-rule statements. `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs
-    (160-850 modules; `Ops` is used by 589 at declaration level). Per-claim generated statement files measured no gain
-    over per-area ones (11.7 vs 11.4 modules) for 511 more Lean modules (about +25% full-build CPU).
+    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a cloud pool task. Lean incremental
+    cost: a `delta` edit rebuilds 84 modules; `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs.
 
 ## P1 — the lr-free recipe
 

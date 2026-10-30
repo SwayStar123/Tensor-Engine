@@ -260,7 +260,9 @@ class Dropout(Primitive):
     def dropped(builder, node, x, rates, training, per: str, name: str | None = None):
         """``x`` through the dropout the call (or module) is in each build: ``rates`` and ``training`` per build, base
         first (the op is named ``name``, default the node's). Identity when no build drops."""
-        from ..frontend import FrontendError, Value
+        from dataclasses import replace
+
+        from ..frontend import FrontendError
         if len(set(training)) != 1:
             raise FrontendError(f"{node.name}: the training flag differs between builds")
         if not training[0] or all(p == 0 for p in rates):
@@ -268,8 +270,8 @@ class Dropout(Primitive):
         if any(not 0 < p < 1 for p in rates):
             raise FrontendError(f"{node.name}: dropout rates {rates} must all be in (0, 1) (or all 0)")
         ratio = builder.factor(*(math.sqrt(p / (1 - p)) for p in rates))
-        return Value(builder.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio, per=per),
-                     list(x.axes))
+        return replace(x, tensor=builder.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio,
+                                                   per=per))       # an entrywise mask keeps the layout
 
 
 def external_drop_paths() -> dict:

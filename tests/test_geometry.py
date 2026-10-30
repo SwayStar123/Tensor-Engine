@@ -11,6 +11,8 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer
 
+from . import references as ref
+
 HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
 
 
@@ -34,6 +36,22 @@ def test_normalized_stream_derives_ngpt_step_as_residual_multiplier():
     _, d, rules = derived("ngpt")
     for step in ("step_attn", "step_mlp"):
         assert d.params[step].sigma == Mono.of(depth=-1)
+
+
+def test_ngpt_scaling_vectors_against_the_paper():
+    """nGPT's scaling vectors: init, and effective lr relative to the matrices' (s_init / s_scale), against the engine."""
+    geometry = PRESETS["ngpt"]
+    graph = deep_transformer(stream=geometry.stream, logit_scale=True)
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    for name, param in {"alpha": "step_attn", "s_qk": "q_norm", "s_z": "logit_scale"}.items():
+        init = ref.NGPT_SCALARS[(name, "init")]
+        assert rules[param].init_std == init, name
+        # the forward multiplies the stored vector by s_init / s_scale, so Adam's global lr moves it that much faster
+        paper, engine = init - ref.NGPT_SCALARS[(name, "scale")], rules[param].lr - rules["W_q"].lr
+        disagrees = ("NGPT_SCALARS", name, "lr_over_matrix_lr") in ref.KNOWN_DISAGREEMENTS
+        assert (engine != paper) == disagrees, f"{name}: engine {engine}, paper {paper}"
+        assert engine - paper == Mono.of(width="1/2")  # the gap is the width factor alone; depth agrees
 
 
 def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():

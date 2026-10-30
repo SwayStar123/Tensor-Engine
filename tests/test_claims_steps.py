@@ -22,7 +22,6 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM,
                                   PROPAGATION_SPLIT, SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER, SIGN_RANK_ONE_ACTION,
                                   SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import transformer
 from tests.patching import patch_claim
 
@@ -243,7 +242,7 @@ def test_delta_rule_random_part_uses_spectral_gain():
 
     sigma, x, dx = Mono.of(width=F(-1, 2)), ONE, Mono.of(width=F(-1, 3))
     for op in [o for o in transformer(n_layers=1).ops if o.kind == "linear"]:
-        fi, fo = Graph.fans(op)
+        fi, fo = read_fans(op)
         got = rules.delta(op, [x], [dx], rules.ParamScales(sigma, None), Ctx())
         claimed = mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx,
                                                            factor=Mono.of(width=-1)))
@@ -368,6 +367,7 @@ def test_transpose_reuse_upper_any_dependence():
 
 
 from tensor_engine.claims import TRANSPOSE_REUSE_SPECTRAL  # noqa: E402
+from tensor_engine.primitives.linear import read_fans
 
 # (fan_in, fan_out) width exponents: fan_out = 0 (readout), fan_in >= fan_out, fan_in < fan_out
 UPPER_CASES = [(1, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 1)]

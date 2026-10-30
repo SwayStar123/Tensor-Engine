@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.RuleCheck.Delta2Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Rules.Delta
 
@@ -37,6 +38,7 @@ theorem delta_gain_sound (op : OpInfo) (hk : op.kind = "gain") (x : Exp) (xr : L
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qw N * qdx N + qmu N * qx N + qG N * qdx N)) : UpperSum A r qz ts := by
   have heq : (delta op (x :: xr) (dx :: dr) (some ⟨σ, mu, gr⟩) ctx).run s
       = (GAIN_DELTA.present [("sigma", σ), ("dx", dx), ("mu", mu), ("x", some x), ("grown", gr)]).run s := by
+    rw [← claimTerms_opts]
     simp [delta, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then qw else if nm = "dx" then qdx else if nm = "mu" then qmu
@@ -66,6 +68,7 @@ theorem delta_lerp_sound (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr :
   have heq : (delta op (a :: b :: xr) (da :: db :: dr) (some ⟨σ, mu, gr⟩) ctx).run s
       = (LERP_DELTA.present [("da", da), ("db", db), ("sigma", σ), ("mu", mu), ("a", some a), ("b", some b),
           ("grown", gr)]).run s := by
+    rw [← claimTerms_opts]
     simp [delta, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "da" then qda else if nm = "db" then qdb else if nm = "sigma" then qw
@@ -217,6 +220,7 @@ theorem delta_scale_sound (op : OpInfo) (hk : op.kind = "scale") (k : Exp) (ctx 
     (hid : ∀ N : ℝ, 1 ≤ N → qz N = kk N * qdx N) : UpperSum A r qz ts := by
   have heq : (delta op (x :: xr) (dx :: dr) p ctx).run s
       = (GAIN_FORWARD.present [("sigma", some k), ("x", dx)]).run s := by
+    rw [← claimTerms_opts]
     simp [delta, hk, hf, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then kk else if nm = "x" then qdx else fun _ => 0

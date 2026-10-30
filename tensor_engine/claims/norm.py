@@ -145,7 +145,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 
 L2_NORM_OUTPUT = Claim(
     name="l2_norm_output",
-    used_by="rules._l2_shift (norm_kind l2: forward, delta, backward, param_activation)",
+    used_by="primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
     statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, "
                "eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain "
                "g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = "
@@ -171,7 +171,7 @@ L2_NORM_OUTPUT = Claim(
 
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
-    used_by="rules.backward (norm, l2 kind: g + gain + l2_shift - x)",
+    used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
     statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
                "(sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the "
                "vector-Jacobian product of `torch_ops.norm(kind='l2')` w.r.t. x, checked by "

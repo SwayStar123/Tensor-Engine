@@ -3,9 +3,8 @@
    An absent change (`none`: no change in this channel) is a quantity that is 0; `OptScale` reads an optional exponent
    that way. The conclusion is `UpperSum` over the rule's terms (an empty list: no change). -/
 import TensorEngine.Proofs.RuleCheck.DeltaBasic
-import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
-import TensorEngine.Rules.Delta
+import TensorEngine.Proofs.RuleCheck.GenRulesDelta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -23,7 +22,8 @@ theorem delta_add_sound (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (xr : L
     (qz qx qy : ℝ → ℝ) (hx : OptScale A r qx dx) (hy : OptScale A r qy dy) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + qy N)) : UpperSum A r qz ts := by
   have heq : (delta op (x :: y :: xr) (dx :: dy :: dr) p ctx).run s
-      = (ADD_BOUND.present [("a", dx), ("b", dy)]).run s := by simp [delta, hk, nth, need]
+      = (ADD_BOUND.present [("a", dx), ("b", dy)]).run s := by
+    cases dx <;> cases dy <;> simp [delta, hk, nth, need, Claim.present]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qy
   refine present_sound _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
@@ -40,23 +40,7 @@ theorem delta_act_sound (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : Lis
     (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : OptScale A r qx dx) (h0 : Nonneg qx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qx N) : UpperSum A r qz ts := by
-  have heq : ∃ s1, ((if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_LIPSCHITZ
-      else ACT_LIPSCHITZ).present [("dx", dx)]).run s1 = .ok (ts, s') := by
-    cases dx with
-    | none => exact ⟨s, by simpa [delta, hk, nth, need] using h⟩
-    | some d =>
-      by_cases hb : BOUNDED_INPUT.contains op.fn = true
-      · have hb' : op.fn ∈ BOUNDED_INPUT := by simpa using hb
-        have : (delta op (x :: xr) (some d :: dr) p ctx).run s
-            = (requireLe d Exp.one >>= fun _ => (if ["softplus", "sqrt_softplus"].contains op.fn
-                then ACT_SOFTPLUS_LIPSCHITZ else ACT_LIPSCHITZ).present [("dx", some d)]).run s := by
-          simp [delta, hk, nth, need, bounded, hb']
-        rw [this] at h
-        obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h
-        exact ⟨s1, h1⟩
-      · simp at hb
-        exact ⟨s, by simpa [delta, hk, nth, need, bounded, hb] using h⟩
-  obtain ⟨s1, h1⟩ := heq
+  obtain ⟨s1, h1⟩ := delta_act_present op hk x xr dx dr p ctx s ts s' h
   let Q : String → ℝ → ℝ := fun _ => qx
   split at h1 <;>
   · refine present_sound _ _ ts s1 s' h1 Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
@@ -73,7 +57,8 @@ theorem delta_bias_sound (op : OpInfo) (hk : op.kind = "bias") (x : Exp) (xr : L
     (qz qx qmu : ℝ → ℝ) (hx : OptScale A r qx dx) (hmu : OptScale A r qmu mu) (h0 : Nonneg qx ∧ Nonneg qmu)
     (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + qmu N)) : UpperSum A r qz ts := by
   have heq : (delta op (x :: xr) (dx :: dr) (some ⟨σ, mu, gr⟩) ctx).run s
-      = (ADD_BOUND.present [("a", dx), ("b", mu)]).run s := by simp [delta, hk, nth, need]
+      = (ADD_BOUND.present [("a", dx), ("b", mu)]).run s := by
+    cases dx <;> cases mu <;> simp [delta, hk, nth, need, Claim.present]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qmu
   refine present_sound _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
@@ -92,39 +77,33 @@ theorem delta_mul_sound (op : OpInfo) (hk : op.kind = "mul") (a b : Exp) (xr : L
     (hdb : OptScale A r qdb db) (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qda N * qb N + qa N * qdb N + qda N * qdb N)) : UpperSum A r qz ts := by
   have heq : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s
-      = ((fun ts => ts.map (·.add Exp.one)) <$> MUL_DELTA.present [("a", some a), ("da", da), ("b", some b),
-          ("db", db)]).run s := by
-    simp [delta, hk, nth, need, productDelta]
+      = (MUL_DELTA.present [("a", some a), ("da", da), ("b", some b), ("db", db)]).run s := by
+    cases da <;> cases db <;> simp [delta, hk, nth, need, Claim.present]
   rw [heq] at h
-  obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qa else if nm = "b" then qb else if nm = "da" then qda
     else if nm = "db" then qdb else fun _ => 0
-  have hsum : UpperSum A r qz ts0 := by
-    refine present_sound _ _ ts0 s s' h0' Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
-    · intro _ _ p _ N hN
-      simp only [Q]
-      split_ifs
-      exacts [h0.1 N hN, h0.2.1 N hN, h0.2.2.1 N hN, h0.2.2.2 N hN, le_refl 0]
-    · intro t ht
-      refine scaled_of_inputs Q _ t (fun p hp => ?_) (fun n v hnv => ?_)
-      · simp [MUL_DELTA] at ht
-        rcases ht with rfl | rfl | rfl <;> simp at hp <;> rcases hp with rfl | rfl <;> norm_num
-      · cases da <;> cases db <;> simp only [OptScale] at hda hdb <;> simp at hnv <;>
-          rcases hnv with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> subst_vars <;> simp [Q] <;> assumption
-    · intro t ht hd
-      refine drop_of_absent Q _ t (fun p hp => ?_) (fun n hn N hN => ?_) hd
-      · simp [MUL_DELTA] at ht
-        rcases ht with rfl | rfl | rfl <;> simp at hp <;> rcases hp with rfl | rfl <;> norm_num
-      · simp only [Q]
-        cases da <;> cases db <;> simp only [OptScale] at hda hdb <;> split_ifs with h1 h2 h3 <;> subst_vars <;>
-          first
-          | exact hda N hN
-          | exact hdb N hN
-          | rfl
-          | (simp at hn)
-    · congr 1; simp [claimSum, termProd, MUL_DELTA, Q]; ring
-  -- adding ONE to every term keeps its value
-  obtain ⟨C, hC⟩ := hsum
-  exact ⟨C, fun N hN => by simpa [Function.comp_def] using hC N hN⟩
+  refine present_sound _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
+  · intro _ _ p _ N hN
+    simp only [Q]
+    split_ifs
+    exacts [h0.1 N hN, h0.2.1 N hN, h0.2.2.1 N hN, h0.2.2.2 N hN, le_refl 0]
+  · intro t ht
+    refine scaled_of_inputs Q _ t (fun p hp => ?_) (fun n v hnv => ?_)
+    · simp [MUL_DELTA] at ht
+      rcases ht with rfl | rfl | rfl <;> simp at hp <;> rcases hp with rfl | rfl <;> norm_num
+    · cases da <;> cases db <;> simp only [OptScale] at hda hdb <;> simp at hnv <;>
+        rcases hnv with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> subst_vars <;> simp [Q] <;> assumption
+  · intro t ht hd
+    refine drop_of_absent Q _ t (fun p hp => ?_) (fun n hn N hN => ?_) hd
+    · simp [MUL_DELTA] at ht
+      rcases ht with rfl | rfl | rfl <;> simp at hp <;> rcases hp with rfl | rfl <;> norm_num
+    · simp only [Q]
+      cases da <;> cases db <;> simp only [OptScale] at hda hdb <;> split_ifs with h1 h2 h3 <;> subst_vars <;>
+        first
+        | exact hda N hN
+        | exact hdb N hN
+        | rfl
+        | (simp at hn)
+  · congr 1; simp [claimSum, termProd, MUL_DELTA, Q]; ring
 
 end TensorEngine.Rules

@@ -117,6 +117,7 @@ ASSUMPTION_DISPOSITIONS = {
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
+    "adafactor_entrywise": "modelling simplification — Adafactor's factored moment, relative step and clipping are not derived",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
@@ -130,7 +131,7 @@ ASSUMPTION_DISPOSITIONS = {
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
-    "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
+    "depth coherence policy": "conditional modelling assumption — a depth-uniform init-map prefix bound is not derived",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "fixed-size Sinkhorn defect sensitivity": "conditional modelling assumption — the matrix size must be constant along every declared scaling axis for the finite-difference bound to absorb size factors",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
@@ -140,6 +141,8 @@ ASSUMPTION_DISPOSITIONS = {
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
+    "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
+    "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
     "independent confinement ratios": "conditional modelling assumption — the anytime detector's pure-noise null treats sphere matrices as independent; shared minibatches correlate them",
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
@@ -238,7 +241,7 @@ def claim_readers() -> dict[str, set[str]]:
     """Claim (Lean name) -> labels of the engine functions that read it, over every tensor_engine module."""
     import tensor_engine
     from tensor_engine import claims
-    from tensor_engine.claim_readers import claim_names, function_names, module_functions
+    from tensor_engine.claim_readers import claim_names, function_names, module_functions, readers
     names = claim_names()
     found: dict[str, set[str]] = defaultdict(set)
     for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
@@ -252,6 +255,8 @@ def claim_readers() -> dict[str, set[str]]:
                 continue
             for name in used:
                 found[getattr(claims, name).name].add(label)
+    for claim, labels in readers().items():         # rule sets name their claims as data (`rulelang`)
+        found[claim].update(label for label in labels if ".rule_set." in label)
     return found
 
 
@@ -439,7 +444,7 @@ def file_areas() -> dict[str, str]:
                 continue
             seen.add(m)
             owner[m].add(area)
-            todo += [i for i in imports[m] if i.startswith("TensorEngine.Proofs.")]
+            todo += [i for i in imports[m] if i.startswith(("TensorEngine.Proofs.", "TensorEngine.Generated."))]
     out = {}
     for module in imports:
         parts = module.split(".")

@@ -1,7 +1,7 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
 import math
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from .base import passes
 from .reshape import Reshape
@@ -89,7 +89,7 @@ class SpatialPool(Reshape):
     tp_layout_transform = True
     builders = ("spatial_pool",)
 
-    claims = ()
+    claims = ()                             # no reshape claim: a pool is not a regrouping
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""
@@ -111,14 +111,7 @@ class SpatialPool(Reshape):
     def keeps_entries(self, op):
         return False
 
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]
+    rule_set = rulelang.identity("spatial_pool")
 
     def invariance(self, op, out, copies):
         return [passes(out)]

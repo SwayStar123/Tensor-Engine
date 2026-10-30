@@ -3,6 +3,7 @@
    just its three channels' delta terms. -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
@@ -77,12 +78,29 @@ theorem ke_forIn {α β : Type} (xs : List α) (init : β) (f : α → β → Ru
     | done acc => exact ke_pure acc
     | yield acc => exact ih acc
 
+theorem ke_foldlM {α β : Type} (f : β → α → RuleM β) (hf : ∀ b a, KE (f b a)) :
+    ∀ (l : List α) (b : β), KE (l.foldlM f b) := by
+  intro l
+  induction l with
+  | nil => intro b; exact ke_pure _
+  | cons a l ih => intro b; rw [List.foldlM_cons]; exact ke_bind (hf b a) ih
+
+theorem ke_requireAll : ∀ ts, KE (requireAll ts) := by
+  intro ts
+  induction ts with
+  | nil => exact ke_pure _
+  | cons t ts ih => exact ke_bind (ke_requireLe _ _) fun _ => ih
+
+theorem ke_oneTerm (ts : List Exp) : KE (oneTerm ts) := by
+  unfold oneTerm
+  split <;> first | exact ke_pure _ | exact ke_throw _
+
 /-- Discharge a `KE` goal by structure. -/
 macro "ke_tac" : tactic => `(tactic| repeat' (first
   | exact ke_pure _ | exact ke_throw _ | exact ke_need _ _ | exact ke_requireLe _ _ | exact ke_present _ _
-  | exact ke_exponent _ _ | exact ke_lift _
+  | exact ke_exponent _ _ | exact ke_lift _ | exact ke_requireAll _ | exact ke_oneTerm _
   | refine ke_bind ?_ (fun _ => ?_) | refine ke_ite _ ?_ ?_ | refine ke_map _ ?_ | refine ke_mapM _ (fun _ => ?_) _
-  | refine ke_forIn _ _ _ (fun _ _ => ?_) | split
+  | refine ke_forIn _ _ _ (fun _ _ => ?_) | refine ke_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
 
 theorem ke_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KE (nth xs i w) := ke_need _ _
@@ -128,11 +146,17 @@ theorem ke_structureOf (op : OpInfo) (a : Assumptions) : KE (structureOf op a) :
 
 theorem ke_rankOf (op : OpInfo) (a : Assumptions) : KE (rankOf op a) := by unfold rankOf; ke_tac
 
+theorem ke_broadcastMeanOf (op : OpInfo) (a : Assumptions) : KE (broadcastMeanOf op a) := by
+  unfold broadcastMeanOf; ke_tac
+
 theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) :
     KE (updateGains fi fo how positions rank) := by
   have := ke_sumGains
   unfold updateGains
   ke_tac
+
+theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
+  unfold propagationGain; ke_tac
 
 theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     KE (depthReadLogitChanges op ds p a) := by
@@ -140,23 +164,251 @@ theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Opt
   have := ke_structureOf
   have := ke_rankOf
   have := ke_updateGains
+  have := ke_propagationGain op.outputSize Exp.one (shareOf op a)
   ke_tac
 
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by
   unfold residualFactor; ke_tac
 
-theorem ke_hyperMixed (op : OpInfo) (d : Option Exp) (devs means : List Exp) (g : Exp) :
-    KE (hyperMixed op d devs means g) := by
-  unfold hyperMixed; ke_tac
+mutual
+/-- The expression has no `emit` (its evaluation emits nothing, `ke_eval`). -/
+def Expr.emitFree : Expr → Bool
+  | .emit _ _ => false
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
+    a.emitFree && b.emitFree
+  | .scale _ _ e | .maxOf e | .term e _ _ | .need e _ | .require e | .sumGains e _ => e.emitFree
+  | .claim _ args _ => args.emitFree
+  | .ite c a b => c.emitFree && a.emitFree && b.emitFree
+  | .case _ cases => cases.emitFree
+  | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
+  | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
+  | .input _ | .change _ | .var _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
+
+def Args.emitFree : Args → Bool
+  | .nil => true
+  | .cons _ e rest => e.emitFree && rest.emitFree
+
+def Cases.emitFree : Cases → Bool
+  | .nil => true
+  | .cons _ e rest => e.emitFree && rest.emitFree
+
+def Cond.emitFree : Cond → Bool
+  | .absent e => e.emitFree
+  | .le a b => a.emitFree && b.emitFree
+  | .not c => c.emitFree
+  | .and a b | .or a b => a.emitFree && b.emitFree
+  | .flag _ | .strIn _ _ => true
+end
+
+theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
+  have := ke_rankOf
+  cases v <;> simp only [Env.var] <;> ke_tac
+  all_goals exact ke_broadcastMeanOf _ _
+
+theorem ke_envStr (env : Env) (s : Str) : KE (env.str s) := by
+  cases s with
+  | lit s => exact ke_pure _
+  | var v => cases v <;> first | exact ke_structureOf _ _ | exact ke_pure _
+
+theorem ke_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
+    KE (claimTerms c args present) := by
+  unfold claimTerms
+  refine ke_foldlM _ (fun b a => ?_) _ _
+  have := ke_exponent c
+  have := ke_present c
+  ke_tac
+
+theorem ke_optTerm (ts : List Exp) : KE (optTerm ts) := by
+  unfold optTerm
+  split <;> first | exact ke_pure _ | exact ke_map _ (ke_oneTerm _)
+
+theorem ke_claimValue (c : Claim) (name : String) : KE (c.value name) := by
+  unfold Claim.value
+  split <;> first | exact ke_pure _ | exact ke_throw _
+
+set_option maxHeartbeats 1000000 in
+mutual
+/-- Evaluating an expression without `emit` emits nothing. -/
+theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e)
+  | .input i, _ => by simp only [eval]; ke_tac
+  | .change i, _ => by simp only [eval]; ke_tac
+  | .var v, _ => by simp only [eval]; exact ke_envVar env v
+  | .attr a, _ => by simp only [eval]; exact ke_pure _
+  | .unit, _ => by simp only [eval]; exact ke_pure _
+  | .none, _ => by simp only [eval]; exact ke_pure _
+  | .sum a b, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env a h.1
+    have := ke_eval env b h.2
+    simp only [eval]; ke_tac
+  | .sub a b, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env a h.1
+    have := ke_eval env b h.2
+    simp only [eval]; ke_tac
+  | .scale c name e, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    have := ke_claimValue c name
+    simp only [eval]; ke_tac
+  | .cat a b, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env a h.1
+    have := ke_eval env b h.2
+    simp only [eval]; ke_tac
+  | .maxOf e, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .saturate a b, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env.atExact a h.1
+    have := ke_eval env b h.2
+    simp only [eval]; ke_tac
+  | .orElse a b, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env a h.1
+    have := ke_eval env b h.2
+    simp only [eval]; ke_tac
+  | .claim c args present, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_evalArgs env args h
+    have := ke_claimTerms c
+    simp only [eval]; ke_tac
+  | .term e i count, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    simp only [eval]
+    cases count <;> simp only [] <;> ke_tac
+  | .ite c a b, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_holds env c h.1.1
+    have := ke_eval env a h.1.2
+    have := ke_eval env b h.2
+    simp only [eval]; ke_tac
+  | .case s cases, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_envStr env s
+    simp only [eval]; ke_tac
+    exact ke_evalCase env _ cases h
+  | .need e what, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .letE name value body, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env value h.1
+    simp only [eval]; ke_tac
+    exact ke_eval _ body h.2
+  | .ref name, _ => by simp only [eval]; exact ke_need _ _
+  | .require e, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .fail what, _ => by simp only [eval]; ke_tac
+  | .regime operand gain saturates, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env operand h.1
+    have := ke_eval env gain h.2
+    simp only [eval]; ke_tac
+  | .emit channel e, h => by simp [Expr.emitFree] at h
+  | .seq effect next, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env effect h.1
+    have := ke_eval env next h.2
+    simp only [eval]; ke_tac
+  | .updateGains fi fo how positions rank, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env fi h.1.1.1
+    have := ke_eval env fo h.1.1.2
+    have := ke_eval env positions h.1.2
+    have := ke_eval env rank h.2
+    have := ke_envStr env how
+    simp only [eval]; ke_tac
+    all_goals first | exact ke_optTerm _ | exact ke_updateGains _ _ _ _ _
+  | .sumGains size how, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env size h
+    have := ke_envStr env how
+    have := ke_sumGains
+    simp only [eval]; ke_tac
+  | .propagationGain fi fo share, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env fi h.1.1
+    have := ke_eval env fo h.1.2
+    have := ke_eval env share h.2
+    simp only [eval]; ke_tac
+    all_goals first | exact ke_optTerm _ | exact ke_propagationGain _ _ _
+
+theorem ke_evalArgs (env : Env) : ∀ a : Args, a.emitFree = true → KE (evalArgs env a)
+  | .nil, _ => by simp only [evalArgs]; exact ke_pure _
+  | .cons name e rest, h => by
+    simp only [Args.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env e h.1
+    have := ke_evalArgs env rest h.2
+    simp only [evalArgs]; ke_tac
+
+theorem ke_evalCase (env : Env) (v : String) : ∀ cs : Cases, cs.emitFree = true → KE (evalCase env v cs)
+  | .nil, _ => by simp only [evalCase]; exact ke_throw _
+  | .cons values e rest, h => by
+    simp only [Cases.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env e h.1
+    have := ke_evalCase env v rest h.2
+    simp only [evalCase]; ke_tac
+
+theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env c)
+  | .absent e, h => by
+    simp only [Cond.emitFree] at h
+    have := ke_eval env e h
+    simp only [holds]; ke_tac
+  | .flag f, _ => by simp only [holds]; exact ke_pure _
+  | .strIn s values, _ => by
+    have := ke_envStr env s
+    simp only [holds]; ke_tac
+  | .le a b, h => by
+    simp only [Cond.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env a h.1
+    have := ke_eval env b h.2
+    simp only [holds]; ke_tac
+  | .not c, h => by
+    simp only [Cond.emitFree] at h
+    have := ke_holds env c h
+    simp only [holds]; ke_tac
+  | .and a b, h => by
+    simp only [Cond.emitFree, Bool.and_eq_true] at h
+    have := ke_holds env a h.1
+    have := ke_holds env b h.2
+    simp only [holds]; ke_tac
+  | .or a b, h => by
+    simp only [Cond.emitFree, Bool.and_eq_true] at h
+    have := ke_holds env a h.1
+    have := ke_holds env b h.2
+    simp only [holds]; ke_tac
+end
+
+/-- Every generated delta rule but `linear`'s (which `grouped` shares) is free of `emit` (computed by the kernel over
+    the dispatch table). -/
+theorem delta_emitFree (kind : String) (hl : kind ≠ "linear") (hg : kind ≠ "grouped") (rs : RuleSet)
+    (hrs : Gen.deltaRules kind = some rs) : rs.delta.emitFree = true :=
+  (by decide +kernel : ∀ p ∈ Gen.deltaTable, p.1 ≠ "linear" → p.1 ≠ "grouped" → p.2.delta.emitFree = true) _
+    (lookup_mem hrs) hl hg
+
+/-- The generated delta rules of the kinds that are neither `linear` nor `grouped` emit nothing. -/
+theorem ke_runDelta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped") (rs : RuleSet)
+    (hrs : Gen.deltaRules op.kind = some rs) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales)
+    (ctx : Ctx) : KE (rs.runDelta op xs ds p ctx) :=
+  ke_eval _ _ (delta_emitFree op.kind hl hg rs hrs)
+
+theorem ke_hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
+    KE (hyperMixed op dMixing deviations means sources) := by
+  unfold hyperMixed
+  ke_tac
 
 /-- The delta rule of every op kind but `linear` and `grouped` emits nothing. -/
 theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped")
     (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
-  have hbl : (op.kind == "linear") = false := by simpa using hl
-  have hbg : (op.kind == "grouped") = false := by simpa using hg
   unfold delta
-  simp only [hbl, hbg, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   have h1 := ke_effectiveCount
   have h2 := ke_sumGains
   have h3 := ke_alignedGain
@@ -170,10 +422,12 @@ theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "gr
   have h11 := ke_bounded
   have h12 := ke_depthReadLogitChanges
   have h13 := ke_hyperMixed
+  have h14 := ke_propagationGain
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
     | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
-    | exact h13 _ _ _ _ _
+    | exact h13 _ _ _ _ _ | exact h14 _ _ _
+    | exact ke_runDelta op hl hg _ ‹_› _ _ _ _
 
 end TensorEngine.Rules

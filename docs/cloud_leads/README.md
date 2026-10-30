@@ -7,17 +7,29 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 |---|---|
 | 1 | done (#27) |
 | 2, 3, 4, 5, 7, 9 | done (train 2, #33) |
-| 6, 10, 11 | PRs open (#16, #38, #36, #34); landing together through 19 |
-| 19 | integration train 3; start now |
+| 6, 10, 11 | done (train 3, #43) |
+| 19 | done (#43) |
 | 8 | start now (`lint()` is on master) |
-| 12–17 | in progress; not part of train 3 |
-| 18 | after 19 merges (remove the lr-free research) |
+| 12, 13 | done; landing in 26 |
+| 14 | done (#37); landing in train 5 |
+| 15–17 | in progress |
+| 18 | in progress (remove the lr-free research) |
 | 20 | test suite speed and memory; start now |
-| 21 | settle the open rule findings (P2 items 13–15); start now, rule changes after 19 |
+| 21 | done; landing in 26 |
 | 22 | mask-aware attention first-step statistics (W_q gap); start now, merge master after 19 |
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
-| 24 | more optimizers in the calculus (Adafactor, LAMB/LARS, Muon variants, AdEMAMix, Adam-mini, MARS); start now |
+| 24 | done; landing in 26 |
 | 25 | close the open coefficient certificates (todo item 3); start now |
+| 26 | integration train 4: #42, #39, #45, #35; start now |
+| 27 | frontend reach 2 (torch top-k MoE dispatch, width-dependent tables, T5 bias, Whisper Conv1d); start now |
+| 28 | no silent failures on the library path (lineage overlap, layout views, an audit); start now |
+| 29 | rule language 2: 4-channel Lean model, then port the remaining kinds; start now, merge train 4 when it lands |
+| 30 | superset of Modula: DUAL for tied parameters, manifold steepest descent, certificate exponents; start now |
+| 31 | tie the cited trained-network theorems to the rules they justify (P0.8.4 b); start now |
+| 32 | TP Master Theorem part 2 (#35's open items); from #35's head, merge master after train 4 |
+| 33 | the rectangular-class Z-dot theorem behind the fan_in / fan_out decomposition; start now |
+| 34 | module conformance on both release models (unblocks gate 1a.1); start now |
+| 35 | CPU transfer evidence on real HF models through the public API; start now |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -49,8 +61,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 - **Claims about papers** must be checked against `docs/papers/`, never stated from memory.
 
 ## Rules for cloud leads (override CLAUDE.md "Agents")
-- **Claude models only; there is no Codex.** You and your Claude subagents write the code, so ignore CLAUDE.md's Codex
-  instructions.
+- **Native subagents only.** You and your Claude subagents (Agent tool) write the code. Never use the ccpool MCP
+  (`pool_*`), even if it is available: only the orchestrator dispatches pool agents.
   - Sonnet for checkable work: implementation against tests, measurement, review.
   - Opus for judgement calls and theory.
   - Name the model on every subagent call.
@@ -82,8 +94,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tensor_engine.claims.coefficient_certificates --write`
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
-- **Lean.** Install elan (the toolchain is in `formal/lean-toolchain`) and fetch the Mathlib cache
-  (`lake exe cache get` in `formal/`). Then:
+- **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
+  fetch the Mathlib cache (`lake exe cache get` in `formal/`). Then:
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
   - build `lake build rulecheck`;
   - run `python tools/lean_imports.py --write` after moving declarations.

@@ -14,6 +14,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Multi-position Adam attention is rank stable in probability: degenerate W_O inputs are exact locally (superseded 2026-10-29)](findings_log.md#2026-10-28--multi-position-adam-attention-is-rank-stable-in-probability-degenerate-w_o-inputs-are-exact-locally)
 - [Linear dependence does not zero Tensor Program pivots; sign symmetry and cancelling labels do (superseded 2026-10-29)](findings_log.md#2026-10-26--linear-dependence-does-not-zero-tensor-program-pivots-sign-symmetry-and-cancelling-labels-do)
 - [Multi-position Adam attention is not a rank-stable Tensor Program (superseded 2026-10-28, 2026-10-29)](findings_log.md#2026-10-26--multi-position-adam-attention-is-not-a-rank-stable-tensor-program)
+- [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [2026-10-24 — The score rows carry the values' position covariance; the query side's correlated operands are open](findings_log.md#2026-10-24--the-score-rows-carry-the-values-position-covariance-the-query-sides-correlated-operands-are-open)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)
@@ -72,6 +73,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
 - [Capture laws distinguish executed identities from joint data dependence](findings_log.md#2026-10-22--capture-laws-distinguish-executed-identities-from-joint-data-dependence)
+- [Coherent grown-map propagation tightens pretrained blocks](findings_log.md#2026-10-16--coherent-grown-map-propagation-tightens-pretrained-blocks)
+- [Zero-init propagation exposed two engine errors](findings_log.md#2026-10-15--zero-init-propagation-exposed-two-engine-errors)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -403,10 +406,9 @@ before they are relied on.
 - **Depth α.**
   - The tested own/local sums were coherent and init-Jacobian propagation independent, but the preregistered P1/P2
     block-sign null failed and the coherent grown PROP component made P3 fail 3/24 and P4 fail 11/24 cells.
-  - The untied whole-PROP independent reading is a stated policy. An external, unverified width-first proof supports
-    the full propagated channel at one step with a learning-rate-dependent constant: the grown piece can be
-    Theta(L)-coherent but is O(c²), so it changes only the constant. Multistep and joint width-depth limits remain open;
-    coherence is explicitly assumed for momentum, decoupled decay, and stale state.
+  - Propagation routing is split by acting map (P0.7.4); the external Theorem 1 stays unverified. Evidence and
+    limitations: findings log 2026-10-15 'Zero-init propagation exposed two engine errors'. Coherence for momentum,
+    decoupled decay, and stale state remains assumed.
 
 - **The derived parameterization:** the two implicit desiderata are now constraints (T8); 12 derivations have certified
   engine-order maxima and one-sided gauge cones. Their all-orders claim remains open.
@@ -477,6 +479,9 @@ before they are relied on.
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
+  - Moonlight's RMS-matched Muon (0.2·√max(A,B) at a shared lr) gives hidden steps n^½ above the engine's; nGPT's
+    s_scale = 1/√d_model makes its scaling vectors' lr n^½ (not n) times the matrices'. Both are equal-RMS / equal-rate
+    heuristics tuned per size, not width rules (2026-10-25).
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
@@ -541,7 +546,8 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
-- **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
+- **mHC under DeepSeek's gate init** (learned α, 0.01 at every model size, no stated rule; `docs/papers/mhc.md`): the
+  engine's `hyper_stream_deviation` reading is an upper bound
   (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
   with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
@@ -568,6 +574,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
   and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
 - **O(1) per-group constants** from the limit (T11).
+- **Adafactor's descriptor** is Adam with ε on g²: it drops the factored second moment (exact only for a rank-one g²
+  mean), the relative step and update clipping, now stated as `ADAFACTOR_ENTRYWISE` (2026-10-25; todo 11).
 - **Uniqueness modulo gauge:** the full quotient theorem remains open; the two-sided form is false (T8).
 - **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
   remains open (todo P0.8).
