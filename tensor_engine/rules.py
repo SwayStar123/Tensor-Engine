@@ -34,7 +34,7 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import Op
 
@@ -150,7 +150,7 @@ def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     return effective_sum_gains(size, _effective_count(size, how))
 
 
-def effective_sum_gains(size: Mono, effective: Mono) -> list[Mono]:
+def effective_sum_gains(size: Mono, effective: Scale) -> list[Scale]:
     """`sum_gains` at an effective count K_eff given as an exponent (1 <= K_eff <= K, e.g. a weight gradient's P_eff)."""
     return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=effective))
 

@@ -64,7 +64,7 @@ from typing import TYPE_CHECKING, Any
 from .. import rules
 from ..assumptions import TRAINED_GAIN_READING, Coherence, GradientScale, Stated
 from ..capture import Law
-from ..exponents import ONE, Mono, Scale, mono_max
+from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -648,20 +648,16 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, w
     zeros), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in training). P_eff
     (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over all the terms
     when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
-    if not effective.le(op.attrs.get("uses", ONE)):
-        raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {op.attrs.get('uses', ONE)}; "
-                         "declare the graph's uses (the per-step positions) as well as its positions")
+    uses = op.attrs.get("uses", ONE)
+    if not effective.le(uses):
+        raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
+                         "uses (the per-step positions) as well as its positions")
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = Mono.of(batch=1)
     count, pooled = batch + sequence_uses(op) + share + within, batch + effective
-    if d.assumptions.gradient_scale == GradientScale.INIT or count.le(pooled):
-        independent = count
-    elif pooled.le(count):
-        independent = pooled
-    else:
-        raise ValueError(f"{op.output.name}: the weight gradient's {count} terms and batch x P_eff {pooled} are "
-                         "incomparable; project the graph onto a scaling ray with Graph.along")
+    # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
+    independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
                         (TRAINED_GAIN_READING,) if trained else ())

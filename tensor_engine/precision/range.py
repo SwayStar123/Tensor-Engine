@@ -22,7 +22,7 @@ from ..formats import BlockScaled, Format, floor_log2
 from ..parameterize import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Open, Quantity, monomial, scheduled
+from .quantity import Open, Quantity, monomial, scheduled, weight_scale
 
 READOUT_ENTRIES = Stated(
     "readout entries", "The Gaussian entry law (overflow, subnormal and flush fractions are its tails) is also applied "
@@ -149,10 +149,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
-        trained = d.scales[name].trained
-        effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma,
-                     Regime.TRAINED: Undetermined("no init or accumulated scale derived") if trained is None
-                     else trained}
+        effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma, Regime.TRAINED: weight_scale(d, name)}
         for regime, scale in effective.items():
             out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name))
             out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))

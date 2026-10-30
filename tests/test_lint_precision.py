@@ -4,6 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
+from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
                                        TRAINED_GAIN_READING, UNIFORM_IDS)
 from tensor_engine.findings import KINDS
@@ -13,11 +14,12 @@ from tensor_engine.model_zoo.models import gpt, hdit_graph, mlp, multi_stream
 from tensor_engine.parameterize import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
-from tensor_engine.precision.lint import _loss_scale
+from tensor_engine.precision.lint import _loss_scale, _rays
 from tensor_engine.precision.quantity import Open
 from tensor_engine.precision.range import MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, stored_tensors
 from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.precision.stagnation import DOMINANT_PART
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.sde import Undetermined, parameter_schedules
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -177,16 +179,54 @@ def test_range_open_axes_keep_width():
 
 def test_piecewise_range_reads_each_axis():
     """HDiT under SGD: the mapping network conditions the AdaRMSNorms of both the outer stacks (depth_outer) and the
-    middle one (depth_mid), so its init gradient sums two branches, max(depth_mid^(-1/2), depth_outer^(-1/2)) n^-1. Along
-    one axis alone a max takes its largest power: width -1, either depth max(-1/2, 0) = 0. So the eight mapping
-    parameters' init gradients drift toward underflow along width only (fp16 W = 30: 2^30), flagged as piecewise."""
+    middle one (depth_mid), so its init gradient sums two branches, max(depth_mid^(-1/2), depth_outer^(-1/2)) n^-1.
+    Along one axis alone a max takes its largest power: width -1, either depth max(-1/2, 0) = 0. Both depths growing
+    together give max(-1/2, -1/2) = -1/2, not 0 + 0: that ray drifts too (width with both: -3/2 = -1 + -1/2, a sum of
+    parts, not listed). So the eight mapping parameters' init gradients drift toward underflow along width (fp16
+    W = 30: 2^30) and along both depths together (2^(30 / (1/2)) = 2^60), flagged as piecewise, with no crossing-size
+    pointer."""
     found = [f for f in of_kind(lint(hdit_graph(), SGD, precision=Precision(FP16, FP16)), "range")
              if f.reason.startswith("stored gradient entries (init)")]
     mapping = ("time_in", "map_in", "map.norm", "map.up", "map.norm2", "map.gate", "map.down", "map_out")
     (piecewise,) = [f for f in found if f.params == tuple(sorted(mapping))]
     assert piecewise.scaling == ("entries like max(depth_mid^(-1/2) n^-1, depth_outer^(-1/2) n^-1): toward underflow "
-                                 "along width; out of any fixed scale within a size ratio of 2^30.0 along width once "
-                                 "each axis's far power holds (piecewise)")
+                                 "along width; along depth_mid and depth_outer together (power -1/2); out of any fixed "
+                                 "scale within a size ratio of 2^30.0 along width, 2^60.0 along depth_mid and "
+                                 "depth_outer together (piecewise: with unequal piece constants these powers hold only "
+                                 "past the kink)")
+    assert piecewise.fix.endswith("wider-range format; no sizes: a crossing size needs one power law, and the scale "
+                                  "is piecewise")
+
+
+def test_rays_of_a_piecewise_scale():
+    """`_rays` by hand. max(L1^-1/2 n^-1, L2^-1/2 n^-1): alone L1 0, L2 0, n -1; L1 with L2 -1/2 (not 0 + 0); L1 with n
+    max(-3/2, -1) = -1 = 0 + -1 and the triple -3/2 = -1/2 + -1 are sums of parts. min(E^-1/2 G^-1/2 n^-1/2,
+    E^-1/2 n^-1): alone E -1/2, G min(-1/2, 0) = -1/2, n min(-1/2, -1) = -1; G with n min(-1, -1) = -1, not -3/2; E with
+    G -1 and E with n -3/2 are sums, and so is the triple (-3/2 = -1/2 + -1). A power law has its axes only."""
+    half = Fraction(1, 2)
+    hdit = mono_max([Mono.of(depth_mid=-half, width=-1), Mono.of(depth_outer=-half, width=-1)])
+    assert _rays(hdit) == {("depth_mid",): 0, ("depth_outer",): 0, ("width",): -1,
+                           ("depth_mid", "depth_outer"): -half}
+    gate = mono_min([Mono.of(experts=-half, granularity=-half, width=-half), Mono.of(experts=-half, width=-1)])
+    assert _rays(gate) == {("experts",): -half, ("granularity",): -half, ("width",): -1, ("granularity", "width"): -1}
+    assert _rays(Mono.of(width=-1, depth=half)) == {("depth",): half, ("width",): -1}
+
+
+def test_shared_loss_scale_reads_joint_rays():
+    """A backward row max(L1^-1/2, L2^-1/2) against a Theta(1) one: no spread along either depth alone (0 and 0), but
+    along both together -1/2 against 0: fp16's window (30 binades) closes within 2^(30 / (1/2)) = 2^60. The two groups
+    tie (one vote each), so both are blamed; the piecewise group's window has no crossing size."""
+    half = Fraction(1, 2)
+    rows = (Stored("A", Kind.BACKWARD, Regime.TRAINED, mono_max([Mono.of(depth_mid=-half), Mono.of(depth_outer=-half)]),
+                   "A"),
+            Stored("C", Kind.BACKWARD, Regime.TRAINED, Mono(), "C"))
+    (finding,) = _loss_scale(rows, FP16, None)
+    assert finding[1] == ("A", "C")
+    assert finding[3] == "their powers along depth_mid and depth_outer together span -1/2 to 0: closed within a size " \
+                         "ratio of 2^60.0"
+    assert finding[4] == ("per-group loss scales keep A, C open; no sizes: a crossing size needs one power law, and "
+                          "the scale is piecewise")
+
 
 def test_loss_scale_leaves_out_rows_open_along_the_axis():
     """A row open along width has no width power: along width it neither votes nor spreads. B open along width leaves
@@ -483,16 +523,32 @@ def test_analyses_that_cannot_run_are_unchecked():
 def test_piecewise_moe_scales_read_each_axis():
     """An MoE block (Adam): W_gate's backward is experts^(-1/2) min(granularity^(-1/2) n^(-1/2), n^-1); along one axis
     alone a min takes its smallest power: experts -1/2, granularity min(-1/2, 0) = -1/2, width min(-1/2, -1) = -1, so
-    it drifts toward underflow along all three (fp16 W = 30: 2^60, 2^60, 2^30). W_down's step / weight ratio
-    min(1, granularity^(1/2) n^(-1/2)) shrinks along width (-1/2) but not granularity (min(0, 1/2) = 0): it stalls
-    along width only, and no piecewise row is left unchecked."""
-    from tensor_engine.primitives.route import moe_block
+    it drifts toward underflow along all three (fp16 W = 30: 2^60, 2^60, 2^30); granularity and width together give
+    min(-1, -1) = -1, not -3/2 (2^30). W_down's step / weight ratio min(1, granularity^(1/2) n^(-1/2)) shrinks along
+    width (-1/2) but not granularity (min(0, 1/2) = 0) nor both together (min(0, 0)): it stalls along width only, and
+    no piecewise row is left unchecked."""
     found = lint(moe_block(), ADAM, precision=Precision(BF16, FP16))
     (gate,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored backward") and "W_gate" in f.params]
     assert gate.scaling == ("entries like min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1): toward "
-                            "underflow along experts, granularity, width; out of any fixed scale within a size ratio "
-                            "of 2^60.0 along experts, 2^60.0 along granularity, 2^30.0 along width once each axis's "
-                            "far power holds (piecewise)")
+                            "underflow along experts, granularity, width; along granularity and width together (power "
+                            "-1); out of any fixed scale within a size ratio of 2^60.0 along experts, 2^60.0 along "
+                            "granularity, 2^30.0 along width, 2^30.0 along granularity and width together (piecewise: "
+                            "with unequal piece constants these powers hold only past the kink)")
     (down,) = [f for f in of_kind(found, "stagnation") if f.params == ("W_down",)]
     assert down.scaling == "step / weight RMS like min(1, granularity^(1/2) n^(-1/2)), shrinking along width"
+    assert down.fix.endswith("; no sizes: a crossing size needs one power law, and the scale is piecewise")
+    assert not [f for f in of_kind(found, "precision unchecked") if "piecewise" in f.reason]
+
+
+def test_piecewise_rounding_reads_each_axis():
+    """The MoE block under Adam with stochastic rounding and a training scale: W_down's piecewise weight and step give a
+    piecewise bound min(max(1, granularity^(-1/2) n^(1/2)), max(1, granularity^-1 n)), read per axis: width min(1/2,
+    1) > 0 grows, granularity min(max(0, -1/2), max(0, -1)) = 0 does not. It is a rounding finding with no crossing
+    size, not an unchecked piecewise row."""
+    found = lint(moe_block(), ADAM, training=WEAK, precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
+    (down,) = [f for f in of_kind(found, "rounding") if f.params == ("W_down",)]
+    assert down.scaling == ("bound like min(max(1, granularity^(-1/2) n^(1/2)), max(1, granularity^-1 n)), growing "
+                            "along width")
+    assert down.fix == ("fp32 master weights or a format with more significand bits; no sizes: a crossing size needs "
+                        "one power law, and the scale is piecewise")
     assert not [f for f in of_kind(found, "precision unchecked") if "piecewise" in f.reason]

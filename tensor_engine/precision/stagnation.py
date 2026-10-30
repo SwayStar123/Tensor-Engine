@@ -21,7 +21,7 @@ from ..exponents import Mono
 from ..formats import FP32, Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity, scheduled
+from .quantity import Quantity, scheduled, weight_scale
 
 INDEPENDENT_STEP = Stated("step independent of the weight",
                           "Step entries are symmetric, independent of the weight entry (no decay term), follow the "
@@ -31,7 +31,8 @@ DOMINANT_PART = Stated("dominant weight part",
                        "the base weight RMS is that of its accumulated updates.")
 BASE_PHASE = Stated("weight binade phase at base",
                     "The stalled-fraction crossing holds the weight's position within its binade at the base RMS; "
-                    "the exact fraction moves with log2 of the weight scale (a staircase for a constant-magnitude law).")
+                    "the exact fraction moves with log2 of the weight scale (a staircase for a constant-magnitude "
+                    "law).")
 STEP_SCALE = Stated("stationary step RMS", "The base step RMS is the stationary one at peak lr (not a first step: "
                     "Adam's is sign-like, RMS lr).")
 KAHAN_BOUND = Stated("Kahan stall bound",
@@ -112,13 +113,18 @@ def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> f
 def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None = None
           ) -> dict[str, tuple[Quantity | Undetermined, tuple[Stated, ...]]]:
     """The stored step / weight RMS ratio per trainable parameter (no base value), with the schedule's assumptions. The
-    multiplier cancels, so it holds in every gauge; a piecewise ratio is an envelope. Without ``training`` it has no batch or tokens part."""
+    multiplier cancels, so it holds in every gauge; a piecewise ratio is an envelope (no single crossing). Without
+    ``training`` it has no batch or tokens part."""
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     result = {}
     for name, r in d.params.items():
         if r.mu is None:
             continue
-        step = r.mu - d.scales[name].trained     # a piecewise ratio stays an envelope: no single crossing
+        weight = weight_scale(d, name)
+        if isinstance(weight, Undetermined):
+            result[name] = (weight, ())
+            continue
+        step = r.mu - weight
         if name in schedules:
             s = schedules[name]
             result[name] = (scheduled(step, s.update, s.axes), s.assumes)
@@ -141,7 +147,8 @@ def fixes(fmt: Format) -> tuple[Fix, ...]:
             "the step is applied to an fp32 copy and the format holds only a cast of it"),
         # the sure-stall bound of c at the power of two h/2, h > u|w| the spacing at w
         Fix("Kahan-compensated update", stall * u * (u / 2),
-            f"KAHAN_BOUND; c is normal where it carries for |w| >= 4 min_normal / u = {float(4 * fmt.min_normal / u):.3g}"),
+            "KAHAN_BOUND; c is normal where it carries for |w| >= 4 min_normal / u = "
+            f"{float(4 * fmt.min_normal / u):.3g}"),
         Fix("stochastic rounding", None,
             "E[SR(w + d)] = w + d, so no step stalls in expectation; each adds per-entry variance <= u^2 |w + d|^2 "
             "(STOCHASTIC_ROUNDING_VARIANCE)"),

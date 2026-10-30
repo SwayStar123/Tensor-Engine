@@ -1,11 +1,13 @@
 """`lint`'s precision checks: the four analyses' exponents against a run's number formats (`Precision`).
 
 Findings are base-free: exponents and format constants only. A crossing size needs base values, which the analyses'
-own calls take (named in each fix). Each check is per coordinate axis, not per ray: B^-1 D grows along tokens although
-it is flat on the fixed-steps ray. A ValueError from an analysis (e.g. an inconsistent sum declaration) propagates: it
-is an engine bug or an inconsistent graph declaration (e.g. declared uses fewer than a statistic's terms), not a
-property of the model, so it never becomes an unchecked finding. An axis whose range bound is past 2^63 is left out of
-the bound, and a finding with no reachable axis is dropped: no int64-indexed axis reaches it (`MAX_AXIS_BINADES`).
+own calls take (named in each fix; a piecewise scale has none). Each check is per coordinate axis, not per ray: B^-1 D
+grows along tokens although it is flat on the fixed-steps ray. A piecewise scale is also read on each set of its axes
+growing together whose power is no sum of its parts' (`_rays`). A ValueError from an analysis (e.g. an inconsistent
+sum declaration) propagates: it is an engine bug or an inconsistent graph declaration (e.g. declared uses fewer than a
+statistic's terms), not a property of the model, so it never becomes an unchecked finding. An axis whose range bound is
+past 2^63 is left out of the bound, and a finding with no reachable axis is dropped: no int64-indexed axis reaches it
+(`MAX_AXIS_BINADES`).
 """
 from __future__ import annotations
 
@@ -14,8 +16,9 @@ from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
+from itertools import combinations
 
-from ..claims import ROUND_NEAREST_STALL
+from ..claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
 from ..exponents import Mono, Scale
 from ..findings import Finding, upstream_params
 from ..formats import FP32, Format
@@ -31,6 +34,7 @@ from .stagnation import DOMINANT_PART, STEP_SCALE, fixes, ratio
 UNCHECKED = "precision unchecked"
 WEIGHT_KINDS = (Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT, Kind.UPDATE)     # an update is applied in the weights' format
 MAX_AXIS_BINADES = 63  # log2 of the largest int64 index: no axis grows further
+PIECEWISE = "no sizes: a crossing size needs one power law, and the scale is piecewise"
 
 
 @dataclass(frozen=True)
@@ -76,13 +80,40 @@ def precision_findings(d, optimizer, training, precision: Precision) -> list[Fin
             for (kind, reason, scaling, fix, assumes), params in grouped.items()]
 
 
-def _along(exponent: Scale, sign: int) -> list[str]:
-    return sorted(axis for axis in exponent.axes if exponent.get(axis) * sign > 0)
+Ray = tuple[str, ...]     # axes growing together at one rate
 
 
-def _powers(scale: Scale) -> dict[str, Fraction]:
-    """The power along each axis alone (a piecewise scale's: the one it approaches far along that axis)."""
-    return {axis: scale.get(axis) for axis in sorted(scale.axes) if scale.get(axis)}
+def _rays(scale: Scale) -> dict[Ray, Fraction]:
+    """The power along each axis alone (`Envelope.get`) and, for a piecewise scale, along each set of axes growing
+    together whose power is no sum of two parts' (max(L1^-1, L2^-1): 0 along either depth alone, -1 along both)."""
+    if isinstance(scale, Mono):
+        return {(axis,): power for axis, power in scale.powers}
+    axes = sorted(scale.axes)
+    power = cache(lambda ray: scale.at(dict.fromkeys(ray, Fraction(1))))
+    rays = {(axis,): power((axis,)) for axis in axes}
+    for size in range(2, len(axes) + 1):
+        for ray in combinations(axes, size):
+            splits = (part for k in range(1, size) for part in combinations(ray, k))
+            if all(power(part) + power(tuple(a for a in ray if a not in part)) != power(ray) for part in splits):
+                rays[ray] = power(ray)
+    return rays
+
+
+def _label(ray: Ray) -> str:
+    return ray[0] if len(ray) == 1 else f"{', '.join(ray[:-1])} and {ray[-1]} together"
+
+
+def _along(exponent: Scale, sign: int, keep=lambda ray: True) -> str:
+    """Where ``exponent`` moves with ``sign`` (axes alone, then joint rays with their power; empty: nowhere)."""
+    rays = {ray: p for ray, p in _rays(exponent).items() if p * sign > 0 and keep(ray)}
+    alone = [ray[0] for ray in rays if len(ray) == 1]
+    parts = [f"along {', '.join(sorted(alone))}"] if alone else []
+    return "; ".join(parts + [f"along {_label(ray)} (power {p})" for ray, p in rays.items() if len(ray) > 1])
+
+
+def _sizes(pointer: str, *scales: Scale) -> str:
+    """The fix's pointer to the call that sizes a crossing, which needs one power law."""
+    return f"sizes: {pointer}" if all(isinstance(s, Mono) for s in scales) else PIECEWISE
 
 
 def _unchecked(analysis: str, params, why: Undetermined | Open) -> tuple:
@@ -100,8 +131,7 @@ def _binades(fmt: Format) -> float:
 
 def _stagnation(d, optimizer, training, fmt: Format) -> list[tuple]:
     stall = ROUND_NEAREST_STALL.value("stall")
-    kept = [f.name for f in fixes(fmt) if f.bound is None or f.bound < stall * fmt.unit_roundoff]
-    fix = "; ".join(kept) + "; sizes: `precision.stagnation.stagnation` with base RMS values"
+    kept = "; ".join(f.name for f in fixes(fmt) if f.bound is None or f.bound < stall * fmt.unit_roundoff)
     own = (DOMINANT_PART,) + ((STEP_SCALE,) if training is not None else ())
     items = []
     for name, (quantity, assumes) in ratio(d, optimizer, training).items():
@@ -112,9 +142,11 @@ def _stagnation(d, optimizer, training, fmt: Format) -> list[tuple]:
             items.append(_unchecked("stagnation", (name,), quantity.open))
         shrinking = _along(quantity.exponent, -1)
         if shrinking:
+            sizes = _sizes("`precision.stagnation.stagnation` with base RMS values", quantity.exponent)
             items.append(("stagnation", (name,), f"the stored step shrinks against the weight: in {fmt.name} "
-                          f"(u = 2^-{fmt.significand_bits}) entries stall once |step| < {stall} u|w| (`ROUND_NEAREST_STALL`)",
-                          f"step / weight RMS like {quantity.exponent}, shrinking along {', '.join(shrinking)}", fix,
+                          f"(u = 2^-{fmt.significand_bits}) entries stall once |step| < {stall} u|w| "
+                          "(`ROUND_NEAREST_STALL`)",
+                          f"step / weight RMS like {quantity.exponent}, shrinking {shrinking}", f"{kept}; {sizes}",
                           own + assumes))
     return items
 
@@ -122,6 +154,8 @@ def _stagnation(d, optimizer, training, fmt: Format) -> list[tuple]:
 def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
     fix = ("fp32 master weights or a format with more significand bits" if fmt.significand_bits <
            FP32.significand_bits else "a format with more significand bits (the bound scales with u)")
+    linear, square = (STOCHASTIC_ROUNDING_VARIANCE.value(c) for c in ("linear", "square"))
+    bound = f"min({linear}u|W||step|, {'' if square == 1 else square}u^2 |W|^2)"
     items = []
     for name, record in rounding_noise(d, optimizer, training, fmt).items():
         exponents = record.exponents
@@ -133,17 +167,18 @@ def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
         growing = sorted(axis for axis in small.axes & large.axes - frozenset().union(*(o.axes for o in opens))
                          if min(small.get(axis), large.get(axis)) > 0)
         if growing:
+            sizes = _sizes("`RoundingNoise.crossings` with base values", small, large)
             items.append(("rounding", (name,), f"stochastic rounding in {fmt.name} is growing against the batch "
-                          "noise: its variance bound min(2u|W||step|, u^2 |W|^2) over the batch diffusion grows",
+                          f"noise: its variance bound {bound} over the batch diffusion grows",
                           f"bound like min({small}, {large}), growing along {', '.join(growing)}",
-                          f"{fix}; sizes: `RoundingNoise.crossings` with base values", record.assumes))
+                          f"{fix}; {sizes}", record.assumes))
     return items
 
 
 def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple]:
     tensors, _ = stored_tensors(d, optimizer, precision.gauge, training)
     stored = {t.key: t for t in tensors}
-    items, rows, shapes = [], {}, {}
+    items, rows = [], {}
     for t in tensors:
         params = (t.param,) if t.param else upstream(t.name)
         what = f"range ({t.kind.value} entries, {t.regime.value})"
@@ -153,10 +188,10 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             continue
         if t.open:
             items.append(_unchecked(what, params, t.open))
-        if t.kind is Kind.EFFECTIVE_WEIGHT and str(stored[Kind.WEIGHT, t.name, t.regime].rms) == str(t.rms):
+        if t.kind is Kind.EFFECTIVE_WEIGHT and stored[Kind.WEIGHT, t.name, t.regime].rms == t.rms:
             continue     # a unit multiplier: the stored weight itself
         entries = t.rms * t.power
-        if not _powers(entries):
+        if not any(_rays(entries).values()):
             continue
         if t.kind in WEIGHT_KINDS:
             fmt = precision.weights
@@ -164,28 +199,29 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             fmt = precision.moments or precision.tensors
         else:
             fmt = precision.tensors
-        shapes[str(entries)] = entries     # an envelope compares by identity: key on its text
-        rows.setdefault((t.kind, fmt, str(entries), t.assumes, t.name, t.param, params), set()).add(t.regime)
+        rows.setdefault((t.kind, fmt, entries, t.assumes, t.name, t.param, params), set()).add(t.regime)
     groups = {}     # one finding per (kind, format, entries, assumes) and the regimes each tensor has them in
     for (kind, fmt, entries, assumes, name, param, params), regimes in rows.items():
         owners, unowned = groups.setdefault((kind, fmt, entries, assumes, frozenset(regimes)), (set(), set()))
         owners.update(params)
         if param is None:
             unowned.add(name)
-    for (kind, fmt, text, assumes, regimes), (params, unowned) in groups.items():
-        entries, width = shapes[text], _binades(fmt)
-        reach = {axis: width / abs(p) for axis, p in _powers(entries).items() if width / abs(p) <= MAX_AXIS_BINADES}
+    for (kind, fmt, entries, assumes, regimes), (params, unowned) in groups.items():
+        width = _binades(fmt)
+        reach = {ray: width / abs(p) for ray, p in _rays(entries).items()
+                 if p and width / abs(p) <= MAX_AXIS_BINADES}
         if not reach:
             continue
         toward = []
         for end, sign in (("overflow", 1), ("underflow", -1)):
-            axes = [axis for axis in _along(entries, sign) if axis in reach]
-            if axes:
-                toward.append(f"toward {end} along {', '.join(axes)}")
-        bound = ", ".join(f"2^{size:.1f} along {axis}" for axis, size in reach.items())
-        if not isinstance(entries, Mono):     # the slope nears its far power only past the pieces' kink
-            bound = f"{bound} once each axis's far power holds (piecewise)"
+            where = _along(entries, sign, lambda ray: ray in reach)
+            if where:
+                toward.append(f"toward {end} {where}")
+        bound = ", ".join(f"2^{size:.1f} along {_label(ray)}" for ray, size in reach.items())
+        if not isinstance(entries, Mono):     # unit piece constants: along a ray the slope is its power from the base
+            bound += " (piecewise: with unequal piece constants these powers hold only past the kink)"
         when = ", ".join(r.value for r in Regime if r in regimes)
+        sizes = _sizes("`precision.range.crossings` with base RMS values", entries)
         items.append(("range", tuple(sorted(params)), f"stored {kind.value} entries ({when}) drift: a scale fixed at "
                       f"the base holds them in {fmt.name} over at most {width:.1f} binades (between the normal "
                       "boundary and overflow)"
@@ -193,7 +229,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
                       f"entries like {entries}: {'; '.join(toward)}; out of any fixed scale within a size ratio of "
                       f"{bound}",
                       "a per-tensor scale that follows the exponent (or a gauge that removes it), or a wider-range "
-                      "format; sizes: `precision.range.crossings` with base RMS values", assumes))
+                      f"format; {sizes}", assumes))
     return items + _loss_scale(tensors, precision.tensors, upstream)
 
 
@@ -211,13 +247,15 @@ def _loss_scale(tensors, fmt: Format, upstream) -> list[tuple]:
 
 def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -> list[tuple]:
     items = []
-    for axis in sorted(set().union(*(t.rms.axes for t in scaled))):
-        members = [t for t in scaled if not (t.open and axis in t.open.axes)]     # open ones: unchecked in `_range`
+    alone = sorted(set().union(*(t.rms.axes for t in scaled)))
+    joint = sorted({ray for t in scaled for ray in _rays(t.rms) if len(ray) > 1}, key=lambda ray: (len(ray), ray))
+    for ray in [(axis,) for axis in alone] + joint:
+        members = [t for t in scaled if not (t.open and t.open.axes & set(ray))]     # open ones: unchecked in `_range`
         if not members:
             continue
         powers: dict[str | None, list[Fraction]] = {}
         for t in members:
-            powers.setdefault(t.param, []).append(t.rms.get(axis))
+            powers.setdefault(t.param, []).append(t.rms.at(dict.fromkeys(ray, Fraction(1))))
         every = [p for group in powers.values() for p in group]
         spread = max(every) - min(every)
         if not spread or width / spread > MAX_AXIS_BINADES:
@@ -234,9 +272,12 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
         flat = [g for g in named if max(powers[g]) == min(powers[g])]
         loose = [g for g in named if max(powers[g]) != min(powers[g])]
         if flat:
-            fix = (f"per-group loss scales (`precision.range.loss_scale(group=...)`) keep {', '.join(flat)} open"
+            piecewise = not all(isinstance(t.rms, Mono) for t in members if t.param in flat)
+            fix = (f"per-group loss scales{'' if piecewise else ' (`precision.range.loss_scale(group=...)`)'} keep "
+                   f"{', '.join(flat)} open"
                    + (f", not {', '.join(loose)} (their own powers spread: per-tensor scales)" if loose else "")
-                   + ("; the tensors of no parameter need per-tensor scales" if None in off else ""))
+                   + ("; the tensors of no parameter need per-tensor scales" if None in off else "")
+                   + (f"; {PIECEWISE}" if piecewise else ""))
         else:
             fix = "no group's own window stays open: per-tensor scales or a wider-range format"
         unowned = sorted({t.name for t in members if t.param is None})
@@ -245,9 +286,19 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream) -
                       f"window in {fmt.name} is at most {width:.1f} binades wide and closes as the loss-scaled "
                       "tensors spread apart"
                       + (f"; tensors of no parameter: {', '.join(unowned)}" if unowned else ""),
-                      f"their powers along {axis} span {min(every)} to {max(every)}: closed within a size ratio of "
-                      f"2^{width / spread:.1f}", fix, assumes))
+                      f"their powers along {_label(ray)} span {min(every)} to {max(every)}: closed within a size "
+                      f"ratio of 2^{width / spread:.1f}", fix, assumes))
     return items
+
+
+def _swamped(t: int, bound: str, rho: Fraction) -> Fraction | str:
+    """log2 K where a term stops being sure to move (``bound`` "move") or surely stalls ("stall"): |result| / |term|
+    = K^rho reaches 2^t / c for c = `ROUND_NEAREST_STALL`'s ``bound`` (exact for a power-of-two c)."""
+    c = ROUND_NEAREST_STALL.value(bound)
+    log2 = math.log2(c)
+    if log2.is_integer() and Fraction(2) ** int(log2) == c:
+        return (t - int(log2)) / rho
+    return f"{(t - log2) / rho:.3g}"
 
 
 def _accumulation(d, fmt: Format, upstream) -> list[tuple]:
@@ -265,8 +316,8 @@ def _accumulation(d, fmt: Format, upstream) -> list[tuple]:
     for e in errors:
         if not _along(e.sum.length, 1):
             continue
-        swamps = (f"round to nearest may swamp a typical term from K = 2^{Fraction(t) / e.rho}, surely from "
-                  f"2^{Fraction(t + 1) / e.rho}" if e.rho is not None else f"swamping: {e.why}")
+        swamps = (f"round to nearest may swamp a typical term from K = 2^{_swamped(t, 'move', e.rho)}, surely from "
+                  f"2^{_swamped(t, 'stall', e.rho)}" if e.rho is not None else f"swamping: {e.why}")
         items.append(("accumulation", upstream(e.op),
                       f"{e.sum.what} sums of K terms in a {fmt.name} accumulator (u = 2^-{t}): relative error "
                       f"u K^(1/2) rms, u K worst; {swamps}",

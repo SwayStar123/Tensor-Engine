@@ -8,14 +8,13 @@ from tensor_engine import ADAM, derive
 from tensor_engine.claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import BF16, FORMATS, floor_log2
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import mlp, prenorm_attention_block
 from tensor_engine.precision import accumulation, rounding, stagnation
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.precision.quantity import Quantity
 from tensor_engine.precision.rounding import RoundingNoise, sr_variance
 from tensor_engine.precision.stagnation import StepLaw, fixes, stays
 from tests.patching import patch_claim
-from tests.test_precision_accumulation import block
 
 
 @pytest.mark.parametrize("fmt", list(FORMATS.values()), ids=list(FORMATS))
@@ -63,7 +62,7 @@ def test_stagnation_crossing_reads_the_stall_claim(monkeypatch):
 
 
 def test_swamping_reads_the_stall_claim(monkeypatch):
-    d = derive(block())
+    d = derive(prenorm_attention_block())
     base = {(e.op, e.sum.what): 32 for e in accumulation_errors(d, BF16, "nearest")}
 
     def swamping():

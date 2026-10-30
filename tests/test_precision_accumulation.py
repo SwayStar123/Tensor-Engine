@@ -16,35 +16,29 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import (NORMALIZED_STREAM_TRANSPORT, TRAINED_GAIN_READING, UNIFORM_IDS,
-                                       Assumptions)
-from tensor_engine.model_zoo.models import lookup_mlp, multi_stream
-from tensor_engine.primitives.route import support_stated
-from tests.test_routing import _router_rule_graph
+from tensor_engine.assumptions import NORMALIZED_STREAM_TRANSPORT, TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions
+from tensor_engine.exponents import ONE
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
-from tensor_engine.model_zoo.models import prenorm_mlp_stack
+from tensor_engine.model_zoo.models import (lookup_mlp, multi_stream, prenorm_attention_block, prenorm_mlp_stack,
+                                            topk_moe)
 from tensor_engine.model_zoo.torch_models import MLP
+from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.exponents import ONE
+from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
 from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, source_keys
-from tensor_engine.primitives.hyper_residual import FIXED_MIXING
-from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
-from tensor_engine.primitives.residual import UNCORRELATED_WRITES
-from tensor_engine.primitives.route import SPREAD_ROUTING, UNCORRELATED_MEMBERS
-from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
-from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_graph
-from tensor_engine.primitives.route import moe_block
-from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
-from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
 from tensor_engine.primitives.feature_reduce import INDEPENDENT_COORDINATES
 from tensor_engine.primitives.grouped import ALIGNED_MEMBERS
+from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
+from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.pool import SPREAD_POOLING
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
-from tensor_engine.precision.accumulation import accumulation_errors
+from tensor_engine.primitives.residual import UNCORRELATED_WRITES
+from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
+from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_ops import NORMALIZED_EPS
+from tensor_engine.torch_ops import NORMALIZED_EPS, Encoding
 
 SLOPE_TOL = 0.08
 ROWS = 512
@@ -56,22 +50,6 @@ BASE = {"vocab": 64, "d_model": 32, "heads": 1, "head_dim": 32}     # head_dim >
 WIDTHS = (0.25, 0.5, 1, 2, 4)
 SEQS = (16, 32, 64, 128, 256)
 BATCHES = (4, 8, 16, 32, 64)
-
-
-def block() -> Graph:
-    """A pre-norm attention block on a dense input; weight gradients sum over batch x positions (uses = P_eff = seq)."""
-    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1), uses=Mono.of(seq=1))
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
-    h = g.input("x", d, encoding="dense")
-    a = g.norm(h, "ln")
-    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
-    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
-    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
-    o = g.gain(g.bias(g.linear(o, d, "W_o"), "b_o"), "gate", (d,))
-    h = g.lerp(h, g.add(h, o, "res"), "mix", "mix_w", (d,))
-    g.loss(g.linear(g.norm(h, "ln_f", kind="layer"), vocab, "unembed"))
-    return g
 
 
 def stack() -> Graph:
@@ -186,7 +164,7 @@ def routed() -> Graph:
     return g
 
 
-GRAPH = block()
+GRAPH = prenorm_attention_block()
 D = derive(GRAPH)
 SETUPS = {"block": (GRAPH, D, BASE, {}), "stack": (stack(), None, {"in": 16, "d_model": 32, "out": 8}, {"stream": 4}),
           "copies": (copies(), None, {"in": 16, "d": 16, "copies": 32, "out": 8}, {}),
@@ -899,6 +877,30 @@ def _per_sequence_lookups():
     return g
 
 
+def test_incomparable_weight_gradient_counts():
+    """A token table read by `copies` broadcast uses per example, its vocab growing: id t's row sums K = B copies /
+    vocab terms (`UNIFORM_IDS`), independent in training over batch x P_eff = B (P_eff = 1): K and B are incomparable
+    (copies raise K, vocab lowers it), so the independent count is min(K, B) ray by ray, and the gain
+    max(K - min(K, B) / 2, K / 2) = max(K / 2, K - B / 2) = max(B^1/2 copies^1/2 vocab^-1/2, B^1/2 copies vocab^-1), a
+    trained reading. At init every term is independent: K / 2."""
+    g = Graph(uses=Mono.of(copies=1))
+    x = g.linear(g.input("tokens", g.dim("vocab", vocab=1)), g.dim("d", width=1), "embed")
+    g.loss(g.linear(x, g.dim("out"), "W_out"))
+    op, half = g.tensors["embed"].producer, Fraction(1, 2)
+    count = Mono.of(batch=1, copies=1, vocab=-1)
+    trained = Mono.of(batch=half, copies=half, vocab=-half).max(Mono.of(batch=half, copies=1, vocab=-1))
+    (row,) = of(op).accumulations(op, derive(g))
+    assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_IDS))
+    (row,) = of(op).accumulations(op, derive_for(g, ADAM, Assumptions(gradient_scale="init")))
+    assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_IDS,))
+
+
+def test_selecting_encoding_declares_its_row_share():
+    """A one-hot encoding's row gradient reads its row share: an encoding that selects without one is refused."""
+    with pytest.raises(ValueError, match="row_share"):
+        Encoding(None, lambda size, input_rho: (1.0, 0.0), True)
+
+
 def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
@@ -923,14 +925,13 @@ def test_declared_lengths_and_gains():
       aligned sum over the active member, (k + N) / 2 + ... = n over the RMS over all members, is n - n/2 over the
       nonzero terms' RMS (N / k)^1/2 larger: n^1/2 (one member's fan-out). The gate's input gradient: one nonzero
       score, K = gain = 1. A member's weight gradient: the B / n positions selecting it, (B n^-1)^1/2. All rest on the
-      route's balance (`support_stated`).
+      route's balance and spread weights (`BALANCED_EXPOSURE`, `SPREAD_ROUTING`).
     """
     half = Fraction(1, 2)
     n, b, groups, c = Mono.of(width=1), Mono.of(batch=1), Mono.of(groups=1), Mono.of(compression=1)
     seq = Mono.of(seq=1)
     trained = TRAINED_GAIN_READING
-    routed = support_stated(_router_rule_graph(True).tensors["gate"].producer)
-    assert len(routed) == 2
+    routed = (BALANCED_EXPOSURE, SPREAD_ROUTING)
 
     def sums(setup, name, graph=None):
         graph, d = graph if graph is not None else SETUPS[setup][:2]
@@ -947,7 +948,7 @@ def test_declared_lengths_and_gains():
     assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, ())}
     growing_vocab = derived(lookup_mlp())
     assert sums(None, "embed", growing_vocab)["row gradient"][:2] == (b - n, (b - n) * half)
-    routed_graph = derived(_router_rule_graph(True))
+    routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)
     assert sums(None, "expert_up", routed_graph)["weight gradient"] == (b - n, (b - n) * half, routed)

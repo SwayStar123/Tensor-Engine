@@ -263,11 +263,11 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def sum_rule(self, op, d):
-        """W x over fan-in, W^T g over fan-out (and `gradient_members`) and the weight gradient. A one-hot input
-        selects a column: no forward sum, and its weight gradient is a row's (`_row_gradient`). A routed use's output
-        gradient is nonzero on k of the N members (`Graph.route`; the others add exact zeros): its sums count the
-        nonzero terms, k / N of them, and the input gradient's gain is read over their RMS, (N / k)^1/2 the RMS over
-        all that the backward rule reads."""
+        """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `assumes`) and the weight
+        gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
+        (`_row_gradient`). A routed use's output gradient is nonzero on k of the N members (`Graph.route`; the others
+        add exact zeros): its sums count the nonzero terms, k / N of them, and the input gradient's gain is read over
+        their RMS, (N / k)^1/2 the RMS over all that the backward rule reads."""
         if _selects(op):
             return (_row_gradient(op, d),) if op.param.trainable else ()
         fi, fo = read_fans(op)
@@ -282,7 +282,7 @@ class Linear(Primitive):
         if gradient_formed(op, d, 0):
             p = d.params[op.param.name]
             contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
-            members = self.gradient_members(op)
+            members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
             summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
             active = share if over in summed else ONE
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
@@ -292,11 +292,6 @@ class Linear(Primitive):
             gradient = weight_gradient(op, d, _positions(op), share)
             sums.append(replace(gradient, assumes=gradient.assumes + routed))
         return tuple(sums)
-
-    def gradient_members(self, op) -> tuple:
-        """Member dims (`Param.group_dims`) the input gradient sums over besides the fan-out (the gain resting on the
-        primitive's `assumes`): none for one matrix."""
-        return ()
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
     def lipschitz_layouts(self, op):
