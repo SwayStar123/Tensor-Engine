@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import concurrent.futures
+import dataclasses
+import itertools
 import json
 import math
 import pickle
@@ -12,16 +14,20 @@ import pytest
 import torch
 
 import experiments.hf_transfer as h
+from tensor_engine import Undetermined
 
 P = h.Protocol()
-TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10, test_images=10,
-                 proxy=(32, 2), widths=(32, 64), depths=(2, 3), radius=1, max_extensions=0, max_shifts=0)
+TOY = h.Protocol(steps=3, head_dim=16, seq=16, llama_batch=2, vit_batch=4, eval_windows=8, val_images=10,
+                 test_images=10, proxy=(32, 2), widths=(32, 64), depths=(2, 3), radius=1, max_extensions=0,
+                 max_shifts=0)
 INF = math.inf
 
 
 def bowl(x0, curvature=0.1, seed_shift=0.0):
-    """Loss landscape over the grid index k with a parabola minimum at log2 lr = x0 (seed s shifts it by (s-2)*shift)."""
-    return lambda k, s: 1 + curvature * (k * h.LOG2_STEP - x0 - (s - 2) * seed_shift) ** 2
+    """Loss over the grid index k: a parabola with minimum at log2 lr = x0 (seed s shifts it by (s-2)*seed_shift)."""
+    def loss(k, s):
+        return 1 + curvature * (k * h.LOG2_STEP - x0 - (s - 2) * seed_shift) ** 2
+    return loss
 
 
 def play(landscape, centre=-18, p=P, seeds=h.SEEDS):
@@ -94,7 +100,8 @@ def test_infinite_neighbour_is_undetermined():
 
 
 def test_seed_disagreement_shifts_the_three_seed_window_outward_twice():
-    land = lambda k, s: bowl(-9.0 if s == 1 else -7.5)(k, s)
+    def land(k, s):
+        return bowl(-9.0 if s == 1 else -7.5)(k, s)
     val, points = play(land)
     assert points == [-19, -18, -17, -16, -15]
     assert h.fit_condition(val, -18, P).optimum == pytest.approx(-8.0)
@@ -162,6 +169,26 @@ def test_noise_limited_when_per_seed_statistics_straddle_a_threshold():
     assert out["pass"] and out["noise_limited"] and out["verdict"] == "pass (noise-limited)"
 
 
+def test_noise_limited_counts_the_aggregate_against_the_per_seed_values():
+    assert h._straddles(0.9, [0.5, 0.6, 0.7], lambda v: v <= 0.75)
+    assert not h._straddles(0.7, [0.5, 0.6, 0.7], lambda v: v <= 0.75)
+    assert not h._straddles(None, [0.5, 0.6], lambda v: v <= 0.75)
+    per_condition = [[-9.0] * 3, [-9.5] * 3, [-9.0] * 3]            # every seed's range is 0.5
+    fits = [h.Fit([], 0, o, None, seeds) for o, seeds in zip((-9.0, -9.9, -9.0), per_condition)]
+    engine = h.arm_stats([6.0, 7.0, 8.0], fits)                       # the aggregate's range is 0.9
+    assert engine["range"] == pytest.approx(0.9) and engine["seed_ranges"] == pytest.approx([0.5] * 3)
+    assert h.gate("L", {"engine": engine})["verdict"] == "fail (noise-limited)"
+
+
+def test_per_seed_range_needs_an_optimum_at_every_condition():
+    optima = [-9.0, -9.2, -9.0, -9.4]
+    seeds = [[o, None if i == 2 else o, o] for i, o in enumerate(optima)]    # seed 2 has none at the third condition
+    fits = [h.Fit([], 0, o, None, row) for o, row in zip(optima, seeds)]
+    stats = h.arm_stats([6.0, 7.0, 8.0, 9.0], fits)
+    assert len(stats["seed_slopes"]) == 3                             # a slope only needs three points
+    assert stats["seed_ranges"] == pytest.approx([0.4, 0.4])          # seed 2 has no range
+
+
 def test_transfer_claim_rule():
     inside = h.transfer_claim([1.00, 1.02, 1.01], [1.00, 1.00, 1.04])
     assert inside["matches"] and inside["tolerance"] == pytest.approx(0.04)
@@ -169,16 +196,30 @@ def test_transfer_claim_rule():
     assert not outside["matches"] and outside["gap"] == pytest.approx(1.11 - 3.01 / 3)
 
 
-def test_width_verdict_needs_both_models():
-    passing, failing = {"W": {"gate": {"pass": True}}}, {"W": {"gate": {"pass": False}}}
-    assert h.width_verdict({"llama": passing, "vit": passing}) is True
-    assert h.width_verdict({"llama": passing}) is None
-    assert h.width_verdict({"llama": failing}) is False
+def test_width_verdict_needs_both_models_complete():
+    def sweep(passed, complete=True):
+        return {"W": {"gate": {"pass": passed}, "complete": complete}}
+    assert h.width_verdict({"llama": sweep(True), "vit": sweep(True)}) is True
+    assert h.width_verdict({"llama": sweep(True), "vit": sweep(False)}) is False
+    assert h.width_verdict({"llama": sweep(True)}) is None
+    assert h.width_verdict({"llama": sweep(False)}) is None                       # vit has not run
+    assert h.width_verdict({"llama": sweep(False), "vit": sweep(True, complete=False)}) is None
+
+
+def test_a_sweep_is_complete_only_when_every_arm_has_every_condition():
+    runs = {(arm, w, 2): {} for arm in ("sp", "mup", "engine") for w in P.widths}
+    for key in runs:
+        fill(runs, key, bowl(-9.0), centre=-18)
+    summary = h.analyze_model(runs, P)
+    assert summary["W"]["complete"] and not summary["L"]["complete"]           # no depth run exists
+    del runs[("engine", 512, 2)][(-18, 3)]
+    assert not h.analyze_model(runs, P)["W"]["complete"]
 
 
 def test_next_condition_starts_from_seed1_and_waits_for_the_nearest_condition():
     runs = {("sp", 128, 2): {(k, 1): record(bowl(-9.3)(k, 1)) for k in range(-21, -14)}}
-    starts = h.centres(runs, P, "W", "sp")
+    starts, dead = h.centres(runs, P, "W", "sp")
+    assert not dead
     assert starts[(128, 2)] == -18
     assert starts[(64, 2)] == starts[(256, 2)] == -19          # seed 1's best point, rounded
     assert starts[(512, 2)] is None                           # its nearest condition (256) has no seed-1 grid yet
@@ -226,16 +267,22 @@ def test_transfer_summary_claim_uses_test_losses_at_the_proxy_lr(engine_offset, 
     assert out["transfer"]["mup"] == out["transfer"]["sp"]     # mup is not run on the depth sweep
     assert len(out["transfer"]["sp"]["test"]) == 1 and len(out["transfer"]["engine"]["test"]) == 3
     assert len(out["sp_tuned"]["test"]) == 3
-    assert out["transfer"]["engine"]["log2_lr"] == -9.0 and out["transfer"]["engine"]["mean"] == pytest.approx(1.5 + engine_offset)
+    assert [out["transfer"]["sp"]["seeds"], out["transfer"]["engine"]["seeds"], out["sp_tuned"]["seeds"]] == [1, 3, 3]
+    assert out["transfer"]["sp"]["range"] is None and out["transfer"]["engine"]["range"] == pytest.approx(0.0)
+    engine_row = out["transfer"]["engine"]
+    assert engine_row["log2_lr"] == -9.0 and engine_row["mean"] == pytest.approx(1.5 + engine_offset)
     assert out["sp_tuned"]["mean"] == pytest.approx(1.5)
     assert out["claim"]["matches"] is matches and out["claim"]["gap"] == pytest.approx(engine_offset)
 
 
 def test_lr_schedule_warms_up_over_two_percent_then_cosines_to_a_tenth():
-    assert h.lr_factor(0, 500) == pytest.approx(0.1)
-    assert h.lr_factor(9, 500) == pytest.approx(1.0) and h.lr_factor(10, 500) == pytest.approx(1.0)
-    assert 0.1 <= h.lr_factor(499, 500) < 0.1001
-    assert h.lr_factor(255, 500) < h.lr_factor(100, 500)
+    factors = [h.lr_factor(step, 400) for step in range(400)]
+    assert factors[0] == pytest.approx(1 / 8)                                # 2% of 400 steps = 8 warmup steps
+    assert factors[7] == pytest.approx(1.0) and factors[8] == pytest.approx(1.0)
+    assert all(a < b for a, b in itertools.pairwise(factors[:8]))             # strictly rising through warmup
+    assert all(a > b for a, b in itertools.pairwise(factors[8:]))              # strictly falling after it
+    assert factors[8 + 196] == pytest.approx(0.55)                           # halfway through the cosine
+    assert 0.1 < factors[-1] < 0.1001
 
 
 # ---------------------------------------------------------------- arms and the toy end-to-end run
@@ -260,19 +307,68 @@ def model(request):
     return request.param
 
 
-def test_mup_init_and_lr_are_sp_scaled_per_tensor(model):
+# name -> (role, init factor, lr factor) at width 96 = 3 x the proxy width 32, so n~ = 3 (written out, not derived)
+HIDDEN, OUTPUT = ("hidden", 3 ** -0.5, 1 / 3), ("output", 1 / 3, 1 / 3)
+INPUT, VECTOR = ("input", 1.0, 1.0), ("vector", 1.0, 1.0)
+EXPECTED_ROLES = {
+    "llama": {
+        "model.lm_head.weight": OUTPUT,
+        "model.model.embed_tokens.weight": INPUT,
+        "model.model.layers.0.self_attn.q_proj.weight": HIDDEN,
+        "model.model.layers.0.self_attn.k_proj.weight": HIDDEN,
+        "model.model.layers.0.mlp.down_proj.weight": HIDDEN,
+        "model.model.layers.0.input_layernorm.weight": VECTOR,
+    },
+    "vit": {
+        "model.head.weight": OUTPUT,
+        "model.head.bias": VECTOR,
+        "model.pos_embed": INPUT,
+        "model.cls_token": INPUT,
+        "model.patch_embed.proj.weight": INPUT,
+        "model.blocks.0.mlp.fc2.weight": HIDDEN,
+        "model.blocks.0.norm1.weight": VECTOR,
+    },
+}
+
+
+def test_mup_roles_init_and_lr_are_the_table_3_values_at_a_non_proxy_width(model):
     roles = h.width_roles(model, 2, TOY)
-    assert {role for role, _ in roles.values()} >= {"hidden", "output", "input", "vector"}
-    sp, _ = h.make_arm(TOY, model, "sp", 64, 2, -9.0, 1)
-    mup, optimizer = h.make_arm(TOY, model, "mup", 64, 2, -9.0, 1)
-    sp_params = dict(sp.named_parameters())
-    for group, (name, parameter) in zip(optimizer.param_groups, mup.named_parameters()):
-        role, base_shape = roles[name]
-        ntilde = parameter.shape[1] / base_shape[1] if parameter.ndim >= 2 else 1.0
-        init_factor = {"hidden": ntilde ** -0.5, "output": 1 / ntilde}.get(role, 1.0)
-        lr_factor = 1 / ntilde if role in ("hidden", "output") else 1.0
-        assert torch.allclose(parameter, sp_params[name] * init_factor), name
-        assert group["lr"] == pytest.approx(2.0 ** -9 * lr_factor), name
+    sp, _ = h.make_arm(TOY, model, "sp", 96, 2, -9.0, 1)
+    mup, optimizer = h.make_arm(TOY, model, "mup", 96, 2, -9.0, 1)
+    sp_params, mup_params = dict(sp.named_parameters()), dict(mup.named_parameters())
+    groups = {name: group for group, name in zip(optimizer.param_groups, mup_params)}
+    for name, (role, init_factor, lr_factor) in EXPECTED_ROLES[model].items():
+        assert roles[name][0] == role, name
+        assert torch.allclose(mup_params[name], sp_params[name] * init_factor), name
+        if init_factor != 1.0:
+            std_ratio = float(mup_params[name].detach().std() / sp_params[name].detach().std())
+            assert std_ratio == pytest.approx(init_factor, rel=1e-5), name
+        assert groups[name]["lr"] == pytest.approx(2.0 ** -9 * lr_factor), name
+        assert groups[name]["weight_decay"] == (h.WEIGHT_DECAY if mup_params[name].ndim >= 2 else 0.0), name
+    assert all(group["betas"] == h.BETAS and group["eps"] == h.EPS for group in optimizer.param_groups)
+
+
+def test_llama_mup_ntilde_is_exact_for_the_kv_projection_and_the_mlp_down_projection():
+    pytest.importorskip("transformers")
+    roles = h.width_roles("llama", 2, TOY)
+    mup, optimizer = h.make_arm(TOY, "llama", "mup", 96, 2, -9.0, 1)
+    sp, _ = h.make_arm(TOY, "llama", "sp", 96, 2, -9.0, 1)
+    mup_params, sp_params = dict(mup.named_parameters()), dict(sp.named_parameters())
+    for name, base_shape, shape in (("model.model.layers.1.self_attn.k_proj.weight", (16, 32), (48, 96)),
+                                    ("model.model.layers.1.mlp.down_proj.weight", (32, 88), (96, 264))):
+        assert roles[name] == ("hidden", base_shape)                     # fan-in 32 -> 96 and 88 -> 264: n~ = 3
+        assert tuple(mup_params[name].shape) == shape
+        ratio = float(mup_params[name].detach().std() / sp_params[name].detach().std())
+        assert ratio == pytest.approx(3 ** -0.5, rel=1e-5)
+    down = [g["lr"] for g, (n, _) in zip(optimizer.param_groups, mup.named_parameters()) if "down_proj" in n]
+    assert len(down) == 2 and down == pytest.approx([2.0 ** -9 / 3] * 2)
+
+
+def test_sp_arm_uses_one_lr_and_decays_only_matrices(model):
+    net, optimizer = h.make_arm(TOY, model, "sp", 64, 2, -9.0, 1)
+    assert {g["lr"] for g in optimizer.param_groups} == {2.0 ** -9}
+    for group, (_, parameter) in zip(optimizer.param_groups, net.named_parameters()):
+        assert group["weight_decay"] == (h.WEIGHT_DECAY if parameter.ndim >= 2 else 0.0)
 
 
 def test_unexpected_width_shape_ratio_raises():
@@ -281,21 +377,35 @@ def test_unexpected_width_shape_ratio_raises():
         h.width_roles("llama", 2, h.Protocol(head_dim=16, proxy=(48, 2)))   # kv heads 1 -> 3: ratio 3
 
 
-def test_engine_groups_come_from_traced_param_groups(model, monkeypatch):
-    traced = h.engine(model, TOY)[0]
-    made = []
-    original = type(traced).param_groups
+def test_engine_arm_passes_the_derivations_factors_to_apply_multipliers(model, monkeypatch):
+    traced, derivation, rules = h.engine(model, TOY)
+    seen = []
+    original = type(traced).apply_multipliers
 
-    def spy(self, *args, **kwargs):
-        made.append(original(self, *args, **kwargs))
-        return made[-1]
+    def spy(self, net, passed_rules, scale, factors=None):
+        seen.append((passed_rules, scale, factors))
+        return original(self, net, passed_rules, scale, factors=factors)
 
-    monkeypatch.setattr(type(traced), "param_groups", spy)
-    _, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
-    assert len(made) == 1
-    for group, source in zip(optimizer.param_groups, made[0]):
-        assert all(group[key] == source[key] for key in ("lr", "eps", "weight_decay", "betas"))
-    assert len(optimizer.param_groups) == len(made[0])
+    monkeypatch.setattr(type(traced), "apply_multipliers", spy)
+    h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
+    [(passed_rules, scale, factors)] = seen
+    assert factors is derivation.factors and passed_rules is rules and scale == {"width": 64, "depth": 2}
+
+
+def test_engine_groups_hold_the_rules_scaled_values(model):
+    traced, _, rules = h.engine(model, TOY)
+    ratios = traced.ratios({"width": 64, "depth": 2})
+    net, optimizer = h.make_arm(TOY, model, "engine", 64, 2, -9.0, 1)
+    base_lr = 2.0 ** -9
+    assert len(optimizer.param_groups) == len(list(net.parameters()))
+    for group in optimizer.param_groups:
+        rule = rules[traced.engine_name(group["name"])]
+        assert group["lr"] == pytest.approx(base_lr * rule.lr.value(ratios)), group["name"]
+        assert group["eps"] == pytest.approx(h.EPS * rule.eps.value(ratios)), group["name"]
+        assert group["weight_decay"] == pytest.approx(h.WEIGHT_DECAY * rule.weight_decay.value(ratios))
+        assert group["betas"] == pytest.approx([1 - (1 - b) * f.value(ratios) for b, f in zip(
+            h.BETAS, (rule.one_minus_beta1, rule.one_minus_beta2))])
+    assert any(group["lr"] != pytest.approx(base_lr) for group in optimizer.param_groups)     # width 64 is scaled
 
 
 def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
@@ -307,6 +417,86 @@ def test_engine_refuses_a_derivation_with_issues(model, monkeypatch):
         h.engine.__wrapped__(model, TOY)
 
 
+def patched_engine(model, monkeypatch, **change):
+    """`engine` built with one trainable rule changed; returns that rule's name."""
+    traced, _, rules = h.engine(model, TOY)
+    name = next(n for n, rule in rules.items() if rule.lr is not None)
+    patched = {**rules, name: dataclasses.replace(rules[name], **change)}
+    monkeypatch.setattr(h, "trace", lambda *args, **kwargs: traced)
+    monkeypatch.setattr(h, "parameterize", lambda derivation, optimizer: patched)
+    return name
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"lr": Undetermined("synthetic")}, "undetermined"),
+    ({"eps": Undetermined("synthetic")}, "undetermined"),
+    ({"weight_decay": Undetermined("synthetic")}, "undetermined"),
+    ({"plain_step": False}, "cannot execute"),
+    ({"gradient_coupled_l2": True}, "cannot execute"),
+])
+def test_engine_refuses_a_rule_it_cannot_execute(model, monkeypatch, change, message):
+    name = patched_engine(model, monkeypatch, **change)
+    with pytest.raises(RuntimeError, match=message) as refusal:
+        h.engine.__wrapped__(model, TOY)
+    assert name in str(refusal.value)
+
+
+def test_engine_accepts_a_frozen_parameter_that_has_no_step(model, monkeypatch):
+    patched_engine(model, monkeypatch, lr=None, eps=None, weight_decay=None, one_minus_beta1=None,
+                   one_minus_beta2=None, plain_step=False)
+    assert h.engine.__wrapped__(model, TOY)[2]
+
+
+def test_diverging_run_records_no_losses_and_flags_divergence(model, tmp_path):
+    source = synthetic_source(model, tmp_path)
+    for arm in ("sp", "engine"):
+        record = h.train(dataclasses.replace(TOY, steps=10), model, h.Point(arm, 32, 2, 40, 1), source)   # lr 2^20
+        assert record["diverged"] is True and record["val"] is None and record["test"] is None
+
+
+def test_clipped_fraction_is_recorded_for_sp_and_not_for_the_engine(model, tmp_path):
+    source = synthetic_source(model, tmp_path)
+    sp = h.train(TOY, model, h.Point("sp", 32, 2, 0, 1), source)
+    assert 0 < sp["clipped_fraction"] <= 1 and not sp["diverged"]
+    assert h.train(TOY, model, h.Point("engine", 32, 2, 0, 1), source)["clipped_fraction"] is None
+
+
+@pytest.mark.parametrize("val, test, diverged", [(1.5, math.nan, False), (math.nan, 2.5, True)])
+def test_a_non_finite_test_loss_does_not_void_a_finite_val_loss(monkeypatch, tmp_path, val, test, diverged):
+    pytest.importorskip("transformers")
+    source = synthetic_source("llama", tmp_path)
+    data = h.load_data("llama", source, TOY)
+    monkeypatch.setattr(h, "evaluate", lambda net, chunks: val if chunks is data.val else test)
+    record = h.train(TOY, "llama", h.Point("sp", 32, 2, -18, 1), source)
+    assert record["val"] == (None if math.isnan(val) else val)
+    assert record["test"] == (None if math.isnan(test) else test)
+    assert record["diverged"] is diverged
+
+
+def test_seed_controls_init_and_the_first_batch_and_nothing_else(model, monkeypatch, tmp_path):
+    source = synthetic_source(model, tmp_path)
+    for arm in ("sp", "mup", "engine"):
+        a, b, c = (h.make_arm(TOY, model, arm, 64, 2, -9.0, seed)[0] for seed in (1, 1, 2))
+        same = all(torch.equal(x, y) for x, y in zip(a.parameters(), b.parameters()))
+        other = any(not torch.equal(x, y) for x, y in zip(a.parameters(), c.parameters()))
+        assert same and other, arm
+    real = h.load_data(model, source, TOY)
+    batches = []
+
+    def record_batch(rng):
+        batches.append(real.train_batch(rng))
+        return batches[-1]
+
+    monkeypatch.setattr(h, "load_data", lambda *args: dataclasses.replace(real, train_batch=record_batch))
+    firsts = []
+    for seed in (1, 1, 2):
+        batches.clear()
+        h.train(TOY, model, h.Point("sp", 32, 2, -18, seed), source)
+        firsts.append(batches[0])
+    assert all(torch.equal(x, y) for x, y in zip(firsts[0], firsts[1]))
+    assert not all(torch.equal(x, y) for x, y in zip(firsts[0], firsts[2]))
+
+
 def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     source = synthetic_source(model, tmp_path)
     out = tmp_path / "out"
@@ -315,12 +505,13 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     h.run_sweep(TOY, model, "L", out, workers=2, source=source)
     assert {f: f.stat().st_mtime_ns for f in proxy_files} == proxy_files    # the depth sweep reused the shared proxy
     records = [json.loads(f.read_text()) for f in sorted((out / "runs").glob("*.json"))]
+    ceiling = 3 * math.log(h.VOCAB if model == "llama" else h.CLASSES)
     for r in records:
         assert r["model"] == model and r["steps"] == TOY.steps
-        assert r["diverged"] == (r["val"] is None) == (r["test"] is None)
-        assert r["diverged"] or (math.isfinite(r["val"]) and math.isfinite(r["test"]))
+        assert not r["diverged"] and 0 < r["val"] < ceiling and 0 < r["test"] < ceiling
         assert (r["clipped_fraction"] is None) == (r["arm"] == "engine")
         assert r["seed"] == 1 or r["arm"] != "mup"
+    assert h.read_protocol(out) == TOY
 
     runs = h.load_runs(out, model)
     for sweep in ("W", "L"):
@@ -329,10 +520,13 @@ def test_toy_sweeps_run_resume_analyze_and_plot(model, tmp_path):
     summary = h.analyze(out)
     assert json.loads((out / "summary.json").read_text()) == summary
     for sweep, arms in (("W", {"sp", "mup", "engine"}), ("L", {"sp", "engine"})):
-        assert set(summary[model][sweep]["arms"]) == arms
-        assert summary[model][sweep]["gate"]["verdict"] in {"pass", "fail", "pass (noise-limited)", "fail (noise-limited)"}
-        assert set(summary[model][sweep]["transfer"]) >= arms | {"mup"}
-    assert "Transfers along width" in h.format_summary(summary)
+        s = summary[model][sweep]
+        assert set(s["arms"]) == arms and set(s["transfer"]) == {"sp", "mup", "engine"} and s["complete"]
+        gate = s["gate"]
+        assert gate["pass"] == all(gate["checks"].values())
+        noise = " (noise-limited)" if gate["noise_limited"] else ""
+        assert gate["verdict"] == ("pass" if gate["pass"] else "fail") + noise
+    assert summary["transfers_along_width"] is None                       # the other model has not run
     assert "Rules" in (out / f"engine_{model}.txt").read_text()
     assert all(path.stat().st_size > 0 for path in h.plot(out))
 
@@ -346,27 +540,39 @@ class InlinePool:
         return future
 
 
-def synthetic_train(p, model, point, source):
-    """A noise-free landscape: SP's optimum drifts down with width, Engine's and muP's stay put."""
-    x0 = {"sp": -9 - 0.5 * math.log2(point.width / 128), "mup": -9.1, "engine": -9.0}[point.arm]
-    val = bowl(x0)(point.k, point.seed)
-    return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
-            "log2_lr": point.k * h.LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": val + 0.5,
-            "diverged": False, "clipped_fraction": None, "seconds": 0.0}
+def landscape_train(test_shift=0.0, diverge=()):
+    """A noise-free `train`: SP's val optimum drifts down with width, Engine's and muP's stay put; the test optimum is
+    the val optimum + `test_shift` octaves. Arms in `diverge` record no loss."""
+    def train(p, model, point, source):
+        x0 = {"sp": -9 - 0.5 * math.log2(point.width / 128), "mup": -9.1, "engine": -9.0}[point.arm]
+        val, test = bowl(x0)(point.k, point.seed), bowl(x0 + test_shift)(point.k, point.seed) + 0.5
+        lost = point.arm in diverge
+        return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
+                "log2_lr": point.k * h.LOG2_STEP, "seed": point.seed, "steps": p.steps,
+                "val": None if lost else val, "test": None if lost else test,
+                "diverged": lost, "clipped_fraction": None, "seconds": 0.0}
+    return train
+
+
+STORIES = "stories.txt"
+
+
+def run_synthetic(out, monkeypatch, train, protocol=P, sweeps=("W", "L")):
+    monkeypatch.setattr(h, "train", train)
+    monkeypatch.setattr(h, "write_engine_report", lambda *args: None)
+    for sweep in sweeps:
+        h.execute_sweep(InlinePool(), protocol, "llama", sweep, out, STORIES)
+    return h.load_runs(out, "llama")
 
 
 def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_path, monkeypatch):
-    monkeypatch.setattr(h, "train", synthetic_train)
-    monkeypatch.setattr(h, "write_engine_report", lambda *args: None)
-    for sweep in ("W", "L"):
-        h.execute_sweep(InlinePool(), P, "llama", sweep, tmp_path)
-    runs = h.load_runs(tmp_path, "llama")
+    runs = run_synthetic(tmp_path, monkeypatch, landscape_train())
     assert h.sweep_points(runs, P, "W") == [] and h.transfer_points(runs, P, "W") == []
     summary = h.analyze_model(runs, P)
     w = summary["W"]
     assert w["arms"]["engine"]["slope"] == pytest.approx(0.0, abs=1e-9)
     assert w["arms"]["sp"]["slope"] == pytest.approx(-0.5)
-    assert w["gate"]["verdict"] == "pass"
+    assert w["gate"]["verdict"] == "pass" and w["complete"]
     assert w["transfer"]["engine"]["log2_lr"] == -9.0 and w["transfer"]["sp"]["log2_lr"] == -9.0
     assert w["sp_tuned"]["log2_lr"] == -10.0                   # tuned SP at d512 sits at its own optimum
     assert w["claim"]["matches"] and w["claim"]["gap"] == pytest.approx(0.0)    # both sit at the loss minimum
@@ -377,13 +583,172 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
     assert summary["L"]["gate"]["verdict"] == "pass" and "sp_drift" not in summary["L"]["gate"]["checks"]
 
 
-def test_image_splits_are_held_out_fixed_and_sized_by_the_protocol(tmp_path):
+def selections(runs, p):
+    """Everything the protocol selects from the runs: the grids, the points run, the fits and the proxy lrs."""
+    out = {"points": sorted(map(tuple, h.sweep_points(runs, p, "W") + h.transfer_points(runs, p, "W")))}
+    analysis = h.analyze_model(runs, p)
+    for sweep in ("W", "L"):
+        summary = analysis[sweep]
+        out[sweep] = {"centres": {arm: sorted(h.centres(runs, p, sweep, arm)[0].items()) for arm in h.ARMS[sweep]},
+                      "arms": summary["arms"], "gate": summary["gate"],
+                      "proxy_lr": {arm: r and r["log2_lr"] for arm, r in summary["transfer"].items()},
+                      "tuned_sp_lr": summary["sp_tuned"]["log2_lr"]}
+    return out
+
+
+def test_test_loss_never_reaches_a_selection(tmp_path, monkeypatch):
+    results = {}
+    for shift in (0.0, 3.0, -2.0):                        # the test optimum 0, 3 or -2 octaves from the val optimum
+        out = tmp_path / f"shift{shift}"
+        runs = run_synthetic(out, monkeypatch, landscape_train(shift))
+        results[shift] = (selections(runs, P), {k: sorted(rs) for k, rs in runs.items()}, h.analyze_model(runs, P))
+    reference = results[0.0]
+    for shift in (3.0, -2.0):
+        assert results[shift][0] == reference[0]          # grids, scheduled points, fits, gates, proxy lr, tuned SP
+        assert results[shift][1] == reference[1]          # the same (k, seed) points ran
+    # the test losses do differ, so the equality above is not vacuous, and the val optimum is not the test optimum
+    reported = [results[shift][2]["W"]["sp_tuned"]["mean"] for shift in (0.0, 3.0, -2.0)]
+    assert len({round(v, 6) for v in reported}) == 3
+    assert reference[0]["W"]["tuned_sp_lr"] == -10.0 and reference[0]["W"]["proxy_lr"]["engine"] == -9.0
+
+
+def test_a_condition_with_no_finite_seed1_loss_ends_its_arm_without_raising(tmp_path, monkeypatch, capsys):
+    runs = run_synthetic(tmp_path, monkeypatch, landscape_train(diverge=("sp",)), sweeps=("W",))
+    dead = h.centres(runs, P, "W", "sp")[1]
+    assert dead == {(64, 2), (256, 2), (512, 2)}          # (512, 2) is centred on (256, 2), which has no centre
+    assert {k for k in runs if k[0] == "sp"} == {("sp", 128, 2)}
+    assert "sp: no finite seed-1 loss to centre [(64, 2), (256, 2), (512, 2)]" in capsys.readouterr().out
+    out = h.analyze(tmp_path)["llama"]["W"]
+    assert [f["why"] for f in out["arms"]["sp"]["fits"]] == ["no finite loss", "no centre", "no centre", "no centre"]
+    assert out["arms"]["engine"]["determined"] and out["sp_tuned"] is None and out["gate"]["pass"] is False
+    assert out["complete"]
+    assert "(no centre)" in h.format_summary({"llama": {"W": out}, "transfers_along_width": None})
+
+
+def test_format_summary_reports_seed_counts_and_no_range_for_one_seed(tmp_path, monkeypatch):
+    run_synthetic(tmp_path, monkeypatch, landscape_train())
+    summary = h.analyze(tmp_path)
+    text = h.format_summary(summary)
+    assert "3 seeds" not in text and "| point | log2 lr | seeds | mean | range |" in text
+    rows = {}
+    for line in text.splitlines():                          # the W sweep's table comes first
+        if " at proxy lr |" in line or line.startswith("| SP tuned"):
+            rows.setdefault(line.split("|")[1].strip(), [c.strip() for c in line.split("|")[2:-1]])
+    w = summary["llama"]["W"]
+    sp_row = rows["sp at proxy lr"]
+    assert sp_row[1:3] == ["1", f"{w['transfer']['sp']['mean']:.4f}"] and sp_row[3] == "n/a"
+    assert rows["engine at proxy lr"][1] == "3" and rows["engine at proxy lr"][3] != "n/a"
+    assert rows["SP tuned"][1] == "3" and rows["SP tuned"][3] != "n/a"
+    assert "Transfers along width" in text
+
+
+def test_provenance_is_written_checked_and_never_changes_the_protocol(tmp_path, monkeypatch):
+    run_synthetic(tmp_path, monkeypatch, landscape_train(), TOY, ("W",))
+    protocol_keys = {f.name for f in dataclasses.fields(h.Protocol)}
+    assert set(json.loads((tmp_path / "protocol.json").read_text())) == protocol_keys
+    saved = json.loads((tmp_path / "provenance.json").read_text())["llama"]
+    assert set(saved["constants"]) == {"BETAS", "EPS", "WEIGHT_DECAY", "CLIP", "WARMUP", "FLOOR", "LOG2_STEP",
+                                       "VAL_SEED", "TEST_SEED", "SPLIT_SEED", "EVAL_CHUNK"}
+    assert saved["constants"]["BETAS"] == list(h.BETAS) and saved["data"] == STORIES
+    assert set(saved["versions"]) == {"torch", "transformers"} and saved["versions"]["torch"] == torch.__version__
+    for name, value in (("EPS", 1e-6), ("CLIP", 2.0), ("SPLIT_SEED", 7)):          # a changed constant refuses
+        with monkeypatch.context() as patch:
+            patch.setattr(h, name, value)
+            with pytest.raises(ValueError, match="provenance"):
+                h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, STORIES)
+    with pytest.raises(ValueError, match="provenance"):                          # so does another data source
+        h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, "other.txt")
+    h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, STORIES)         # unchanged: resumes
+    (tmp_path / "provenance.json").unlink()                                       # a sweep started before it existed
+    h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, STORIES)
+    assert json.loads((tmp_path / "provenance.json").read_text())["llama"] == saved
+
+
+def test_plot_marks_seed_averaged_points_apart_from_seed_1_curves(tmp_path, monkeypatch):
+    import matplotlib.figure
+    run_synthetic(tmp_path, monkeypatch, landscape_train())
+    seen = {}
+    original = matplotlib.figure.Figure.savefig
+
+    def spy(self, name, *args, **kwargs):
+        if str(name).endswith("llama_loss.png"):
+            for ax in self.axes:
+                seen[ax.get_title()] = {line.get_label(): len(line.get_xdata()) for line in ax.lines}
+        if str(name).endswith("llama_optimum.png"):
+            seen["optimum"] = [[line.get_label() for line in ax.lines] for ax in self.axes]
+        return original(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.figure.Figure, "savefig", spy)
+    h.plot(tmp_path)
+    runs = h.load_runs(tmp_path, "llama")
+    for (width, depth), counts in ((c, seen[f"llama W: d{c[0]} L{c[1]}"]) for c in h.conditions(P, "W")):
+        for arm in h.ARMS["W"]:
+            seed1 = {k for k, s in h.losses(runs, arm, (width, depth)) if s == 1}
+            assert counts[f"{arm} seed 1"] == len(seed1) >= 7
+        assert counts["engine mean of 3 seeds"] == 3 and counts["sp mean of 3 seeds"] == 3
+        assert not any(label.startswith("mup mean") for label in counts)       # muP runs one seed
+    assert "engine mean of 3 seeds" in seen["llama L: d128 L8"]
+    assert seen["optimum"][0][:3] == ["sp", "mup", "engine"] and seen["optimum"][1][:2] == ["sp", "engine"]
+
+
+# ---------------------------------------------------------------- data splits
+
+def encoded_cifar(root):
+    """A CIFAR-like folder whose image i is a constant image of pixel value i: ids 0-49 train pool, 100-109 test."""
+    folder = root / "cifar_ids"
+    folder.mkdir()
+    for i in range(5):
+        batch = {b"data": np.repeat(np.arange(10 * i, 10 * i + 10, dtype=np.uint8)[:, None], 3072, axis=1),
+                 b"labels": [0] * 10}
+        (folder / f"data_batch_{i + 1}").write_bytes(pickle.dumps(batch))
+    test = {b"data": np.repeat(np.arange(100, 110, dtype=np.uint8)[:, None], 3072, axis=1), b"labels": [0] * 10}
+    (folder / "test_batch").write_bytes(pickle.dumps(test))
+    return folder
+
+
+def image_ids(x):
+    return {round((v + 1) * 127.5) for v in x[:, 0, 0, 0].tolist()}
+
+
+def test_cifar_train_val_test_are_disjoint_and_come_from_their_own_pools(tmp_path):
+    p = h.Protocol(vit_batch=4, val_images=12, test_images=7)
+    data = h.image_data(p, encoded_cifar(tmp_path))
+    val = set().union(*(image_ids(x) for x, _ in data.val))
+    test = set().union(*(image_ids(x) for x, _ in data.test))
+    rng, train = np.random.default_rng(0), set()
+    for _ in range(300):
+        train |= image_ids(data.train_batch(rng)[0])
+    assert len(val) == 12 and len(test) == 7
+    assert val <= set(range(50)) and test <= set(range(100, 110)) and train <= set(range(50))
+    assert train.isdisjoint(val) and train.isdisjoint(test) and val.isdisjoint(test)
+    assert train | val == set(range(50))                                      # train is the whole rest of the pool
+
+
+def test_text_train_val_test_are_the_contiguous_90_5_5_byte_ranges(tmp_path):
+    size = 4000
+    raw = np.full(size, ord("A"), dtype=np.uint8)
+    raw[int(size * 0.9):int(size * 0.95)] = ord("B")
+    raw[int(size * 0.95):] = ord("C")
+    source = tmp_path / "stories.txt"
+    source.write_bytes(raw.tobytes())
+    p = dataclasses.replace(TOY, eval_windows=64, llama_batch=8)
+    data = h.text_data(p, source)
+
+    def bytes_of(chunks):
+        return {int(v) for x, y in chunks for t in (x, y) for v in t.unique()}
+    assert bytes_of(data.val) == {ord("B")} and bytes_of(data.test) == {ord("C")}
+    rng = np.random.default_rng(0)
+    assert {int(v) for _ in range(200) for t in data.train_batch(rng) for v in t.unique()} == {ord("A")}
+    assert sum(len(x) for x, _ in data.val) == sum(len(x) for x, _ in data.test) == p.eval_windows
+
+
+def test_image_splits_are_fixed_and_sized_by_the_protocol(tmp_path):
     folder = synthetic_source("vit", tmp_path)
     p = h.Protocol(vit_batch=4, val_images=10, test_images=6)
     data = h.image_data(p, folder)
     assert sum(len(y) for _, y in data.val) == 10 and sum(len(y) for _, y in data.test) == 6
     again = h.image_data(p, folder)
-    assert torch.equal(data.test[0][0], again.test[0][0])               # a fixed seeded subset
+    assert torch.equal(data.test[0][0], again.test[0][0]) and torch.equal(data.val[0][0], again.val[0][0])
     with pytest.raises(ValueError, match="test_images"):
         h.image_data(h.Protocol(val_images=10, test_images=11), folder)
     with pytest.raises(ValueError, match="val_images"):
