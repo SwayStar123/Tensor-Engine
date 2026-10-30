@@ -258,25 +258,73 @@ TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) 
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 SHAPE_READS = {"size", "dim", "numel", "sym_size.int", "getattr"}       # metadata reads: no values flow through
-SCORE_MASKING = {"masked_fill", "masked_fill_", "where", "add", "add_", "iadd"}     # a mask or bias on scores
+# methods whose other arguments give only a dtype, device or shape
+FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
+SCORE_CONTRACTIONS = {"matmul", "bmm", "einsum", "baddbmm"}
+# ops between a score contraction and its softmax: entrywise maps, masks, biases, views and casts
+SCORE_PATH = {"add", "add_", "iadd", "sub", "sub_", "isub", "mul", "mul_", "imul", "truediv", "div", "div_",
+              "itruediv", "neg", "tanh", "masked_fill", "masked_fill_", "where", "minimum", "maximum", "clamp",
+              "clamp_min", "clamp_max", "getitem", "reshape", "view", "expand", "transpose", "permute", "squeeze",
+              "unsqueeze", *FIRST_ARGUMENT_VALUES}
 
 
-def _masks_scores(n) -> bool:
-    return n.op in ("call_function", "call_method") and getattr(n.target, "__name__", n.target) in SCORE_MASKING
+def _argument(n, name: str, index: int, default=None):
+    """A call's argument, by keyword or position."""
+    return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
 
-def _feeds_softmax(n, modules) -> bool:
-    """Whether ``n``'s result reaches a softmax through masking ops and identity methods only."""
-    stack = list(n.users)
+def _called(n) -> str | None:
+    """The function or method a call node applies (None for other nodes)."""
+    return getattr(n.target, "__name__", n.target) if n.op in ("call_function", "call_method") else None
+
+
+def _value_inputs(n) -> list:
+    """The inputs whose values reach ``n`` (shape reads and value-free factories pass none, dtype casts and
+    ``*_as`` methods only their first argument's)."""
+    called = _called(n)
+    if called in SHAPE_READS or called in VALUE_FREE:
+        return []
+    if n.op == "call_method" and called in FIRST_ARGUMENT_VALUES:
+        return [n.args[0]]
+    return n.all_input_nodes
+
+
+def _ancestors(nodes) -> set:
+    """``nodes`` and every node they are computed from."""
+    seen, stack = set(), list(nodes)
     while stack:
-        user = stack.pop()
-        name = getattr(user.target, "__name__", user.target)
-        if user.op == "call_module" and isinstance(modules[user.target], nn.Softmax) or \
-                user.op in ("call_function", "call_method") and name == "softmax":
-            return True
-        if _masks_scores(user) or user.op == "call_method" and name in IDENTITY_METHODS:
-            stack.extend(user.users)
-    return False
+        n = stack.pop()
+        if n not in seen:
+            seen.add(n)
+            stack.extend(n.all_input_nodes)
+    return seen
+
+
+def _score_path(softmax_input) -> tuple[list, list]:
+    """The ops between a softmax's input and the score contractions it is computed from (`SCORE_PATH` ops only),
+    and those contractions; both empty if the softmax reads no contraction (it is not attention)."""
+    reaches, stack = {}, [softmax_input]
+    while stack:
+        n = stack[-1]
+        if n in reaches:
+            stack.pop()
+            continue
+        if _called(n) in SCORE_CONTRACTIONS:
+            reaches[n] = True
+        elif _called(n) not in SCORE_PATH:
+            reaches[n] = False
+        elif pending := [i for i in _value_inputs(n) if i not in reaches]:
+            stack.extend(pending)
+            continue
+        else:
+            reaches[n] = any(reaches[i] for i in _value_inputs(n))
+        stack.pop()
+    path = [n for n, on in reaches.items() if on and _called(n) not in SCORE_CONTRACTIONS]
+    return path, [n for n, on in reaches.items() if on and _called(n) in SCORE_CONTRACTIONS]
+
+
+def _is_softmax(n, modules) -> bool:
+    return _called(n) == "softmax" or n.op == "call_module" and isinstance(modules[n.target], nn.Softmax)
 
 
 def _is_pad_target(target) -> bool:
@@ -2881,8 +2929,7 @@ class _Builder:
             return "none", None
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
             raise FrontendError(f"{n.name}: an attention mask computed from activations is data-dependent: it needs "
-                                "a visible-count law (an additive one, a score-bias rule) and an exact "
-                                "broadcast-gradient rule")
+                                "a visible-count law or a score-bias rule, and an exact broadcast-gradient rule")
         masks = [record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
         modes, counts = [], []
         for mask, queries, keys in zip(masks, query_sizes, key_sizes):
@@ -2938,50 +2985,51 @@ class _Builder:
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
     def reject_runtime_masks(self, nodes) -> None:
-        """Reject, before its construction is visited, an attention mask whose values come from runtime inputs (and
-        fixed tables) only: an attention op's mask argument, or a mask or bias applied to scores that feed a softmax."""
+        """Reject, before its construction is visited, an attention mask or score bias whose values depend on runtime
+        inputs: an attention op's mask argument, or an operand off the score path between a score contraction and its
+        softmax (`_score_path`). Values reaching it only through the scores or the attention's parameter-dependent
+        operands (e.g. the scores' row maximum) are not its own."""
+        modules = self.modules[0]
+        depends: dict = {}                       # node -> whether a parameter's value reaches it (nodes are in order)
         for n in nodes:
-            for mask in self.mask_operands(n):
-                inputs = self.runtime_sources(mask)
+            depends[n] = n.op == "get_attr" and n.target in self.params[0] or n.op == "call_module" and next(
+                modules[n.target].parameters(), None) is not None or any(depends[i] for i in _value_inputs(n))
+        for n in nodes:
+            if n.target is F.scaled_dot_product_attention or n.op == "call_module" and isinstance(
+                    modules[n.target], nn.MultiheadAttention):
+                masks = [(n, [_argument(n, "attn_mask", 3)] if n.op == "call_function" else
+                          [_argument(n, "key_padding_mask", 3), _argument(n, "attn_mask", 5)])]
+                operands, own = [_argument(n, name, k) for k, name in enumerate(("query", "key", "value"))], set()
+            elif _is_softmax(n, modules):
+                path, contractions = _score_path(n.args[0] if n.args else n.kwargs["input"])
+                masks = [(p, [i for i in _value_inputs(p) if i not in path and i not in contractions]) for p in path]
+                masks += [(c, c.args[:1]) for c in contractions if _called(c) == "baddbmm"]     # its added term
+                operands, own = [i for c in contractions for i in c.all_input_nodes], {*path, *contractions}
+            else:
+                continue
+            own |= {a for a in _ancestors(o for o in operands if isinstance(o, fx.Node)) if depends[a]}
+            for applied, values in masks:
+                inputs = self.runtime_sources([v for v in values if isinstance(v, fx.Node)], own)
                 if inputs:
                     raise FrontendError(
-                        f"{n.name}: an attention mask computed from the runtime input{'s' * (len(inputs) > 1)} "
-                        f"{', '.join(map(repr, inputs))} (e.g. a padding mask) makes the keys each sequence sees "
-                        "data: it needs a stated law of the per-sequence visible-key counts (their distribution sets "
-                        "the init-time attention moments and the unit-scaling, first-step and limit constants) and a "
-                        "runtime keymask mode to execute it")
+                        f"{applied.name}: an attention mask or score bias whose values depend on the runtime "
+                        f"input{'s' * (len(inputs) > 1)} {', '.join(map(repr, inputs))} cannot be shown the same for "
+                        "every sequence: it needs a stated law of its per-sequence visible keys or bias (their "
+                        "distribution sets the init-time attention moments and the unit-scaling, first-step and limit "
+                        "constants) and a runtime mask mode to execute it")
 
-    def mask_operands(self, n) -> list:
-        """The operands of ``n`` that act as an attention mask: an attention op's mask arguments, or every operand of
-        a masked fill, select or addition whose result feeds a softmax."""
-        def argument(name, index):
-            value = n.kwargs.get(name, n.args[index] if len(n.args) > index else None)
-            return [value] if isinstance(value, fx.Node) else []
-
-        if n.target is F.scaled_dot_product_attention:
-            return argument("attn_mask", 3)
-        if n.op == "call_module" and isinstance(self.modules[0][n.target], nn.MultiheadAttention):
-            return argument("key_padding_mask", 3) + argument("attn_mask", 5)
-        return list(n.all_input_nodes) if _masks_scores(n) and _feeds_softmax(n, self.modules[0]) else []
-
-    def runtime_sources(self, node) -> list[str]:
-        """The runtime inputs whose values reach ``node`` if no parameter's does (shape reads and value-free
-        factories carry none)."""
-        inputs, seen, stack = set(), set(), [node]
+    @staticmethod
+    def runtime_sources(values, own: set) -> list[str]:
+        """The runtime inputs whose values reach ``values`` other than through the ``own`` nodes."""
+        inputs, seen, stack = set(), set(), list(values)
         while stack:
             n = stack.pop()
-            if n in seen:
+            if n in seen or n in own:
                 continue
             seen.add(n)
             if n.op == "placeholder":
                 inputs.add(n.name)
-            elif n.op == "get_attr" and n.target in self.params[0] or n.op == "call_module" and next(
-                    self.modules[0][n.target].parameters(), None) is not None:
-                return []
-            elif n.op == "call_method" and n.target in IDENTITY_METHODS:
-                stack.append(n.args[0])         # the other arguments give only a dtype or device
-            elif getattr(n.target, "__name__", n.target) not in SHAPE_READS | VALUE_FREE:
-                stack.extend(n.all_input_nodes)
+            stack.extend(_value_inputs(n))
         return sorted(inputs)
 
     def require_supported_causal_rows(self, n, query_sizes, key_sizes):
@@ -2994,19 +3042,16 @@ class _Builder:
         if len(n.args) < 3:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention requires query, key, and value inputs")
 
-        def option(name, index, default):
-            return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
-
-        need_weights = bool(option("need_weights", 4, True))
-        average_weights = bool(option("average_attn_weights", 6, True))
+        need_weights = bool(_argument(n, "need_weights", 4, True))
+        average_weights = bool(_argument(n, "average_attn_weights", 6, True))
         if need_weights and average_weights:
             raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require a "
                                 "feature-reduction output rule")
-        if option("key_padding_mask", 3, None) is not None:
+        if _argument(n, "key_padding_mask", 3) is not None:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask sets each sequence's own "
                                 "visible keys; their scaling law is not represented")
-        attn_mask = option("attn_mask", 5, None)
-        causal = bool(option("is_causal", 7, False))
+        attn_mask = _argument(n, "attn_mask", 5)
+        causal = bool(_argument(n, "is_causal", 7, False))
         appended = mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn
         if (mod.bias_k is None) != (mod.bias_v is None):
             raise FrontendError(f"{n.target}: nn.MultiheadAttention requires bias_k and bias_v together")
@@ -4136,9 +4181,6 @@ class _Builder:
 
     def sdpa(self, n, args) -> Value:
         """Lower scaled dot-product attention to a contraction, masked softmax, and attend."""
-        def arg(name, index, default=None):
-            return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
-
         enable_gqa = self.literal(n, 7, "enable_gqa", False)
         if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
             raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")
@@ -4165,8 +4207,8 @@ class _Builder:
                                    grouped=enable_gqa[0])
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
-        causal = bool(arg("is_causal", 5, False))
-        mask, mask_count = self.attention_mask(n, arg("attn_mask", 3), query_sizes, key_sizes,
+        causal = bool(_argument(n, "is_causal", 5, False))
+        mask, mask_count = self.attention_mask(n, _argument(n, "attn_mask", 3), query_sizes, key_sizes,
                                                true_means_visible=True, is_causal=causal)
         if causal:
             if mask != "none":

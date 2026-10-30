@@ -244,10 +244,10 @@ DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # n
 
 GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
                  "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
-PADDING_MASK = ("attn_output: an attention mask computed from the runtime input 'attention_mask' (e.g. a padding "
-                "mask) makes the keys each sequence sees data: it needs a stated law of the per-sequence visible-key "
-                "counts (their distribution sets the init-time attention moments and the unit-scaling, first-step and "
-                "limit constants) and a runtime keymask mode to execute it")
+PADDING_MASK = ("attn_output: an attention mask or score bias whose values depend on the runtime input "
+                "'attention_mask' cannot be shown the same for every sequence: it needs a stated law of its "
+                "per-sequence visible keys or bias (their distribution sets the init-time attention moments and the "
+                "unit-scaling, first-step and limit constants) and a runtime mask mode to execute it")
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
           "traces through the route primitive")
 
