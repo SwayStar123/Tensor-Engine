@@ -11,12 +11,11 @@
   step on the use mean the rules assume; Complete(d)P's ε √(D/B) a paper error. Evidence:
   `tests/test_rule_findings.py`.
 - **P0.11.6 Adam feature learning; gain lr attainment (2026-10-28, task 13).** Lean, row `rsA`, batch 1, any `d`:
-  per-step and cumulative moving-event iffs (`adam_moving_event_iff`, `adam_cumulative_moving_event_iff`), their
-  integral forms and executed-run limits (`*_adam_feature_moves`); bounded activations (tanh, sigmoid) per step and
-  cumulatively; relu6 / hardsigmoid cumulatively, with a counterexample to the per-step iff; executed Adam limits for
-  `0 ≤ β₂ < 1`; L2, L3 (`tail_sum_ge`). Gain lr rests on attained step magnitude, stated for every damped update
-  unless the transform's own assumption entails it (Muon's input capture); init and batch attainment proved on paper,
-  Lemma S in Lean; per-basis conditions written out.
+  per-step and cumulative moving-event iffs (`adam_moving_event_iff`, `adam_cumulative_moving_event_iff`) with
+  executed-run limits (`*_adam_feature_moves`) for linear-tail and bounded activations; relu6 / hardsigmoid
+  cumulatively (limit row), with a counterexample to the per-step iff. Gain lr rests on `attained step magnitude`,
+  stated for every damped update unless the transform's own assumption entails it (Muon's is entailed by the stated
+  `ORTHOGONAL_INPUT_CAPTURE`); init and batch attainment on paper, Lemma S in Lean.
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
   through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
   with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window

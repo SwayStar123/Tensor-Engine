@@ -319,15 +319,16 @@ For `B = 1`, any `d` and one repeated input, the width-limit row moves at step t
 φ(Z_0)) iff some θ_q ≠ 0, q < t (Lean; positivity only, from far-tail events); the executed run's movements have
 positive limits exactly under these conditions on θ* (SiLU/GELU, tanh/sigmoid; ReLU under small lr and bounded ℓ'). The
 large-|v₀| route to cumulative movement fails (Σ tailA can vanish); the proof uses the kink of the limit at v₀ = 0. For
-clamped activations (relu6, hardsigmoid) cumulative movement holds for every hyperparameter, but per-step movement can
-fail at large η
+clamped activations (relu6, hardsigmoid) cumulative movement holds for every hyperparameter (limit row only; no
+executed-run limit), but per-step movement can fail at large η
 ([log](findings_log.md#2026-10-29--per-step-adam-feature-movement-is-not-guaranteed-for-clamped-activations)). A generic
 batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
-readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
+readout scale and for a fixed batch whose input span is spread (paper; Lemma S in Lean), stated (`attained step magnitude`) for every damped
 update its transform's own assumptions do not entail (Muon's input capture does); trained attainment reduces to a
-nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
+nonvanishing width limit, open. A short-horizon CPU gain-only sweep is logged without a conclusion: the optimum moves
++0.55 octave 128 → 256 and +0.01 256 → 512, width 64 disagrees
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
 premise fails for trained weights
 ([log](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)).

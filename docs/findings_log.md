@@ -60,9 +60,9 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
 at width 64): 2-layer GPT, TinyStories bytes, 200 steps (410k tokens), 3 seeds. Widths 128/256/512: optimum log2
 multiplier 4.39/4.94/4.95: +0.55 octave from 128 to 256, +0.01 from 256 to 512 (fitted slope +0.21 ± 0.08 per doubling;
 shoulder at +0.1 nat: +0.07 ± 0.09). A 1/width gain lr (the same runs reindexed, so the calibration is algebraic) gives
-+1.2 [1.0, 1.3]: the constant gain lr's optimum settles from width 256 on. Width 64 differs (no gain from raising the
-gain lr; 256/512 gain 0.16-0.19 nats), unexplained. The gain's constant sits ~2^5 above the shared base: a task
-constant, not an exponent. Open: longer horizon, width 64, base lr re-tuned per width. CPU runs are non-deterministic at
++1.2 [1.0, 1.3]: a constant gain lr is not rejected at 256 → 512 (the slope is 2.6σ from 0); 128 → 256 and width 64
+disagree (no gain from raising the gain lr at 64; 256/512 gain 0.16-0.19 nats), unexplained. The gain's constant
+sits ~2^5 above the shared base: a task constant, not an exponent. Open: longer horizon, width 64, base lr re-tuned per width. CPU runs are non-deterministic at
 ~0.005 nats.
 
 ## 2026-10-29 — Per-step Adam feature movement is not guaranteed for clamped activations
@@ -70,8 +70,8 @@ constant, not an exponent. Open: longer horizon, width 64, base lr re-tuned per 
 Refines "Adam feature learning" (todo 11.6). For relu6 the per-step iff that holds for linear-tail and bounded smooth
 activations fails: at η = 1000, ε = 1, β₁ = 0 and any β₂, θ = (3/1000, −3/1000, 1, ...) has θ₂ ≠ 0 yet no row of the
 width limit moves at step 3 (`relu6_adam_moving_event_counterexample`, Lean): saturation is absorbing and these θ push
-every in-window row out within two steps (hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found
-numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`), and the
+every in-window row out within two steps (θ is an explicit sequence in the limit row, not shown to be `thetaStarA` of
+any loss; hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`), and the
 per-step one while the total drift stays inside the linear piece (η‖c‖₁Σ adamC < half its length; shrinks with t). ReLU
 fails the same way at β₂ = 0 < β₁ (η ≥ 4ε; `..._beta2_zero`), so `adam_moving_event_iff`'s β₂ = 0 ⇒ β₁ = 0 restriction
 is necessary; ReLU's cumulative iff holds for every β₂. The shipped hardsigmoid backward multiplies by float32(1/6), not

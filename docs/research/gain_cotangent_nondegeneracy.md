@@ -153,7 +153,8 @@ bound only. `Optimizer.assumptions_for` states it when the selected transform `n
 step (`UnitRMS`, sphere) attains its total size by construction but still needs the energy share.
 `ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy` unsatisfiable).
 
-**Spectral cases.** Basis and condition per transform (Muon's derived, the rest stated) ($w$ the input-energy weight):
+**Spectral cases.** Basis and condition per transform (Muon's is entailed by a stated assumption, the rest are
+stated; $w$ the input-energy weight):
 - Muon, DUAL spectral: $u_jv_j^T$ with executed values $p^K(s_j/(\|M\|_F+\epsilon))$; attainment is
   $\sum_jw_jp^K(\cdot)^2\ge c$, $w_j=v_j^TC_{in}v_j/\operatorname{tr}C_{in}$, i.e. the right singular vectors above the
   Newton-Schulz crossover carry an energy share and $\epsilon\le C\|M\|_F$. That is $\kappa_{in}=\Theta(1)$ for the

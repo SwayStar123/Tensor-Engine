@@ -811,7 +811,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   exponential tail, `adam_cumulative_moving_event_iff_exp`); clamped activations cumulatively
   (`adam_cumulative_moving_event_iff_flat`, `_flat_left` for ReLU at any β₂; the per-step iff fails,
   `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,
-  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
+  `relu_adam_moving_event_counterexample_beta2_zero`); the executed ReLU limits (`relu_adam_feature_moves(_pos)`)
+  assume `lipSeq … < 1`, the ε-dominated regime (η ≲ ε / poly); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
   no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix over T steps: the sections below
 
 ## L4 — stability (`claims/stability.py`)
