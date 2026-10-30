@@ -1192,8 +1192,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     cloud workers cannot validate it. Consider tolerance-based comparison for float rows.
 27. Release-run harness: run the real GPU validation ladder. A CPU dry run (`experiments.release.dryrun`) covers every
     stage's entry points offline, and DDP / FSDP2 resume is bit-exact on 2 CPU processes; hardware (NCCL, bf16 FSDP),
-    multi-node mechanics and training outcomes remain unverified. Open: gate 1a.1's logit criterion contradicts Table 3 at init (PROTOCOL change log
-    2026-10-29, user decision); the engine trace's memory and lint at release vocab / seq are measured first by the 1b environment job.
+    multi-node mechanics and training outcomes remain unverified. Open: gate 1a.1's logit criterion contradicts Table 3
+    at init (PROTOCOL change log 2026-10-29, user decision); the engine trace's memory and lint at release vocab / seq
+    are measured first by the 1b environment job.
 
 ## Open questions (not tasks yet)
 

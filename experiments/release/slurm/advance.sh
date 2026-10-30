@@ -15,17 +15,29 @@ done
 repo=$(git rev-parse --show-toplevel) || { echo "run advance.sh from the repository root" >&2; exit 1; }
 cd "$repo"    # the sbatch paths below are relative to the repository root
 : "${RELEASE_ROOT:?RELEASE_ROOT is not set: export RELEASE_ROOT=<path on SCRATCH>}"
-if [[ -n ${SLURM_JOB_ID:-} ]]; then    # inside the follow-up nobody watches the output: leave the failure where `status` looks
+if [[ -n ${SLURM_JOB_ID:-} ]]; then    # inside the follow-up nobody watches the output: any failure leaves STOPPED (PROTOCOL.md)
     mkdir -p "$RELEASE_ROOT/advance"
-    trap 'echo "advance follow-up $SLURM_JOB_ID failed at line $LINENO: $BASH_COMMAND" >"$RELEASE_ROOT/advance/STOPPED"' ERR
+    errors=$RELEASE_ROOT/advance/follow-up.err
+    exec 3>&2 2>"$errors"
+    on_exit() {
+        local status=$? command=$BASH_COMMAND
+        cat "$errors" >&3    # the Slurm log keeps the messages too
+        local detail
+        detail=$(tail -n 1 "$errors")
+        ((status == 0)) || [[ -f $RELEASE_ROOT/advance/STOPPED ]] ||
+            echo "advance follow-up $SLURM_JOB_ID exited with status $status: ${detail:-$command}" >"$RELEASE_ROOT/advance/STOPPED"
+    }
+    trap on_exit EXIT
 fi
 if [[ $variant == medium ]]; then
     summary=$RELEASE_ROOT/collect/2/summary.md
     [[ -f $summary ]] || { echo "Stage 3 requires $summary" >&2; exit 1; }
+    row=$(grep '^| 2\.4 ' "$summary" || true)
+    accept="grep '^| 2\\.4 ' \"$summary\" > \"$RELEASE_ROOT/ACCEPT_2.4\""
     accepted=0
-    [[ -f $RELEASE_ROOT/ACCEPT_2.4 ]] && accepted=1    # the user reviewed a 2.4 FLAG
+    [[ -f $RELEASE_ROOT/ACCEPT_2.4 && $(<"$RELEASE_ROOT/ACCEPT_2.4") == "$row" ]] && accepted=1    # the user reviewed this very 2.4 row
     if awk -v accepted=$accepted '/^\| 2\./ { seen=1; if ($0 !~ /\*\*PASS\*\*/ && !(accepted && $0 ~ /^\| 2\.4 / && $0 ~ /\*\*FLAG\*\*/)) bad=1 } END { exit (seen && !bad) ? 1 : 0 }' "$summary"; then
-        echo "Stage 3 requires every Stage 2 gate to PASS (a 2.4 FLAG: review it, then touch $RELEASE_ROOT/ACCEPT_2.4)" >&2
+        echo "Stage 3 requires every Stage 2 gate to PASS (a 2.4 FLAG: review it, then accept this summary's row with: $accept)" >&2
         exit 1
     fi
     [[ -f $RELEASE_ROOT/GO_MEDIUM ]] || { echo "Stage 3 requires explicit approval: touch $RELEASE_ROOT/GO_MEDIUM" >&2; exit 1; }
@@ -38,7 +50,15 @@ mkdir -p "$RELEASE_ROOT/advance"
 active=()
 if [[ -f $log ]] && command -v squeue >/dev/null; then    # every job of the user but this follow-up itself
     # %F: the array base id the log stores (%A is per element, gone from the queue once the base record leaves it)
-    queue=$(squeue -h -u "${USER:?}" -o '%F') || { echo "squeue failed: cannot tell which jobs are active" >&2; exit 1; }
+    listed=false
+    for attempt in 1 2 3; do    # a transient slurmctld error is the likeliest failure of a follow-up
+        if queue=$(squeue -h -u "${USER:?}" -o '%F'); then
+            listed=true
+            break
+        fi
+        ((attempt == 3)) || sleep 30
+    done
+    $listed || { echo "squeue failed 3 times: cannot tell which jobs are active" >&2; exit 1; }
     while IFS= read -r id; do
         [[ -z $id || $id == "${SLURM_JOB_ID:-}" ]] || active+=(--active-job "$id")
     done < <(sort -u <<<"$queue")
