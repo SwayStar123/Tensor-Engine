@@ -160,23 +160,26 @@ def test_transformer_depth(init_law):
     assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
 
 
+@pytest.mark.parametrize("rank", [1, 2])
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
-def test_frontend_conv2d_padding_mode_conformance(padding_mode):
+def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     """Fixed padding only repeats a bounded number of input coordinates, so it changes constants but not the
-    channel fan-in, fan-out, gradient or update exponents.  Vary both channel dimensions read by those rules."""
+    channel fan-in, fan-out, gradient or update exponents, whatever the spatial rank.  Vary both channel dimensions
+    read by those rules."""
     class Convolution(nn.Module):
         def __init__(self, fan_in, fan_out):
             super().__init__()
-            self.conv = nn.Conv2d(fan_in, fan_out, 3, padding=1, padding_mode=padding_mode, bias=False)
+            self.conv = (nn.Conv1d, nn.Conv2d)[rank - 1](fan_in, fan_out, 3, padding=1, padding_mode=padding_mode,
+                                                         bias=False)
 
         def forward(self, x):
             return self.conv(x)
 
     def example(model):
-        return (torch.randn(2, model.conv.in_channels, 6, 6),)
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Convolution, example, None, {"x": "BCHW"}, axes=axes, check=True)
+    traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,

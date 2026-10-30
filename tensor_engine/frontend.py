@@ -10,7 +10,7 @@ engine graph sees only feature axes (positions are implicit).
 Engine parameter names are the torch parameter names, so derived rules turn directly into
 optimizer param groups and a re-initialisation (`Traced.param_groups`, `Traced.init_`).
 
-Supported: nn.Linear, nn.Embedding, nn.Conv2d, nn.LayerNorm / nn.RMSNorm / nn.BatchNorm1d-3d,
+Supported: nn.Linear, nn.Embedding, nn.Conv1d-3d, nn.LayerNorm / nn.RMSNorm / nn.BatchNorm1d-3d,
 activation modules, functions and methods (`activations.ACTIVATIONS`; cos as a shifted sin), dropout,
 adds, scalar multiplies/divides (fused into a preceding matmul/linear, as kernels do), elementwise
 products, view/reshape/transpose/permute/flatten/unsqueeze/contiguous, split/chunk + indexing along
@@ -25,7 +25,7 @@ a fixed buffer (Fourier features); copies along a new feature axis (unsqueeze + 
 repeat_interleave: a stream copied into n streams, one key shared by every head); the plain functions primitives
 trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
 traced stream update's first argument is the stream). Dynamo graphs (transformers 5, diffusers) are canonicalised first:
-hand-written RMS norms and registry activation formulas become the identical op, inlined Conv2d calls their module,
+hand-written RMS norms and registry activation formulas become the identical op, inlined ConvNd calls their module,
 addmm a linear map; masks and rotary angles built from position indices are fixed tables. Anything else raises an
 error naming the op.
 
@@ -103,6 +103,8 @@ TRANSPOSED_CONVOLUTION_UNSUPPORTED = (
     "and rulecheck differential witnesses")
 
 TRANSPOSED_CONVOLUTION_FUNCTIONS = (F.conv_transpose1d, F.conv_transpose2d, F.conv_transpose3d)
+
+CONVOLUTION_MODULES = (nn.Conv1d, nn.Conv2d, nn.Conv3d)
 
 
 def _spatial_tuple(value, dimensions: int) -> tuple:
@@ -243,7 +245,8 @@ FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the giv
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
-POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "view", "reshape", *IDENTITY_METHODS}
+POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "repeat", "view", "reshape",
+                  *IDENTITY_METHODS}
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
               "new_empty", "uniform_"}
 FEATURE_MAP_USE = ("a feature map of integer inputs (e.g. a sinusoidal timestep embedding) enters the network only "
@@ -1197,6 +1200,20 @@ def _leaf_functions() -> dict:
     return leaves
 
 
+def _data_dependent_branch(error: Exception) -> str | None:
+    """The rejection for a forward that branches on a tensor value (torch's graph-break type), naming the ops torch
+    reports computing the condition and whether one is a random draw (e.g. LayerDrop); None for any other error."""
+    if getattr(error, "gb_type", None) != "Data-dependent branching":
+        return None
+    report = str(error).split("computed as follows:", 1)[-1].split("Hint:", 1)[0]
+    ops = re.findall(r"^\s+\w+ = (\w+)\(", report, re.MULTILINE)
+    random = {getattr(op, "__name__", op) for op in RANDOM_OPS}.intersection(ops)
+    cause = "a random draw (e.g. LayerDrop: `if torch.rand([]) < p`)" if random else "tensor values"
+    computed = f"; torch reports its condition computed by {', '.join(ops)}" if ops else ""
+    return (f"the forward branches on {cause}{computed}: no single graph describes both outcomes, so no trace is "
+            "made (trace with the branch off, e.g. in eval mode, or write it without Python control flow)")
+
+
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
@@ -1207,13 +1224,21 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
     symbolic_error = None
     if not use_export:
+        random_state = torch.get_rng_state()
         try:
-            return fx.GraphModule(m, tracer.trace(m))
+            graph = tracer.trace(m)
+            if torch.equal(torch.get_rng_state(), random_state):
+                return fx.GraphModule(m, graph)
+            symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
             symbolic_error = error
+        torch.set_rng_state(random_state)
     try:
         exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
     except Exception as export_error:
+        branch = _data_dependent_branch(export_error)
+        if branch is not None:
+            raise FrontendError(branch) from export_error
         prefix = "forced torch.export tracing failed" if symbolic_error is None else \
             f"FX tracing failed ({symbolic_error}); torch.export tracing also failed"
         raise FrontendError(f"{prefix}: {export_error}") from export_error
@@ -1261,18 +1286,21 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
 
 
 def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
-    """Make ``conv2d(x, weight, bias, ...)`` a call of the `nn.Conv2d` that owns that weight and bias when its options
+    """Make ``convNd(x, weight, bias, ...)`` a call of the `nn.ConvNd` that owns that weight and bias when its options
     are that module's (Dynamo inlines modules into functional calls), so the module rule applies."""
     defaults = (None, 1, 0, 1, 1)
     owners = {id(module.weight): (path, module) for path, module in model.named_modules()
-              if type(module) is nn.Conv2d}
+              if type(module) in CONVOLUTION_MODULES}
     parameters = dict(model.named_parameters(remove_duplicate=False))
     for node in list(gm.graph.nodes):
-        weight = node.args[1] if node.target is torch.conv2d and len(node.args) > 1 else None
+        weight = node.args[1] if node.op == "call_function" and len(node.args) > 1 else None
         if not isinstance(weight, fx.Node) or weight.op != "get_attr" \
                 or id(parameters.get(weight.target)) not in owners:
             continue
         path, module = owners[id(parameters[weight.target])]
+        rank = len(module.kernel_size)
+        if node.target is not getattr(torch, f"conv{rank}d"):
+            continue
         options = [node.kwargs.get(name, node.args[k + 2] if len(node.args) > k + 2 else default)
                    for k, (name, default) in enumerate(zip(("bias", "stride", "padding", "dilation", "groups"),
                                                            defaults))]
@@ -1281,9 +1309,9 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
             continue                                # a computed or buffer bias is not the module's
         bound_bias = parameters[bias.target] if isinstance(bias, fx.Node) else bias
         if module.padding_mode != "zeros" or bound_bias is not module.bias \
-                or _spatial_tuple(stride, 2) != module.stride or groups != module.groups \
-                or _spatial_tuple(dilation, 2) != module.dilation \
-                or (padding if isinstance(padding, str) else _spatial_tuple(padding, 2)) != module.padding:
+                or _spatial_tuple(stride, rank) != module.stride or groups != module.groups \
+                or _spatial_tuple(dilation, rank) != module.dilation \
+                or (padding if isinstance(padding, str) else _spatial_tuple(padding, rank)) != module.padding:
             continue
         gm.add_submodule(path, module)
         with gm.graph.inserting_before(node):
@@ -2248,7 +2276,7 @@ class _Builder:
             linear = isinstance(module, nn.Linear) and all(
                 value.axes[-1].role == "feat" and all(axis.role != "feat" for axis in value.axes[:-1])
                 for value in physical)
-            if not linear and not isinstance(module, (nn.Conv2d, nn.Unfold,
+            if not linear and not isinstance(module, (*CONVOLUTION_MODULES, nn.Unfold,
                                                        nn.Flatten, nn.MultiheadAttention, _BatchNorm,
                                                        nn.LayerNorm, nn.RMSNorm, nn.GroupNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
@@ -2641,15 +2669,16 @@ class _Builder:
             if any(config != configs[0] for config in configs[1:]):
                 raise FrontendError(f"{path}: nn.Unfold configuration differs between builds")
             return self.spatial_unfold(n, x, configs[0], path)
-        if isinstance(mod, nn.Conv2d):
-            if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
-                raise FrontendError(f"{n.name}: Conv2d requires batch, channel, and two spatial axes")
+        if isinstance(mod, CONVOLUTION_MODULES):
+            rank, kind = len(mod.kernel_size), type(mod).__name__
+            if [axis.role for axis in x.axes] != ["batch", "feat"] + ["pos"] * rank:
+                raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
             if any((modules[path].groups == 1) != (mod.groups == 1) for modules in self.modules):
-                raise FrontendError(f"{path}: Conv2d changes between grouped and ungrouped builds")
+                raise FrontendError(f"{path}: {kind} changes between grouped and ungrouped builds")
             for option in ("kernel_size", "stride", "padding", "dilation", "padding_mode"):
                 values = [getattr(modules[path], option) for modules in self.modules]
                 if any(value != values[0] for value in values[1:]):
-                    raise FrontendError(f"{path}: Conv2d {option} differs between builds: {values}")
+                    raise FrontendError(f"{path}: {kind} {option} differs between builds: {values}")
             out = self.dim(*self.sizes(n, 1))
             k = int(math.prod(mod.kernel_size))
             kernel = self.dim(*([k] * len(self.records)))
@@ -2675,14 +2704,14 @@ class _Builder:
                 y.producer.attrs["physical_identity"] = True
             convolution = grouped.producer if mod.groups != 1 else y.producer
             spatial = {"kernel_size": tuple(mod.kernel_size)}
-            if tuple(mod.stride) != (1, 1):
+            if tuple(mod.stride) != (1,) * rank:
                 spatial["stride"] = tuple(mod.stride)
-            if mod.padding != (0, 0) and mod.padding_mode == "zeros":
+            if mod.padding != (0,) * rank and mod.padding_mode == "zeros":
                 spatial["padding"] = mod.padding if isinstance(mod.padding, str) else tuple(mod.padding)
             if mod.padding_mode != "zeros":
                 spatial["padding_mode"] = mod.padding_mode
                 spatial["pre_padding"] = tuple(mod._reversed_padding_repeated_twice)
-            if tuple(mod.dilation) != (1, 1):
+            if tuple(mod.dilation) != (1,) * rank:
                 spatial["dilation"] = tuple(mod.dilation)
             if mod.groups != 1:
                 spatial["groups"] = groups
@@ -3426,10 +3455,17 @@ class _Builder:
             return replace(x, axes=axes)
         if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "float":
             return self.copies(n1, args[0])
-        if n1.op == "call_method" and t == "expand" and args[0].kind == "ids":
+        if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "ids":
             # ids repeated along new leading (batch) axes or size-1 axes: still the same ids per position
             new = len(self.shapes(n1)[0]) - len(args[0].axes)
-            return replace(args[0], axes=[Axis("batch") for _ in range(new)] + list(args[0].axes))
+            if t == "repeat" and not all(
+                    out == source or source == 1 for k in range(len(args[0].axes))
+                    for out, source in zip(self.sizes(n1, k + new), self.sizes(n1.args[0], k))):
+                raise FrontendError(f"{n1.name}: repeat tiles a non-singleton axis of ids")
+            grown = [any(out != source for out, source in zip(self.sizes(n1, k + new), self.sizes(n1.args[0], k)))
+                     for k in range(len(args[0].axes))]
+            axes = [Axis("batch") if grow else axis for grow, axis in zip(grown, args[0].axes)]
+            return replace(args[0], axes=[Axis("batch") for _ in range(new)] + axes)
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding="position_index")
         if t in RANDOM_OPS:

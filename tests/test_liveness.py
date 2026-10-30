@@ -243,17 +243,28 @@ def delta_graph(erase: bool, decay: str | None, beta: bool):
     return g
 
 
-def conv_graph(groups: int = 1, padding_mode: str = "zeros", zero_rows: bool = False):
+def conv_graph(groups: int = 1, padding_mode: str = "zeros", zero_rows: bool = False, rank: int = 2):
     """A strided, dilated 2x2 convolution (grouped, or with a non-zero padding mode) of a 3x3 image of channels,
-    average-pooled and read out per pixel; ``zero_rows``: the image's first two rows are exact zeros."""
+    average-pooled and read out per pixel; ``zero_rows``: the image's first two rows are exact zeros. ``rank`` 1: a
+    strided, dilated width-2 convolution of 9 positions, read out per output position."""
     g = Graph()
     h, width = dense(g)
     if zero_rows:
         h = g.concat([g.zero(g.slice(h, h.dims, "top", position_index=(1, slice(0, 6))), "blank"),
                       g.slice(h, h.dims, "bottom", position_index=(1, slice(6, 9)))], h.dims, "rows", along="positions")
     image = g.reshape(h, h.dims, "image")
-    image.producer.attrs.update(physical_shape=("batch", width, 3, 3), source_batch_axis=0)
     kernel, out = g.dim("kernel"), g.dim("channels", width=1)
+    if rank == 1:
+        image.producer.attrs.update(physical_shape=("batch", width, 9), source_batch_axis=0)
+        y = g.conv(image, out, kernel, "conv")
+        y.producer.attrs["spatial"] = {"kernel_size": (2,), "padding": (1,), "stride": (2,), "dilation": (2,),
+                                       "groups": groups, "padding_mode": padding_mode, "pre_padding": (1, 1)}
+        y.producer.attrs["parameter_shape"] = [4, 4 // groups, 2]
+        tokens = g.reshape(y, y.dims, "tokens")
+        tokens.producer.attrs.update(physical_shape=("batch", 5, out), source_batch_axis=0)
+        g.loss(g.linear(tokens, g.dim("classes"), "W_out"))
+        return g
+    image.producer.attrs.update(physical_shape=("batch", width, 3, 3), source_batch_axis=0)
     y = g.conv(image, out, kernel, "conv")
     y.producer.attrs["spatial"] = {"kernel_size": (2, 2), "padding": (1, 1), "stride": (1, 2), "dilation": (2, 1),
                                    "groups": groups, "padding_mode": padding_mode, "pre_padding": (1, 1, 1, 1)}
@@ -356,6 +367,9 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "conv": (conv_graph, {"seq": 9}),
     "conv_grouped": (lambda: conv_graph(groups=2), {"seq": 9}),
     "conv_reflect": (lambda: conv_graph(padding_mode="reflect"), {"seq": 9}),
+    "conv1d": (lambda: conv_graph(rank=1), {"seq": 9}),
+    "conv1d_grouped": (lambda: conv_graph(groups=2, rank=1), {"seq": 9}),
+    "conv1d_replicate": (lambda: conv_graph(padding_mode="replicate", rank=1), {"seq": 9}),
     "embedding": (embedding_graph, {}),
     "elementwise": (elementwise_graph, {"sizes": {"d": 16}}),
     "same_operands": (same_operands_graph, {}),
