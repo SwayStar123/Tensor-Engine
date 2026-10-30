@@ -755,11 +755,12 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
 
 
 def muon_rank_cap_range(law: GradientLaw) -> tuple[float, float]:
-    """The proved bracket of the size of a Muon step on this gradient (claim `muon_rank_cap`, exact for any gradient and for
-    the executed Newton-Schulz with five steps): lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G), d_j the
-    eigenvalues of the oriented Gram matrix of G / ||G||_F, the constants the claim's. The rank and the d_j are read from
-    the draw of `gradient_spectrum` (the rank cap R = min(uses, rows, cols) is the draw's own); the bracket is a theorem
-    about the executed op, the point estimate of `muon_spectrum_response` is a model of the gradient's spectrum."""
+    """The proved bracket of the size of a Muon step on this gradient (claim `muon_rank_cap`, exact for any gradient
+    and for the executed Newton-Schulz with five steps): lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G),
+    d_j the eigenvalues of the oriented Gram matrix of G / ||G||_F, the constants the claim's. The rank and the d_j are
+    read from the draw of `gradient_spectrum` (the rank cap R = min(uses, rows, cols) is the draw's own); the bracket
+    is a theorem about the executed op, the point estimate of `muon_spectrum_response` is a model of the gradient's
+    spectrum."""
     hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
     if frob <= 0:

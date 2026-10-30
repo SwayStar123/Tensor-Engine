@@ -461,7 +461,8 @@ def test_key_position_null_reads_each_proved_fact(monkeypatch):
         with monkeypatch.context() as patch:
             patch_claim(patch, capture_claims, "KEY_POSITION_NULL", _without_facts(KEY_POSITION_NULL, fact))
             for mask, graph in blocks.items():
-                assert derive_for(graph, RANK_ONE).capture["W_k"].position_null is (fact not in reads[mask]), (fact, mask)
+                position_null = derive_for(graph, RANK_ONE).capture["W_k"].position_null
+                assert position_null is (fact not in reads[mask]), (fact, mask)
 
 
 def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):

@@ -363,9 +363,9 @@ RULE_MODEL_MLP2_REAL = Claim(
         "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops`), "
         "which the differential test checks equal to the engine's. Proof: each op's node hypotheses from the links "
         "(forward: LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, "
-        "ACT_LIPSCHITZ, the linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the evaluator's soundness "
-        "(rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are satisfiable on a growing ray: "
-        "rule_model_mlp2_real_nonvacuous."),
+        "ACT_LIPSCHITZ, the linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the "
+        "evaluator's soundness (rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are "
+        "satisfiable on a growing ray: rule_model_mlp2_real_nonvacuous."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

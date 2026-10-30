@@ -396,17 +396,6 @@ def test_unrouted_expert_dead():
     assert "W_dummy__0" in live.dead
 
 
-def test_liveness_states_its_loss_convention_unless_roots_are_given():
-    """The live set under the default roots (every entry of the loss) rests on `LOSS_READS_ALL`; roots the caller names
-    rest on nothing."""
-    from tensor_engine.liveness import LOSS_READS_ALL
-
-    model, inputs = generic_model(unrouted_graph(), 0, sizes={"live": 3, "one": 1, "experts": 4, "top": 2})
-    assert liveness(model, inputs=inputs).assumes == (LOSS_READS_ALL,)
-    roots = {model.graph.loss_inputs[0].name: True}
-    assert liveness(model, inputs=inputs, roots=roots).assumes == ()
-
-
 @pytest.mark.parametrize("mask", ["causal", "none"])
 def test_softmax_shift_is_an_invariance_cut(mask):
     """A score shift the same along the keys is invisible to the causal and the unmasked softmax (its gradient

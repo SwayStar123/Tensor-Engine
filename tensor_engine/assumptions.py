@@ -186,24 +186,18 @@ VANISHING_Z_DOT = Stated(
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
-    "(claims.LINEAR_BACKWARD_RANDOM) for the backward signal g the use receives: the Z-dot term from g's dependence "
-    "on W0 neither exceeds the CLT term nor cancels it. The trained parameters whose gradients pass through W0^T g "
-    "rest on it (`provenance.backward_regimes`). The operator norm bounds W0^T g above when fan-out <= fan-in "
-    "(claims.PROPAGATION_SPLIT, fans swapped). TP3's thm:GIA: the NTK of a network expressible in a NETSOR⊤ program "
-    "passing the Simple GIA Check can be computed as if W^T were independent of W (`docs/papers/tp3.md`). Proved at "
-    "Gaussian init in the width limit, for differentiable nonlinearities and each matrix used at most once forward, "
-    "then at most once transposed: Z-dot = 0 when the backward signal does not depend on the forward output (a fresh "
-    "readout); for square matrices, Z-dot no larger than g.",
+    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
+    "the CLT term nor cancels it. It is proved (Gaussian init, width limit) only for a matrix used at most once "
+    "forward and once transposed; elsewhere the operator norm bounds W0^T g above when fan-out <= fan-in "
+    "(claims.PROPAGATION_SPLIT).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
     "backward alignment",
-    "A grown weight part's W^T g is read with the update's declared structure (aligned, independent, flat or sign) "
-    "acting on the current backward signal g as it acts on its tested input, the fans swapped: the update's output "
-    "side is assumed to relate to g as its input side relates to the tested input (claims.LINEAR_BACKWARD_ALIGNED: "
-    "a rank-one aligned update). The trained parameters whose gradients pass through it rest on it "
-    "(`provenance.backward_regimes`).",
+    "A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it "
+    "acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output "
+    "side does not relate to g as its input side relates to the tested input.",
 )
 
 CONTRACT_GRADIENT_INDEPENDENCE = Stated(
@@ -325,11 +319,10 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
-    "(sum_{i != j} E[x_i x_j] = 0, e.g. pairwise uncorrelated with zero means; iid is not needed), so centring "
-    "multiplies its expected mean square by 1 - 1/n; a common mean and correlations, including those created by an "
-    "earlier LayerNorm, violate this. The first-step rule then plugs this expected mean square into ms / (ms + eps) "
-    "and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), and its backward's (1 + r(2 - r))/n "
-    "is not derived from a claim",
+    "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
+    "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
+    "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n)), and its "
+    "backward's (1 + r(2 - r))/n is not derived from a claim",
     consequence=("centred_mean_square",))
 
 

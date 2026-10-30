@@ -119,9 +119,9 @@ def test_muon_and_adam_derivations_agree_on_init_and_branch(alpha):
 @pytest.mark.parametrize("alpha", ["1", "1/2"])
 def test_muon_final_evaluation_equals_the_differentially_checked_adam_one(alpha):
     """The Muon theorems conclude on the Lean model's evaluation of `PreNorm.ops` / `opsHalf`, which `sweep_builtin`
-    checks against the Adam derivation only. Tied here: the engine's final evaluation of the stack under the shipped Muon
-    (every tensor's forward scale and shared, local and merged change) is Adam's, at alpha = 1 (derived) and alpha = 1/2
-    (imposed)."""
+    checks against the Adam derivation only. Tied here: the engine's final evaluation of the stack under the shipped
+    Muon (every tensor's forward scale and shared, local and merged change) is Adam's, at alpha = 1 (derived) and
+    alpha = 1/2 (imposed)."""
     from tests.rulecheck_differential_shared import final_values
     scale, iio = ALPHAS[alpha]
     adam, muon = (final_values(prenorm_mlp_stack(scale), opt, Assumptions(), iio) for opt in (ADAM, MUON))

@@ -169,7 +169,8 @@ def test_random_backward_independence_passes_a_frozen_parameter():
 @pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True), ("MUON", False)])
 def test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part(optimizer, sign):
     """R's grown part acts on g with the fans swapped, with the optimizer's update structure (aligned: SGD,
-    claims.LINEAR_BACKWARD_ALIGNED; sign: Adam, with its tested-use condition; flat: Muon): V's and W's gradients pass it."""
+    claims.LINEAR_BACKWARD_ALIGNED; sign: Adam, with its tested-use condition; flat: Muon): V's and W's gradients pass
+    it."""
     import tensor_engine
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     opt = getattr(tensor_engine, optimizer)
@@ -188,7 +189,8 @@ def test_backward_alignment_rests_on_the_parameters_upstream_with_independent_up
 
 
 def test_backward_regimes_are_read_from_the_claims(monkeypatch):
-    """The aligned grown part's regime is its claim's (`Claim.regime`): replacing it moves what V's gradient rests on."""
+    """The aligned grown part's regime is its claim's (`Claim.regime`): replacing it moves what V's gradient rests
+    on."""
     from dataclasses import replace
 
     from tensor_engine import SGD, claims
@@ -214,6 +216,35 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     d = derive_for(g, ADAM)
     assert backward_regimes(g, d.assumptions, d.scales) == {"V": (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION)}
     assert _carriers(g) == set()
+
+
+@pytest.mark.parametrize("graph", [M.deep_transformer(), M.deep_transformer(stream="normalized"), M.hdit_graph()],
+                         ids=["prenorm", "normalized", "hdit"])
+def test_backward_regimes_do_not_depend_on_the_tensor_scales(monkeypatch, graph):
+    """`backward_regimes` reads each backward rule at unit tensor scales: the regimes and the gradient flow it reads
+    are those of the rules at the derived forward and gradient scales."""
+    from tensor_engine import ADAM, derive_for, rules
+    from tensor_engine.exponents import ONE
+    from tensor_engine.provenance import backward_regimes
+    d = derive_for(graph, ADAM)
+    flows, original = {"unit": [], "derived": []}, rules.backward
+
+    def recording(mode):
+        def backward(op, xs, g, p, factor, a):
+            if mode == "derived":
+                xs = [d.forward[t.name] for t in op.inputs]
+                g = ONE if d.grad[op.output.name] is None else d.grad[op.output.name]
+            grads = original(op, xs, g, p, factor, a)
+            flows[mode].append((op.output.name, [x is not None for x in grads]))
+            return grads
+        return backward
+
+    results = {}
+    for mode in ("unit", "derived"):
+        monkeypatch.setattr(rules, "backward", recording(mode))
+        results[mode] = backward_regimes(graph, d.assumptions, d.scales)
+    assert results["unit"] and results["unit"] == results["derived"]
+    assert flows["unit"] == flows["derived"] and any(any(flow) for _, flow in flows["unit"])
 
 
 def test_random_backward_independence_follows_a_grouped_broadcast_backward():

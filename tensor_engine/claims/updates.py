@@ -192,8 +192,9 @@ NEWTON_SCHULZ_SPECTRAL = Claim(
 NEWTON_SCHULZ_BAND = Claim(
     name="newton_schulz_band",
     used_by=("torch_optim.orthogonalise: Muon's update has singular values in a band, not exactly 1 "
-             "(calculus.Orthogonal's unit singular values hold up to this band; calculus.orthogonal_saturated_branch and the "
-             "diagnostic newton_schulz.spectrum_status read its constants; tests/test_lean_differential_updates.py)"),
+             "(calculus.Orthogonal's unit singular values hold up to this band; "
+             "calculus.orthogonal_saturated_branch and the diagnostic newton_schulz.spectrum_status read its "
+             "constants; tests/test_lean_differential_updates.py)"),
     statement=("The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 does NOT converge to 1 (it is not "
                "the polar factor): (1) for k >= 5 steps and any normalised singular value t in [delta, 1], "
                "p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 1/500, below the linear crossover a^-5 = 0.00206 "
