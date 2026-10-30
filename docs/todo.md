@@ -16,25 +16,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
-   prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
-   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
-   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds.
-
-   the α = ½ movement drift's cause is open (not a width effect); deciders: TP at L=1024 with more calculator seeds
-   (L=512 gave 0.108±0.011, 2.5 SE below the measured 0.12-0.13) and more measured seeds at the held-out depths; at α = ½
-
-   the normalised-stream transport hypothesis (parked 2026-10-23 after three gpt-6-astra rounds; exact suffix norms
-   ≈ 3, not growing from L = 16 to 64 on the finite grid (n ≤ 64 at L = 64; n = 128 only at L = 16),
-   `experiments/normalized_stream_transport.py`): missing are the init suffix
-   operator-norm bound for Gaussian blocks (with its finite-width n(L) condition) and the trained weighted-insertion
-   lemma (`docs/research/hdepth_one_step.md`); the L = 256 grid is unrun; verify the external skew-orthogonal Adam theorem;
-
-   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem
-   (parked 2026-10-23 after three rounds; numerically consistent; missing: (16));
-   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
-   the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
-   read): decide whether that read is real or a gauge artifact of the gain.
+1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules. Open:
+   - the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise suffix transport
+     O(1), branch outputs bounded away from zero). Parked 2026-10-23 after three gpt-6-astra rounds: exact suffix norms
+     are ≈ 3, not growing from L = 16 to 64 on the finite grid (n ≤ 64 at L = 64; n = 128 only at L = 16;
+     `experiments/normalized_stream_transport.py`). Missing: the init suffix operator-norm bound for Gaussian blocks
+     (with its finite-width n(L) condition) and the trained weighted-insertion lemma
+     (`docs/research/hdepth_one_step.md`); the L = 256 grid is unrun;
+   - the external skew-orthogonal Adam theorem (parked 2026-10-23 after three rounds; numerically consistent; missing:
+     (16));
+   - the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05), not a width effect and unexplained. Deciders:
+     TP at L = 1024 with more calculator seeds (L = 512 gave 0.108±0.011, 2.5 SE below the measured 0.12-0.13) and more
+     measured seeds at the held-out depths;
+   - at α = ½ the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised
+     softmax read): decide whether that read is real or a gauge artifact of the gain.
 
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -123,8 +118,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the
        gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
-     - the 13 open coefficients (8 need the attention joint-law lower bound above, 2 bind through depth coherence, and
-       3 first-layer MLP Adam brackets are not uniformly positive on the constants box);
      - discharge the assumptions introduced specifically by readout composition: `init_independence`,
        `readout_mean_lower_bound`, and `readout_term_noncancellation`; the shift claims themselves are now cited;
      - prove a damping-aware Adam update lower bound sufficient for `mu[W_o]`, or leave it unavailable. Its pairing
@@ -142,7 +135,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
    - Adam limits need no pivot or rank hypothesis (frozen ideal program; ε > 0, degree-1 tests and moments): MLP,
      batch (any inputs, cancelling classes included), NormAdam (ε_norm ≥ 0) and attention (every S, d, T, Lipschitz
-     loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`);
+     loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`). Open: ε → 0 (Adam's update is
+     Lipschitz in the history only for ε > 0) and degree ≥ 2 tests (TailUI, below);
    - Muon limits need no pivot or input condition either (frozen route; act, act', ℓ' Lipschitz, act' bounded,
      ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. Open: ε0 = 0 without τ*_w > 0 (Newton–Schulz
      is discontinuous at a vanishing Gram; findings 2026-10-29);
@@ -192,8 +186,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Open:
      - wire the opt-in observer (`experiments/damping_observation.py`) into both preregistered runners, then execute
        and report the committed damping-history protocol; no result is claimed;
-     - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived): find the
-       init-gradient part the INIT reading misses;
+     - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived; findings
+       2026-10-10): find the init-gradient part the INIT reading misses under engine-scale damping;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
        built term undetermined;
      - a statistic that isolates the built term once the retained one moves (g_k - g_1 does not).
@@ -202,7 +196,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      2026-10-13);
    - `unit_scores`: derive damping applicability for retained lower-order gradients (structural onset covers exact zeros
      only); shared TP damping defaults and exact changed-row regressions are done (`done.md`, 2026-10-10).
-     Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
      - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
@@ -503,12 +496,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; run the Muon / HyperP-to-Adam
-    coordinate check in `experiments/pretrained_base_coord.py`;
-
+    coordinate check (a Muon / HyperP-pretrained base fine-tuned with Adam) in `experiments/pretrained_base_coord.py`;
   - the pretrained lazy LoRA arm's unembed r^-1/2 change remains under a retained, structurally dependent order-0 Z-dot
     estimate: identify independent particle groups for its uncertainty or adapt V before claiming that effect resolved;
-  - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
-    HyperP-pretrained base fine-tuned with Adam;
   - sphere TP dynamics remain unsupported: construction rejects every sphere parameter with its name and mode.
     Enabling them requires independent TP-limit / shipped `EngineOptimizer` replicas at several widths and at least
     three seeds, a predeclared statistic and replicate-spread acceptance region, plus power controls for an incorrect
@@ -548,17 +538,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     synthetic union and a Lean control, but the repository-wide scan remains incomplete as above;
   - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:
     Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
-    bounds unless witnessed (a 2026-10-12 attempt was reverted);
+    bounds unless witnessed (a 2026-10-12 attempt was reverted). It also needs structured provenance from each emitted
+    rule term through desideratum construction, then eligibility from the matching
+    `(op, direction, claim, term, role, configuration)` `ATTAINS` entry; terms without a matching configuration-specific
+    lower bound must be upper-only. Claim-wide `Claim.unattained` exclusions remain, but are not per-term evidence; a
+    2026-10-22 reporting-only attempt was removed because it changed no eligibility;
   - the pinned-SP dropout MLP still has a choice between sigma[W_in] and mu[W_h1]. With prior pivots fixed, the relaxed
     LP finds mu[W_h1] unbounded and one exact, non-gauge witness: lowering sigma[W_in] by one also lowers its dropout
     noise and moves a loss read.
     Open: characterise the exact feasible set and justify a general desideratum that orders the choice;
-
-  - per-term claim attainment: needs structured provenance from each emitted rule term through desideratum construction,
-    then eligibility from the matching `(op, direction, claim, term, role, configuration)` `ATTAINS` entry. Terms without
-    a matching configuration-specific lower bound must be upper-only. Claim-wide `Claim.unattained` exclusions remain,
-    but are not per-term evidence; a 2026-10-22 reporting-only attempt was removed because it changed no eligibility;
-  - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
 
 - **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for
@@ -701,7 +689,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        derived (findings 2026-10-14); the shipped-path finite-width score-gradient sum is consistent with its
        shuffled-alignment null for Adam, but Muon's boundary contrast needs a larger calibration or widths
        (findings 2026-10-22). (f) A built share whose fixed point jumps inside the cone is read per axis
-
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
        n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
        on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
@@ -912,7 +899,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     `primitives/sinkhorn.py:1` calls its last step a column step without saying its matrix is mHC's H_res transposed.
     Papers that README and findings cite only as components (Adam/AdamW, LoRA, RoPE, ALiBi, GQA, MLA, Kimi Linear,
     ViT, ResNet, LayerNorm, GELU, HDiT, SambaY) have no notes; no rule is attributed to any of them.
-    3. **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated (`attained
+    11.3 **Gain learning rate.** The constant gain lr rests on the gain step's attained magnitude, now stated (`attained
        step magnitude`, every damped update its transform's own assumptions do not entail), not on cotangent alignment
        (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any
        readout scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch
@@ -926,7 +913,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22). A held-out
       fixed-β batch check exceeded the regression tolerance: noise or a real failure of the rule; settle which.
 
-    6. **Adam feature learning (formalization).** Done for batch 1, any `d`, one repeated input (`docs/done.md`
+    11.6 **Adam feature learning (formalization).** Done for batch 1, any `d`, one repeated input (`docs/done.md`
        2026-10-28). Open:
        - `B > 1`: no iff in θ alone; the six-input batch counterexample's population cancellation as an exact
          every-step width-limit invariant (the finite-width regression reports only fitted slopes);
@@ -972,9 +959,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
       global clip are not per-tensor steps.
     - The capture ledger is certified for Nesterov filters only; `sum_k k |h_k|` for general filters needs a Lean proof.
-    - Lean: no claims were added (the toolchain could not be installed in the task's container). Candidates: the
-      trust-ratio norm identity, the rank-one exactness of the factored second moment, the AdEMAMix per-step bound,
-      and the MARS-approx kernel identity.
+    - Lean: no claims yet (the task's container had no toolchain). Candidates: the trust-ratio norm identity, the
+      rank-one exactness of the factored second moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.
 
 ## P1 — the lr-free recipe
 

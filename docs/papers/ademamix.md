@@ -124,7 +124,6 @@ None. Derivation of the $\beta_3$ scheduler: [L:481-504] (Section 4.2). Reparame
 - `docs/cloud_leads/24.md:18` states "AdEMAMix: two momentum EMAs. The slow EMA's clock must follow the engine's memory classes." The paper fixes $\beta_3=0.9999$ and ties $T_{\alpha,\beta_3}$ to $T$ [L:312]; it states no rule for $\beta_3$ as a function of duration or batch size. `tests/references.py` `ADEMAMIX_CLOCKS` records the fixed $\beta_3$ against the engine's $1-\beta_3\propto B/D$ (`filter_transforms.ADEMAMIX_CLOCK`), with the fewer-iterations study [L:1094, L:1118] as evidence, and the warmup $T_{\alpha,\beta_3}=T\propto D/B$, which the engine states rather than derives.
 - The update is $m_1+\alpha m_2$ with $\alpha$ unnormalised (not $\sum$ of weights 1) [L:301]; any engine step-size accounting must carry the effective gain $1+\alpha$ (the paper's own statement: lr "reduced ... to compensate for the influence of $\alpha$" [L:233], and AdEMAMix at 1.3B needs a lower lr than AdamW [L:708, L:785, L:789]).
 - Engine: `filter_transforms.ADEMAMIX`.
-- `experiments/prodigy.py:26` and `experiments/xarch_adamg.py:24` use a `beta3` argument with a different meaning (Prodigy's / AdamG's numerator / denominator EMA); not AdEMAMix's $\beta_3$.
 
 ## Literal TeX excerpts
 

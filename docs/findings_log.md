@@ -225,8 +225,8 @@ never stated) and the `None` (no claim) depth entries. New records agree with th
   matrix entry acts through fan_in aligned inputs, a vector entry through one.
 - Adafactor (`docs/papers/adafactor.md` 9b): the engine models it entrywise (Adam with ε₁ on g²). The paper factors
   the second moment (equal to the entrywise one only for rank-one V), steps relative to RMS(X) with an ε₂ floor and
-  clips the update by its RMS. The derived exponents are Adam's, which holds only under those simplifications; they
-  are now stated with every Adafactor rule (`ADAFACTOR_ENTRYWISE`).
+  clips the update by its RMS. The derived exponents are Adam's, which holds only under those simplifications.
+  Superseded by 2026-10-29 'Optimizer calculus additions': the factored moment, clipping and relative step are executed.
 
 
 ## 2026-10-24 — Routed sign coherence follows from per-position selection, balance and spread weights
