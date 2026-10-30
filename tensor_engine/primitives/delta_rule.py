@@ -231,6 +231,9 @@ class DeltaRule(Primitive):
         # whose coherence provenance derives (UNCORRELATED_SCORES)
         return tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1))
 
+    def averaged(self, op):
+        return op.attrs["memory"]           # the positions its read sums over
+
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):
         s = dict(zip(op.attrs["slots"], z))

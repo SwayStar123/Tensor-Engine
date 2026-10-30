@@ -111,30 +111,35 @@ def test_read_change_is_bounded_by_its_sources_change_whatever_the_depth_coheren
 
 
 def test_depth_push_structural_tie_selects_the_stated_prop_policy():
-    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
+    blocks' reads average over their depth sources, which share the tied weights: no exponent rule, refused."""
+    from dataclasses import replace
+    from tensor_engine.errors import DerivationError
     graphs = [attnres_graph(), attnres_graph()]
     block = roles.blocks(graphs[1])["stack"]
     graphs[1].tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = (derive_for(g, ADAM) for g in graphs)
+    untied = derive_for(graphs[0], ADAM)
     assert untied.assumptions.depth_tied == ()
-    assert tied.assumptions.depth_tied == ("push",)
+    with pytest.raises(DerivationError, match=r"^read_mlp0: depth_read reads stack and W_o0 as independent at init, "
+                                              r"but both read 'W_o0' at the same coordinates, averaged over a count "
+                                              r"growing along depth"):
+        derive_for(graphs[1], ADAM)
 
     cases = (
-        (untied, rules.Coherence.INDEPENDENT, L("-1/2")),
-        (tied, rules.Coherence.ALIGNED, Mono()),
+        (untied.assumptions, rules.Coherence.INDEPENDENT, L("-1/2")),
+        (replace(untied.assumptions, depth_tied=("push",)), rules.Coherence.ALIGNED, Mono()),
     )
-    for derivation, coherence, expected in cases:
-        push = next(op for op in derivation.graph.ops if op.kind == "depth_push")
-        is_tied = rules.stream_depth_tied(push, derivation.assumptions)
+    push = next(op for op in untied.graph.ops if op.kind == "depth_push")
+    for assumptions, coherence, expected in cases:
+        is_tied = rules.stream_depth_tied(push, assumptions)
         assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
         ctx = _Ctx()
         ctx.channel = rules.Channel.PROP
-        ctx.assumptions = derivation.assumptions
+        ctx.assumptions = assumptions
         assert rules.delta(push, [Mono(), Mono()], [None, Mono()], None, ctx) == [expected]
 
-    # A solver-visible consequence of the selected independent/aligned depth reading.
+    # A solver-visible consequence of the selected independent depth reading.
     assert untied.params["W_q0"].grad == L(-1) + n(-1)
-    assert tied.params["W_q0"].grad == n(-1)
 
 
 def test_query_update_moves_the_weights_like_a_readout():

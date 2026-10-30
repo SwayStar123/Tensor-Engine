@@ -396,6 +396,16 @@ class Primitive:
         same coordinates (`provenance.correlated_operands`) those constants reject. Default: none."""
         return ()
 
+    def independent_along(self, op: Op) -> tuple[tuple[int, "Dim"], ...]:
+        """(input, feature dim) pairs whose entries along the dim its init rules read as independent (a sum over it):
+        where they read one source entry at two coordinates along it, those constants reject. Default: none."""
+        return ()
+
+    def averaged(self, op: Op) -> Mono | None:
+        """How the count it averages its independent inputs over grows (attention's keys, a pool's block); None for a
+        sum or product. An average of dependent operands keeps its exponent only over a fixed count."""
+        return None
+
     def lineage(self, op: Op, ins: list[dict], sweep) -> dict:
         """The output's source lineage (`lineage`) from the inputs' (``sweep``: `provenance.init_provenance`'s state):
         a carried input of the output's dims hands its pieces on, any other input is spread over the output."""

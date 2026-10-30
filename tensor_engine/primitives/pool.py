@@ -142,6 +142,9 @@ class Pool(Primitive):
     def independent_inputs(self, op):
         return ((0, 1),)               # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values
 
+    def averaged(self, op):
+        return _size(op)
+
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
         return z[0]

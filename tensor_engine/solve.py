@@ -1671,6 +1671,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     _check_frozen(graph, zero)
+    _check_averages(graph)
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
     if not pretrained:
@@ -2784,6 +2785,16 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "sufficient: it holds for per-copy nonlinear consumers with a trained readout (measured, and the Tensor "
                    "Programs limit agrees) but the limit's SGD runs of a shared K / V attended by growing heads give "
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
+
+
+def _check_averages(graph: Graph) -> None:
+    """An average whose weights depend on its values (`provenance.correlated_operands`) over a count that grows has no
+    exponent rule: the rules read it as an average of independent terms."""
+    from .provenance import correlated_operands     # cycle: provenance imports solve
+    refused = [f"{c}, averaged over a count growing along {', '.join(c.growing)}"
+               for c in correlated_operands(graph)[0] if c.growing]
+    if refused:
+        raise DerivationError("; ".join(refused) + ": no exponent rule for an average of correlated operands")
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
