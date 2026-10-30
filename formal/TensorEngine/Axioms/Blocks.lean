@@ -177,7 +177,7 @@ namespace TensorEngine
 #print axioms Blocks.plx_gqHead
 #print axioms Blocks.block_master_pw
 #print axioms Blocks.kinksOK_of_block
-#print axioms Blocks.kink_lift_iff
+#print axioms Programs.GenX.NonSmooth.kink_lift
 #print axioms Blocks.asmMap_ptAt
 #print axioms Blocks.pwFun_eE
 #print axioms Blocks.pwFun_eEψ

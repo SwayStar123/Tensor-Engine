@@ -23,8 +23,8 @@ import numpy as np
 import torch
 
 from tensor_engine.claims import (ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWORK_LAW, ADAM_EPS0_SIGN_STEP,
-                                  ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_MLP_T_STEPS_LIMIT,
-                                  ADAM_MLP_TANH_LOGISTIC, ADAM_OUTER_CONSISTENT, ADAM_TRANSPOSED_PIVOTS)
+                                  ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_PW_LIMIT, ADAM_MLP_T_STEPS_EXECUTED,
+                                  ADAM_MLP_T_STEPS_LIMIT, ADAM_MLP_TANH_LOGISTIC, ADAM_OUTER_CONSISTENT, ADAM_TRANSPOSED_PIVOTS)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, D, ETA, EPS0, SingleInputMlp, adam_hist, o_instr
@@ -36,8 +36,8 @@ _prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps   # (te
 
 
 def test_claims_have_no_exponent_reading():
-    for claim in (ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_OUTER_CONSISTENT, ADAM_MLP_T_STEPS_LIMIT,
-                  ADAM_TRANSPOSED_PIVOTS, ADAM_MLP_TANH_LOGISTIC, ADAM_EPS0_SIGN_STEP, ADAM_EPS0_DEGENERATE_NO_LIMIT,
+    for claim in (ADAM_MAP_BOUNDED_LIPSCHITZ, ADAM_MLP_T_STEPS_EXECUTED, ADAM_OUTER_CONSISTENT, ADAM_MLP_PW_LIMIT,
+                  ADAM_MLP_T_STEPS_LIMIT, ADAM_TRANSPOSED_PIVOTS, ADAM_MLP_TANH_LOGISTIC, ADAM_EPS0_SIGN_STEP, ADAM_EPS0_DEGENERATE_NO_LIMIT,
                   ADAM_EPS0_NETWORK_LAW):
         assert claim.terms == () and claim.lean_scaling is None
     # the ε = 0 claims: the sign update, no limit at ε = 0, the same test under the iid network law

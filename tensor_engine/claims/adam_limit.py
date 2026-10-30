@@ -189,16 +189,14 @@ _CONCL = ("Then (1) the executed output on x0 after t ≤ T steps converges in p
 ADAM_MLP_PW_LIMIT = Claim(
     name="adam_mlp_pw_limit",
     used_by=("the act-generic Adam limit: `adam_mlp_t_steps_limit` (Lipschitz act') and the relu limits "
-             "(`adam_relu_t_steps_limit`, act' = relu' = step(var 0)) are its instances; the seam the batch and "
-             "RMS-normalised relu Adam limits reuse (`GenX.RowsLLN`, `NonSmooth.frozen_rows_lln_pw`)"),
+             "(`adam_relu_t_steps_limit`, act' = relu' = step(var 0)) are its instances"),
     statement=(_NET + " Hypotheses: act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamMlp.RegA`); act' bounded and equal "
                "to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz "
                "maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); NO ATOM of e along the limit pre-activations it "
                "is applied to (`AdamMlp.KinkFree`: every step of e has P(κ(h1*_r) = 0) = 0 for r < T and "
                "P(κ(h2*_t) = 0) = 0 for t ≤ T under the limit law). act need not be bounded. NO pivot or rank "
-               "condition. The no-atom hypothesis is needed for the conclusion, not only for the proof: on an atom of "
-               "h2* at a kink, where the executed h2 fluctuates by O(n^-1/2), act'(h2) has no row-wise limit. "
-               + _CONCL + _PROOF),
+               "condition. The proof needs the no-atom hypothesis: at an atom of h2* at a kink the executed act'(h2) "
+               "depends on fluctuations the limit does not see. " + _CONCL + _PROOF),
     terms=(),
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c →
@@ -215,7 +213,7 @@ ADAM_MLP_T_STEPS_LIMIT = Claim(
              "trained by Adam have a finite, width-independent limit (O(1)); that the limit moves (Θ(1) feature "
              "learning) is checked numerically, not proved"),
     statement=(_NET + " Hypotheses: act, act', ℓ' Lipschitz; act' bounded; 0 < β₂ < 1; ε > 0 (`AdamMlp.RegA`). act "
-               "need not be bounded (tanh, GELU, SiLU, softplus with the logistic loss). NO pivot or rank condition "
+               "need not be bounded (e.g. act' bounded and Lipschitz, as for SiLU or GELU). NO pivot or rank condition "
                "(zero limit pivots, e.g. of the transposed uses when the limit backward signals are dependent, are "
                "allowed). The instance of `adam_mlp_pw_limit` with the step-free expression e = `fnE act' (var 0)`, "
                "which has no kink. " + _CONCL + _PROOF),
