@@ -143,6 +143,7 @@ class Axis:
     # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
     runtime_position: tuple | None = field(default=None, compare=False)
     source_extent: tuple | None = field(default=None, compare=False)
+    keys: bool = field(default=False, compare=False)   # the key positions of pairwise (query, key) scores
 
 
 def position_axis(n, value: "Value") -> Axis:
@@ -211,6 +212,13 @@ class Value:
             self.storage_axes = (tuple(self.physical_axes) if self.physical_axes is not None else
                                  tuple(axis.role for role in ("batch", "pos", "feat")
                                        for axis in self.axes if axis.role == role))
+
+    def loss_roles(self) -> tuple[str, ...] | None:
+        """The roles of the torch axes as a loss reads them: pairwise scores' key axis is "key" (its loss positions
+        are the queries); None for pairwise scores in a recorded executor order (the key axis is not located there)."""
+        if self.physical_axes is None:
+            return tuple("key" if axis.keys else axis.role for axis in self.axes)
+        return None if any(axis.keys for axis in self.axes) else tuple(self.physical_axes)
 
 
 @dataclass(frozen=True)
@@ -324,6 +332,9 @@ class Traced:
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
     unused: tuple[str, ...] = ()                 # module parameters the traced forward never reads
+    # base-build FX node of a returned or `objective`-marked value -> its torch axes' roles (`Value.loss_roles`; absent
+    # where they are not located: module conformance then raises)
+    loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -1995,6 +2006,10 @@ class _Builder:
             if not all(isinstance(value, Value) and value.kind == "float" for value in values):
                 raise FrontendError("module outputs must be tensors")
             for k, ((item, _), value) in enumerate(zip(returned, values)):
+                read = value.loss_roles()
+                single = isinstance(item, torch.fx.Node) and sum(other is item for other, _ in returned) == 1
+                if single and read is not None:
+                    self.traced.loss_roles[item.name] = read
                 roles = [axis.role for axis in value.axes]
                 if value.physical_axes is None and tuple(roles) != value.storage_axes:
                     values[k] = self.materialize_layout(
@@ -3643,7 +3658,7 @@ class _Builder:
             y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
-            return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
+            return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position, keys=True)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)

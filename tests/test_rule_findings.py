@@ -675,7 +675,7 @@ def _noise_targets(x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
     return torch.randn(*x.shape[:-1], _MLP_BASE["out"], generator=gen, dtype=DT)
 
 
-def _mean_loss(model: GraphModel, x: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+def _mse(model: GraphModel, x: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
     (y,), _ = model(None, inputs={"x": x})
     return ((y - t) ** 2).sum(-1).mean()
 
@@ -764,7 +764,8 @@ def test_parameterize_composes_sign_coherence_and_sde_factors():
 
 @pytest.mark.parametrize("axis", ["batch", "tokens"])
 def test_positions_grown_by_the_training_scale_are_refused(axis):
-    """A positions axis that is the training scale's own batch / tokens axis is the double count, visible in the IR."""
+    """Only literal axis sharing is caught (positions naming batch / tokens); positions = seq with seq growing B is
+    not visible in the IR and stays a stated assumption (`PER_TOKEN_POSITIONS`)."""
     d = derive_for(_positions_graph(Mono.of(**{axis: 1})), ADAM)
     with pytest.raises(ValueError, match="per token"):
         parameterize(d, ADAM, training=WEAK)
@@ -893,7 +894,7 @@ def _root_v_over_one_use(batch: int, tokens: int, seed: int, base_batch: int = 8
     for _ in range(base_steps * tokens // batch):
         x = torch.randn(base_batch * batch, 1, _MLP_BASE["in"], generator=gen, dtype=DT)
         opt.zero_grad()
-        _mean_loss(model, x, _noise_targets(x, gen)).backward()
+        _mse(model, x, _noise_targets(x, gen)).backward()
         opt.step()
     x = torch.randn(512, 1, 1, _MLP_BASE["in"], generator=gen, dtype=DT)
     one = _per_draw_grads(model, x, _noise_targets(x, gen))
@@ -996,7 +997,7 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
         targets = torch.randint(0, validate._classes(graph, shape), (batch, positions))
         opt.zero_grad()
         logits, rec = model(None, inputs=inputs, record=record, retain_grad=record)
-        validate._mean_loss(graph, logits, targets, batch)[0].backward()
+        validate._mean_loss(graph, logits, targets, batch).backward()
         return rec
 
     before = model.params["W_out__0"].detach().clone()
