@@ -549,7 +549,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
-    string: B = batch, T/H/W/S = position, F/C = feature, e.g. {"idx": "BT"} for token ids or
+    string, one letter per axis: B = batch, F/C = feature, any other (T/H/W/S/D) = position, e.g. {"idx": "BT"} for token ids or
     {"x": "BCHW"} for images (integer inputs are ids, embedded later). ``free`` names modules
     whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
     {"lm_head": ("width",)} for a tied output head.
@@ -1419,6 +1419,8 @@ def _canonical_rms_norms(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
     RMS norm, to the identical ``F.rms_norm``; x may be read through identity casts. Returns whether it rewrote."""
     rewritten = False
     for node in list(gm.graph.nodes):
+        if node.kwargs:                                 # e.g. a division's rounding_mode
+            continue
         if _op_key(node) == "mul" and len(node.args) == 2:
             pairs, root = (node.args, node.args[::-1]), "rsqrt"
         elif _op_key(node) in ("truediv", "div") and len(node.args) == 2:
@@ -2562,6 +2564,9 @@ class _Builder:
         layout = self.layouts.get(n.name)
         if layout is None:
             raise FrontendError(f"no layout given for input {n.name!r}")
+        if len(layout) != self.records[0][n.name].dim():
+            raise FrontendError(f"input {n.name!r}: layout {layout!r} names {len(layout)} axes, the input has "
+                                f"{self.records[0][n.name].dim()}")
         axes = []
         for k, letter in enumerate(layout):
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
@@ -2586,6 +2591,9 @@ class _Builder:
         mod = self.modules[0][n.target]
         x = self.val(n.args[0])
         path = n.target
+        if parametrize.is_parametrized(mod):
+            raise FrontendError(f"{path}: torch parametrizations of {sorted(mod.parametrizations)} are not traced (the "
+                                "module uses a computed tensor, not its stored parameter)")
         if isinstance(x, Value) and x.kind == "feature_map":
             if not isinstance(mod, nn.Linear):
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
@@ -3202,6 +3210,9 @@ class _Builder:
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
+            dtype = self.records[0][n1.name].dtype
+            if args[0].kind == "float" and not dtype.is_floating_point:
+                raise FrontendError(f"{n1.name}: {t} casts a float tensor to {dtype}, which is not an identity")
             return args[0]
         if t in POOL_FUNCTIONS:
             return self.pooling(n1, args[0], n1.name)
@@ -3252,12 +3263,16 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: normalized trailing axes must all be feature axes")
             weight_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("weight")
             weight = self.val(weight_node) if isinstance(weight_node, fx.Node) else None
+            label = "layer_norm" if t is F.layer_norm else "rms_norm"
+            if isinstance(weight, Value) and weight.kind not in ("param", "const"):
+                raise FrontendError(f"{n1.name}: a computed {label} gain (a {weight.kind} value, not a parameter or a "
+                                    "fixed table) is not supported")
             gain = isinstance(weight, Value) and weight.kind == "param"
             name = weight.param if gain else n1.name
             if gain:
                 self.record_param(name, self.params[0][name])
-            eps_index = 4 if t is F.layer_norm else 3
-            eps_values = [node.kwargs.get("eps", node.args[eps_index] if len(node.args) > eps_index else None)
+            eps_index, eps_default = (4, 1e-5) if t is F.layer_norm else (3, None)     # torch's defaults
+            eps_values = [node.kwargs.get("eps", node.args[eps_index] if len(node.args) > eps_index else eps_default)
                           for node in self.groups[n1.name]]
             if any(value != eps_values[0] for value in eps_values[1:]):
                 raise FrontendError(f"{n1.name}: normalization epsilon varies between builds")
@@ -3267,7 +3282,6 @@ class _Builder:
             eps = torch.finfo(self.records[0][input_node.name].dtype).eps if default_eps else float(eps)
             constant_gain = 1.0
             if isinstance(weight, Value) and weight.kind == "const":
-                label = "layer_norm" if t is F.layer_norm else "rms_norm"
                 gains = [record[weight_node.name] for record in self.records]
                 if any(not torch.all(value == value.reshape(-1)[0]) for value in gains):
                     raise FrontendError(f"{n1.name}: a fixed {label} gain must be constant")
@@ -3373,7 +3387,10 @@ class _Builder:
         if t is F.scaled_dot_product_attention:
             return self.sdpa(n1, args)
         if t in (F.softmax, torch.softmax) or t == "softmax":
-            dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else -1)
+            dim = n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else None)
+            if dim is None:
+                raise FrontendError(f"{n1.name}: softmax without an explicit dim (torch picks the axis from the rank) "
+                                    "is not supported")
             x = args[0]
             if x.axes[dim].merged is not None:
                 raise FrontendError(f"{n1.name}: softmax over flattened batch and position axes is not supported")
@@ -3840,6 +3857,8 @@ class _Builder:
         return replace(x, tensor=output)
 
     def multiply(self, n, args, divide: bool) -> Value:
+        if n.kwargs.get("rounding_mode") is not None:
+            raise FrontendError(f"{n.name}: division with rounding_mode={n.kwargs['rounding_mode']!r} is not supported")
         a, b = args
         # a one-element table of buffers and literals is a scalar constant (e.g. a sqrt(width) embedding scale)
         a, b = (tuple(float(record[node.name]) for record in self.exact_records)
@@ -4035,6 +4054,12 @@ class _Builder:
                                 "feature map should be an nn.Linear")
         if isinstance(b, Value) and b.kind == "const":
             # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
+            learned = [op.param.name if op.param is not None else op.output.name
+                       for op in Graph._upstream_ops((a.tensor,) if a.tensor is not None else ())
+                       if op.param is not None or op.is_free_scale]
+            if learned:
+                raise FrontendError(f"{n.name}: a fixed projection of a value computed from {learned[0]!r} would "
+                                    "become a new input, cutting the gradient to it")
             out = self.dim(*self.sizes(n, -1))
             return Value(self.g.input(n.name, (out,), encoding="dense"), a.axes[:-1] + [Axis("feat", out)])
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
@@ -4629,6 +4654,11 @@ class _Builder:
     def repeat(self, n, x: Value) -> Value:
         """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
         key / value heads); a size-1 axis repeated is a new axis of copies (`copy_axis`)."""
+        repeats = n.kwargs.get("repeats", n.args[1] if len(n.args) > 1 else None)
+        counts = self.records[0][repeats.name] if isinstance(repeats, fx.Node) else repeats
+        if isinstance(counts, torch.Tensor) and counts.numel() != 1:
+            raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "
+                                "not supported")
         axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
                 else self.copy_axis(n, x, k) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
                 for k, a in enumerate(x.axes)]
