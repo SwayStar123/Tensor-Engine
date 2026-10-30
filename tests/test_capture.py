@@ -13,7 +13,8 @@ from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
                                    DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
-                                   KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
+                                   KEY_CONTRAST, MOMENTUM_LEDGER, NORMALISATION_FLOOR, ROW_SPACE_SHARE, Law,
+                                   Outcome, input_laws)
 from tensor_engine.claims.capture import LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
@@ -341,7 +342,7 @@ def test_mlp_down_law(act, glu, law):
         assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement}]
     elif law is Law.MEAN:
         assert population.outcome is Outcome.CONDITIONAL
-        assert population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER)
+        assert population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
     else:
         assert population.outcome is Outcome.UNDETERMINED
         assert population.stated == ()
@@ -426,7 +427,8 @@ def test_key_null_derived_and_executed(rope):
     assert not d.capture["W_q"].position_null and not d.capture["W_v"].position_null
     key = d.capture["W_k"].population
     assert key.outcome is (Outcome.CONDITIONAL if rope else Outcome.UNDETERMINED)
-    assert key.stated == ((COTANGENT_MEAN_SHARE, CENTERED_REMAINDER) if rope else (KEY_CONTRAST, DIFFUSE_LAW))
+    assert key.stated == ((COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR) if rope
+                          else (KEY_CONTRAST, DIFFUSE_LAW))
     torch.manual_seed(0)
     base = {"d_in": 32, "d": 32, "heads": 4, "head_dim": 8, "d_ff": 32, "out": 5}
     model = GraphModel(g, d, parameterize(d, RANK_ONE), Shape(base, {"width": 1.0}, {})).double()
@@ -450,9 +452,10 @@ def test_persistence_and_depth_obligations():
     capped, full = (derive_for(_block("gelu", False, rope=False), optimizer) for optimizer in (RANK_ONE, MUON))
     assert capped.capture["W_q"].persistence.stated == (MOMENTUM_LEDGER,)
     assert full.capture["W_q"].persistence.outcome is Outcome.DERIVED
-    assert full.capture["W_q"].population.stated == (ROW_SPACE_SHARE,)       # full rank: a fixed share of the directions
+    # full rank: a fixed share of the directions
+    assert full.capture["W_q"].population.stated == (ROW_SPACE_SHARE, NORMALISATION_FLOOR)
     # A fixed fan-out on the GELU's shared mean.
-    assert full.capture["head"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER)
+    assert full.capture["head"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
     assert all(c.depth is None for c in full.capture.values())
     stack = derive_for(prenorm_mlp_stack(), MUON)
     repeated = {op.param.name for block in blocks(stack.graph).values() for op in block.ops if op.param is not None}
@@ -985,7 +988,7 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert certificate.law is Law.FRAME
         assert not certificate.position_null
         assert certificate.population.outcome is Outcome.CONDITIONAL
-        assert certificate.population.stated == (DICTIONARY_GAP,)
+        assert certificate.population.stated == (DICTIONARY_GAP, NORMALISATION_FLOOR)
 
         serialized = exported["parameters"][name]["capture"]
         assert renamed_exported["parameters"][renamed_name]["capture"] == serialized
@@ -993,7 +996,7 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert serialized["position_null"] is False
         assert serialized["population"]["outcome"] == Outcome.CONDITIONAL.value
         assert serialized["population"]["rests_on"] == [
-            {"name": DICTIONARY_GAP.name, "statement": DICTIONARY_GAP.statement}]
+            {"name": item.name, "statement": item.statement} for item in (DICTIONARY_GAP, NORMALISATION_FLOOR)]
 
         round_tripped = loaded.rules[name].capture
         assert renamed_loaded.rules[renamed_name].capture == round_tripped
@@ -1001,4 +1004,4 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
         assert round_tripped.law is Law.FRAME
         assert not round_tripped.position_null
         assert round_tripped.population.outcome is Outcome.CONDITIONAL
-        assert round_tripped.population.stated == (DICTIONARY_GAP,)
+        assert round_tripped.population.stated == (DICTIONARY_GAP, NORMALISATION_FLOOR)

@@ -142,9 +142,12 @@ USES_RANK = "uses"
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
     that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
-    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank)."""
+    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank). ``entails``:
+    assumptions it includes (its statement says so); not part of its identity. Read for `attained step magnitude`
+    by `calculus.Transform.needs_attained_step`."""
     name: str
     statement: str
+    entails: tuple = field(default=(), compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -225,6 +228,16 @@ MOMENTUM_NONCANCELLATION = Stated(
     "The leading exponent of the filtered gradient numerator is the largest exponent in its history; leading "
     "coefficients of different steps do not cancel.",
 )
+
+ATTAINED_STEP_MAGNITUDE = Stated(
+    "attained step magnitude",
+    "A damped update's derived change reads its step bound as attained: writing the update over its normalisation "
+    "basis (entries, a column's or row's norm, eigen- or singular-vector pairs q p^T), on elements carrying a fixed "
+    "share of the input energy they act on (x_j^2 for an entry or column j, (p.x)^2 for a pair; uniform where only the "
+    "update's norm is used, as in a graft), the damped quantity is not below its damping and the numerator keeps a "
+    "fixed share of it (a coefficient-level `momentum numerator noncancellation`). A normalised step (sphere, update "
+    "RMS) has an exact total size but needs the same share. Otherwise the derived change is an upper bound only "
+    "(`docs/research/gain_cotangent_nondegeneracy.md`).")
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",

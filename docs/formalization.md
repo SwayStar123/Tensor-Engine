@@ -803,8 +803,16 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `calculus.Elementwise.execute` with EMA moments and bias correction,
   `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
-  rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below). Adam / Muon / relu on an n×n hidden matrix
-  over T steps: the sections below
+  rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below).
+  Every later Adam step, `B = 1`, any `d`: the row moves on a positive-measure set iff the gradient history allows it
+  (`adam_moving_event_iff`) and the executed run's per-step movement has a positive limit iff the same holds for θ*
+  (`*_adam_feature_moves`, `Training/AdamMove*.lean`), and cumulatively iff some earlier gradient is nonzero
+  (`adam_cumulative_moving_event_iff`); bounded activations (`adam_moving_event_iff_slow`; cumulatively with an
+  exponential tail, `adam_cumulative_moving_event_iff_exp`); clamped activations cumulatively
+  (`adam_cumulative_moving_event_iff_flat`, `_flat_left` for ReLU at any β₂; the per-step iff fails,
+  `relu6_adam_moving_event_counterexample`, and for ReLU at β₂ = 0 < β₁,
+  `relu_adam_moving_event_counterexample_beta2_zero`); the executed Adam limit holds for `0 ≤ β₂ < 1` (`LPS.ratio` needs
+  no moment cone); `B > 1` open. Adam / Muon / relu on an n×n hidden matrix over T steps: the sections below
 
 ## L4 — stability (`claims/stability.py`)
 - [x] Gaussian operator norm: an n×n iid N(0, 1) matrix has ‖W/√n‖ ≤ 8 except with probability ≤ (81e^−8)^n at every n

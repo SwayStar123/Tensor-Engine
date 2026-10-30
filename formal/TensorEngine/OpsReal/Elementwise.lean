@@ -26,6 +26,14 @@ theorem silu_real (x : ℝ) : silu x = x * Real.sigmoid x := by
 
 theorem reluVjp_real (dy x : ℝ) : reluVjp dy x = if 0 < x then dy else 0 := rfl
 
+@[simp] theorem relu6_real (x : ℝ) : relu6 x = min (max x 0) 6 := rfl
+
+theorem relu6Vjp_real (dy x : ℝ) : relu6Vjp dy x = if 0 < x ∧ x < 6 then dy else 0 := rfl
+
+theorem hardSigmoidVjp_real (dy x : ℝ) :
+    hardSigmoidVjp dy x = if -3 < x ∧ x < 3 then dy * (11184811 / 67108864) else 0 := by
+  simp [hardSigmoidVjp]
+
 theorem tanhVjp_real (dy x : ℝ) : tanhVjp dy x = dy * (1 - Real.tanh x * Real.tanh x) := rfl
 
 theorem sigmoidVjp_real (dy x : ℝ) :

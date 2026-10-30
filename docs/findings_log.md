@@ -54,6 +54,45 @@ Task 21 (todo P2.13-15); every check runs the shipped path (`derive` / `GraphMod
 - **Found in passing (open, todo P2.15a).** MoE granularity conformance passes on 3 seeds only through one top-k flip:
   the 6-seed median routed change is about -0.45 against the engine's 0.
 
+## 2026-10-29 — Gain-only lr transfer across width (CPU, short horizon)
+
+`lr_transfer.py --scale-op norm` (norm-gain lr multiplier swept, other groups at engine base 2^-7, the 200-step optimum
+at width 64): 2-layer GPT, TinyStories bytes, 200 steps (410k tokens), 3 seeds. Widths 128/256/512: optimum log2
+multiplier 4.39/4.94/4.95: +0.55 octave from 128 to 256, +0.01 from 256 to 512 (fitted slope +0.21 ± 0.08 per doubling;
+shoulder at +0.1 nat: +0.07 ± 0.09). A 1/width gain lr (the same runs reindexed, so the calibration is algebraic) gives
++1.2 [1.0, 1.3]: the constant gain lr's optimum settles from width 256 on. Width 64 differs (no gain from raising the
+gain lr; 256/512 gain 0.16-0.19 nats), unexplained. The gain's constant sits ~2^5 above the shared base: a task
+constant, not an exponent. Open: longer horizon, width 64, base lr re-tuned per width. CPU runs are non-deterministic at
+~0.005 nats.
+
+## 2026-10-29 — Per-step Adam feature movement is not guaranteed for clamped activations
+
+Refines "Adam feature learning" (todo 11.6). For relu6 the per-step iff that holds for linear-tail and bounded smooth
+activations fails: at η = 1000, ε = 1, β₁ = 0 and any β₂, θ = (3/1000, −3/1000, 1, ...) has θ₂ ≠ 0 yet no row of the
+width limit moves at step 3 (`relu6_adam_moving_event_counterexample`, Lean): saturation is absorbing and these θ push
+every in-window row out within two steps (hardsigmoid alike, numerically, with θ × 6; β₁ > 0 counterexamples found
+numerically). The cumulative iff still holds for every hyperparameter (`adam_cumulative_moving_event_iff_flat`), and the
+per-step one while the total drift stays inside the linear piece (η‖c‖₁Σ adamC < half its length; shrinks with t). ReLU
+fails the same way at β₂ = 0 < β₁ (η ≥ 4ε; `..._beta2_zero`), so `adam_moving_event_iff`'s β₂ = 0 ⇒ β₁ = 0 restriction
+is necessary; ReLU's cumulative iff holds for every β₂. The shipped hardsigmoid backward multiplies by float32(1/6), not
+1/6.
+
+## 2026-10-28 — Gain lr rests on attained step magnitude, not cotangent alignment
+
+Refines 2026-10-15 "Cross-entropy gain-lr correction leaves trained weights open". No coefficient reads cotangent
+alignment: the gain lr needs the Adam step to attain its size on the input's energy (A1). The engine read every damped
+step bound as attained without saying so (`ADAM_STEP_BOUND` is an upper bound; `solve` attains an update with its
+gradient); it now states `attained step magnitude` for every damped update whose own assumptions do not entail it
+(Muon's input capture is about the executed, damped update, so it does). Proved: at init, for any readout scale
+($R_{ij}=\Theta(n^{-1/2})$ included) and any logit-function cotangent, $\sum|g_j|\ge(\sqrt{2/\pi}\kappa-o(1))
+\|q\|\|h\|$ and step-1 (A1), with $O_p(n^{-1/2})$ errors (paper proofs; the finite-dimensional steps in Lean)
+(supersedes the $n^{-1/3}$ sign-flip route). Refutes the earlier note's premise (a): $\langle e,h\rangle$ equals the
+trained cross-entropy gap minus its init value, so a trained cotangent is not a small perturbation of the reference one
+whenever that gap is Θ(1). Open: the trained width limit's nonvanishing
+(`docs/research/gain_cotangent_nondegeneracy.md`). Batch: alignment holds with
+$\psi_V=\min_{x\in\operatorname{span}h_b}\|x\|_1/(\sqrt n\|x\|_2)$ in place of κ; per-input κ is not enough
+(near-identical inputs with opposite labels drive the ratio to 0).
+
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
 All 205 `PAPER_CLAIM_RECORDS` fields now parse from literal TeX lines in `docs/papers` (categorical depth-coherence
