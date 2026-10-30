@@ -256,14 +256,15 @@ class DeltaRule(Primitive):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):
             return provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
-        coherent = q is k or not provenance.odd_product(s["q"], s["k"])
+        pq, pk = (provenance.without_sources(s[slot], sweep.out.pretrained) for slot in ("q", "k"))
+        coherent = q is k or not provenance.odd_product(pq, pk)
         if q is k:
             reason = "an operand with itself"
         elif coherent:
-            shared = [key for key in provenance.shared_sources(s["q"], s["k"]) if not key.endswith(provenance.OWN)]
+            shared = [key for key in provenance.shared_sources(pq, pk) if not key.endswith(provenance.OWN)]
             reason = "q and k share " + (", ".join(shared) if shared else "no random source (deterministic)")
         else:
-            reason = "odd under " + ", ".join(provenance.odd_sources(s["q"], s["k"]))
+            reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason,
                                                              q is k))
         return provenance.par_mul(s["v"], gates)           # the scores' LLN limit is deterministic

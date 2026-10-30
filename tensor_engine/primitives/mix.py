@@ -216,12 +216,13 @@ class Mix(Primitive):
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
         if provenance.grows(op.attrs["over"]):
-            coherent = not provenance.odd_product(xs[0], xs[1])
+            pw, pv = (provenance.without_sources(x, sweep.out.pretrained) for x in xs)
+            coherent = not provenance.odd_product(pw, pv)
             if coherent:
-                shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
+                shared = [k for k in provenance.shared_sources(pw, pv) if not k.endswith(provenance.OWN)]
                 reason = "weights and values share " + (", ".join(shared) if shared else "no random source")
             else:
-                reason = "odd under " + ", ".join(provenance.odd_sources(xs[0], xs[1]))
+                reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
                                                                  reason))
         return out

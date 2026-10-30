@@ -41,7 +41,6 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
-    sums_operands = True
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
@@ -168,7 +167,8 @@ class Residual(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence(((0, 1),))   # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
+        # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
+        return Dependence(((0, 1),), sum=True)
 
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier

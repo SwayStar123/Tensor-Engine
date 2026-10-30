@@ -117,11 +117,8 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     from tensor_engine.errors import DerivationError
 
     def tied_graph(random_queries):
-        g = attnres_graph()
+        g = attnres_graph(zero_init=not random_queries)
         g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
-        for op in g.ops if random_queries else ():
-            if op.kind == "depth_read":
-                op.param.zero_init = False          # a random query: the read is bounded by its sources
         return g
     with pytest.raises(DerivationError, match=r"^read_attn0: depth_read reads the entries of stack over its stream's "
                                               r"layers as independent at init, but every layer writes 'W_down0', "):

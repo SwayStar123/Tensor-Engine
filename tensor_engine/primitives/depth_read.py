@@ -177,10 +177,9 @@ class DepthRead(Primitive):
 
     def dependence(self, op):
         # claims.depthmix_mean's uncorrelated sources (UNCORRELATED states a hypothesis, not a structural dependence):
-        # the stack's entries over the layers and the partial sum; the mean's exponent at uniform weights (a zero
-        # query) only, a random one reads the convex bound
-        uniform = op.param.zero_init and not op.param.pretrained
-        return Dependence(((0, 1),) if _partial(op) else (), layers=(0,), averaged=sources(op) if uniform else None)
+        # the stack's entries over the layers and the partial sum, averaged at a zero query (a random one reads the
+        # convex bound)
+        return Dependence(((0, 1),) if _partial(op) else (), layers=(0,), averaged=sources(op), weights=op.param.name)
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def forward_zero(self, op, z, pz):
@@ -193,7 +192,7 @@ class DepthRead(Primitive):
         return any(d) or (dp and not all(z1))
 
     def init_parity(self, op, xs, sweep):
-        if op.param.zero_init:              # uniform weights: a fixed linear combination of the sources
+        if op.param.name in sweep.out.zero:     # uniform weights: a fixed linear combination of the sources
             out = xs[0]
             for x in xs[1:]:
                 out = provenance.par_merge(out, x)
@@ -345,12 +344,14 @@ def depth_read(stack, query, partial=None, eps: float = KEY_EPS):
 
 # ----- the conformance case (shared by depth_stack, depth_push and depth_read) ------------------------------------------
 
-def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono | None = ONE) -> Graph:
+def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono | None = ONE,
+                  zero_init: bool = True) -> Graph:
     """A small Block AttnRes decoder: a depth stack started by the token embedding, blocks of ``layers`` layers (each
     an attention and an MLP sublayer, each sublayer reading the stack and the block's partial sum through its own
     depth_read, pre-norm), the block's sum pushed, a final read before the output norm (as Kimi K3). Width grows
     d_model, heads and d_ff; ``depth`` (default ``Mono.of(depth=1)``) the number of blocks. ``branch_scale``: a fixed
-    multiplier on every sublayer's output (ONE: none, as K3), or None for an engine-derived one."""
+    multiplier on every sublayer's output (ONE: none, as K3), or None for an engine-derived one. ``zero_init``: the
+    reads' queries start at zero (uniform weights, as AttnRes; False: random, a convex bound)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim, d_ff = g.dim("heads", width=1), g.dim("head_dim"), g.dim("d_ff", width=1)
@@ -362,7 +363,7 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
 
     partial = None
     for i in range(layers):
-        a = g.norm(g.depth_read(stack, f"read_attn{i}", partial=partial), f"ln_attn{i}")
+        a = g.norm(g.depth_read(stack, f"read_attn{i}", partial=partial, zero_init=zero_init), f"ln_attn{i}")
         q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}{i}") for c in "qkv")
         q = g.norm(q, f"q_norm{i}", over=(head_dim,), gain_dims=(head_dim,))
         k = g.norm(k, f"k_norm{i}", over=(head_dim,), gain_dims=(head_dim,))
@@ -370,11 +371,11 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
         o = g.attend(g.softmax(scores, f"probs{i}"), v, f"attn{i}")
         y = branch(g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"scale_attn{i}")
         partial = y if partial is None else g.add(partial, y, f"sum_attn{i}")
-        m = g.norm(g.depth_read(stack, f"read_mlp{i}", partial=partial), f"ln_mlp{i}")
+        m = g.norm(g.depth_read(stack, f"read_mlp{i}", partial=partial, zero_init=zero_init), f"ln_mlp{i}")
         u = g.act(g.linear(m, d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
         partial = g.add(partial, branch(g.linear(u, d, f"W_down{i}"), f"scale_mlp{i}"), f"sum_mlp{i}")
     stack = g.depth_push(stack, partial, "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=zero_init), "ln_f"), vocab, "unembed"))
     return g
 
 
