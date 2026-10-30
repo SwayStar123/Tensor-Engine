@@ -825,13 +825,15 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`TailUI (p+1)`; `degree_transfer`, `degree_upgrade` with the converse, so the hypothesis cannot be dropped); TailUI
   is automatic for p ≤ 1 and, for rank-stable programs, at every order (`stable_master_degree`); `mlp_t_steps_degree`;
   Adam: `adam_net_avg_degree` (⇔ TailUI); every degree under Reg for h1_t, act(h1_t), v_t, δh2_t and h2_0 with no
-  pivot hypothesis, and for h2_t (t ≥ 1) under nonzero transposed pivots (`adam_net_avg_all_degrees`, network law
+  pivot hypothesis (`adam_init_gvars_tailui` for the first G-vars), and for h2_t (t ≥ 1) under nonzero transposed
+  pivots, including the whole class of `adam_transposed_pivots` (`adam_net_avg_all_degrees`, network law
   `adam_net_avg_all_degrees_network_law`). Muon already covered every degree. Open: pivot-free h2_t (mean-square closeness
-  to the frozen program does not transfer TailUI). `tailui_algebra` proves closure under uniformly bounded random
-  scalars, fixed-threshold scalars with vanishing exceptional probability and fixed finite sums; the loss-scalar premise is
-  `adam_loss_scalar_bound`. The missing lemma is `adam_fwd_gvar_mom`: the 2r-th empirical moment of the forward G-var
-  W_0 x1_t/√n bounded in probability with no bound on the inverse pivots of the transposed uses (a finite-width Stein /
-  CLT-rate bound).
+  to the frozen program does not transfer TailUI); Reg bounds act, so relu / SiLU / GELU are outside regardless and the
+  open part is a bounded act that is non-injective or has act' zeros. `tailui_algebra` proves closure under uniformly
+  bounded random scalars, fixed-threshold scalars with vanishing exceptional probability and fixed finite sums; the
+  loss-scalar premise is `adam_loss_scalar_bound`. The missing lemma is `adam_fwd_gvar_mom` (proposed name, not a
+  declaration): the 2r-th empirical moment of the forward G-var W_0 x1_t/√n bounded in probability with no bound on
+  the inverse pivots of the transposed uses (a finite-width Stein / CLT-rate bound).
 
 ## L4 — non-smooth activations (relu; `claims/nonsmooth.py`)
 - [x] No atoms by Fubini over one Gaussian coordinate: a G-var with a nonzero limit pivot is affine in its own ξ_j, so
@@ -862,23 +864,28 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `training_noatom_sgd_sharp`; that a continuous loss produces it is Monte Carlo only)
 - [x] Round 4, Adam with relu on the n×n MLP (`claims/adam_relu.py`): consistent limit outer functions without
   boundedness of act (`adam_relu_outer_pair`); no atom of h2* at 0 (nonzero pivots) for ℓ'
-  Lipschitz and never 0, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0 (`adam_relu_null_h2`); executed outputs and degree-1
+  Lipschitz and nonzero at the limit outputs (implied by never 0), η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0
+  (`adam_relu_null_h2`); executed outputs and degree-1
   averages converge assuming the limit P(h1*_r = 0) = 0 (`adam_relu_t_steps_limit`; proved satisfiable only for
   β1 = 0); β1 = 0 with that hypothesis proved (`adam_relu_t_steps_limit_beta0`), and with the logistic loss nothing
   beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: kink-aware closeness, since
   folded into the act-generic limit `adam_mlp_pw_limit` (no pivot hypothesis, act' any Lipschitz piecewise expression). Caveat: the Lean run uses hand-coded
   gradients and relu'(0) = 0 (torch's convention); the link to autograd at the kink is a numerical test
-- [x] Round 5, Adam with relu WITH MOMENTUM (`claims/adam_relu.py`): the h1* no-atom hypothesis is proved for every
-  0 ≤ β1 < 1 (`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` holds with only ℓ' Lipschitz and never 0, η ≠ 0,
-  0 ≤ β1 < 1, 0 < β2 < 1, ε > 0, and `adam_relu_logistic` with the logistic loss for any β1 (the shipped (0.9, 0.999)
-  included). Proof (`Proofs/AdamRelu/MomZero.lean`, `NullMom.lean`, `Momentum.lean`): with r the last active step ≤ s, the
-  first-layer gradient history is FROZEN after r (g_<r, d1_r, 0, ..., 0), so h1_(s+1) = h1_r − η Σ_(k∈[r,s]) (Adam step of the
-  frozen history); moving only the fresh coordinate ξ_(bI r) of the transposed use at step r makes d1_r affine with the
-  (nonzero) round-4 pivot; the frozen EMA moments have a closed form, each summand is real-analytic in the newest entry
-  (√ written as exp(log/2), ε outside the root) and the values at a = ±1 differ, so the zero set is codiscrete, hence null
-  (V = 0: strictly increasing); Fubini and a finite union. Numerically (limit row map, β1 = 0.9): 4-9% of inactive rows
-  still move each step, the case the β1 = 0 proof could not cover. Not covered: ε → 0, β1 = 1, batches > 1, the link to
-  autograd at the kink, the initial-weight law
+- [x] Round 5, Adam with relu WITH MOMENTUM (`claims/adam_relu.py`): the h1* no-atom hypothesis is proved for every 0 ≤
+  β1 < 1 (`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` holds with only ℓ' Lipschitz and nonzero at the
+  limit outputs, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0, and `adam_relu_logistic` with the logistic loss for any β1 (the
+  shipped (0.9, 0.999) included); `adam_relu_squared` is the squared loss with a nonzero target at T = 1 (f*_0 = 0, so
+  ℓ'(f*_0) = −y ≠ 0; for T ≥ 2 the later outputs would have to avoid y). Proof (`Proofs/AdamRelu/MomZero.lean`,
+  `NullMom.lean`, `Momentum.lean`): with r the last active step ≤ s, the first-layer gradient history is FROZEN after r
+  (g_<r, d1_r, 0, ..., 0), so h1_(s+1) = h1_r − η Σ_(k∈[r,s]) (Adam step of the frozen history); moving only the fresh
+  coordinate ξ_(bI r) of the transposed use at step r makes d1_r affine with the (nonzero) round-4 pivot; the frozen EMA
+  moments have a closed form, each summand is real-analytic in the newest entry (√ written as exp(log/2), ε outside the
+  root) and the values at a = ±1 differ, so the zero set is codiscrete, hence null (V = 0: strictly increasing); Fubini
+  and a finite union. Numerically (limit row map, β1 = 0.9): 4-9% of inactive rows still move each step, the case the β1
+  = 0 proof could not cover. Network law: `adam_relu_t_steps_network_law`; batches: disjoint supports (L4 — Adam on n×n
+  matrices, below); ε = 0 at a degenerate gradient: a witness without a limit (`adam_eps0_degenerate_no_limit`, below).
+  Not covered: β1 = 1, ε = 0 for relu (`adam_eps0_one_step_limit` needs act to vanish only on a null set), the link to
+  autograd at the kink
 - [x] The iid-Gaussian network initial-weight law and convergence transport for finite-step SGD
 
 ## L4 — Adam on n×n matrices (TP IVb; `claims/adam_limit.py`)
@@ -891,9 +898,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   rank hypothesis (frozen ideal program); the executed output and every degree-1 average of the network's trained
   quantities (h1, act(h1), h2, v, δh2) converge; tanh + logistic for every η, β1 (`adam_mlp_tanh_logistic`). Structure:
   the transposed pivots are nonzero (δh2*_t L²-independent) for η ≠ 0, act injective, act' never 0 and not constant,
-  ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`). ε = 0 at a degenerate limit gradient has no limit
-  (`adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`: tanh, squared loss, T = 1, no limit while every ε > 0 gives 0;
-  at each width the test average is continuous as ε → 0⁺, so the two limits do not commute)
+  ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`). ε = 0: the first step is exactly the sign update
+  (`adam_eps0_sign_step`). A single witness at a degenerate limit gradient has no limit
+  (`adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`: tanh, ℓ' = id with target 0, T = 1, no limit while every
+  ε > 0 gives 0; at each width the test average is continuous as ε → 0⁺, so there the two limits do not commute; ℓ' ≡ 0
+  converges). At T = 1 the limit exists when ℓ'(0) ≠ 0 and act, act' vanish only on null sets (the sign update is a
+  piecewise program with three moments, `netsorPW_master_frozen`; `adam_eps0_one_step_limit`, network law included)
 - [x] Round 4, batch B > 1 (`claims/adam_batch.py`): x ↦ ⟨v, act(W act(U x)/√n)⟩/n with U : n×d, batch-mean loss:
   gradients (`adam_batch_gradient`), exact executed program (`adam_batch_executed`), consistent limit outer functions of
   the batch-mean gradient history, and the limit of outputs and degree-1 trained averages for EVERY batch under
@@ -918,11 +928,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
 - [ ] Relu batch Adam (`adam_batch_relu_*`), partial (disjoint supports only): `adam_batch_relu_limit` keeps the no-atom hypothesis `NullTop`;
   `adam_batch_relu_null_top` discharges it for nonzero inputs with pairwise disjoint supports (a proof device, forces
-  B ≤ d; witness `adam_batch_relu_witness`, one-hot), giving `adam_batch_relu_limit_disjoint` and the network law.
-  Not covered: `NullTop` for overlapping, repeated or cancelling batches (the device fails; counter-direction
-  x_b = (1, 1), w ∝ (1, −1)), T = 1 for any inputs
+  B ≤ d; witness `adam_batch_relu_witness`, one-hot), giving `adam_batch_relu_limit_disjoint` and the network laws
+  (`adam_batch_relu_network_law`, `adam_batch_relu_limit_network_law` for the `NullTop`-conditional form). ℓ' ≠ 0 is
+  needed only at the limit outputs. Not covered: `NullTop` for overlapping, repeated or cancelling batches (the device
+  fails; counter-direction x_b = (1, 1), w ∝ (1, −1)), including T = 1 for any nonzero inputs (missing
+  `adam_batch_null_h2_one`, proposed: no atom of h2*_(1,b) when the readout coordinate enters nonlinearly)
 - [x] iid-network-law corollary (`adam_mlp_t_steps_network_law`, `adam_batch_network_law`; shared transport `netLaw_tendsto_cols` / `netLawD_tendsto`)
-- Open: the ε = 0 limit at ℓ'(f*_0) ≠ 0 (an a.e. outer LLN for the 0-homogeneous Q = m̂/√v̂ is missing); that the limit moves
+- Open: the ε = 0 limit for T ≥ 2 (an a.e. outer LLN for the 0-homogeneous Q = m̂/√v̂ is missing); that the limit moves
   (checked numerically)
 
 ## L4 — Muon (`claims/muon_limit.py`)
@@ -933,9 +945,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   condition (frozen route: Muon's core is continuous in the moments, `Muon/Cont.lean`, so the program is mean-square
   stable at the limit moments). Trained averages of h1, h2, v (`muon_mlp_trained_averages`). The pivot route stays as
   `muon_mlp_t_steps_pivots` (round 2's act conditions, η ≠ 0, μ ≠ −1: τ*_w > 0, every-degree averages). ε0 = 0 without
-  τ*_w > 0: no limit and the limit program does not determine the executed limit (one-step witness, act = id, squared
-  loss: `muon_eps0_one_step`, `muon_eps0_degenerate_no_limit`, `muon_tau_alternative_needed`,
-  `muon_eps0_degenerate_undetermined`); τ*_w > 0 is sufficient, not necessary. Matches the
+  τ*_w > 0 can fail: a one-step witness (act = id, squared loss, target 0) has no limit and the limit program does not
+  determine the executed limit (`muon_eps0_one_step`, `muon_eps0_degenerate_no_limit`, `muon_tau_alternative_needed`,
+  `muon_eps0_degenerate_undetermined`); the boundary is not characterised (τ*_w > 0 sufficient, not necessary). Matches the
   engine's Muon μP exponents (lr and ε width-independent in the multiplier-free gauge). Caveat: the band [0.68, 1.21]
   needs each normalised singular value ≥ 0.0028; at step 1 of the test configuration the second is 0.0084, and
   aligned gradients or longer horizons can leave a direction below the band (engine finding 2)
@@ -983,8 +995,9 @@ network form is restated for every MLP instance, batch programs included (`*_net
   FwdFresh / BwdFresh, sufficient pivot-like conditions on the limit Cholesky factor (`batch_relu_kinks_ok`,
   `batch_relu_mlp_t_steps_fresh`, `batch_relu_trained_averages_fresh`, `batch_relu_network_law_fresh`), and at T = 1 iff
   every input is nonzero (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law); a zero input with T ≥ 1
-  breaks the syntactic hypothesis. Witnesses: B = 1 at every T, B = 2 at T = 1 (`batch_relu_fresh_witness`). Open: B ≥ 2
-  with T ≥ 2, and T ≥ 2 without freshness (cancelling histories). The step is torch's relu'(0) = 0
+  breaks the syntactic hypothesis. Witnesses: B = 1 at every T, B = 2 at T = 1 and B = 2 with orthogonal inputs at T = 2,
+  where freshness is new (`wit2Cfg`, `batch_relu_fresh_witness`). Open: non-orthogonal B ≥ 2 with T ≥ 2 (first gap
+  `zG_update_later`, proposed), and T ≥ 2 without freshness (cancelling histories). The step is torch's relu'(0) = 0
 - [x] RMSNorm / L2 norm (`claims/norm_limit.py`): pre-norm MLP x ↦ ⟨v, act(W x1/√n)⟩/n, x1 = γ a/sqrt(ms(a) + ε)
   (executed `Ops.rmsnormGain`, fixed scalar γ), T μP SGD steps: exact executed program and gradients through the norm
   (`norm_mlp_t_steps_executed`, `norm_mlp_gradient_is_derivative`), limit with no pivots (`norm_mlp_t_steps_limit`);
@@ -1006,8 +1019,9 @@ network form is restated for every MLP instance, batch programs included (`*_net
   law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
   ε_norm = 0 (the executed network at eps 0): through clipped programs equal to it where every μ_t ≥ δ, a δ-uniform
   moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law); act bounded away from 0
-  on a half-line is a proof device for that floor. Relu (trained gain, ε_norm ≥ 0, ℓ' never 0): the no-atom hypothesis
-  is proved for every program scale (`norm_mlp_adam_relu_null_top`), so `norm_mlp_adam_relu_limit`,
+  on a half-line is a proof device for that floor. Relu (trained or gain-only gain, η ≠ 0 or η_G ≠ 0, ε_norm ≥ 0, ℓ'
+  nonzero at the limit outputs): the no-atom hypothesis is proved for every program scale
+  (`norm_mlp_adam_relu_null_top`), so `norm_mlp_adam_relu_limit`,
   `norm_mlp_adam_relu_eps0_limit` and their network laws hold. Not covered: batch > 1
 - [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
   not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded

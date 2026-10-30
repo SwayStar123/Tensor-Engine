@@ -1,14 +1,12 @@
 # Done
-- **Task 32: Tensor Programs part 2 (2026-10-30).** Batch ReLU SGD: `KinksOK` discharged under nonzero inputs and
-  freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`batch_relu_kinks_ok_one_step`), with limits, trained
-  averages and network laws for both (`_fresh`, `_one_step`) and witnesses (`batch_relu_fresh_witness`: B = 1 at
-  every T, B = 2 at T = 1). Adam: every degree under `Reg` except h2_t, which needs the transposed pivots (`adam_net_avg_all_degrees`, network law). ε = 0
-  at a degenerate limit gradient: Muon and Adam have no limit (`muon_eps0_degenerate_no_limit`,
-  `adam_eps0_degenerate_no_limit`), Muon's limit is not a function of the limit program
-  (`muon_eps0_degenerate_undetermined`). Act-generic batch Adam and NormAdam limits (no bounded act); relu Adam on
-  the same seam: batch under disjoint nonzero input supports (`adam_batch_relu_limit_disjoint`) and NormAdam with a
-  trained gain for ε_norm ≥ 0 (`norm_mlp_adam_relu_eps0_limit`), with network laws and CPU concentration checks of the
-  shipped optimizer. Findings 2026-10-30.
+- **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
+  freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
+  freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:
+  every degree under `Reg` except h2_t, which takes transposed pivots (`adam_net_avg_all_degrees`, class-level). ε = 0:
+  one-witness counterexamples (`muon_eps0_degenerate_no_limit`, `adam_eps0_degenerate_no_limit`), a T = 1 Adam limit
+  when ℓ'(0) ≠ 0 (`adam_eps0_one_step_limit`). Act-generic batch Adam / NormAdam limits (no bounded act); relu on that
+  seam, ℓ' ≠ 0 only at the limit outputs (`adam_relu_squared`): batch under disjoint supports
+  (`adam_batch_relu_limit_disjoint`), NormAdam with a trained or gain-only gain (`norm_mlp_adam_relu_eps0_limit`).
 - **Task 12: Tensor Programs Master Theorem items (2026-10-25/29).** Every Adam limit without pivot or rank hypotheses
   (ε > 0): the executed program is compared with the frozen ideal program, which reads the limit moments and is
   moment-free (`GenX.phiFrozen`, `Degenerate/FrozenRows.lean`): MLP, batch (any inputs, cancelling classes included),

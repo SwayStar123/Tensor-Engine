@@ -3,69 +3,70 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — At a nonzero limit gradient the first Adam step has a limit even at ε = 0
+
+At T = 1 and ε = 0 Adam's step is the sign update, and sign(δh2_i x1_j) = sign δh2_i · sign x1_j factorises the W
+term, so the executed network is a piecewise program with sign nonlinearities and three moments. If ℓ'(0) ≠ 0 (so
+ℓ'(f*_0) ≠ 0, since f*_0 = 0) and act, act' vanish only on null sets, no kink has an atom and the limit exists
+(`adam_eps0_one_step_limit`, network law included): tanh with the logistic loss has one, tanh with ℓ' = id
+(ℓ'(0) = 0) has none (`adam_eps0_degenerate_no_limit`). At T = 1 it is the vanishing of ℓ'(f*_0), not ε's width
+scaling, that decides whether the ε = 0 limit exists. T ≥ 2 is open (an a.e. `Outer.outer_lln`).
+
 ## 2026-10-30 — Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches
 
 The act-generic Adam limits (batch, NormAdam) need act' bounded and Lipschitz (or a piecewise expression with no atom
-along the limit rows, `KinkFree`), not act bounded. For relu, `KinkFree` is `NullTop` (no atom of h1*_(r,b), h2*_(t,b)
-at 0), proved for the single-input MLP, for NormAdam with a trained gain at every program scale (ε_norm ≥ 0, ℓ' never
-0) and for batches with nonzero inputs of pairwise disjoint supports (`adam_batch_relu_null_top`). Disjointness is a
-proof device: with overlapping supports the same-coordinate separation fails (counter-direction x_b = (1, 1),
-w ∝ (1, −1)), and `NullTop` there is open, as is what the limit does at an atom (zero input). Shipped-optimizer checks:
-the relu outputs fall with the width across seeds and approach the frozen-program Monte Carlo limit for the one-hot batch and for NormAdam.
+along the limit rows, `KinkFree`), not act bounded. For relu, `KinkFree` is `NullTop` (no atom of h1*, h2* at 0): proved
+for the single-input MLP, for NormAdam with a trained or gain-only gain at every program scale, and for batches with
+nonzero inputs of pairwise disjoint supports (`adam_batch_relu_null_top`), with ℓ' ≠ 0 needed only at the limit
+outputs (squared loss, nonzero target, T = 1: `adam_relu_squared`). Disjointness is a proof device (overlap fails the
+same-coordinate separation), so `NullTop` for overlapping supports is open (todo P0.4). Shipped-optimizer relu outputs
+fall with width and approach the frozen-program Monte Carlo limit.
 
 ## 2026-10-30 — A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction
 
-`KinksOK` asks for no atom at 0 of every kink argument h1_s, h2_r in the limit. A zero input puts that atom under the
-coefficient ⟨x_b, x_s⟩ = 0, so for T ≥ 1 the hypothesis is false there: a statement about the syntactic hypothesis,
-the limit itself is expected to exist and is not proved (`batch_relu_kinks_ok`). At T = 1, KinksOK holds iff every
-input is nonzero: repeats, dependent inputs, conflicting labels and vanishing ℓ' do not matter
-(`batch_relu_kinks_ok_one_step`), so the T = 1 limits, trained averages and network law need nothing else. For T ≥ 2
-the proved sufficient condition is nonzero inputs plus FwdFresh and BwdFresh, pivot-like conditions on the limit
-Cholesky factor (not claimed necessary: in one numerical example with FwdFresh false the kink mass still shrinks). It is
-witnessed for B = 1 at every T, because the B = 1 batch layout is round 3's single-input program (`cfg1_fresh`), and
-for B = 2 at T = 1 only, where it is not needed (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness, and a
-freshness-free statement for T ≥ 2 (cancelling histories such as a repeated input with conflicting labels fail
-freshness). The earlier gap, a no-atom proof for the second and later forward uses of a step, is this freshness
-condition.
+A zero input puts the atom of h1_s at 0 under the coefficient ⟨x_b, x_s⟩ = 0, so `KinksOK` is false for T ≥ 1 there
+(the syntactic hypothesis; the limit itself is expected to exist, not proved). At T = 1 `KinksOK` holds iff every
+input is nonzero (`batch_relu_kinks_ok_one_step`); for T ≥ 2 nonzero inputs plus FwdFresh and BwdFresh, pivot-like
+conditions on the limit Cholesky factor, suffice and are not claimed necessary (`batch_relu_kinks_ok`). Freshness is
+witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`); non-orthogonal
+B ≥ 2 with T ≥ 2 and a freshness-free T ≥ 2 statement are open (todo P0.4).
 
-## 2026-10-30 — Limits at zero ε fail at a degenerate limit gradient: Muon has none, Adam's ε and width limits do not commute
+## 2026-10-30 — Limits at zero ε can fail at a degenerate limit gradient: a Muon and an Adam witness
 
-Refines 2026-10-29 'Muon limits need no pivot condition'. One step, μ = 0, act = id, η = 0, ε0 = 0, squared loss
-with target 0, so f*_0 = 0 and every limit gradient vanishes (τ*_0 = 0). The executed Muon output is
-f_0 − λ s_ks sign(f_0) √(VH) exactly (`muon_eps0_one_step`): it moves by |λ| s_ks along the sign of f_0's
-fluctuation, odd under v ↦ −v, so it has no limit in probability while every ε0 > 0 gives 0
-(`muon_eps0_degenerate_no_limit`; the numerical sign persistence of that entry is now a theorem for this witness). The
-limit program does not determine the executed limit: ℓ' = |·| and −|·| give limits ∓λ s_ks while the limit rows and
-moments are those of the squared loss, since every read of ℓ' is at f*_0 = 0 (`muon_eps0_degenerate_undetermined`).
-τ*_w > 0 is sufficient and not necessary (ℓ' ≡ 0 converges). Adam, tanh and squared loss, T = 1: at ε = 0 the update is
-the sign step, so the average of (v_0 − v_1) tanh(h2_0) is η sign(f_0)·L0 with L0 > 0 and has no limit, though every
-ε > 0 gives 0 and, at every fixed width, the average is continuous as ε → 0⁺ (`adam_eps0_degenerate_no_limit`,
-`adam_eps0_network_law`, `eps0Avg_tendsto`). So ε → 0 and n → ∞ do not commute at a degenerate limit gradient. The
-positive case (ℓ'(f*_0) ≠ 0) is open.
+Refines 2026-10-29 'Muon limits need no pivot condition'. Witness: one step, μ = 0, act = id, η = 0, ε0 = 0, squared
+loss with target 0, so f*_0 = 0 and τ*_0 = 0. The executed Muon output is f_0 − λ s_ks sign(f_0) √(VH)
+(`muon_eps0_one_step`), odd under v ↦ −v, so it has no limit in probability while every ε0 > 0 gives 0
+(`muon_eps0_degenerate_no_limit`); the limit program does not determine the executed limit, ℓ' = |·| and −|·| give
+∓λ s_ks with the same rows and moments (`muon_eps0_degenerate_undetermined`). Adam, tanh, same loss, T = 1: at ε = 0
+the average of (v_0 − v_1) tanh(h2_0) is η sign(f_0)·L0 with L0 > 0 and has no limit, though every ε > 0 gives 0 and at
+each width the average is continuous as ε → 0⁺ (`adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`,
+`eps0Avg_tendsto`): ε → 0 and n → ∞ do not commute there. Single witnesses; the boundary is not characterised (ℓ' ≡ 0
+converges, τ*_w > 0 is sufficient and not necessary).
 
 ## 2026-10-30 — Adam degree-p tests: only h2_t needs structure; δh2_t is dominated
 
-Degree-p limits of the executed Adam network need empirical uniform integrability of the (p+1)-th powers of the
-selected quantities (`adam_net_avg_degree`, an equivalence). It holds at every degree under `Reg`, with no pivot
-hypothesis, for h1_t, act(h1_t), v_t, δh2_t and h2_0. Only h2_t (t ≥ 1) uses the transposed pivots
-(`adam_net_avg_all_degrees`, network law `adam_net_avg_all_degrees_network_law`; injective act, act' ≠ 0, so relu, SiLU
-and GELU are excluded). Pivot-free h2_t is open; the missing lemma `adam_fwd_gvar_mom` bounds in probability the 2r-th
-empirical moment of the forward G-var W_0 x1_t/√n without inverse pivot bounds (a finite-width Stein / CLT-rate
-statement). This narrows the parked TailUI item (todo P0.4) from h2_t and δh2_t to h2_t.
+Degree-p limits of the executed Adam network are equivalent to empirical uniform integrability of the (p+1)-th powers
+(`adam_net_avg_degree`). Under `Reg` it holds at every degree with no pivot hypothesis for h1_t, act(h1_t), v_t, δh2_t
+and h2_0; h2_t (t ≥ 1) needs the transposed pivots, which the class of `adam_transposed_pivots` (injective act,
+act' ≠ 0 and not constant, ℓ' never 0) meets (`adam_net_avg_all_degrees`, network law). `Reg` bounds act, so relu, SiLU
+and GELU are outside regardless; a pivot-free h2_t would add only bounded non-injective act or act' with zeros, and
+needs the proposed lemma `adam_fwd_gvar_mom` (todo P0.4). This narrows the parked TailUI item from h2_t and δh2_t to
+h2_t.
 
 ## 2026-10-29 — Muon limits need no pivot condition; with a vanishing gradient Gram, ε0 concentrates the output only slowly
 
 The frozen route carries over to Muon: its Newton–Schulz core is continuous in the moments where the normaliser is
-(`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their
-outputs and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under
-act, act', ℓ' Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
-`muon_mlp_trained_averages`). The alternative is needed: with squared loss and target 0, τ*_0 = 0 and at ε0 = 0 the
-shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms not shrinking from n = 256 to 1024). ε0 > 0 is
-a limit statement only: Newton–Schulz amplifies small singular values up to a^ks ≈ 485× before ε0/√n dominates, so
-f_1 ≈ ±0.16 at ε0 = 0.05 and ±0.2 at ε0 = 1 still at n = 4096; only ε0 = 30 concentrates at these widths
-(`test_tau_condition_is_needed_at_eps0_zero`). Heuristic reading: concentration needs ε0/√n above the scale of the
-gradient's fluctuation, so at a degenerate limit gradient the shipped ε0 does not make finite-width Muon
-deterministic.
+(`Muon/Cont.lean`), so the batch and B = 1 Muon programs are mean-square stable at their limit moments and their outputs
+and trained averages converge for any inputs (rank, B > d, repeats, non-injective act such as silu) under act, act', ℓ'
+Lipschitz, act' bounded and ε0 > 0 or τ*_w > 0 (`muon_batch_limit`, `muon_mlp_t_steps_limit`,
+`muon_mlp_trained_averages`). The alternative cannot be dropped in general: with squared loss and target 0, τ*_0 = 0 and
+at ε0 = 0 the shipped run's f_1 keeps a random sign across seeds (|f_1| > 0.1, rms 0.28 → 0.31 from n = 128 to 1024 at
+the proved witness μ = 0, act = id, η = 0). ε0 > 0 is a limit statement only: Newton–Schulz amplifies small singular
+values up to a^ks ≈ 485× before ε0/√n dominates, so f_1 ≈ ±0.16 at ε0 = 0.05 and ±0.2 at ε0 = 1 still at n = 4096; only
+ε0 = 1000 concentrates at these widths (rms f_1 0.063 → 0.029 from n = 128 to 1024; ε0 = 30 and 100 are partly
+saturated, 300 sits at a cancellation; `test_tau_condition_is_needed_at_eps0_zero`). Heuristic reading: concentration
+needs ε0/√n above the scale of the gradient's fluctuation, so at a degenerate limit gradient the shipped ε0 does not
+make finite-width Muon deterministic.
 
 ## 2026-10-29 — Adam limits need no rank stability: compare with the frozen ideal program
 

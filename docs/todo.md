@@ -145,45 +145,71 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      on a half-line, `norm_mlp_adam_eps0_limit`) and attention (every S, d, T, Lipschitz
      loss, row averages; `attention_adam_limit`, `attention_adam_avg_limit`);
    - Muon limits need no pivot or input condition either (frozen route; act, act', ℓ' Lipschitz, act' bounded,
-     ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. ε0 = 0 without τ*_w > 0 is settled negatively
-     (one-step witness, act = id, squared loss): no limit (`muon_eps0_degenerate_no_limit`,
-     network law `muon_eps0_network_law`, `muon_tau_alternative_needed`) and the limit program does not determine the executed limit
-     (`muon_eps0_degenerate_undetermined`). τ*_w > 0 is sufficient, not necessary (ℓ' ≡ 0 converges);
-   - Adam ε → 0: ε > 0 is needed at a degenerate limit gradient (`adam_eps0_degenerate_no_limit`, network law
-     `adam_eps0_network_law`: tanh, squared loss, T = 1; no limit at ε = 0 though every ε > 0 gives 0). Open: the ε = 0
-     limit at ℓ'(f*_0) ≠ 0 (Reg without ε > 0, act, act' atomless). Missing: an a.e. version of `Outer.outer_lln` /
-     `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0; t = 1 only
-     via `netsorPW_master_frozen`;
+     ε0 > 0 or τ*_w > 0), batch and B = 1, trained averages included. ε0 = 0 without τ*_w > 0 can fail: a single
+     one-step witness (act = id, squared loss, target 0) has no limit (`muon_eps0_degenerate_no_limit`, network law
+     `muon_eps0_network_law`, `muon_tau_alternative_needed`), and there the limit program does not determine the
+     executed limit (`muon_eps0_degenerate_undetermined`). The boundary is not characterised: τ*_w > 0 is sufficient,
+     not necessary (ℓ' ≡ 0 converges);
+   - Adam ε → 0: ε > 0 cannot be dropped in general (one witness: tanh, squared loss with target 0, T = 1; no limit at
+     ε = 0 though every ε > 0 gives 0; `adam_eps0_degenerate_no_limit`, `adam_eps0_network_law`; ℓ' ≡ 0 converges).
+     Done: at T = 1 and ε = 0 the limit exists when ℓ'(0) ≠ 0 and act, act' vanish only on null sets (the sign update is
+     a piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
+     Open: T ≥ 2 (Adam's m̂/√v̂ of a longer history is not of product form). Missing: an a.e. version of
+     `Outer.outer_lln` / `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with
+     (ρ⊗ρ){a⊙b = 0} = 0;
    - batch pivots, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
      zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
      the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
      ReLU batches: no pivot condition (`batch_relu_mlp_t_steps`, piecewise frozen route). `KinksOK` is discharged
      under nonzero inputs plus FwdFresh and BwdFresh, pivot-like conditions on the limit Cholesky factor, sufficient
-     only (`batch_relu_kinks_ok`, `batch_relu_mlp_t_steps_fresh`, `batch_relu_network_law_fresh`). At T = 1 it holds
-     iff every input is nonzero, no freshness (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law); a
-     zero input with T ≥ 1 breaks the syntactic hypothesis only. Freshness is witnessed for B = 1 at every T and for
-     B = 2 at T = 1, where it is not needed (`batch_relu_fresh_witness`). Open: a B ≥ 2, T ≥ 2 witness (needs
-     the pivot of a step's second example and the transposed pivots of the last step), and a freshness-free statement
-     for T ≥ 2 (cancelling histories, e.g. a repeated input with conflicting labels, fail freshness);
+     only (`batch_relu_kinks_ok`, `batch_relu_mlp_t_steps_fresh`, `batch_relu_network_law_fresh`); at T = 1 it holds
+     iff every input is nonzero (`batch_relu_kinks_ok_one_step`, `_one_step` limits and network law). Freshness is
+     witnessed for B = 1 at every T, B = 2 at T = 1 (not needed there) and B = 2 orthogonal inputs at T = 2
+     (`wit2Cfg`, `batch_relu_fresh_witness`: the first witness where the `_fresh` limits are new). Open:
+     (i) non-orthogonal B ≥ 2, T ≥ 2 witness, first gap `zG_update_later` (proposed name): moving ξ_j shifts a later
+     same-class G-var z_i by L_ij λ_j L_jj Δ when no direction between j and i reads ξ_j; a two-coordinate direction
+     that moves z_(b1) against z_(b0) so h1_2 stays fixed needs it (cholL(f3, f3) ≠ 0);
+     (ii) freshness-free T ≥ 2, missing `relu_batch_rows_pl` (proposed): ξ ↦ h1F(eg(zE a ξ))(eg(mst a)) s and h2F are
+     continuous, positively 1-homogeneous and piecewise linear on a finite polyhedral fan (moments and ℓ'(m*) are
+     constants), and `relu_batch_rows_not_flat` (proposed): no linear piece of h1_s or h2_s vanishes on a nonempty
+     open cone. The second is the gap: freshness fails exactly when a step cancels (a repeated input with ±labels, or
+     ℓ'_b(f*_(t,b)) = 0), and nothing in the repo excludes an exact cancellation on a cone;
    - Adam + ReLU: the instance act' = step(var 0) of the act-generic limits (MLP, batch, NormAdam; frozen piecewise
      route, no pivots; act unbounded, act' any bounded Lipschitz piecewise expression without atoms, `KinkFree`).
      Done: one input (`adam_relu_t_steps_limit_momentum`); batch Adam under pairwise disjoint nonzero input supports,
-     a proof device (`adam_batch_relu_limit_disjoint`, `NullTop` by relu pivots, one-hot witness) and other batches
-     conditional on `NullTop` (`adam_batch_relu_limit`); NormAdam with a trained gain for ε_norm ≥ 0
-     (`norm_mlp_adam_relu_*`); network laws. Open: `NullTop` for overlapping supports (no atom of h1*_(r,b) at 0 when
-     inputs share a coordinate: the disjointness device fails, counter-direction x_b = (1, 1), w ∝ (1, −1)), the h2
-     FwdFresh port, and no atom of h2*_(t,b) at 0 after one step for any nonzero inputs (an Adam lemma analogous to
-     the private SGD `null_h2_one` of `BatchLimit/ReluOneStep.lean`, absent for Adam);
+     a proof device (`adam_batch_relu_limit_disjoint`, `NullTop` by relu pivots, one-hot witness), other batches
+     conditional on `NullTop` (`adam_batch_relu_limit`, `adam_batch_relu_limit_network_law`); NormAdam with a trained
+     or a gain-only (η = 0, η_G ≠ 0) net for ε_norm ≥ 0 (`norm_mlp_adam_relu_*`); network laws. The devices need ℓ' ≠ 0
+     only at the limit outputs, so the squared loss with a nonzero target meets them at T = 1
+     (`adam_relu_squared`; f*_0 = 0); for T ≥ 2 later outputs would have to avoid the target. Open: dropping ℓ' ≠ 0
+     (first gap: the forward pivot of fI t when ℓ'(f*_(t-1)) = 0); `NullTop` for overlapping supports (the disjointness
+     device fails, counter-direction x_b = (1, 1), w ∝ (1, −1)); batch Adam at T = 1 for any nonzero inputs, missing
+     `adam_batch_null_h2_one` (proposed): P(h2*_(1,b) = 0) = 0. Unlike SGD's private `null_h2_one`, the readout
+     coordinate enters nonlinearly, h2*_(1,b) = ℓ_b + ξ_d GD_b − η ∫ adS₁(ξ_d κ_b) y_b dρ, so it needs Adam-layout ports
+     of `zdot_step0` / `zE_fwd_ind` / `zdot_bwd` and `outer_halfline_analytic` (proposed: x ↦ ∫ adS₁(xκ) y dρ is
+     real-analytic on each open half-line and → 0 at 0). T ≥ 2 additionally needs no atom of h2*_(t,b), where ξ_d enters
+     through v_(t-1) = ξ_d − η Σ adS(…); no lemma identified;
    - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI (degree ≥ 2 tests) for Adam's h2_t. Done: δh2_t and every non-h2 quantity at every
-     degree under `Reg` (`adam_net_avg_all_degrees`, network law `adam_net_avg_all_degrees_network_law`), h2_t (t ≥ 1)
-     under nonzero transposed pivots (`adam_transposed_pivots`; injective act, act' ≠ 0, so not relu / SiLU / GELU).
-     Open: h2_t pivot-free. Missing lemma `adam_fwd_gvar_mom`: the 2r-th empirical moment of the forward G-var
-     W_0 x1_t/√n is bounded in probability without bounding the inverse empirical pivots of the transposed uses, a
-     finite-width Stein / CLT-rate bound (mean-square closeness to the frozen program transfers no higher moment).
-   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and relu done): ε_norm = 0 needs act bounded away from 0
-     on a half-line (a proof device for a δ-uniform moment floor). Open: batch > 1 (a new program, ~2600 + 700 lines;
-     relu with a trained gain: the pivot route fails even with disjoint supports);
+     degree under `Reg`; h2_t (t ≥ 1) under nonzero transposed pivots, and for the whole class of
+     `adam_transposed_pivots` (`adam_net_avg_all_degrees` (3), tanh witness (4), network law
+     `adam_net_avg_all_degrees_network_law`). `Reg` bounds act, so relu, SiLU and GELU are outside regardless; the pivot
+     route covers injective act with act' ≠ 0 (tanh, logistic, erf). Open: h2_t pivot-free, which only adds bounded
+     non-injective act or act' with zeros. Missing lemma `adam_fwd_gvar_mom` (proposed name, not a declaration): the
+     2r-th empirical moment of the forward G-var W_0 x1_t/√n is bounded in probability without bounding the inverse
+     empirical pivots of the transposed uses, a finite-width Stein / CLT-rate bound (mean-square closeness to the
+     frozen program transfers no higher moment).
+   - NormAdam (`norm_mlp_adam_*`; trained gain, ε_norm = 0 and relu done): ε_norm = 0 needs act bounded away from 0 on a
+     half-line (a proof device for a δ-uniform moment floor). Open: batch > 1. First missing piece is the program, not a
+     lemma: `NormAdamBatch.Cfg` (proposed; per-example moments μ_(t,b), τ_(t,b); the gain's and W's batch-mean Adam
+     outer terms in the `AdamBatch.pairP` form) and its executed identity, the analogue of `adam_batch_executed`. For
+     relu with a trained gain the shared gain g_t moves with every example's backward coordinate, so earlier same-step
+     forward inputs move along every candidate coordinate; missing is a no-atom argument for h2*_(t,b) that avoids a
+     fresh Cholesky coordinate (cf. the ξ_d-section argument above);
+   - Unify the three Adam program forks (`Programs/Adam`, `AdamBatch`, `NormAdam`: `Consistent` up to 79% identical; `zV`,
+     `PairHyp`, `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG
+     by-cases) and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu
+     work added `RowPW` / `IdealPW` / `Exist` to each;
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
