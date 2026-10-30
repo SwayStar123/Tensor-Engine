@@ -22,29 +22,13 @@ from statistics import NormalDist
 import numpy as np
 from scipy import special
 
-from .assumptions import Choice, Stated
+from .assumptions import (GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, MEAN_FIELD_RATCHET, MEAN_FIELD_SUM,
+                          STRUCTURED_STEP, Choice, Stated)
 from .calculus import Optimizer
 from .exponents import Mono
 from .parameterize import Gauge, MultiplierFree, parameterize
 from .sde import B, D, TrainingScale, Undetermined
 from .solve import Derivation
-
-GAUSSIAN_GRADIENT = Stated("Gaussian gradient entries",
-                           "Each gradient entry is a centred Gaussian of the stated variance, independent across "
-                           "steps (`ratchet_drift`, `flushed_fraction`).")
-MEAN_FIELD_RATCHET = Stated("mean-field ratchet",
-                            "One entry's v follows its expected one-step rise from a grid point (`ratchet_path`); the "
-                            "spread of v across entries of one variance and its off-grid mean are not modelled.")
-GAUSSIAN_WEIGHTS = Stated("Gaussian weight entries at init scale",
-                          "Weight entries are centred Gaussians at the rule's init RMS: the updates have not moved "
-                          "them off it (`update_bias`, the update condition of `exponents`).")
-STRUCTURED_STEP = Stated("structured step",
-                         "An entry's step keeps its value (and sign) across steps, as a sign-like or normalised step "
-                         "of a steady gradient does; noise in it dithers the rounding (`rounded_mean`).")
-MEAN_FIELD_SUM = Stated("mean-field sum",
-                        "A stored sum follows its expected realised increment at the spacing of its mean "
-                        "(`accumulation_path`); its spread across entries of one increment law is not modelled.")
-
 
 def _floor_log2(x: Fraction) -> int:
     e = x.numerator.bit_length() - x.denominator.bit_length()
@@ -136,8 +120,8 @@ def constant_level(y, decay, gain, store: Grid, compute: Grid, execution: Execut
 
 def ratchet_drift(x: float, variance: float, gain: float, grid: Grid) -> float:
     """E[round(x + gain g^2) - x] for g ~ N(0, variance): the expected rise per step of a frozen two-step state on the
-    grid point x (GAUSSIAN_GRADIENT). Each grid point above x is reached when x + gain g^2 passes the midpoint below
-    it."""
+    grid point x (GAUSSIAN_GRADIENT_ENTRIES). Each grid point above x is reached when x + gain g^2 passes the
+    midpoint below it."""
     scale = gain * variance
     if scale == 0:
         return 0.0
@@ -214,7 +198,7 @@ def vanishes(eps, tiny: Fraction) -> bool:
 
 
 def flushed_fraction(gradient_rms: float, gain, tiny: Fraction) -> float:
-    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT)."""
+    """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES)."""
     return math.erf(flush_gradient(gain, tiny) / (gradient_rms * math.sqrt(2)))
 
 
@@ -277,7 +261,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             decay = _mono(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
             moments = (decay, _sum(gradient, half), _sum(_mono(rule.eps, f"{name}: eps"), half))
-            assumes.insert(0, GAUSSIAN_GRADIENT)
+            assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
         out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))
     return out
