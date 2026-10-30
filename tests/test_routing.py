@@ -1070,8 +1070,11 @@ def test_granularity_conformance():
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
-    # open: with the selections held the routed output's change measures -0.47 +- 0.04 (-0.21 +- 0.28 when re-selection
-    # noise was in the measurement) against 0, while its sum with the shared expert (moe) conforms (-0.06)
+    # known engine over-estimate (findings 2026-10-30): `Route.delta` reads the k selected members' whole changes aligned
+    # (`_ROUTE_ALIGNED`, upper_only), but each member's change is dominated by its own random parts (its init W_down on
+    # its hidden change, its update's sign fluctuation), which add over k = g members as sqrt(k); only a g^-1/2 share
+    # built from the shared output gradient adds coherently. So the routed change is g^-1/2 (-0.47 +- 0.04; -0.50 at
+    # ratios 2-8; -0.55 at step 10); the shared expert's flat change hides it in moe. Pinned until the rule is fixed.
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
     assert -0.6 < routed.measured < -0.35, routed
 
@@ -1081,7 +1084,8 @@ def test_granularity_conformance_muon():
     The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes
     (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
     exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
-    deviation along granularity, not covered by the theory."""
+    deviation along granularity, not covered by the theory. Routed (-0.95) adds the members' incoherent sum (about
+    -0.34, the Adam test's over-estimate) to the members' own -0.63."""
     from tensor_engine.validate import conformance, expected_quantities, measured
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
