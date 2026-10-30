@@ -15,7 +15,8 @@ Conventions matching the engine's: the step is the mean loss's (over the batch a
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
 loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
-mean loss's gradient (BASE_EPS's calibration); block tensors are averaged over layers.
+position-summed loss's gradient at the run's seq (`BASE_EPS`), so the step runs base_eps / seq; block tensors are
+averaged over layers.
 Finite sizes bias slopes towards zero; compare with a tolerance.
 """
 from __future__ import annotations
@@ -157,12 +158,12 @@ def _ratios(axis: str, ratio: float) -> dict:
     return _Ones({axis: float(ratio)})
 
 
-# The base eps relative to the mean loss's gradient (calibrated at batch 1 x 1 position), times each rule's
-# eps exponent. Small enough to leave every rule's damped quantity alone, but well above float32's unit roundoff
-# (1.2e-7) relative to it: a damping below the arithmetic's noise is not resolved. SOAP at a rank-one gradient needs it
-# (findings 2026-10-02): the float32 gradient is rank one only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F
-# per coordinate; Adam in the rotated basis makes every such noise coordinate above eps O(1) or larger, so at
-# eps / ||G||_F ~ 1e-13 the step is dense and huge.
+# The base eps relative to the position-summed loss's gradient at the run's seq (calibrated at batch 1 x 1 position,
+# findings 2026-10-02), i.e. base_eps / seq on the mean loss, times each rule's eps exponent. Small enough to leave
+# every rule's damped quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below
+# the arithmetic's noise is not resolved. SOAP at a rank-one gradient needs it: the float32 gradient is rank one only
+# to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such
+# noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
 
 
@@ -288,7 +289,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -548,6 +549,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         if stream in traced.graph.tensors:
             positions[stream] = ("stream", prefix)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
+    eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out = {}
     previous_multipliers = dict(_MULTIPLIERS)
     try:
@@ -572,6 +574,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
+                    eps = base_eps / T if eps is None else eps
                     recorded = {}
                     for name, position in positions.items():
                         xs = _recorded_values(recorder, name, position)
@@ -581,7 +584,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer)
+                    groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer)
                     opt = EngineOptimizer(groups)
                     for step in range(steps):
                         opt.zero_grad()
