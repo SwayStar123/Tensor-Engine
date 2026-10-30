@@ -535,3 +535,18 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     assert all(correlated_operands(build())[1] == () for name, build in MODEL_ZOO.items() if name not in expected)
     for name in ("cnn", "gpt", "llama", "mlp"):
         assert correlated_operands(_frontend_graph(name)) == ([], ())
+
+
+def test_one_derivation_sweeps_the_graph_once(monkeypatch):
+    """`derive` reads the analysis (its coherences, refusals and stated assumptions) from one sweep per graph."""
+    from tensor_engine import derive
+    graph = _block_stack(tied=True)
+    sweeps = []
+    original = provenance._init_provenance
+
+    def counted(g):
+        sweeps.append(g)
+        return original(g)
+    monkeypatch.setattr(provenance, "_init_provenance", counted)
+    derive(graph)
+    assert sum(g is graph for g in sweeps) == 1
