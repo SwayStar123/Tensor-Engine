@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- A softmax over n slots p_k = exp(z_k) / sum_j exp(z_j): every weight is in (0, 1]; for n >= 1 they sum to 1; at constant logits each is exactly 1/n; and logits whose range is at most 2M (z_j - z_k <= 2M for all j, k) give every weight in [e^{-2M}/n, e^{2M}/n]. Exponent reading with n = N^size: each weight is N^-size, two-sided with constants e^{+-2M} when M is bounded independently of the scaling axes (spread weights, the rules' assumption; a sharp softmax concentrates on O(1) slots).
     Used by: the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries) and the sink_softmax primitive (a softmax over the keys plus one sink slot): each weight is ~ 1/size.
-    Read by (generated): primitives.pool.Pool.delta, primitives.pool.Pool.backward. -/
+    Read by (generated): primitives.pool.Pool.sum_rule, primitives.pool.Pool.delta, primitives.pool.Pool.backward. -/
 def block_softmax_weights_identity : Prop :=
   (∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < Real.exp (z k) / (∑ i, Real.exp (z i)) ∧ Real.exp (z k) / (∑ i, Real.exp (z i)) ≤ 1) ∧
     (∀ (n : ℕ) (z : Fin n → ℝ), 0 < n → ∑ k, Real.exp (z k) / (∑ i, Real.exp (z i)) = 1) ∧
