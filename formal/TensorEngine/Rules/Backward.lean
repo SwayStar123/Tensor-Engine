@@ -7,11 +7,9 @@ import TensorEngine.Rules.Claims.DeltaRuleBackwardQuery
 import TensorEngine.Rules.Claims.DeltaRuleBackwardValue
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
-import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Claims.SparseRms
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
@@ -29,11 +27,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   let kind := op.kind
   let training := a.gradientScale == "training"
   if let some rs := Gen.backwardRules kind then return ← rs.runBackward op xs g p factor a
-  let somes (ts : List Exp) : List (Option Exp) := ts.map some
-  if kind == "dropout" then    -- m g / q: the same identity as the forward
-    return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
-  if kind == "depth_stack" then return [some g]
-  if kind == "depth_push" then return [some g, some g]
   if kind == "mix" then
     let count ← need op.summed "the mix gradient's summed coordinates"
     let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
@@ -72,9 +65,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
       perMember := changed.flatten
     let sparse ← perMember.mapM fun m => SPARSE_RMS.exponent [("x", m), ("active", top), ("total", over)]
     return [Exp.maxList sparse.flatten, Exp.maxList dValues]
-  if kind == "sinkhorn" then
-    return somes (← SINKHORN_STEP_DERIVATIVE.exponent
-      [("v", g), ("size", ← need op.rows "attrs[rows].size")])
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"

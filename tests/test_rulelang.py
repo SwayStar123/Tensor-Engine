@@ -51,9 +51,10 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "attend", "bias", "concat", "contract", "depth_read", "expand", "gain", "grouped", "keymask",
-           "lerp", "linear", "mul", "norm", "offset", "pool", "position_reduce", "reshape", "residual", "rope", "scale",
-           "sink_softmax", "softmax", "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
+_PORTED = {"act", "add", "attend", "bias", "concat", "contract", "depth_push", "depth_read", "depth_stack", "dropout",
+           "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm", "offset", "pool", "position_reduce",
+           "reshape", "residual", "rope", "scale", "sink_softmax", "sinkhorn", "softmax", "spatial_pool",
+           "spatial_transform", "stop_gradient", "stream"}
 _PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "pool", "residual", "sink_softmax"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
@@ -118,7 +119,7 @@ def test_sum_adds_every_combination_first_operand_outermost():
 
 
 def test_an_absent_quantity_is_the_empty_list():
-    """`rules._sum` / `_keep`: a sum with an absent part is absent, a concatenation drops it."""
+    """A sum with an absent part is absent, a concatenation drops it (`rules._keep`)."""
     def delta(e, dxs):
         return run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
     assert delta(Cat(Sum(Change(0), Input(0)), Input(0)), [None]) == [W]
@@ -224,11 +225,14 @@ def test_lean_reads_a_condition_on_the_channel_over_its_own_channels():
 
 
 def test_the_lean_channels_are_the_ones_the_lean_model_names():
+    """The channels the protocol documents (not read from the generated rules, which are filtered through
+    `LEAN_CHANNELS`) are `LEAN_CHANNELS`, and the hand-written model names no other."""
     from tensor_engine.rulelang.lean import LEAN_CHANNELS
+    protocol = TARGET.with_name("Protocol.lean").read_text(encoding="utf-8")
+    documented = set(re.findall(r"`([a-z_]+)`", re.search(r"Context keys: channel \(([^)]*)\)", protocol).group(1)))
+    assert documented == set(LEAN_CHANNELS)
     sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
-    named = set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources))
-    noise = re.search(r"def noiseChannels : List String := \[([^]]*)\]", sources).group(1)
-    assert named | set(re.findall(r'"([a-z_]+)"', noise)) == set(LEAN_CHANNELS)
+    assert set(re.findall(r'channel\s*(?::=|==)\s*"([a-z_]+)"', sources)) <= documented
 
 
 def test_the_lean_walk_reads_what_the_generated_rule_reads():

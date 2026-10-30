@@ -4,9 +4,10 @@
    (`python -m tensor_engine.rulelang --write`) emits them into `Rules/Gen.lean` as `RuleSet` values, and `eval` below
    runs them. A value is the list of terms whose max is the scale: `sum` adds every pair of terms (first operand
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`) go through
-   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not). `saturate`
-   reads its operand at xs[0] = `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is
-   Python-only (it marks a regime read as a division, not an exponent).
+   `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not: a factor that
+   is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] = `ctx.exact`
+   (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime read as a
+   division, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/
@@ -18,7 +19,7 @@ namespace TensorEngine.Rules
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
-  | stackDepth | blockSize
+  | stackDepth | blockSize | rowsSize
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -26,11 +27,11 @@ inductive Attr
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
-  | structure | depthHow | gradientScale | activationAlignment | valueIndependence | channel | fn | normKind
+  | structure | depthHow | gradientScale | activationAlignment | valueIndependence | channel | fn | normKind | per
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
-  | hasParam | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
+  | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
   | ownsParam | sameInputs
 
 /-- `rulelang.ITEMS`: what an `each` reads of the input it is at. -/
@@ -158,6 +159,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
   | .dominantInputSize => do return [← dominantInputSize env.op]
   | .stackDepth => pure env.op.stackDepth.toList
+  | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
 
 def Env.currentItem (env : Env) : RuleM Nat := need env.item "an item read outside an each"
 
@@ -186,9 +188,11 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .normKind => pure env.op.normKind
   | .var .activationAlignment => pure env.ctx.assumptions.activationAlignment
   | .var .valueIndependence => pure env.ctx.assumptions.valueIndependence
+  | .var .per => pure env.op.per
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
+  | .factorUnknown => false    -- true only for an LP variable, which the Mono model never has
   | .initCoherent => initCoherent env.op env.ctx.assumptions
   | .depthTied => env.ctx.assumptions.depthTied.contains env.op.outputName
   | .selects => env.op.selects

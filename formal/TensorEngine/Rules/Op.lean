@@ -52,7 +52,7 @@ structure OpInfo where
   size : Option Exp := none          -- attrs["size"]: the positions a reduction sums
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side
-  depth : Option Exp := none         -- attrs["depth"] (depth_stack; depth_push, hand-written, reads the stack's)
+  depth : Option Exp := none         -- attrs["depth"] (depth_stack)
   stackDepth : Option Exp := none    -- vocabulary._stack_depth: the depth of the stream or depth stack input 0 is a view of
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys

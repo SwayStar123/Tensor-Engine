@@ -233,12 +233,12 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
-    ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
 }
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
 UNEXERCISED_RULE_ARMS: dict = {
+    ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,
     ("reshape", "backward", "(.le (.var .outputSize) (.var .inputSize))", "false"):
         "an error path (the rule fails: the output outgrows its input); failing calls are not recorded as queries, and "
         "the model's `fail` throws the same way",

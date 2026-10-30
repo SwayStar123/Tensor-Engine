@@ -71,10 +71,8 @@ def of(op) -> Primitive:
 
 
 def _declared_homogeneity(primitive) -> str | None:
-    """The theorem attached to a primitive's forward: its rule set's, or the decorator on its own method."""
-    if primitive.runs_rule_set("forward"):
-        return primitive.rule_set.forward_homogeneity
-    return getattr(primitive.forward, "forward_homogeneity_theorem", None)
+    """The theorem attached to a primitive's forward: its rule set's."""
+    return primitive.rule_set.forward_homogeneity if primitive.runs_rule_set("forward") else None
 
 
 FORWARD_HOMOGENEITY_CERTIFICATES = tuple(

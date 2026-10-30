@@ -8,7 +8,7 @@ namespace TensorEngine
 
 /-- Inverted dropout y = m x / q, mask m in {0, 1} with P(m = 1) = q in (0, 1], m independent of x, x in L^2. Exactly: E[y] = E[x] (unbiased) and E[y^2] = E[x^2] / q = (1 + r^2) E[x^2] with r^2 = (1 - q) / q (m^2 = m, E[m] = q, and E[m x^2] = q E[x^2] by independence). The backward of the op is the same map: the gradient w.r.t. the input is m g / q, so the identity with g for x covers the backward pass only under an assumption: in a real backward pass g = dL/dy depends on the mask through the downstream computation, so independence of m and g is approximate (stated by the dropout primitive, `primitives.dropout.MASK_INDEPENDENT_GRADIENT`). Exponent reading with x = N^x and r = N^ratio: the output's scale is max(x, x + ratio): the noise adds a factor 1 + r^2 to the second moment, which matters exactly when ratio >= 0 (a fixed keep probability has ratio = 0 and changes only a constant).
     Used by: the dropout primitive's forward (y = m x / q) and backward (the input gradient is m g / q: the same map applied to the gradient, so the same identity with g in place of x).
-    Read by (generated): primitives.dropout.Dropout.forward, primitives.dropout.Dropout.delta, primitives.dropout.Dropout.backward. -/
+    Read by (generated): primitives.dropout.Dropout.rule_set.forward, primitives.dropout.Dropout.rule_set.delta, primitives.dropout.Dropout.rule_set.backward. -/
 def dropout_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (q : ℝ) (m x : Ω → ℝ),
@@ -29,7 +29,7 @@ def dropout_forward_scaling : Prop :=
 
 /-- The dropout noise nu_i = y_i - x_i = (m_i / q - 1) x_i of inverted dropout (masks m_i in {0, 1}, P(m_i = 1) = q, the mask vector (m_i)_i independent of the input vector (x_i)_i, the masks pairwise independent, x_i in L^2): (1) E[nu_i f(x)] = 0 for every bounded measurable f of the input vector (nu is mean zero given x: the mask has no preference for any input), and in particular E[nu_i x_j] = 0 for all i, j (also unbounded x_j in L^2); (2) E[nu_i nu_j] = 0 for i != j (the masks' centred values (m_i / q - 1) are pairwise uncorrelated: E[m_i m_j] = q^2 by pairwise independence, so E[(m_i / q - 1)(m_j / q - 1)] = 0, and x_i x_j is integrable with the mask part factored off by the vector independence); (3) E[nu_i^2] = r^2 E[x_i^2] with r^2 = (1 - q) / q. The input's own correlation structure across coordinates is not needed. Exponent reading with x = N^x, r = N^ratio: the noise's scale is x + ratio.
     Used by: the dropout primitive's noise channel (the noise nu = y - x it injects: mean zero given the input, uncorrelated across coordinates, second moment r^2 E[x^2]).
-    Read by (generated): primitives.dropout.Dropout.delta. -/
+    Read by (generated): primitives.dropout.Dropout.rule_set.delta. -/
 def dropout_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (m x : Fin n → Ω → ℝ),

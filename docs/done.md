@@ -1,10 +1,10 @@
 # Done
-- **P0.8.2 contract, attend, pool, sink_softmax, concat and depth_read in the rule language (2026-10-30).** 28 of 40
-  kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one gradient per input as a
-  `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's coefficient and `UPDATE`
-  serve the b1b group; vocabulary
-  gains `dominant_input_size`, `stack_depth`, `block_size`, `activation_alignment`, `value_independence`, `owns_param`
-  and `same_inputs`; Lean `OpInfo.stackDepth` carries the stream depth of any op.
+- **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push and sinkhorn in the
+  rule language (2026-10-30).** 32 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
+  gradient per input as a `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's
+  coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
+  stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,
+  `same_inputs` and the `factor_unknown` flag (an LP variable: never true in the Mono-only Lean model).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

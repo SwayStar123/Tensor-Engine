@@ -3,11 +3,9 @@ import TensorEngine.Rules.Claims.DeltaRuleContraction
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixConvexBound
 import TensorEngine.Rules.Claims.DepthmixMean
-import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.HyperDepthBound
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.ShortconvWindow
-import TensorEngine.Rules.Claims.SinkhornExecuted
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Gen
@@ -23,12 +21,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if let some rs := Gen.forwardRules op.kind then return ← rs.runForward op xs p ctx
   let x ← nth xs 0 "xs[0]"
   let kind := op.kind
-  if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
-    return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
-  if kind == "depth_stack" then return [x]
-  if kind == "depth_push" then
-    requireLe ((← nth xs 1 "xs[1]").sub x) Exp.one
-    return [x]
   if kind == "mix" then
     let claim := if initCoherent op ctx.assumptions then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
     return ← claim.exponent [("size", ← need op.over "attrs[over]"), ("weight", x),
@@ -45,9 +37,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let (weight, _) ← routeWeights op x
     return ← ROUTE_FORWARD.exponent [("scale", ← ctxFactor ctx), ("weight", weight),
       ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
-  if kind == "sinkhorn" then
-    bounded x
-    return ← SINKHORN_EXECUTED.present [("size", some (← need op.rows "attrs[rows].size"))]
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"

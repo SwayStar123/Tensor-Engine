@@ -462,9 +462,6 @@ def _op_fields(op) -> dict:
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
-    if op.kind == "depth_push":            # hand-written Lean: the stack's depth, read as `op.depth`
-        start = stack_start(op.inputs[0])
-        f["depth"] = _m(start.attrs["depth"])
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
     f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
@@ -1268,7 +1265,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
     assert taken[GROWN_PART] is True
     files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
-    assert {"rules.py", "attend.py", "dropout.py", "mix.py"} <= files, files
+    assert {"rules.py", "attend.py", "mix.py"} <= files, files
     missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
     unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
     assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
@@ -1503,10 +1500,9 @@ def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
     into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
     without the ratio (as a Python-side claim edit the model copies), is seen by the comparison where the model's
     own reading differs."""
-    from tensor_engine.primitives.dropout import Dropout
     assert not _mismatches(_dropout_queries())
     with monkeypatch.context() as m:
-        m.setattr(Dropout, "noise_channel", lambda self, op: rules.Channel.NOISE)
+        m.setitem(vocabulary.STRS, "per", lambda env: "coordinate")
         assert _mismatches(_dropout_queries())
     original = claims.DROPOUT_FORWARD       # the forward identity read as if the mask had no noise ratio
     patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
