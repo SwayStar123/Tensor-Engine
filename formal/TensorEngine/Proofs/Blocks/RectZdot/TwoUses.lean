@@ -484,7 +484,6 @@ lemma pr2_bProj3 {t : ℕ} (ht : t < 3) (a : Fin ((P2).outD 3)) (b : Fin ((P2).i
   rw [integral_add (hint 1) (hint 2),
     integral_rd_bGauss P2 hPL hlab (by norm_num : 3 < 4) (by norm_num : 1 < 3) (pr2_opp1 dI) ht b a,
     integral_rd_bGauss P2 hPL hlab (by norm_num : 3 < 4) (by norm_num : 2 < 3) (pr2_opp2 dI) ht b a]
-  rw [mul_add]
 
 lemma pr2_dI3 : (P2).dI ((P2).mat 3) = dI := rfl
 
@@ -505,7 +504,187 @@ lemma pr2_bZdotC (hI : 0 < dI) {t : ℕ} (ht : t < 3) (ho : OppUse P2 t 3) (a : 
   have hp : 0 < Real.sqrt dI := Real.sqrt_pos.2 hd
   have hs := Real.mul_self_sqrt hd.le
   field_simp
-  nlinarith [hs]
+  rw [Real.sq_sqrt hd.le]
+
+lemma pr2_bZdotC1 (hI : 0 < dI) (a : Fin ((P2).outD 3)) :
+    bZdotC P2 4 3 1 ((P2).chO 3 a) = 2 * prc ((P2).chO 3 a) := by
+  rw [pr2_bZdotC dI hI (by norm_num) (pr2_opp1 dI) a, if_pos rfl, if_pos (pr2_cls_12 dI),
+    pr2_bChol11 dI _ (pr2_chO_lt dI a), pr2_bChol21 dI _ (pr2_chO_lt dI a)]
+  ring
+
+lemma pr2_bZdotC2 (hI : 0 < dI) (a : Fin ((P2).outD 3)) : bZdotC P2 4 3 2 ((P2).chO 3 a) = 1 := by
+  rw [pr2_bZdotC dI hI (by norm_num) (pr2_opp2 dI) a, if_pos (pr2_cls_12 dI).symm, if_pos rfl,
+    pr2_bChol22 dI _ (pr2_chO_lt dI a)]
+  have : bChol P2 4 ((P2).chO 3 a) 1 2 = 0 := cholRec_gt _ _ (by norm_num)
+  rw [this, zero_add]
+
+/-- **The Ż term of every output channel** of the forward use: the sum of the two inputs. -/
+lemma pr2_bZdot (hI : 0 < dI) (a : Fin ((P2).outD 3)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
+    bZdot P2 4 3 ((P2).chO 3 a) ξ = bInp P2 4 1 ((P2).chO 3 a) ξ + bInp P2 4 2 ((P2).chO 3 a) ξ := by
+  rw [(rect_zdot_coef' P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).1 ξ,
+    Fin.sum_univ_eq_sum_range (fun t => if OppUse P2 t 3 then bZdotC P2 4 3 t ((P2).chO 3 a) *
+      bDir P2 4 ((P2).chO 3 a) ξ t else 0) 3]
+  simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]
+  rw [if_neg (pr2_nopp_0 dI), if_pos (pr2_opp1 dI), if_pos (pr2_opp2 dI), pr2_bZdotC1 dI hI,
+    pr2_bZdotC2 dI hI, pr2_bDir1 dI _ (pr2_chO_lt dI a), pr2_bDir2 dI _ (pr2_chO_lt dI a), pr2_bInp1]
+  ring
+
+/-! ### The class-normalised Gram, its Cholesky factor and the class coefficients -/
+
+lemma pr2_sum_out (F : Fin ((P2).outD 3) → ℝ) : ∑ a, F a = F ⟨0, by rw [pr2_outD3]; norm_num⟩ + F ⟨1, by rw [pr2_outD3]; norm_num⟩ :=
+  Fin.sum_univ_two F
+
+lemma pr2_prc_chO0 : prc ((P2).chO 3 (⟨0, by rw [pr2_outD3]; norm_num⟩ : Fin ((P2).outD 3))) = 1 := by
+  show prc 0 = 1
+  simp [prc]
+
+lemma pr2_prc_chO1 : prc ((P2).chO 3 (⟨1, by rw [pr2_outD3]; norm_num⟩ : Fin ((P2).outD 3))) = 2 := by
+  show prc 1 = 2
+  simp [prc]
+
+lemma pr2_cGram_eq (t s : ℕ) : cGram P2 4 3 t s = (∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) t s) / 2 := by
+  unfold cGram
+  rw [show ((P2).outD 3 : ℝ) = 2 by norm_num [pr2_outD3]]
+  rfl
+
+lemma pr2_cGram11 : cGram P2 4 3 1 1 = 5 / 2 := by
+  rw [pr2_cGram_eq, pr2_sum_out]
+  simp only [pr2_bGram11, pr2_prc_chO0, pr2_prc_chO1]
+  norm_num
+
+lemma pr2_cGram21 : cGram P2 4 3 2 1 = 5 / 2 := by
+  rw [pr2_cGram_eq, pr2_sum_out, pr2_bGram21 dI _ (pr2_chO_lt dI _), pr2_bGram21 dI _ (pr2_chO_lt dI _),
+    pr2_prc_chO0, pr2_prc_chO1]
+  norm_num
+
+lemma pr2_cGram22 : cGram P2 4 3 2 2 = 7 / 2 := by
+  rw [pr2_cGram_eq, pr2_sum_out, pr2_bGram22 dI _ (pr2_chO_lt dI _), pr2_bGram22 dI _ (pr2_chO_lt dI _),
+    pr2_prc_chO0, pr2_prc_chO1]
+  norm_num
+
+lemma pr2_cChol11 : cChol P2 4 3 1 1 = Real.sqrt (5 / 2) := by
+  unfold cChol
+  rw [cholRec_diag, Fin.sum_univ_one, Fin.val_zero, if_neg (pr2_cls01 dI)]
+  have := pr2_cGram11 dI
+  unfold cGram at this ⊢
+  rw [this, sub_zero]
+
+lemma pr2_cChol21 : cChol P2 4 3 2 1 = Real.sqrt (5 / 2) := by
+  have h11 := pr2_cChol11 dI
+  have h21 := pr2_cGram21 dI
+  unfold cChol at h11 ⊢
+  rw [cholRec_lt_same _ _ (by norm_num : 1 < 2) (pr2_cls_12 dI), Fin.sum_univ_one, Fin.val_zero,
+    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), h11, sub_zero]
+  have h21' : cGram P2 4 3 2 1 = 5 / 2 := h21
+  rw [h21']
+  exact Real.div_sqrt
+
+lemma pr2_cChol22 : cChol P2 4 3 2 2 = 1 := by
+  have h21 := pr2_cChol21 dI
+  have h22 := pr2_cGram22 dI
+  unfold cChol at h21 ⊢
+  rw [cholRec_diag, Fin.sum_univ_two, Fin.val_zero, Fin.val_one,
+    if_neg (fun h => pr2_cls01 dI (h.trans (pr2_cls_12 dI).symm)), if_pos (pr2_cls_12 dI), h21]
+  have h22' : cGram P2 4 3 2 2 = 7 / 2 := h22
+  rw [h22', zero_add, Real.sq_sqrt (by norm_num)]
+  norm_num
+
+/-- The normal equations of the residual against the Gaussian parts of the two transposed uses. -/
+lemma pr2_Xi (hI : 0 < dI) {u : ℕ} (hu : u < 3) (huo : OppUse P2 u 3) :
+    ∑ b : Fin ((P2).inD 3), ∫ ξ, bGauss P2 4 u ((P2).chI 3 b) ξ * bRes P2 4 3 ((P2).chI 3 b) ξ
+        ∂(stdPi (4 * ((2 + dI) * (2 + dI))))
+      = (∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 1)
+        + ∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 2 := by
+  have hPL := pr2_blockPL dI
+  have hlab := pr2_labInj dI
+  have hint : ∀ (b : Fin ((P2).inD 3)) (j : ℕ), Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
+      bGauss P2 4 u ((P2).chI 3 b) ξ * bGauss P2 4 j ((P2).chI 3 b) ξ) (stdPi _) :=
+    fun b j => integrable_mul_plx (plx_bGauss P2 4 u _) (plx_bGauss P2 4 j _)
+  have hb : ∀ b : Fin ((P2).inD 3), ∫ ξ, bGauss P2 4 u ((P2).chI 3 b) ξ * bRes P2 4 3 ((P2).chI 3 b) ξ
+        ∂(stdPi (4 * ((2 + dI) * (2 + dI))))
+      = ((P2).dI ((P2).mat 3) : ℝ)⁻¹ * ((∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 1)
+        + ∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 2) := by
+    intro b
+    simp only [pr2_bRes3, mul_add]
+    rw [integral_add (hint b 1) (hint b 2),
+      integral_bGauss_mul P2 hPL hlab (by norm_num : 3 < 4) hu (by norm_num : 1 < 3) huo (pr2_opp1 dI) b,
+      integral_bGauss_mul P2 hPL hlab (by norm_num : 3 < 4) hu (by norm_num : 2 < 3) huo (pr2_opp2 dI) b]
+  rw [Finset.sum_congr rfl fun b _ => hb b, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    pr2_inD3, pr2_dI3]
+  have hd : (dI : ℝ) ≠ 0 := by exact_mod_cast hI.ne'
+  field_simp
+
+lemma pr2_cZ_eq (hI : 0 < dI) {u : ℕ} (hu : u < 3) (huo : OppUse P2 u 3) (hpu : cChol P2 4 3 u u ≠ 0) :
+    ∑ w : Fin 3, (if OppUse P2 w 3 then cChol P2 4 3 u w * cZdotC P2 4 3 w else 0)
+      = ((∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 1)
+        + ∑ a : Fin ((P2).outD 3), bGram P2 4 ((P2).chO 3 a) u 2) / 2 := by
+  rw [cChol_cZdotC P2 (pr2_blockPL dI) hu huo hpu ⟨0, by rw [pr2_outD3]; norm_num⟩, pr2_Xi dI hI hu huo,
+    show ((P2).outD 3 : ℝ) = 2 by norm_num [pr2_outD3]]
+
+lemma pr2_cChol12 : cChol P2 4 3 1 2 = 0 := cholRec_gt _ _ (by norm_num)
+
+lemma pr2_cZdotC1 (hI : 0 < dI) : cZdotC P2 4 3 1 = Real.sqrt 10 := by
+  have h := pr2_cZ_eq dI hI (u := 1) (by norm_num) (pr2_opp1 dI) (by rw [pr2_cChol11]; positivity)
+  rw [Fin.sum_univ_eq_sum_range (fun w => if OppUse P2 w 3 then cChol P2 4 3 1 w * cZdotC P2 4 3 w else 0) 3] at h
+  simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] at h
+  rw [if_neg (pr2_nopp_0 dI), if_pos (pr2_opp1 dI), if_pos (pr2_opp2 dI), pr2_cChol11, pr2_cChol12, zero_mul,
+    add_zero, pr2_sum_out, pr2_sum_out] at h
+  rw [pr2_bGram11, pr2_bGram12 dI _ (pr2_chO_lt dI _), pr2_bGram11, pr2_bGram12 dI _ (pr2_chO_lt dI _),
+    pr2_prc_chO0, pr2_prc_chO1] at h
+  have h5 : Real.sqrt (5 / 2) * Real.sqrt 10 = 5 := by
+    rw [← Real.sqrt_mul (by norm_num), show (5 / 2 * 10 : ℝ) = 5 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  have hp : Real.sqrt (5 / 2) ≠ 0 := by positivity
+  apply mul_left_cancel₀ hp
+  rw [h5]
+  linarith
+
+lemma pr2_cZdotC2 (hI : 0 < dI) : cZdotC P2 4 3 2 = 1 := by
+  have h1 := pr2_cZdotC1 dI hI
+  have h := pr2_cZ_eq dI hI (u := 2) (by norm_num) (pr2_opp2 dI) (by rw [pr2_cChol22]; norm_num)
+  rw [Fin.sum_univ_eq_sum_range (fun w => if OppUse P2 w 3 then cChol P2 4 3 2 w * cZdotC P2 4 3 w else 0) 3] at h
+  simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add] at h
+  rw [if_neg (pr2_nopp_0 dI), if_pos (pr2_opp1 dI), if_pos (pr2_opp2 dI), pr2_cChol21, pr2_cChol22, h1,
+    pr2_sum_out, pr2_sum_out] at h
+  rw [pr2_bGram21 dI _ (pr2_chO_lt dI _), pr2_bGram22 dI _ (pr2_chO_lt dI _), pr2_bGram21 dI _ (pr2_chO_lt dI _),
+    pr2_bGram22 dI _ (pr2_chO_lt dI _), pr2_prc_chO0, pr2_prc_chO1] at h
+  have h5 : Real.sqrt (5 / 2) * Real.sqrt 10 = 5 := by
+    rw [← Real.sqrt_mul (by norm_num), show (5 / 2 * 10 : ℝ) = 5 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  linarith
+
+/-- The observable: the limit of channel a of the forward output is twice the profile. -/
+lemma pr2_limit (hI : 0 < dI) (a : Fin ((P2).outD 3)) :
+    blockLimit P2 4 (fun r => r 3 ((P2).chO 3 a)) = 2 * prc a := by
+  have hb := pr2_chO_lt dI a
+  have e : ∀ ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ, bZdot P2 4 3 ((P2).chO 3 a) ξ
+      = prc ((P2).chO 3 a) + (pr2Row dI ξ 0 ((P2).chO 3 a) + prc ((P2).chO 3 a)) := fun ξ => by
+    rw [pr2_bZdot dI hI a ξ, pr2_bInp1, pr2_bInp2]
+  have hint : Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
+      prc ((P2).chO 3 a) + (pr2Row dI ξ 0 ((P2).chO 3 a) + prc ((P2).chO 3 a))) (stdPi _) :=
+    (integrable_const _).add ((pr2_g_integrable dI _ hb).add (integrable_const _))
+  have hl := blockLimit_gen P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) (pr2_first3 dI) a
+    (by simpa only [e] using hint)
+  refine hl.trans ?_
+  have hg : Integrable (fun ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ =>
+      pr2Row dI ξ 0 ((P2).chO 3 a) + prc ((P2).chO 3 a)) (stdPi _) :=
+    (pr2_g_integrable dI _ hb).add (integrable_const _)
+  simp only [e]
+  rw [integral_add (integrable_const _) hg, integral_add (pr2_g_integrable dI _ hb) (integrable_const _),
+    pr2_g_mean dI _ hb]
+  simp
+  ring
+
+/-- **The recursion across two correlated opposite uses.** -/
+theorem rect_zdot_two_uses' (hI : 0 < dI) :
+    BlockPL (pr2Spec dI) ∧ BlockMomentFree (pr2Spec dI) ∧ LabInj (pr2Spec dI) ∧ (pr2Spec dI).outD 3 = 2 ∧
+    cChol (pr2Spec dI) 4 3 1 1 = Real.sqrt (5 / 2) ∧ cChol (pr2Spec dI) 4 3 2 1 = Real.sqrt (5 / 2) ∧
+    cChol (pr2Spec dI) 4 3 2 2 = 1 ∧ cZdotC (pr2Spec dI) 4 3 1 = Real.sqrt 10 ∧ cZdotC (pr2Spec dI) 4 3 2 = 1 ∧
+    (∀ (a : Fin ((pr2Spec dI).outD 3)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ),
+      bZdot (pr2Spec dI) 4 3 ((pr2Spec dI).chO 3 a) ξ
+        = bInp (pr2Spec dI) 4 1 ((pr2Spec dI).chO 3 a) ξ + bInp (pr2Spec dI) 4 2 ((pr2Spec dI).chO 3 a) ξ) ∧
+    ∀ a : Fin ((pr2Spec dI).outD 3),
+      blockLimit (pr2Spec dI) 4 (fun r => r 3 ((pr2Spec dI).chO 3 a)) = 2 * prc a :=
+  ⟨pr2_blockPL dI, pr2_momentFree dI, pr2_labInj dI, pr2_outD3 dI, pr2_cChol11 dI, pr2_cChol21 dI,
+    pr2_cChol22 dI, pr2_cZdotC1 dI hI, pr2_cZdotC2 dI hI, fun a ξ => pr2_bZdot dI hI a ξ, pr2_limit dI hI⟩
 
 end Two
 

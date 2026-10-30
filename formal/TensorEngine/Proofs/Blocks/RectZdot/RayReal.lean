@@ -455,6 +455,103 @@ lemma input_approx (L : ℕ → NNReal) (hL : ∀ k, LipschitzWith (L k) (P.φ k
     nlinarith [mul_nonneg hA (Nat.cast_nonneg k : (0 : ℝ) ≤ k)]
   nlinarith
 
+lemma cols_restrict_approx (X X' : InMap) {k K : ℕ} (hk : k ≤ K) (θ : ℕ → ℝ)
+    (hs : ∀ s : Fin K, (s : ℕ) < k → Stab.MsApprox (64 * θ s) (fun n Ws i =>
+      gvarsT P.mat P.tr X n K Ws i s - gvarsT P.mat P.tr X' n K Ws i s)) :
+    ∀ c : Fin k, Stab.MsApprox (64 * θ c) (fun n Ws i =>
+      gvarsT P.mat P.tr X n k Ws i c - gvarsT P.mat P.tr X' n k Ws i c) := by
+  intro c
+  have he : (fun n (Ws : Idx P.M n → ℝ) i => gvarsT P.mat P.tr X n k Ws i c - gvarsT P.mat P.tr X' n k Ws i c)
+      = (fun n Ws i => gvarsT P.mat P.tr X n K Ws i (Fin.castLE hk c)
+          - gvarsT P.mat P.tr X' n K Ws i (Fin.castLE hk c)) := by
+    funext n Ws i
+    rw [← congrFun (congrFun (Stab.gvars_restrict P.mat P.tr X Ws hk) i) c,
+      ← congrFun (congrFun (Stab.gvars_restrict P.mat P.tr X' Ws hk) i) c]
+  rw [he]
+  have := hs (Fin.castLE hk c) c.isLt
+  simpa using this
+
+/-- The coefficient sequence: T_k = A_k Σ_{s<k} 64 T_s + E_k. -/
+def Tco (P : CSpec) (L : ℕ → NNReal) (B : ℕ → ℝ) (κ : ℝ) (k : ℕ) : ℝ :=
+  Aco P L κ k * Upre (Aco P L κ) (Eco P B κ) k + Eco P B κ k
+
+/-- **Every G-var column of the class program is within 64 η T_s of that of the block program** in mean square. -/
+lemma gvar_approx (L : ℕ → NNReal) (hL : ∀ k, LipschitzWith (L k) (P.φ k)) (B : ℕ → ℝ)
+    (hB : ∀ k u, |P.φ k u| ≤ B k) (H : RealSetup P d μ n1 κ η) (K : ℕ) (s : Fin K) :
+    Stab.MsApprox (64 * (η * Tco P L B κ s)) (fun n Ws i => gvarsT P.mat P.tr (cX P n1) n K Ws i s
+      - gvarsT P.mat P.tr (cX P (blkSize P d μ)) n K Ws i s) := by
+  have hθ : ∀ k, Aco P L κ k * ∑ c : Fin k, 64 * (η * Tco P L B κ c) + Eco P B κ k * η
+      ≤ η * Tco P L B κ k := by
+    intro k
+    have e : ∑ c : Fin k, 64 * (η * Tco P L B κ c) = η * Upre (Aco P L κ) (Eco P B κ) k := by
+      rw [← sum_Tco (Aco P L κ) (Eco P B κ) k, Finset.mul_sum]
+      refine Finset.sum_congr rfl fun c _ => ?_
+      unfold Tco
+      ring
+    rw [e]
+    unfold Tco
+    exact le_of_eq (by ring)
+  have hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → Stab.MsApprox (64 * (η * Tco P L B κ s)) (fun n Ws i =>
+        gvarsT P.mat P.tr (cX P n1) n K Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) n K Ws i s)) →
+      Stab.MsApprox (η * Tco P L B κ k) (fun n Ws => xin (cX P n1) (gvarsT P.mat P.tr (cX P n1) n k Ws) k
+        - xin (cX P (blkSize P d μ)) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) n k Ws) k) := by
+    intro k hk hs
+    exact input_approx L hL B hB H k (fun k => η * Tco P L B κ k) (hθ k)
+      (cols_restrict_approx (cX P n1) (cX P (blkSize P d μ)) hk.le (fun k => η * Tco P L B κ k) hs)
+  exact Stab.gvars_msApprox64 P.mat P.tr (cX P n1) (cX P (blkSize P d μ)) K (fun k => η * Tco P L B κ k) hin s
+
+lemma ms_mask_le {w K : ℕ} (c : Fin P.C) (G1 G2 : Fin w → Fin K → ℝ) (s : Fin K) :
+    Stab.ms (fun i => (fun t : Fin K => if P.outC t = c then G1 i t else 0) s
+      - (fun t : Fin K => if P.outC t = c then G2 i t else 0) s) ≤ Stab.ms (fun i => G1 i s - G2 i s) := by
+  unfold Stab.ms
+  refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg w)
+  by_cases h : P.outC s = c
+  · simp [h]
+  · simp [h]
+    positivity
+
+/-- The class averages of the two programs differ by at most this, from the closeness of the columns. -/
+lemma cAvg_close_det (H : RealSetup P d μ n1 κ η) {K : ℕ} (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) {Bf Lf : ℝ}
+    (hBf : 0 ≤ Bf) (hLf : 0 ≤ Lf) (hb : ∀ u, |f u| ≤ Bf) (hl : ∀ u v, |f u - f v| ≤ Lf * ‖u - v‖) {w : ℕ}
+    (hw : 0 < w) (h1 : ∀ c, κ * w ≤ n1 w c) (h2 : ∀ c, κ * w ≤ ((μ w * d c : ℕ) : ℝ))
+    (h3 : ∀ c, |(n1 w c : ℝ) - (μ w * d c : ℕ)| ≤ η * w) (Ws : Idx P.M w → ℝ) :
+    |cAvg P (n1 w) (cRestrict P (n1 w) (H.le1w w) Ws) K c f
+        - cAvg P (blkSize P d μ w) (cRestrict P (blkSize P d μ w) (H.le2w w) Ws) K c f|
+      ≤ 3 * Bf * η / κ + Lf * Real.sqrt ((∑ s : Fin K, Stab.ms (fun i =>
+          gvarsT P.mat P.tr (cX P n1) w K Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s)) / κ) := by
+  have hκ := H.κ_pos
+  have hη := H.η_nonneg
+  have hw' : (0 : ℝ) < w := by exact_mod_cast hw
+  rw [cAvg_eq_gvarsT P n1 (H.le1w w) Ws K c f, cAvg_eq_gvarsT P (blkSize P d μ) (H.le2w w) Ws K c f]
+  have e1 : (∑ i : Fin (n1 w c), f (fun t : Fin K => if P.outC t = c then
+      gvarsT P.mat P.tr (cX P n1) w K Ws ⟨i, lt_of_lt_of_le i.2 (H.le1w w c)⟩ t else 0))
+      = ∑ j : Fin w, if (j : ℕ) < n1 w c then f (fun t : Fin K => if P.outC t = c then
+        gvarsT P.mat P.tr (cX P n1) w K Ws j t else 0) else 0 :=
+    (sum_fin_lt (H.le1w w c) (fun j => f (fun t : Fin K => if P.outC t = c then
+      gvarsT P.mat P.tr (cX P n1) w K Ws j t else 0))).symm
+  have e2 : (∑ i : Fin (blkSize P d μ w c), f (fun t : Fin K => if P.outC t = c then
+      gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws ⟨i, lt_of_lt_of_le i.2 (H.le2w w c)⟩ t else 0))
+      = ∑ j : Fin w, if (j : ℕ) < blkSize P d μ w c then f (fun t : Fin K => if P.outC t = c then
+        gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0) else 0 :=
+    (sum_fin_lt (H.le2w w c) (fun j => f (fun t : Fin K => if P.outC t = c then
+      gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0))).symm
+  rw [e1, e2]
+  have hq : κ * w ≤ ((min (n1 w c) (blkSize P d μ w c) : ℕ) : ℝ) := by
+    rcases le_total (n1 w c) (blkSize P d μ w c) with h | h
+    · rw [min_eq_left h]; exact h1 c
+    · rw [min_eq_right h]; exact h2 c
+  have hmain := avg_det f hBf hLf hκ hb hl
+    (fun j => fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P n1) w K Ws j t else 0)
+    (fun j => fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)
+    (H.le1w w c) hq (by positivity)
+  refine hmain.trans (add_le_add ?_ ?_)
+  · rw [div_le_div_iff₀ (lt_of_lt_of_le (by positivity) hq) hκ]
+    have := h3 c
+    have hp : 0 ≤ |(n1 w c : ℝ) - (blkSize P d μ w c : ℕ)| := abs_nonneg _
+    nlinarith [mul_nonneg hBf hp, mul_nonneg hBf (mul_nonneg hη hw'.le)]
+  · refine mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt ?_) hLf
+    refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun s _ => ms_mask_le c _ _ s) hκ.le
+
 end Quant
 
 end TensorEngine.Blocks
