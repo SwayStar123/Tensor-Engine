@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, ADEMAMIX, MARS, derive_for, parameterize, walk
-from tensor_engine.calculus import Elementwise, Identity
+from tensor_engine import ADAM, ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, walk
+from tensor_engine.calculus import Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -93,36 +93,57 @@ def test_ademamix_executes_the_papers_algorithm(warmup):
         torch.testing.assert_close(transform.execute(g, state, t, betas, 1e-8), want, rtol=1e-12, atol=1e-14)
 
 
-def _paper_mars_adamw(grads, betas, gamma, eps):
-    """Algorithm 2 (MARS-AdamW, references/papers/mars/main.tex:455-473) in its approximate form (Remark
-    `exact-vs-approx`, :418-427) without the clip of line 5; c_1 = g_1 (x_1 = x_0, :460: no correction at t = 1)."""
-    b1, b2 = betas
-    m = v = previous = torch.zeros_like(grads[0])          # previous: unread at t = 1
-    out = []
+def _paper_mars(grads, b1, gain):
+    """The approximate c_t (Remark `exact-vs-approx`, references/papers/mars/main.tex:418-427; ``gain`` = gamma beta1 /
+    (1 - beta1)) and its EMA m_t, which all three boxes take, without their clip of c_t; c_1 = g_1 (x_1 = x_0, :460: no
+    correction at t = 1)."""
+    m = previous = torch.zeros_like(grads[0])          # previous: unread at t = 1
     for t, g in enumerate(grads, start=1):
-        c = g if t == 1 else g + gamma * b1 / (1 - b1) * (g - previous)
+        c = g if t == 1 else g + gain * (g - previous)
         previous = g
         m = b1 * m + (1 - b1) * c
+        yield t, c, m
+
+
+def _paper_mars_adamw(grads, betas, gain, eps):
+    """Algorithm 2 (MARS-AdamW, main.tex:455-473)."""
+    b1, b2 = betas
+    v, out = torch.zeros_like(grads[0]), []
+    for t, c, m in _paper_mars(grads, b1, gain):
         v = b2 * v + (1 - b2) * c * c
         out.append((m / (1 - b1 ** t)) / ((v / (1 - b2 ** t)).sqrt() + eps))
     return out
 
 
-def test_mars_executes_the_papers_algorithm():
-    """MARS-AdamW-approx is Adam on c_t (its second moment too); MARS-Lion (Algorithm 3: sign of the EMA of c_t) is
-    the Lion transform on c_t at betas (beta1, beta1). ``gain`` = gamma beta1 / (1 - beta1)."""
+def _paper_mars_lion(grads, b1, gain):
+    """Algorithm 3 (MARS-Lion, main.tex:493-508): sign(m_t)."""
+    return [torch.sign(m) for _, _, m in _paper_mars(grads, b1, gain)]
+
+
+def _paper_mars_shampoo(grads, b1, gain, eps):
+    """Algorithm 4 (MARS-Shampoo, main.tex:578-591): U V^T of m_t, by Newton-Schulz (one of the SVD solvers it
+    accommodates, :593-594)."""
+    from tensor_engine.newton_schulz import orthogonalise
+    return [orthogonalise(m, eps=eps) for _, _, m in _paper_mars(grads, b1, gain)]
+
+
+def test_mars_executes_the_papers_algorithms():
+    """MARS-AdamW-approx is Adam on c_t (its second moment too); MARS-Lion is the Lion transform on c_t at betas
+    (beta1, beta1); MARS-Shampoo orthogonalises the EMA of c_t (Muon's EMA form at momentum beta1). Every instance runs
+    the paper's gain, gamma = 0.025 at beta1 = 0.95 (main.tex:1950)."""
     torch.manual_seed(1)
     grads = [torch.randn(3, 4, dtype=torch.float64) for _ in range(20)]
-    betas, gamma = (0.95, 0.99), 0.025
-    transform = Corrected(gain=gamma * 0.95 / 0.05)
-    state = {}
-    for t, (g, want) in enumerate(zip(grads, _paper_mars_adamw(grads, betas, gamma, 1e-8)), start=1):
-        torch.testing.assert_close(transform.execute(g, state, t, betas, 1e-8), want, rtol=1e-12, atol=1e-14)
-    lion, state, m, previous = Corrected(Elementwise(damped=False), gain=gamma * 0.9 / 0.1), {}, 0.0, 0.0
-    for t, g in enumerate(grads, start=1):
-        c = g if t == 1 else g + gamma * 0.9 / 0.1 * (g - previous)
-        previous, m = g, 0.9 * m + 0.1 * c
-        assert torch.equal(lion.execute(g, state, t, (0.9, 0.9), 0.0), torch.sign(m))
+    gain = MARS.transform.gain
+    assert gain == MARS_LION.transform.gain == MARS_SHAMPOO.transform.gain == pytest.approx(0.025 * 0.95 / 0.05)
+    assert MARS_SHAMPOO.transform.inner.momentum == 0.95
+    for chain, betas, eps, box in (
+            (MARS, (0.95, 0.99), 1e-8, _paper_mars_adamw(grads, (0.95, 0.99), gain, 1e-8)),
+            (MARS_LION, (0.95, 0.95), 0.0, _paper_mars_lion(grads, 0.95, gain)),
+            (MARS_SHAMPOO, (0.9, 0.99), 1e-7, _paper_mars_shampoo(grads, 0.95, gain, 1e-7))):
+        state = {}
+        for t, (g, want) in enumerate(zip(grads, box), start=1):
+            got = chain.transform.execute(g, state, t, betas, eps)
+            torch.testing.assert_close(got, want, rtol=1e-12, atol=1e-14, msg=f"{chain.name} step {t}")
 
 
 def _impulse_response(transform, at, steps=24):
@@ -204,25 +225,28 @@ def test_ademamix_slow_moment_bound_is_uniform_only_when_beta3_squared_is_below_
         assert (largest > 1e3) if grows else (largest <= uniform)
 
 
-@pytest.mark.parametrize("chain", [ADEMAMIX, MARS], ids=lambda c: c.name)
+@pytest.mark.parametrize("chain", [ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO], ids=lambda c: c.name)
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer(modern=True)], ids=["mlp", "transformer"])
-def test_rules_are_adams(chain, graph):
-    """Entry and eps follow Adam's (degree 0, eps on sqrt(v)), so every parameter's derived coefficients are Adam's,
-    with the transform's own assumptions reported."""
-    adam = parameterize(derive_for(graph, ADAM), ADAM)
+def test_rules_are_the_inner_transforms(chain, graph):
+    """Entry and eps are the inner's (Adam's, Lion's, Muon's), so every parameter's derived coefficients are the inner
+    transform's, with the wrapper's own assumptions reported."""
+    inner = Chain(chain.transform.inner)
+    plain = parameterize(derive_for(graph, inner), inner)
     rules = parameterize(derive_for(graph, chain), chain)
     for name, rule in rules.items():
         assert (rule.lr, rule.eps, rule.weight_decay, rule.init_std) == (
-            adam[name].lr, adam[name].eps, adam[name].weight_decay, adam[name].init_std), name
+            plain[name].lr, plain[name].eps, plain[name].weight_decay, plain[name].init_std), name
         assert not rule.plain_step          # a stock torch optimizer would drop alpha / memory / gain: EngineOptimizer
     assert any(chain.transform.assumes[-1] in rule.assumes for rule in rules.values())
 
 
-@pytest.mark.parametrize("chain,reference", [(ADEMAMIX, "ademamix"), (MARS, "mars")], ids=["ademamix", "mars"])
+@pytest.mark.parametrize("chain,betas", [(ADEMAMIX, (0.9, 0.99)), (MARS, (0.95, 0.99)), (MARS_LION, (0.95, 0.95)),
+                                         (MARS_SHAMPOO, (0.95, 0.99))], ids=lambda v: getattr(v, "name", ""))
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
-def test_derived_groups_execute_the_papers_step(chain, reference, model):
+def test_derived_groups_execute_the_papers_step(chain, betas, model):
     """Derive, build the engine's groups and train through `EngineOptimizer`; each parameter's change is the paper's
-    algorithm run on the gradients it saw, at its group's derived lr, eps and betas."""
+    algorithm run on the gradients it saw (per stored matrix), at its group's derived lr, eps and betas. MARS-Shampoo's
+    vectors run MARS-AdamW (`Orthogonal.vectors`)."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     from tests.test_calculus import _tiny_model
@@ -239,7 +263,7 @@ def test_derived_groups_execute_the_papers_step(chain, reference, model):
                          Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 2.0}, {})).double()
         xs = [torch.randint(0, 8, (5,), generator=torch.Generator().manual_seed(s)) for s in range(4)]
         loss = lambda step: net(xs[step])[0][0].pow(2).mean()              # noqa: E731
-    groups = param_groups(net, 1e-2, 1e-8, optimizer=chain)
+    groups = param_groups(net, 1e-2, 1e-8, optimizer=chain, base_betas=betas)
     assert {type(g["transform"]) for g in groups} == {type(chain.transform)}
     opt = EngineOptimizer(groups)
     start = {k: p.detach().clone() for k, p in net.params.items()}
@@ -251,15 +275,29 @@ def test_derived_groups_execute_the_papers_step(chain, reference, model):
             seen[k].append(p.grad.detach().clone())
         opt.step()
     by_param = {id(p): g for g in groups for p in g["params"]}
+    inners = set()
     for k, p in net.params.items():
         group = by_param[id(p)]
-        if reference == "ademamix":
-            steps = _paper_ademamix(seen[k], group["betas"], chain.transform.alpha,
-                                    1 - (1 - group["betas"][0]) / chain.transform.memory, 0, group["eps"])
-        else:
-            b1 = group["betas"][0]
-            steps = _paper_mars_adamw(seen[k], group["betas"], chain.transform.gain * (1 - b1) / b1, group["eps"])
-        torch.testing.assert_close(p.detach() - start[k], -group["lr"] * sum(steps), rtol=1e-9, atol=1e-12, msg=k)
+        inner, b1 = group["transform"].inner, group["betas"][0]
+        inners.add(inner.name)
+        members, rows = opt._members(group, p)
+        moved = []
+        for member in range(members):
+            grads = [g.reshape(members, rows, -1)[member] for g in seen[k]]
+            if chain is ADEMAMIX:
+                steps = _paper_ademamix(grads, group["betas"], chain.transform.alpha,
+                                        1 - (1 - b1) / chain.transform.memory, 0, group["eps"])
+            elif chain is MARS_LION:
+                assert group["betas"] == (b1, b1)
+                steps = _paper_mars_lion(grads, b1, chain.transform.gain)
+            elif inner.name == "muon":
+                steps = _paper_mars_shampoo(grads, inner.momentum, chain.transform.gain, group["eps"])
+            else:
+                steps = _paper_mars_adamw(grads, group["betas"], chain.transform.gain, group["eps"])
+            moved.append(-group["lr"] * sum(steps))
+        torch.testing.assert_close(p.detach() - start[k], torch.stack(moved).reshape(p.shape), rtol=1e-9, atol=1e-12,
+                                   msg=k)
+    assert inners == ({"muon", "adam"} if chain is MARS_SHAMPOO else {chain.transform.inner.name})
 
 
 @pytest.mark.parametrize("memory", ["slow", "hybrid", "fixed"])

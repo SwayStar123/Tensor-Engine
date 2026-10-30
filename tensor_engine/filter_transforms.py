@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Chain, Elementwise, Transform, Wrapper
+from .calculus import Chain, Elementwise, Momentum, Orthogonal, Transform, Wrapper
 from .linear_filter import Filter
 
 ADEMAMIX_CLOCK = Stated(
@@ -102,9 +102,10 @@ class AdEMAMix(Wrapper):
 @dataclass(frozen=True)
 class Corrected(Wrapper):
     """The inner transform run on MARS-approx's corrected gradient c_t = (1 + gain) g_t - gain g_{t-1} (c_1 = g_1): its
-    stationary filter is the inner's convolved with (1 + gain, -gain), the rest the inner's (`MARS_APPROXIMATE`). MARS-AdamW is
-    Corrected(Elementwise()) (its second moment is of c_t too), MARS-Lion Corrected(Elementwise(damped=False)) at
-    betas (beta1, beta1). ``gain``: the paper's gamma beta1 / (1 - beta1), here its gamma = 0.025 at beta1 = 0.95."""
+    stationary filter is the inner's convolved with (1 + gain, -gain), the rest the inner's (`MARS_APPROXIMATE`). The
+    paper's three instances are its variants (`MARS`: Adam's second moment is of c_t too, `MARS_LION`,
+    `MARS_SHAMPOO`). ``gain``: the paper's gamma beta1 / (1 - beta1), here its gamma = 0.025 at beta1 = 0.95 (every
+    MARS model, main.tex:1950)."""
     inner: Transform = Elementwise()
     gain: float = 0.475
     own_assumptions = (MARS_APPROXIMATE,)
@@ -117,7 +118,7 @@ class Corrected(Wrapper):
 
     @classmethod
     def variants(cls):
-        return (cls(),)
+        return (cls(), cls(Elementwise(damped=False)), cls(Orthogonal(form=Momentum.EMA)))
 
     def early_steps(self, betas):
         return None
@@ -133,4 +134,8 @@ class Corrected(Wrapper):
 
 
 ADEMAMIX = Chain(AdEMAMix(), "ademamix")
-MARS = Chain(Corrected(), "mars")
+MARS = Chain(Corrected(), "mars")                                         # MARS-AdamW (main.tex:455-473)
+# MARS-Lion (main.tex:493-508): sign of the EMA of c_t, the Lion step run at betas (beta1, beta1) (the group's to set)
+MARS_LION = Chain(Corrected(Elementwise(damped=False)), "mars_lion")
+# MARS-Shampoo (main.tex:578-591): U V^T of the EMA of c_t, no clip; Newton-Schulz as its SVD solver (:593-594)
+MARS_SHAMPOO = Chain(Corrected(Orthogonal(form=Momentum.EMA)), "mars_shampoo")
