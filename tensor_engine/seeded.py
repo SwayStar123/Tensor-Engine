@@ -7,17 +7,17 @@ coupling and of the seed.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from typing import Mapping
 
-from .assumptions import Stated
+from .assumptions import GradientScale, Stated
 from .copies import computed
-from .exponents import Mono, Scale, mono_max
-from .graph import Graph, Op
+from .exponents import ONE, Mono, Scale, mono_max
+from .graph import Graph, Op, total_size
 from .primitives import of
 from .sde import B as BATCH, parameter_exposures
-from .solve import Derivation, direct_change
+from .solve import Derivation, direct_change, state
 
 ROUNDING_POSITION = Stated(
     "uniform rounding position",
@@ -28,8 +28,9 @@ PRODUCT_PAIR = Stated(
     "product-pair saddle",
     "The pair's output is bilinear in its two factors (`product_pair` checks this from the graph); the state is a "
     "saddle whose unstable mode moves the output only through both factors together (copies' zero-sum difference, "
-    "or a zero factor), so its GD Jacobian is the zero-diagonal two-factor one (`onset`); the cross-gradient "
-    "derivatives are task statistics, fixed in batch and duration.",
+    "or a zero factor), so its GD Jacobian is the zero-diagonal two-factor one (`onset`); the top singular pair of "
+    "its cross block is aligned (LLN) and spread evenly over both factors' entries; the cross-gradient derivatives "
+    "are task statistics, fixed in batch and duration.",
 )
 BENFORD_INVERSE_SQUARE = 3 / (8 * math.log(2))   # E[1/m^2] for a log-uniform significand m in [1, 2)
 
@@ -104,12 +105,13 @@ def _between(op: Op, i: int) -> str | None:
     return "trains" if op.param is not None and op.param.trainable else None
 
 
-def product_pair(graph: Graph, left: str, right: str) -> None:
-    """Raises unless the pair's output is bilinear in the two factors: both ops linear in their parameter and input
-    (`Primitive.homogeneous`, `affine`), and ``left``'s output reaching the loss only through ``right``'s input, along
-    gradient-passing ops (`backward_zero`) with no trainable parameter (the two uses are consecutive), each linear in
-    the input it is reached through: affine and homogeneous there, so its other inputs do not enter (an added skip or
-    bias makes the path affine, not linear; a sum of two paths from ``left`` is linear but rejected)."""
+def product_pair(graph: Graph, left: str, right: str) -> list[tuple[Op, int]]:
+    """The ops between the pair's factors, each with the input it is reached through. Raises unless the pair's output
+    is bilinear in the two factors: both ops linear in their parameter and input (`Primitive.homogeneous`, `affine`),
+    and ``left``'s output reaching the loss only through ``right``'s input, along gradient-passing ops
+    (`backward_zero`) with no trainable parameter (the two uses are consecutive), each linear in the input it is
+    reached through: affine and homogeneous there, so its other inputs do not enter (an added skip or bias makes the
+    path affine, not linear; a sum of two paths from ``left`` is linear but rejected)."""
     first, last = _use(graph, left), _use(graph, right)
     for op in (first, last):
         if not (of(op).affine and "param" in of(op).homogeneous(op)):
@@ -120,7 +122,7 @@ def product_pair(graph: Graph, left: str, right: str) -> None:
         for i, t in enumerate(op.inputs):
             consumers.setdefault(t.name, []).append((op, i))
     loss = {t.name for t in graph.loss_inputs}
-    todo, seen, reached = [first.output], set(), False
+    todo, seen, reached, between = [first.output], set(), False, []
     while todo:
         t = todo.pop()
         if t.name in loss:
@@ -134,30 +136,29 @@ def product_pair(graph: Graph, left: str, right: str) -> None:
             why = _between(op, i)
             if why:
                 raise ValueError(f"not a product pair: {op.output.name} ({op.kind}) after {left} {why}")
+            between.append((op, i))
             if op.output.name not in seen:
                 seen.add(op.output.name)
                 todo.append(op.output)
     if not reached:
         raise ValueError(f"not a product pair: {left}'s output does not reach {right}")
+    return between
 
 
-def own_change(d: Derivation, name: str) -> Mono:
-    """Change per step of parameter ``name``'s op output that its own update sets (`solve.direct_change`), relative to
-    that output's trained scale."""
-    op = _use(d.graph, name)
-    if d.scales[name].mu is None:
-        raise ValueError(f"{name}: not trained")
-    change = direct_change(d, name)[op.output.name]
-    if change is None:
-        raise ValueError(f"{name}: its update does not change its output")
-    return change - d.trained(op.output.name)
-
-
-def coupling(d: Derivation, optimizer, left: str, right: str, lr: Mapping[str, Mono] | None = None) -> Mono:
-    """Exponent of the pair's relative coupling x = sqrt(r_left r_right) (lambda = ln(1 + x) under GD): each factor's
-    own relative output change per step, for a `product_pair` with ``left`` feeding ``right``. ``lr``: lr exponents
-    applied on top of the derivation (`sde` schedules' ``lr``, batch and duration), by parameter."""
+def coupling(d: Derivation, optimizer, left: str, right: str, lr: Mapping[str, Mono] | None = None) -> Scale:
+    """Exponent of the pair's coupling x (lambda = ln(1 + x) under GD), for a `product_pair` with ``left`` feeding
+    ``right``. At the saddle the unstable mode obeys a += lr_R C b, b += lr_L C^T a, C the cross block (the right
+    factor's weight gradient per unit change of the left's weight: the gradient at the right's output times the
+    fixed linear path from the left's weight to the right's input), so x = sqrt(lr_L lr_R) ||C||, whatever the
+    factors' current scales. In entry exponents, every quantity at its training scale (`solve.state`): lr = mu - the
+    weight gradient; one left step moves the right's input by its own relative size rho (`solve.direct_change` minus
+    `Derivation.trained`), and the right's weight gradient, linear in that input, by the same, so C's aligned entry
+    gain is K = grad_R + rho - mu_L; on a top singular pair spread over the N_L and N_R entries of the factors,
+    ||C|| = K + (N_R - N_L) / 2. ``lr``: lr exponents applied on top of the derivation (`sde` schedules' ``lr``, batch
+    and duration), by parameter."""
     product_pair(d.graph, left, right)
+    change = direct_change(d, left)
+    (into,) = [t for t in _use(d.graph, right).inputs if change[t.name] is not None]
     for name in (left, right):
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
@@ -166,8 +167,13 @@ def coupling(d: Derivation, optimizer, left: str, right: str, lr: Mapping[str, M
         if optimizer.manifold_for(r.param, r.geometry) is not None:
             raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the two-factor Jacobian "
                              "(`onset`) onto its tangent space")
-    lr = lr or {}
-    return (own_change(d, left) + own_change(d, right) + lr.get(left, Mono()) + lr.get(right, Mono())) / 2
+    _, _, grads = state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
+    mu = {name: d.scales[name].mu for name in (left, right)}
+    rates = {name: mu[name] - grads[name] + (lr or {}).get(name, ONE) for name in (left, right)}
+    rho = change[into.name] - d.trained(into.name)
+    entries = {name: total_size(d.graph.params[name].shape) for name in (left, right)}
+    cross = grads[right] + rho - mu[left] + (entries[right] - entries[left]) / 2
+    return (rates[left] + rates[right]) / 2 + cross
 
 
 def reductions(graph: Graph, name: str) -> dict[str, Mono]:
@@ -183,11 +189,27 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     return {"fan-in": fan_in, "fan-out": fan_out, "examples": examples}
 
 
-def reduction_seed(graph: Graph, name: str) -> Scale:
-    """Exponent of the largest seed a reordered reduction of parameter ``name``'s op puts on what it computes:
-    `reordered_sum_seed` ~ K^(1/2) u over its `reductions`, u fixed in every scaling axis. Each seeds the copies'
-    difference (the output, the input gradient, the weight gradient), so the dominant one is their max."""
-    return mono_max(length / 2 for length in reductions(graph, name).values())
+def path_reductions(d: Derivation, left: str, right: str) -> dict[str, Mono]:
+    """Length of the reduction each op between a `product_pair`'s factors runs on what the pair computes: the count
+    its aligned change rule sums (the change ``left``'s update sets on its output over the one on its input,
+    `solve.direct_change`, less its multiplier). Backward, the ops that can sit there (`product_pair`) sum no growing
+    count: none declared linear (`Primitive.homogeneous`) has more feature entries than its input (a spatial resize
+    repeats by a fixed factor)."""
+    change = direct_change(d, left)
+    found = {}
+    for op, i in product_pair(d.graph, left, right):
+        factor = (op.factor if op.factor is not None else d.evaluated_factors[op.output.name]) if op.has_factor else ONE
+        found[op.output.name] = change[op.output.name] - change[op.inputs[i].name] - factor
+    return found
+
+
+def reduction_seed(d: Derivation, left: str, right: str) -> Scale:
+    """Exponent of the largest seed a reordered reduction puts on what a `product_pair` computes:
+    `reordered_sum_seed` ~ K^(1/2) u over both parameter ops' `reductions` and the `path_reductions` between them,
+    u fixed in every scaling axis. Each seeds the copies' difference, so the dominant one is their max."""
+    lengths = [*reductions(d.graph, left).values(), *reductions(d.graph, right).values(),
+               *path_reductions(d, left, right).values()]
+    return mono_max(length / 2 for length in lengths)
 
 
 def symmetric_pairs(graph: Graph) -> list[tuple[str, str, str]]:

@@ -154,7 +154,7 @@ def _seeded(derivation, optimizer) -> list[Finding]:
     from .seeded import coupling, escape_scaling, reduction_seed, symmetric_pairs
     found = []
     for left, right, axis in symmetric_pairs(derivation.graph):
-        seed = reduction_seed(derivation.graph, left).max(reduction_seed(derivation.graph, right))
+        seed = reduction_seed(derivation, left, right)
         try:
             scaling = escape_scaling(coupling(derivation, optimizer, left, right), seed)
             when = (f"escapes after ln(c / s) / ln(1 + x) steps, coupling x ~ {scaling.coupling}, seed s ~ u "

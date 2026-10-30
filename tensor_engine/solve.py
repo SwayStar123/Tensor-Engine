@@ -2730,11 +2730,12 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tupl
 
 def direct_change(d: Derivation, name: str) -> dict[str, Mono | None]:
     """Change per step that parameter ``name``'s update alone sets on each tensor through the shared channel
-    (`rules.Channel.SHARED`: not what other blocks' updates feed back through a stream), every other update off, in
-    training (`state`)."""
+    (`rules.Channel.SHARED`: not what other blocks' updates feed back through a stream), read with every tensor at its
+    trained scale (`Derivation.trained`; the other updates off only as sources of change)."""
     scales = {p: s if p == name else replace(s, mu=None) for p, s in d.scales.items()}
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
-    ctx, _, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward)
+    trained = {t: d.trained(t) for t in d.forward}
+    ctx, _, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=trained)
     if ctx.issues:
         raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
     return {t.name: c[Channel.SHARED] for t, c in change.items()}
