@@ -6,8 +6,11 @@ Every param group carries, besides ``lr`` (and ``eps``), how its parameter is up
 (kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
 `calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step; "tangent": steepest
 descent on the sphere's or Stiefel manifold's tangent space in the transform's norm, `tangent.steepest`, to the
-certified relative gap ``tangent_gap`` (default 1e-3) within ``tangent_iterations`` (default 5000), else it raises;
-the gap and iterations reached are in each matrix's state), and ``out_ndim``: how many leading dims are output
+certified relative gap ``tangent_gap`` (default 1e-3) within ``tangent_iterations`` (default 5000), else it raises,
+after the momentum update, so a retried step() counts that gradient twice; each matrix's state holds the gap and
+iterations reached, ``tangent_share`` (||P_T g|| / ||g|| of its filtered gradient: the step is undamped, so a share
+at roundoff takes a unit step in roundoff's direction) and ``tangent_u``, ADMM's multiplier for the next step's warm
+start (one more matrix per parameter)), and ``out_ndim``: how many leading dims are output
 dims (the rest are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
 matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
@@ -32,7 +35,7 @@ from collections import deque
 import torch
 
 from .assumptions import INDEPENDENT_CONFINEMENT_RATIOS
-from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform,
+from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball,
                        transform_rule_data, with_settings)
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
@@ -296,8 +299,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["sphere"]:
             raise ValueError(f"param group {name!r}: a tangent step needs a manifold (sphere=True)")
         if group["transform"].unit_ball() is None:
-            raise ValueError(f"param group {name!r}: a tangent step maximises over a norm ball, and "
-                             f"{group['transform']}'s direction is no norm's LMO (`Transform.unit_ball`)")
+            raise ValueError(f"param group {name!r}: {no_unit_ball(group['transform'])}")
 
     @staticmethod
     def _validate_constraint(group):

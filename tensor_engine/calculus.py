@@ -1450,6 +1450,12 @@ TANGENT_STEP = Stated(
     "directions and of its action on the inputs.")
 
 
+def no_unit_ball(transform: Transform) -> str:
+    """Why a tangent step refuses ``transform`` (`Assignment`, `torch_optim.EngineOptimizer`)."""
+    return (f"a tangent step maximises over a norm ball, and {transform}'s direction is no norm's LMO "
+            "(`Transform.unit_ball`)")
+
+
 class Constraint:
     """What a constraint set changes in its inner optimizer's rules: by default nothing (each hook returns ``inner``)."""
     per = ManifoldPer.MATRIX
@@ -1491,8 +1497,8 @@ class Manifold(Constraint):
     exponents, only the retraction differs (`torch_optim.EngineOptimizer`). ``step``: "normalized" (rescaled to
     lr * ||W||: lr is an angle, lr = mu - sigma, HyperP), "raw" (the transform's step: lr keeps its semantics, nGPT) or
     "tangent" (steepest descent on the tangent space in the transform's norm, `tangent`: raw's lr, undamped, stated
-    `TANGENT_STEP`; only for a transform with a `Transform.unit_ball`; 10^1-10^2 (Muon) to 10^5 (ℓ∞) times a raw
-    step's cost). A zero-initialised matrix has no radius and is not kept on it; weight decay only reparameterises
+    `TANGENT_STEP`; only for a transform with a `Transform.unit_ball`; orders of magnitude over a raw step's cost, see
+    `tangent`). A zero-initialised matrix has no radius and is not kept on it; weight decay only reparameterises
     the lr there; eps is the transform's (its damping tracks the stored gradient), none for a tangent step."""
     per: ManifoldPer = ManifoldPer.MATRIX
     step: ManifoldStep = ManifoldStep.NORMALIZED
@@ -1598,8 +1604,7 @@ class Assignment(Optimizer):
                 if manifold is not None and manifold.step == "tangent":
                     transform = optimizer.transform_for(param, geometry)
                     if transform.unit_ball() is None:
-                        raise DerivationError(f"{param.name}: a tangent step maximises over a norm ball, and "
-                                              f"{transform}'s direction is no norm's LMO (`Transform.unit_ball`)")
+                        raise DerivationError(f"{param.name}: {no_unit_ball(transform)}")
                 return optimizer, manifold
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 

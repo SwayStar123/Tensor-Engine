@@ -11,7 +11,8 @@ ADMM iterates in float32 (float64 for a float64 parameter) from the previous ste
 and the certificate are float64, so the step is exactly tangent with unit norm and optimal to the relative gap
 ``gap``. Not reaching it in ``iterations`` raises.
 
-Cost per step, measured single-threaded on CPU (float32, gap 1e-3): Muon's ~15x a raw Newton-Schulz step for a square
+Cost per step, machine-dependent; measured single-threaded on one CPU (float32, gap 1e-3; another machine measured
+1.8-2.4 s, 220-280x, at 512 x 256): Muon's ~15x a raw Newton-Schulz step for a square
 matrix (2 iterations, 0.6 s at 512^2), ~150-200x for a rectangular one (~10^2 iterations, 1.5 s at 512 x 256, 12 s at
 1024 x 512); the ℓ∞ ball (Lion, DUAL's sign) converges sublinearly, ~10^3 iterations, ~10^5x a sign step (17 s at
 512^2). The warm start saves ~30% of the iterations on a rectangular matrix, none on the ℓ∞ ball.
@@ -116,7 +117,8 @@ def _checked(k: int) -> bool:
 
 def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, gap: float, iterations: int,
              state: dict):
-    """The tangent step at w for the (filtered) gradient g, in float64: tangent, of unit norm in ``ball``, with
+    """The tangent step at w for the (filtered) gradient g, exactly tangent in float64 (the caller casts it to the
+    parameter's dtype after), of unit norm in ``ball``, with
     certified relative gap (||X||_* - <g, A>) / ||X||_* <= ``gap``. ADMM starts from the cold iterate lmo(P_T g) and
     the previous step's multiplier (``state``'s ``tangent_u``); ``state`` records the gap reached, the iterations
     taken and the share ||P_T g||_F / ||g||_F of g's tangent part. Zero when that part is exactly zero (every feasible
@@ -147,7 +149,7 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
     primal, best, dual = -math.inf, None, math.inf
 
     def record(a, u) -> None:
-        """Add the bounds at (a, u): the primal a made exactly tangent and of unit norm, if it ascends; the dual at u."""
+        """Add the bounds at (a, u): the primal a made exactly tangent, of unit norm (if it ascends); the dual at u."""
         nonlocal primal, best, dual
         step = a.double() - exact(a.double())
         if (tangent_g * step).sum() > 0:
@@ -158,7 +160,8 @@ def steepest(g, w, ball: UnitBall, constraint: str | None, per: str, side: str, 
         x = tangent_g + exact(rho.double() * u.double())
         dual = min(dual, (x * ball.lmo(x)).sum().item())
 
-    z, u, k = first, state.get("tangent_u", torch.zeros_like(first)), 0
+    z, k = first, 0
+    u = state["tangent_u"].to(dtype) if "tangent_u" in state else torch.zeros_like(first)
     while best is None or dual - primal > gap * dual:
         if k >= iterations:
             reached = (dual - primal) / dual
