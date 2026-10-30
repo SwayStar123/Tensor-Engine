@@ -30,7 +30,7 @@ on the other side of 0.75 / 0.25. Transfer at the targets (test loss, the proxy'
 | ViT L 8 | 1.7521 ± 0.014 | 1.8241 ± 0.020 | 1.7972 | (= SP) |
 
 - The optimum transfers along width and depth on both models; SP's drifts along width as TP5 predicts. The engine's
-  drift is positive and near the limit in three cells (+0.21, +0.19, +0.08); on ViT W its range (0.74) and slope are
+  drift is positive in three cells and near the limit in two (+0.21, +0.19); on ViT W its range (0.74) and slope are
   larger than μP's (0.23, +0.03; μP 1 seed). Llama's depth gate does not separate the arms: SP also passes it.
 - Along depth the transferred engine beats tuned SP at L 8 (by 0.083 and 0.072); clipping and weight decay differ by
   arm, so this is not a pure depth-rule effect.
@@ -39,9 +39,8 @@ on the other side of 0.75 / 0.25. Transfer at the targets (test loss, the proxy'
   1.239, SP 1.219; ViT 1.751, 1.750, 1.642), so the gap belongs to the μP-family parametrization at this size and
   duration (below TP5.tex:626's minimum; ViT sees a quarter epoch), not to an engine coefficient. Not tested: whether
   it closes with training length or with per-group constants tuned on the proxy (left to the user).
-- Clipping at norm 1 binds on a median 48% (Llama SP), 72% (Llama μP) and 100% (ViT SP and μP) of steps, so the ViT
-  baselines are effectively normalised-gradient Adam; the engine arm does not clip and decays norm gains and biases
-  (its rules).
+- Clipping at norm 1 binds on a median 48% (Llama SP), 72% (Llama μP) and 98-100% (ViT SP and μP) of steps; the
+  engine arm does not clip and decays norm gains and biases (its rules), so the arms also differ there.
 - Frontend: depth-axis discovery cannot trace a standalone HF decoder layer (`repeated_blocks` traces the block
   without inputs), so HF models need `stacks=`; timm's stack is discovered.
 - `experiments/release/arms.py`'s μP keeps hidden init constant and divides output variance by ñ only; Table 3

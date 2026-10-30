@@ -208,7 +208,7 @@ on `transformers`' `LlamaForCausalLM` and `timm`'s `VisionTransformer`, built fr
 API, the engine's optimal base lr stays within 0.75 octaves from width 64 to 512 and from depth 2 to 8 (|drift| ≤ 0.21
 octaves per doubling; three of the four verdicts are noise-limited), while SP's falls by 0.5-0.8 octaves per width
 doubling. At these sizes (400 steps, below TP5's stated minimum) the transferred engine beats tuned SP at depth 8 but
-trails it at width 512 by 2-7% loss, as single-seed μP does (`docs/findings_log.md`, 2026-10-30). Reproduce (about
+trails it at width 512 by 2-7% loss, as single-seed μP does (clipping and weight decay differ by arm) (`docs/findings_log.md`, 2026-10-30). Reproduce (about
 4.3 h on 4 CPU cores; the TinyStories V2 validation shard in the Hugging Face cache, CIFAR-10's python batches) and
 plot:
 

@@ -196,6 +196,17 @@ def test_transfer_claim_rule():
     assert not outside["matches"] and outside["gap"] == pytest.approx(1.11 - 3.01 / 3)
 
 
+def test_seed_spans_need_two_seeds():
+    assert h._span([0.25]) == "n/a" and h._span([]) == "n/a"
+    assert h._span([0.5, -0.25]) == "-0.25 .. 0.50"
+
+
+def test_vit_run_requires_the_cifar_folder(capsys):
+    with pytest.raises(SystemExit):
+        h.main(["run", "--model", "vit", "--sweep", "W"])
+    assert "--data" in capsys.readouterr().err
+
+
 def test_width_verdict_needs_both_models_complete():
     def sweep(passed, complete=True):
         return {"W": {"gate": {"pass": passed}, "complete": complete}}
