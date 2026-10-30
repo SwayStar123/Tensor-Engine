@@ -358,9 +358,9 @@ KNOWN_DISAGREEMENTS.update({
         "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, is flat and "
         "full rank with O(1) entries once M holds several terms (`SIGN_FULL_RANK`, `ENTRY_MOMENTS_SPREAD`): it acts on "
         "a fan_in input as sqrt(fan_in), so its hidden lr is n^-1/2, where AdamW's aligned step acts as fan_in (n^-1). "
-        "The 0.2 RMS alignment matches the entries' size, not their action. Conditional, not settled: the engine's rule "
-        "is derived only while the lifted modes stay above Newton-Schulz's linear crossover (`SIGN_FULL_RANK`; open past "
-        "it), and relu inputs deviate from it (`SIGN_SHARED_INPUT`)."),
+        "The 0.2 RMS alignment matches the entries' size, not their action. Not settled: for one rank-one term per step "
+        "the lifted modes saturate at ~424 near n ~ 1e3 (`SIGN_FULL_RANK`), so asymptotically the step is rank-capped "
+        "and the flat rule holds only below that width; relu inputs deviate from it too (`SIGN_SHARED_INPUT`)."),
     ("ADAMUON_LR", "hidden_over_adam_vectors"): (
         "Same cause: the engine's vector (Adam) lr is width-free and its hidden AdaMuon lr is n^-1/2; one shared lr "
         "fixes their ratio, which holds at one width only."),

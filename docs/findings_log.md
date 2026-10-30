@@ -11,11 +11,14 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 - **Adam-mini.** A lookup's rows are sparse: a row block makes the step grow like sqrt(vocab), so the per-token
   (column) partition is forced by structure. Per-head Q/K blocks need the score's contraction axes (open).
 - **Weight-relative steps.** A trust ratio's lr exponent is mu - sigma, independent of the multiplier; from a zero
-  init the step is not executable (its floor is relative to the init; an absolute floor would be needed). Decoupled decay has no restoring equilibrium under it (the init reading is used).
-- **AdaMuon.** Sign before orthogonalisation removes Muon's rank cap: NS(Sign(M)) is spread once M holds two terms
-  (participation 0.4 n to 0.55 n at n = 64, 256), so its rules are the flat full-rank ones (hidden lr n^-1/2). A
-  non-zero-mean input shared across steps (relu) still acts coherently on it: on a relu MLP at step 4 the hidden
-  weight's measured slope is +0.43 above the rule (`SIGN_SHARED_INPUT`, open).
+  init the step is not executable (its floor is relative to the init; an absolute floor would be needed). Decoupled
+  decay has no restoring equilibrium under it (the init reading is used).
+- **AdaMuon.** Sign before orthogonalisation removes Muon's rank cap only up to a width: Sign of a sum of two
+  rank-one terms has normalised modes 2/(pi k) at any width, and Newton-Schulz lifts those above its crossover
+  (s* = 1.5e-3), about 424 of them. So NS(Sign(M)) is flat (the engine's full-rank rule, hidden lr n^-1/2) for
+  n below ~1e3 and rank-capped beyond (lifted fraction 0.45 at n = 256, 0.10 at 4096): no single width exponent
+  covers practical widths. A relu input shared across steps also acts coherently on it (+0.43 on a relu MLP's hidden
+  weight at step 4, `SIGN_SHARED_INPUT`).
 - **AdEMAMix.** The entry is O(1) only by homogeneity: a bound uniform in the gradients needs beta3^2 < beta2, which
   the paper's (0.999, 0.9999) violates (a spike then silence gives |u| > 1e3 at eps = 0). Its slow EMA runs on the
   first-moment clock; the paper's fixed beta3 under growing T disagrees, and its own fewer-iterations study favours

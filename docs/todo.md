@@ -951,8 +951,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - Adam-mini's per-head Q/K blocks need the score's contraction axes in `ParamGeometry` (rows are used: constants only).
     - A weight-relative step from a zero init is not executable (its floor is in units of RMS(W_1) = 0; it would need
       an absolute floor); LARS's original pre-filter ratio and LAMB's in-direction decay are not executed.
-    - AdaMuon: derive the shared-input action on a spread Sign step (`SIGN_SHARED_INPUT`; relu MLPs deviate at step 4)
-      and the rank past Newton-Schulz's crossover (`SIGN_FULL_RANK`).
+    - AdaMuon: its rank crosses over near n ~ 1e3 (flat below, capped at ~424 lifted modes above, `SIGN_FULL_RANK`):
+      the engine emits the flat rule at every width. Derive a rule across the crossover, and the shared-input action
+      (`SIGN_SHARED_INPUT`; relu MLPs deviate at step 4).
     - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
       global clip are not per-tensor steps.
     - The capture ledger is certified for Nesterov filters only; `sum_k k |h_k|` for general filters needs a Lean proof.
