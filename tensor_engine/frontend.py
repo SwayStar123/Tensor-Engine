@@ -216,11 +216,15 @@ class Value:
     storage_axes: tuple[str, ...] | None = None
 
     def __post_init__(self):
-        if self.storage_axes is None and self.tensor is not None:   # a flattened axis is stored as its parts
-            parts = [part for axis in self.axes for part in ([p for p, _ in axis.merged] if axis.merged else [axis])]
+        if self.storage_axes is None and self.tensor is not None:
             self.storage_axes = (tuple(self.physical_axes) if self.physical_axes is not None else
-                                 tuple(axis.role for role in ("batch", "pos", "feat")
-                                       for axis in parts if axis.role == role))
+                                 tuple(role for kind in ("batch", "pos", "feat")
+                                       for role in self.part_roles() if role == kind))
+
+    def part_roles(self) -> tuple[str, ...]:
+        """The axes' roles, a flattened axis's as its parts' (how it is stored)."""
+        return tuple(part.role for axis in self.axes
+                     for part in ([p for p, _ in axis.merged] if axis.merged else [axis]))
 
 
 @dataclass(frozen=True)
@@ -4131,7 +4135,8 @@ class _Builder:
         axis. So splitting heads keeps features, token merge (2x2 positions folded with the
         channels) gives features, and token split (features unfolded next to positions) gives
         positions again."""
-        if self.shapes(n) == self.shapes(n.args[0]):
+        if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
+                and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
         shape_args = n.args[1:]
         if len(shape_args) == 1 and isinstance(shape_args[0], fx.Node) and shape_args[0].target is torch.Size:
