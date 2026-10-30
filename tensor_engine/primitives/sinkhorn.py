@@ -23,12 +23,6 @@ BOUNDED_LOGITS = Stated(
     "constant is O(1) (4^iters-type), not iteration-uniform; logits whose range grows (a sharpening assignment) "
     "make the entries and the derivative rules under-estimates")
 
-FIXED_SIZE_DEFECT_SENSITIVITY = Stated(
-    "fixed-size Sinkhorn defect sensitivity",
-    "the Sinkhorn matrix size is constant along every declared scaling axis, so the finite-difference per-column "
-    "bound in claims.SINKHORN_EXECUTED absorbs all matrix-size factors and gives eps + change; when it grows, only "
-    "the untightened whole-change or whole-gradient bound is used")
-
 POSITIVE_EPS_TRANSFER = Stated(
     "positive sinkhorn epsilon transfer",
     "positive epsilon is transferred by the numeric-scale record as eps * (composed depth) fixed, so the mean "
@@ -42,7 +36,8 @@ def _copy_defect(op, decay) -> Stated:
                    "eps C rho^(K-1), docs/todo.md P0.10.1)")
     if decay.powers:
         return Stated("declared Sinkhorn iteration growth",
-                      f"the iteration count grows with the scaling axes so that rho^(K-1) <= c prod N_axis^(-gamma_axis), "
+                      f"the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod N_axis^(-gamma_axis) "
+                      "(C with any matrix-size factor), "
                       f"gamma = {{{', '.join(f'{a}: {p}' for a, p in decay.powers)}}} (Assumptions.sinkhorn_defect_decay); "
                       f"the traced K={iters} is the model's count at the traced size and is not checked against it; on copied input streams the copy rule's "
                       f"source-constant term takes the eps scale minus gamma; {open_target}")
@@ -98,7 +93,7 @@ class Sinkhorn(Primitive):
         if op.attrs["eps"] == 0:
             return self.assumes
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
-        return self.assumes + (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER, _copy_defect(op, decay))
+        return self.assumes + (POSITIVE_EPS_TRANSFER, _copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:

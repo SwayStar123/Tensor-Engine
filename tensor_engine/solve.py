@@ -68,8 +68,8 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import attains_table, forward_upper_only
-from .assumptions import (DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
+from .assumptions import (DEPTH_COHERENCE, EXPANDING_GRADIENT_INDEPENDENCE, GROWN_MAP_ATTAINMENT,
+                          GROWN_MAP_NEAR_IDENTITY, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
@@ -2789,9 +2789,12 @@ def _copy_stated(a: Assumptions) -> tuple:
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
+    from .provenance import gradient_independence_uses           # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
+    if gradient_independence_uses(graph, assumptions):
+        stated.append(EXPANDING_GRADIENT_INDEPENDENCE)
     growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
     if any(channels[Channel.PROP] is not None for channels in growing):

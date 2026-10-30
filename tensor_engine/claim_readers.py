@@ -96,7 +96,7 @@ def readers() -> dict[str, tuple[str, ...]]:
             read |= scan(f"{prefix}.{cls.__name__}.{name}", fn)
         for name, fn in functions(module):
             read |= scan(f"{prefix}.{name}", fn)
-        if "rule_set" in vars(cls):                   # its rules in the rule language (`rulelang`) name claims as data
+        if vars(cls).get("rule_set") is not None:     # its rules in the rule language (`rulelang`) name claims as data
             for direction in rulelang.DIRECTIONS:
                 for claim in primitive.rule_set.claims(direction):
                     found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}.rule_set.{direction}")

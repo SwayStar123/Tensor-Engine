@@ -181,10 +181,19 @@ VANISHING_Z_DOT = Stated(
     "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
 )
 
-SIMPLE_GIA_CHECK = Stated(
-    "Simple GIA Check",
-    "The backward gradient-independence reading assumes the Simple GIA Check: no transposed weight pair, and an "
-    "independent zero-mean output layer unused in the network interior. See `docs/papers/tp3.md` 9b.",
+EXPANDING_GRADIENT_INDEPENDENCE = Stated(
+    "expanding-use gradient independence",
+    "A random linear use whose fan-out outgrows its fan-in on some axis, and whose input's gradient reaches a trained "
+    "parameter, reads its backward W0^T g with the CLT gain over fan-out (claims.LINEAR_BACKWARD_RANDOM): the Z-dot "
+    "term of W0^T g (sum_f f E ∂Z^g/∂Ẑ^{W0 f} over the vectors f fed to W0, coherent over fan-out) is taken to be no "
+    "larger than its Gaussian part. TP3's thm:GIA makes it vanish at init when the graph passes the Simple GIA Check "
+    "(no matrix used in both orientations; the loss gradient enters the width-growing tensors only through fresh "
+    "readout weights none of them depends on), so it is stated at the training gradient scale (TP4: after the first "
+    "step it is a combination of W0's past inputs) or on a graph failing the Check "
+    "(`provenance.simple_gia_violations`). Where fan-out does not outgrow fan-in, the operator-norm bound gives the "
+    "CLT gain whatever g's dependence on W0 (claims.PROPAGATION_SPLIT with the fans swapped). See "
+    "`docs/papers/tp3.md` 9b, `docs/papers/tp4.md` (Ż^{W^T dh_t}).",
+    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
 )
 
 DEPTH_COHERENCE = Stated(
