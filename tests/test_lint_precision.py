@@ -9,7 +9,7 @@ from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_RO
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.model_zoo.models import deep_transformer, gpt, hdit_graph, mlp
+from tensor_engine.model_zoo.models import gpt, hdit_graph, mlp, multi_stream
 from tensor_engine.parameterize import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
@@ -457,20 +457,19 @@ def test_gpt_sums_are_all_declared():
 
 
 def test_analyses_that_cannot_run_are_unchecked():
-    """Undeclared sums (nGPT's normalised residual) and a missing training scale (batch and tokens, and SR at all, in
-    one note): each an unchecked finding naming the analysis and why. Exponents open along batch / tokens leave width
+    """Undeclared sums (mHC's Sinkhorn backward) and a missing training scale (batch and tokens, and SR at all, in one
+    note): each an unchecked finding naming the analysis and why. Exponents open along batch / tokens leave width
     checked."""
-    found = lint(deep_transformer(stream="normalized"), ADAM,
-                 precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
+    found = lint(multi_stream(), ADAM, precision=Precision(BF16, BF16, BF16, Rounding.STOCHASTIC))
     unchecked = sorted((f.reason, f.params) for f in of_kind(found, "precision unchecked"))
-    assert len(unchecked) == 3
-    undeclared = "accumulation: residual: accumulation of a normalised stream's renormalisation"
-    assert [params for reason, params in unchecked[:2] if reason.startswith(undeclared)] == [("step_attn",),
-                                                                                              ("step_mlp",)]
-    assert unchecked[2][0] == ("range: no training scale, so batch and tokens are not checked; rounding: weighed "
+    assert len(unchecked) == 4
+    undeclared = "accumulation: sinkhorn: accumulation of its backward normalisation sums"
+    assert [params for reason, params in unchecked[:3] if reason.startswith(undeclared)] == [("S_res0",), ("S_res1",),
+                                                                                              ("S_res2",)]
+    assert unchecked[3][0] == ("range: no training scale, so batch and tokens are not checked; rounding: weighed "
                                "against the batch noise, so not checked at all")
-    # the other ops' sums are still checked: the attention and MLP matrices' forward sums over the width
-    (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward") and "W_q" in f.params]
+    # the other ops' sums are still checked: the MLP matrices' forward sums over the width
+    (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward") and "W_up0" in f.params]
     assert forward.scaling == "K like n"
     training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
     found = lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training,

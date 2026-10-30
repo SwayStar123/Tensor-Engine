@@ -66,7 +66,10 @@ class Sinkhorn(Primitive):
 
     builders = ("sinkhorn",)
 
-    sums = "its normalisation sums"
+    # backward, each normalisation sums g x over a row or column; from the second-to-last back the cotangent tends to
+    # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
+    # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
+    sums = "its backward normalisation sums (no gain from structure)"
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN

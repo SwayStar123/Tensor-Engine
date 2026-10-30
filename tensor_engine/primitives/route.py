@@ -39,7 +39,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, no_rule
 from ..sde import Exposure
-from .base import Primitive
+from .base import Accumulation, Primitive, Sums, backward_sum, derived_factor, gradient_formed, product_sum
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -86,7 +86,25 @@ class Route(Primitive):
 
     builders = ("route",)
 
-    sums = "its routed sums"
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
+        a normalised weight's denominator, the selected scores' sum S = k s (claims.ROUTE_NORMALIZER, `SPREAD_ROUTING`:
+        aligned); backward, a score's <g, v_e> over the value coordinates and, normalised, sum_j s_j dw_j over the
+        selected members (`backward_sum`). The values' gradient c w_e g is no sum."""
+        top, scores, values = op.attrs["top"], op.inputs[0].name, op.inputs[1].name
+        weight, _ = self.weights(op, d.trained(scores))
+        term = derived_factor(op, d) + weight + d.trained(values)
+        sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
+        if op.attrs["normalize"]:
+            _, normaliser = self.weights(op, d.forward[scores])
+            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], (SPREAD_ROUTING,)),)
+        if gradient_formed(op, d, 0):
+            sums += (backward_sum("score gradient", op.output.size, d),)
+            if op.attrs["normalize"]:
+                sums += (backward_sum("normaliser gradient", top, d),)
+        return sums
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

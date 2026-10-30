@@ -27,7 +27,8 @@ from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
-from .base import ALL, SCALE, Primitive, passes
+from .base import (ALL, SCALE, Primitive, Sums, backward_sum, derived_factor, gradient_formed, passes,
+                   product_sum)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -88,7 +89,21 @@ class Mix(Primitive):
 
     builders = ("mix",)
 
-    sums = "its stream mixing sums"
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
+        coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
+        values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
+        w, x = op.inputs
+        term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
+        assumes = () if rules.init_coherent(op, d.assumptions) else (ORTHOGONAL_TERMS,)
+        sums = (product_sum("forward", total_size(op.attrs["over"]), term, op, d, assumes),)
+        if gradient_formed(op, d, 0):
+            sums += (backward_sum("weights gradient", _summed(op), d),)
+        if op.attrs.get("targets") and gradient_formed(op, d, 1):
+            sums += (backward_sum("values gradient", total_size(op.attrs["targets"]), d),)
+        return sums
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)

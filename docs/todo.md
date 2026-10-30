@@ -846,14 +846,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         shrinks with width (-0.14 to -0.28) against `DOMINANT_PART` (findings 2026-10-30); the fraction check sees
         finite-size exponent corrections (up to ~15%) and is reported, not asserted. Adam's first moment m has no
         stored-tensor row (`Precision.moments` covers v only). `precision_lint.py` covers MLPs only (no transformer).
-      - Accumulation: declare the sums of position_reduce, feature_reduce, pool, spatial_pool, mix, route, sink_softmax,
-        delta_rule, shortconv, depth_read, depth_push, hyper_residual, sinkhorn, grouped, the normalised residual and
-        a trainable lookup's scatter (`accumulation_errors` raises on them; `lint` reports each such op unchecked);
-        measure the trained gains (contract, attend, softmax / norm / residual gradients, expand; a batch-statistics
-        norm's sums over batch entries read the feature sums' coherence); the residual depth gain reaches slope ~0.65,
-        not its declared 1, in short training; cross-attention query count. LayerNorm's feature mean is read at the
-        iid gain sqrt(K) (`LAYER_NORM_IID`: latest swamping onset), sums stating `TRAINED_GAIN_READING` /
-        `SHARED_BATCH_MEAN` at the aligned gain (earliest): decide one reading or report both.
+      - Accumulation: sinkhorn's backward sums stay undeclared (they cancel beyond independent terms, against
+        `BOUNDED_PARTIAL_SUMS`; the per-sweep rate is not derived), so `lint` reports its ops unchecked. Measure the
+        trained gains (contract, attend, softmax / norm / residual gradients, expand, feature_reduce, pool, grouped,
+        mix, route, sink_softmax, depth_read); the residual depth gain reaches slope ~0.65, not its declared 1, in short
+        training; the depth read's mixture grows with slope 0.42 at K = 16-256 (bound-only, its sources not
+        exchangeable); delta_rule and the fixed-K sums have hand-derived declarations only; the normalised residual with
+        a branch above unit scale is untested (no derivable graph); cross-attention query count. A one-hot row's count
+        follows the encoding's uniform-id law (`UNIFORM_IDS`): a Zipf vocabulary gives the top id more. LayerNorm's
+        feature mean is read at the iid gain sqrt(K) (`LAYER_NORM_IID`: latest swamping onset), sums stating
+        `TRAINED_GAIN_READING` / `SHARED_BATCH_MEAN` at the aligned gain (earliest): decide one reading or report both.
       - `lint` does not report `stagnation.schedule_tail` (the last T% of a schedule that stalls): it needs base values.
     - **Pathwise precision effects (cloud task 17).**
       - exact arithmetic is an unstated assumption of the exact-zero / deadlock / onset claims; rounding-seeded escape

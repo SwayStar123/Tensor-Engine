@@ -19,7 +19,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive
+from .base import Primitive, Sums, backward_sum, gradient_formed
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
 
@@ -34,7 +34,14 @@ class DepthPush(Gather, Primitive):
 
     builders = ("depth_push",)
 
-    sums = "its block sum"
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's
+        depth (`solve._repeated_reads`: independent at init, read aligned in training, `backward_sum`)."""
+        if not gradient_formed(op, d, 0):
+            return ()
+        return (backward_sum("stack gradient", stack_start(op.inputs[0]).attrs["depth"], d),)
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:

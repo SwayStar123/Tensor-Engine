@@ -27,8 +27,8 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive, RegimeRead, finite_keys
-from .softmax import MASKS, readable, softmax_keys
+from .base import Primitive, RegimeRead, Sums, finite_keys, gradient_formed, weight_gradient
+from .softmax import MASKS, readable, softmax_keys, softmax_sums
 
 
 class SinkSoftmax(Primitive):
@@ -43,7 +43,7 @@ class SinkSoftmax(Primitive):
 
     builders = ("sink_softmax",)
 
-    sums = "its denominator and sink weight gradient"
+    sums = Sums.DECLARED
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",
@@ -108,6 +108,15 @@ class SinkSoftmax(Primitive):
         keys = op.attrs["keys"]
         (weight,) = SINK_SOFTMAX_NORMALISATION.exponent(keys=keys)
         return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE, noise=ONE), a, op)
+
+    def sum_rule(self, op, d):
+        """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
+        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
+        backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
+        sums = softmax_sums(op, d, backward)
+        if op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions),)
+        return sums
 
     def visible_keys(self, op):
         return op.attrs["keys"]

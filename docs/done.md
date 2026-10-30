@@ -7,7 +7,11 @@
   round-to-nearest swamping). New Lean-proved claims `sde_filtered_noise`, `sde_step_rms`, `sde_step_diffusion`; SGD's
   batch / duration lr fixed (heavy-ball gain). CPU validation in `experiments/precision_*.py` (3 seeds); paper notes
   Higham-Mary, Connolly-Higham-Mary, MX. In `lint(..., precision=Precision(...))` as base-free findings
-  (stagnation, range, accumulation, rounding; unchecked where an analysis cannot run).
+  (stagnation, range, accumulation, rounding; unchecked where an analysis cannot run). Every primitive but sinkhorn
+  declares its sums (lookup rows by the encoding's id law, routed members by their support, the normalised stream's
+  1/c^2 memory); the stall law and the SR variance are Lean-checked claims (`round_nearest_stall`,
+  `stochastic_rounding_variance`) the code reads; piecewise scales are read per axis; `experiments/precision_lint.py`
+  checks lint's stagnation and range sets on executed bf16 / fp16 training (findings 2026-10-30).
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and

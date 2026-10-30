@@ -12,8 +12,8 @@ from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import (KEYS, Accumulation, Primitive, RegimeRead, Sums, UnsupportedFirstStepError, backward_coherence,
-                   count_attrs, finite_keys, passes, require_square_first_step, visible_keys)
+from .base import (KEYS, Accumulation, Primitive, RegimeRead, Sums, UnsupportedFirstStepError, backward_sum,
+                   count_attrs, finite_keys, gradient_formed, passes, require_square_first_step, visible_keys)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -96,14 +96,7 @@ class Softmax(Primitive):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
 
     def sum_rule(self, op, d):
-        """The normaliser, a sum of positive exponentials over the keys (aligned); backward, sum_k p_k g_k over the keys
-        (`backward_coherence`)."""
-        keys = op.attrs["keys"]
-        sums = (Accumulation("denominator", keys, rules.aligned_gain(keys, Coherence.ALIGNED)),)
-        if d.grad.get(op.output.name) is None or d.grad.get(op.inputs[0].name) is None:
-            return sums
-        how, stated = backward_coherence(d)
-        return sums + (Accumulation("weighted gradient", keys, rules.aligned_gain(keys, how), stated),)
+        return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -182,6 +175,14 @@ class Softmax(Primitive):
 
 def _mask(op) -> str:
     return op.attrs.get("mask", "causal")
+
+
+def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
+    """A softmax's normaliser, a sum of positive exponentials over the keys (aligned), and, when its backward runs,
+    sum_k p_k g_k over the keys (`backward_sum`)."""
+    keys = op.attrs["keys"]
+    sums = (Accumulation("denominator", keys, rules.aligned_gain(keys, Coherence.ALIGNED)),)
+    return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
 
 
 def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:

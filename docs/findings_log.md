@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-30 — A renormalised stream forgets its writes at rate c^2, not c
+
+The normalised residual h = normalise((1 - c) x + c b) was first declared with a memory of 1/c blocks (the -c x shrink).
+fp16 emulation of the executed recursion measured an accumulation error slope of 0.50 along depth at alpha = 1/2,
+where 1/c predicts 0.25. With writes uncorrelated with the stream, renormalising undoes the -c x shrink to first order,
+so the stream forgets at rate c^2: memory M = min(L, 1/c^2) (alpha 1: K = L; alpha 1/2: K = L, gain L^1/2), stated as
+`residual.UNCORRELATED_WRITES`; writes aligned with the stream forget over 1/c, which the declared length bounds.
+
 ## 2026-10-30 — lint's precision findings hold on executed low-precision training; the zero-init readout bias does not
 
 `experiments/precision_lint.py` trains `mlp(2)` and the pre-norm stack on the shipped path (muP and unit gauges, Adam

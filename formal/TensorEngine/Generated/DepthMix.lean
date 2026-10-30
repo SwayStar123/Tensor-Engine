@@ -8,7 +8,7 @@ namespace TensorEngine
 
 /-- A softmax mixture over n >= 1 sources with logits w . u_s and a zero pseudo-query w = 0 has, exactly, weights alpha_s = 1 / n for every source s (exp(0) / (n exp(0))), whatever the keys u_s, so the read sum_s alpha_s v_s is the mean (1 / n) sum_s v_s of its sources. Exponent reading with n = N^sources: each weight's scale is -sources.
     Used by: the depth_read primitive (its weights at a zero pseudo-query: the gradient each read sends to each source, the weight of the in-block partial sum) and the depth stack's change, that of its uniform mixture over its entries (depth_stack, depth_push: each entry's change counts 1/n).
-    Read by (generated): primitives.depth_stack.DepthStack.delta, primitives.depth_push.DepthPush.delta, primitives.depth_read.DepthRead.delta, primitives.depth_read.DepthRead.backward, primitives.depth_read.DepthRead.param_activation. -/
+    Read by (generated): primitives.depth_stack.DepthStack.delta, primitives.depth_push.DepthPush.delta, primitives.depth_read.DepthRead.sum_rule, primitives.depth_read.DepthRead.delta, primitives.depth_read.DepthRead.backward, primitives.depth_read.DepthRead.param_activation. -/
 def depthmix_uniform_weights_identity : Prop :=
   ∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ), 0 < n →
     (∀ i, w i = 0) →
