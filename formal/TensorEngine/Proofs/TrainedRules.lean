@@ -3,6 +3,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.TrainedRules
+import TensorEngine.Proofs.Blocks.RectZdot.Gain
 import TensorEngine.Proofs.TrainedRules.InProbMlp
 import TensorEngine.Proofs.TrainedRules.SplitNodeB
 import TensorEngine.Proofs.TrainedRules.SplitTight
