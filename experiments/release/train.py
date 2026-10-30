@@ -131,30 +131,35 @@ def _eval_windows(available, requested_tokens, seq, rank, world):
 
 
 @torch.no_grad()
-def _evaluate(model, shards, seq, requested_tokens, micro_seqs, device, world):
-    model.eval()
-    total = torch.zeros(2, dtype=torch.float64, device=device)
+def _evaluate(model, shards, seq, requested_tokens, micro_seqs, device, world, should_stop=lambda: False):
+    """Mean loss and token count; None once ``should_stop`` (called by every rank before each micro-batch) is true."""
     indices = _eval_windows(
         shards.windows(seq), requested_tokens, seq, dist.get_rank() if world > 1 else 0, world
     )
-    for start in range(0, len(indices), micro_seqs):
-        values = np.stack(
-            [shards.window(index, seq) for index in indices[start : start + micro_seqs]]
-        )
-        values = torch.from_numpy(values).to(device)
-        with torch.autocast(
-            "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
-        ):
-            logits = model(values[:, :-1])
-            loss = F.cross_entropy(
-                logits.flatten(0, 1), values[:, 1:].flatten(), reduction="sum"
+    total = torch.zeros(2, dtype=torch.float64, device=device)
+    model.eval()
+    try:
+        for start in range(0, len(indices), micro_seqs):
+            if should_stop():
+                return None
+            values = np.stack(
+                [shards.window(index, seq) for index in indices[start : start + micro_seqs]]
             )
-        total += torch.tensor(
-            (float(loss), values.shape[0] * seq), dtype=torch.float64, device=device
-        )
+            values = torch.from_numpy(values).to(device)
+            with torch.autocast(
+                "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
+            ):
+                logits = model(values[:, :-1])
+                loss = F.cross_entropy(
+                    logits.flatten(0, 1), values[:, 1:].flatten(), reduction="sum"
+                )
+            total += torch.tensor(
+                (float(loss), values.shape[0] * seq), dtype=torch.float64, device=device
+            )
+    finally:
+        model.train()
     if world > 1:
         dist.all_reduce(total)
-    model.train()
     return float(total[0] / total[1]), int(total[1])
 
 
@@ -175,6 +180,17 @@ def _manifest(path):
         return json.loads(manifest.read_text())["checkpoints"]
     except (json.JSONDecodeError, KeyError) as error:
         raise RuntimeError(f"{manifest} is unreadable ({error!r}); repair or delete it to resume") from error
+
+
+def _keep(path, names):
+    """Publish ``names`` (newest first) as the manifest, durably, then delete every checkpoint it does not list."""
+    partial = path / "manifest.json.tmp"
+    _write_durable(partial, json.dumps({"checkpoints": names}) + "\n")
+    os.replace(partial, path / "manifest.json")
+    _sync(path)
+    for old in path.glob("step_*"):
+        if old.name not in names:
+            shutil.rmtree(old)
 
 
 def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
@@ -216,14 +232,7 @@ def _save(path, model, optimizer, step, gpu_seconds, log_bytes, rank, world):
             (name for name in _manifest(path) if int(name.removeprefix("step_")) < step and _usable(path / name)),
             None,
         )
-        manifest = [target.name] + ([previous] if previous else [])
-        manifest_tmp = path / "manifest.json.tmp"
-        _write_durable(manifest_tmp, json.dumps({"checkpoints": manifest}) + "\n")
-        os.replace(manifest_tmp, path / "manifest.json")
-        _sync(path)
-        for old in path.glob("step_*"):
-            if old.name not in manifest:
-                shutil.rmtree(old)
+        _keep(path, [target.name] + ([previous] if previous else []))
     if world > 1:
         dist.barrier()
 
@@ -236,14 +245,7 @@ def _prune(run, final):
     if final.get("diverged") is None:
         shutil.rmtree(ckpt)
         return
-    newest = _manifest(ckpt)[:1]
-    manifest_tmp = ckpt / "manifest.json.tmp"
-    _write_durable(manifest_tmp, json.dumps({"checkpoints": newest}) + "\n")
-    os.replace(manifest_tmp, ckpt / "manifest.json")
-    _sync(ckpt)
-    for old in ckpt.glob("step_*"):
-        if old.name not in newest:
-            shutil.rmtree(old)
+    _keep(ckpt, _manifest(ckpt)[:1])
 
 
 def _finish(run, final):
@@ -335,6 +337,14 @@ def main(path):
 
     if hasattr(signal, "SIGUSR1"):    # Slurm's pre-limit signal; Windows (local CPU checks) has none
         signal.signal(signal.SIGUSR1, request_stop)
+
+    def stop_requested():
+        """Whether any rank sees the STOP file or got the signal; a collective."""
+        requested = torch.tensor(int(stop.exists() or signal_stop), device=device)
+        if world > 1:
+            dist.all_reduce(requested, op=dist.ReduceOp.MAX)
+        return bool(requested)
+
     if rank == 0:
         stop.unlink(missing_ok=True)
         cfg.dump(run / "config.json")
@@ -367,19 +377,13 @@ def main(path):
         for block in stacks:
             block.compile()
     if world > 1:
-        if cfg.parallel == "fsdp" and device.type == "cuda":
-            from torch.distributed._composable.fsdp import (
-                MixedPrecisionPolicy,
-                fully_shard,
-            )
+        if cfg.parallel == "fsdp":
+            from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard
 
-            stacks = (
-                model.blocks
-                if cfg.arch == "llama"
-                else list(model.enc) + list(model.dec)
-            )
-            policy = MixedPrecisionPolicy(
-                param_dtype=torch.bfloat16, reduce_dtype=torch.float32
+            # bf16 compute on GPU; CPU/gloo runs keep fp32, matching their fp32 single-process reference
+            policy = (
+                MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
+                if device.type == "cuda" else MixedPrecisionPolicy()
             )
             for block in stacks:
                 fully_shard(block, mp_policy=policy)
@@ -438,10 +442,7 @@ def main(path):
                 "cuda": torch.version.cuda,
                 "device": str(device),
                 "world": world,
-                "parallel_runtime": (
-                    "fsdp" if cfg.parallel == "fsdp" and device.type == "cuda"
-                    else "ddp" if world > 1 else "single"
-                ),
+                "parallel_runtime": cfg.parallel if world > 1 else "single",
                 "engine": {
                     key: info[key] for key in ("stated", "groups") if key in info
                 },
@@ -610,39 +611,19 @@ def main(path):
     if diverged is None:
         if last_saved < steps:    # already saved by a job resumed at the last step (killed in the final evaluation) or by the timer
             checkpoint(steps, "final", gpu_seconds)
-        late_stop = torch.tensor(int(stop.exists() or signal_stop), device=device)
-        if world > 1:
-            dist.all_reduce(late_stop, op=dist.ReduceOp.MAX)
-        if late_stop:    # the resumed job starts at the last step, skips the loop and evaluates
-            (run / "REQUEUE").touch()
-            return 3
-        val_loss, val_tokens = _evaluate(
-            model, val, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world
-        )
-        test_loss, test_tokens = _evaluate(
-            model, test, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world
-        )
+        evaluations = {}
+        for split, shards in (("val", val), ("test", test)):
+            evaluations[split] = _evaluate(
+                model, shards, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world,
+                should_stop=stop_requested,
+            )
+            if evaluations[split] is None:    # the resumed job starts at the last step, skips the loop and evaluates
+                (run / "REQUEUE").touch()
+                return 3
         if rank == 0:
-            _log(
-                log_path,
-                {
-                    "kind": "eval",
-                    "step": steps,
-                    "split": "val",
-                    "loss": val_loss,
-                    "tokens": val_tokens,
-                },
-            )
-            _log(
-                log_path,
-                {
-                    "kind": "eval",
-                    "step": steps,
-                    "split": "test",
-                    "loss": test_loss,
-                    "tokens": test_tokens,
-                },
-            )
+            for split, (loss, tokens) in evaluations.items():
+                _log(log_path, {"kind": "eval", "step": steps, "split": split, "loss": loss, "tokens": tokens})
+        val_loss, test_loss = evaluations["val"][0], evaluations["test"][0]
     else:
         val_loss = test_loss = None
     if rank == 0:
