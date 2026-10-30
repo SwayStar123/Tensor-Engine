@@ -117,6 +117,28 @@ theorem adam_batch_limit_identity_holds : adam_batch_limit_identity := by
   exact ⟨fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hc hdb hd ht hb ε hε,
     fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hc hdb hd sel hsel hselB hf ε hε⟩
 
+theorem adam_batch_relu_limit_identity_holds : adam_batch_relu_limit_identity := by
+  intro d c T hact hdact hdl hβ₂ hβ₂' hε hN
+  obtain ⟨h1, h2⟩ := Programs.AdamBatch.adam_batch_relu_limit hact hdact hdl hβ₂ hβ₂' hε hN
+  exact ⟨fun t ht b hb ε hε => h1 t ht b hb ε hε, fun sel hsel hselB f L hf ε hε => h2 sel hsel hselB f L hf ε hε⟩
+
+theorem adam_batch_relu_null_top_identity_holds : adam_batch_relu_null_top_identity := by
+  intro d c T hact hdact hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hx hdisj
+  exact Programs.AdamBatch.adam_batch_relu_nullTop ⟨hact, hdact, hdl, hne, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
+
+theorem adam_batch_relu_limit_disjoint_identity_holds : adam_batch_relu_limit_disjoint_identity := by
+  intro d c T hact hdact hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hx hdisj
+  obtain ⟨h1, h2⟩ := Programs.AdamBatch.adam_batch_relu_limit_disjoint (T := T)
+    ⟨hact, hdact, hdl, hne, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
+  exact ⟨fun t ht b hb ε hε => h1 t ht b hb ε hε, fun sel hsel hselB f L hf ε hε => h2 sel hsel hselB f L hf ε hε⟩
+
+theorem adam_batch_relu_witness_identity_holds : adam_batch_relu_witness_identity := by
+  have R := Programs.AdamBatch.reluDisj_reluBatchCfg
+  refine ⟨Programs.AdamBatch.reluBatchCfg, rfl, fun b hb j => ?_, R.act, R.dact, R.dl, R.ne, R.η, R.β₁0, R.β₁lt,
+    R.β₂pos, R.β₂lt, R.εpos, R.x, R.disj⟩
+  simp only [Programs.AdamBatch.reluBatchCfg]
+  split_ifs <;> simp
+
 theorem adam_batch_pivots_identity_holds : adam_batch_pivots_identity := by
   intro d c T hc hd2 hdl hfwd
   exact Programs.AdamBatch.pivot_bI_of_fwd hc (hc.outerPL_star T).1

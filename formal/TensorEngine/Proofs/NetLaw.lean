@@ -1,5 +1,6 @@
 import TensorEngine.Generated.NetLaw
 import TensorEngine.Proofs.AdamRelu.Momentum
+import TensorEngine.Proofs.NetLaw.AdamBatchRelu
 import TensorEngine.Proofs.NetLaw.AdamDegree
 import TensorEngine.Proofs.NetLaw.NormAdam
 import TensorEngine.Proofs.NetLaw.ReluFresh
@@ -148,9 +149,16 @@ theorem batch_relu_network_law_one_step_identity_holds : batch_relu_network_law_
   exact BatchLimit.Cfg.relu_network_law_one_step hT hact hdact hl hX ht hb
 
 theorem adam_batch_network_law_identity_holds : adam_batch_network_law_identity := by
-  intro d c T hc
-  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc ht hb,
-    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc sel hsel hselB hf⟩
+  intro d c T hc hdb hd
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_out_netLaw hc hdb hd ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_avg_netLaw hc hdb hd sel hsel hselB hf⟩
+
+theorem adam_batch_relu_network_law_identity_holds : adam_batch_relu_network_law_identity := by
+  intro d c T hact hdact hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε hx hdisj
+  have R : Programs.AdamBatch.ReluDisj c :=
+    ⟨hact, hdact, hdl, hne, hη, hβ0, hβ1, hβ₂, hβ₂', hε, hx, hdisj⟩
+  exact ⟨fun t ht b hb => Programs.AdamBatch.adam_batch_relu_out_netLaw R ht hb,
+    fun sel hsel hselB f L hf => Programs.AdamBatch.adam_batch_relu_avg_netLaw R sel hsel hselB hf⟩
 
 theorem muon_batch_network_law_identity_holds : muon_batch_network_law_identity := by
   intro C μ ks act dact dl η lam ε0 hB ha hd hl ⟨Bd, hdB⟩ hε hτ t ht b hb

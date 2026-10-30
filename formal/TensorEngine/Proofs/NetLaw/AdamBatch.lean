@@ -88,48 +88,45 @@ lemma init_eq (Ws : Idx (K c.B d T + 1) n → ℝ) :
 
 section Limit
 
-variable {c T} (hc : Reg c)
-include hc
+variable {c T}
 
-omit hc in
 /-- A program-array limit of an observable of the run from `init` holds for the run from iid N(0, 1) weights. -/
 lemma netLawD_of {F : ∀ n, Net n d → ℝ} (hF : ∀ n, Measurable fun θ : (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) ×
-      (Fin n → ℝ) => F n (networkStateD θ)) {L : ℝ}
-    (h : ToConst (M := K c.B d T + 1) (fun n Ws => F n (init c T Ws)) L) :
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n (networkStateD θ) - L|}) atTop (𝓝 0) := by
+      (Fin n → ℝ) => F n (networkStateD θ)) {Lim : ℝ}
+    (h : ToConst (M := K c.B d T + 1) (fun n Ws => F n (init c T Ws)) Lim) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n (networkStateD θ) - Lim|}) atTop (𝓝 0) := by
   refine netLawD_tendsto_std (o_lt_K c T) (fun n θ => F n (networkStateD θ)) hF ?_
   simpa only [init_eq, ToConst, InProb.ToZero] using h
 
-/-- **iid network law: the executed output on every training input after t ≤ T batch Adam steps converges in
-    probability** to E[v*_t act(h2*_(t,b))]. -/
-theorem adam_batch_out_netLaw {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) : ∀ ε : ℝ, 0 < ε →
+section Gen
+
+variable (ha : Measurable c.act) (hd : Measurable c.dact) (hl : ∀ b < c.B, Measurable (c.dl b))
+include ha hd hl
+
+/-- **iid network law from the program-array limit**: the executed output on a training input after t batch Adam
+    steps converges in probability to the limit Lim of the output of the run from the program arrays. -/
+theorem adam_batch_out_netLaw_of {t b : ℕ} {Lim : ℝ}
+    (h : ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
+        (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b)) Lim) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD d n {θ | ε ≤ |BatchLimit.netOut c.act (run c (networkStateD θ) t).W
-        (run c (networkStateD θ) t).U (run c (networkStateD θ) t).v (c.xs b)
-      - ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
-        * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b)
-          ∂(stdPi (K c.B d T))|}) atTop (𝓝 0) := by
+        (run c (networkStateD θ) t).U (run c (networkStateD θ) t).v (c.xs b) - Lim|}) atTop (𝓝 0) := by
   refine netLawD_of (F := fun n S => BatchLimit.netOut c.act (run c S t).W (run c S t).U (run c S t).v (c.xs b))
-    (fun n => ?_) (hc.adam_out_limit ht hb)
-  have hl : ∀ b < c.B, Measurable (c.dl b) := fun b hb => (Lip.continuous (hc.dl b hb)).measurable
-  have ha := (Lip.continuous hc.act).measurable
-  obtain ⟨hU, hW, hv, -⟩ := measurable_run ha (Lip.continuous hc.dact).measurable hl (n := n) t
+    (fun n => ?_) h
+  obtain ⟨hU, hW, hv, -⟩ := measurable_run ha hd hl (n := n) t
   simp only [BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1, Ops.linear, Ops.dot, Ops.sumFin_eq_sum]
   fun_prop
 
-/-- **iid network law: every degree-1 pseudo-Lipschitz average of the trained quantities converges in
-    probability** (h1, act(h1), h2, v, δh2 on every training input after t ≤ T steps, from iid N(0, 1) weights). -/
-theorem adam_batch_avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : ∀ e, (sel e).2.1 ≤ T)
-    (hselB : ∀ e, (sel e).2.2 < c.B) {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+/-- **iid network law from the program-array limit**: a degree-1 pseudo-Lipschitz average of the trained quantities
+    converges in probability to the limit Lim of the average from the program arrays. -/
+theorem adam_batch_avg_netLaw_of {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hselB : ∀ e, (sel e).2.2 < c.B)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) {Lim : ℝ}
+    (h : ToConst (M := K c.B d T + 1)
+      (fun n Ws => (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n) Lim) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |(∑ i, f fun e =>
-        netQState c (run c (networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
-      - ∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
-        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))|}) atTop (𝓝 0) := by
+        netQState c (run c (networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n - Lim|}) atTop (𝓝 0) := by
   refine netLawD_of
     (F := fun n S => (∑ i, f fun e => netQState c (run c S (sel e).2.1) (sel e).1 (sel e).2.2 i) / n)
-    (fun n => ?_) (hc.adam_net_avg_limit sel hsel hselB hf)
-  have hl : ∀ b < c.B, Measurable (c.dl b) := fun b hb => (Lip.continuous (hc.dl b hb)).measurable
-  have ha := (Lip.continuous hc.act).measurable
-  have hd := (Lip.continuous hc.dact).measurable
+    (fun n => ?_) h
   refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
   refine hf.continuous.measurable.comp (measurable_pi_iff.2 fun e => ?_)
   obtain ⟨hU, hW, hv, -⟩ := measurable_run ha hd hl (n := n) (sel e).2.1
@@ -138,6 +135,38 @@ theorem adam_batch_avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (h
   fin_cases k <;>
     simp only [netQState, BatchLimit.netDelta2, BatchLimit.netOut, BatchLimit.netH2, BatchLimit.netH1, Ops.linear,
       Ops.dot, Ops.sumFin_eq_sum] <;> fun_prop
+
+end Gen
+
+section Smooth
+
+variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hd : Lip c.dact)
+include hc hdb hd
+
+/-- **iid network law: the executed output on every training input after t ≤ T batch Adam steps converges in
+    probability** to E[v*_t act(h2*_(t,b))] (act' Lipschitz and bounded). -/
+theorem adam_batch_out_netLaw {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) : ∀ ε : ℝ, 0 < ε →
+    Tendsto (fun n => netLawD d n {θ | ε ≤ |BatchLimit.netOut c.act (run c (networkStateD θ) t).W
+        (run c (networkStateD θ) t).U (run c (networkStateD θ) t).v (c.xs b)
+      - ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
+        * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b)
+          ∂(stdPi (K c.B d T))|}) atTop (𝓝 0) :=
+  adam_batch_out_netLaw_of (Lip.continuous hc.act).measurable (Lip.continuous hd).measurable
+    (fun b hb => (Lip.continuous (hc.dl b hb)).measurable) (adam_out_limit hc hdb hd ht hb)
+
+/-- **iid network law: every degree-1 pseudo-Lipschitz average of the trained quantities converges in
+    probability** (h1, act(h1), h2, v, δh2 on every training input after t ≤ T steps, from iid N(0, 1) weights). -/
+theorem adam_batch_avg_netLaw {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : ∀ e, (sel e).2.1 ≤ T)
+    (hselB : ∀ e, (sel e).2.2 < c.B) {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |(∑ i, f fun e =>
+        netQState c (run c (networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
+      - ∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))|}) atTop (𝓝 0) :=
+  adam_batch_avg_netLaw_of (Lip.continuous hc.act).measurable (Lip.continuous hd).measurable
+    (fun b hb => (Lip.continuous (hc.dl b hb)).measurable) sel hselB hf
+    (adam_net_avg_limit hc hdb hd sel hsel hselB hf)
+
+end Smooth
 
 end Limit
 

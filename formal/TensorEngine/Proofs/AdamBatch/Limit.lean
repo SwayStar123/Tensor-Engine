@@ -32,7 +32,6 @@ import TensorEngine.Proofs.AdamBatch.Exist
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
-set_option linter.deprecated false
 
 noncomputable section
 
@@ -129,7 +128,7 @@ theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
   refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
-  simp only [Set.mem_setOf_eq]
+  simp only [Set.mem_ofPred_eq]
   rw [(run_identity (c := c) (T := T) (Ws := Ws) ht).2.2 b hb |>.1]
   rfl
 
@@ -159,7 +158,7 @@ theorem adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (h
   refine fun ε hε => (h ε hε).congr' (Eventually.of_forall fun n => ?_)
   congr 1
   ext Ws
-  simp only [Set.mem_setOf_eq]
+  simp only [Set.mem_ofPred_eq]
   simp_rw [netQ_eq Ws (hsel _) (hselB _)]
 
 omit he hde hk

@@ -7,7 +7,6 @@
      is the slope of the later row coordinate, and a use has a nonzero pivot as soon as its residual is nonzero on
      a set of positive measure (`NonSmooth.pivot_ne_pw`). -/
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenRowsPW
-import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 
 open MeasureTheory
 
