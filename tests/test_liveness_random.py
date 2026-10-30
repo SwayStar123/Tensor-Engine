@@ -271,6 +271,10 @@ def attention(net: Net):
     flags = {name: net.rng.random() < 0.5 for name in ("grouped", "unit", "rotary")}
     q, k, v, heads, hd = projections(net, x.t, other.t, **flags)
     scores = net.g.contract(q, k, over=hd, name=net.fresh("scores"))
+    if net.rng.random() < 0.5:                  # a learned table read at the buckets min(|key - query|, 2)
+        index = [[min(abs(key - query), 2) for key in range(other.n)] for query in range(x.n)]
+        scores = net.g.score_bias(scores, net.fresh("score_bias"), net.fresh_dim("rows", 3), index,
+                                  net.rng.choice(((), scores.dims[-1:])))
     mask = "causal" if other.n == x.n and net.rng.random() < 0.7 else "none"
     if net.rng.random() < 0.5:
         probs = net.g.softmax(scores, net.fresh("probs"), mask=mask)
