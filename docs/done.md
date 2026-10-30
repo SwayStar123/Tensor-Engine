@@ -1,4 +1,10 @@
 # Done
+- **P0.10.3 runtime-selected fixed tables (2026-10-30).** A fixed table viewed and selected by integer expressions of
+  runtime position extents (+, -, * and floor division by a positive constant; SD3's centred crop, `pe[:T]`) records
+  its source and the steps; `offset.selected_table` replays them at the runtime extents, so a + or * of it is exact at
+  any input size (tested by the graph check at other extents). Other selectors and uses reject. Dynamo export no
+  longer duck-shapes equal extents (a square image's width read its height). SD3 now rejects at its width-growing
+  position table.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

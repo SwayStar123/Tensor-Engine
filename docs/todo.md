@@ -774,7 +774,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-ID comparison execution,
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),
-       runtime-derived position selectors (need executable selector expressions),
+       uses of a runtime-selected fixed table other than views, selections, + and * (e.g. a scalar multiple of it),
+       and selection arguments that scale with the width (SD3's crop reshapes to the width; with growing tables),
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing position-axis selection and duplicate index tables (need selected-use covariance rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,

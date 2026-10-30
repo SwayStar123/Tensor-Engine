@@ -255,8 +255,8 @@ CASES = (
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("diffusers_sd3_mmdit", "diffusers", _sd3_mmdit, MMDIT_INPUT,
                {"latent": "BCHW", "context": "BTF", "pooled": "BF", "timestep": "B"},
-               "spatial_pos_embed_1: selecting from a fixed table with a selector computed from a runtime extent "
-               "needs executable selector expressions"),
+               "spatial_pos_embed_1: fixed table shape differs between builds [(1, 8, 8, 8), (1, 8, 8, 16)]; a table "
+               "that grows with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule"),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
