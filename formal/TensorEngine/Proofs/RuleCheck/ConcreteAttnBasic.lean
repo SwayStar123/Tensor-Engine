@@ -1,7 +1,6 @@
 /- The part of `Proofs/RuleCheck/ConcreteAttn.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
 import Mathlib.Probability.Independence.Basic
-import TensorEngine.Proofs.RuleCheck.ChannelBridgeBasic
 import TensorEngine.Proofs.RuleCheck.Concrete
 
 set_option linter.unusedSimpArgs false

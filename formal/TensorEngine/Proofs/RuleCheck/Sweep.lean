@@ -19,7 +19,6 @@
 import TensorEngine.Proofs.RuleCheck.ChannelBridge
 import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Rules.Examples
-import TensorEngine.Rules.Sweep
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

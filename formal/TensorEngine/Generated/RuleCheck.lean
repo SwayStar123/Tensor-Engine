@@ -4,7 +4,6 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import TensorEngine.Proofs.RuleCheck.LangSound
 import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Proofs.RuleCheck.WitnessGrown
-import TensorEngine.Rules.Sweep
 open MeasureTheory
 
 namespace TensorEngine
