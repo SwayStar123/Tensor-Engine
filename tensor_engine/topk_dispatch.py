@@ -20,7 +20,8 @@ import torch
 import torch.fx as fx
 import torch.nn.functional as F
 
-from .frontend import ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, IDENTITY_METHODS, FrontendError, _identity_root, _op_key
+from .frontend import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, IDENTITY_METHODS, FrontendError, _argument,
+                       _identity_root, _op_key, _size_read)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
@@ -32,7 +33,6 @@ RESHAPES = {"reshape", "view", "flatten"}
 SHAPES = RESHAPES | {"unsqueeze"}
 ARITHMETIC = {"add", "iadd", "sub", "isub", "mul", "imul", "truediv", "itruediv", "div"}
 ROW_WISE = {operator.neg, torch.neg, "neg"}
-SHAPE_QUERIES = {"size", "dim", "numel", "sym_size.int", "sym_size"}        # read a shape, not the values
 
 
 @dataclass(frozen=True)
@@ -92,12 +92,6 @@ def _single(index):
     return index[0] if isinstance(index, (tuple, list)) and len(index) == 1 else index
 
 
-def _argument(node: fx.Node, index: int, key: str, default=None):
-    if key in node.kwargs:
-        return node.kwargs[key]
-    return node.args[index] if len(node.args) > index else default
-
-
 class _Region:
     """The slot tensors a top-k node's selection reaches (`Slots` per node), its weighted slot sums (``sinks``) and
     the nodes the rewrite replaces."""
@@ -122,7 +116,7 @@ class _Region:
 
     def number(self, node: fx.Node, index: int, key: str, default=None):
         """A non-tensor argument as this build executed it (a size read from a shape is a node)."""
-        value = _argument(node, index, key, default)
+        value = _argument(node, key, index, default)
         return self.record[value.name] if isinstance(value, fx.Node) else value
 
     def shape(self, node) -> tuple:
@@ -145,8 +139,7 @@ class _Region:
 
     def run(self) -> None:
         for node in list(self.gm.graph.nodes):
-            if node is self.topk or _op_key(node) in SHAPE_QUERIES or \
-                    _op_key(node) == "getattr" and node.args[1] == "shape":
+            if node is self.topk or _size_read(node):
                 continue
             region = [arg for arg in node.all_input_nodes if arg in self.values]
             if region and node not in self.adopted and all(arg in self.adopted for arg in region):
@@ -285,7 +278,7 @@ class _Region:
 
     def gathered_weights(self, node):
         """``scores.gather(-1, indices)`` of the tensor top-k selected from: its top-k values."""
-        index = self.values.get(_argument(node, 2, "index"))
+        index = self.values.get(_argument(node, "index", 2))
         rank = len(self.token_shape) + 1
         if index != Slots(MEMBER, tokens=self.token_shape) or self.number(node, 1, "dim") % rank != rank - 1:
             raise self.reject(node, "a gather that is not of each token's scores at its selected members")
@@ -298,7 +291,7 @@ class _Region:
         source = node.args[0]
         if _op_key(node) == "index_select" and self.number(node, 1, "dim") != 0:
             raise self.reject(node, "index_select along an axis other than the rows")
-        index = self.index(node, node.args[1] if _op_key(node) == "getitem" else _argument(node, 2, "index"))
+        index = self.index(node, node.args[1] if _op_key(node) == "getitem" else _argument(node, "index", 2))
         value = self.values.get(source)
         if isinstance(value, Slots) and index.quantity == SLOT and value.tokens is None:
             return replace(value, order=_compose(value.order, index.order))
