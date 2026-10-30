@@ -487,7 +487,7 @@ def _login(cluster_with_venv, script, *, drop=(), remove=None):
         (["stage1a.sh"], {"remove": "data/manifest.json"}, "no tokenized data in"),
         (["stage1b.sh"], {"remove": "data/manifest.json"}, "no tokenized data in"),
         (["advance.sh", "--variant", "small"], {}, "calibration/micro.json: run bash experiments/release/slurm/stage1b.sh"),
-        (["advance.sh", "--variant", "medium"], {}, "calibration/micro.json"),
+        (["advance.sh", "--variant", "medium"], {}, "Stage 3 requires"),    # Stage 2 comes first
     ],
 )
 def test_stage_scripts_fail_before_submitting_with_the_fix(cluster_with_venv, script, changes, message):
