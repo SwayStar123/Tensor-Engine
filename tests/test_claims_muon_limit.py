@@ -356,22 +356,23 @@ def test_non_injective_activation_limit_shipped():
 
 
 def test_tau_condition_is_needed_at_eps0_zero():
-    """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0: with the squared loss and target 0, f*_0 = 0, so the
-    gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
-    f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
-    n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 30
-    shows the concentration at these widths. Seed noise of the ε0 = 30 width ratio rms[1024] / rms[256] (48 seeds:
-    0.57, bootstrap 95% [0.43, 0.74]; 6 seeds: 0.54): the 0.7 bound is only about 1.5 standard deviations above it,
-    so this side is a weak check (clear margin needs a few hundred seeds); the ε0 = 0 side is far from its bounds."""
-    rms = {}
+    """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0 (squared loss, target 0: τ*_0 = 0). At ε0 = 0 Muon
+    normalises the vanishing gradient: f_1 has a random sign and does not shrink with n. At ε0 = 30 the damped step
+    is linear in the gradient, whose scale is the seed's f_0 √n (an O(1) draw): Muon's change of h2 per unit of it
+    shrinks with n, so the update vanishes (8 seeds: 0.234 at n = 256, 0.118 at 1024, ratio 0.50; per-seed spread 6%
+    and 4% over 32 seeds, bootstrap sd of the 8-seed ratio 0.013)."""
+    rms, gain = {}, {}
     for width in (256, 1024):
         gen = torch.Generator().manual_seed(2024)
-        nets = [_run_muon(1, width, gen, keep=True) for _ in range(6)]
+        nets = [_run_muon(1, width, gen, keep=True) for _ in range(8)]
         for e in (0.0, 30.0):
-            f1 = np.array([_train_shipped(g[0], g[1], w, 1, loss=lambda f: 0.5 * f ** 2, eps0=e)[0][1]
-                           for g, _, w in nets])
-            rms[width, e] = float(np.sqrt(np.mean(f1 ** 2)))
+            runs = [_train_shipped(g[0], g[1], w, 1, loss=lambda f: 0.5 * f ** 2, eps0=e) for g, _, w in nets]
+            f0, f1 = (np.array([outs[t] for outs, _ in runs]) for t in (0, 1))
             if e == 0.0:
                 assert np.abs(f1).min() > 0.1 and f1.min() < 0 < f1.max(), (width, f1)
-    assert rms[1024, 0.0] > 0.9 * rms[256, 0.0], rms                    # does not concentrate
-    assert rms[1024, 30.0] < 0.7 * rms[256, 30.0] and rms[1024, 30.0] < 0.4 * rms[1024, 0.0], rms
+                rms[width] = float(np.sqrt(np.mean(f1 ** 2)))
+            else:
+                change = np.array([float(dh2.pow(2).mean().sqrt()) for _, dh2 in runs])
+                gain[width] = float(np.mean(change / (np.abs(f0) * math.sqrt(width))))
+    assert rms[1024] > 0.9 * rms[256], rms                              # does not concentrate
+    assert gain[1024] < 0.7 * gain[256], gain

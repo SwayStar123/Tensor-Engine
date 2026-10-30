@@ -8,7 +8,7 @@ import math
 import torch
 
 from tensor_engine.claims import (ADAM_MLP_T_STEPS_NETWORK_LAW, ATTENTION_ADAM_NETWORK_LAW,
-                                  ADAM_BATCH_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW,
+                                  ADAM_BATCH_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, AREAS,
                                   BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW,
                                   MUON_BATCH_NETWORK_LAW,
                                   MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
@@ -40,12 +40,14 @@ def _iid(n, seed):
 
 
 def test_network_law_claims_state_the_iid_network_law():
-    """Every claim is stated under the iid network law (`netLawD`, `attnLawD`), not the program-array law."""
+    """Every claim is registered in the area and stated under the iid network law (`netLawD`, `attnLawD`), not the
+    program-array law."""
     two_column = (ADAM_MLP_T_STEPS_NETWORK_LAW, MUON_MLP_T_STEPS_NETWORK_LAW, NETSOR_RELU_MLP_T_STEPS_NETWORK_LAW,
                   NORM_MLP_ADAM_T_STEPS_NETWORK_LAW, ADAM_RELU_T_STEPS_NETWORK_LAW, NORM_MLP_T_STEPS_NETWORK_LAW,
                   NORM_MLP_TANH_NETWORK_LAW)
     d_column = (BATCH_MLP_T_STEPS_NETWORK_LAW, BATCH_RELU_MLP_T_STEPS_NETWORK_LAW, ADAM_BATCH_NETWORK_LAW,
                 MUON_BATCH_NETWORK_LAW)
+    assert {*two_column, *d_column, ATTENTION_ADAM_NETWORK_LAW} <= set(AREAS["NetLaw"].CLAIMS)
     for claim in two_column:
         assert "Programs.GenX.netLawD 2 n" in claim.lean_identity
     for claim in d_column:
