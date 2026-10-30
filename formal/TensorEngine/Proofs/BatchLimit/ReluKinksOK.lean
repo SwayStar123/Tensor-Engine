@@ -1,6 +1,7 @@
-/- **No atom at the kinks of the relu batch program** (`KinksOK`) for B ≥ 1 batch inputs (repeated or dependent inputs
-   allowed): under nonzero inputs and the freshness conditions of `ReluFresh.lean`. The atoms of h1 and h2 are
+/- **No atom at the kinks of the relu batch program** (`KinksOK`) for B ≥ 1 batch inputs (dependent inputs allowed
+   wherever freshness holds; T ≥ 2 histories in which a step cancels fail it): under nonzero inputs and the freshness conditions of `ReluFresh.lean`. The atoms of h1 and h2 are
    `ReluNull.lean`; here they are assembled into the instructions' expressions by their layout. -/
+import TensorEngine.Proofs.BatchLimit.ReluKinks
 import TensorEngine.Proofs.BatchLimit.ReluNull
 
 open MeasureTheory
@@ -159,8 +160,9 @@ theorem kinksOK_of_atoms
     · exact noKink_cstE _ _ 0
 
 include hact hdact hl hX hF hB in
-/-- **No atom at the kinks of the relu batch program** (B ≥ 1, repeated and dependent inputs allowed): under nonzero
-    inputs (for T ≥ 1) and forward and backward freshness, the limit points of every instruction's expression and
+/-- **No atom at the kinks of the relu batch program** (B ≥ 1, dependent inputs allowed wherever freshness holds;
+    T ≥ 2 histories in which a step cancels fail it): under nonzero inputs (for T ≥ 1) and forward and backward
+    freshness, the limit points of every instruction's expression and
     moment have Gaussian-null zero sets at every step node relu'(h1_r), relu'(h2_r). -/
 theorem batch_relu_kinksOK : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K :=
   kinksOK_of_atoms (fun hr ha hN => atom_h1 hact hdact hl hX hB hr ha hN)

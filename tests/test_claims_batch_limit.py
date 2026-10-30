@@ -543,32 +543,36 @@ def _freshness(cfg, L):
     return fwd, bwd
 
 
-MC_FLOOR = 1e-3      # Monte-Carlo noise of the limit Cholesky entries at 40k samples: an exactly zero entry reads 3e-4..7e-4
+FRESH_SAMPLES = 40_000
+MC_C = 0.2                                      # an exactly zero entry reads ≤ 0.141 / √samples (7.1e-4 at 40k)
+MC_FLOOR = MC_C / FRESH_SAMPLES ** 0.5          # = 1e-3: Monte-Carlo noise of the limit Cholesky entries
 
 
 def test_relu_freshness_numeric():
     """`batch_relu_kinks_ok` (FwdFresh, BwdFresh, numerically at the generic run, the repeated-input run and the
     repeated + dependent + evaluation inputs at T = 2). The residuals of the limit Cholesky rows are Monte Carlo
-    estimates (floor `MC_FLOOR` at 40k samples, the reading of an exactly zero residual): fresh means ≥ 30 floors,
-    failing means ≤ 3 floors. Sub-steps whose example has zero Gram with every batch example of the previous step have
-    no BwdFresh condition (no set S qualifies); they are checked separately, not folded into the minimum. For the same
-    input with conflicting labels (the step cancels, the features repeat) FwdFresh and BwdFresh FAIL, while the limit
-    kink mass (P(|h1_s| < δ), P(|h2_s| < δ)) still shrinks like δ: the conditions are not claimed necessary, and kink
-    mass in this one example is the only evidence."""
+    estimates whose noise floor is `MC_FLOOR` = MC_C / √samples (the reading of an exactly zero residual: 3e-4..7e-4
+    at 40k samples). Fresh means ≥ 30 floors (observed least: 0.049 = 49 floors, the evaluation-input run's forward
+    row), failing means ≤ 3 floors (observed at most 7e-4 = 0.7 floor). Sub-steps whose example has zero Gram with
+    every batch example of the previous step have no BwdFresh condition (no set S qualifies); they are checked
+    separately, not folded into the minimum. For the same input with conflicting labels (the step cancels, the
+    features repeat) FwdFresh and BwdFresh FAIL, while the limit kink mass (P(|h1_s| < δ), P(|h2_s| < δ)) still shrinks
+    like δ: the conditions are not claimed necessary, and kink mass in this one example is the only evidence."""
     runs = {"generic": _limit_case(), "repeated": Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, 1.0], E=1,
                                                        T=1, eta=2.0), "inputs": _inputs_case(2)}
     for name, cfg in runs.items():
-        L = _limit_m(_prog(cfg, np, "relu")[:5], samples=40_000, seed=0)[1]
+        L = _limit_m(_prog(cfg, np, "relu")[:5], samples=FRESH_SAMPLES, seed=0)[1]
         fwd, bwd = _freshness(cfg, L)
         no_condition = [s for s, v in bwd.items() if v == np.inf]
         assert all(s % cfg.P >= cfg.B for s in no_condition), (name, no_condition)     # evaluation inputs only
         assert (name == "inputs") == bool(no_condition), (name, no_condition)
-        assert min(fwd.values()) > 30 * MC_FLOOR, (name, fwd)
-        assert min(v for v in bwd.values() if v < np.inf) > 30 * MC_FLOOR, (name, bwd)
+        least = min(min(fwd.values()), min(v for v in bwd.values() if v < np.inf))
+        assert least > 30 * MC_FLOOR, (name, least / MC_FLOOR, "floors", fwd, bwd)
     conflict = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=2, eta=2.0)
-    L = _limit_m(_prog(conflict, np, "relu")[:5], samples=40_000, seed=0)[1]
+    L = _limit_m(_prog(conflict, np, "relu")[:5], samples=FRESH_SAMPLES, seed=0)[1]
     fwd, bwd = _freshness(conflict, L)
-    assert min(fwd.values()) < 3 * MC_FLOOR and min(bwd.values()) < 3 * MC_FLOOR, (fwd, bwd)
+    assert max(min(fwd.values()), min(bwd.values())) < 3 * MC_FLOOR, (min(fwd.values()) / MC_FLOOR,
+                                                                      min(bwd.values()) / MC_FLOOR, "floors")
     mass = _kink_mass(conflict, (0.1, 0.01, 0.001))
     assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass
 

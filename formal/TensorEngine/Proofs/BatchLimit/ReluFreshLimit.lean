@@ -2,7 +2,6 @@
    freshness conditions of `ReluFresh.lean` (`batch_relu_kinksOK`), and, for one step, by nonzero inputs alone
    (`kinksOK_one_step`). -/
 import TensorEngine.Proofs.BatchLimit.Relu
-import TensorEngine.Proofs.BatchLimit.ReluKinksOK
 import TensorEngine.Proofs.BatchLimit.ReluOneStep
 
 open Filter Topology
@@ -21,7 +20,7 @@ namespace Cfg
 variable {c : Cfg}
 
 /-- **T batch SGD steps of a relu MLP at infinite width from nonzero inputs and fresh forward and backward
-    directions** (no pivot hypothesis, no atom hypothesis): degree-1 pseudo-Lipschitz averages, every moment and the
+    directions** (no `NonDegenerateG`, no `KinksOK`): degree-1 pseudo-Lipschitz averages, every moment and the
     executed outputs converge. -/
 theorem relu_limit_fresh (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
     (hX : 0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hF : c.FwdFresh) (hB : c.BwdFresh) :

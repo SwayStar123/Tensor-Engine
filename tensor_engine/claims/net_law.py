@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .adam_batch import lean_ns as adam_batch_ns
 from .muon_batch import MOM_STAR, TRAINED_LIMIT, lean_ns as muon_batch_ns
+from .batch_limit import FRESH_COVER
 from .core import Claim, claim_exports
 from .stable_degree import all_degrees_identity
 from .norm_adam import EPS0_FLOOR, EPS0_HYPS
@@ -457,9 +458,7 @@ BATCH_RELU_NETWORK_LAW_FRESH = Claim(
     used_by=("executed batch relu SGD under the engine's μP rules from the network's own iid-Gaussian initialization "
              "has an infinite-width limit with no `NonDegenerateG` hypothesis"),
     statement=("`batch_relu_mlp_t_steps_network_law` with KinksOK replaced by hX, FwdFresh and BwdFresh as defined in "
-               "`batch_relu_kinks_ok` (not claimed necessary). Freshness is witnessed for B = 1 at every T, for B ≥ 2 "
-               "only at T = 1 (where it is not needed); B ≥ 2 with T ≥ 2 is open (`batch_relu_fresh_witness`). "
-               "Then on every batch or "
+               "`batch_relu_kinks_ok` (not claimed necessary). " + FRESH_COVER + " Then on every batch or "
                "evaluation input b < B + E the output converges in probability to f*_(tP+b), and the averages of "
                "Lipschitz φ of the first layer, second layer and readout weights converge to their Gaussian limits."),
     terms=(),

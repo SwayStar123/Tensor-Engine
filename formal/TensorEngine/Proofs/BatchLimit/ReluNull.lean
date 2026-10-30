@@ -1,7 +1,7 @@
 /- The relu batch program has no atom at its kinks under nonzero inputs and freshness (`ReluFresh.lean`): the
    preactivations h2_s (`null_h2`, Fubini along a fresh forward direction) and h1_s (`null_h1`, Fubini along a fresh
    backward coordinate on each sign pattern of the last step) of the limit row map have Gaussian-null zero sets. -/
-import TensorEngine.Proofs.BatchLimit.ReluKinks
+import TensorEngine.Proofs.BatchLimit.ReluStab
 import TensorEngine.Proofs.BatchLimit.ReluRow
 
 open MeasureTheory

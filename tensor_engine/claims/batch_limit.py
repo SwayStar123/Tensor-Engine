@@ -6,7 +6,7 @@ Formalization round 4.
 
 The network is the MLP of `netsor_mlp_t_steps`, x -> <v, act(W act(U x)/sqrt(n))>_n (readout multiplier 1/n), now
 trained by T SGD steps on the MEAN gradient of a batch of B inputs (any Gram matrix, repeated inputs allowed), with the
-muP learning rate eta*n on every weight (the gauge of round 3; tests/test_claims_batch_limit.py checks that it is the
+muP learning rate eta*n on every weight (the gauge of the single-input T-step program; tests/test_claims_batch_limit.py checks that it is the
 engine's muP SGD rule set for tests/models.py's mlp in another gauge).
 """
 from __future__ import annotations
@@ -66,7 +66,7 @@ BATCH_MLP_GRADIENT = Claim(
                "loss therefore rests on that convention (the executed identity `batch_mlp_t_steps_executed` holds for any "
                "act, act' as stated). Proof: the "
                "per-example derivatives by the chain rule through the executed ops (`netGradV_hasDerivAt` etc., "
-               "round 3's argument for inputs of dimension d), then linearity of the derivative of a finite mean."),
+               "as for one input of dimension d), then linearity of the derivative of a finite mean."),
     terms=(),
     lean_identity="""
 ∀ (c : BatchLimit.Cfg) (ℓ : ℕ → ℝ → ℝ), (∀ x, HasDerivAt c.act (c.dact x) x) → (∀ b f, HasDerivAt (ℓ b) (c.dl b f) f) →
@@ -111,8 +111,8 @@ BATCH_MLP_T_STEPS_EXECUTED = Claim(
 
 BATCH_MLP_T_STEPS_FREE = Claim(
     name="batch_mlp_t_steps_free",
-    used_by=("T batch SGD steps of an MLP at the infinite-width limit with no pivot hypothesis (round 3's "
-             "`netsor_mlp_t_steps_free` for B = 1); the executed outputs, `batch_mlp_t_steps_executed_free`"),
+    used_by=("T batch SGD steps of an MLP at the infinite-width limit with no pivot hypothesis (`netsor_mlp_t_steps_free` "
+             "for B = 1); the executed outputs, `batch_mlp_t_steps_executed_free`"),
     statement=("The program of `batch_mlp_t_steps_executed`. " + _HYPS + " Then every degree-1 pseudo-Lipschitz "
                "average (1/n) Σ_i f(g^0_i, ..., g^(K−1)_i) of the program's G-vars (the columns of U, v, and the "
                "forward and transposed uses of W at every sub-step, from which the trained first layers, second layers "
@@ -224,7 +224,7 @@ _AVG_CONCL = f"""
 
 BATCH_RELU_MLP_T_STEPS = Claim(
     name="batch_relu_mlp_t_steps",
-    used_by=("T batch SGD steps of a RELU MLP at the infinite-width limit (round 3's `netsor_relu_mlp_t_steps` for "
+    used_by=("T batch SGD steps of a RELU MLP at the infinite-width limit (`netsor_relu_mlp_t_steps` for "
              "B = 1), under the no-atom hypothesis of the piecewise master theorem, repeated or dependent inputs "
              "included; tests/test_claims_batch_limit.py checks it numerically, for generic inputs and for a repeated "
              "input whose pivot vanishes"),
@@ -288,14 +288,9 @@ BATCH_RELU_TRAINED_AVERAGES = Claim(
 """,
 )
 
-_FRESH = ("cholL c i j = L*_ij is the limit Cholesky factor of the program's inputs (the factor whose diagonal is "
-          "the pivot of `NonDegenerateG`). FwdFresh: for every sub-step s ≥ P some direction w has "
-          "Σ_j L*_(fIdx s, j) w_j ≠ 0 and Σ_j L*_(fIdx q, j) w_j = 0 for the batch sub-steps q < cut s (η ≠ 0). "
-          "BwdFresh: for every sub-step s ≥ P and every set S of batch sub-steps of the previous step with some "
-          "⟨x_q, x_s⟩ ≠ 0, some sub-step q' of that step has Σ_(q ∈ S) ⟨x_q, x_s⟩ L*_(bIdx q, bIdx q') ≠ 0 (η ≠ 0). "
-          "Both are sufficient proof devices, not claimed necessary: tests/test_claims_batch_limit.py checks them "
-          "numerically, and in one example where FwdFresh fails the kink mass still shrinks (numerical evidence "
-          "only).")
+_FRESH = ("FwdFresh and BwdFresh (`BatchLimit.Cfg`, ReluFresh.lean) are conditions on the limit Cholesky factor "
+          "`cholL` (its diagonal: the pivots of `NonDegenerateG`): every sub-step s ≥ P has a fresh forward direction, "
+          "every sign set of the previous step a fresh backward coordinate (η ≠ 0). Not claimed necessary.")
 _HX = ("hX: if T ≥ 1, every input x_b, b < B + E, has a nonzero entry (for an evaluation input this is a layout "
        "artefact: its step nodes enter h1_s with coefficient 0)")
 _REF = "hX, FwdFresh and BwdFresh as defined in `batch_relu_kinks_ok`"
@@ -304,7 +299,7 @@ _COVER = ("No `NonDegenerateG` is assumed; freshness, a pivot-like condition on 
           "and stay open; T = 1 is covered completely by the `_one_step` claims. Freshness is witnessed for B = 1 at "
           "every T and for B ≥ 2 only at T = 1, where it is not needed; B ≥ 2 with T ≥ 2 is open "
           "(`batch_relu_fresh_witness`).")
-_COVER1 = ("Freshness is witnessed for B = 1 at every T, for B ≥ 2 only at T = 1 (where it is not needed); B ≥ 2 "
+FRESH_COVER = ("Freshness is witnessed for B = 1 at every T, for B ≥ 2 only at T = 1 (where it is not needed); B ≥ 2 "
            "with T ≥ 2 is open (`batch_relu_fresh_witness`).")
 _FRESH_HYPS = f"""c.act = Ops.relu → c.dact = {_NS}.heav → (∀ b, Programs.GenX.Lip (c.dl b)) →
   (0 < c.T → ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) → c.FwdFresh → c.BwdFresh →"""
@@ -338,7 +333,7 @@ BATCH_RELU_MLP_T_STEPS_FRESH = Claim(
     used_by=_ENGINE + " (the engine's relu SGD run for B ≥ 1 under freshness, without assuming KinksOK)",
     statement=("`batch_relu_mlp_t_steps` with KinksOK replaced by " + _REF + ": every degree-1 pseudo-Lipschitz "
                "average of the G-vars, every moment and the executed output on every batch and evaluation input "
-               "after t ≤ T steps converge in probability. " + _COVER1 + " " + _INIT),
+               "after t ≤ T steps converge in probability. " + FRESH_COVER + " " + _INIT),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
@@ -351,7 +346,7 @@ BATCH_RELU_TRAINED_AVERAGES_FRESH = Claim(
     used_by=_ENGINE + " (the empirical distribution of the trained first layer, second layer and readout weights)",
     statement=("`batch_relu_trained_averages` with KinksOK replaced by " + _REF + ": for every t ≤ T, input "
                "b < B + E and Lipschitz φ, the averages of φ(h1_i), φ(h2_i), φ(v_i) of the executed network converge "
-               "in probability to the Gaussian limits. " + _COVER1 + " " + _INIT),
+               "in probability to the Gaussian limits. " + FRESH_COVER + " " + _INIT),
     terms=(),
     lean_identity=f"""
 ∀ (c : BatchLimit.Cfg), {_FRESH_HYPS}
@@ -406,34 +401,28 @@ BATCH_RELU_TRAINED_AVERAGES_ONE_STEP = Claim(
 """,
 )
 
+_C2 = "(BatchLimit.cfg1 (fun _ => 1) 1 2)"
+_WIT = "BatchLimit.witCfg"
+
 BATCH_RELU_FRESH_WITNESS = Claim(
     name="batch_relu_fresh_witness",
     used_by="non-vacuity of `batch_relu_kinks_ok` and the `_fresh` claims",
-    statement=("Two witnesses that FwdFresh and BwdFresh are satisfiable and their premise is met. (1) "
-               "`BatchLimit.cfg1 dl η T`: one input, any T, relu, every ℓ' Lipschitz and never 0, η ≠ 0: the batch "
-               "program is round 3's single-input T-step program, so its nondegeneracy gives both conditions "
-               "(`cfg1_fresh`); concretely T = 2, ℓ' ≡ 1, η = 1, where BwdFresh applies at s = 2 with S = {1}. "
-               "(2) `BatchLimit.witCfg`: T = 1, B = 2 inputs e₀ and e₀ + e₁ (Gram matrix [[1, 1], [1, 2]]), no "
-               "evaluation input, ℓ'_b ≡ 1, η = 1: batch coupling (S = {0, 1}, s = 3), though at T = 1 freshness is "
-               "not needed (`batch_relu_kinks_ok_one_step`). Open: B ≥ 2 with T ≥ 2, which needs the pivot of the "
-               "second example of a step and the transposed pivots of the last step."),
+    statement=("Freshness is satisfiable, with its premise met. (1) `cfg1 dl η T`: one input, any T, ℓ' Lipschitz "
+               "and never 0, η ≠ 0: the program is the single-input one, so `GenX.relu_t_nonDegenerate` gives both "
+               "conditions; T = 2, ℓ' ≡ 1: BwdFresh applies at s = 2. (2) `witCfg`: T = 1, B = 2 inputs e₀, e₀ + e₁. "
+               "Open: B ≥ 2 with T ≥ 2."),
     terms=(),
-    lean_identity="""
+    lean_identity=f"""
 (∀ (dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 →
     (BatchLimit.cfg1 dl η T).FwdFresh ∧ (BatchLimit.cfg1 dl η T).BwdFresh) ∧
-  (BatchLimit.cfg1 (fun _ => 1) 1 2).FwdFresh ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).BwdFresh ∧
-  (BatchLimit.cfg1 (fun _ => 1) 1 2).η ≠ 0 ∧
-  (∃ (s : ℕ) (S : Finset ℕ), (BatchLimit.cfg1 (fun _ => 1) 1 2).P ≤ s ∧ s < (BatchLimit.cfg1 (fun _ => 1) 1 2).nb ∧
-    (∀ q ∈ S, (BatchLimit.cfg1 (fun _ => 1) 1 2).cut s - (BatchLimit.cfg1 (fun _ => 1) 1 2).P ≤ q ∧
-      q < (BatchLimit.cfg1 (fun _ => 1) 1 2).cut s ∧ (BatchLimit.cfg1 (fun _ => 1) 1 2).ex q <
-        (BatchLimit.cfg1 (fun _ => 1) 1 2).B) ∧
-    (∃ q ∈ S, (BatchLimit.cfg1 (fun _ => 1) 1 2).gram ((BatchLimit.cfg1 (fun _ => 1) 1 2).ex q)
-      ((BatchLimit.cfg1 (fun _ => 1) 1 2).ex s) ≠ 0)) ∧
-  BatchLimit.witCfg.FwdFresh ∧ BatchLimit.witCfg.BwdFresh ∧ BatchLimit.witCfg.η ≠ 0 ∧
-  ∃ (s : ℕ) (S : Finset ℕ), BatchLimit.witCfg.P ≤ s ∧ s < BatchLimit.witCfg.nb ∧
-    (∀ q ∈ S, BatchLimit.witCfg.cut s - BatchLimit.witCfg.P ≤ q ∧ q < BatchLimit.witCfg.cut s ∧
-      BatchLimit.witCfg.ex q < BatchLimit.witCfg.B) ∧
-    (∃ q ∈ S, BatchLimit.witCfg.gram (BatchLimit.witCfg.ex q) (BatchLimit.witCfg.ex s) ≠ 0)
+  {_C2}.FwdFresh ∧ {_C2}.BwdFresh ∧ {_C2}.η ≠ 0 ∧
+  (∃ (s : ℕ) (S : Finset ℕ), {_C2}.P ≤ s ∧ s < {_C2}.nb ∧
+    (∀ q ∈ S, {_C2}.cut s - {_C2}.P ≤ q ∧ q < {_C2}.cut s ∧ {_C2}.ex q < {_C2}.B) ∧
+    (∃ q ∈ S, {_C2}.gram ({_C2}.ex q) ({_C2}.ex s) ≠ 0)) ∧
+  {_WIT}.FwdFresh ∧ {_WIT}.BwdFresh ∧ {_WIT}.η ≠ 0 ∧
+  ∃ (s : ℕ) (S : Finset ℕ), {_WIT}.P ≤ s ∧ s < {_WIT}.nb ∧
+    (∀ q ∈ S, {_WIT}.cut s - {_WIT}.P ≤ q ∧ q < {_WIT}.cut s ∧ {_WIT}.ex q < {_WIT}.B) ∧
+    (∃ q ∈ S, {_WIT}.gram ({_WIT}.ex q) ({_WIT}.ex s) ≠ 0)
 """,
 )
 
@@ -441,7 +430,7 @@ BATCH_MLP_TANH_LOGISTIC = Claim(
     name="batch_mlp_tanh_logistic",
     used_by=("non-vacuity of `batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free`: a concrete batch network "
              "whose limit holds with NO remaining hypothesis"),
-    statement=("act = tanh (act' = 1 − tanh², Lipschitz and |act'| ≤ 1 by round 3's `netsor_mlp_tanh_logistic` facts) with "
+    statement=("act = tanh (act' = 1 − tanh², Lipschitz and |act'| ≤ 1 by the facts of `netsor_mlp_tanh_logistic`) with "
                "the per-example logistic losses ℓ_(y_b)(f) = log(1 + e^(−y_b f)) of arbitrary real labels y_b (ℓ'_y = "
                "`BatchLimit.dlogY y` = −y/(1 + e^(y f)); it is the derivative of f ↦ logistic(y f), "
                "`BatchLimit.hasDerivAt_logY`, and Lipschitz for every y, `lip_dlogY`). Then for `BatchLimit.tanhCfg` "

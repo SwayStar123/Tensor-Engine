@@ -1,9 +1,9 @@
 /- The relu batch program at infinite width under the no-atom hypothesis of the piecewise master theorem
-   (`KinksOK`; round 3 discharges it for ONE training input, `relu_t_kinksOK`; for B > 1 it is assumed). With no pivot
-   hypothesis (`relu_limit`, round 6: the frozen route, `netsorPW_master_frozen`, with the stability of `ReluStab.lean`)
-   degree-1 pseudo-Lipschitz averages, every moment and the executed outputs on every batch and evaluation input
-   converge, repeated or dependent inputs included. Under nondegenerate pivots (`NonDegenerateG`) averages of EVERY
-   degree converge (`relu_limit_of_pivots`, the rank-stable piecewise master theorem). -/
+   (`KinksOK`; `GenX.relu_t_kinksOK` discharges it for ONE training input, `ReluKinksOK.lean` for B > 1 under
+   freshness). With no `NonDegenerateG` (`relu_limit`: the frozen route, `netsorPW_master_frozen`, with the
+   stability of `ReluStab.lean`) degree-1 pseudo-Lipschitz averages, every moment and the executed outputs on every
+   batch and evaluation input converge. Under nondegenerate pivots (`NonDegenerateG`) averages of EVERY degree
+   converge (`relu_limit_of_pivots`, the rank-stable piecewise master theorem). -/
 import TensorEngine.Proofs.BatchLimit.ReluKinks
 import TensorEngine.Proofs.BatchLimit.Trained
 
@@ -60,7 +60,7 @@ lemma avgStabAlong_tPsiE (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl :
   rw [congrFun (pwFun_tPsiE hact hdact) b]
   exact avgStabAlong_tPsi hact hdact hl hKO hb
 
-/-- **T batch SGD steps of a relu MLP at infinite width, no pivot hypothesis**: under no atom at the kinks, degree-1
+/-- **T batch SGD steps of a relu MLP at infinite width, no `NonDegenerateG`**: under no atom at the kinks, degree-1
     pseudo-Lipschitz averages, every moment and the executed outputs converge. -/
 theorem relu_limit (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))
     (hKO : KinksOK c.tMat c.tTr (fun _ => 1) c.tPhiE c.tPsiE c.K) :
@@ -104,7 +104,7 @@ lemma relu_avg_of (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b,
   rfl
 
 /-- **The empirical distribution of the trained first layer, second layer and readout weights of the executed relu
-    network on a fixed input after t ≤ T batch SGD steps converges** (no pivot hypothesis, no atom at the kinks): for
+    network on a fixed input after t ≤ T batch SGD steps converges** (no `NonDegenerateG`, no atom at the kinks): for
     every Lipschitz φ, the average over the n coordinates of φ(h1), φ(h2), φ(v) converges in probability to the
     Gaussian expectation of φ of the limit expression. -/
 theorem relu_trained_avg (hact : c.act = Ops.relu) (hdact : c.dact = heav) (hl : ∀ b, Lip (c.dl b))

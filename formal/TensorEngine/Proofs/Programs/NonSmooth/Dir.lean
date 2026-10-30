@@ -119,6 +119,12 @@ lemma shear {k : ℕ} {w : Fin k → ℝ} {j : Fin k} (hj : w j ≠ 0) :
   simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
   ring
 
+/-- The preimage of a set under an invertible linear map is Gaussian-null iff the set is (Lebesgue measure scales). -/
+lemma stdPi_preimage_null_iff {k : ℕ} {A : (Fin k → ℝ) →ₗ[ℝ] (Fin k → ℝ)} (hdet : LinearMap.det A ≠ 0)
+    (S : Set (Fin k → ℝ)) : stdPi k (A ⁻¹' S) = 0 ↔ stdPi k S = 0 := by
+  rw [stdPi_null_iff, stdPi_null_iff, Measure.addHaar_preimage_linearMap volume hdet]
+  simp [hdet]
+
 /-- **Fubini along a direction.** If F is measurable and affine with nonzero slope along every line ξ + x w
     (w ≠ 0; slope and intercept may depend on the line), the zero set of F has standard Gaussian measure 0. -/
 theorem stdPi_zero_null_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {F : (Fin k → ℝ) → ℝ} (hF : Measurable F)
@@ -133,12 +139,7 @@ theorem stdPi_zero_null_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {F :
     simp only [hAu, hab]
     field_simp
     ring
-  have h2 : volume (A ⁻¹' {ξ | F ξ = 0}) = 0 := (stdPi_null_iff k).1 h1
-  rw [Measure.addHaar_preimage_linearMap volume hdet] at h2
-  refine (stdPi_null_iff k).2 ?_
-  rcases mul_eq_zero.1 h2 with h3 | h3
-  · exact absurd h3 (by simpa using inv_ne_zero hdet)
-  · exact h3
+  exact (stdPi_preimage_null_iff hdet _).1 h1
 
 /-- **Fubini positivity along a direction.** If A0 has positive measure, is invariant along the direction w, and
     the section along w of S at every point of A0 has positive length, then S has positive measure. -/
@@ -152,14 +153,7 @@ theorem stdPi_pos_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {S A0 : Se
     refine stdPi_pos_of_sections j (S := A ⁻¹' S) (A := A ⁻¹' A0) (hAm hS) (hAm hA) (fun ξ x => ?_) ?_ ?_
     · simp only [Set.mem_preimage, hAu]
       exact hAinv _ _
-    · intro h0
-      have h1 : volume (A ⁻¹' A0) = 0 := (stdPi_null_iff k).1 h0
-      rw [Measure.addHaar_preimage_linearMap volume hdet] at h1
-      apply hApos
-      refine (stdPi_null_iff k).2 ?_
-      rcases mul_eq_zero.1 h1 with h3 | h3
-      · exact absurd h3 (by simpa using inv_ne_zero hdet)
-      · exact h3
+    · exact fun h0 => hApos ((stdPi_preimage_null_iff hdet _).1 h0)
     · intro ξ hξ
       have h := hsec (A ξ) hξ
       have e : {x : ℝ | Function.update ξ j x ∈ A ⁻¹' S}
@@ -178,9 +172,7 @@ theorem stdPi_pos_of_dir {k : ℕ} {w : Fin k → ℝ} (hw : w ≠ 0) {S A0 : Se
       · exact h3
   intro h0
   apply key
-  have h1 : volume S = 0 := (stdPi_null_iff k).1 h0
-  refine (stdPi_null_iff k).2 ?_
-  rw [Measure.addHaar_preimage_linearMap volume hdet, h1, mul_zero]
+  exact (stdPi_preimage_null_iff hdet S).2 h0
 
 /-! ### The row map along a same-class direction -/
 
