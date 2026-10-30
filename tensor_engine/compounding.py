@@ -173,8 +173,8 @@ def rounded_mean(mean: float, sd: float, spacing: float) -> float:
     if sd == 0:
         return spacing * round(mean / spacing)
     j = np.arange(1, math.ceil(1.5 * spacing / sd) + 2)    # the dropped harmonics are damped below e^-44
-    harmonics = (-1.0) ** (j + 1) * np.sin(2 * math.pi * j * mean / spacing) * np.exp(-2 * (math.pi * j * sd /
-                                                                                            spacing) ** 2) / j
+    damping = np.exp(-2 * (math.pi * j * sd / spacing) ** 2)
+    harmonics = (-1.0) ** (j + 1) * np.sin(2 * math.pi * j * mean / spacing) * damping / j
     return mean - spacing / math.pi * float(harmonics.sum())
 
 
@@ -194,7 +194,7 @@ def update_bias(step: float, weight_rms: float, grid: Grid, sd: float = 0.0) -> 
 def accumulation_path(mean: float, sd: float, count: int, grid: Grid) -> list[float]:
     """A stored sum of ``count`` increments N(mean, sd^2) from zero (MEAN_FIELD_SUM). Its sd -> 0 limit stops where
     `constant_level` with decay = gain = 1 (the exact structured sum) does, to within a step: once the spacing passes
-    2 |mean|, after [1/u, 2/u) increments; it ignores the sub-spacing offsets a crossing into a coarser binade leaves."""
+    2 |mean|, after [1/u, 2/u) increments, without the sub-spacing offsets a crossing into a coarser binade leaves."""
     total, path = 0.0, []
     for _ in range(count):
         total += rounded_mean(mean, sd, float(grid.spacing(total)))
