@@ -18,7 +18,6 @@ from . import analyze
 from . import arms
 
 GPUS_PER_NODE = 4    # JUPITER booster node
-INIT_TIMEOUT_MINUTES = 60    # each rank traces the engine and imports before the first collective: the slowest node sets the wait
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
 
 # Single source of truth for protocol dimensions, grids, and compute accounting.

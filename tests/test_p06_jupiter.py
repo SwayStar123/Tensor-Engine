@@ -695,3 +695,21 @@ def test_printed_array_runs_at_most_the_node_cap_at_once(tmp_path, capsys):
     (command,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("sbatch")]
     elements = math.ceil(len(p06.MATRIX["rank"]) / 4)    # pack.sbatch: 4 tasks per one-node element
     assert f" --array=0-{elements - 1}%{MAX_NODES} " in command
+
+
+def test_printed_arrays_together_run_at_most_the_node_cap(tmp_path, capsys):
+    from experiments.release.sweep import MAX_NODES
+    p06.write_tasks(tmp_path, p06.EXPERIMENTS)
+    commands = [line for line in capsys.readouterr().out.splitlines() if line.startswith("sbatch")]
+    assert len(commands) == len(p06.EXPERIMENTS)
+    throttles = [int(command.split(" --array=")[1].split()[0].split("%")[1]) for command in commands]
+    assert min(throttles) >= 1 and sum(throttles) == MAX_NODES
+    assert all(command.startswith('sbatch --account="$ACCOUNT" ') for command in commands)
+
+
+def test_throttles_stop_at_the_element_count_and_refuse_more_arrays_than_nodes():
+    from experiments.release.sweep import MAX_NODES
+    assert p06._throttles([1, 100]) == [1, MAX_NODES - 1]
+    assert p06._throttles([2, 2]) == [2, 2]
+    with pytest.raises(ValueError, match="cannot run at once"):
+        p06._throttles([1] * (MAX_NODES + 1))

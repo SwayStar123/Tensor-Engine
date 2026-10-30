@@ -529,8 +529,14 @@ def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv,
     assert "--dependency=afterany:" + ":".join(["4242"] * len(arrays)) in calls[-1]    # the follow-up
 
 
-def _queue(cluster_with_venv, tmp_path, ids):
-    _script(tmp_path / "bin" / "squeue", "#!/bin/bash\nprintf '%s\\n' " + " ".join(ids) + "\n")
+def _queue(cluster_with_venv, tmp_path, ids, elements=None):
+    """squeue as the user's jobs: `%F` lists the array base ids, `%A` the per-element ids (`elements`, default the same)."""
+    elements = ids if elements is None else elements
+    bases, per_element = " ".join(ids), " ".join(elements)
+    _script(
+        tmp_path / "bin" / "squeue",
+        f"#!/bin/bash\nif [[ $* == *'-o %F'* ]]; then printf '%s\\n' {bases}; else printf '%s\\n' {per_element}; fi\n",
+    )
     cluster_with_venv["env"]["USER"] = "me"
 
 
@@ -703,3 +709,66 @@ def test_env_stages_the_p06_inputs_where_prefetch_fills_them(cluster, tmp_path, 
     outside = _source_env(cluster, tmp_path, module_stub, "set -eu", report)
     assert inside.stdout.strip() == outside.stdout.strip() == expected, inside.stderr + outside.stderr
     assert str(tmp_path / "root" / "data") not in expected    # the release token directory is never the P0.6 one
+
+
+def _logged_phase(root, jobs):
+    (root / "advance").mkdir(exist_ok=True)
+    (root / "advance" / "log.jsonl").write_text(json.dumps({"kind": "phase", "variant": "small", "phase": "grid", "jobs": jobs}) + "\n")
+
+
+def test_advance_matches_the_logged_array_base_id_not_the_running_elements(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    _logged_phase(root, ["77"])
+    _queue(cluster_with_venv, tmp_path, ["77"], elements=["88", "89"])    # elements running, the base record gone from %A
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 0 and not (root / "advance" / "STOPPED").exists(), result.stderr[-2000:]
+    assert len(calls) == 1 and "--dependency=afterany:77" in calls[0]
+
+
+def test_advance_records_each_array_as_it_is_submitted(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    _script(
+        tmp_path / "bin" / "sbatch",
+        '#!/bin/bash\nn=$(($(grep -c "^sbatch" "$STUB_LOG") + 1))\necho "sbatch $*" >>"$STUB_LOG"\n'
+        '(($n < 2)) || { echo "sbatch: error" >&2; exit 1; }\necho 500$n\n',
+    )
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode != 0 and len(calls) == 2
+    records = [json.loads(line) for line in (root / "advance" / "log.jsonl").read_text().splitlines()]
+    assert records == [{"kind": "phase", "variant": "small", "phase": "grid", "jobs": ["5001"]}]
+
+
+def test_advance_dry_run_failure_leaves_no_stopped_file(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    _logged_phase(root, ["77"])
+    _queue(cluster_with_venv, tmp_path, [])
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small", "--dry-run"])
+    assert result.returncode == 1 and calls == [] and "missing run" in result.stdout
+    assert not (root / "advance" / "STOPPED").exists()
+
+
+def test_advance_aborts_when_squeue_fails(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    _logged_phase(root, ["77"])
+    _script(tmp_path / "bin" / "squeue", "#!/bin/bash\nexit 1\n")
+    cluster_with_venv["env"]["USER"] = "me"
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 1 and calls == []
+    assert "squeue failed" in result.stderr and not (root / "advance" / "STOPPED").exists()
+
+
+def test_advance_follow_up_writes_stopped_with_the_failing_command(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    _logged_phase(root, ["77"])
+    _script(tmp_path / "bin" / "squeue", "#!/bin/bash\nexit 0\n")
+    _script(tmp_path / "bin" / "sbatch", "#!/bin/bash\nexit 3\n")    # re-arming the follow-up fails
+    cluster_with_venv["env"].update(USER="me", SLURM_JOB_ID="900", SLURM_SUBMIT_DIR=str(ROOT))
+    result, _ = _login(cluster_with_venv, ["advance.sh", "--variant", "small", "--retry"])
+    assert result.returncode != 0
+    stopped = (root / "advance" / "STOPPED").read_text()
+    assert "follow-up 900 failed" in stopped and "sbatch" in stopped
