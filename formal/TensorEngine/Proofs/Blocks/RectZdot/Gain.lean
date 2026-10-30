@@ -1,7 +1,7 @@
 /- Rectangular-class Ż: the coherent gain. The per-channel Gram-Schmidt directions of one class are orthonormal or zero
    (`bDir_orth0`, no pivot hypothesis), so the second moment of the Ż term Σ_t bZdotC_t D_t of channel a is the sum of
    the squared coefficients over the directions with a nonzero pivot (`integral_sq_dir`); the Bessel bound of
-   `rect_zdot_bessel'` then gives the gain at fixed block sizes (`rect_zdot_gain'`). -/
+   `rect_zdot_bessel` then gives the gain at fixed block sizes (`rect_zdot_gain`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Coef
 
 open MeasureTheory ProbabilityTheory
@@ -90,8 +90,11 @@ lemma integral_sq_dir (hPL : BlockPL S) (K : ℕ) (b : Fin D) {k : ℕ} (v : Fin
 
 /-! ### The coherent gain -/
 
-/-- **Goal 2: the coherent gain at a fixed ratio** (no nondegeneracy). -/
-theorem rect_zdot_gain' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
+/-- **The coherent gain at a fixed ratio** (no nondegeneracy). The Ż term's second moment is the squared block
+    coefficients over the uses with a nonzero channel pivot, and per channel at most (inD / dI w) (inD / outD) times
+    the built part's: κ² n_in (n_in / n_out) for the op's factor κ = 1/√(m dI w) and fans at every width m. A statement
+    at fixed block sizes, not an exponent for fans growing at different rates (`propagation_split`). -/
+theorem rect_zdot_gain (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
     ∑ a : Fin (S.outD k), ∫ ξ, bZdot S K k (S.chO k a) ξ ^ 2 ∂(stdPi (K * (D * D)))
         = ∑ a : Fin (S.outD k), ∑ t : Fin k,
             (if OppUse S t k ∧ bChol S K (S.chO k a) t t ≠ 0 then bZdotC S K k t (S.chO k a) ^ 2 else 0) ∧
@@ -104,7 +107,7 @@ theorem rect_zdot_gain' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
     refine Finset.sum_congr rfl fun a _ => ?_
     have h1 : ∀ ξ, bZdot S K k (S.chO k a) ξ ^ 2 = (∑ t : Fin k,
         (if OppUse S t k then bZdotC S K k t (S.chO k a) else 0) * bDir S K (S.chO k a) ξ t) ^ 2 := fun ξ => by
-      rw [(rect_zdot_coef' S hPL hlab hk a).1 ξ]
+      rw [(rect_zdot_coef S hPL hlab hk a).1 ξ]
       congr 1
       exact Finset.sum_congr rfl fun t _ => by split_ifs <;> simp
     simp only [h1]
@@ -115,7 +118,7 @@ theorem rect_zdot_gain' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
       by_contra hne
       exact ht (by simp [show ¬ OppUse S t k from hne])
   refine ⟨heq, ?_⟩
-  have hb := (rect_zdot_bessel' S hPL hlab hk).2
+  have hb := (rect_zdot_bessel S hPL hlab hk).2
   have hle : ∑ a : Fin (S.outD k), ∫ ξ, bZdot S K k (S.chO k a) ξ ^ 2 ∂(stdPi (K * (D * D)))
       ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ∑ b : Fin (S.inD k), bBuilt S K k (S.chI k b) := by
     refine heq.le.trans (le_trans (Finset.sum_le_sum fun a _ => Finset.sum_le_sum fun t _ => ?_) hb)

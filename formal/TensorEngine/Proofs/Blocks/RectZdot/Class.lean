@@ -2,7 +2,7 @@
    Σ_j κ_j bInp_j(a) with κ independent of a. Under nonzero class pivots the inputs are the Cholesky combination of the
    class directions `cDir`, so the Ż term is Σ_w (Lᵀκ)_w cDir_w(a); the normal equations of the residual against the
    class Gaussians (`bGauss`, whose covariance is the class Gram, Cholesky-reconstructed) identify Lᵀκ with the class
-   coefficients `cZdotC` (`rect_zdot_class'`). -/
+   coefficients `cZdotC` (`rect_zdot_class`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.ClassSpan
 
 set_option linter.deprecated false
@@ -65,7 +65,7 @@ lemma sum_bGauss_res (hPL : BlockPL S) (hlab : LabInj S) {K k u : ℕ} (hk : k <
   refine Finset.sum_congr rfl fun w _ => ?_
   by_cases hw : OppUse S w k
   · simp only [if_pos hw]
-    rw [(rect_zdot_coef' S hPL hlab hk a).2 w w.isLt hw]
+    rw [(rect_zdot_coef S hPL hlab hk a).2 w w.isLt hw]
     simp only [Finset.sum_div, Finset.mul_sum]
     exact Finset.sum_congr rfl fun b _ => by ring
   · simp [hw]
@@ -81,7 +81,7 @@ lemma integral_bZdot_inp (hPL : BlockPL S) (hlab : LabInj S) {K k u : ℕ} (hk :
   have e : ∀ ξ : Fin (K * (D * D)) → ℝ, bZdot S K k (S.chO k a) ξ * bInp S K u (S.chO k a) ξ
       = ∑ w : Fin k, if OppUse S w k then bZdotC S K k w (S.chO k a) *
           (bDir S K (S.chO k a) ξ w * bInp S K u (S.chO k a) ξ) else 0 := fun ξ => by
-    rw [(rect_zdot_coef' S hPL hlab hk a).1 ξ, Finset.sum_mul]
+    rw [(rect_zdot_coef S hPL hlab hk a).1 ξ, Finset.sum_mul]
     refine Finset.sum_congr rfl fun w _ => ?_
     split_ifs
     · ring
@@ -179,9 +179,10 @@ lemma cChol_cZdotC (hPL : BlockPL S) {K k u : ℕ} (hu : u < k) (huo : OppUse S 
   rw [eq_div_iff (Nat.cast_ne_zero.2 hout.ne')]
   linarith [h2]
 
-/-- **The class-normalised Gram-Schmidt recursion** (class pivots nonzero): the Ż term of every output channel is the
-    class coefficients against the class directions. -/
-theorem rect_zdot_class' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+/-- **The class-normalised Gram-Schmidt recursion.** If the earlier opposite uses have nonzero class pivots, the Ż term
+    of channel a of k is Σ_t c_t D^C_t(a) (`cZdotC`, `cDir`): the same coefficients for every channel a, c_t =
+    (1/√(dI w · outD k)) Σ_b E[ξ^C_t(b) res_k(b)]. -/
+theorem rect_zdot_class (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
     (hpiv : ∀ t < k, OppUse S t k → cChol S K k t t ≠ 0) :
     ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), bZdot S K k (S.chO k a) ξ
       = ∑ t : Fin k, if OppUse S t k then cZdotC S K k t * cDir S K k (S.chO k a) ξ t else 0 := by

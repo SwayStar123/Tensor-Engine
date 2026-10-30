@@ -1,6 +1,6 @@
-/- The limit object of `class_ray_transfer'` for the witness (`class_ray_witness_block'`): the class-1 limit of the
+/- The limit object of `class_ray_transfer` for the witness (`class_ray_witness_block`): the class-1 limit of the
    block program of `rayP` at exact sizes d is d_0 / d_1. At the exact sizes n_c(N) = d_c N the class average of the
-   executed program converges to the block limit (`class_ray_transfer'`) and to d_0 / d_1 (`class_ray_witness'`), and
+   executed program converges to the block limit (`class_ray_transfer`) and to d_0 / d_1 (`class_ray_witness`), and
    limits in probability are unique. -/
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 import TensorEngine.Proofs.Blocks.RectZdot.RayWit2
@@ -27,18 +27,18 @@ instance (P : CSpec) (n : Fin P.C → ℕ) : IsProbabilityMeasure (cLaw P n) := 
 
 /-- The limit object of `class_ray_transfer` for the witness: the block program of `rayP` at exact block sizes d has
     the class-1 limit d_0 / d_1. -/
-theorem class_ray_witness_block' (d : Fin rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D)
+theorem class_ray_witness_block (d : Fin rayP.C → ℕ) (hd : ∀ c, 0 < d c) {D : ℕ} (hD : 0 < D)
     (hdD : ∀ c, d c ≤ D) :
     blockLimit (toBlock rayP d hD hdD) 2 (classTest rayP d hdD 1 (fun r : Fin 2 → ℝ => r 1)) = (d 0 : ℝ) / d 1 := by
   have hf : PseudoLipschitz (fun r : Fin 2 → ℝ => r 1) 1 1 := by
     simpa using PLx.mono (pl_coord (1 : Fin 2)) (Nat.zero_le 1)
-  have h1 := class_ray_transfer' rayP d hD hdD hd rayP_lip (fun N c => N * d c) id tendsto_id
+  have h1 := class_ray_transfer rayP d hD hdD hd rayP_lip (fun N c => N * d c) id tendsto_id
     (fun c => by
       refine tendsto_const_nhds.congr' ?_
       filter_upwards [eventually_gt_atTop 0] with N hN
       simp [mul_comm])
     2 1 (fun r => r 1) 1 hf
-  have h2 := (class_ray_witness' (fun N c => N * d c) (fun c => (d c : ℝ)) (fun c => by exact_mod_cast hd c)
+  have h2 := (class_ray_witness (fun N c => N * d c) (fun c => (d c : ℝ)) (fun c => by exact_mod_cast hd c)
     (fun c => by
       refine tendsto_const_nhds.congr' ?_
       filter_upwards [eventually_gt_atTop 0] with N hN

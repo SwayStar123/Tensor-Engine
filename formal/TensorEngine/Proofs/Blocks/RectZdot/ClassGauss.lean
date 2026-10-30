@@ -254,8 +254,10 @@ theorem cXi_orth0 (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (
   rw [l2Form_apply, hchol t ht hto t] at h
   exact h
 
-/-- **Goal 2: the class Gaussians and the class directions are Gram-Schmidt.** -/
-theorem rect_class_gs' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
+/-- **The class-normalised recursion is Gram-Schmidt** (no nondegeneracy): the directions D^C are orthonormal for
+    (1/outD) Σ_a E and the class Gaussians ξ^C(b) (`cXi`) standard and uncorrelated at every input channel b, except
+    that a use with a zero class pivot has a zero direction and a zero Gaussian. -/
+theorem rect_class_gs (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
     (∀ t u : Fin k, OppUse S t k → OppUse S u k →
       (∑ a : Fin (S.outD k), ∫ ξ, cDir S K k (S.chO k a) ξ t * cDir S K k (S.chO k a) ξ u ∂(stdPi (K * (D * D))))
           / S.outD k = if t = u ∧ cChol S K k t t ≠ 0 then 1 else 0) ∧

@@ -1,7 +1,7 @@
-/- The goal-3 witness on any class sizes (`class_ray_witness'`): the dimension-class program `rayP` (W forward on 1, then
+/- The goal-3 witness on any class sizes (`class_ray_witness`): the dimension-class program `rayP` (W forward on 1, then
    transposed on its output) at sizes n_c(N) / N → ρ_c. The weights `CIdx rayP n` are the entries of the single matrix U,
    vector 0 is the hidden layer U 1/√n_1 and vector 1 is Uᵀ v0/√n_1, so the class-1 mean is the adjoint identity of
-   `rect_ray_witness'` with the identity activation; its limit is ρ_0/ρ_1 · E[ξ²]. -/
+   `rect_ray_witness` with the identity activation; its limit is ρ_0/ρ_1 · E[ξ²]. -/
 import TensorEngine.Proofs.Blocks.RectZdot.RayWit
 import TensorEngine.Proofs.Blocks.RectZdot.Ray
 import TensorEngine.Proofs.Blocks.Iid
@@ -68,8 +68,10 @@ lemma rayP_avg (n : Fin rayP.C → ℕ) (W : CIdx rayP n → ℝ) :
   simp only [hc, ite_true]
   exact rayP_vec1 n W j
 
-/-- **The goal-3 witness on any sizes.** -/
-theorem class_ray_witness' (n : ℕ → Fin rayP.C → ℕ) (ρ : Fin rayP.C → ℝ) (hρ : ∀ c, 0 < ρ c)
+/-- **The goal-3 witness on any sizes** (`rayP`: W forward on 1, then transposed on its output). Exactly, the class-1
+    mean of vector 1 is (n_0 / n_1) times the class-0 mean square of vector 0; for class sizes n_c(N) / N → ρ_c > 0 it
+    converges in probability to ρ_0 / ρ_1. Its unbounded nonlinearity puts it outside `class_ray_transfer_real`. -/
+theorem class_ray_witness (n : ℕ → Fin rayP.C → ℕ) (ρ : Fin rayP.C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun N => (n N c : ℝ) / N) atTop (𝓝 (ρ c))) :
     (∀ N (W : CIdx rayP (n N) → ℝ), cAvg rayP (n N) W 2 1 (fun r => r 1)
       = (n N 0 : ℝ) / n N 1 * ((∑ i : Fin (n N 0), cvars rayP (n N) W 2 0 i ^ 2) / n N 0)) ∧
@@ -89,7 +91,7 @@ theorem class_ray_witness' (n : ℕ → Fin rayP.C → ℕ) (ρ : Fin rayP.C →
     have : (N : ℝ) ≠ 0 := by exact_mod_cast hN.ne'
     simp only [Pi.div_apply]
     field_simp
-  obtain ⟨hex, hlim⟩ := rect_ray_witness' (fun N => n N 0) (fun N => n N 1) (ρ 0 / ρ 1)
+  obtain ⟨hex, hlim⟩ := rect_ray_witness (fun N => n N 0) (fun N => n N 1) (ρ 0 / ρ 1)
     (div_pos (hρ 0) (hρ 1)) hI hr id 1 zero_le_one fun x y => by simp
   have hint : ∫ x, id x * x ∂(gaussianReal 0 1) = 1 := by
     have := TensorEngine.integral_sq_gaussianReal_zero 1

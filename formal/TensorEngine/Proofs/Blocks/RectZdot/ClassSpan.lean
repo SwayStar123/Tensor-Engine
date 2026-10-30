@@ -271,11 +271,11 @@ theorem bZdot_eq_span (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < 
         = ∑ j : Fin k, if OppUse S j k then κ j * bInp S K j (S.chO k a) ξ else 0 := by
   choose μ hμ using fun b : Fin (S.inD k) => proj_eq_chol S hPL hlab hk b
   refine ⟨fun j => (∑ b : Fin (S.inD k), μ b j) / Real.sqrt (S.dI (S.mat k)), fun a ξ => ?_⟩
-  rw [(rect_zdot_coef' S hPL hlab hk a).1 ξ]
+  rw [(rect_zdot_coef S hPL hlab hk a).1 ξ]
   have hz : ∀ t : Fin k, OppUse S t k → bZdotC S K k t (S.chO k a)
       = ∑ j : Fin k, (∑ b : Fin (S.inD k), μ b j) / Real.sqrt (S.dI (S.mat k)) * Lcoef S K k a j t := by
     intro t ht
-    rw [(rect_zdot_coef' S hPL hlab hk a).2 t t.isLt ht, Finset.sum_div]
+    rw [(rect_zdot_coef S hPL hlab hk a).2 t t.isLt ht, Finset.sum_div]
     simp only [hμ _ a t ht, Finset.sum_div, Finset.sum_mul]
     rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun b _ => ?_

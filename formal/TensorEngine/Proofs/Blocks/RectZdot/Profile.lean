@@ -3,7 +3,7 @@
    coefficient cp / dI, the block coefficient bZdotC = cp, the direction 1 and so the Ż term cp; the class-normalised
    pivot is the root of the mean square profile and equals the class coefficient; the limit of the forward output at
    channel a is cp(a) (the Gaussian parts are centred). The channel profile c = (1, 2) of `prSpec` is the instance
-   (`rect_zdot_profile'`). -/
+   (`rect_zdot_profile`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Coef
 import TensorEngine.Proofs.Blocks.RectZdot.Factor
 import TensorEngine.Proofs.Blocks.RectZdot.Ray
@@ -355,7 +355,7 @@ lemma bProj1 (hPL : BlockPL S) (hlab : LabInj S) (a : Fin (S.outD 1)) (b : Fin (
 
 lemma bZdotC1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a : Fin (S.outD 1)) :
     bZdotC S 2 1 0 (S.chO 1 a) = cp a := by
-  rw [(rect_zdot_coef' S hPL hlab (by norm_num : 1 < 2) a).2 0 (by norm_num) hu.opp]
+  rw [(rect_zdot_coef S hPL hlab (by norm_num : 1 < 2) a).2 0 (by norm_num) hu.opp]
   simp only [hu.bProj1 hPL hlab a, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   have hd' : (0 : ℝ) < S.dI (S.mat 0) := by exact_mod_cast hd
   have hs := Real.sq_sqrt hd'.le
@@ -368,7 +368,7 @@ lemma bZdotC1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a :
 /-- The Ż term of channel a of use 1 is the profile. -/
 lemma bZdot1 (hPL : BlockPL S) (hlab : LabInj S) (hd : 0 < S.dI (S.mat 0)) (a : Fin (S.outD 1))
     (ξ : Fin (2 * (D * D)) → ℝ) : bZdot S 2 1 (S.chO 1 a) ξ = cp a := by
-  rw [(rect_zdot_coef' S hPL hlab (by norm_num : 1 < 2) a).1 ξ, Fin.sum_univ_one]
+  rw [(rect_zdot_coef S hPL hlab (by norm_num : 1 < 2) a).1 ξ, Fin.sum_univ_one]
   show (if OppUse S 0 1 then bZdotC S 2 1 0 (S.chO 1 a) * bDir S 2 (S.chO 1 a) ξ 0 else 0) = _
   have e : ((S.chO 1 a : Fin D) : ℕ) = (a : ℕ) := rfl
   rw [if_pos hu.opp, hu.bZdotC1 hPL hlab hd, hu.bDir0, e]
@@ -558,11 +558,10 @@ lemma prSpec_twoUse (dI : ℕ) : TwoUse (prSpec dI) prc where
   Φ1 m u b := by simp [rdc]
   nonneg := prc_nonneg
 
-/-- **Non-exchangeable channels** (`prSpec`: dO = 2, any dI ≥ 1, the transposed use's input has the channel profile
-    c = (1, 2)). The per-channel pivots differ (1 and 2), the class-normalised pivot is √((1 + 4)/2) and the class
-    coefficient √(5/2); the Ż term of channel a is exactly c_a (one coefficient for both channels), and the limit of
+/-- **Non-exchangeable channels** (`prSpec`: dO = 2, any dI ≥ 1, channel profile c = (1, 2)). The per-channel pivots
+    are 1 and 2, the class pivot √(5/2) and the class coefficient √(5/2); the Ż term of channel a is c_a and the limit of
     channel a of the forward output is c_a. -/
-theorem rect_zdot_profile' (dI : ℕ) (hI : 0 < dI) :
+theorem rect_zdot_profile (dI : ℕ) (hI : 0 < dI) :
     BlockPL (prSpec dI) ∧ BlockMomentFree (prSpec dI) ∧ LabInj (prSpec dI) ∧ (prSpec dI).outD 1 = 2 ∧
     (∀ (a : Fin ((prSpec dI).outD 1)) (ξ : Fin (2 * ((2 + dI) * (2 + dI))) → ℝ),
       bInp (prSpec dI) 2 0 ((prSpec dI).chO 1 a) ξ = prc a) ∧

@@ -1,9 +1,9 @@
 /- Rectangular-class Ż: the block Ż coefficient. The Ż coefficient of the pair (k; a, b) on the opposite pair (t; b, a)
    is the projection E[ξ_(t; b, a) res_k(b)] of the channel residual over √(dI w) (`eZdotC_pair`, `zdotStar_eq_cov`
-   with the channel residual `rect_res_channel'`). Summed over the input channels b it is `bZdotC`; the Ż term of
-   channel a is Σ_t bZdotC_t(a) D_t(a) (`rect_zdot_coef'`), bounded by the Bessel inequality of the pair coordinates
-   (`rect_zdot_bessel'`), and zero when the residuals do not depend on the opposite pairs' Gaussians
-   (`rect_zdot_gia'`, `rect_zdot_gia_all'`). -/
+   with the channel residual `rect_res_channel`). Summed over the input channels b it is `bZdotC`; the Ż term of
+   channel a is Σ_t bZdotC_t(a) D_t(a) (`rect_zdot_coef`), bounded by the Bessel inequality of the pair coordinates
+   (`rect_zdot_bessel`), and zero when the residuals do not depend on the opposite pairs' Gaussians
+   (`rect_zdot_gia`, `rect_zdot_gia_all`). -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Blocks.RectZdot.Channel
 import TensorEngine.Proofs.Blocks.RectZdot.Gauss
@@ -120,16 +120,17 @@ theorem eZdotC_pair (hPL : BlockPL S) (hlab : LabInj S) {K k t : ℕ} (hk : k < 
   funext ξ
   have h2 : Fin.castLE hle ⟨eIdx t (S.chI k b) (S.chO k a), he'⟩
       = ⟨eIdx t (S.chI k b) (S.chO k a), he'.trans_le hle⟩ := rfl
-  rw [rect_res_channel' S hPL hlab hk a b ξ, rd, dif_pos (he'.trans_le hle)]
+  rw [rect_res_channel S hPL hlab hk a b ξ, rd, dif_pos (he'.trans_le hle)]
   show ξ (Fin.castLE hle ⟨_, he'⟩) * _ = _
   rw [h2]
   ring
 
 /-! ### The block Ż coefficient -/
 
-/-- **Goal 1: the block Ż coefficient.** The Ż term of channel a of k is Σ_t bZdotC_t(a) D_t(a) over the earlier
-    opposite uses, and the coefficient is the projection sum over the input channels, over √(dI w). -/
-theorem rect_zdot_coef' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) :
+/-- **The block Ż coefficient is the class-filtered Gaussian projection coefficient.** The Ż term of channel a of k
+    is Σ_t bZdotC_t(a) · D_t(a) over the earlier opposite uses (`bDir`, no nondegeneracy), and the coefficient is the
+    projection sum over the input channels b, over √(dI w). -/
+theorem rect_zdot_coef (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k)) :
     (∀ ξ : Fin (K * (D * D)) → ℝ, bZdot S K k (S.chO k a) ξ
       = ∑ t : Fin k, if OppUse S t k then bZdotC S K k t (S.chO k a) * bDir S K (S.chO k a) ξ t else 0) ∧
     ∀ t : ℕ, t < k → OppUse S t k →
@@ -154,8 +155,10 @@ theorem rect_zdot_coef' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k 
 
 /-! ### Bessel -/
 
-/-- **Goal 2: ρ-weighted Bessel.** -/
-theorem rect_zdot_bessel' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
+/-- **ρ-weighted Bessel** (no nondegeneracy). The class-filtered projection of each channel's residual is at most the
+    residual, and the squared block Ż coefficients summed over the output channels are at most inD / dI w times the
+    built parts summed over the input channels. -/
+theorem rect_zdot_bessel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) :
     (∀ b : Fin (S.inD k), bBuilt S K k (S.chI k b) ≤ ∫ ξ, bRes S K k (S.chI k b) ξ ^ 2 ∂(stdPi (K * (D * D)))) ∧
     ∑ a : Fin (S.outD k), ∑ t : Fin k, (if OppUse S t k then bZdotC S K k t (S.chO k a) ^ 2 else 0)
       ≤ (S.inD k : ℝ) / S.dI (S.mat k) * ∑ b : Fin (S.inD k), bBuilt S K k (S.chI k b) := by
@@ -192,7 +195,7 @@ theorem rect_zdot_bessel' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : 
       intro a t
       by_cases ht : OppUse S t k
       · simp only [if_pos ht]
-        rw [(rect_zdot_coef' S hPL hlab hk a).2 t t.isLt ht, Finset.sum_div]
+        rw [(rect_zdot_coef S hPL hlab hk a).2 t t.isLt ht, Finset.sum_div]
         calc _ ≤ (Finset.univ : Finset (Fin (S.inD k))).card
               * ∑ b : Fin (S.inD k), (bProj S K k t (S.chO k a) (S.chI k b) / Real.sqrt (S.dI (S.mat k))) ^ 2 :=
             sq_sum_le_card_mul_sum_sq
@@ -221,8 +224,9 @@ theorem rect_zdot_bessel' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : 
 
 /-! ### Gradient independence -/
 
-/-- **Goal 2: gradient independence at a use.** -/
-theorem rect_zdot_gia' (hPL : BlockPL S) (hlab : LabInj S) {K k t : ℕ} (hk : k < K) (htk : t < k)
+/-- **Gradient independence at a use.** If no channel's residual depends on the Gaussian coordinates of the pairs of
+    the opposite use t, every pair coefficient on t vanishes (no differentiability needed). -/
+theorem rect_zdot_gia (hPL : BlockPL S) (hlab : LabInj S) {K k t : ℕ} (hk : k < K) (htk : t < k)
     (ht : OppUse S t k)
     (hind : ∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
       bRes S K k (S.chI k b) (updAt ξ (eIdx t (S.chI k b) (S.chO k a)) x) = bRes S K k (S.chI k b) ξ) :
@@ -234,16 +238,16 @@ theorem rect_zdot_gia' (hPL : BlockPL S) (hlab : LabInj S) {K k t : ℕ} (hk : k
     integral_rd_mul_eq_zero_of_update _ hF (hind a b), zero_div]
 
 /-- Gradient independence for all opposite uses: the Ż term of every channel is identically 0. -/
-theorem rect_zdot_gia_all' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
+theorem rect_zdot_gia_all (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K)
     (hind : ∀ t < k, OppUse S t k → ∀ (a : Fin (S.outD k)) (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) (x : ℝ),
       bRes S K k (S.chI k b) (updAt ξ (eIdx t (S.chI k b) (S.chO k a)) x) = bRes S K k (S.chI k b) ξ) :
     ∀ (a : Fin (S.outD k)) (ξ : Fin (K * (D * D)) → ℝ), bZdot S K k (S.chO k a) ξ = 0 := by
   intro a ξ
-  rw [(rect_zdot_coef' S hPL hlab hk a).1 ξ]
+  rw [(rect_zdot_coef S hPL hlab hk a).1 ξ]
   refine Finset.sum_eq_zero fun t _ => ?_
   by_cases ht : OppUse S t k
   · have : bZdotC S K k t (S.chO k a) = 0 :=
-      Finset.sum_eq_zero fun b _ => rect_zdot_gia' S hPL hlab hk t.isLt ht (hind t t.isLt ht) a b
+      Finset.sum_eq_zero fun b _ => rect_zdot_gia S hPL hlab hk t.isLt ht (hind t t.isLt ht) a b
     rw [if_pos ht, this, zero_mul]
   · rw [if_neg ht]
 

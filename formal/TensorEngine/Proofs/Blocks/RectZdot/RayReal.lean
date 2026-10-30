@@ -611,7 +611,7 @@ theorem avg_prob (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (L : �
   set ℓ := blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f) with hℓ
   have hcont : Continuous (fun x : ℝ => (Lf : ℝ) * Real.sqrt (x / κ)) :=
     continuous_const.mul (Real.continuous_sqrt.comp (continuous_id.div_const κ))
-  obtain ⟨δ, hδ, hδ'⟩ := Metric.continuousAt_iff.1 hcont.continuousAt (ε' / 4) (by positivity)
+  obtain ⟨δ, hδ, hδ'⟩ := Metric.continuousAt_iff.1 (hcont.continuousAt (x := x0)) (ε' / 4) (by positivity)
   set ε₁ : ℝ := δ / (2 * (K + 1)) with hε₁
   have hε₁pos : 0 < ε₁ := by positivity
   have hsum : Tendsto (fun n => ∑ s : Fin K, matsLaw P.M n {Ws | 64 * (η * Tco P L B κ s) + ε₁ ≤ Stab.ms (fun i =>
@@ -627,7 +627,9 @@ theorem avg_prob (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (L : �
   refine (measure_mono (t := (⋃ s : Fin K, {Ws | 64 * (η * Tco P L B κ s) + ε₁ ≤ Stab.ms (fun i =>
       gvarsT P.mat P.tr (cX P n1) w K Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s)})
       ∪ {Ws | ε' / 2 ≤ |cAvg P (blkSize P d μ w) (cRestrict P (blkSize P d μ w) (H.le2w w) Ws) K c f - ℓ|})
-    fun Ws (hWs : _ ≤ _) => ?_).trans ((measure_union_le _ _).trans (add_le_add (measure_iUnion_fintype_le _ _) le_rfl))
+    ?_).trans ((measure_union_le _ _).trans (add_le_add (measure_iUnion_fintype_le _ _) le_rfl))
+  intro Ws hWs
+  simp only [Set.mem_ofPred_eq] at hWs
   by_contra hcon
   simp only [Set.mem_union, Set.mem_iUnion, Set.mem_ofPred_eq, not_or, not_exists, not_le] at hcon
   obtain ⟨hcol, hblk2⟩ := hcon

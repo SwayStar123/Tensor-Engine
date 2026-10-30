@@ -497,7 +497,7 @@ lemma pr2_bZdotC (hI : 0 < dI) {t : ℕ} (ht : t < 3) (ho : OppUse P2 t 3) (a : 
     bZdotC P2 4 3 t ((P2).chO 3 a)
       = (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 1 then bChol P2 4 ((P2).chO 3 a) 1 t else 0)
         + (if cls (P2).mat (P2).tr t = cls (P2).mat (P2).tr 2 then bChol P2 4 ((P2).chO 3 a) 2 t else 0) := by
-  rw [(rect_zdot_coef' P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).2 t ht ho]
+  rw [(rect_zdot_coef P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).2 t ht ho]
   rw [Finset.sum_congr rfl fun b _ => pr2_bProj3 dI ht a b, Finset.sum_const, Finset.card_univ,
     Fintype.card_fin, nsmul_eq_mul, pr2_inD3, pr2_dI3]
   have hd : (0 : ℝ) < dI := by exact_mod_cast hI
@@ -521,7 +521,7 @@ lemma pr2_bZdotC2 (hI : 0 < dI) (a : Fin ((P2).outD 3)) : bZdotC P2 4 3 2 ((P2).
 /-- **The Ż term of every output channel** of the forward use: the sum of the two inputs. -/
 lemma pr2_bZdot (hI : 0 < dI) (a : Fin ((P2).outD 3)) (ξ : Fin (4 * ((2 + dI) * (2 + dI))) → ℝ) :
     bZdot P2 4 3 ((P2).chO 3 a) ξ = bInp P2 4 1 ((P2).chO 3 a) ξ + bInp P2 4 2 ((P2).chO 3 a) ξ := by
-  rw [(rect_zdot_coef' P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).1 ξ,
+  rw [(rect_zdot_coef P2 (pr2_blockPL dI) (pr2_labInj dI) (by norm_num : 3 < 4) a).1 ξ,
     Fin.sum_univ_eq_sum_range (fun t => if OppUse P2 t 3 then bZdotC P2 4 3 t ((P2).chO 3 a) *
       bDir P2 4 ((P2).chO 3 a) ξ t else 0) 3]
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add]
@@ -673,8 +673,10 @@ lemma pr2_limit (hI : 0 < dI) (a : Fin ((P2).outD 3)) :
   simp
   ring
 
-/-- **The recursion across two correlated opposite uses.** -/
-theorem rect_zdot_two_uses' (hI : 0 < dI) :
+/-- **The recursion across two correlated opposite uses** (`pr2Spec`). Class Gram [[5/2, 5/2], [5/2, 7/2]], Cholesky
+    [[√(5/2), 0], [√(5/2), 1]], coefficients (√10, 1); the Ż term of channel a is ỹ_1(a) + ỹ_2(a) = 2 c_a + g_a and
+    the limit of channel a of the forward output is 2 c_a. -/
+theorem rect_zdot_two_uses (hI : 0 < dI) :
     BlockPL (pr2Spec dI) ∧ BlockMomentFree (pr2Spec dI) ∧ LabInj (pr2Spec dI) ∧ (pr2Spec dI).outD 3 = 2 ∧
     cChol (pr2Spec dI) 4 3 1 1 = Real.sqrt (5 / 2) ∧ cChol (pr2Spec dI) 4 3 2 1 = Real.sqrt (5 / 2) ∧
     cChol (pr2Spec dI) 4 3 2 2 = 1 ∧ cZdotC (pr2Spec dI) 4 3 1 = Real.sqrt 10 ∧ cZdotC (pr2Spec dI) 4 3 2 = 1 ∧

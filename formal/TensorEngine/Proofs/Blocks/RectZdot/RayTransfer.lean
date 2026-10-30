@@ -1,4 +1,4 @@
-/- Transfer from exact class sizes d_c m to class sizes n_c = d_c m + o(m) (`class_ray_transfer'`). -/
+/- Transfer from exact class sizes d_c m to class sizes n_c = d_c m + o(m) (`class_ray_transfer`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.RayExact
 import TensorEngine.Proofs.Programs.Stability.Program
 import TensorEngine.Proofs.Programs.Stability.Inputs
@@ -1039,10 +1039,10 @@ lemma ratio_mp {C : ℕ} (d : Fin C → ℕ) (hd : ∀ c, 0 < d c) (n : ℕ → 
 variable (P : CSpec) {D : ℕ} (d : Fin P.C → ℕ) (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
 
 include hD hdD in
-/-- **Transfer to inexact class sizes** (the statement of `class_ray_transfer`): a dimension-class program with
-    Lipschitz nonlinearities, at class sizes n_c(N) = d_c m(N) + o(m(N)), has class-c averages of degree-1
-    pseudo-Lipschitz tests converging in probability to the limit of the block program of exact sizes d_c m. -/
-theorem class_ray_transfer' (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+/-- **Transfer to inexact class sizes.** A dimension-class program with Lipschitz nonlinearities at class sizes
+    n_c(N) = d_c m(N) + o(m(N)): the class-c average of any pseudo-Lipschitz (degree 1) test function converges in
+    probability to the limit of the block program of exact sizes d_c m (`toBlock`, `classTest`). -/
+theorem class_ray_transfer (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
     (n : ℕ → Fin P.C → ℕ) (m : ℕ → ℕ) (hm : Tendsto m atTop atTop)
     (hn : ∀ c, Tendsto (fun N => ((n N c : ℝ) - d c * m N) / m N) atTop (𝓝 0))
     (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ) (hf : PseudoLipschitz f L 1) (ε : ℝ) (hε : 0 < ε) :

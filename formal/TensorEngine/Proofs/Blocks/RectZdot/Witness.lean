@@ -140,8 +140,11 @@ lemma rz_blockLimit (hPL : BlockPL (rzSpec dO dI hO)) (hlab : LabInj (rzSpec dO 
   rw [integral_finset_sum _ fun a _ => Integrable.of_integral_ne_zero (by rw [h a]; exact one_ne_zero),
     Finset.sum_congr rfl fun a _ => h a, Finset.sum_const, rz_card_out1, nsmul_eq_mul, mul_one]
 
-/-- **The rectangular witness.** -/
-theorem rect_zdot_witness' (hI : 0 < dI) :
+/-- **The rectangular witness** (`rzSpec`: W used transposed on 1, then forward on its output; any block sizes
+    dO, dI ≥ 1). The class coefficient is 1, the Ż term of every output channel is the transposed input 1, the residual
+    is wholly built so `rect_zdot_gain` holds with equality, and the forward output summed over its dO channels has
+    limit dO (gradient independence predicts 0). -/
+theorem rect_zdot_witness (hI : 0 < dI) :
     BlockPL (rzSpec dO dI hO) ∧ BlockMomentFree (rzSpec dO dI hO) ∧ LabInj (rzSpec dO dI hO) ∧
     cChol (rzSpec dO dI hO) 2 1 0 0 = 1 ∧ (rzSpec dO dI hO).outD 1 = dO ∧ (rzSpec dO dI hO).inD 1 = dI ∧
     cZdotC (rzSpec dO dI hO) 2 1 0 = 1 ∧

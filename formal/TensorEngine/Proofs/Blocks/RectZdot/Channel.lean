@@ -324,9 +324,9 @@ lemma res_eIdx_gen (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) 
   rw [Finset.sum_congr rfl fun s _ => hterm s, ← Finset.mul_sum, bRes]
   ring
 
-/-- **The pair residual is the channel residual.** The embedded limit Gram-Schmidt residual of the pair (k; a, b) is
-    res_k(b) / √(dI w) for every output channel a (the class of (k; a, b) is the copy of k's class at channel b). -/
-theorem rect_res_channel' (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k))
+/-- **The pair residual is the channel residual.** The embedded Gram-Schmidt residual of the pair (k; a, b) is
+    res_k(b) / √(dI w) for every output channel a. -/
+theorem rect_res_channel (hPL : BlockPL S) (hlab : LabInj S) {K k : ℕ} (hk : k < K) (a : Fin (S.outD k))
     (b : Fin (S.inD k)) (ξ : Fin (K * (D * D)) → ℝ) :
     resStar (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (K * (D * D)) (eIdx k (S.chO k a) (S.chI k b))
         (fun i => ξ (Fin.castLE (eIdx_lt hk _ _).le i))

@@ -63,8 +63,10 @@ lemma ray_adjoint (m d : ℕ) (act : ℝ → ℝ) (U : Fin m → Fin d → ℝ) 
     · simp [hd]
     · field_simp
 
-/-- The class-level Ż coefficient on any ray. -/
-theorem rect_ray_witness' (nO nI : ℕ → ℕ) (ρ : ℝ) (hρ : 0 < ρ) (hI : Tendsto nI atTop atTop)
+/-- **The class-level Ż coefficient on any ray.** U an n_O × n_I matrix of iid N(0, 1), used forward on 1 and
+    transposed on its output after `act`. Exactly, the mean of g2 over its n_I coordinates is (n_O / n_I) times the mean
+    of act(g1) g1; for any sizes with n_I → ∞ and n_O / n_I → ρ > 0 it converges in probability to ρ E[ξ act(ξ)]. -/
+theorem rect_ray_witness (nO nI : ℕ → ℕ) (ρ : ℝ) (hρ : 0 < ρ) (hI : Tendsto nI atTop atTop)
     (hr : Tendsto (fun n => (nO n : ℝ) / nI n) atTop (𝓝 ρ)) (act : ℝ → ℝ) (Ca : ℝ) (hCa : 0 ≤ Ca)
     (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) :
     (∀ n (U : Fin (nO n) → Fin (nI n) → ℝ),
