@@ -182,7 +182,7 @@ def unbounded(reason: str) -> Bound:
     return Bound("unbounded", reasons=frozenset({reason}))
 
 
-ZERO, ONE = const(0.0), const(1.0)
+ZERO, UNIT_BOUND = const(0.0), const(1.0)
 
 
 def _folded(consts: list[Bound], combine) -> list[Bound]:
@@ -218,7 +218,7 @@ def product(*xs) -> Bound:
         c = const(math.prod(c.value for c in consts), scale)
         if c.value != 1 or c.scale != UNIT:
             rest.append(c)
-    return ONE if not rest else rest[0] if len(rest) == 1 else Bound("product", args=tuple(rest))
+    return UNIT_BOUND if not rest else rest[0] if len(rest) == 1 else Bound("product", args=tuple(rest))
 
 
 def least(*xs) -> Bound:
@@ -252,7 +252,7 @@ def convert(source: str, target: str, numel: Bound, keys: Bound | None = None) -
     if not isinstance(numel, Bound):
         raise TypeError("convert takes the feature count as a bound (`extent`)")
     if source == target:
-        return ONE
+        return UNIT_BOUND
     if (source, target) in _POWERS:
         return numel ** _POWERS[source, target]
     if target == "keys_l1":
@@ -431,7 +431,7 @@ def _op_scale(model, op, layer: int) -> Bound:
     """Unit scaling's output scale of the op at a layer (`GraphModel.op_scale`): a theory constant whose growth is not
     derived here."""
     if (op, layer) not in model.op_scale:
-        return ONE
+        return UNIT_BOUND
     return const(model.op_scale[op, layer], f"{op.output.name}: unit scaling's op constant")
 
 
@@ -478,7 +478,7 @@ def _collapse(model, run, states) -> tuple[dict[str, Stack], str]:
         name = model.in_block[op]
         block, start = model.blocks[name], model.graph.tensors[name].producer
         entry = states[block.stream]
-        states[block.stream] = Measured(entry.norm, symbol(STREAM), entry.numel, entry.keys, {LAYER: ONE})
+        states[block.stream] = Measured(entry.norm, symbol(STREAM), entry.numel, entry.keys, {LAYER: UNIT_BOUND})
         for block_op in block.ops:
             if why := refused(block_op):
                 return stacks, why
@@ -582,10 +582,10 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
             if t.encoding == "dense":
                 norm, size = "rms", const(given[t.name]) if t.name in given else symbol(f"|{t.name}|")
             elif t.encoding in ("one_hot", "position_index"):
-                norm, size = "l1", ONE
+                norm, size = "l1", UNIT_BOUND
             else:
                 raise ValueError(f"input {t.name}: no magnitude bound for encoding {t.encoding!r}")
-            states[t] = Measured(norm, size, extent(ctx, t.dims), sources={f"input:{t.name}": ONE})
+            states[t] = Measured(norm, size, extent(ctx, t.dims), sources={f"input:{t.name}": UNIT_BOUND})
         return states
 
     def runner(states):
@@ -603,7 +603,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
             terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
                      for x, read, lip in zip(operands, bound.reads, bound.inputs)]
             if weight is not None:
-                terms.append((bound.weight * scale, {weight.name: ONE}))
+                terms.append((bound.weight * scale, {weight.name: UNIT_BOUND}))
             also = {n: b * scale for n, b in bound.also.items()}
             states[op.output] = Measured(bound.norm, bound.size * scale, extent(ctx, op.output.dims), bound.keys,
                                          LIPSCHITZ_COMPOSITION.formula(terms), also)
@@ -648,8 +648,8 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
     ball bounded from its constraint's radius (`param_geometry.spectral_factor`) instead of measured: a bound that holds at
     every step of training (exact for a Stiefel matrix measured in RMS -> RMS, unless a score clip rescales it after
     the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured, except for the
-    ball below. A `certify_module` certificate's model holds copies of the module's parameters, so an optimizer of the module
-    does not apply.
+    ball below. A `certify_module` certificate's model holds copies of the module's parameters, so an optimizer of
+    the module does not apply.
 
     A column lookup of a table with a `norm_ball.NormBall` (torch's ``max_norm``) is bounded, whatever the optimizer, by
     the column RMS the radius implies (`NormBall.column_rms`), also through a layout map. Only the columns a forward

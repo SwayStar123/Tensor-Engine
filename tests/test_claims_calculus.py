@@ -293,7 +293,8 @@ def test_tangent_duality_holds_for_the_executed_projection_and_balls(shape):
     """`tangent_duality` on the executed code (`tangent.normal`, `UnitBall`), at a W off the Stiefel manifold: the
     projection's normal part is W S with S symmetric (the wide case transposed) and what it leaves is tangent ((b));
     the multiplier drops out of the pairing with a tangent A ((a)); per-row spheres likewise ((c), (d)); every point
-    of each executed ball pairs with X at most the dual value <X, lmo(X)> ((f), (g); the matrix ball is `dual_step`'s)."""
+    of each executed ball pairs with X at most the dual value <X, lmo(X)> ((f), (g); the matrix ball is
+    `dual_step`'s)."""
     from tensor_engine.tangent import UnitBall, normal
     generator = torch.Generator().manual_seed(5)
     w, a, g = (torch.randn(*shape, generator=generator, dtype=torch.float64) for _ in range(3))

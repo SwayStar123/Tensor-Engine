@@ -1,6 +1,7 @@
 """The tangent step (`calculus.ManifoldStep.TANGENT`, `tangent.steepest`): steepest descent on a Stiefel manifold's or a
 sphere's tangent space in a transform's norm. Its execution against independent solves, its rules in `Assignment`, and
 a derive-and-execute check through `GraphModel`, `param_groups` and `EngineOptimizer`."""
+import functools
 import math
 
 import numpy as np
@@ -152,9 +153,9 @@ def test_tangent_step_matches_an_independent_solve(constraint, per, side, shape,
 
 @pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
 def test_a_rank_deficient_spectral_optimum_is_solved(ball):
-    """A 40 x 30 Stiefel matrix (where plain dual descent stalls, its spectral optimum being rank deficient):
+    """A 20 x 15 Stiefel matrix (where plain dual descent stalls, its spectral optimum being rank deficient):
     `_check_step`."""
-    w, g = _point("stiefel", (40, 30), 0)
+    w, g = _point("stiefel", (20, 15), 0)
     _check_step(g, w, ball, "stiefel", "matrix", "in")
 
 
@@ -176,7 +177,8 @@ def test_a_nearly_normal_gradient_steps_along_its_tangent_part():
     g = w @ (s + s.T) + 1e-8 * noise
     state = {}
     step = steepest(g, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, state)
-    alone = steepest(g - normal(w, "stiefel", "matrix", "in")(g), w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, {})
+    tangent_part = g - normal(w, "stiefel", "matrix", "in")(g)
+    alone = steepest(tangent_part, w, BALLS[0], "stiefel", "matrix", "in", 1e-3, 5000, {})
     assert state["tangent_gap"] <= 1e-3 and 1e-10 < state["tangent_share"] < 1e-7      # the noise's 1e-8
     torch.testing.assert_close(step, alone, rtol=0, atol=1e-6)
     w32 = w.float()
@@ -321,13 +323,18 @@ def test_a_tangent_step_refuses_a_direction_that_is_no_lmo():
 TIED_CASES = [(2, 5, True), (4, 64, False), (16, 64, False)]       # (d, vocab, whether the step is rescaled)
 
 
+@functools.cache
+def _tied_rules(manifold):
+    graph = deep_transformer(tied=True)
+    assignment = _assignment(DUAL, manifold(step="tangent"))
+    return graph, assignment, parameterize(derive_for(graph, assignment), assignment)
+
+
 def _tied_step(manifold, rows, cols, seed, **extra):
     """The shipped path (`param_groups` of the tied embedding of deep_transformer(tied=True) as a (rows, cols) table,
     `EngineOptimizer`) takes one tangent step of a Gaussian gradient. Returns (group, w, g, the executed step per unit
     lr, before the retraction)."""
-    graph = deep_transformer(tied=True)
-    assignment = _assignment(DUAL, manifold(step="tangent"))
-    rules = parameterize(derive_for(graph, assignment), assignment)
+    graph, assignment, rules = _tied_rules(manifold)
     generator = torch.Generator().manual_seed(seed)
     table = torch.nn.Parameter(torch.randn(rows, cols, generator=generator, **DOUBLE))
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
@@ -380,7 +387,8 @@ def _independent_upper_in_all(g, w, balls, constraint, per, side):
         values, gradients = zip(*(_smoothed_dual(y, b, delta) for y, b in zip(ys, balls)))
         last = radii[-1] * gradients[-1]
         gx = [radii[i] * gradients[i] - last for i in range(len(balls) - 1)]
-        return sum(r * v for r, v in zip(radii, values)), np.concatenate([-(normal.T @ last.ravel()), *map(np.ravel, gx)])
+        jacobian = np.concatenate([-(normal.T @ last.ravel()), *map(np.ravel, gx)])
+        return sum(r * v for r, v in zip(radii, values)), jacobian
     x = np.zeros(normal.shape[1] + (len(balls) - 1) * size)
     for delta in 10.0 ** -np.arange(1, 10) * np.linalg.norm(g):
         x = minimize(smoothed, x, args=(delta,), jac=True, method="L-BFGS-B",

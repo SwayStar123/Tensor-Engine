@@ -592,7 +592,7 @@ class Elementwise(Transform):
         return (state["m"] / m_correction) / ((state["v"] / v_correction).sqrt() + eps)
 
     def unit_ball(self):
-        """Lion's sign is the ℓ∞ ball's LMO; Adam divides by a running second moment, a preconditioner, not a norm."""
+        """Lion's sign is the ℓ∞ ball's LMO; Adam divides by a running second moment: a preconditioner, not a norm."""
         return None if self.damped else UnitBall("entries")
 
     def filtered(self, g, state, betas):
@@ -1461,7 +1461,8 @@ def no_unit_ball(transform: Transform) -> str:
 
 
 class Constraint:
-    """What a constraint set changes in its inner optimizer's rules: by default nothing (each hook returns ``inner``)."""
+    """What a constraint set changes in its inner optimizer's rules: by default nothing (each hook returns
+    ``inner``)."""
     per = ManifoldPer.MATRIX
     step = ManifoldStep.RAW
     constraint = None           # `EngineOptimizer`'s group key: how the retraction goes beyond the sphere's

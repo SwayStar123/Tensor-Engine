@@ -1,5 +1,6 @@
 """DUAL on a parameter with several uses (`max_norm`): a tied lookup and head, a packed bias with sliced uses."""
 import dataclasses
+import functools
 import itertools
 import math
 from fractions import Fraction
@@ -364,17 +365,23 @@ def _loss(model, tokens, targets):
     return loss_fn(model(tokens)[0], targets)
 
 
+@functools.cache
+def _tied_derivation(optimizer):
+    graph = M.deep_transformer(tied=True)
+    d = derive_for(graph, optimizer)
+    return graph, d, parameterize(d, optimizer)
+
+
 @pytest.mark.parametrize("d_model, optimizer", [(4, DUAL), (4, EXACT), (16, DUAL)], ids=["4", "4-exact", "16"])
 def test_the_shipped_path_steps_a_tied_matrix_against_autograd(d_model, optimizer):
     """derive_for -> parameterize -> GraphModel -> param_groups -> EngineOptimizer on a tied transformer (vocab 64;
     d_model 4: C = 2, the exact option solves; 16: C = 1/2). The gradient the step dualises is autograd's, the sum of
     the lookup's and the head's (each measured with the other use reading a detached copy); the step is in every use's
     ball and the loss change of p - h D is -h <G, D> to second order (its remainder falls ~4x when h halves)."""
-    graph = M.deep_transformer(tied=True)
-    d = derive_for(graph, optimizer)
+    graph, d, rules = _tied_derivation(optimizer)
     shape = Shape({"vocab": 64, "d_model": d_model, "heads": 2, "head_dim": d_model // 2, "d_ff": 2 * d_model},
                   {"width": 1.0, "depth": 1.0}, {"stream": 1})
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape).double()
+    model = GraphModel(graph, d, rules, shape).double()
     torch.manual_seed(3)
     tokens, targets = torch.randint(0, 64, (2, 6)), torch.randint(0, 64, (2, 6))
     (group,) = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=optimizer) if g["name"].startswith("embed")]

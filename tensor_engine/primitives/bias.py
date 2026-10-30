@@ -7,6 +7,7 @@ from .. import rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
+from ..param_geometry import slice_bounds
 from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, broadcast_pick, claim, present
 from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
 from .dependence import param_copies, pointwise
@@ -49,16 +50,11 @@ class Bias(Primitive):
 
     @staticmethod
     def _slice_bounds(op, stored_size: int, expected_size: int) -> tuple[int, int]:
-        start, end = op.attrs["param_slice"]
-        if ((stored_size * start.numerator) % start.denominator
-                or (stored_size * end.numerator) % end.denominator):
-            raise ValueError(f"bias {op.output.name}: parameter {op.param.name!r} slice {start}:{end} "
-                             f"has non-integral endpoints at stored size {stored_size}")
-        lo = stored_size * start.numerator // start.denominator
-        hi = stored_size * end.numerator // end.denominator
+        owner = f"bias {op.output.name}: parameter {op.param.name!r} "
+        lo, hi = slice_bounds(op.attrs["param_slice"], stored_size, owner)
         if hi - lo != expected_size:
-            raise ValueError(f"bias {op.output.name}: parameter {op.param.name!r} slice {start}:{end} "
-                             f"has size {hi - lo}, expected {expected_size}")
+            start, end = op.attrs["param_slice"]
+            raise ValueError(f"{owner}slice {start}:{end} has size {hi - lo}, expected {expected_size}")
         return lo, hi
 
     def validate_shape(self, op, ctx) -> None:

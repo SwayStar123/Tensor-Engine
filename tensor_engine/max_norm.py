@@ -102,7 +102,7 @@ def governing(atoms, views, parts, at_most_one) -> list[tuple[list[int], int | N
 def plan(uses, rows: int, cols: int) -> tuple:
     """Per group of overlapping parts on an executed (rows, cols) view: ((lo, hi), its uses as (atom, part within it),
     the governing use (`ParamNorm.governs`, the derived one at every size), log C)."""
-    parts = [slice_bounds(use, cols) for use in uses]
+    parts = [slice_bounds(use.slice, cols) for use in uses]
     views = [(math.log(rows), math.log(hi - lo)) for lo, hi in parts]
     atoms = [atom(use, *view) for use, view in zip(uses, views)]
     out = []

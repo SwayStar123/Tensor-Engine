@@ -163,19 +163,19 @@ def _blocks(norm: ParamNorm, members: int, w):
     return w.reshape(math.prod(w.shape[:members]), rows, -1)
 
 
-def slice_bounds(norm: ParamNorm, size: int) -> tuple[int, int]:
-    """(lo, hi) of a use's part of a stored axis of ``size``: its slice, or all of it."""
-    if norm.slice is None:
+def slice_bounds(part: tuple[Fraction, Fraction] | None, size: int, owner: str = "") -> tuple[int, int]:
+    """(lo, hi) of a use's slice ``part`` of a stored axis of ``size`` (None: all of it); ``owner`` prefixes an error."""
+    if part is None:
         return 0, size
-    lo, hi = (size * end for end in norm.slice)
+    lo, hi = (size * end for end in part)
     if lo.denominator != 1 or hi.denominator != 1:
-        raise ValueError(f"slice {norm.slice} of a stored axis of size {size}: non-integral endpoints")
+        raise ValueError(f"{owner}slice {part[0]}:{part[1]} of a stored axis of size {size}: non-integral endpoints")
     return int(lo), int(hi)
 
 
 def part(norm: ParamNorm, w):
     """A use's part of ``w`` (torch, its last axis the sliced one; `Bias` param_slice)."""
-    lo, hi = slice_bounds(norm, w.shape[-1])
+    lo, hi = slice_bounds(norm.slice, w.shape[-1])
     return w[..., lo:hi]
 
 

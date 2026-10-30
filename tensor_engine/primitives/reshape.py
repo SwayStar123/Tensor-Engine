@@ -10,7 +10,7 @@ from .. import rulelang
 from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
-from ..lipschitz import ONE as SINGLE, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
 from .dependence import Gather
@@ -149,7 +149,7 @@ class Reshape(Gather, Primitive):
             # largest is kept
             return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
         same = (n_in.value, n_in.scale) == (n_out.value, n_out.scale)
-        if same and (touched.value, touched.scale) == (SINGLE.value, SINGLE.scale):
+        if same and (touched.value, touched.scale) == (UNIT_BOUND.value, UNIT_BOUND.scale):
             return scaled(x)                          # a slot's entries regrouped
         # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
         k = (touched * n_in / n_out) ** 0.5
@@ -262,10 +262,10 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
     x, y, attrs = op.inputs[0], op.output, op.attrs
     fx, fy = feature_axes(x), feature_axes(y)
     if attrs.get("physical_identity"):
-        return SINGLE if fx == fy else None           # the same executed tensor
+        return UNIT_BOUND if fx == fy else None           # the same executed tensor
     if "order" in attrs:                              # a permutation of the axes
         rank = len(attrs["order"])
-        return SINGLE if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
+        return UNIT_BOUND if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
     if fx != trailing(x) or fy != trailing(y) or {"position_index", "physical_index"} & set(attrs):
         return None
     if "physical_shape" in attrs:
@@ -277,7 +277,7 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
         a, b = int(n_in.value), int(n_out.value)
         count = -(-(a - math.gcd(a, b) + b) // a)
         if a == b and n_in.scale == n_out.scale:
-            return SINGLE                             # equal slots at every shape: one each
+            return UNIT_BOUND                             # equal slots at every shape: one each
         if n_out.scale.le(n_in.scale):
             return const(count)
         if n_in.scale.le(n_out.scale):
@@ -285,4 +285,4 @@ def _touched(op, n_in: Bound, n_out: Bound) -> Bound | None:
         return const(count, f"{op.output.name}: slots of incomparable growth regrouped")
     if "select" in attrs and len(y.dims) > len(x.dims):
         return None                                   # the regroup may fold positions in
-    return SINGLE                                     # a regroup (or a feature selection) within the slot
+    return UNIT_BOUND                                     # a regroup (or a feature selection) within the slot
