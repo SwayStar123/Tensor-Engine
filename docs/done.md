@@ -15,6 +15,7 @@
   - `Transform.plain_step` (a stock torch step) is separate from `entrywise`; codegen refuses the rest.
   - Every transform over another is a `calculus.Wrapper` (the inner's declarations and hooks unless overridden);
     Muon's momentum is a `Momentum` form (Nesterov, heavy ball, EMA: NorMuon runs its paper's EMA).
+  - Wrappers inherit `null_from_start` (`muon_rms` now True), checked against the executed walk from the init.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.

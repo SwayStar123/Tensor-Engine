@@ -161,10 +161,48 @@ def test_lion_filter_is_the_executed_one():
 
 
 def test_transforms_declare_whether_their_null_is_exact_from_the_start():
-    exact = {t: transform_named(t).null_from_start for t in ("sgd", "adam", "lion", "muon", "shampoo", "soap")}
-    assert exact == dict(sgd=True, adam=True, lion=True, muon=True, shampoo=False, soap=False)
+    names = ("sgd", "adam", "lion", "muon", "shampoo", "soap", "muon_rms", "adam_trust", "sgd_trust", "ademamix",
+             "mars_adam")
+    exact = {t: transform_named(t).null_from_start for t in names}
+    assert exact == dict(sgd=True, adam=True, lion=True, muon=True, shampoo=False, soap=False, muon_rms=True,
+                         adam_trust=True, sgd_trust=True, ademamix=False, mars_adam=False)
     assert walk.first_window_start(20, [transform_named("adam"), transform_named("muon")]) == 0
     assert walk.first_window_start(20, [transform_named("adam"), transform_named("soap")]) == 20
+
+
+def _executed_sphere_walk(transform, shape, window, reps, eta, seed=0):
+    """theta^2 over the first ``window`` steps from the init of the executed transform's normalised steps on the unit
+    sphere of (rows x cols) matrices, per replicate, pure noise."""
+    gen = torch.Generator().manual_seed(seed)
+    theta2 = torch.empty(reps, dtype=torch.float64)
+    for r in range(reps):
+        x = torch.randn(*shape, generator=gen, dtype=torch.float64)
+        x /= x.norm()
+        start, state = x.clone(), {}
+        for t in range(1, window + 1):
+            u = transform.execute(torch.randn(*shape, generator=gen, dtype=torch.float64), state, t, BETAS, 1e-8,
+                                  weight=x)
+            x = x - eta * u / u.norm()
+            x /= x.norm()
+        theta2[r] = (2 * torch.asin((x - start).norm() / 2)) ** 2
+    return theta2
+
+
+@pytest.mark.parametrize("name", ["muon_rms", "adam_trust", "sgd_trust"])
+def test_null_from_step_0_follows_the_executed_wrappers(name):
+    """Wrappers declaring ``null_from_start`` (their inner's): the null (with the inner's early model or measured
+    map) matches the executed walk from the init. AdEMAMix / MARS declare False: their first window waits one check."""
+    transform, shape, window, reps, eta = transform_named(name), (32, 32), 30, 300, 0.03
+    dim = shape[0] * shape[1]
+    f = sampled_map.null_correlation_map(transform, *shape, BETAS)
+    f = f.refine(walk.WALK_MAP_ERROR) if hasattr(f, "refine") else f        # muon_rms: measured at this shape
+    mean, rel_var, _ = walk.window_null(transform.momentum_filter(BETAS), f, np.full(window, eta), window, dim, dim)
+    theta2 = _executed_sphere_walk(transform, shape, window, reps, eta)
+    se = theta2.std().item() / math.sqrt(reps)
+    assert theta2.mean().item() == pytest.approx(mean, abs=4 * se)
+    assert (theta2.std() / theta2.mean()).item() == pytest.approx(math.sqrt(rel_var), rel=0.2)
+    assert walk.first_window_start(20, [transform, transform_named("ademamix")]) == 20
+    assert walk.first_window_start(20, [transform, transform_named("mars_adam")]) == 20
 
 
 def test_confinement_floor_is_the_weighted_sensitivity_times_map_error():
