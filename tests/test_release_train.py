@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import torch
 import torch.distributed.checkpoint
+from torch.distributed.tensor import DTensor
 import torch.nn.functional as F
 
 from experiments.models.deepseek import DeepSeekV41, Dims
@@ -124,6 +125,51 @@ def test_ddp_checkpoint_stores_the_replicated_state_once(tmp_path):
     assert 12 * parameters <= written < 12 * parameters * 1.1
 
 
+class _Branches(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.used, self.unused = torch.nn.Linear(4, 4), torch.nn.Linear(4, 4)
+
+    def forward(self, inputs):
+        return self.used(inputs)
+
+
+def _sharded_branches():
+    from torch.distributed.fsdp import fully_shard
+
+    torch.manual_seed(0)
+    model = _Branches()
+    fully_shard(model.used)
+    fully_shard(model.unused)
+    fully_shard(model)
+    return model, torch.optim.AdamW(model.parameters())
+
+
+def _fsdp_save_and_load(rank, port, directory):
+    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    torch.distributed.init_process_group("gloo", rank=rank, world_size=2)
+    model, optimizer = _sharded_branches()
+    model(torch.randn(2, 4)).sum().backward()
+    optimizer.step()
+    assert all(parameter not in optimizer.state for parameter in model.unused.parameters())
+    _save(Path(directory), model, optimizer, 1, 2.0, 5, rank, 2)
+    restored, restored_optimizer = _sharded_branches()
+    assert _load(Path(directory), restored, restored_optimizer, rank, 2) == (1, 2.0, 5)
+    assert all(parameter not in restored_optimizer.state for parameter in restored.unused.parameters())
+    local = lambda value: value.to_local() if isinstance(value, DTensor) else value    # Adam's step is not sharded
+    for before, after in zip(model.used.parameters(), restored.used.parameters()):
+        assert torch.equal(after.to_local(), before.to_local())
+        assert restored_optimizer.state[after].keys() == optimizer.state[before].keys()
+        for key, value in optimizer.state[before].items():
+            assert torch.equal(local(restored_optimizer.state[after][key]), local(value)), key
+    torch.distributed.destroy_process_group()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
+def test_fsdp_checkpoint_preserves_absent_optimizer_state(tmp_path):
+    torch.multiprocessing.spawn(_fsdp_save_and_load, args=(_free_port(), str(tmp_path)), nprocs=2)
+
+
 def _train_two_processes(root, config):
     context = torch.multiprocessing.spawn(
         _distributed_train,
@@ -140,7 +186,6 @@ def _train_two_processes(root, config):
         pytest.fail(f"{config} on CPU/gloo did not complete within 90 seconds")
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 @pytest.mark.parametrize("arm", ["sp", "mup", "engine"])
 def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch, arm):
@@ -210,7 +255,6 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
         assert all(random_gradients[name].grad.abs().max().item() < 1e-12 for name in exempt)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_resume_is_bit_exact(tmp_path, monkeypatch, arch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
@@ -298,7 +342,6 @@ def test_training_oom_is_only_handled_for_bench(
     assert final["oom"] is True
 
 
-@pytest.mark.slow
 def test_mup_matches_sp_only_at_base_width(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
@@ -355,7 +398,6 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     assert all(group["betas"] == cfg.betas for group in logged.values())
 
 
-@pytest.mark.slow
 def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=128)
@@ -371,7 +413,6 @@ def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
     assert final["test_loss"] is None
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("parallel", ["ddp", "fsdp"])
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
 def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel):
@@ -384,6 +425,7 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
     )
     assert train_main(single_path) == 0
     _train_two_processes(tmp_path, distributed_path)
+    assert _records(tmp_path, f"world2-{parallel}", "start")[0]["parallel_runtime"] == parallel
     single = _records(tmp_path, f"single-{parallel}", "train")
     distributed = _records(tmp_path, f"world2-{parallel}", "train")
     assert [row["step"] for row in distributed] == [row["step"] for row in single]
@@ -395,18 +437,25 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
         assert row["ranks"] == [digest(Order.rank_slice(indices, rank, 2)) for rank in range(2)]
 
 
-@pytest.mark.slow
+# FSDP also on DeepSeek: its encoder and decoder stacks are sharded separately
+@pytest.mark.parametrize("parallel,arch", [("ddp", "llama"), ("fsdp", "llama"), ("fsdp", "deepseek")])
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
-def test_two_process_cpu_stop_and_resume_is_bit_exact(tmp_path, monkeypatch):
+def test_two_process_cpu_stop_and_resume_is_bit_exact(tmp_path, monkeypatch, parallel, arch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=64)
-    common = dict(arm="sp", tokens=4 * 8 * 128, eval_tokens=2 * 128, final_eval_tokens=2 * 128)
-    _, full_path = _tiny_config(tmp_path, "world2-full", **common)
-    stopped, stopped_path = _tiny_config(tmp_path, "world2-stopped", stop_at_step=2, **common)
+    common = dict(arm="sp", tokens=4 * 8 * 128, eval_tokens=2 * 128, final_eval_tokens=2 * 128, parallel=parallel)
+    _, full_path = _tiny_config(tmp_path, "world2-full", arch, **common)
+    stopped, stopped_path = _tiny_config(tmp_path, "world2-stopped", arch, stop_at_step=2, **common)
     _train_two_processes(tmp_path, full_path)
     _train_two_processes(tmp_path, stopped_path)
     assert _records(tmp_path, stopped.name, "ckpt") == [{"kind": "ckpt", "reason": "stop", "step": 2}]
     assert not (tmp_path / "runs" / stopped.name / "final.json").exists()
+    saved = torch.distributed.checkpoint.FileSystemReader(
+        tmp_path / "runs" / stopped.name / "ckpt" / "step_2"
+    ).read_metadata().state_dict_metadata
+    # FSDP saves each weight and Adam moment as one chunk per rank; DDP saves the replicated tensor once
+    chunks = {len(item.chunks) for key, item in saved.items() if key.endswith(("weight", "exp_avg", "exp_avg_sq"))}
+    assert chunks == {2 if parallel == "fsdp" else 1}
     replace(stopped, stop_at_step=None).dump(stopped_path)
     _train_two_processes(tmp_path, stopped_path)
     assert _records(tmp_path, stopped.name, "start")[-1]["resumed_from"] == 2
@@ -418,7 +467,6 @@ def test_two_process_cpu_stop_and_resume_is_bit_exact(tmp_path, monkeypatch):
     assert finals[1]["test_loss"] == finals[0]["test_loss"]
 
 
-@pytest.mark.slow
 def test_release_dims_trace_derives_and_sparse_execution_matches():
     dims = Dims(
         head_dim=64, rotary_dim=16, index_dim=32, index_heads=4,
@@ -630,7 +678,6 @@ def _replayable(root, name):
     ]
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("point", CRASH_POINTS)
 def test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint(tmp_path, monkeypatch, point):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
@@ -694,7 +741,6 @@ def _trainer_process(root, config, kill_after_train_step=0):
     ).returncode
 
 
-@pytest.mark.slow
 @pytest.mark.skipif(not hasattr(signal, "SIGKILL"), reason="SIGKILL is unavailable on Windows")
 def test_hard_kill_after_a_timer_checkpoint_resumes_without_duplicate_records(tmp_path):
     _write_data(tmp_path, windows=128)
@@ -846,32 +892,43 @@ def test_a_timer_checkpoint_on_the_last_step_is_not_saved_again_as_final(tmp_pat
     "request_stop",
     ["STOP file", pytest.param("SIGUSR1", marks=pytest.mark.skipif(not hasattr(signal, "SIGUSR1"), reason="no SIGUSR1"))],
 )
-def test_a_stop_during_the_final_evaluation_requeues_and_the_resume_evaluates(tmp_path, monkeypatch, request_stop):
+def test_a_stop_during_the_final_evaluation_aborts_it_requeues_and_the_resume_evaluates(
+    tmp_path, monkeypatch, request_stop
+):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
-    cfg, path = _tiny_config(tmp_path, "late-stop", tokens=2 * 8 * 128, eval_every=0)
+    # two evaluation micro-batches per split: the stop arrives after the first test micro-batch, val already done
+    cfg, path = _tiny_config(tmp_path, "late-stop", tokens=2 * 8 * 128, eval_every=0, final_eval_tokens=8 * 128)
     run = tmp_path / "runs" / cfg.name
-    original = train._save
+    original = train._evaluate
+    checks = []
 
-    def save_then_stop(directory, model, optimizer, step, *args):
-        original(directory, model, optimizer, step, *args)
-        if step == 2:    # the final checkpoint: the stop arrives while the final evaluation would run
-            if request_stop == "STOP file":
-                (run / "STOP").touch()
-            else:
-                os.kill(os.getpid(), signal.SIGUSR1)
+    def evaluate_then_stop(*args, should_stop):
+        split = "test" if "val" in checks else "val"    # the final evaluation runs val, then test
 
-    monkeypatch.setattr(train, "_save", save_then_stop)
+        def stop_after_one_test_batch():
+            checks.append(split)
+            if checks.count("test") == 2:
+                if request_stop == "STOP file":
+                    (run / "STOP").touch()
+                else:
+                    os.kill(os.getpid(), signal.SIGUSR1)
+            return should_stop()
+
+        return original(*args, should_stop=stop_after_one_test_batch)
+
+    monkeypatch.setattr(train, "_evaluate", evaluate_then_stop)
     handler = signal.getsignal(signal.SIGUSR1) if hasattr(signal, "SIGUSR1") else None
     try:
         assert train_main(path) == 3
     finally:
         if handler is not None:
             signal.signal(signal.SIGUSR1, handler)
+    assert checks == ["val", "val", "test", "test"]    # val finished; the second test micro-batch never ran
     assert (run / "REQUEUE").exists()
     assert not (run / "final.json").exists()
     assert not _records(tmp_path, cfg.name, "eval")
-    monkeypatch.setattr(train, "_save", original)
+    monkeypatch.setattr(train, "_evaluate", original)
     assert train_main(path) == 0
     assert _records(tmp_path, cfg.name, "start")[-1]["resumed_from"] == 2
     assert {row["split"] for row in _records(tmp_path, cfg.name, "eval")} == {"val", "test"}

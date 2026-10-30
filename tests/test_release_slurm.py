@@ -267,7 +267,6 @@ def test_run_sbatch_fails_on_an_unreadable_final_json(cluster, tmp_path):
     assert (run / "ckpt").exists() and _calls(cluster) == []
 
 
-@pytest.mark.slow
 @pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")
 def test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes(cluster, tmp_path):
     """The real trainer behind the stub srun, through torchrun on CPU (one process, as on a one-GPU node)."""
@@ -439,7 +438,7 @@ def cluster_with_venv(cluster, tmp_path):
 
 @pytest.mark.parametrize(
     "script",
-    [["stage1a.sh"], ["stage1b.sh"], pytest.param(["advance.sh", "--variant", "small"], marks=pytest.mark.slow)],
+    [["stage1a.sh"], ["stage1b.sh"], ["advance.sh", "--variant", "small"]],
 )
 def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, tmp_path, script):
     if script[0] == "advance.sh":    # stage 2 needs Stage 1b's calibration of every shape it submits

@@ -7,8 +7,6 @@ import pytest
 
 from experiments.release import dryrun, preprocess, sweep
 
-pytestmark = pytest.mark.slow
-
 
 @pytest.fixture(scope="module")
 def dry(tmp_path_factory, one_thread):
