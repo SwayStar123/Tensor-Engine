@@ -17,7 +17,7 @@ class Open:
 
 @dataclass(frozen=True)
 class Quantity:
-    exponent: Mono
+    exponent: Scale     # a piecewise (envelope) exponent has no single crossing
     base: float | None = None    # value at the base sizes; None: not supplied, so no crossing is evaluated
     open: Open | None = None     # axes it has no crossing along
 
@@ -30,9 +30,10 @@ class Quantity:
 
     def crossing(self, threshold: float, axis: str, base_size: float) -> float | None:
         """The size along ``axis`` (other axes at their base) where the quantity reaches ``threshold``; None when it
-        does not scale along ``axis``, is open along it, or no base value was supplied."""
+        does not scale along ``axis``, is open along it, is piecewise, or no base value was supplied."""
         power = self.exponent.get(axis)
-        if self.base is None or power == 0 or (self.open and axis in self.open.axes):
+        if (self.base is None or power == 0 or not isinstance(self.exponent, Mono)
+                or (self.open and axis in self.open.axes)):
             return None
         return base_size * (threshold / self.base) ** (1 / float(power))
 
@@ -44,7 +45,7 @@ def monomial(scale: Scale | Undetermined, what: str) -> Mono | Undetermined:
     return Undetermined(f"{what} is piecewise ({scale}), not one power law")
 
 
-def scheduled(exponent: Mono | Undetermined, factor: Mono | Undetermined, axes: Iterable[str],
+def scheduled(exponent: Scale | Undetermined, factor: Mono | Undetermined, axes: Iterable[str],
               base: float | None = None) -> Quantity | Undetermined:
     """``exponent`` times a schedule ``factor`` along ``axes`` (`ScheduleExponents.axes`): an undetermined factor leaves
     only those axes open, keeping the crossings along the others."""

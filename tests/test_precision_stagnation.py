@@ -12,7 +12,7 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.precision.stagnation import (STEP_SCALE, StepLaw, fixes, guaranteed_fraction, ratio,
                                                 schedule_tail, stagnation, stall_ratio, stays, unchanged_fraction)
 from tensor_engine.rules import ParamScales
-from tensor_engine.sde import TrainingScale, Undetermined, schedule
+from tensor_engine.sde import TrainingScale, schedule
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
 FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "adam_fixed")
@@ -168,14 +168,20 @@ def test_hidden_matrix_ratio_falls_as_inverse_sqrt_width():
     assert exponents["W_in"][0].exponent == Mono() and exponents["W_out"][0].exponent == Mono()
 
 
-def test_incomparable_weight_parts_are_undetermined():
+def test_incomparable_weight_parts_are_piecewise():
+    """Weight parts n^-1/2 (init) and L^-1 (grown) are incomparable: the weight is max(n^-1/2, L^-1), so the ratio to
+    the n^-1 step is min(L n^-1, n^-1/2), an envelope with no single crossing (along width alone min(-1, -1/2) = -1,
+    along depth min(1, 0) = 0)."""
     d = derive(mlp())
     d.scales["W_h1"] = ParamScales(Mono.of(width="-1/2"), d.scales["W_h1"].mu, Mono.of(depth=-1))
-    exponent, _ = ratio(d, ADAM)["W_h1"]
-    assert isinstance(exponent, Undetermined)
+    quantity, _ = ratio(d, ADAM)["W_h1"]
+    assert not isinstance(quantity.exponent, Mono) and quantity.exponent.get("width") == -1
+    assert quantity.exponent.get("depth") == 0
+    assert str(quantity.exponent) == "min(L n^-1, n^(-1/2))"
     record = next(r for r in stagnation(d, ADAM, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.1, 1e-4)},
                                         {"width": 64}) if r.param == "W_h1")
-    assert record.ratio == exponent and record.crossings == {} and exponent.reason in record.why
+    assert set(record.crossings.values()) == {None} and set(record.guaranteed.values()) == {None}
+    assert "the ratio is piecewise (min(L n^-1, n^(-1/2))): no single crossing" in record.why
 
 
 @pytest.mark.parametrize("optimizer, scale, walk", [(ADAM, WEAK, 1), (SGD, WEAK, 1), (FIXED_ADAM, CENTRED, 2)],

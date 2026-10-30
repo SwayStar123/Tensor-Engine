@@ -175,19 +175,18 @@ def test_range_open_axes_keep_width():
                                 "ratio of 2^30.0 along width")
 
 
-def test_piecewise_range_is_unchecked():
+def test_piecewise_range_reads_each_axis():
     """HDiT under SGD: the mapping network conditions the AdaRMSNorms of both the outer stacks (depth_outer) and the
-    middle one (depth_mid), so its init gradient sums two branches, max(depth_mid^(-1/2), depth_outer^(-1/2)) n^-1: no
-    single power law, so each of its eight parameters' init gradient is unchecked (no crossing), not a zero init."""
-    found = of_kind(lint(hdit_graph(), SGD, precision=Precision(FP16, FP16)), "precision unchecked")
-    piecewise = {f.params: (f.reason, f.scaling) for f in found
-                 if f.reason.startswith("range (gradient entries, init)")}
+    middle one (depth_mid), so its init gradient sums two branches, max(depth_mid^(-1/2), depth_outer^(-1/2)) n^-1. Along
+    one axis alone a max takes its largest power: width -1, either depth max(-1/2, 0) = 0. So the eight mapping
+    parameters' init gradients drift toward underflow along width only (fp16 W = 30: 2^30), flagged as piecewise."""
+    found = [f for f in of_kind(lint(hdit_graph(), SGD, precision=Precision(FP16, FP16)), "range")
+             if f.reason.startswith("stored gradient entries (init)")]
     mapping = ("time_in", "map_in", "map.norm", "map.up", "map.norm2", "map.gate", "map.down", "map_out")
-    assert set(piecewise) == {(name,) for name in mapping}
-    assert piecewise["time_in",] == ("range (gradient entries, init): time_in: init gradient is piecewise "
-                                     "(max(depth_mid^(-1/2) n^-1, depth_outer^(-1/2) n^-1)), not one power law",
-                                     "not checked")
-
+    (piecewise,) = [f for f in found if f.params == tuple(sorted(mapping))]
+    assert piecewise.scaling == ("entries like max(depth_mid^(-1/2) n^-1, depth_outer^(-1/2) n^-1): toward underflow "
+                                 "along width; out of any fixed scale within a size ratio of 2^30.0 along width once "
+                                 "each axis's far power holds (piecewise)")
 
 def test_loss_scale_leaves_out_rows_open_along_the_axis():
     """A row open along width has no width power: along width it neither votes nor spreads. B open along width leaves
@@ -482,10 +481,19 @@ def test_analyses_that_cannot_run_are_unchecked():
     assert [f.params for f in of_kind(found, "stagnation")] == [("W_h1",)]     # width is still checked
 
 
-def test_piecewise_activation_and_backward_rows():
-    """An MoE block's backward tensors are min(...) envelopes (e.g. W_gate's experts^(-1/2) min(granularity^(-1/2)
-    n^(-1/2), n^-1)): every stored row, not only weights and gradients, reads them as `Undetermined`."""
+def test_piecewise_moe_scales_read_each_axis():
+    """An MoE block (Adam): W_gate's backward is experts^(-1/2) min(granularity^(-1/2) n^(-1/2), n^-1); along one axis
+    alone a min takes its smallest power: experts -1/2, granularity min(-1/2, 0) = -1/2, width min(-1/2, -1) = -1, so
+    it drifts toward underflow along all three (fp16 W = 30: 2^60, 2^60, 2^30). W_down's step / weight ratio
+    min(1, granularity^(1/2) n^(-1/2)) shrinks along width (-1/2) but not granularity (min(0, 1/2) = 0): it stalls
+    along width only, and no piecewise row is left unchecked."""
     from tensor_engine.primitives.route import moe_block
-    found = of_kind(lint(moe_block(), ADAM, precision=Precision(BF16, FP16)), "precision unchecked")
-    assert any(f.reason.startswith("range (backward entries, trained): gate: backward RMS is piecewise")
-               for f in found)
+    found = lint(moe_block(), ADAM, precision=Precision(BF16, FP16))
+    (gate,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored backward") and "W_gate" in f.params]
+    assert gate.scaling == ("entries like min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1): toward "
+                            "underflow along experts, granularity, width; out of any fixed scale within a size ratio "
+                            "of 2^60.0 along experts, 2^60.0 along granularity, 2^30.0 along width once each axis's "
+                            "far power holds (piecewise)")
+    (down,) = [f for f in of_kind(found, "stagnation") if f.params == ("W_down",)]
+    assert down.scaling == "step / weight RMS like min(1, granularity^(1/2) n^(-1/2)), shrinking along width"
+    assert not [f for f in of_kind(found, "precision unchecked") if "piecewise" in f.reason]

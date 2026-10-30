@@ -17,7 +17,7 @@ from scipy.integrate import quad
 
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
-from ..exponents import Mono
+from ..exponents import Mono, Scale
 from ..formats import BlockScaled, Format, floor_log2
 from ..parameterize import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules
@@ -82,15 +82,11 @@ class Stored:
     name: str
     kind: Kind
     regime: Regime
-    rms: Mono | Undetermined
+    rms: Scale | Undetermined     # a piecewise scale stays an envelope; a crossing reads it as `Undetermined`
     param: str | None = None      # the parameter whose op reads or makes it
     power: int = 1
     open: Open | None = None      # axes its exponent is undetermined along (`Quantity.open`)
     assumes: tuple[Stated, ...] = ()    # what its exponent rests on (the entry laws apart)
-
-    def __post_init__(self):
-        """A piecewise (envelope) scale has no single crossing: `Undetermined`."""
-        object.__setattr__(self, "rms", monomial(self.rms, f"{self.name}: {self.kind.value} RMS"))
 
     @property
     def key(self) -> tuple[Kind, str, Regime]:
@@ -105,7 +101,7 @@ class Stored:
 Key = tuple[Kind, str, Regime]
 
 
-def _times(*factors: Mono | Undetermined) -> Mono | Undetermined:
+def _times(*factors: Scale | Undetermined) -> Scale | Undetermined:
     """The product of scale exponents, or the first undetermined factor."""
     for factor in factors:
         if isinstance(factor, Undetermined):
@@ -113,7 +109,7 @@ def _times(*factors: Mono | Undetermined) -> Mono | Undetermined:
     return sum(factors, Mono())
 
 
-def _stored(name: str, kind: Kind, regime: Regime, rms: Mono | Undetermined, factor: Mono | Undetermined,
+def _stored(name: str, kind: Kind, regime: Regime, rms: Scale | Undetermined, factor: Mono | Undetermined,
             axes, assumes: tuple[Stated, ...], power: int = 1) -> Stored:
     """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`)."""
     q = scheduled(rms, factor, axes)
@@ -144,19 +140,19 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         out.append(Stored(name, Kind.ACTIVATION, Regime.INIT, scale, producers.get(name)))
         trained = d.trained(name)
         if trained != scale:
-            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, monomial(trained, f"{name}: trained scale"),
+            out.append(Stored(name, Kind.ACTIVATION, Regime.TRAINED, trained,
                               producers.get(name)))
         if d.grad.get(name) is not None and d.graph.tensors[name].producer is not None:
             out.append(Stored(name, Kind.BACKWARD, Regime.TRAINED, d.grad[name] + per_token, producers.get(name),
                               assumes=loss))
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     for name, r in d.params.items():
-        alpha = monomial(gauge.multiplier(r), f"{name}: multiplier")
+        alpha = gauge.multiplier(r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
         trained = d.scales[name].trained
         effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma,
                      Regime.TRAINED: Undetermined("no init or accumulated scale derived") if trained is None
-                     else monomial(trained, f"{name}: trained weight")}
+                     else trained}
         for regime, scale in effective.items():
             out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name))
             out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
@@ -173,7 +169,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
             stated += [dominance, *s.assumes]
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
-            grads[Regime.INIT] = monomial(r.grad_init, f"{name}: init gradient")
+            grads[Regime.INIT] = r.grad_init
         keeps_v = optimizer.second_moment_normalised(r.param, r.geometry)
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
@@ -261,8 +257,9 @@ def crossings(tensors, fmt: Format, base: Mapping[Key, float], base_sizes: Mappi
     shrinks. ``base``: law-variable RMS at the base sizes, by `Stored.key` (missing: size None)."""
     out = []
     for t in tensors:
-        if isinstance(t.rms, Undetermined):
-            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, t.rms.reason)
+        rms = monomial(t.rms, f"{t.name}: {t.kind.value} RMS")
+        if isinstance(rms, Undetermined):
+            out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, rms.reason)
                        for axis in base_sizes for threshold in Threshold)
             continue
         bounds = window(fmt, t.power, overflow_rate, underflow_rate)
@@ -270,14 +267,14 @@ def crossings(tensors, fmt: Format, base: Mapping[Key, float], base_sizes: Mappi
             out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, EMPTY)
                        for axis in base_sizes for threshold in Threshold)
             continue
-        quantity = Quantity(t.rms, base.get(t.key), t.open)
+        quantity = Quantity(rms, base.get(t.key), t.open)
         opened = t.open.axes if t.open else frozenset()
-        for axis in sorted((t.rms.axes | opened) & base_sizes.keys()):
+        for axis in sorted((rms.axes | opened) & base_sizes.keys()):
             if axis in opened:
                 out.extend(RangeCrossing(t, fmt.name, axis, threshold, None, t.open.why.reason)
                            for threshold in Threshold)
                 continue
-            toward = (Threshold.OVERFLOW,) if t.rms.get(axis) > 0 else (Threshold.SUBNORMAL, Threshold.FLUSH)
+            toward = (Threshold.OVERFLOW,) if rms.get(axis) > 0 else (Threshold.SUBNORMAL, Threshold.FLUSH)
             for threshold in toward:
                 size = quantity.crossing(bounds.bound(threshold), axis, base_sizes[axis])
                 why = ("no base RMS supplied" if size is None else
@@ -325,7 +322,7 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
         raise ValueError(f"no loss-scaled tensor in group {group}")
     if any(t.power != 1 for t in members):
         raise ValueError("a loss-scaled tensor is linear in the loss gradient: power 1")
-    if any(isinstance(t.rms, Undetermined) or t.key not in base for t in members):
+    if any(not isinstance(t.rms, Mono) or t.key not in base for t in members):     # no single power law
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
     opened = frozenset().union(*(t.open.axes for t in members if t.open))
     bounds = {t.key: window(fmt, 1, overflow_rate, underflow_rate) for t in members}

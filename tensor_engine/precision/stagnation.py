@@ -17,10 +17,11 @@ from fractions import Fraction
 from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
 from ..calculus import Optimizer
 from ..claims import ROUND_NEAREST_STALL
+from ..exponents import Mono
 from ..formats import FP32, Format
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity, monomial, scheduled
+from .quantity import Quantity, scheduled
 
 INDEPENDENT_STEP = Stated("step independent of the weight",
                           "Step entries are symmetric, independent of the weight entry (no decay term), follow the "
@@ -111,21 +112,18 @@ def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> f
 def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale] | None = None
           ) -> dict[str, tuple[Quantity | Undetermined, tuple[Stated, ...]]]:
     """The stored step / weight RMS ratio per trainable parameter (no base value), with the schedule's assumptions. The
-    multiplier cancels, so it holds in every gauge. Without ``training`` it has no batch or tokens part."""
+    multiplier cancels, so it holds in every gauge; a piecewise ratio is an envelope. Without ``training`` it has no batch or tokens part."""
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
     result = {}
     for name, r in d.params.items():
         if r.mu is None:
             continue
-        weight = monomial(d.scales[name].trained, f"{name}: weight")
-        step = monomial(r.mu, f"{name}: step")
-        if isinstance(weight, Undetermined) or isinstance(step, Undetermined):
-            result[name] = (weight if isinstance(weight, Undetermined) else step, ())
-        elif name in schedules:
+        step = r.mu - d.scales[name].trained     # a piecewise ratio stays an envelope: no single crossing
+        if name in schedules:
             s = schedules[name]
-            result[name] = (scheduled(step - weight, s.update, s.axes), s.assumes)
+            result[name] = (scheduled(step, s.update, s.axes), s.assumes)
         else:
-            result[name] = (Quantity(step - weight), ())
+            result[name] = (Quantity(step), ())
     return result
 
 
@@ -182,6 +180,8 @@ def stagnation(d: Derivation, optimizer: Optimizer, fmt: Format, law: StepLaw, l
             continue
         if quantity.open:
             why.append(f"{', '.join(sorted(quantity.open.axes))}: {quantity.open.why.reason}")
+        if not isinstance(quantity.exponent, Mono):
+            why.append(f"the ratio is piecewise ({quantity.exponent}): no single crossing")
         quantity = replace(quantity, base=None if weight_step is None else weight_step[1] / weight_step[0])
         axes = sorted(quantity.exponent.axes | set(base_sizes))
         why += [f"{axis}: no base size" for axis in axes if axis not in base_sizes]

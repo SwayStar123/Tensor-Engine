@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
 
-from ..exponents import Mono
+from ..claims import ROUND_NEAREST_STALL
+from ..exponents import Mono, Scale
 from ..findings import Finding, upstream_params
 from ..formats import FP32, Format
 from ..parameterize import Gauge, MultiplierFree
@@ -75,8 +76,13 @@ def precision_findings(d, optimizer, training, precision: Precision) -> list[Fin
             for (kind, reason, scaling, fix, assumes), params in grouped.items()]
 
 
-def _along(exponent: Mono, sign: int) -> list[str]:
+def _along(exponent: Scale, sign: int) -> list[str]:
     return sorted(axis for axis in exponent.axes if exponent.get(axis) * sign > 0)
+
+
+def _powers(scale: Scale) -> dict[str, Fraction]:
+    """The power along each axis alone (a piecewise scale's: the one it approaches far along that axis)."""
+    return {axis: scale.get(axis) for axis in sorted(scale.axes) if scale.get(axis)}
 
 
 def _unchecked(analysis: str, params, why: Undetermined | Open) -> tuple:
@@ -93,7 +99,8 @@ def _binades(fmt: Format) -> float:
 
 
 def _stagnation(d, optimizer, training, fmt: Format) -> list[tuple]:
-    kept = [f.name for f in fixes(fmt) if f.bound is None or f.bound < fmt.unit_roundoff / 2]
+    stall = ROUND_NEAREST_STALL.value("stall")
+    kept = [f.name for f in fixes(fmt) if f.bound is None or f.bound < stall * fmt.unit_roundoff]
     fix = "; ".join(kept) + "; sizes: `precision.stagnation.stagnation` with base RMS values"
     own = (DOMINANT_PART,) + ((STEP_SCALE,) if training is not None else ())
     items = []
@@ -106,7 +113,7 @@ def _stagnation(d, optimizer, training, fmt: Format) -> list[tuple]:
         shrinking = _along(quantity.exponent, -1)
         if shrinking:
             items.append(("stagnation", (name,), f"the stored step shrinks against the weight: in {fmt.name} "
-                          f"(u = 2^-{fmt.significand_bits}) entries stall once |step| < u|w|/2",
+                          f"(u = 2^-{fmt.significand_bits}) entries stall once |step| < {stall} u|w| (`ROUND_NEAREST_STALL`)",
                           f"step / weight RMS like {quantity.exponent}, shrinking along {', '.join(shrinking)}", fix,
                           own + assumes))
     return items
@@ -136,7 +143,7 @@ def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
 def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple]:
     tensors, _ = stored_tensors(d, optimizer, precision.gauge, training)
     stored = {t.key: t for t in tensors}
-    items, rows = [], {}
+    items, rows, shapes = [], {}, {}
     for t in tensors:
         params = (t.param,) if t.param else upstream(t.name)
         what = f"range ({t.kind.value} entries, {t.regime.value})"
@@ -146,10 +153,10 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             continue
         if t.open:
             items.append(_unchecked(what, params, t.open))
-        if t.kind is Kind.EFFECTIVE_WEIGHT and stored[Kind.WEIGHT, t.name, t.regime].rms == t.rms:
+        if t.kind is Kind.EFFECTIVE_WEIGHT and str(stored[Kind.WEIGHT, t.name, t.regime].rms) == str(t.rms):
             continue     # a unit multiplier: the stored weight itself
         entries = t.rms * t.power
-        if not entries.powers:
+        if not _powers(entries):
             continue
         if t.kind in WEIGHT_KINDS:
             fmt = precision.weights
@@ -157,16 +164,17 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             fmt = precision.moments or precision.tensors
         else:
             fmt = precision.tensors
-        rows.setdefault((t.kind, fmt, entries, t.assumes, t.name, t.param, params), set()).add(t.regime)
+        shapes[str(entries)] = entries     # an envelope compares by identity: key on its text
+        rows.setdefault((t.kind, fmt, str(entries), t.assumes, t.name, t.param, params), set()).add(t.regime)
     groups = {}     # one finding per (kind, format, entries, assumes) and the regimes each tensor has them in
     for (kind, fmt, entries, assumes, name, param, params), regimes in rows.items():
         owners, unowned = groups.setdefault((kind, fmt, entries, assumes, frozenset(regimes)), (set(), set()))
         owners.update(params)
         if param is None:
             unowned.add(name)
-    for (kind, fmt, entries, assumes, regimes), (params, unowned) in groups.items():
-        width = _binades(fmt)
-        reach = {axis: width / abs(p) for axis, p in entries.powers if width / abs(p) <= MAX_AXIS_BINADES}
+    for (kind, fmt, text, assumes, regimes), (params, unowned) in groups.items():
+        entries, width = shapes[text], _binades(fmt)
+        reach = {axis: width / abs(p) for axis, p in _powers(entries).items() if width / abs(p) <= MAX_AXIS_BINADES}
         if not reach:
             continue
         toward = []
@@ -175,6 +183,8 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             if axes:
                 toward.append(f"toward {end} along {', '.join(axes)}")
         bound = ", ".join(f"2^{size:.1f} along {axis}" for axis, size in reach.items())
+        if not isinstance(entries, Mono):     # the slope nears its far power only past the pieces' kink
+            bound = f"{bound} once each axis's far power holds (piecewise)"
         when = ", ".join(r.value for r in Regime if r in regimes)
         items.append(("range", tuple(sorted(params)), f"stored {kind.value} entries ({when}) drift: a scale fixed at "
                       f"the base holds them in {fmt.name} over at most {width:.1f} binades (between the normal "
@@ -193,7 +203,7 @@ def _loss_scale(tensors, fmt: Format, upstream) -> list[tuple]:
     width = _binades(fmt)
     items = []
     for regime in Regime:
-        scaled = [t for t in at_regime(tensors, regime) if t.loss_scaled and isinstance(t.rms, Mono)]
+        scaled = [t for t in at_regime(tensors, regime) if t.loss_scaled and not isinstance(t.rms, Undetermined)]
         if regime is Regime.TRAINED or any(t.regime is regime for t in scaled):     # else: the trained rows again
             items += _shared_scale(scaled, regime, fmt, width, upstream)
     return items
