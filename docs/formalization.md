@@ -127,7 +127,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   (size_i − total)/2, two-sided up to the number of parts (`concat_forward`, routes `rules._concat` for forward and
   delta; round 2: was the max over the parts, which over-estimates a small part at a large scale). Backward: each
   part gets its slice of g, read as g (`reshape_forward`'s slice; g's entries alike over the parts, as at init), and in
-  training also g + x_i − x_cat (a downstream grown weight's part of g ∝ cat(xs)); total = the largest part's size
+  training also g + x_i − x_cat (a downstream grown weight's part of g ∝ cat(xs); stated `INPUT_PROPORTIONAL_UPDATE`:
+  a column-normalised consumer leaves the slices alike, findings 2026-10-29); total = the largest part's size
 - [x] gain / lerp deltas: the exact product identities with the second-order terms (`gain_delta`: [σ+dx, μ+x, grown+dx];
   `lerp_delta`: + grown+db, grown+da, with a proved 7-term mean-square bound; round 2: the rules had only the
   first-order terms). Changes the learned logit scale's step from n^1/2 to 1 in `deep_transformer(logit_scale=True)`
@@ -141,7 +142,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
-  radial gradient)
+  radial gradient; in exponent only when a consumer reads the output's magnitude, findings 2026-10-29)
 - [x] contract backward: `Ops.contractBackA/B` (VJP, `contract_vjp`): da_q = Σ_k dS_qk b_k over the keys,
   db_k over the queries; E[da²] = factor²((Σ dS μ)² + (Σ dS²) s²) ≤ … (Cauchy–Schwarz; coherent T², independent
   T) (`contract_backward_keys`, `contract_backward_queries`); readings are upper bounds attained when aligned
@@ -149,7 +150,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   at constant scores dS = (dP − mean dP)/(q+1), Σ dS² ≤ Σ dP²/K² (`softmax_derivative`). Round 3, any scores:
   Σ dS² = Σ P_k²(v_k − D)² exactly, ≤ ¼ Σ v²; worst-case gain Θ(p_max(1 − p_max)) (upper bound and attaining v);
   random v: gain² ~ 1/(K K_eff). So the rule's −keys reading holds for spread rows (p_max = O(1/K)) and saturated rows,
-  but under-estimates by up to (1 − μ) keys when p_max = K^−μ, 0 ≤ μ < 1: it assumes spread attention (engine finding 1)
+  but under-estimates by up to (1 − μ) keys when p_max = K^−μ, 0 ≤ μ < 1: it assumes spread attention (engine finding 1);
+  through attend the W_q / W_k lrs still hold (findings 2026-10-29)
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
@@ -1200,7 +1202,8 @@ Recorded in `docs/findings.md`; each traceable to the claim or test that found i
 ## Engine findings (round 3)
 Recorded in `docs/findings.md`; listed here so each is traceable to the claim that found it.
 1. The softmax backward / delta reading (−keys) assumes spread attention (K_eff ~ K); it under-estimates for
-   intermediate p_max (`softmax_derivative`; findings 2026-10-02, now a stated assumption of the primitive).
+   intermediate p_max (`softmax_derivative`; findings 2026-10-02, now a stated assumption of the primitive); the score
+   lrs hold (findings 2026-10-29).
 2. Orthogonal assumes unit singular values; the fixed 5 Newton–Schulz steps give −rank/2 as r → ∞ (irrelevant up to
    ~1.3e5 proved; spectral decay is the practical gap) (`spectral_entry_scale`, `muon_mlp_t_steps_limit`).
 3. With `solve.MAX_STREAM_ITERATIONS` = 20, contrived slowly converging streams are misreported (graphs of one

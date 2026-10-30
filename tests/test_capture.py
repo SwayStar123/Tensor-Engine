@@ -500,7 +500,7 @@ def test_primitive_laws_on_a_lookup_stream():
     """Primitive laws compose on a lookup stream."""
     from tensor_engine.exponents import ONE
     g = Graph()
-    vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=2)
+    vocab, d, d2 = g.dim("vocab"), g.dim("d", width=1), g.dim("d2", width=1)
     e = g.linear(g.input("tokens", vocab), d, "embed")
     s = g.stream(e, "s", depth=Mono.of(depth=1))
     a = g.norm(s, "ln")

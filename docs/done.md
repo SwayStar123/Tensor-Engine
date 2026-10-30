@@ -3,6 +3,13 @@
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
+- **Open rule findings, P2.13-15 (2026-10-29).** Gain / lerp grown terms confirmed (grid and one-step checks); sharp
+  attention, contract with dependent values, the norm's radial share and concat's training backward narrowed with the
+  conditions stated (`SPREAD_ATTENTION`, `Contract.assumes`, `Norm.assumes`, `INPUT_PROPORTIONAL_UPDATE`); the concat
+  builder refuses a joined dim off the parts' leading order; the position sum reconciled with `sde`'s batch (a
+  positions axis grown with the batch double counts, stated as `PER_TOKEN_POSITIONS`); `validate` / `step_constants`
+  step on the use mean the rules assume; Complete(d)P's ε √(D/B) a paper error. Evidence:
+  `tests/test_rule_findings.py`.
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
   through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
   with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
