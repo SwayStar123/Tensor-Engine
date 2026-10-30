@@ -17,13 +17,14 @@ TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
 
 class _Block(nn.Module):
-    """A projection followed by ``body(self, y)``, read out by a linear map."""
+    """A projection followed by ``body(self, y)``, read out by a linear map; ``value`` projects attention values."""
 
     def __init__(self, width, body):
         super().__init__()
         self.width = width
         self.body = body
         self.proj = nn.Linear(width, width, bias=False)
+        self.value = nn.Linear(width, width, bias=False)
         self.out = nn.Linear(width, 3, bias=False)
 
     def forward(self, x):
@@ -41,7 +42,8 @@ def _kinds(traced):
 def _attention(mask_of):
     def body(self, y):
         b, t, _ = y.shape
-        q = k = v = y.view(b, t, 2, -1).transpose(1, 2)
+        q = k = y.view(b, t, 2, -1).transpose(1, 2)
+        v = self.value(y).view(b, t, 2, -1).transpose(1, 2)
         positions = torch.arange(t)
         mask = mask_of(positions[None, None, :, None], positions[None, None, None, :]).expand(b, -1, t, t)
         return F.scaled_dot_product_attention(q, k, v, attn_mask=mask).transpose(1, 2).reshape(b, t, -1)
@@ -93,7 +95,8 @@ def test_concatenating_an_empty_cache_is_the_identity():
         b, t, _ = y.shape
         q = y.view(b, t, 2, -1).transpose(1, 2)
         k = torch.cat([torch.tensor([]), q], dim=-2)
-        return F.scaled_dot_product_attention(q, k, k).transpose(1, 2).reshape(b, t, -1)
+        v = self.value(y).view(b, t, 2, -1).transpose(1, 2)
+        return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, -1)
     assert "concat" not in _kinds(_trace(body))
 
 
@@ -103,14 +106,15 @@ def test_grouped_query_heads_copied_per_query_head():
         def __init__(self, width):
             super().__init__(width, Grouped.attend)
             self.key = nn.Linear(width, width // 2, bias=False)
+            self.grouped_value = nn.Linear(width, width // 2, bias=False)
 
         @staticmethod
         def attend(self, y):
             b, t, _ = y.shape
             q = y.view(b, t, -1, 4).transpose(1, 2)
-            k = self.key(y).view(b, t, -1, 4).transpose(1, 2)
-            k = k[:, :, None].expand(b, k.shape[1], 2, t, 4).reshape(b, -1, t, 4)
-            return F.scaled_dot_product_attention(q, k, k).transpose(1, 2).reshape(b, t, -1)
+            k, v = (head(y).view(b, t, -1, 4).transpose(1, 2) for head in (self.key, self.grouped_value))
+            k, v = (z[:, :, None].expand(b, z.shape[1], 2, t, 4).reshape(b, -1, t, 4) for z in (k, v))
+            return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, t, -1)
 
     traced = trace(Grouped, TOKENS, (8, 16), {"x": "BTF"})
     assert "expand" in _kinds(traced)
@@ -192,12 +196,13 @@ class _Patches(nn.Module):
         super().__init__()
         self.conv = nn.Conv2d(3, width, 2, stride=2)
         self.cls = nn.Parameter(torch.randn(1, 1, width))
+        self.value = nn.Linear(width, width, bias=False)
         self.out = nn.Linear(width, 3, bias=False)
 
     def forward(self, image):
         image = self.conv(image).flatten(2).transpose(1, 2)    # rebinds the argument name, as diffusers does
         image = torch.cat((self.cls.expand(image.shape[0], -1, -1), image), dim=1)
-        return self.out(F.scaled_dot_product_attention(image, image, image))
+        return self.out(F.scaled_dot_product_attention(image, image, self.value(image)))
 
 
 @pytest.mark.parametrize("use_export", [False, True])

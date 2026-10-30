@@ -105,6 +105,9 @@ class Attend(Primitive):
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
 
+    def independent_inputs(self, op):
+        return ((0, 1),)                    # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values
+
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):
         return z[1]

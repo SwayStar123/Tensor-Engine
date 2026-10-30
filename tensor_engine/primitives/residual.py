@@ -166,6 +166,9 @@ class Residual(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def independent_inputs(self, op):
+        return ((0, 1),)               # claims.RESIDUAL_FORWARD given the stream, `mix`, the first step's sum_kurtosis
+
     def param_is_multiplier(self, op):
         return op.param is not None         # a normalised residual's step is the branch multiplier
 

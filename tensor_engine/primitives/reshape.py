@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from fractions import Fraction
 
 import numpy as np
 
@@ -111,6 +112,21 @@ class Reshape(Gather, Primitive):
 
     def carried(self, op):
         return op.inputs
+
+    def lineage(self, op, ins):
+        from .. import lineage
+        x, y = op.inputs[0], op.output
+        if self.keeps_entries(op):
+            if y.dims == x.dims:
+                return ins[0]
+            # the same features regrouped row-major (an axis permutation or a fold of positions is spread)
+            regroup = "order" not in op.attrs and y.size == x.size and _base_count(y.dims) == _base_count(x.dims)
+            return lineage.regrouped(ins[0], x.dims, y.dims) if regroup else lineage.spread(ins[0], y.dims)
+        kept = _kept(op)
+        cut = ins[0] if kept is None else lineage.sliced(ins[0], kept)
+        same_axes = len(y.dims) == len(x.dims) and all(y.dims[a] == x.dims[a] for a in range(len(x.dims))
+                                                       if a not in (kept or {}))
+        return cut if kept is not None and same_axes else lineage.spread(cut, y.dims)
 
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
@@ -253,6 +269,37 @@ class Reshape(Gather, Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _base_count(dims) -> int | None:
+    """The number of feature entries at the traced base shape (None: a dim without a base size)."""
+    sizes = [d.base_size for d in dims]
+    return None if None in sizes else math.prod(sizes)
+
+
+def _kept(op) -> dict | None:
+    """The fraction of each feature axis a slice keeps (``feature_select``; `Reshape.run`'s feature selection or physical
+    index, in the input's executed layout), or None where the selected executed axis is not a feature dim placed once."""
+    x = op.inputs[0]
+    layout = x.physical_layout or ("batch", None, *x.dims)
+
+    def axis_of(position: int) -> int | None:
+        entry = layout[position] if -len(layout) <= position < len(layout) else None
+        return x.dims.index(entry) if isinstance(entry, Dim) and x.dims.count(entry) == 1 else None
+    kept = dict(op.attrs.get("feature_select", {}))
+    for k, interval in op.attrs.get("select", {}).items():
+        axis = axis_of(2 + k)
+        if axis is None:
+            return None
+        kept[axis] = tuple(interval)
+    if "physical_index" in op.attrs:
+        position, index = op.attrs["physical_index"]
+        axis = axis_of(position)
+        extent = None if axis is None else x.dims[axis].base_size
+        if extent is None or not isinstance(index, int):
+            return None
+        kept[axis] = (Fraction(index % extent, extent), Fraction(index % extent + 1, extent))
+    return kept
 
 
 def _touched(op, n_in: int, n_out: int) -> int | None:

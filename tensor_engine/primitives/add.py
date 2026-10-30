@@ -41,6 +41,9 @@ class Add(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def independent_inputs(self, op):
+        return ((0, 1),)               # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 

@@ -70,6 +70,9 @@ class Mul(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def independent_inputs(self, op):
+        return ((0, 1),)               # claims.MUL_FORWARD, `predict`, the first step's products
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v + fwd[other] for v, other in zip(ins, reversed(op.inputs)) if v is not None])
 

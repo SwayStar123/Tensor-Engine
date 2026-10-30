@@ -87,6 +87,7 @@ from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .init_law import InitLaw, matrices, orthogonal_
+from .lineage import correlated_operands
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
@@ -625,6 +626,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                        pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
+    correlated, stated = correlated_operands(builder.g)
+    if correlated:
+        raise FrontendError("; ".join(correlated))
+    builder.g.stated.extend(s for s in stated if s not in builder.g.stated)
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
@@ -4903,14 +4908,17 @@ class _Builder:
                 nonsingleton_positions = sum(
                     axis.role == "pos" and any(size != 1 for size in self.sizes(source, k))
                     for k, axis in enumerate(src.axes))
+                kept = {executor_axis: self.kept_fraction(n, source, dim, starts, stops)}
                 if nonsingleton_positions <= 1:
-                    select = {executor_axis: self.kept_fraction(n, source, dim, starts, stops)}
+                    select = kept
                 if select is not None and src.physical_axes is not None:
                     src = self.canonical_operand(
                         n, src, "_split_canonical", positions=sum(axis.role == "pos" for axis in src.axes))
             output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, select)
             if container[0] == "unbind":
                 output.producer.attrs["physical_index"] = physical_index
+            elif select is None:            # positions split over axes: kept per feature axis, not executable
+                output.producer.attrs["feature_select"] = kept
             result = replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
             if result.physical_axes is not None and container[0] == "unbind":
                 result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]
