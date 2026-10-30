@@ -1562,3 +1562,18 @@ def test_input_reports_identify_supplied_correlations():
                    for w, v in ((within, spread), (correlation, spread), (within, changed_spread))]
         assert len(set(reports)) == 3
         assert all(len(statement.statement) < 500 for report in reports for statement in report)
+
+
+def test_mixed_use_correlations_absorb_rounding_only():
+    """`mix_uses` clips the rounding of its convex weights; a correlation outside [-1, 1] fails loudly."""
+    from tensor_engine.step_constants import StepContext, Stat, mix_uses
+    from tensor_engine.use_kernels import Uses
+    sc = StepContext(None, batch=1, seq_len=2)
+    unit = Stat(1.0, uses=Uses(np.ones((2, 2)), 1.0), positions=2)
+    weights = (0.2, 0.3, 0.2)
+    assert sum(w / sum(weights) * np.ones(1) for w in weights)[0] > 1.0        # their rounding exceeds one
+    mixed = mix_uses(sc, [(unit, w) for w in weights])
+    assert np.array_equal(mixed.within, np.ones((2, 2))) and np.array_equal(mixed.across, np.ones((2, 2)))
+    bad = Stat(1.0, uses=Uses(np.array([[1.0, 1.5], [1.5, 1.0]]), 0.0), positions=2)
+    with pytest.raises(ValueError, match="exceeds 1"):
+        mix_uses(sc, [(unit, 1.0), (bad, 1.0)])

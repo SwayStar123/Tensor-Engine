@@ -12,5 +12,6 @@ from tests.step_constants_cases import (
     test_selecting_input_overrides_are_reported,
     test_input_report_identifies_default_gaussian_law,
     test_input_reports_identify_supplied_correlations,
+    test_mixed_use_correlations_absorb_rounding_only,
 
 )

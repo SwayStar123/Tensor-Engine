@@ -214,6 +214,14 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
 
 
+def _correlation(mixed: np.ndarray) -> np.ndarray:
+    """A convex combination of correlations clipped to [-1, 1]: only the rounding of its weights is absorbed."""
+    excess = float(np.max(np.abs(mixed), initial=0.0)) - 1.0
+    if excess > 8 * np.finfo(float).eps:
+        raise ValueError(f"mixed use correlation exceeds 1 by {excess:.3g}: an input correlation is not one")
+    return np.clip(mixed, -1.0, 1.0)
+
+
 def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
     """The uses of a sum of independent tensors: the energy-weighted mean of their correlations (and of the spread of
     the correlation, with squared weights)."""
@@ -223,9 +231,8 @@ def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
     if len(extents) != 1:
         raise ValueError(f"cannot mix use correlations with different position extents {sorted(extents)}")
     extent = us[0][0].seq
-    # a convex combination of correlations is one, so clipping only removes the rounding of the weights e / total
-    within = np.clip(sum(w * u.within for u, w in us), -1.0, 1.0)
-    across = np.clip(sum(w * u.across_matrix for u, w in us), -1.0, 1.0)
+    within = _correlation(sum(w * u.within for u, w in us))
+    across = _correlation(sum(w * u.across_matrix for u, w in us))
     spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((extent, extent)))
                    for u, w in us)
     return Uses(within, across, spread_w, sum(w * w * u.spread_across_matrix for u, w in us))
