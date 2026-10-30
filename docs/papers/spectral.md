@@ -164,10 +164,39 @@ Appendix (tensor programs), all under `assm:TP` [tp:113-115]:
 
 ### 9b. Discrepancies between this paper and our files
 
-There is no dedicated note for this paper in `docs/research/`, and `tests/references.py` records no rule from it (grep for the arXiv id and "spectral condition"/"Yang, Simon, Bernstein" finds the following mentions; the list is not exhaustive: also `scion_lmo.md:10, 177, 183`, `ngpt.md:122`, `mup_tp4.md:143`, `gqa_mup.md:15`; `gqa_mup.md:123` concerns a different paper). `scion_lmo.md:177` ("sqrt(d_out/d_in) factor = RMS->RMS operator norm") is loosely worded: $\sqrt{d_{out}/d_{in}}$ is the target spectral scale, not the norm-conversion factor.
+There is no dedicated note for this paper in `docs/research/`, and `tests/references.py` records Parametrization 1 as `SPECTRAL_PZN` (all eight cells agree with the engine; grep for the arXiv id and "spectral condition"/"Yang, Simon, Bernstein" finds the following mentions; the list is not exhaustive: also `scion_lmo.md:10, 177, 183`, `ngpt.md:122`, `mup_tp4.md:143`, `gqa_mup.md:15`; `gqa_mup.md:123` concerns a different paper). `scion_lmo.md:177` ("sqrt(d_out/d_in) factor = RMS->RMS operator norm") is loosely worded: $\sqrt{d_{out}/d_{in}}$ is the target spectral scale, not the norm-conversion factor.
 
 1. `docs/research/gqa_mup.md:9` states "‖W_0‖, ‖ΔW_t‖ = Θ(√(n/m)) for W ∈ R^{n×m}". Paper: $\|\mW_\ell\|_*,\|\Delta\mW_\ell\|_*=\Theta(\sqrt{n_\ell/n_{\ell-1}})$ for $\mW_\ell\in\mathbb R^{n_\ell\times n_{\ell-1}}$ [intro:41-43], i.e. $\sqrt{\text{fan-out}/\text{fan-in}}$. The note's "$n\times m$" matches if $n$ is rows (fan-out); consistent.
 2. `docs/research/scion_lmo.md:82` says $\|A\|_{RMS\to RMS}=\sqrt{d_{in}/d_{out}}\|A\|_{2\to2}$, "i.e. the spectral condition's scaled spectral norm". This is the correct induced norm and matches the paper's Condition 1', but the paper's printed formula [nd:130] is the reciprocal (9a item 1). Our file is right; the paper's formula is wrong.
 3. `docs/research/preconditioned_transfer.md:81` ("‖ΔW‖_2 = Θ(√(d_out/d_in)) (Yang, Simon, Bernstein 2023) is an equivalent characterization for all these optimizers") extends the condition to Muon-/Shampoo-style preconditioned updates. The paper only treats SGD explicitly and entrywise optimizers (SignSGD, Adam, RMSProp) via tensor programs [warm:263-268], [tp:96]; it does not discuss preconditioned/orthogonalised updates (None in the source).
 4. `docs/research/u_mup.md:190-194` says "Same as the spectral μP condition (Yang, Simon, Bernstein)" for hidden Adam updates ±η/√fan_in per entry ×1/√fan_in, i.e. effective per-entry $\eta/\text{fan-in}$. The paper's hidden-layer SGD rule is $\eta_\ell=\Theta(n_\ell/n_{\ell-1})$ with $\sigma_\ell=\Theta(1/\sqrt{n_{\ell-1}})$ for $n_\ell\ge n_{\ell-1}$, and it states no per-entry Adam rule; the Adam statement is the note's own derivation, not the paper's.
 5. `docs/research/hyperp.md:146-147` ("the spectral condition ... holds provided Frobenius ~ sqrt(rank) * spectral") is the identity $\|\cdot\|_F=\sqrt{\text{srank}}\|\cdot\|_*$ [conv:20]; the paper's stable rank for updates is $\Theta(1)$ (Table 1, Proposition 3), so the stated proviso is consistent with the paper.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`spectral/sections/implementation.tex`:
+
+```tex
+\sigma_\ell = % [impl:13]
+\Theta % [impl:14]
+\left( % [impl:15]
+\frac{1}{\sqrt{\width_{\ell-1}}} % [impl:16]
+\min % [impl:17]
+\left\{ % [impl:18]
+1, % [impl:19]
+\sqrt{\frac{\width_\ell}{\width_{\ell-1}}} % [impl:20]
+\right\} % [impl:21]
+\right); % [impl:22]
+\qquad % [impl:23]
+\qquad % [impl:24]
+\eta_\ell = \Theta \left( \frac{\width_{\ell}}{\width_{\ell-1}} \right). % [impl:25]
+```
+
+`spectral/apps/biases.tex`:
+
+```tex
+We may choose to view the bias vector as a weight matrix $\vb_\ell \in \R^{\width_\ell \times 1}$ connecting an auxiliary layer with width $1$ and output $1$ to the $\ell$th hidden layer, after which we may simply apply our scaling analysis for weight matrices. % [bias:6]
+The spectral scaling condition (\cref{cond:scaling}) prescribes that $\norm{\vb_\ell}_2 = \Theta(\sqrt{\width_\ell})$ and $\norm{\Delta \vb_\ell}_2 = \Theta(\sqrt{\width_\ell})$, and \cref{pzn:spectral_pzn} prescribes that the initialization scale and learning rate should be $\sigma^{b}_\ell = \Theta(1)$ and $\eta^{b}_\ell = \Theta(\width_\ell)$. % [bias:7]
+```

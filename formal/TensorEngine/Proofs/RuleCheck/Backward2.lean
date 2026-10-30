@@ -4,6 +4,7 @@ import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Backward
 
 set_option linter.unusedSimpArgs false
@@ -127,13 +128,15 @@ theorem backward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (a : Assum
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have nn : Nonneg n := count_nonneg hn
   by_cases htr : copyCommonAt a op.outputName = true ∧ a.gradientScale = "training"
-  · simp [backward, hk, htr.1, htr.2, hin, nth, need, pickCopySum, Claim.exponent, Claim.termValue,
+  · simp [backward, hk, htr.1, htr.2, hin, nth, need, Claim.exponent, Claim.termValue,
       BROADCAST_BACKWARD_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count hn) hg (fun N _ => sq_nonneg _) h0) K
       (fun N hN => by simpa [htr] using hid N hN) (nonneg_mul (fun N _ => sq_nonneg _) h0)) (by simp)⟩
-  · simp [backward, hk, htr, hin, nth, need, pickCopySum, Claim.exponent, Claim.termValue,
-      BROADCAST_BACKWARD_SUM] at h
+  · simp [backward, hk, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
+    rw [show (if copyCommonAt a op.outputName = true then (pure (decide (a.gradientScale = "training")) : RuleM Bool)
+      else pure false) = pure false by cases hc : copyCommonAt a op.outputName <;> simp_all] at h
+    simp at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hn) hg nn h0) K
       (fun N hN => by simpa [htr] using hid N hN) (nonneg_mul nn h0)) (by simp)⟩
@@ -203,6 +206,7 @@ theorem backward_norm_l2_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
       _ = (max K 0 * C / c * N ^ (2 * val A r (((((one.add g).add σ).add (o.smul (-(1 / 2)))).add (x.smul (-1))))))
           * (c * N ^ (2 * val A r x) * N ^ val A r o) := by field_simp) hpos
   convert this using 2
+  simp
 
 /-- `backward` of the pass-through ops: bias, activation, offset (claims.ADD_BACKWARD, ACT_BACKWARD,
     ACT_SOFTPLUS_BACKWARD: the gradient times a bounded factor, ms ≤ K qg). -/
@@ -215,9 +219,10 @@ theorem backward_passthrough_sound (op : OpInfo) (hk : op.kind = "bias" ∨ op.k
   · simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD, ACT_BACKWARD,
       ACT_SOFTPLUS_BACKWARD] at h
     repeat' split at h
-    all_goals
-      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-      exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K hid h0) (by simp)⟩
+    all_goals first
+      | (simp [throw, throwThe, MonadExceptOf.throw] at h; done)
+      | (obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+         exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K hid h0) (by simp)⟩)
 
 /-- `backward` of `add`: claims.ADD_BACKWARD to both summands. -/
 theorem backward_add_sound (op : OpInfo) (hk : op.kind = "add") (xs : List Exp) (g : Exp) (p : Option ParamScales)

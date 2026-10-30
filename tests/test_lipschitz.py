@@ -12,7 +12,7 @@ import torch
 
 from tensor_engine import ADAM, derive, lipschitz as L, parameterize
 from tensor_engine.exponents import ONE
-from tensor_engine.graph import Graph
+from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
 from tensor_engine.claims import lipschitz as lipschitz_claims
 from tensor_engine.model_zoo import models
@@ -174,7 +174,7 @@ def position_reductions():
 
 
 def norms_graph():
-    """Every normalisation kind, with and without a learned gain, summed."""
+    """Every normalisation kind, with and without a learned gain, and over 2 feature groups, summed."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
@@ -182,6 +182,9 @@ def norms_graph():
     for kind in ("rms", "l2", "layer"):
         for gain in (True, False):
             y = g.add(y, g.norm(h, f"{kind}_{gain}", gain=gain, kind=kind), f"sum_{kind}_{gain}")
+    for kind, gain in (("l2", False), ("layer", True)):
+        groups = Reduction.of(g, (d,), f"groups_{kind}", groups=2)
+        y = g.add(y, g.norm(h, f"groups_{kind}", gain=gain, kind=kind, over=groups), f"sum_groups_{kind}")
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
 
@@ -473,8 +476,8 @@ UNBOUNDED = {
     "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
                             "which the certificate's context does not carry"},
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
-    "traced_batch_norm": {"norm bn.weight: no bound derived: batch statistics couple the slots, whose count is not in the "
-                          "shape"},
+    "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
+                          "the slots, whose count is not in the shape"},
     "traced_grouped_convolution": {
         "bias conv.bias: no bound derived: no layout shows the axes it adds along are the feature axes",
         "grouped conv.weight: no bound derived: a grouped convolution's output holds its (group, out) dims in one "
@@ -505,7 +508,8 @@ def _linear(op, ctx):
 
 
 def _norm(op, ctx):
-    return f"{op.attrs['norm_kind']}{'+gain' if op.param else ''}{'+batch' if couples_slots(op) else ''}"
+    return (f"{op.attrs['norm_kind']}{'+gain' if op.param else ''}{'+batch' if couples_slots(op) else ''}"
+            f"{'+groups' if op.attrs['over'].groups != 1 else ''}")
 
 
 def _scale(op, ctx):
@@ -532,7 +536,8 @@ VARIANTS = {
     "grouped": (_flags("kernel"), {"plain"}),
     "keymask": (lambda op, ctx: op.attrs["mode"], {"window", "blocks"}),
     "linear": (_linear, {"dense", "lookup", "conv", "lookup+embedding"}),
-    "norm": (_norm, {f"{kind}{gain}" for kind in ("rms", "l2", "layer") for gain in ("", "+gain")}),
+    "norm": (_norm, {f"{kind}{gain}" for kind in ("rms", "l2", "layer") for gain in ("", "+gain")}
+             | {"l2+groups", "layer+gain+groups"}),
     "offset": (lambda op, ctx: next(n for n in ("buffer", "table_value", "value") if n in op.attrs),
                {"buffer", "table_value", "value"}),
     "pool": (lambda op, ctx: "overlap" if op.attrs["overlap"] else "block", {"overlap", "block"}),

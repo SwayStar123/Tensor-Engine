@@ -2,6 +2,7 @@
    norm without a gain, a zero-initialised linear op with any update structure. -/
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Rules.Forward
 
@@ -21,7 +22,7 @@ theorem forward_act_identity_sound (op : OpInfo) (hk : op.kind = "act") (hf : op
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forwardPrim, hk, hf, nth, need, bounded, BOUNDED_INPUT] at h
+  simp [forwardPrim, hk, hf, nth, need] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨x, rfl, upper_of_single hx K hid h0⟩
 
@@ -45,22 +46,6 @@ theorem forward_norm_l2_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hl :
     le_div_iff₀ hnpos]
   exact (hid N hN).trans (le_max_left _ _)
 
-theorem mapM_lift_pure_run {α β : Type} (f : α → β) (s : Effects) :
-    ∀ l : List α, (l.mapM fun a => (StateT.lift (pure (f a)) : RuleM β)).run s = .ok (l.map f, s) := by
-  intro l
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    rw [List.mapM_cons]
-    simp only [StateT.run_bind] at ih ⊢
-    show (do let r ← (l.mapM fun a => (StateT.lift (pure (f a)) : RuleM β)).run s; pure (f a :: r.1, r.2)) = _
-    rw [ih]; rfl
-
-theorem flatten_map_singleton {α β : Type} (f : α → β) (l : List α) : (l.map fun a => [f a]).flatten = l.map f := by
-  induction l with
-  | nil => rfl
-  | cons a l ih => simp [ih]
-
 /-- `forward` of a zero-initialised linear op with any update structure (the gains `gs` of `update_gains`, `hGq`):
     claims.LINEAR_ZERO_INIT_GROWN, the grown weight acts as an update of that structure, one term per gain:
     ms ≤ K kk qG Gq qx. -/
@@ -75,12 +60,13 @@ theorem forward_linear_zero_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (Gq N * (kk N * qG N * qx N))) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   obtain ⟨nG, nx, nkk, nGq⟩ := h0
-  simp [forwardPrim, hk, hst, hrank, hug, hf, nth, need, ctxFactor, Claim.exponent, Claim.termValue,
-    LINEAR_ZERO_INIT_GROWN] at h
-  rw [mapM_lift_pure_run (fun gain => [(((one.add gr).add gain).add x).add k]) s gs] at h
-  have hts := Prod.mk.inj (Except.ok.inj h)
-  obtain ⟨hts, -⟩ := hts
-  rw [flatten_map_singleton] at hts
+  simp [forwardPrim, hk, hst, hrank, hug, hf, nth, need, ctxFactor, ← List.map_eq_flatMap, List.map_map,
+    Function.comp_def] at h
+  rw [foldlM_exponent_run LINEAR_ZERO_INIT_GROWN gs (fun g => [("grown", gr), ("gain", g), ("x", x), ("factor", k)])
+    (fun g => [(((one.add gr).add g).add x).add k]) (fun g _ => by
+      simp [Claim.exponent, Claim.termValue, LINEAR_ZERO_INIT_GROWN]; rfl) [] s] at h
+  obtain ⟨hts, -⟩ := Prod.mk.inj (Except.ok.inj h)
+  rw [← List.map_eq_flatMap] at hts
   subst hts
   have h2 : Upper A r (fun N => kk N * qG N * qx N) ((k.add gr).add x) :=
     upper_mul (upper_mul hkk hG nkk nG) hx (nonneg_mul nkk nG) nx

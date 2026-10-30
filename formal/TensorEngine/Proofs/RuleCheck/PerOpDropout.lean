@@ -12,10 +12,11 @@
      (it once returned both terms as a list, which `solve._backward` read as two inputs' gradients and truncated). -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Rules.Backward
-import TensorEngine.Rules.Delta
 import TensorEngine.Rules.Forward
+import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

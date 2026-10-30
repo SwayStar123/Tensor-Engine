@@ -85,9 +85,9 @@ def test_helpers_accept_strings_and_members():
         rules.update_gains(K, K, "flatt")
 
 
-def test_channels_equal_the_old_strings():
-    assert CHANNELS == ("shared", "local", "prop")
-    assert [f"D{c}" for c in CHANNELS] == ["Dshared", "Dlocal", "Dprop"]
+def test_change_channels_have_stable_serialized_names():
+    assert CHANNELS == ("shared", "local", "prop", "prop_grown")
+    assert [f"D{c}" for c in CHANNELS] == ["Dshared", "Dlocal", "Dprop", "Dprop_grown"]
 
 
 def test_training_scale_dominance():

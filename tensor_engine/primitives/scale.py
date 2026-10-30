@@ -1,11 +1,11 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
-from .. import rules
-from ..claims import GAIN_BACKWARD, GAIN_FORWARD
+from .. import rulelang
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
+from ..rulelang import DX, G, K, X, claim, present
 from .base import POSITION, Primitive, passes
 from .dependence import pointwise
 
@@ -24,8 +24,6 @@ class Scale(Primitive):
     affine = True
     output_factor = True
 
-    claims = ("GAIN_FORWARD", "GAIN_BACKWARD")
-
     builders = ("scale",)
 
     @staticmethod
@@ -40,14 +38,11 @@ class Scale(Primitive):
         return laws[0]
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        return GAIN_FORWARD.exponent(sigma=ctx.factor(op), x=xs[0])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return rules._present(GAIN_FORWARD, sigma=ctx.factor(op), x=dxs[0])     # linear: the change is scaled alike
-
-    def backward(self, op, xs, g, p, factor, a):
-        return GAIN_BACKWARD.exponent(g=g, sigma=factor)
+    # linear: the change is scaled alike
+    rule_set = rulelang.RuleSet(
+        "scale", forward=claim("GAIN_FORWARD", sigma=K, x=X), delta=present("GAIN_FORWARD", sigma=K, x=DX),
+        backward=(claim("GAIN_BACKWARD", g=G, sigma=K),))
+    claims = rule_set.claims()
 
     def keeps_entries(self, op):
         return True

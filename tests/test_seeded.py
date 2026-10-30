@@ -11,7 +11,7 @@ from tensor_engine import ADAM, SGD, Mono, derive_for, lint
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal, SpectralBall, Sphere,
                                     Stiefel)
 from tensor_engine.graph import Graph
-from tensor_engine.lint import _seeded
+from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
 from tensor_engine.parameterize import parameterize

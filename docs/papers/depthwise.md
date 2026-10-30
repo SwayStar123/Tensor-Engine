@@ -175,7 +175,7 @@ Setup [L:815-844, L:499-509]: simplified conv ResNet (width = channels at last s
 
 ### 9b. Discrepancies between this paper and our files
 
-None. There is no matching note in `docs/research/` for this paper (the nearest, `completep.md`, concerns CompleteP and only cites Bordelon et al. as prior work), and `tests/references.py` does not record this paper's rules (a search of `tests/references.py` and `docs/research/*.md` for "depthwise" finds nothing).
+There is no matching note in `docs/research/` for this paper (the nearest, `completep.md`, concerns CompleteP and only cites Bordelon et al. as prior work), and `tests/references.py` records its branch multiplier and update coherence (`DEPTH_COHERENCE_CLAIMS["BORDELON", ...]`).
 
 Cross-reference (not a discrepancy): the rule $\eta=\eta_0\gamma_0^2L^{2\alpha-1}N$ [L:1950] is an SGD rule; it does not conflict with CompleteP's Adam rule $\eta\propto L^{\alpha-1}$ (`completep.md`, Table 1).
 
@@ -187,4 +187,11 @@ Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines
 
 ```tex
 \caption{In the framework of \Eqref{eq:res-model}, different choices of coefficients leads to standard parameterization (SP, PyTorch default \citep{paszke2019pytorch}), $\mu$P / Mean Field parameterization, and our $\mu$P$+ 1/\sqrt{L}$-residual branch scaling which transfers over width and depth.} % [L:453]
+```
+
+`depthwise/arxiv_version.tex`:
+
+```tex
+At large depth $L$, this term will behave as integrated Brownian motion since each layer's contribution is independent and order $\sqrt{d\tau} \sim \frac{1}{\sqrt L}$. Next, we reason about the scale of feature learning update % [L:1274]
+The above double sum is $\mathcal{O}(1)$ because we have $\left< g^k g^{k'} \right> \sim \mathcal{O}(1)$ for all $k, k'$. This fact arises from the skip connections, which generate \textit{long-range correlations} across layers. This behavior is very different from non-residual networks where $g^{\ell}$ and $g^{\ell'}$ are independent for all $\ell \neq \ell'$ \citep{bordelon2022self}. % [L:1280]
 ```
