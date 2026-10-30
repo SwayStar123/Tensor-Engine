@@ -579,10 +579,11 @@ def test_rotary_tables_read_from_a_parameter_are_not_rope():
 
 
 @pytest.mark.parametrize("near_miss, reason", [
-    ({"tables": (torch.sin, torch.cos)}, "its tables are not c . cos.a. and c . sin.a. of one angle table"),
-    ({"tables": (torch.cos, lambda emb: 2 * torch.sin(emb))}, "its tables are not c . cos.a. and c . sin.a."),
-    ({"tables": (torch.cos, lambda emb: torch.sin(emb * 1))}, "of one angle table"),
-    ({"tables": (torch.cos, lambda emb: torch.sin(emb * emb))}, "of one angle table"),
+    ({"tables": (torch.sin, torch.cos)}, "its tables are not a cos and a sin"),
+    ({"tables": (torch.cos, lambda emb: 2 * torch.sin(emb))}, "its cos and sin tables have different factors"),
+    ({"tables": (torch.cos, lambda emb: torch.sin(emb * 1))}, "its cos and sin read different angle tables"),
+    ({"angles": lambda positions, frequencies: _times(positions, frequencies) ** 2},
+     "its angle table is not cat.f, f. over the last axis"),
     ({"angles": lambda positions, frequencies: _times(positions, frequencies) * 2.0},
      "its positions are not arange.T. times a literal"),
     ({"law": lambda dim: 1.0 / (torch.tensor(1e4) ** (torch.arange(0, dim, 2).float() / dim)), "in_forward": True},
@@ -599,6 +600,47 @@ def test_rotary_near_miss_is_not_rope(near_miss, reason):
     assert "rope" not in _kinds(fixed) and any("table_value" in op.attrs for op in fixed.graph.ops)
     with pytest.raises(FrontendError, match=reason):
         trace(lambda width: _Rotary(width, **near_miss), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_rotary_tables_that_do_not_grow_stay_fixed_tables_over_a_growing_head_dim():
+    """One angle per position, broadcast over the features: not rope, and nothing grows to reject."""
+    first = (lambda emb: torch.cos(emb[:, :1]), lambda emb: torch.sin(emb[:, :1]))
+    traced = trace(lambda width: _Rotary(width, tables=first), TOKENS, (8, 16), {"x": "BTF"})
+    assert "rope" not in _kinds(traced) and any("table_value" in op.attrs for op in traced.graph.ops)
+
+
+class _SharedRotation(_Rotary):
+    """RoPE whose ``shared`` intermediate (the rotated tensor, the cos product or the cos table) is also read
+    elsewhere."""
+
+    def __init__(self, width, shared, head_dim=None):
+        super().__init__(width, head_dim=head_dim)
+        self.shared, self.body = shared, _SharedRotation.attend
+
+    @staticmethod
+    def attend(self, y):
+        b, t, _ = y.shape
+        q = y.view(b, t, -1, self.head_dim).transpose(1, 2)
+        freqs = _times(torch.arange(t), self.inv_freq)
+        emb = torch.cat((freqs, freqs), dim=-1)
+        cos, sin = emb.cos()[None, None], emb.sin()[None, None]
+        rotated, product = _rotate_half(q), q * cos
+        q = product + rotated * sin + {"rotated": rotated, "product": product, "table": cos}[self.shared] * 3.0
+        return F.scaled_dot_product_attention(q, q, q).transpose(1, 2).reshape(b, t, -1)
+
+
+@pytest.mark.parametrize("shared", ["rotated", "product", "table"])
+def test_rotary_intermediates_read_elsewhere_stay_computed(shared):
+    """Only nodes the rotation alone reads are left out: at a fixed head_dim every variant is rope plus its other
+    reads; growing, the shared rotation is still rope and a shared product or table rejects as on its own."""
+    fixed = trace(lambda width: _SharedRotation(width, shared, head_dim=4), TOKENS, (8, 16), {"x": "BTF"})
+    assert "rope" in _kinds(fixed)
+    if shared == "rotated":
+        assert "rope" in _kinds(trace(lambda width: _SharedRotation(width, shared), TOKENS, (8, 16), {"x": "BTF"}))
+    else:
+        reason = "a multiplied table that grows" if shared == "product" else "is not read from a module buffer"
+        with pytest.raises(FrontendError, match=reason):
+            trace(lambda width: _SharedRotation(width, shared), TOKENS, (8, 16), {"x": "BTF"})
 
 
 def test_rotary_tables_along_the_batch_axis_stay_fixed_tables():

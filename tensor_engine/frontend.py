@@ -1512,7 +1512,7 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
     return None
 
 
-TABLE_VIEWS = {"unsqueeze", "expand", "contiguous", "float", "double", "to", "type_as", "clone", "transpose", "permute"}
+TABLE_VIEWS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
 
 
 def _table_source(node):
@@ -1529,13 +1529,15 @@ def _table_source(node):
 
 
 def _literal_product(node) -> tuple[Any, float]:
-    """``node`` as ``source * c`` for a python number c (c = 1 when it is no such product), read through views."""
-    node = _table_source(node)
-    if isinstance(node, fx.Node) and _op_key(node) == "mul" and len(node.args) == 2 and not node.kwargs:
-        for source, c in (node.args, node.args[::-1]):
-            if isinstance(c, numbers.Real) and not isinstance(c, bool) and isinstance(source, fx.Node):
-                return _table_source(source), float(c)
-    return node, 1.0
+    """``node`` as ``source * c`` for c a product of python numbers (1 when there is none), read through views."""
+    node, factor = _table_source(node), 1.0
+    while isinstance(node, fx.Node) and _op_key(node) == "mul" and len(node.args) == 2 and not node.kwargs:
+        literal = next(((source, c) for source, c in (node.args, node.args[::-1]) if isinstance(c, numbers.Real)
+                        and not isinstance(c, bool) and isinstance(source, fx.Node)), None)
+        if literal is None:
+            break
+        node, factor = _table_source(literal[0]), factor * float(literal[1])
+    return node, factor
 
 
 def _product_factors(node, record) -> tuple | None:
@@ -1553,9 +1555,9 @@ def _product_factors(node, record) -> tuple | None:
         terms = inputs.split(",")
         if len(terms) != 2 or not all(isinstance(arg, fx.Node) for arg in args[1:]):
             return None
-        sizes = {letter: record[arg.name].shape[k] for term, arg in zip(terms, args[1:])
-                 for k, letter in enumerate(term)}
-        return args[1:] if all(sizes[letter] == 1 for letter in set(inputs) - set(output) - {","}) else None
+        summed = set(inputs) - set(output) - {","}
+        return args[1:] if all(record[arg.name].shape[k] == 1 for term, arg in zip(terms, args[1:])
+                               for k, letter in enumerate(term) if letter in summed) else None
     return None
 
 
@@ -1599,15 +1601,19 @@ def _rope_law(model: nn.Module, cos, sin, record) -> dict | str:
     """The rope law of tables ``c * cos(cat(f, f))`` and ``c * sin(cat(f, f))`` with f = positions x frequencies,
     read from the graph: ``{"position_scale", "frequencies" or "base", "factor"}``, else why not."""
     (cos, factor), (sin, other) = _literal_product(cos), _literal_product(sin)
-    angles = _table_source(cos.args[0]) if _op_key(cos) == "cos" and len(cos.args) == 1 else None
-    if factor != other or angles is None or _op_key(sin) != "sin" or len(sin.args) != 1 \
-            or _table_source(sin.args[0]) is not angles or _op_key(angles) != "cat":
-        return "its tables are not c * cos(a) and c * sin(a) of one angle table a"
-    parts = angles.args[0]
+    if _op_key(cos) != "cos" or _op_key(sin) != "sin" or len(cos.args) != 1 or len(sin.args) != 1:
+        return "its tables are not a cos and a sin"
+    if factor != other:
+        return "its cos and sin tables have different factors"
+    angles = _table_source(cos.args[0])
+    if _table_source(sin.args[0]) is not angles:
+        return "its cos and sin read different angle tables"
+    parts = angles.args[0] if _op_key(angles) == "cat" else ()
     dim = angles.kwargs.get("dim", angles.args[1] if len(angles.args) > 1 else 0)
     half = _table_source(parts[0]) if len(parts) == 2 else None
     rank = record[angles.name].ndim
-    factors = _product_factors(half, record) if dim % rank == rank - 1 and _table_source(parts[1]) is half else None
+    factors = _product_factors(half, record) if half is not None and dim % rank == rank - 1 \
+        and _table_source(parts[1]) is half else None
     if factors is None:
         return "its angle table is not cat(f, f) over the last axis with f = positions x frequencies"
     for positions, frequencies in (factors, factors[::-1]):
@@ -1645,10 +1651,10 @@ def _rotary_terms(node):
                 yield x, cos, rotated, sin, (first, second)
 
 
-def _rotary_match(gm: fx.GraphModule, model: nn.Module, node, record) -> dict | str | None:
+def _rotary_match(gm: fx.GraphModule, model: nn.Module, node, record) -> dict | None:
     """``node`` as ``x * C + rotate_half(x) * S`` with fixed tables C and S that vary along one axis of x besides its
-    last: x, the rotation's sign, that axis, the rope law (`_rope_law`) and the nodes read; a reason when that
-    structure holds but the tables are not rope's; None when it does not hold."""
+    last: x, the rotation's sign, that axis, the rope law (`_rope_law`), the nodes read and the tables; the reason
+    and the tables when that structure holds but the tables are not rope's; None when it does not hold."""
     for x, cos, rotated, sin, products in _rotary_terms(node):
         rotation = _rotary_operands(gm, record, x, cos, rotated, sin) and _rotate_half_sign(
             rotated, x, tuple(record[x.name].shape))
@@ -1661,13 +1667,14 @@ def _rotary_match(gm: fx.GraphModule, model: nn.Module, node, record) -> dict | 
         law = _rope_law(model, cos, sin, record) if len(varying) == 1 else \
             "its tables do not vary along exactly one axis"
         if isinstance(law, str):
-            return law
+            return {"reason": law, "tables": (cos.name, sin.name)}
         tables = [table.movedim(varying[0], 0).reshape(shape[varying[0]], -1, shape[-1])[:, 0] for table in tables]
         expected = _rope_tables(law, shape[varying[0]], shape[-1], record)
         if expected is None or any(float((table - value).abs().max()) > expected[2]
                                    for table, value in zip(tables, expected)):
-            return "its tables differ from c * cos and c * sin of positions times its frequencies"
-        return {"x": x, "sign": rotation[0], "axis": varying[0], "law": law,
+            return {"reason": "its tables differ from c * cos and c * sin of positions times its frequencies",
+                    "tables": (cos.name, sin.name)}
+        return {"x": x, "sign": rotation[0], "axis": varying[0], "law": law, "tables": (cos.name, sin.name),
                 "read": {current.name for current in rotation[1] | {node, *products}}}
     return None
 
@@ -1684,30 +1691,42 @@ def _rotary_operands(gm: fx.GraphModule, record, x, cos, rotated, sin) -> bool:
     return broadcast and not _fixed_table(gm, x) and _fixed_table(gm, cos) and _fixed_table(gm, sin)
 
 
+def _read_only_by(gm: fx.GraphModule, nodes: set[str], root: str) -> set[str]:
+    """The largest subset S of ``nodes`` whose every node is read only by S and ``root`` (a fixpoint)."""
+    users = {node.name: {user.name for user in node.users} for node in gm.graph.nodes}
+    kept = set(nodes)
+    while True:
+        dropped = {name for name in kept if not users[name] <= kept | {root}}
+        if not dropped:
+            return kept
+        kept -= dropped
+
+
 def _rotary_candidates(gms: list[fx.GraphModule], models: list[nn.Module],
                        records: list[Mapping[str, Any]]) -> dict[str, dict]:
     """The adds ``x * C + rotate_half(x) * S`` whose fixed tables are, in every build, ``c * cos`` and ``c * sin`` of
     positions times frequencies (a module buffer, or base^(-2i/d) from a literal pow base): RoPE written out with its
     tables, whatever their size (`_Builder.rotary_rope` reads it as rope when the varied axis is x's position axis).
-    Growing tables that hold that structure but not rope's law reject. ``records`` are float64 (`_exact_record`)."""
+    Tables that grow between builds and hold that structure but not rope's law reject. ``records`` are float64
+    (`_exact_record`)."""
     named = [{node.name: node for node in gm.graph.nodes} for gm in gms]
     candidates = {}
     for name in [node.name for node in gms[0].graph.nodes if _op_key(node) == "add"]:
         nodes = [names.get(name) for names in named]
         matches = [None if node is None else _rotary_match(gm, model, node, record)
                    for gm, model, node, record in zip(gms, models, nodes, records)]
-        reason = next((match for match in matches if isinstance(match, str)), None)
-        if reason is None and any(match is None for match in matches):
+        if any(match is None for match in matches):
             continue
+        reason = next((match["reason"] for match in matches if "reason" in match), None)
         keys = {(m["x"].name, m["sign"], m["axis"], m["law"]["position_scale"], m["law"]["factor"],
                  m["law"].get("base"), getattr(m["law"].get("frequencies"), "name", None))
-                for m in matches if isinstance(m, dict)}
+                for m in matches if "law" in m}
         if reason is None and len(keys) != 1:
             reason = "its rotation, position axis or rope law differs between builds"
         if reason is None:
             candidates[name] = matches[0]
-        elif len({record[name].shape[-1] for record in records}) > 1:      # the rotated axis grows
-            raise FrontendError(f"{name}: x * cos + rotate_half(x) * sin over a growing size is not rope: {reason}")
+        elif any(len({tuple(record[table].shape) for record in records}) > 1 for table in matches[0]["tables"]):
+            raise FrontendError(f"{name}: x * cos + rotate_half(x) * sin with growing tables is not rope: {reason}")
     return candidates
 
 
@@ -2070,9 +2089,8 @@ class _Builder:
                  rotary=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         self.rotary = rotary or {}                 # add -> its rope reading (`_rotary_candidates`)
-        users = {node.name: {user.name for user in node.users} for node in gms[0].graph.nodes}
-        self.rotary_inner = {inner: add for add, match in self.rotary.items() for inner in match["read"] - {add}
-                             if users[inner] <= match["read"]}     # read only by the candidate
+        self.rotary_inner = {inner: add for add, match in self.rotary.items()
+                             for inner in _read_only_by(gms[0], match["read"] - {add}, add)}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
         self.pretrained = pretrained
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
