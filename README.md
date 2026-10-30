@@ -206,12 +206,15 @@ should be checked for the target workload.
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered in `experiments/hf_transfer_preregistration.md`):
 on `transformers`' `LlamaForCausalLM` and `timm`'s `VisionTransformer`, built from configs and driven only through this
 API, the engine's optimal base lr stays within 0.75 octaves from width 64 to 512 and from depth 2 to 8 (|drift| ≤ 0.21
-octaves per doubling), while SP's falls by 0.5-0.8 octaves per width doubling. At these sizes (400 steps, below TP5's
-stated minimum) the transferred engine beats tuned SP at depth 8 but trails it at width 512 by 2-7% loss, as μP does
-(`docs/findings_log.md`, 2026-10-30). Reproduce (about 4.5 h on 4 CPU cores) and plot:
+octaves per doubling; three of the four verdicts are noise-limited), while SP's falls by 0.5-0.8 octaves per width
+doubling. At these sizes (400 steps, below TP5's stated minimum) the transferred engine beats tuned SP at depth 8 but
+trails it at width 512 by 2-7% loss, as single-seed μP does (`docs/findings_log.md`, 2026-10-30). Reproduce (about
+4.3 h on 4 CPU cores; the TinyStories V2 validation shard in the Hugging Face cache, CIFAR-10's python batches) and
+plot:
 
 ```bash
-for m in llama vit; do for s in W L; do python -m experiments.hf_transfer run --model $m --sweep $s --out results/hf_transfer; done; done
+for s in W L; do python -m experiments.hf_transfer run --model llama --sweep $s --out results/hf_transfer; done
+for s in W L; do python -m experiments.hf_transfer run --model vit --sweep $s --out results/hf_transfer --data <cifar-10-batches-py>; done
 python -m experiments.hf_transfer analyze --out results/hf_transfer && python -m experiments.hf_transfer plot --out results/hf_transfer
 ```
 

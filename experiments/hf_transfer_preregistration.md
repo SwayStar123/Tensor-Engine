@@ -130,3 +130,7 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
   - Weight decay differs by arm, as specified: SP and μP decay every ≥2-D tensor (including `pos_embed` and
     `cls_token`) and no 1-D one; the engine decays per its rules, which include norm gains and biases. A stated
     confound, not changed.
+- After the sweeps: every run was made by the code at commit 7de09e0 (11:21-15:40 UTC). Review fixes made on a
+  separate branch meanwhile were merged after the last run: provenance records (so these runs have none), refusal of
+  non-executable rules, separate val / test divergence, undetermined centring when no seed-1 loss is finite, the
+  aggregate in the noise-limited check, reporting. None alters a record (no run diverged) or a verdict.

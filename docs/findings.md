@@ -461,8 +461,8 @@ before they are relied on.
     decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (the best arms by ~0.009 at 8k, 0.006-0.009
     at 16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
 - **LR transfer** (3 seeds):
-  - HF Llama and timm ViT on CPU, public API (2026-10-30): the optimum transfers along width and depth (all four
-    gates pass, three noise-limited); the engine beats tuned SP at depth 8 but trails it at width 512, as μP does;
+  - HF Llama and timm ViT on CPU, public API (2026-10-30; μP 1 seed): the optimum transfers along width and depth (all
+    four gates pass, three noise-limited); the engine beats tuned SP at depth 8 but trails it at width 512, as μP does.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.

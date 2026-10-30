@@ -46,8 +46,6 @@ VAL_SEED, TEST_SEED, SPLIT_SEED = 1000, 1001, 2000
 EVAL_CHUNK = 128
 RULE_FIELDS = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 RANGE_MAX, SLOPE_MAX, MIN_SLOPE_POINTS = 0.75, 0.25, 3
-CIFAR_ROOT = "/workspace/data/cifar-10-batches-py"
-DEFAULT_SOURCE = {"llama": None, "vit": CIFAR_ROOT}
 
 
 @dataclass(frozen=True)
@@ -647,7 +645,7 @@ def provenance(model: str, source) -> dict:
                  "FLOOR": FLOOR, "LOG2_STEP": LOG2_STEP, "VAL_SEED": VAL_SEED, "TEST_SEED": TEST_SEED,
                  "SPLIT_SEED": SPLIT_SEED, "EVAL_CHUNK": EVAL_CHUNK}
     versions = {name: importlib.metadata.version(name) for name in ("torch", LIBRARY[model])}
-    data = str(Path(source or DEFAULT_SOURCE[model] or default_shard()))
+    data = str(Path(source or default_shard()))
     return json.loads(json.dumps({"constants": constants, "data": data, "versions": versions}))
 
 
@@ -793,7 +791,7 @@ def _fmt(x, digits=2) -> str:
 
 
 def _span(values) -> str:
-    return f"{_fmt(min(values))} .. {_fmt(max(values))}" if values else "n/a"
+    return f"{_fmt(min(values))} .. {_fmt(max(values))}" if len(values) > 1 else "n/a"
 
 
 def format_summary(summary: dict) -> str:
@@ -918,9 +916,10 @@ def main(argv=None) -> None:
     run.add_argument("--steps", type=int, default=Protocol.steps)
     run.add_argument("--data", default=None, help="TinyStories shard (llama) or CIFAR-10 batches folder (vit)")
     args = ap.parse_args(argv)
+    if args.command == "run" and args.model == "vit" and args.data is None:
+        ap.error("--data (the CIFAR-10 python batches folder) is required for vit")
     if args.command == "run":
-        run_sweep(Protocol(steps=args.steps), args.model, args.sweep, args.out, args.workers,
-                  args.data or DEFAULT_SOURCE[args.model])
+        run_sweep(Protocol(steps=args.steps), args.model, args.sweep, args.out, args.workers, args.data)
     elif args.command == "analyze":
         print(format_summary(analyze(args.out)))
     else:
