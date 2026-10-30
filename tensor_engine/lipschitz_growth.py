@@ -168,6 +168,8 @@ def blocks_product(factor: Bound, stack: Stack, axis: str, leaf) -> Growth:
     than every power or d + e > 0 gives faster, d + e < 0 gives bounded (power 0), d + e = 0 bounded only if sum R is
     (assumed); c < 1, 0 or undetermined: open."""
     d = stack.depth.get(axis)
+    if d is not None and d < 0:
+        raise ValueError(f"{stack.name}: a block count shrinking along {axis} (exponent {d})")
     whole = growth(factor, axis, leaf)
     if not d or whole.kind in ("infinite", "open", "zero"):
         return _combine("product", [whole] * stack.blocks)
