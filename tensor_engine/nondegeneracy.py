@@ -24,7 +24,6 @@ Nothing here feeds a derivation: positivity-table classification shared with the
 from __future__ import annotations
 
 import dataclasses
-import inspect
 import re
 import sys
 from contextlib import ExitStack
@@ -43,7 +42,7 @@ from .claims.attainment import ClaimRef, MATCHES, attains_table
 from .exponents import ONE, Affine, Var
 from .graph import Op
 from .lp import Polyhedron, solve_exact
-from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
+from .onset import DegenerateInit, Onset, onset, zero_at_init  # noqa: F401  (re-exported)
 
 # =============================================================================================================
 # Witness paths: preferred LP duals
@@ -140,6 +139,7 @@ class _Recorder:
         self.current: list | None = None
         self.emitted: dict[tuple[int, str], list[str]] = {}  # (id(op), to channel) -> phases that emitted
         self.row_ops: list[tuple[Op | None, str]] = []
+        self.grown: dict[int, list[tuple[Affine, Fraction, Affine]]] = {}   # id(op) -> `_grown_terms`
 
     def record(self, claim: str, term: int | None, outputs) -> None:
         if self.building and self.current is not None:
@@ -200,7 +200,14 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         return result
 
     def rec_forward(op, xs, p, ctx):
-        return phase(op, "forward", lambda: forward(op, xs, p, ctx))
+        terms = phase(op, "forward", lambda: forward(op, xs, p, ctx))
+        if rec.building and p is not None and p.grown is not None:
+            rec.building = False
+            try:
+                rec.grown.setdefault(id(op), []).extend(_grown_terms(forward, op, xs, p, ctx))
+            finally:
+                rec.building = True
+        return terms
 
     def rec_delta(op, xs, dxs, p, ctx):
         return phase(op, ctx.channel, lambda: delta(op, xs, dxs, p, ctx))
@@ -223,8 +230,7 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         finally:
             rec.building = False
         rows = built.rows
-        grown = inspect.signature(build).bind(*args, **kwargs).arguments["grown"]
-        rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted), grown)
+        rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted), dict(rec.grown))
         return built
 
     patches = [(claims_core.Claim, "exponent", rec_exponent), (claims_core.Claim, "coef", rec_coef),
@@ -236,6 +242,23 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
             stack.enter_context(mock.patch.object(owner, attr, replacement))
         calls = sc.capture(run)
     return calls, rec.builds
+
+
+def _grown_terms(forward, op: Op, xs: list, p, ctx) -> list[tuple[Affine, Fraction, Affine]]:
+    """The forward terms that carry the parameter's grown scale (a pretrained weight's grown part, held at its pinned
+    value in the LP), as (term, the grown scale's coefficient in it, the grown scale): the rule re-run with the grown
+    scale symbolic, in a scratch context, then evaluated at the value it was given."""
+    var = Var("grown", op.param.name)
+    grown = p.grown if isinstance(p.grown, Affine) else Affine(p.grown)
+    scratch = solve._LPContext(ctx.assumptions, ctx.known)
+    symbolic = forward(op, xs, dataclasses.replace(p, grown=Affine.var(var)), scratch)
+    out = []
+    for term in symbolic:
+        term = term if isinstance(term, Affine) else Affine(term)
+        coefficient = dict(term.coeffs).get(var, Fraction(0))
+        if coefficient:
+            out.append((solve._substitute(term, {var: grown}), coefficient, grown))
+    return out
 
 
 def _vars(term: Affine) -> list[Var]:
@@ -289,7 +312,7 @@ def _claim_refs(term: Affine | None, records: list, carries_update: bool) -> tup
 
 
 def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) -> list[RowInfo]:
-    rows, row_ops, calls, emitted, grown = build
+    rows, row_ops, calls, emitted, grown_terms = build
     producers = {op.output.name: op for op, _ in row_ops if op is not None}
     infos = []
     for r, (expr, why) in enumerate(call.rows):
@@ -317,12 +340,10 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) 
         records = [rec for p in phases for rec in calls.get((id(op), p), [])] if op is not None else []
         refs = _claim_refs(term, records, term is not None and any(v.kind == "mu" for v in _vars(term)))
         symbols = attainment.symbols(term, op) if term is not None and op is not None else ()
-        if (channel == "F" and op is not None and op.param is not None and op.param.name in grown
-                and not any(ref.how in MATCHES for ref in refs)):
-            # a pretrained weight's grown part acting as an update (`rules.forward`): its update gain times its grown
-            # scale, which the LP holds at the pinned value
-            refs = _claim_refs(term - grown[op.param.name], records, True)
-            symbols = tuple(sorted(dict(symbols, grown=Fraction(1)).items()))
+        regrown = _grown_refs(term, records, grown_terms.get(id(op), ())) if channel == "F" else None
+        if regrown is not None:
+            refs, coefficient = regrown
+            symbols = tuple(sorted(dict(symbols, grown=coefficient).items()))
         if term is not None and not any(ref.how in MATCHES for ref in refs):
             refs += _pseudo_source(term)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
@@ -332,6 +353,17 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure) 
                              channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term)),
                              init.met(op) if op is not None else frozenset()))
     return infos
+
+
+def _grown_refs(term: Affine, records: list, grown_terms) -> tuple[tuple[ClaimRef, ...], Fraction] | None:
+    """A forward term that carries a pinned grown scale (`_grown_terms`) is a pretrained weight's grown part acting as
+    an update (`rules.forward`): its claims are the update's, matched with the grown part taken out. (refs, the grown
+    scale's coefficient), or None where the term carries none or no claim matches it so."""
+    for concrete, coefficient, grown in grown_terms:
+        if concrete == term:
+            refs = _claim_refs(term - grown * coefficient, records, True)
+            return (refs, coefficient) if any(ref.how in MATCHES for ref in refs) else None
+    return None
 
 
 def _pseudo_source(term: Affine) -> tuple[ClaimRef, ...]:
@@ -387,6 +419,11 @@ def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: in
     return {r: y for r, y in exact.items() if y != 0}
 
 
+def _zero(derivation: solve.Derivation) -> list[str]:
+    """A derivation's parameters with no init scale."""
+    return [name for name, r in derivation.params.items() if r.sigma is None]
+
+
 def witnesses(run, penalty: dict[str, float] | None = None):
     """(derivation, [WitnessSet per lexicographic solve]) for ``run()``, a call of `derive` / `derive_for`.
 
@@ -395,7 +432,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
-    init = attainment.InitStructure(result["d"].graph, _zero(result["d"]))
+    init = attainment.InitStructure(result["d"].graph, *zero_at_init(result["d"].graph, _zero(result["d"])))
     sets = []
     for k, call in enumerate(calls):
         cert = sc.certify(call, f"lp{k}")
@@ -479,11 +516,6 @@ class ParamReport:
     def flags(self) -> list[str]:
         return sorted({f"{w.row.why}: {w.status}" for rows in self.witness.values() for w in rows
                        if w.status in ("assumption", "upper_only")})
-
-
-def _zero(derivation: solve.Derivation) -> list[str]:
-    """A derivation's zero-initialised parameters."""
-    return [name for name, r in derivation.params.items() if r.sigma is None]
 
 
 def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:

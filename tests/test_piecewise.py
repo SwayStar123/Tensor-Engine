@@ -517,12 +517,14 @@ def test_a_constant_classification_does_not_attain_a_folded_symbolic_alternative
     op = z.producer
 
     from tensor_engine.claims.attainment import InitStructure, attains_table, forward_upper_only
+    from tensor_engine.onset import zero_at_init
     from tensor_engine.claims import positivity
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "1"), "exact")
     symbolic = Affine.var(Var("F", "x"))
-    assert forward_upper_only(op, Affine(ONE), symbolic, [], attains_table(), InitStructure(g))
-    assert not forward_upper_only(op, Affine(ONE), Affine(ONE), [], attains_table(), InitStructure(g))
+    init = InitStructure(g, *zero_at_init(g))
+    assert forward_upper_only(op, Affine(ONE), symbolic, [], attains_table(), init)
+    assert not forward_upper_only(op, Affine(ONE), Affine(ONE), [], attains_table(), init)
 
 
 def test_missing_forward_positivity_classification_is_an_error(monkeypatch):
@@ -546,11 +548,12 @@ def test_ambiguous_forward_positivity_classification_is_an_error(monkeypatch):
 
     from tensor_engine.claims import positivity
     from tensor_engine.claims.attainment import InitStructure, attains_table, forward_upper_only
+    from tensor_engine.onset import zero_at_init
     monkeypatch.setitem(positivity.ATTAINS,
                         ("spatial_transform", "forward", "passthrough", 0, "factor+x0"), "exact")
     symbolic = Affine.var(Var("F", "x"))
     with pytest.raises(DerivationError, match=r"z: spatial_transform forward term passthrough#0 has 2 matching"):
-        forward_upper_only(z.producer, symbolic, symbolic, [], attains_table(), InitStructure(g))
+        forward_upper_only(z.producer, symbolic, symbolic, [], attains_table(), InitStructure(g, *zero_at_init(g)))
 
 
 def test_no_forward_role_is_listed_both_as_passthrough_and_under_a_claim():

@@ -24,6 +24,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.claims import attainment
+from tensor_engine.onset import zero_at_init
 from tensor_engine.claims.core import Claim
 from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
@@ -732,7 +733,7 @@ def _normed(fn):
 
 
 def _residual_conditions(g, zero=()):
-    init = attainment.InitStructure(g, zero)
+    init = attainment.InitStructure(g, *zero_at_init(g, zero))
     return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
@@ -777,7 +778,7 @@ def test_an_underived_update_blocks_the_updates_after_it():
     assert _residual_conditions(g) == {"res1": frozenset({"constant step"}),
                                        "res2": ALL_MET - {"renormalised inputs"}}
     value = attains(*NORMALIZED_KEY)
-    init = attainment.InitStructure(g)
+    init = attainment.InitStructure(g, *zero_at_init(g))
     res2 = next(op for op in g.ops if op.output.name == "res2")
     assert attainment.gated(NORMALIZED_KEY, value, lambda: init.met(res2))[0] == "upper_only"
 

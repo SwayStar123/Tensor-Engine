@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -105,14 +105,12 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
 
 
 class InitStructure:
-    """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``: the parameters zero at init beyond
-    the graph's ``zero_init`` ones (`onset.zero_params`)."""
+    """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
+    init and each tensor's exact-zero flag there (`onset.zero_at_init`)."""
 
-    def __init__(self, graph: Graph, zero: Iterable[str] = ()):
-        from ..onset import init_zeros, zero_params        # (onset imports solve, which imports this module)
+    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool]):
         self.graph = graph
-        self.zero = zero_params(graph, zero)
-        self.zeros = init_zeros(graph, self.zero)
+        self.zero, self.zeros = zero, zeros
         self.parity = provenance.init_provenance(graph).parity
         users: dict[str, list[Op]] = {}
         for o in graph.ops:
@@ -142,7 +140,9 @@ class InitStructure:
         return param.name not in self.zero and not param.pretrained
 
     def nonzero(self, t) -> bool:
-        """Not identically zero at init (`onset.init_zeros`): a zero tensor has every parity and no positive ms."""
+        """Not identically zero at init: a zero tensor has every parity and no positive ms."""
+        # a stream reads at a typical layer: with x_0 = norm(0) = 0 a nonzero-bias branch makes it nonzero, but x_0
+        # itself is not renormalised, so its renormalised-inputs condition still fails
         return not self.zeros[t.name]
 
     def flip_sources(self, op: Op) -> frozenset[str]:

@@ -254,9 +254,10 @@ def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     return frozenset(p for p, prm in graph.params.items() if (prm.zero_init or p in zero) and not prm.pretrained)
 
 
-def init_zeros(graph: Graph, zero: frozenset[str]) -> dict[str, bool]:
-    """Which tensors are identically zero at init, with the parameters ``zero`` (`zero_params`) zero."""
-    return _zeros(graph, {p: p in zero for p in graph.params})
+def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
+    """The parameters zero at init (`zero_params`) and, by tensor name, whether each tensor is identically zero."""
+    params = zero_params(graph, zero)
+    return params, _zeros(graph, {p: p in params for p in graph.params})
 
 
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
