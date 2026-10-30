@@ -334,9 +334,12 @@ SIGN_FULL_RANK = Stated(
     "sign_full_rank",
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
     "(several uses, or a momentum history): Sign mixes them into a matrix whose many modes Newton-Schulz lifts "
-    "(participation 0.4 n to 0.55 n for two terms at n = 64, 256, tests/test_update_norms.py). Derived only while "
-    "those modes stay above Newton-Schulz's linear crossover; past it the lifted count saturates at a width-independent "
-    "constant and the flat full-rank rule (emitted at every width) is open.")
+    "(participation 0.4 n to 0.55 n for two terms at n = 64, 256). Derived only while those modes stay above "
+    "Newton-Schulz's crossover s* = 1.5e-3 (p(s*) = 0.68; linear estimate a^-5 = 2.1e-3). For two terms Sign(M) is a "
+    "square wave in the angle: its k-th normalised mode is 2 / (pi k) (odd k, twice) at any width, so about "
+    "2 / (pi s*) = 420 modes are lifted and the flat regime ends near n = 10^3 (lifted fraction 0.10 at n = 4096); "
+    "four terms still lift 0.71 there (tests/test_update_norms.py). Past it the flat full-rank rule (emitted at every "
+    "width) is open.")
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "While M is exactly rank one (one use and no momentum history) Newton-Schulz of Sign(M) is the rank-one sign "

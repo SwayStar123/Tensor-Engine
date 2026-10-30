@@ -452,6 +452,24 @@ def test_sign_of_two_rank_one_terms_spreads_over_about_half_the_directions():
         assert 0.4 < (s.square().sum() ** 2 / s.pow(4).sum()).item() / size < 0.55
 
 
+def test_sign_of_two_rank_one_terms_lifts_a_width_independent_number_of_modes():
+    """The crossover `SIGN_FULL_RANK` quotes: Sign of two rank-one terms is a square wave in the angle, whose k-th
+    normalised mode is 2 / (pi k) (odd k, twice), so the modes Newton-Schulz lifts to its polar band (p(s) >= 0.68)
+    number 2 / (pi s*) = 424 within 3% at n = 2048 and 4096 alike (394 at 1024), s* = 1.5e-3."""
+    from scipy.optimize import brentq
+
+    from tensor_engine.newton_schulz import newton_schulz_polynomial
+    crossover = brentq(lambda s: newton_schulz_polynomial(s) - 0.68, 1e-6, 0.5)
+    assert crossover == pytest.approx(1.5e-3, rel=0.01)
+    gen = torch.Generator().manual_seed(0)
+    for size in (2048, 4096):
+        m = sum(0.95 ** k * torch.randn(size, 1, generator=gen, dtype=torch.double)
+                @ torch.randn(1, size, generator=gen, dtype=torch.double) for k in range(2))
+        s = torch.linalg.svdvals(m.sign() / size).numpy()
+        np.testing.assert_allclose(s[[0, 2, 10, 100]], 2 / (math.pi * np.array([1, 3, 11, 101])), rtol=0.03)
+        assert (newton_schulz_polynomial(s) >= 0.68).sum() == pytest.approx(2 / (math.pi * crossover), rel=0.03)
+
+
 def test_post_moment_rules_and_settings():
     """Structure and cap follow the block (a diagonal rescaling keeps them; entrywise refuses a rank-capped flat
     inner), the block swaps with the stored orientation, memory is fixed, vectors run Adam, Sign(M) refuses a
