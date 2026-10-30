@@ -527,6 +527,7 @@ ROTATED_RANK_ONE = Claim(
                "(the one-sided rule's rotated_in = 1). About mathematical matrices, not an executable op "
                "(tests/test_claims_calculus.py checks (1) on the executed `torch_precond` SOAP at step 1)."),
     terms=(),
+    facts=frozenset({"own_eigenbasis_sign_step_is_unit_rank_one"}),
     lean_identity="""
 (∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
   ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),

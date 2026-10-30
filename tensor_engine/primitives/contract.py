@@ -8,7 +8,8 @@ import numpy as np
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
-from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
+from ..claims import (CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+                      KEY_POSITION_NULL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, least
@@ -104,7 +105,8 @@ class Contract(Primitive):
     def invariance(self, op, out, copies):
         # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
         # along the keys (operand 1 is the keys', as in `backward`)
-        return [passes(out), passes(out) | ({POSITION} if KEYS in out else set())]
+        shifted = KEYS in out and "key_gradient_annihilates_position_constants" in KEY_POSITION_NULL.facts
+        return [passes(out), passes(out) | ({POSITION} if shifted else set())]
 
     def forward_zero(self, op, z, pz):
         return z[0] or z[1]

@@ -56,11 +56,18 @@ LINEAR_MEAN_DECOMPOSITION = Claim(
 """,
 )
 
+
+def _ledger(constants, *, mu: float) -> float:
+    """The identity's constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
+    return mu ** 2 / (1 - mu)
+
+
 LEDGER_BOUND = Claim(
     name="momentum_ledger",
-    used_by="capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), `ledger`)",
+    used_by="capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), the claim's evaluator)",
     statement="Nesterov momentum leakage outside the current input frame satisfies the stated ledger bound.",
     terms=(),
+    evaluator=_ledger,
     lean_identity="""
 ∀ {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] (μ qmax dmax : ℝ) (T : ℕ) (G : ℕ → E) (P : E →ₗ[ℝ] E)
     (q d : ℕ → ℝ), 0 ≤ μ → μ < 1 →
@@ -77,11 +84,14 @@ LEDGER_BOUND = Claim(
 
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
-    used_by=("primitives.softmax.Softmax.invariance (KEYS) and primitives.contract.Contract.invariance (POSITION on "
-             "the keys' operand), which `onset.invariances` composes into capture's ``position_null``"),
+    used_by=("primitives.softmax.Softmax.invariance (KEYS, causal mask: `causal_softmax_shift_invariant`) and "
+             "primitives.contract.Contract.invariance (POSITION on the keys' operand: "
+             "`key_gradient_annihilates_position_constants`), which `onset.invariances` composes into capture's "
+             "``position_null``"),
     statement=("Causal softmax is shift-invariant and its key-projection gradient annihilates position-constant "
                "input directions."),
     terms=(),
+    facts=frozenset({"causal_softmax_shift_invariant", "key_gradient_annihilates_position_constants"}),
     lean_identity="""
 (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
   Ops.causalSoftmax (fun i j => s i j + c i) = Ops.causalSoftmax s) ∧
@@ -118,11 +128,6 @@ TIED_COHERENCE = Claim(
   0 < ∑ i, ∑ j, (2 * G i j) * u i j
 """,
 )
-
-
-def ledger(mu: float) -> float:
-    """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
-    return mu ** 2 / (1 - mu)
 
 
 CLAIMS: tuple[Claim, ...] = (

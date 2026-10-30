@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE, ledger
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .exponents import ONE, Mono, mono_max
 
 if TYPE_CHECKING:
@@ -286,7 +286,7 @@ def _persistence(law: Law, drift: str, spans: bool, decay: float | None) -> Obli
         return Obligation(Outcome.DERIVED, "its own inputs span the input space: no old momentum leaves the frame")
     if law is Law.FRAME and drift == "none":
         return Obligation(Outcome.DERIVED, "the input is a fixed dictionary frame training does not move")
-    constant = ledger(decay)
+    constant = LEDGER_BOUND.evaluate(mu=decay)
     if drift == "vanishing":
         return Obligation(Outcome.DERIVED, f"the input's relative drift per step vanishes: the ledger "
                                            f"{constant:.4g} q d / F -> 0")

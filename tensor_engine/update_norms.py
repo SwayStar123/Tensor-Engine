@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 from .assumptions import USES_RANK, Stated, Structure
 from .calculus import Elementwise, MemoryClass, Orthogonal, Transform, _composed_memory_class, _linear_map
-from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
+from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max
 
 BALANCED_FLAT_SPECTRUM = Stated(
@@ -226,14 +226,20 @@ class Balanced(Transform):
         return (cls(),)
 
     @property
+    def _sign_outer_product(self):
+        return self.rank == "one" and "rank_one_step_is_sign_outer_product" in BALANCED_RANK_ONE_SIGN.facts
+
+    @property
     def assumes(self):
-        return () if self.rank == "one" else (BALANCED_FLAT_SPECTRUM,)
+        return () if self._sign_outer_product else (BALANCED_FLAT_SPECTRUM,)
 
     @property
     def cap(self):
         """R (claims.BALANCED_DIAGONAL: the step's rank is at most its gradient's): None for "full", ONE for "one",
         `USES_RANK` (resolved per use by the linear rule), or the Mono."""
-        if self.rank == "full":
+        if self._sign_outer_product:
+            return ONE
+        if self.rank == "full" or "step_rank_at_most_gradient_rank" not in BALANCED_DIAGONAL.facts:
             return None
         return ONE if self.rank == "one" else self.rank
 
@@ -241,7 +247,7 @@ class Balanced(Transform):
     def structure(self):
         # rank one: an aligned sign outer product (claims.BALANCED_RANK_ONE_SIGN); else a rank-capped flat update
         # (claims.BALANCED_DIAGONAL)
-        return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
+        return Structure.ALIGNED if self._sign_outer_product else Structure.FLAT
 
     def entry(self, g, fi, fo):
         (out,) = BALANCED_UNIT_ROWS.exponent(grad=g)
