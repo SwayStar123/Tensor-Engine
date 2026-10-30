@@ -3714,6 +3714,62 @@ def test_masks_not_computed_from_runtime_input_values_pass_the_check():
     assert str(error.value) == "add_1: a learned table over pairs of positions (e.g. an attention bias) is not modelled"
 
 
+@pytest.mark.parametrize("how", ["raw", "mul", "add", "masked_fill"])
+def test_runtime_inputs_mixed_into_a_raw_key_reject(how):
+    """A runtime key the scores multiply as it is passes; another runtime input folded into it is a mask."""
+    class RawKey(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(16, width)
+            self.proj = nn.Linear(width, width)
+
+        def forward(self, tokens, memory, gate):
+            key = {"raw": lambda: memory, "mul": lambda: memory * gate, "add": lambda: memory + gate,
+                   "masked_fill": lambda: memory.masked_fill(gate == 0, 0.0)}[how]()
+            return (self.proj(self.embed(tokens)) @ key.transpose(-1, -2)).softmax(-1) @ memory
+
+    example = lambda m: (torch.randint(0, 16, (2, 4)), torch.randn(2, 4, m.proj.in_features),  # noqa: E731
+                         torch.ones(2, 4, m.proj.in_features))
+    layouts = {"tokens": "BT", "memory": "BTF", "gate": "BTF"}
+    if how == "raw":
+        traced = trace(RawKey, example, (8, 16), layouts)
+        assert next(op for op in traced.graph.ops if op.kind == "softmax").attrs["mask"] == "none"
+        return
+    with pytest.raises(FrontendError) as error:
+        trace(RawKey, example, (8, 16), layouts)
+    assert str(error.value) == (
+        "matmul: an attention mask or score bias whose values depend on the runtime inputs 'gate', 'memory' cannot be "
+        "shown the same for every sequence: it needs a stated law of its per-sequence visible keys or bias (their "
+        "distribution sets the init-time attention moments and the unit-scaling, first-step and limit constants) and "
+        "a runtime mask mode to execute it")
+
+
+def test_exported_two_layer_attention_walks_across_layers():
+    """Exported, linear layers are functions: plain attention traces, and a layer-2 score term computed from layer 1's
+    output walks back through it to the raw input."""
+    class TwoLayers(nn.Module):
+        def __init__(self, width, biased):
+            super().__init__()
+            self.biased = biased
+            self.qkv = nn.ModuleList(nn.Linear(width, 3 * width, bias=False) for _ in range(2))
+
+        def forward(self, x):
+            for layer, qkv in enumerate(self.qkv):
+                q, k, v = qkv(x).chunk(3, dim=-1)
+                scores = q @ k.transpose(-1, -2)
+                if self.biased and layer == 1:
+                    scores = scores + x.mean(-1)[:, None, :]
+                x = x + scores.softmax(-1) @ v
+            return x
+
+    example = lambda m: (torch.randn(2, 4, m.qkv[0].in_features),)  # noqa: E731
+    traced = trace(lambda width: TwoLayers(width, False), example, (8, 16), {"x": "BTF"}, use_export=True)
+    assert [op.attrs["mask"] for op in traced.graph.ops if op.kind == "softmax"] == ["none", "none"]
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: TwoLayers(width, True), example, (8, 16), {"x": "BTF"}, use_export=True)
+    assert str(error.value) == f"x_value: {runtime_mask_reason(['x'])}"
+
+
 def test_gather_with_index_tensors_rejects_precisely():
     class LastToken(nn.Module):
         def __init__(self, width):
