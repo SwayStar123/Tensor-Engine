@@ -574,7 +574,7 @@ variable {D : ℕ} (hD : 0 < D) (hdD : ∀ c, d c ≤ D)
 
 include hD hdD in
 /-- The block master theorem at square width w (the sizes only need the two `RealSetup` facts about the block part). -/
-lemma cvp_block_real (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
+lemma cvp_block_real (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k))
     (H : RealSetup P d μ n1 κ η) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (L : ℝ)
     (hf : PseudoLipschitz f L 1) :
     CvP (fun w => matsLaw P.M w)
@@ -595,6 +595,68 @@ lemma cvp_block_real (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, Lipschi
     (f := fun w => cRestrict P (blkSize P d μ w) (H.le2w w)) hmeas hmap h
   intro ε hε
   exact this ε hε
+
+include hD hdD in
+/-- **The class average of the class program is within Θ(η) of the block limit, in probability.** -/
+theorem avg_prob (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (L : ℕ → NNReal)
+    (hL : ∀ k, LipschitzWith (L k) (P.φ k)) (B : ℕ → ℝ) (hB : ∀ k u, |P.φ k u| ≤ B k)
+    (H : RealSetup P d μ n1 κ η) (K : ℕ) (c : Fin P.C) (f : (Fin K → ℝ) → ℝ) (Lf : NNReal)
+    (hf : LipschitzWith Lf f) (Bf : ℝ) (hfb : ∀ u, |f u| ≤ Bf) (ε' : ℝ) (hε' : 0 < ε') :
+    Tendsto (fun w => matsLaw P.M w {Ws | 3 * Bf * η / κ + Lf * Real.sqrt ((∑ s : Fin K,
+        64 * (η * Tco P L B κ s)) / κ) + ε' ≤ |cAvg P (n1 w) (cRestrict P (n1 w) (H.le1w w) Ws) K c f
+          - blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)|}) atTop (𝓝 0) := by
+  have hκ := H.κ_pos
+  have hBf : 0 ≤ Bf := (abs_nonneg _).trans (hfb 0)
+  set x0 : ℝ := ∑ s : Fin K, 64 * (η * Tco P L B κ s) with hx0
+  set ℓ := blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f) with hℓ
+  have hcont : Continuous (fun x : ℝ => (Lf : ℝ) * Real.sqrt (x / κ)) :=
+    continuous_const.mul (Real.continuous_sqrt.comp (continuous_id.div_const κ))
+  obtain ⟨δ, hδ, hδ'⟩ := Metric.continuousAt_iff.1 hcont.continuousAt (ε' / 4) (by positivity)
+  set ε₁ : ℝ := δ / (2 * (K + 1)) with hε₁
+  have hε₁pos : 0 < ε₁ := by positivity
+  have hsum : Tendsto (fun n => ∑ s : Fin K, matsLaw P.M n {Ws | 64 * (η * Tco P L B κ s) + ε₁ ≤ Stab.ms (fun i =>
+      gvarsT P.mat P.tr (cX P n1) n K Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) n K Ws i s)})
+      atTop (𝓝 0) := by
+    simpa using tendsto_finsetSum (Finset.univ : Finset (Fin K)) fun s _ => gvar_approx L hL B hB H K s ε₁ hε₁pos
+  have hblk := cvp_block_real P d hD hdD hφ H K c f _ (pl_of_lip hf) (ε' / 2) (half_pos hε')
+  have hup := hsum.add hblk
+  rw [zero_add] at hup
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hup
+    (Eventually.of_forall fun n => zero_le) ?_
+  filter_upwards [H.lower1, H.lower2, H.close, eventually_gt_atTop 0] with w h1 h2 h3 hw
+  refine (measure_mono (t := (⋃ s : Fin K, {Ws | 64 * (η * Tco P L B κ s) + ε₁ ≤ Stab.ms (fun i =>
+      gvarsT P.mat P.tr (cX P n1) w K Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s)})
+      ∪ {Ws | ε' / 2 ≤ |cAvg P (blkSize P d μ w) (cRestrict P (blkSize P d μ w) (H.le2w w) Ws) K c f - ℓ|})
+    fun Ws (hWs : _ ≤ _) => ?_).trans ((measure_union_le _ _).trans (add_le_add (measure_iUnion_fintype_le _ _) le_rfl))
+  by_contra hcon
+  simp only [Set.mem_union, Set.mem_iUnion, Set.mem_ofPred_eq, not_or, not_exists, not_le] at hcon
+  obtain ⟨hcol, hblk2⟩ := hcon
+  have hS : (∑ s : Fin K, Stab.ms (fun i => gvarsT P.mat P.tr (cX P n1) w K Ws i s
+      - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s)) ≤ x0 + K * ε₁ := by
+    have := Finset.sum_le_sum fun s (_ : s ∈ Finset.univ) => (hcol s).le
+    rw [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at this
+    exact this
+  have hKε : (K : ℝ) * ε₁ < δ := by
+    rw [hε₁]
+    have : (0 : ℝ) < K + 1 := by positivity
+    rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
+    nlinarith [Nat.cast_nonneg (α := ℝ) K]
+  have hg := hδ' (x := x0 + K * ε₁) (by
+    rw [Real.dist_eq]
+    simpa [abs_of_nonneg (mul_nonneg (Nat.cast_nonneg K) hε₁pos.le)] using hKε)
+  rw [Real.dist_eq] at hg
+  have hgS : (Lf : ℝ) * Real.sqrt ((∑ s : Fin K, Stab.ms (fun i => gvarsT P.mat P.tr (cX P n1) w K Ws i s
+      - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s)) / κ)
+      ≤ (Lf : ℝ) * Real.sqrt ((x0 + K * ε₁) / κ) :=
+    mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (div_le_div_of_nonneg_right hS hκ.le)) Lf.2
+  have hdet := cAvg_close_det H c f (Bf := Bf) (Lf := (Lf : ℝ)) hBf Lf.2 hfb (lip_abs hf) hw h1 h2 h3 Ws
+  have hg2 := (abs_lt.1 hg).2
+  have hz : |cAvg P (n1 w) (cRestrict P (n1 w) (H.le1w w) Ws) K c f
+      - cAvg P (blkSize P d μ w) (cRestrict P (blkSize P d μ w) (H.le2w w) Ws) K c f| < 3 * Bf * η / κ
+        + (Lf : ℝ) * Real.sqrt (x0 / κ) + ε' / 4 := by linarith
+  have htri := abs_sub_le (cAvg P (n1 w) (cRestrict P (n1 w) (H.le1w w) Ws) K c f)
+    (cAvg P (blkSize P d μ w) (cRestrict P (blkSize P d μ w) (H.le2w w) Ws) K c f) ℓ
+  linarith
 
 end Quant
 
