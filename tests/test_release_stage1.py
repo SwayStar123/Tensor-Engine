@@ -167,6 +167,6 @@ def test_coord_gates_unmeasurable_conformance(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["coord", *args])
     code = coord.main()
     result = json.loads(out.read_text())
-    assert result["conformance_failures"] == ["unmeasurable: ValueError: delta keymask: non-finite or negative RMS"]
+    assert result["conformance_failures"] == ["ValueError: delta keymask: non-finite or negative RMS"]
     assert result["passed"] is False
     assert code == 1

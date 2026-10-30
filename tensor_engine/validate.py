@@ -255,10 +255,10 @@ def _slope_se(key: tuple[str, str], per_ratio: Sequence[Sequence[float]], x) -> 
     return math.sqrt(sum(wi ** 2 * scale * relative / len(v) for wi, v in zip(w, per_ratio)))
 
 
-def measure(*args, **kwargs):
-    """`measure_seeds` with each quantity aggregated over seeds (`_aggregate`): (derivation, rules,
-    {ratio: {(quantity, name): value}})."""
-    d, rules, per_seed = measure_seeds(*args, **kwargs)
+def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, **options):
+    """`measure_seeds` (``options`` are its keywords) with each quantity aggregated over seeds (`_aggregate`):
+    (derivation, rules, {ratio: {(quantity, name): value}})."""
+    d, rules, per_seed = measure_seeds(graph, optimizer, axis, ratios, base, base_depth, **options)
     return d, rules, {ratio: {key: _aggregate(key, v) for key, v in values.items()}
                       for ratio, values in per_seed.items()}
 
@@ -374,6 +374,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
+    # the other reading reuses the derivation's `assumptions.propagation` fixed point unchanged (as solve.py, damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         grads = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
                           d.evaluated_factors)
@@ -420,7 +421,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
 
 class _ModuleRecorder(torch.fx.Interpreter):
     """Execute the user's FX graph, retaining every node's value. Nodes at ``reference_positions`` execute their reference
-    path (forward and backward; `fused_reference`), proved equal to the fused op in float64 at each pass, and their
+    path (forward and backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their
     intermediates are retained under ``(node, role)``."""
 
     def __init__(self, model, stacks, reference_positions=frozenset()):
@@ -445,7 +446,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run
         args, kwargs = self.fetch_args_kwargs_from_env(node)
-        self.prove_reference(node, run, args, kwargs)
+        self.check_reference(node, run, args, kwargs)
         value, internals = run(*args, **kwargs)
         for role, x in internals.items():
             if x.requires_grad:
@@ -453,8 +454,9 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.values[node.name, role] = x
         return value
 
-    def prove_reference(self, node, run, args, kwargs):
-        """The reference and the fused op agree in value and in one vector-Jacobian product, on float64 copies."""
+    def check_reference(self, node, run, args, kwargs):
+        """Check the reference equals the fused op in value and in one random-cotangent vector-Jacobian product, on
+        float64 copies."""
         leaves = []
 
         def double(x):
@@ -646,11 +648,11 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
     (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
-    reference path (`fused_reference`): the measured passes execute it, forward and backward, proved equal to the fused
-    op in float64 at each pass. Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA
-    with dropout, nn.MultiheadAttention's scores) fail explicitly, or with ``allow_unobservable`` are listed in the
-    result's ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the
-    random parameters.
+    reference path (`fused_reference`): the measured passes execute it, forward and backward, checked equal to the fused
+    op in float64 at each pass (value and one random-cotangent vector-Jacobian product). Quantities neither an FX node
+    nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
+    explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
+    always fails. ``init_law``: how `Traced.init_` draws the random parameters.
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
