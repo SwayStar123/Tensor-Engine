@@ -183,7 +183,7 @@ lemma close_mul_bdd {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') {B 
   have hP : ToZero P := by
     refine toZero_of_sq_le (W := fun n Ws => ms (fun i => Y n Ws i - Y' n Ws i)
       * (4 * B ^ 2 * ((∑ i, X' n Ws i ^ 4) / n))) ?_ fun n Ws => ?_
-    · refine toZero_of_le_mul hdY (bddInProb_const_mul (a := 4 * B ^ 2) h4 (by positivity)) fun n Ws => ?_
+    · refine toZero_of_le_mul hdY (Tight.const_mul (a := 4 * B ^ 2) h4 (by positivity)) fun n Ws => ?_
       have hA : 0 ≤ (∑ i, X' n Ws i ^ 4) / n :=
         div_nonneg (sum_nonneg fun i _ => by positivity) (Nat.cast_nonneg n)
       rw [abs_mul, abs_of_nonneg (by positivity : (0 : ℝ) ≤ 4 * B ^ 2 * ((∑ i, X' n Ws i ^ 4) / n))]
@@ -215,7 +215,7 @@ lemma close_smul {α α' : RV M} (hα : ToZero fun n Ws => α n Ws - α' n Ws)
   have hd : BddInProb (M := M) fun n Ws => |α n Ws - α' n Ws| :=
     bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero, abs_abs]) hα ε hε
   have hZ1 : BddInProb (M := M) fun n Ws => 2 * (|α' n Ws| + |α n Ws - α' n Ws|) ^ 2 :=
-    bddInProb_const_mul (bddInProb_pow (bddInProb_add hα' hd) (fun n Ws => by positivity) 2) (by norm_num)
+    Tight.const_mul (Tight.pow (Tight.add hα' hd) (fun n Ws => by positivity) 2) (by norm_num)
   have hT1 : ToZero (M := M) fun n Ws => 2 * α n Ws ^ 2 * ms (fun i => X n Ws i - X' n Ws i) := by
     refine toZero_of_le_mul hdX hZ1 fun n Ws => ?_
     have h0 := ms_nonneg (fun i => X n Ws i - X' n Ws i)
@@ -227,8 +227,7 @@ lemma close_smul {α α' : RV M} (hα : ToZero fun n Ws => α n Ws - α' n Ws)
       simpa using this
     nlinarith
   have hT2 : ToZero (M := M) fun n Ws => 2 * (α n Ws - α' n Ws) ^ 2 * ms (X' n Ws) := by
-    refine toZero_of_le_mul hα (bddInProb_const_mul (bddInProb_mul hd hX' (fun n Ws => abs_nonneg _)
-      (fun n Ws => ms_nonneg _)) (by norm_num : (0 : ℝ) ≤ 2)) fun n Ws => ?_
+    refine toZero_of_le_mul hα (Tight.const_mul (Tight.mul hd hX' fun n Ws => ms_nonneg _) (by norm_num : (0 : ℝ) ≤ 2)) fun n Ws => ?_
     have h0 := ms_nonneg (X' n Ws)
     rw [abs_of_nonneg (by positivity), sq, ← abs_mul_abs_self (α n Ws - α' n Ws)]
     nlinarith [abs_nonneg (α n Ws - α' n Ws)]

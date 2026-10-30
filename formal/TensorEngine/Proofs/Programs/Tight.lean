@@ -1,19 +1,18 @@
 /- Bounded in probability under a measure family (`Tight`): its algebra (sums, products, powers, domination, tail
    bounds). `Stab.BddInProb` is `Tight` for `matsLaw`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Stability.Basic
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
 noncomputable section
 
-namespace TensorEngine.Programs.StableDeg
+namespace TensorEngine.Programs
 
 section Tight
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
-/-- Bounded in probability under the family μ (`Stab.BddInProb` is `Tight` for `matsLaw`). -/
+/-- Bounded in probability under the family μ. -/
 def Tight (μ : ∀ n, Measure (Ω n)) (Y : ∀ n, Ω n → ℝ) : Prop :=
   ∀ δ : ENNReal, 0 < δ → ∃ B : ℝ, ∀ᶠ n in atTop, μ n {ω | B < Y n ω} ≤ δ
 
@@ -26,6 +25,17 @@ lemma Tight.mono {Y Y' : ∀ n, Ω n → ℝ} (h : ∀ᶠ n in atTop, ∀ ω, Y 
   exact (measure_mono fun ω (hω : B < Y n ω) => hω.trans_le (hn ω)).trans hB'
 
 lemma tight_const (a : ℝ) : Tight μ fun _ _ => a := fun δ _ => ⟨a, Eventually.of_forall fun n => by simp⟩
+
+lemma Tight.const_mul {Y : ∀ n, Ω n → ℝ} (hY : Tight μ Y) {a : ℝ} (ha : 0 ≤ a) :
+    Tight μ fun n ω => a * Y n ω := by
+  intro δ hδ
+  obtain ⟨B, hB⟩ := hY δ hδ
+  refine ⟨a * |B|, hB.mono fun n hn => (measure_mono fun ω (hω : a * |B| < a * Y n ω) => ?_).trans hn⟩
+  show B < Y n ω
+  by_contra hc
+  push Not at hc
+  have : a * Y n ω ≤ a * |B| := mul_le_mul_of_nonneg_left (hc.trans (le_abs_self B)) ha
+  linarith
 
 lemma Tight.add {Y Z : ∀ n, Ω n → ℝ} (hY : Tight μ Y) (hZ : Tight μ Z) :
     Tight μ fun n ω => Y n ω + Z n ω := by
@@ -91,7 +101,4 @@ lemma tight_of_tail {Y : ∀ n, Ω n → ℝ}
 
 end Tight
 
-lemma bddInProb_iff_tight {M : ℕ} {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} :
-    Stab.BddInProb Y ↔ Tight (fun n => matsLaw M n) Y := Iff.rfl
-
-end TensorEngine.Programs.StableDeg
+end TensorEngine.Programs

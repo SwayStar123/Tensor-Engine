@@ -41,16 +41,22 @@ lemma bddInProb_of_tendsto {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (c : �
   left
   linarith
 
+/-- The m-th power of the sup norm is at most the sum of the m-th powers of the coordinates. -/
+lemma norm_pow_le_sum {K : ℕ} (v : Fin K → ℝ) {m : ℕ} (hm : m ≠ 0) : ‖v‖ ^ m ≤ ∑ s, |v s| ^ m := by
+  rcases isEmpty_or_nonempty (Fin K) with h | h
+  · have : v = 0 := Subsingleton.elim _ _
+    subst this
+    simp [hm]
+  obtain ⟨s0, -, hs0⟩ := exists_max_image univ (fun s => |v s|) univ_nonempty
+  have h1 : ‖v‖ ≤ |v s0| := (pi_norm_le_iff_of_nonneg (abs_nonneg _)).2 fun s => by
+    rw [Real.norm_eq_abs]
+    exact hs0 s (mem_univ s)
+  exact (pow_le_pow_left₀ (norm_nonneg _) h1 m).trans
+    (single_le_sum (f := fun s => |v s| ^ m) (fun s _ => by positivity) (mem_univ s0))
+
 /-- The squared sup norm is at most the sum of squares. -/
 lemma norm_sq_le_sum_sq {K : ℕ} (v : Fin K → ℝ) : ‖v‖ ^ 2 ≤ ∑ s, v s ^ 2 := by
-  have h0 : 0 ≤ ∑ s, v s ^ 2 := sum_nonneg fun _ _ => sq_nonneg _
-  have hn : ‖v‖ ≤ Real.sqrt (∑ s, v s ^ 2) := by
-    rw [pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)]
-    intro s
-    rw [Real.norm_eq_abs]
-    exact Real.abs_le_sqrt (single_le_sum (f := fun s => v s ^ 2) (fun _ _ => sq_nonneg _) (mem_univ s))
-  calc ‖v‖ ^ 2 ≤ Real.sqrt (∑ s, v s ^ 2) ^ 2 := pow_le_pow_left₀ (norm_nonneg _) hn 2
-    _ = ∑ s, v s ^ 2 := Real.sq_sqrt h0
+  simpa only [sq_abs] using norm_pow_le_sum v two_ne_zero
 
 /-- The deterministic estimate behind `avg_transfer`: with S = (1/n) Σ ‖g_i‖² and Δ = Σ_s ms(g_s − g'_s),
     ((1/n) Σ f(g'_i) − (1/n) Σ f(g_i))² ≤ L² · 3 (1 + 4 S + Δ) · Δ. -/

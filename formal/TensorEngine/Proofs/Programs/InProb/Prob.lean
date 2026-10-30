@@ -95,57 +95,6 @@ lemma msToZero_iff {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} :
 
 /-! ### Bounded in probability -/
 
-lemma bddInProb_of_le {Z Z' : RV M} (h : ∀ n Ws, Z n Ws ≤ Z' n Ws) (hZ' : BddInProb Z') : BddInProb Z := by
-  intro δ hδ
-  obtain ⟨B, hB⟩ := hZ' δ hδ
-  exact ⟨B, hB.mono fun n hn => (measure_mono fun Ws (hw : B < Z n Ws) => hw.trans_le (h n Ws)).trans hn⟩
-
-lemma bddInProb_const (a : ℝ) : BddInProb (M := M) fun _ _ => a := by
-  intro δ hδ
-  exact ⟨a, Eventually.of_forall fun n => by simp⟩
-
-lemma bddInProb_add {Z Z' : RV M} (hZ : BddInProb Z) (hZ' : BddInProb Z') :
-    BddInProb fun n Ws => Z n Ws + Z' n Ws := by
-  intro δ hδ
-  obtain ⟨B, hB⟩ := hZ (δ / 2) (ENNReal.half_pos hδ.ne')
-  obtain ⟨B', hB'⟩ := hZ' (δ / 2) (ENNReal.half_pos hδ.ne')
-  refine ⟨B + B', ?_⟩
-  filter_upwards [hB, hB'] with n h1 h2
-  refine (measure_mono (t := {Ws | B < Z n Ws} ∪ {Ws | B' < Z' n Ws}) ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
-  intro Ws hw
-  have hw' : B + B' < Z n Ws + Z' n Ws := hw
-  by_contra hc
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc
-  linarith [hc.1, hc.2]
-
-lemma bddInProb_const_mul {Z : RV M} (hZ : BddInProb Z) {a : ℝ} (ha : 0 ≤ a) :
-    BddInProb fun n Ws => a * Z n Ws := by
-  intro δ hδ
-  obtain ⟨B, hB⟩ := hZ δ hδ
-  refine ⟨a * |B|, hB.mono fun n hn => (measure_mono fun Ws (hw : a * |B| < a * Z n Ws) => ?_).trans hn⟩
-  show B < Z n Ws
-  by_contra hc
-  push_neg at hc
-  have : a * Z n Ws ≤ a * |B| := mul_le_mul_of_nonneg_left (hc.trans (le_abs_self B)) ha
-  linarith
-
-lemma bddInProb_mul {Z Z' : RV M} (hZ : BddInProb Z) (hZ' : BddInProb Z') (h0 : ∀ n Ws, 0 ≤ Z n Ws)
-    (h0' : ∀ n Ws, 0 ≤ Z' n Ws) : BddInProb fun n Ws => Z n Ws * Z' n Ws := by
-  intro δ hδ
-  obtain ⟨B, hB⟩ := hZ (δ / 2) (ENNReal.half_pos hδ.ne')
-  obtain ⟨B', hB'⟩ := hZ' (δ / 2) (ENNReal.half_pos hδ.ne')
-  refine ⟨|B| * |B'|, ?_⟩
-  filter_upwards [hB, hB'] with n h1 h2
-  refine (measure_mono (t := {Ws | B < Z n Ws} ∪ {Ws | B' < Z' n Ws}) ?_).trans
-    ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
-  intro Ws hw
-  have hw' : |B| * |B'| < Z n Ws * Z' n Ws := hw
-  by_contra hc
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt] at hc
-  have := mul_le_mul (hc.1.trans (le_abs_self B)) (hc.2.trans (le_abs_self B')) (h0' n Ws) (abs_nonneg B)
-  linarith
-
 lemma toZero_sum {ι : Type*} (S : Finset ι) {Y : ι → RV M} (h : ∀ i ∈ S, ToZero (Y i)) :
     ToZero fun n Ws => ∑ i ∈ S, Y i n Ws := by
   classical
@@ -154,17 +103,6 @@ lemma toZero_sum {ι : Type*} (S : Finset ι) {Y : ι → RV M} (h : ∀ i ∈ S
   | insert j S hj ih =>
       simp_rw [Finset.sum_insert hj]
       exact toZero_add (h j (mem_insert_self j S)) (ih fun i hi => h i (mem_insert_of_mem hi))
-
-lemma bddInProb_pow {Z : RV M} (hZ : BddInProb Z) (h0 : ∀ n Ws, 0 ≤ Z n Ws) (p : ℕ) :
-    BddInProb fun n Ws => Z n Ws ^ p := by
-  intro δ hδ
-  obtain ⟨B, hB⟩ := hZ δ hδ
-  refine ⟨|B| ^ p, hB.mono fun n hn => (measure_mono fun Ws (hw : |B| ^ p < Z n Ws ^ p) => ?_).trans hn⟩
-  show B < Z n Ws
-  by_contra hc
-  push Not at hc
-  have := pow_le_pow_left₀ (h0 n Ws) (hc.trans (le_abs_self B)) p
-  linarith
 
 /-- Convergence in probability to a constant c: Y − c → 0. -/
 def ToConst (Y : RV M) (c : ℝ) : Prop := ToZero fun n Ws => Y n Ws - c

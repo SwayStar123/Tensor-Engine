@@ -5,6 +5,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Stability.Defs
+import TensorEngine.Proofs.Programs.Tight
 
 open MeasureTheory ProbabilityTheory Filter Finset
 
@@ -96,9 +97,8 @@ lemma ms_op_sub_le (b : Bool) {n : ℕ} (W : Fin n → Fin n → ℝ) (x x' : Fi
 def MsApprox (η : ℝ) (V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ) : Prop :=
   ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | η + ε ≤ ms (V n Ws)}) atTop (nhds 0)
 
-/-- A width-indexed random real is bounded in probability (tight). -/
-def BddInProb (Y : (n : ℕ) → (Idx M n → ℝ) → ℝ) : Prop :=
-  ∀ δ : ENNReal, 0 < δ → ∃ B : ℝ, ∀ᶠ n in atTop, matsLaw M n {Ws | B < Y n Ws} ≤ δ
+/-- A width-indexed random real is bounded in probability under `matsLaw`. -/
+abbrev BddInProb (Y : (n : ℕ) → (Idx M n → ℝ) → ℝ) : Prop := Tight (fun n => matsLaw M n) Y
 
 /-- Squeeze: a bad set inside the union of two vanishing bad sets vanishes. -/
 lemma tendsto_measure_zero_of_subset {S A B : (n : ℕ) → Set (Idx M n → ℝ)}

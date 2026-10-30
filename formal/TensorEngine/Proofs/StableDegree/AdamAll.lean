@@ -250,7 +250,7 @@ lemma bdd_ip_fI (hc : Reg c) {t : ℕ} (ht : t ≤ T) :
     Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) => ip (GenX.xin (Xexec c) (aG c T Ws) (fI t))
       (GenX.xin (Xexec c) (aG c T Ws) (fI t)) := by
   obtain ⟨Bact, hB⟩ := hc.actB
-  refine InProb.bddInProb_of_le (Z' := fun _ _ => |Bact| ^ 2) (fun n Ws => ?_) (InProb.bddInProb_const _)
+  refine Tight.mono (Y' := fun _ _ => |Bact| ^ 2) (.of_forall fun n Ws => ?_) (tight_const _)
   rw [ip_self_eq_mom]
   refine mom_le_pow 2 (abs_nonneg Bact) fun j => ?_
   rw [xin_fI Ws ht]
@@ -318,9 +318,9 @@ theorem mom_h2_bdd (hc : Reg c) {t : ℕ} (ht : t ≤ T)
   have hB' : 0 ≤ (t : ℝ) * B * |Bact| := by positivity
   have hy : ∀ n (Ws : Idx (K T + 1) n → ℝ) i, |aZ c T Ws i (3 * t)| ≤ t * B * |Bact| := fun n Ws i =>
     abs_aZ_fwd_le hB (fun x => (hBact x).trans (le_abs_self _)) Ws i ht
-  refine InProb.bddInProb_of_le (Z' := fun n Ws => 2 ^ (2 * r) * (mom (2 * r) (fun i => aG c T Ws i ⟨fI t, fI_lt_K ht⟩)
-    + (|c.η| * (t * B * |Bact|)) ^ (2 * r))) (fun n Ws => ?_)
-    (InProb.bddInProb_const_mul (InProb.bddInProb_add hg (InProb.bddInProb_const _)) (by positivity))
+  refine Tight.mono (Y' := fun n Ws => 2 ^ (2 * r) * (mom (2 * r) (fun i => aG c T Ws i ⟨fI t, fI_lt_K ht⟩)
+    + (|c.η| * (t * B * |Bact|)) ^ (2 * r))) (.of_forall fun n Ws => ?_)
+    (Tight.const_mul (Tight.add hg (tight_const _)) (by positivity))
   have e : (fun i => netQ c T Ws 2 t i) = (fun i => aG c T Ws i ⟨fI t, fI_lt_K ht⟩) - c.η • fun i => aZ c T Ws i (3 * t) := by
     funext i
     rw [netQ_eq Ws ht 2 i]
@@ -355,12 +355,12 @@ theorem mom_sel_bdd (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel 
     · exact mom_netQ_bdd hc hk (hsel d) (by omega)
   have hs : Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) =>
       ∑ d, mom (2 * (q + 1)) fun i => netQ c T Ws (sel d).1 (sel d).2 i :=
-    bddInProb_iff_tight.2 (Tight.sum _ fun d _ => bddInProb_iff_tight.1 (hd d))
-  refine InProb.bddInProb_of_le (fun n Ws => ?_) hs
+    Tight.sum _ fun d _ => hd d
+  refine Tight.mono (.of_forall fun n Ws => ?_) hs
   unfold mom
   rw [← Finset.sum_div, Finset.sum_comm]
   gcongr with i
-  exact norm_pow_le_sum _ (by omega)
+  exact Stab.norm_pow_le_sum _ (by omega)
 
 
 /-- **The executed Adam network, every degree.** Under `Reg c`, if the limit pivots of the transposed uses of W

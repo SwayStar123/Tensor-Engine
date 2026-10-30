@@ -7,7 +7,6 @@
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.StableDegree.Moments.Det
-import TensorEngine.Proofs.StableDegree.Moments.Tight
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -24,7 +23,6 @@ theorem gsDir_mom_bdd {M N : ℕ} {x : ∀ n, (Idx M n → ℝ) → ℕ → Fin 
       Stab.BddInProb (fun n Ws => ip (x n Ws u) (x n Ws u)))
     (hpiv : ∀ u ≤ t, cl u = cl t → Stab.BddInProb fun n Ws => (gsNrm cl (x n Ws) u)⁻¹) :
     Stab.BddInProb fun n Ws => mom (2 * r) (gsDir cl (x n Ws) t) := by
-  refine bddInProb_iff_tight.2 ?_
   rcases Nat.eq_zero_or_pos r with rfl | hr
   · exact (tight_const 1).mono (Eventually.of_forall fun n Ws => mom_zero_exp_le _)
   revert hin hpiv
@@ -37,7 +35,7 @@ theorem gsDir_mom_bdd {M N : ℕ} {x : ∀ n, (Idx M n → ℝ) → ℕ → Fin 
     by_cases hm : cl s = cl t
     · simp only [hm, ite_true]
       have hst : s < t := mem_range.1 hs
-      exact ((bddInProb_iff_tight.1 (hin t le_rfl rfl).2).pow (fun n Ws => ip_self_nonneg _) r).mul
+      exact ((hin t le_rfl rfl).2.pow (fun n Ws => ip_self_nonneg _) r).mul
         (ih s hst (fun u hu hu' => hin u (hu.trans hst.le) (hu'.trans hm))
           (fun u hu hu' => hpiv u (hu.trans hst.le) (hu'.trans hm))) (fun n Ws => mom_nonneg _ _)
     · simp only [hm, ite_false]
@@ -49,9 +47,9 @@ theorem gsDir_mom_bdd {M N : ℕ} {x : ∀ n, (Idx M n → ℝ) → ℕ → Fin 
       · exact mul_nonneg (pow_nonneg (ip_self_nonneg _) _) (mom_nonneg _ _)
       · exact le_rfl)
   refine Tight.mono (Eventually.of_forall fun n Ws => mom_gsDir_le cl (x n Ws) t hr)
-    (((bddInProb_iff_tight.1 (hpiv t le_rfl rfl)).pow
+    (((hpiv t le_rfl rfl).pow
       (fun n Ws => inv_nonneg.2 (Real.sqrt_nonneg _)) (2 * r)).mul
-      ((tight_const (((t : ℝ) + 1) ^ (2 * r))).mul ((bddInProb_iff_tight.1 (hin t le_rfl rfl).1).add hsum)
+      ((tight_const (((t : ℝ) + 1) ^ (2 * r))).mul ((hin t le_rfl rfl).1.add hsum)
         hnn)
       fun n Ws => mul_nonneg (by positivity) (hnn n Ws))
 
@@ -353,7 +351,6 @@ theorem gvar_mom_bdd {K k : ℕ} (hk : k < K) (r : ℕ)
     (hdir : ∀ t < k, cls mat tr t = oppClass mat tr k → Stab.BddInProb fun n Ws =>
       mom (2 * r) (gsDir (cls mat tr) (GenX.xin X (GenX.gvarsT mat tr X n K Ws)) t)) :
     Stab.BddInProb fun n Ws => mom (2 * r) fun i => GenX.gvarsT mat tr X n K Ws i ⟨k, hk⟩ := by
-  refine bddInProb_iff_tight.2 ?_
   rcases Nat.eq_zero_or_pos r with rfl | hr
   · exact (tight_const 1).mono (Eventually.of_forall fun n Ws => mom_zero_exp_le _)
   have hk1 : k + 1 ≤ K := hk
@@ -364,14 +361,14 @@ theorem gvar_mom_bdd {K k : ℕ} (hk : k < K) (r : ℕ)
       ip (GenX.xin X (GenX.resGen mat tr X (k + 1) E) k) (GenX.xin X (GenX.resGen mat tr X (k + 1) E) k) := by
     refine (tight_gvarsT_iff mat tr hX (f := fun n G => ip (GenX.xin X G k) (GenX.xin X G k))
       (fun n => measurable_ip (hmx k n) (hmx k n))).1 ?_
-    refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (bddInProb_iff_tight.1 hx)
+    refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) hx
     simp only [GenX.xin_gvarsT_stage mat tr X (Nat.le_succ k) hk1 Ws]
   have hdE : ∀ t < k, cls mat tr t = oppClass mat tr k → Tight (fun n => Limits.weightLaw n (k + 1)) fun n E =>
       mom (2 * r) (gsDir (cls mat tr) (GenX.xin X (GenX.resGen mat tr X (k + 1) E)) t) := by
     intro t ht hc
     refine (tight_gvarsT_iff mat tr hX (f := fun n G => mom (2 * r) (gsDir (cls mat tr) (GenX.xin X G) t))
       (fun n => measurable_mom _ (measurable_gsDir (cls mat tr) (hmx · n) t))).1 ?_
-    refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (bddInProb_iff_tight.1 (hdir t ht hc))
+    refine Tight.mono (Eventually.of_forall fun n Ws => le_of_eq ?_) (hdir t ht hc)
     rw [(gs_congr (cls mat tr) (x := GenX.xin X (GenX.gvarsT mat tr X n K Ws))
       (x' := GenX.xin X (GenX.gvarsT mat tr X n (k + 1) Ws)) t fun a ha =>
         GenX.xin_gvarsT_stage mat tr X (by omega) hk1 Ws).1]
@@ -384,7 +381,8 @@ theorem gvar_mom_bdd {K k : ℕ} (hk : k < K) (r : ℕ)
     congr 1
     funext i
     exact congrFun (congrFun (GenX.gvarsT_restrictD mat tr X hk1 Ws) i) (Fin.last k)
-  rw [e1, tight_gvarsT_iff mat tr hX (f := fun n G => mom (2 * r) fun i => G i (Fin.last k)) hfm]
+  rw [e1]
+  refine (tight_gvarsT_iff mat tr hX (f := fun n G => mom (2 * r) fun i => G i (Fin.last k)) hfm).2 ?_
   -- the deterministic bound and its tight right-hand side
   have hans : ∀ s ≤ k, Tight (fun n => Limits.weightLaw n (k + 1)) fun _ E =>
       mom (2 * r) (GenX.colOf (GenX.ansS mat tr X (k + 1) E) s) :=

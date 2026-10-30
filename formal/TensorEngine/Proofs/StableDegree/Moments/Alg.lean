@@ -154,19 +154,6 @@ lemma mom_sub_le (a b : Fin n → ℝ) {r : ℕ} (hr : 1 ≤ r) :
         rw [← mul_sum, sum_add_distrib]
         ring
 
-/-- The 2r-th power of the sup norm of a vector is at most the sum of the 2r-th powers of its coordinates. -/
-lemma norm_pow_le_sum {D : ℕ} (v : Fin D → ℝ) {m : ℕ} (hm : m ≠ 0) : ‖v‖ ^ m ≤ ∑ d, |v d| ^ m := by
-  rcases isEmpty_or_nonempty (Fin D) with h | h
-  · have : v = 0 := Subsingleton.elim _ _
-    subst this
-    simp [hm]
-  obtain ⟨d0, -, hd0⟩ := exists_max_image univ (fun d => |v d|) univ_nonempty
-  have h1 : ‖v‖ ≤ |v d0| := (pi_norm_le_iff_of_nonneg (abs_nonneg _)).2 fun d => by
-    rw [Real.norm_eq_abs]
-    exact hd0 d (mem_univ d)
-  exact (pow_le_pow_left₀ (norm_nonneg _) h1 m).trans
-    (single_le_sum (f := fun d => |v d| ^ m) (fun d _ => by positivity) (mem_univ d0))
-
 end Generic
 
 end TensorEngine.Programs.StableDeg
