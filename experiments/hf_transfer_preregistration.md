@@ -123,3 +123,10 @@ The **proxy** is d 128, L 2 (shared by both sweeps). The **targets** are d 512, 
   the plan at 10+ h. Resized: 400 steps (was 500), Llama val / test 512 windows (was 1024), ViT val 2500 and test a
   fixed 2500 of CIFAR-10 test (was 5000 / 10000). The projection is still about 7.5 h, so both budget drops apply:
   μP runs seed 1 only, and SP- / μP-transfer use 1 seed. Engine and tuned SP keep 3 seeds; nothing gated changes.
+- During the first sweep (code unchanged; it was in place before the first run), from the code review:
+  - The shape rule calls a token-embedding table (an `nn.Embedding`) input, not output: its shape alone cannot tell
+    it from a readout, and TP5 App. B makes the word embedding an input weight (tp5.md:118). Tensors with more than
+    two dims whose only width-scaled dim is trailing (`pos_embed`, `cls_token`) are vector-like, so input.
+  - Weight decay differs by arm, as specified: SP and μP decay every ≥2-D tensor (including `pos_embed` and
+    `cls_token`) and no 1-D one; the engine decays per its rules, which include norm gains and biases. A stated
+    confound, not changed.
