@@ -147,8 +147,8 @@ BALANCED_DIAGONAL = Claim(
 
 BALANCED_RANK_ONE_SIGN = Claim(
     name="balanced_rank_one_sign",
-    used_by=("update_norms.Balanced.structure (a rank-one gradient: the balanced step is a sign outer product, an "
-             "aligned rank-one update acting coherently on the example's input)"),
+    used_by=("update_norms.Balanced.structure / cap / assumes / first_step (a rank-one gradient: the balanced step is "
+             "a sign outer product, an aligned rank-one update acting coherently on the example's input)"),
     statement=("On a rank-one gradient G = a b^T (a in R^m, b in R^n, any signs or zeros): the row normalisation is "
                "exactly sign(a) (b / |b|)^T; after K = 2k + 3 >= 3 alternating normalisations (row first and last) "
                "the result is exactly sign(a) sign(b)^T / sqrt(n_b), n_b = #{j : b_j != 0} = sum_j sign(b_j)^2, and "

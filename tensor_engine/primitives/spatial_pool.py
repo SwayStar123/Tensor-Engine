@@ -114,7 +114,7 @@ class SpatialPool(Reshape):
     rule_set = rulelang.identity("spatial_pool")
 
     def invariance(self, op, out, copies):
-        return [passes(out)]
+        return [passes(out)], ()
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]

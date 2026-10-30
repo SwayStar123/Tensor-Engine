@@ -103,6 +103,7 @@ class Capture:
     persistence: Obligation
     depth: Obligation | None          # None: not in a block repeated along a growing depth
     law_stated: tuple[Stated, ...] = ()
+    null_stated: tuple[Stated, ...] = ()    # what the position null rests on (`onset.Invariances`)
 
     @property
     def obligations(self) -> tuple[tuple[str, Obligation], ...]:
@@ -113,7 +114,7 @@ class Capture:
     @property
     def stated(self) -> tuple[Stated, ...]:
         return tuple(dict.fromkeys(
-            (*self.law_stated, *(s for _, part in self.obligations
+            (*self.law_stated, *self.null_stated, *(s for _, part in self.obligations
               if part.outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) for s in part.stated))))
 
 
@@ -328,7 +329,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     trained = {t: d.trained(t) for t in graph.tensors}
     law_stated = {}
     laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
-    kinds, _, _ = invariances(graph)
+    found = invariances(graph)
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
     out = {}
@@ -344,7 +345,8 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                            [trained[op.inputs[0].name] for op in uses])
         law = join(*(term[0] for term in leading))
         premises = tuple(dict.fromkeys(s for _, stated in leading for s in stated))
-        null = all(kinds[op.output.name] & {ANY, POSITION} for op in uses)
+        null = all(found.kinds[op.output.name] & {ANY, POSITION} for op in uses)
+        null_stated = tuple(dict.fromkeys(s for op in uses for s in found.rests_on[op.output.name])) if null else ()
         drifts = {_drift(d, op.inputs[0].name, axes) for op in uses}
         drift = next(k for k in ("order-one", "vanishing", "none") if k in drifts)
         g = geometry[name]
@@ -382,5 +384,5 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                                      (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY))
         out[name] = Capture(
             law, null, updates[name], own, population, persistence,
-            depth_obligation, premises)
+            depth_obligation, premises, null_stated)
     return out

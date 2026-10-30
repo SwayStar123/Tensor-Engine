@@ -15,9 +15,10 @@ import torch
 
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
-from tensor_engine.liveness import executed, liveness
+from tensor_engine.liveness import Cut, executed, liveness
 from tensor_engine.model_zoo import models
 from tensor_engine.primitives import KINDS, conformance_cases
+from tensor_engine.primitives.softmax import UNMASKED_SHIFT_INVARIANCE
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -404,3 +405,16 @@ def test_liveness_states_its_loss_convention_unless_roots_are_given():
     assert liveness(model, inputs=inputs).assumes == (LOSS_READS_ALL,)
     roots = {model.graph.loss_inputs[0].name: True}
     assert liveness(model, inputs=inputs, roots=roots).assumes == ()
+
+
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_invariance_cut_carries_what_the_invariance_rests_on(mask):
+    """A score shift the same along the keys is invisible to the softmax (its gradient cancels, checked): proved for the
+    causal mask, stated for an unmasked one, which the invariant reason then carries."""
+    graph = Graph()
+    features, heads, head_dim = graph.dim("features"), graph.dim("heads", width=1), graph.dim("head_dim")
+    hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
+    graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
+    stated = (UNMASKED_SHIFT_INVARIANCE,) if mask == "none" else ()
+    assert check(graph).reasons == {"score_shift__0": (Cut("invariant", stated=stated),)}

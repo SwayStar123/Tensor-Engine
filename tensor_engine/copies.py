@@ -190,6 +190,7 @@ class Symmetry:
     deviations: dict
     relative: dict
     invariance: dict[str, frozenset]
+    stated: tuple[Stated, ...]          # the unproved assumptions the invariances rest on (`onset.Invariances`)
 
     def axes(self, t: Tensor) -> frozenset[str]:
         return frozenset(f.axis for f in self.flows if t.name in f.tensors)

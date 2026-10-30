@@ -147,7 +147,7 @@ class Norm(Primitive):
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
-        return [passes(out) | {SCALE}] + [passes(out)] * (op.param is not None)
+        return [passes(out) | {SCALE}] + [passes(out)] * (op.param is not None), ()
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output

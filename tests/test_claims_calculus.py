@@ -266,17 +266,15 @@ def test_soap_rank_one_rotation_model():
 
 
 def test_rotated_rank_one_reads_its_proved_fact(monkeypatch):
-    """The rank-one two-sided reading (aligned, unit entries) is `rotated_rank_one`'s own-eigenbasis fact: without it
-    the rule falls back to the sign reading of the rotated fans."""
-    g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
+    """The rank-one two-sided step's aligned structure is `rotated_rank_one`'s own-eigenbasis fact: without it the rule
+    falls back to the sign structure."""
     rank_one, full = Rotated(True, True), Rotated(True, True, rank="full")
-    assert (rank_one.structure, rank_one.entry(g, fi, fo)) == (Structure.ALIGNED, -(fi + fo) / 2)
+    assert rank_one.structure is Structure.ALIGNED
     fact = "own_eigenbasis_sign_step_is_unit_rank_one"
     patch_claim(monkeypatch, calculus, "ROTATED_RANK_ONE",
                 dataclasses.replace(ROTATED_RANK_ONE, facts=ROTATED_RANK_ONE.facts - {fact}))
     assert rank_one.structure is Structure.SIGN
-    assert rank_one.entry(g, fi, fo) == -rank_one._rotated(fi, fo)
-    assert full.structure is Structure.FLAT                           # the full-rank reading is not this claim's
+    assert full.structure is Structure.FLAT                          # the full-rank reading is not this claim's
 
 
 def test_grafting_keeps_the_norm_of_the_first_transform():
@@ -379,7 +377,6 @@ def test_kronecker_comes_from_its_claims(monkeypatch):
 def test_rotated_and_grafted_come_from_their_claims(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
     _patch(monkeypatch, "SPECTRAL_ENTRY_SCALE", SPECTRAL_ENTRY_SCALE, sing=1, rank=1, fan_in=-1, fan_out=-1)
-    assert Rotated(True, True).entry(g, fi, fo) == -(fi + fo)           # r = 1 (ROTATED_RANK_ONE reading)
     assert Rotated(True, True, rank="full").entry(g, fi, fo) == fi.min(fo) - fi - fo
     monkeypatch.undo()
     _patch(monkeypatch, "GRAFT_NORM", GRAFT_NORM, norm_entry=2)
@@ -408,12 +405,14 @@ def _sides(t, fi, fo):
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
 def test_rotated_eps_is_the_rotated_damping_reading(g, fans):
     """`Rotated.eps` (rank one, any sides / spread / block) is the claim's reading: g + rotated_out/2 + rotated_in/2;
-    `Rotated.entry` off the two-sided spread-0 case is minus the collected norm (grad = 1)."""
+    `Rotated.entry` is minus the collected norm (grad = 1): two-sided at spread 0, the unit rank-one step's entries
+    (`rotated_rank_one`, the r = 1, sing = 1 case of `spectral_entry_scale`)."""
     fi, fo = fans
     for t in ROTATIONS:
         assert t.eps(g, fi, fo) == _scalar(ROTATED_DAMPING, grad=g, **_sides(t, fi, fo)), t
-        if not (t.left and t.right and t._spreads == (0, 0)):
-            assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
+        assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
+    unit = _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE, fan_in=fi, fan_out=fo)
+    assert Rotated(True, True).entry(g, fi, fo) == unit
 
 
 def test_executed_soap_first_step_damping():
@@ -454,6 +453,7 @@ def test_rotated_eps_comes_from_its_claim(monkeypatch):
     changed = _with_terms(ROTATED_DAMPING, _coefs(ROTATED_DAMPING, rotated_out=1, rotated_in=F(1, 4)))
     patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed)
     assert Rotated(True, True).eps(g, fi, fo) == g + fo + fi / 4
+    assert Rotated(True, True).entry(g, fi, fo) == -(fo + fi / 4)
     assert Rotated(True, False).eps(g, fi, fo) == g + fo
     assert Rotated(True, False).entry(g, fi, fo) == -fo
     assert Rotated(False, True, spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8

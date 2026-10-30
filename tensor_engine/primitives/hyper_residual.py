@@ -113,7 +113,7 @@ class HyperResidual(Primitive):
         operands = [passes(out)] * (len(op.inputs) + (op.param is not None))
         if op.attrs["defect"] is None and n in copies[0]:
             operands[1] = ALL
-        return operands
+        return operands, ()
 
     def capture_law(self, op, laws, scales):
         exponents = [scales[op.inputs[0].name],

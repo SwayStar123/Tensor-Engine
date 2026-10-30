@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import MUON, Assumptions, Graph, derive_for, parameterize
+from tensor_engine import MUON, Assumptions, Graph, derive_for, export_rules, parameterize
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
@@ -19,6 +19,7 @@ from tensor_engine.claims import capture as capture_claims
 from tensor_engine.claims.capture import KEY_POSITION_NULL, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
+from tensor_engine.primitives.softmax import UNMASKED_SHIFT_INVARIANCE
 from tensor_engine.primitives.route import route
 from tensor_engine.walk import momentum_filter
 from tests.patching import patch_claim
@@ -86,7 +87,6 @@ def test_rule_a_frame_capture():
 
 def test_momentum_ledger():
     """The executed momentum filter satisfies its frame-leakage ledger."""
-    from tensor_engine.claims.capture import LEDGER_BOUND
     transform = Orthogonal()
     mu = momentum_filter(transform)[2]
     assert LEDGER_BOUND.evaluate(mu=mu) == pytest.approx(18.05) and "μ ^ 2 / (1 - μ)" in LEDGER_BOUND.lean_identity
@@ -334,7 +334,6 @@ def test_mlp_down_law(act, glu, law):
         rules = parameterize(d, RANK_ONE)
         assert ORTHOGONAL_INPUT_CAPTURE in rules["W_down"].assumes
         assert rules["W_down"].lr == Mono()
-        from tensor_engine import export_rules
         exported = export_rules(d, rules, optimizer=RANK_ONE, base_sizes={"width": 32})
         contract = ORTHOGONAL_INPUT_CAPTURE.name
         assert contract in {item["name"] for item in exported["parameters"]["W_down"]["rests_on"]}
@@ -452,24 +451,27 @@ def _without_facts(claim, *facts):
 def test_key_position_null_reads_each_proved_fact(monkeypatch):
     """Each fact of `key_position_null` is a link of W_k's position null: dropping the softmax's or the contraction's
     removes it for the causal softmax; the unmasked softmax (which the claim does not cover) states its shift
-    invariance instead of reading the claim."""
-    from tensor_engine.primitives.softmax import UNMASKED_SHIFT_INVARIANCE
+    invariance instead of reading the claim, and W_k's certificate carries it."""
     causal = _block("gelu", False, rope=False, mean=True)
     unmasked = _block("gelu", False, rope=False, mean=True, mask="none")
-    assert derive_for(causal, RANK_ONE).capture["W_k"].position_null
-    assert UNMASKED_SHIFT_INVARIANCE not in derive_for(causal, RANK_ONE).stated
-    assert UNMASKED_SHIFT_INVARIANCE in derive_for(unmasked, RANK_ONE).stated
+    plain, stated = derive_for(causal, RANK_ONE), derive_for(unmasked, RANK_ONE)
+    assert plain.capture["W_k"].position_null and stated.capture["W_k"].position_null
+    assert UNMASKED_SHIFT_INVARIANCE not in plain.capture["W_k"].stated + plain.stated
+    assert UNMASKED_SHIFT_INVARIANCE in stated.capture["W_k"].stated
+    assert UNMASKED_SHIFT_INVARIANCE not in stated.capture["W_q"].stated      # no position null: nothing rests on it
     for fact in KEY_POSITION_NULL.facts:
-        monkeypatch.undo()
-        patch_claim(monkeypatch, capture_claims, "KEY_POSITION_NULL", _without_facts(KEY_POSITION_NULL, fact))
-        assert not derive_for(causal, RANK_ONE).capture["W_k"].position_null, fact
-        stated_only = fact == "causal_softmax_shift_invariant"     # the unmasked softmax does not read it
-        assert derive_for(unmasked, RANK_ONE).capture["W_k"].position_null is stated_only, fact
+        with monkeypatch.context() as patch:
+            patch_claim(patch, capture_claims, "KEY_POSITION_NULL", _without_facts(KEY_POSITION_NULL, fact))
+            assert not derive_for(causal, RANK_ONE).capture["W_k"].position_null, fact
+            stated_only = fact == "causal_softmax_shift_invariant"     # the unmasked softmax does not read it
+            assert derive_for(unmasked, RANK_ONE).capture["W_k"].position_null is stated_only, fact
 
 
 def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):
     """The persistence obligation's ledger constant is the claim's evaluator."""
-    certificate = lambda: derive_for(_block("gelu", False, rope=False), RANK_ONE).capture["W_q"].persistence
+    def certificate():
+        return derive_for(_block("gelu", False, rope=False), RANK_ONE).capture["W_q"].persistence
+
     mu = momentum_filter(RANK_ONE.transform)[2]
     assert f"momentum ledger {LEDGER_BOUND.evaluate(mu=mu):.4g} q d / F" in certificate().reason
     patch_claim(monkeypatch, capture_claims, "LEDGER_BOUND",
@@ -675,8 +677,9 @@ def test_concat_passes_position_shifts():
     for along, expected in (("features", {POSITION, KEYS}), ("positions", set())):
         op = g.concat([a, b], (d,) if along == "positions" else (g.dim(f"d2{along}", width=1),), f"c_{along}",
                       along=along).producer
-        assert all(kinds == frozenset(expected) for kinds in of(op).invariance(op, frozenset({POSITION, KEYS}), [[], []]))
-        assert all(ANY in kinds for kinds in of(op).invariance(op, frozenset({ANY}), [[], []]))
+        shifts, assumes = of(op).invariance(op, frozenset({POSITION, KEYS}), [[], []])
+        assert all(kinds == frozenset(expected) for kinds in shifts) and assumes == ()
+        assert all(ANY in kinds for kinds in of(op).invariance(op, frozenset({ANY}), [[], []])[0])
 
 
 def test_undetermined_paths():
