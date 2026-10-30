@@ -30,7 +30,7 @@ elements=$(( (count + 3) / 4 ))
 if $dry; then
     echo "stage1a: $count tasks in $elements array elements"
 else
-    throttle=$(array_throttle 1)
+    throttle=$(array_throttles "1:$elements")
     job=$(sbatch --parsable --account="${ACCOUNT:?}" --array="0-$((elements - 1))$throttle" \
         experiments/release/slurm/pack.sbatch "$list" 4)
     echo "stage1a: $job"

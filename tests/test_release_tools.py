@@ -207,7 +207,8 @@ def test_target_center_is_architecture_specific():
 
 
 def test_extend_edge_and_seed_neighbours(tmp_path):
-    for i, lr in enumerate((-10, -9.5, -9)):
+    grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["sp"], sweep.PROTOCOL["grid_points"]["W"])
+    for i, lr in enumerate(grid):
         d = tmp_path / str(i)
         d.mkdir()
         config = sweep.base_config("small", "W", "llama", "sp", 256, 8, lr, 1)
@@ -216,21 +217,16 @@ def test_extend_edge_and_seed_neighbours(tmp_path):
                 {
                     **config,
                     "config": config,
-                    "val_loss": lr + 11,
+                    "val_loss": lr - grid[0] + 1,
                 }
             )
         )
         (d / "config.json").write_text(json.dumps(config))
     extended = sweep.generate("small", "W", "extend", tmp_path)
-    assert [x["log2_lr"] for x in extended] == [-11, -10.5]
+    assert [x["log2_lr"] for x in extended] == [grid[0] - 1, grid[0] - 0.5]
     seeds = sweep.generate("small", "W", "seeds", tmp_path)
     assert {(x["seed"], x["log2_lr"]) for x in seeds} == {
-        (2, -10.5),
-        (2, -10),
-        (2, -9.5),
-        (3, -10.5),
-        (3, -10),
-        (3, -9.5),
+        (seed, grid[0] + offset) for seed in (2, 3) for offset in (-0.5, 0, 0.5)
     }
 
 

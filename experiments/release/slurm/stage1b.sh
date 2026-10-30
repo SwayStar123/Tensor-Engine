@@ -34,23 +34,31 @@ if $dry; then
         count=$(awk 'NF' "$list" | wc -l)
         echo "bench n$nodes: $count array tasks"
     done
-    echo "requeue: 1 two-node 20-minute job"
+    echo "requeue: 1 two-node 20-minute job after the bench"
 else
     env_job=$(sbatch --parsable --account="${ACCOUNT:?}" --partition=develbooster --nodes=2 \
         experiments/release/slurm/check_env.sbatch)
     env_job=${env_job%%;*}
     echo "environment: $env_job"
     after_env=(--dependency=afterok:"$env_job" --kill-on-invalid-dep=yes)    # no GPU-hours before the environment passes; a failed one cancels them
+    pairs=()
     for list in "${lists[@]}"; do
         nodes=${list##*-n}
-        nodes=${nodes%.list}
-        count=$(awk 'NF' "$list" | wc -l)
-        throttle=$(array_throttle "$nodes")
-        job=$(sbatch --parsable --account="$ACCOUNT" --nodes="$nodes" "${after_env[@]}" --array="0-$((count - 1))$throttle" \
-            experiments/release/slurm/run.sbatch "$list")
-        echo "bench n$nodes: $job"
+        pairs+=("${nodes%.list}:$(awk 'NF { n++ } END { print n+0 }' "$list")")
     done
-    requeue_job=$(sbatch --parsable --account="$ACCOUNT" --nodes=2 --time=00:20:00 "${after_env[@]}" \
+    throttles=$(array_throttles "${pairs[@]}")    # the bench arrays run at once
+    readarray -t throttles <<<"$throttles"
+    bench_jobs=()
+    for i in "${!lists[@]}"; do
+        nodes=${pairs[i]%:*}
+        job=$(sbatch --parsable --account="$ACCOUNT" --nodes="$nodes" "${after_env[@]}" \
+            --array="0-$((${pairs[i]#*:} - 1))${throttles[i]}" experiments/release/slurm/run.sbatch "${lists[i]}")
+        echo "bench n$nodes: $job"
+        bench_jobs+=("${job%%;*}")
+    done
+    # after the bench arrays: alongside them its 2 nodes would exceed MAX_NODES
+    requeue_job=$(sbatch --parsable --account="$ACCOUNT" --nodes=2 --time=00:20:00 \
+        --dependency="afterok:$env_job,afterany:$(IFS=:; echo "${bench_jobs[*]}")" --kill-on-invalid-dep=yes \
         --signal=B:USR1@300 experiments/release/slurm/run.sbatch "$requeue_list")
     echo "requeue: $requeue_job"
 fi
