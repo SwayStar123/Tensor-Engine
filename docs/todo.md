@@ -931,26 +931,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       fixed-β batch check exceeded the regression tolerance: noise or a real failure of the rule; settle which.
 
     6. **Adam feature learning (formalization).** Done for batch 1, any `d`, one repeated input (`docs/done.md`
-       2026-10-28): per-step and cumulative movement iffs, limit and executed run. Open:
-       - `B > 1`: no common gradient direction, so no iff in θ alone; the six-input batch counterexample's
-         population cancellation as an exact every-step width-limit invariant (the finite-width regression reports
-         only fitted slopes);
-       - `SlowTail` activations without an exponential tail (ν = 0: `φ'(R+a)/φ'(R) → 1`; none shipped): no cumulative
-         statement; the scaled limit is feedback-free Adam and can vanish (β₁ = 0, θ = (1, −1)). tanh and sigmoid
-         (exponential tails) have every iff. relu6 / hardsigmoid: cumulative iff for all hyperparameters, per-step only
-         while the total drift stays in the linear piece (the per-step iff fails: relu6 in Lean, hardsigmoid
-         numerically); open: their exact per-step condition (a near-kink cone condition is sufficient, numerically exact
-         when ε dominates), the executed-run corollary (HLimit's no-atom lemma at levels other than 0); sin (holds
-         outside finitely many η via a near-root limit, not formalised);
-       - `β₂ = 0 < β₁` for linear tails: for ReLU the per-step iff fails (Lean counterexample) and the cumulative iff
-         holds for every β₂ (row reflection); for SiLU/GELU a β₂-free near-root limit gives both iffs for η outside
-         a finite set (paper proof, not formalised); the SiLU/GELU cumulative iff at `β₂ = 0` and the ReLU no-atom
-         bound keep `β₂ > 0` in Lean; executed limits hold for `0 ≤ β₂ < 1`;
-       - L4 is an open neighbourhood, not a box with a probability constant: the constant would be exponentially
-         small, and every statement uses positivity only;
-       - any uniform-in-t floor needs a coercivity or persistent-innovation condition (external, unverified
-         flat-loss example with `E_t / E_1 → 0`); TP IVb's false Lemma 3.1.5 cannot supply it (`docs/papers/tp4b.md`
-         9a). The certified event is in the far tail: positivity only, no constant.
+       2026-10-28). Open:
+       - `B > 1`: no iff in θ alone; the six-input batch counterexample's population cancellation as an exact
+         every-step width-limit invariant (the finite-width regression reports only fitted slopes);
+       - `SlowTail` activations without an exponential tail (`φ'(R+a)/φ'(R) → 1`; none shipped): no cumulative
+         statement, and the scaled limit can vanish (β₁ = 0, θ = (1, −1));
+       - relu6 / hardsigmoid: the exact per-step condition (a near-kink cone condition is sufficient) and the
+         executed-run corollary (HLimit's no-atom lemma at levels other than 0); sin (near-root limit, not
+         formalised);
+       - `β₂ = 0 < β₁`, linear tails: the SiLU/GELU near-root limit (paper proof, not formalised) and the cumulative
+         iff / ReLU no-atom bound at `β₂ = 0` (Lean keeps `β₂ > 0`);
+       - L4 stays an open neighbourhood (positivity only; a probability constant would be exponentially small);
+       - any uniform-in-t floor needs a coercivity or persistent-innovation condition; TP IVb's false Lemma 3.1.5
+         cannot supply it (`docs/papers/tp4b.md` 9a).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The external power-law quadratic argument remains unverified: its asserted
