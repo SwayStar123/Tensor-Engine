@@ -3094,6 +3094,9 @@ class _Builder:
         # along each axis must be below 1/16 in size, the exponent resolution of `exponents` (a tolerance, not a claim)
         rms = [float(self.feature_map_on_base_data(node, k).double().square().mean().sqrt())
                for k in range(len(self.gms))]
+        if not any(rms):
+            raise FrontendError(f"{node.name}: the input feature map is zero on the traced draw of its inputs; its "
+                                "entries are stated Θ(1)")
         for (axis, ratio), value in zip(zip(self.axes, self.axis_ratios), rms[1:]):
             vanishing = rms[0] == 0 or value == 0
             if vanishing or abs(math.log(value / rms[0]) / math.log(ratio)) >= 1 / 16:
@@ -3103,8 +3106,11 @@ class _Builder:
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
 
     def feature_map_on_base_data(self, node, k: int) -> torch.Tensor:
-        """Build ``k``'s feature map ``node`` evaluated on the base build's values of the inputs it reads as data
-        (integer and per-sample scalar inputs); sizes it reads from other inputs and its tables are build ``k``'s."""
+        """Build ``k``'s feature map ``node`` evaluated (in float64, as `_exact_record`) on the base build's values of
+        the inputs it reads as data (integer and per-sample scalar inputs); sizes it reads from other inputs and its
+        tables are build ``k``'s. A data input whose shape differs between the builds (it scales with an axis, e.g.
+        the batch) keeps build ``k``'s own draw: the comparison is like with like only along axes it does not scale
+        with."""
         gm, values = self.gms[k], {}
 
         def evaluate(current):
@@ -3114,7 +3120,8 @@ class _Builder:
                 source = self.values.get(current.name)
                 if current.op in ("placeholder", "get_attr"):
                     data = current.op == "placeholder" and getattr(source, "kind", None) in ("ids", "feature_map")
-                    values[current.name] = self.exact_records[0 if data else k][current.name]
+                    base, own = (record[current.name] for record in (self.exact_records[0], self.exact_records[k]))
+                    values[current.name] = base if data and base.shape == own.shape else own
                 else:
                     args, kwargs = fx.map_arg((current.args, current.kwargs), evaluate)
                     function = current.target if current.op == "call_function" else \
@@ -3123,7 +3130,12 @@ class _Builder:
                     values[current.name] = function(*(args if current.op != "call_method" else args[1:]), **kwargs)
             return values[current.name]
 
-        return evaluate(self.groups[node.name][k])
+        try:
+            with torch.no_grad(), _FloatDtype():
+                return evaluate(self.groups[node.name][k])
+        except Exception as exc:
+            raise FrontendError(f"{node.name}: the input feature map does not evaluate on the base build's data in "
+                                f"build {k}: {exc}") from exc
 
     def selected_table_use(self, n1) -> Value | None:
         """A view or selection of a fixed (input-free) table with runtime-extent arguments (the batch's reject), or of

@@ -298,6 +298,33 @@ def test_input_feature_map_whose_rms_changes_with_the_width_rejects(feature):
             _scalar_trace(feature)
 
 
+def test_input_feature_map_that_is_zero_rejects():
+    with pytest.raises(FrontendError, match="the input feature map is zero on the traced draw"):
+        _scalar_trace(lambda self, sig: sig[:, None] * torch.zeros(self.width)[None])
+
+
+def _sin_cos_matmul(self, sig):
+    """transformers' spelling: a float32 matmul of the scalar column and the frequency row."""
+    angles = sig[:, None].float() @ self.frequencies[None]
+    return torch.cat([angles.sin(), angles.cos()], dim=-1)
+
+
+def test_input_feature_map_is_reevaluated_in_float64():
+    assert any(s.name == "input feature map" for s in _scalar_trace(_sin_cos_matmul).graph.stated)
+
+
+def test_input_feature_map_of_an_input_scaling_with_the_batch_keeps_each_builds_draw():
+    """``sig`` has the batch's extent, which differs between the builds: each build reads its own draw."""
+    class Batched(_ScalarMap):
+        def __init__(self, width, batch):
+            super().__init__(width, lambda self, sig: _sin_cos(self, sig.reshape(self.batch)))
+            self.batch = batch
+
+    traced = trace(Batched, lambda m: (torch.randn(m.batch, 4, m.width), torch.rand(m.batch)), None,
+                   {"x": "BTF", "sig": "B"}, axes={"width": (8, 16), "batch": (2, 4)})
+    assert any(s.name == "input feature map" for s in traced.graph.stated)
+
+
 def test_sin_cos_input_feature_map_enters_as_a_dense_input():
     """Its mean square is 1/2 at every width, on any draw of ``sig``."""
     for seed in range(10):

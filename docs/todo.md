@@ -781,7 +781,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
        An input feature map's Θ(1) RMS is checked by comparing the builds on one draw of its data inputs (exponent
        tolerance 1/16): a map of a random per-build table (`sin(t * B)`, B ~ N(0, 1)) varies by more than that between
-       small builds and rejects; its RMS law is not derivable from two builds.
+       small builds and rejects; its RMS law is not derivable from two builds. A sin-only map whose RMS only converges
+       (`cat(sin(a), sin(1.7 a))`) can likewise reject at that tolerance.
        The rope op's frequency-vector form (a module buffer, or frequencies recorded at a fixed head size) has no
        Lean executable op or differential case (`Ops.rope` takes a base). Rope frequencies computed in forward from a
        literal pow base are checked as base^(-2i/d) at the traced head sizes only. `lint`'s liveness cannot execute a
