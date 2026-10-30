@@ -6,11 +6,6 @@ import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.CoefficientGradient
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
-import TensorEngine.Rules.Claims.DeltaRuleBackwardBeta
-import TensorEngine.Rules.Claims.DeltaRuleBackwardDecay
-import TensorEngine.Rules.Claims.DeltaRuleBackwardKey
-import TensorEngine.Rules.Claims.DeltaRuleBackwardQuery
-import TensorEngine.Rules.Claims.DeltaRuleBackwardValue
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.DropoutForward
@@ -110,26 +105,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   if kind == "sinkhorn" then
     return somes (← SINKHORN_STEP_DERIVATIVE.exponent
       [("v", g), ("size", ← need op.rows "attrs[rows].size")])
-  if kind == "delta_rule" then
-    let q ← need (slot op xs "q") "q"
-    let k ← need (slot op xs "k") "k"
-    let v ← need (slot op xs "v") "v"
-    let beta := (slot op xs "beta").getD Exp.one
-    let how := if training then "aligned" else "independent"
-    let key ← alignedGain (← need op.keySize "attrs[key_size]") how
-    let value ← alignedGain (← need op.valueSize "attrs[value_size]") how
-    let memory := memoryGain (← need op.memory "attrs[memory]") how
-    let channel := if op.scalarDecay then key else Exp.one
-    let env := [("beta", beta), ("q", q), ("k", k), ("v", v), ("g", g), ("key_sum", key),
-      ("value_sum", value), ("memory_sum", memory), ("channel_sum", channel)]
-    let paths := if op.erase then 2 else 1
-    let claim (name : String) := if name == "q" then DELTA_RULE_BACKWARD_QUERY else if name == "k" then
-      DELTA_RULE_BACKWARD_KEY else if name == "v" then DELTA_RULE_BACKWARD_VALUE else if name == "beta" then
-      DELTA_RULE_BACKWARD_BETA else DELTA_RULE_BACKWARD_DECAY
-    let mut out := []
-    for name in op.slots do
-      out := out ++ [Exp.maxList ((← (claim name).exponent env).take paths)]
-    return out
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"

@@ -1,7 +1,6 @@
 /- The rule model's shared gains (`rules.sum_gains`, `aligned_gain`, `update_gains`, `propagation_gain`,
    `_effective_count`, `_prune`), read by the forward, change and backward rules. Lean core only. -/
 import TensorEngine.Rules.Claims.AlignedUpdateAction
-import TensorEngine.Rules.Claims.DeltaRuleReadoutMoment
 import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction
 import TensorEngine.Rules.Claims.IndependentUpdateAction
@@ -68,8 +67,5 @@ def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
   | none => return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
   | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                                    ("factor", Exp.one), ("share", t)])
-
-def memoryGain (memory : Exp) (how : String) : Exp :=
-  memory.smul (DELTA_RULE_READOUT_MOMENT.coef (if how == "aligned" then 0 else 1) "size")
 
 end TensorEngine.Rules

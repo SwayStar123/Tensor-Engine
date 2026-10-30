@@ -414,6 +414,8 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         else:
             operand = xs[read.input_index]
         _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
+    for issue in primitive.forward_issues(op):
+        ctx.issue(issue)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
     terms = primitive.forward(op, xs, p, forward_ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:

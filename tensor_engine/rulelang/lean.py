@@ -7,9 +7,9 @@ from pathlib import Path
 
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Do, Each, Else, Emit, Expr, Fail, Flag, If,
                Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale,
-               Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
+               Slot, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
-LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
+LEAVES = (Input, Change, Var, Item, Slot, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
 
 
@@ -88,6 +88,8 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.var .{camel(n.name)})"
     if isinstance(n, Item):
         return f"(.item .{n.what})"
+    if isinstance(n, Slot):
+        return f"(.slot {_string(n.name)} .{n.what})"
     if isinstance(n, Each):
         return f"(.each {n.first} {expr(n.body, names)})"
     if isinstance(n, Attr):
@@ -134,7 +136,8 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Fail):
         return f"(.fail {_string(n.what)})"
     if isinstance(n, Regime):
-        operand = "(.var .sigma)" if n.input_index is None else f"(.input {n.input_index})"
+        operand = ("(.var .sigma)" if n.input_index is None else expr(Slot(n.input_index)) if isinstance(n.input_index, str)
+                   else f"(.input {n.input_index})")
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
     if isinstance(n, Emit):
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"

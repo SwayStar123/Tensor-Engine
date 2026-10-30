@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Callable
 
 from .. import rules
+from ..assumptions import Coherence, GradientScale
 from ..exponents import mono_max
 from ..param_geometry import is_lookup_input
 
@@ -77,17 +78,38 @@ def _stack_depth(env):
         return None
 
 
-def _item(env) -> int:
+def current_item(env) -> int:
     if env.item is None:
         raise ValueError(f"{env.op.kind} {env.op.output.name}: an Item read outside an Each")
     return env.item
 
 
-# name -> resolver(env) giving the monomial or None (absent) of the input an `Each` is at
+def slot_index(op, name: str) -> int | None:
+    """The input the op names ``name`` (`attrs["slots"]`), None if it has none."""
+    slots = op.attrs.get("slots", ())
+    return slots.index(name) if name in slots else None
+
+
+def _slot(env) -> str:
+    return env.op.attrs["slots"][current_item(env)]
+
+
+def _gradient_coherence(env):
+    """How a sum of gradient terms adds up: aligned once training has correlated them, independent at init."""
+    return Coherence.ALIGNED if env.a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
+
+
+def _scalar_decay(env) -> bool:
+    """Whether the decay input is one per head, not per key channel (fewer dims than the query)."""
+    decay = slot_index(env.op, "decay")
+    return decay is not None and env.op.inputs[decay].dims != env.op.inputs[0].dims
+
+
+# name -> resolver(env, index) giving the monomial or None (absent) of input ``index``
 ITEMS: dict[str, Callable] = {
-    "input": lambda env: env.xs[_item(env)],
-    "change": lambda env: env.dxs[_item(env)],
-    "size": lambda env: env.op.inputs[_item(env)].size,
+    "input": lambda env, index: env.xs[index],
+    "change": lambda env, index: env.dxs[index],
+    "size": lambda env, index: env.op.inputs[index].size,
 }
 
 # name -> resolver(env) giving a monomial or None (absent)
@@ -101,6 +123,8 @@ VARS: dict[str, Callable] = {
     "input_size": lambda env: env.op.inputs[0].size,
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
+    "key_size": lambda env: env.op.inputs[0].dims[-1].size,
+    "value_size": lambda env: env.op.inputs[2].dims[-1].size,
     "over_size": lambda env: env.op.attrs["over"].size,
     "routed_output": _routed_output,
     "support_over_size": _support_over_size,
@@ -110,23 +134,28 @@ VARS: dict[str, Callable] = {
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size")
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size", "memory")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
     "gradient_scale": lambda env: env.a.gradient_scale,
+    "gradient_coherence": _gradient_coherence,
     "activation_alignment": lambda env: env.a.activation_alignment,
     "channel": lambda env: env.ctx.channel,
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
+    "slot": _slot,
 }
 FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
+    "same_inputs": lambda env: env.op.inputs[0] is env.op.inputs[1],
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
+    "erase": lambda env: bool(env.op.attrs["erase"]),
+    "scalar_decay": _scalar_decay,
     "batched": lambda env: bool(env.op.attrs.get("batched")),
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,

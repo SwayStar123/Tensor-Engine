@@ -353,7 +353,7 @@ open questions, such as the duration exponent γ, are in [`docs/findings.md`](do
 **Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 24 of the 40 primitives (linear, act, norm, residual, softmax and the elementwise / structural ops)
+- **The rule model:** 25 of the 40 primitives (linear, act, norm, residual, softmax and the elementwise / structural ops)
   write their rules once in a small rule language (`tensor_engine/rulelang`), run in Python and generated into the
   Lean model; the rest of the Lean model is hand-written. Both are checked differentially against the Python on
   about 155k queries. The solver's symbolic affine minimum and its LP constraints are Python-only; Lean's `Saturate` is

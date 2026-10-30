@@ -1,8 +1,6 @@
 /- The change rule `rules.delta` and its per-channel use (`deltaChannels`). Lean core only. -/
 import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
-import TensorEngine.Rules.Claims.DeltaRuleStateBound
-import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
@@ -141,29 +139,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     | some d =>
       bounded d
       return ← SINKHORN_STEP_DERIVATIVE.exponent [("v", d), ("size", ← need op.rows "attrs[rows].size")]
-  if kind == "delta_rule" then
-    let q ← need (slot op xs "q") "q"
-    let k ← need (slot op xs "k") "k"
-    let v ← need (slot op xs "v") "v"
-    let beta := (slot op xs "beta").getD Exp.one
-    let keySize ← need op.keySize "attrs[key_size]"
-    let memory ← need op.memory "attrs[memory]"
-    let key ← alignedGain keySize a.activationAlignment
-    let mem := memoryGain memory a.activationAlignment
-    let env := [("beta", beta), ("q", q), ("k", k), ("v", v), ("key_sum", key), ("memory_sum", mem)]
-    let mut terms := []
-    for name in ["q", "k", "v", "beta"] do
-      if let some change := (slot op dxs name).join then
-        terms := terms ++ (← DELTA_RULE_UNROLL.exponent ((name, change) :: env.filter (·.1 != name)))
-    let state ← nth (← DELTA_RULE_STATE_BOUND.exponent
-      [("memory", mem), ("write", (beta.add k).add v)]) 0 "state"
-    if let some change := (slot op dxs "decay").join then
-      terms := terms ++ [((((q.add key).add mem).add change).add state)]
-    if op.erase then
-      for (name, other) in [("k", beta), ("beta", k)] do
-        if let some change := (slot op dxs name).join then
-          terms := terms ++ [(((((((q.add key).add mem).add change).add other).add k).add key).add state)]
-    return terms
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"

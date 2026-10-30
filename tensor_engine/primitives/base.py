@@ -162,6 +162,10 @@ class Primitive:
         its reads as `Regime` effects instead (applied when it is evaluated), never here as well."""
         return ()
 
+    def forward_issues(self, op) -> tuple[str, ...]:
+        """Diagnostics of this op's forward rule that depend on the op alone, which `rules.forward` reports."""
+        return ()
+
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Every operand read of this variant, declared or the rule set's (for introspection; `rules.forward` applies
         only the declared ones)."""

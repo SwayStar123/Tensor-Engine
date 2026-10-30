@@ -12,8 +12,8 @@ from .. import rules
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, Do, Each, Else, Emit, Expr, Fail, Flag, If,
                Input, Item, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale,
-               Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
-from .vocabulary import FLAGS, ITEMS, STRS, VARS
+               Slot, Str, StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
+from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, slot_index
 
 _recording: list[set] = []
 
@@ -44,6 +44,7 @@ class _Env:
     factor: Callable
     bound: dict = field(default_factory=dict)
     item: int | None = None     # the input an `Each` is at
+    declaring: bool = False     # reading the declared regimes only (`regime_reads`): a `Do` skips a value no `Regime` is in
 
     @property
     def a(self):
@@ -148,7 +149,12 @@ def _eval_Var(node, env) -> list:
 
 
 def _eval_Item(node, env) -> list:
-    return _terms(ITEMS[node.what](env))
+    return _terms(ITEMS[node.what](env, current_item(env)))
+
+
+def _eval_Slot(node, env) -> list:
+    index = slot_index(env.op, node.name)
+    return [] if index is None else _terms(ITEMS[node.what](env, index))
 
 
 def _items(first: int, env):
@@ -279,13 +285,23 @@ def _eval_Fail(node, env) -> list:
     raise ValueError(node.what.format(kind=env.op.kind, name=env.op.output.name))
 
 
+def _regime_input(node: Regime, op) -> int | None:
+    """The input a `Regime` reads (None: the parameter, or the op has no input of that name)."""
+    return slot_index(op, node.input_index) if isinstance(node.input_index, str) else node.input_index
+
+
 def _eval_Regime(node, env) -> list:
     gain = _one(evaluate(node.gain, env), "regime gain")
-    if node.input_index is None and env.p is None:
-        raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter regime operand")
-    operand = env.p.grown if node.input_index is None and env.p.sigma is None else (
-        env.p.sigma if node.input_index is None else env.xs[node.input_index])
-    rules._regime(env.ctx, env.op, operand, node.input_index, node.what, node.saturates, gain)
+    index = _regime_input(node, env.op)
+    if node.input_index is None:
+        if env.p is None:
+            raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter regime operand")
+        operand = env.p.grown if env.p.sigma is None else env.p.sigma
+    elif index is None:
+        raise KeyError(f"{env.op.kind} {env.op.output.name}: no input named {node.input_index}")
+    else:
+        operand = env.xs[index]
+    rules._regime(env.ctx, env.op, operand, index, node.what, node.saturates, gain)
     return []
 
 
@@ -297,6 +313,8 @@ def _eval_Emit(node, env) -> list:
 
 def _eval_Do(node, env) -> list:
     evaluate(node.effect, env)
+    if env.declaring and not any(isinstance(n, Regime) for n in walk(node.then)):
+        return []
     return evaluate(node.then, env)
 
 
@@ -321,6 +339,7 @@ _EVALUATORS = {
     Change: _eval_Change,
     Var: _eval_Var,
     Item: _eval_Item,
+    Slot: _eval_Slot,
     Each: _eval_Each,
     Attr: _eval_Attr,
     Unit: _eval_Unit,
@@ -400,13 +419,16 @@ def _has_regime(rs: RuleSet) -> bool:
 
 def regime_reads(rs: RuleSet, op) -> tuple:
     """The operand reads (`RegimeRead`) ``op``'s forward rule declares, by evaluating it on unit scales with a
-    recording context (the declared reads depend on the op alone)."""
+    recording context (the declared reads depend on the op alone, so a value no `Regime` follows is not computed)."""
     from ..primitives.base import RegimeRead
     if not _has_regime(rs):
         return ()
     recorder = _Recorder()
-    forward(rs, op, [ONE] * len(op.inputs), None if op.param is None else rules.ParamScales(ONE, ONE, ONE), recorder)
-    divisors = {(n.input_index, n.what) for n in walk(rs.forward) if isinstance(n, Regime) and n.divisor}
+    p = None if op.param is None else rules.ParamScales(ONE, ONE, ONE)
+    env = _Env(rs, "forward", op, [ONE] * len(op.inputs), [], None, p, recorder, lambda: recorder.assumptions,
+               lambda: recorder.factor(op), declaring=True)
+    evaluate(rs.forward, env)
+    divisors = {(_regime_input(n, op), n.what) for n in walk(rs.forward) if isinstance(n, Regime) and n.divisor}
     return tuple(RegimeRead(*read, divisor=read[:2] in divisors) for read in recorder.reads)
 
 

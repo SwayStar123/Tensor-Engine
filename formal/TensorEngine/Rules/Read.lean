@@ -107,11 +107,6 @@ def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
 
 def bounded (x : Exp) : RuleM Unit := requireLe x Exp.one
 
-def slotParts (op : OpInfo) (values : List α) : List (String × α) := op.slots.zip values
-
-def slot (op : OpInfo) (values : List α) (name : String) : Option α :=
-  (slotParts op values).find? (·.1 == name) |>.map (·.2)
-
 /-- `rules.NOISE_CHANNELS`: the channels of a fresh-per-step perturbation (a dropout mask), as strings
     (`Channel.NOISE`, `Channel.EXAMPLE_NOISE`). -/
 def noiseChannels : List String := ["noise", "example_noise"]

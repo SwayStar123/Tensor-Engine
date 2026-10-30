@@ -1733,6 +1733,7 @@ def _frontier_variant_queries() -> dict:
     delta_cases = (
         (delta_rule_variant(decay="scalar"), Assumptions(gradient_scale="init")),
         (delta_rule_variant(decay="absent", erase=False), Assumptions()),
+        (delta_rule_variant(erase=False), Assumptions(activation_alignment="independent")),
         (delta_rule_variant(same_qk=True), Assumptions()),
         (delta_rule_variant(gap=True), Assumptions()),
         (delta_rule_variant(transform="identity"), Assumptions()),

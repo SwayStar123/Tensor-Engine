@@ -1,4 +1,7 @@
 # Done
+- **P0.8.2 delta_rule in the rule language (2026-10-30).** 25 of 40 kinds. `rulelang.Slot` / `Str("slot")` read an
+  input by the name the op gives it (`attrs["slots"]`; per-input backward `Case`s on it); the forward's issue
+  diagnostic is `Primitive.forward_issues`, outside the rule.
 - **P0.8.2 concat and depth_read in the rule language (2026-10-30).** 24 of 40 kinds. `rulelang.Each` / `Item` read every
   input of a variable-arity op (also one gradient per input as a `backward`), with `dominant_input_size`, `stack_depth`
   and `activation_alignment` in the vocabulary; Lean `OpInfo.stackDepth` carries the stream depth of any op.

@@ -36,6 +36,12 @@ class Item(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Slot(Expr):
+    name: str                   # the input the op names so (`attrs["slots"]`; absent if it has none)
+    what: str = "input"         # read as `Item` reads the input it is at (`ITEMS`)
+
+
+@dataclass(frozen=True, eq=False)
 class Attr(Expr):
     name: str                   # a monomial attribute of the op (`ATTRS`; absent if not set)
 
@@ -182,7 +188,7 @@ BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a `Require`
 class Regime(Expr):
     """Declare an operand read against an O(1) reference and, when saturating, require its scaled value bounded.
     Which reads are declared depends on the op alone (`semantics.regime_reads` raises otherwise)."""
-    input_index: int | None
+    input_index: int | str | None       # an input, or the one the op names so (`Slot`); None: the parameter
     what: str
     saturates: bool = True
     gain: Expr = Unit()

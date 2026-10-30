@@ -10,7 +10,7 @@ from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Each, Emit, Fail, If, Input, Item,
-                                    Le, Let, MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, Var, claim, present)
+                                    Le, Let, MaxOf, Ref, Regime, Require, RuleSet, Slot, Str, Sub, Sum, Term, Var, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -49,9 +49,9 @@ LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward"
 
 
 # the kinds whose primitive runs a generated rule, per direction (param_activation: those with a parameter)
-_PORTED = {"act", "add", "bias", "concat", "depth_read", "expand", "gain", "grouped", "keymask", "lerp", "linear", "mul", "norm",
-           "offset", "position_reduce", "reshape", "residual", "rope", "scale", "softmax", "spatial_pool",
-           "spatial_transform", "stop_gradient", "stream"}
+_PORTED = {"act", "add", "bias", "concat", "delta_rule", "depth_read", "expand", "gain", "grouped", "keymask", "lerp",
+           "linear", "mul", "norm", "offset", "position_reduce", "reshape", "residual", "rope", "scale", "softmax",
+           "spatial_pool", "spatial_transform", "stop_gradient", "stream"}
 _PARAMS = {"bias", "depth_read", "gain", "grouped", "lerp", "linear", "norm", "residual"}
 PORTED = {d: _PARAMS if d == "param_activation" else _PORTED for d in LEAN_RULES}
 
@@ -156,6 +156,43 @@ def test_each_reads_every_input_from_first_on_in_order():
     assert run_forward(rs, op, [W, L, W * 2], None, _Ctx()) == [W, W, L, L, W * 2, W * 2]
     assert run_delta(rs, op, [W, L, W * 2], [W, None, L], None, _Ctx()) == [L]       # input 1 has no change
     assert run_forward(RuleSet("t", Each(Item("input"), first=3), NOTHING, ()), op, [W, L, W * 2], None, _Ctx()) == []
+
+
+def _named_op(slots, *sizes):
+    op = _op_with_inputs(*sizes)
+    op.attrs = {"slots": slots}
+    return op
+
+
+def test_a_slot_reads_the_input_the_op_names_so_and_is_absent_without_one():
+    op = _named_op(("a", "b"), W, L)
+    rs = RuleSet("t", Cat(Slot("b"), Slot("a", "size"), Slot("c")), Slot("b", "change"), ())
+    assert run_forward(rs, op, [W * 2, L * 2], None, _Ctx()) == [L * 2, W]
+    assert run_delta(rs, op, [W, L], [W, None], None, _Ctx()) == []
+    assert run_forward(rs, _op_with_inputs(W), [W], None, _Ctx()) == []         # an op without slots
+    assert expr(Slot("b", "change")) == '(.slot "b" .change)'
+
+
+def test_each_names_its_slot_and_a_backward_cases_on_it():
+    from tensor_engine.rulelang.semantics import backward as run_backward
+    op = _named_op(("a", "b"), W, L)
+    rs = RuleSet("t", NOTHING, NOTHING, Each(Case(Str("slot"), ((("a",), Input(1)), (("b",), Input(0))))))
+    assert run_backward(rs, op, [W, L], L, None, None, Assumptions()) == [L, W]
+    with pytest.raises(NotImplementedError, match="no rule for 'c'"):
+        run_backward(rs, _named_op(("c",), W), [W], L, None, None, Assumptions())
+
+
+def test_a_regime_reads_an_input_by_slot_and_the_declared_reads_skip_what_follows_them():
+    from tensor_engine.rulelang import Fail
+    from tensor_engine.rulelang.semantics import regime_reads
+    rs = RuleSet("t", Do(Regime("b", "gate"), Fail("a value the declared reads do not compute")), NOTHING, ())
+    op, ctx = _named_op(("a", "b"), W, L), _Ctx()
+    with pytest.raises(ValueError, match="a value the declared"):
+        run_forward(rs, op, [W, L], None, ctx)
+    assert ctx.calls == [("regime", 1, "gate", True, ONE), ("require", L, "gate of test y must be O(1)")]
+    assert [(r.input_index, r.what) for r in regime_reads(rs, op)] == [(1, "gate")]
+    with pytest.raises(KeyError, match="no input named b"):
+        run_forward(rs, _named_op(("a",), W), [W], None, _Ctx())
 
 
 def test_each_as_a_backward_is_one_gradient_per_input_and_reads_nothing_outside_its_inputs():

@@ -3,8 +3,6 @@ import TensorEngine.Rules.Claims.AttendMeanPlusNoise
 import TensorEngine.Rules.Claims.ContractInitForward
 import TensorEngine.Rules.Claims.ContractSelfDiagonal
 import TensorEngine.Rules.Claims.ConvexMeanPlusNoise
-import TensorEngine.Rules.Claims.DeltaRuleContraction
-import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixConvexBound
 import TensorEngine.Rules.Claims.DepthmixMean
 import TensorEngine.Rules.Claims.DropoutForward
@@ -80,21 +78,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if kind == "sinkhorn" then
     bounded x
     return ← SINKHORN_EXECUTED.present [("size", some (← need op.rows "attrs[rows].size"))]
-  if kind == "delta_rule" then
-    let q ← need (slot op xs "q") "q"
-    let k ← need (slot op xs "k") "k"
-    let v ← need (slot op xs "v") "v"
-    let beta := (slot op xs "beta").getD Exp.one
-    let keySize ← need op.keySize "attrs[key_size]"
-    let memory ← need op.memory "attrs[memory]"
-    if let some decay := slot op xs "decay" then bounded decay
-    if op.erase then
-      let stability ← nth (← DELTA_RULE_CONTRACTION.exponent
-        [("beta", beta), ("k", k), ("size", keySize)]) 0 "stability"
-      requireLe stability Exp.one
-    let how := if op.sameInputs || initCoherent op ctx.assumptions then "aligned" else "independent"
-    return ← DELTA_RULE_UNROLL.exponent [("beta", beta), ("q", q), ("k", k), ("v", v),
-      ("key_sum", ← alignedGain keySize how), ("memory_sum", memoryGain memory "independent")]
   if kind == "hyper_residual" then
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"
