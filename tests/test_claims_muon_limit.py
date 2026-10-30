@@ -374,20 +374,26 @@ def test_tau_condition_is_needed_at_eps0_zero():
     """Why `muon_mlp_t_steps_limit` asks ε0 > 0 or τ*_w > 0: with the squared loss and target 0, f*_0 = 0, so the
     gradient vanishes in the limit (τ*_0 = 0). At ε0 = 0 Muon normalises it anyway: W moves by Θ(1) along the sign of
     f_0, so f_1 keeps a random sign across seeds and |f_1| does not shrink with n. At ε0 > 0 the update vanishes as
-    n → ∞, slowly (Newton-Schulz amplifies small singular values up to a^ks ≈ 485 before ε0 wins), so a large ε0 = 300
-    (at η = 0, ε0 = 30 shows no decay by width 1024) is a proxy for that slow n → ∞ limit at these
-    widths. The setting is the proved witness of
-    `muon_eps0_degenerate_no_limit`: μ = 0, act = id, η = 0 (U and v frozen), x0 = (1, 0)."""
-    rms = {}
-    for width in (256, 1024):
+    n → ∞, but only once ε0 beats the Newton-Schulz gain a^ks ≈ 485 on the normalised gradient (singular value ≈
+    |f_0|/ε0 ~ n^-1/2/ε0): ε0 = 30 and 100 are still partly saturated at n ≤ 1024 and ε0 = 300 sits at a cancellation
+    (the update nearly undoes f_0, rms f_1 0.0077 at n = 128 and 1024 alike, 6 nets), so neither is a clean proxy. ε0 = 1000
+    is: Newton-Schulz is in its linear regime from n = 128 on, the update is ∝ f_0/ε0 (about a quarter of f_0), and
+    the n → ∞ limit f_1 → 0 is read off at n = 128 → 1024. The setting is the proved witness of
+    `muon_eps0_degenerate_no_limit`: μ = 0, act = id, η = 0 (U and v frozen), x0 = (1, 0). Deterministic: rms f_1
+    (24 nets at 128, 8 at 1024) is 0.0633 → 0.0285 at ε0 = 1000, ratio 0.45 against the threshold 0.6 (n^-1/2 gives
+    0.35; the worst of five other seed families is 0.47), and Muon's own change f_1 - f_0 shrinks by 0.42; at ε0 = 0
+    rms f_1 is 0.28 → 0.31, ratio 1.10 against 0.9."""
+    nets_per_width, rms, update = {128: 24, 1024: 8}, {}, {}
+    for width, count in nets_per_width.items():
         gen = torch.Generator().manual_seed(2024)
-        nets = [_run_muon(1, width, gen, keep=True) for _ in range(6)]
-        for e in (0.0, 300.0):
-            f1 = np.array([_train_shipped(g[0], g[1], w, 1, act=lambda x: x, loss=lambda f: 0.5 * f ** 2, eps0=e,
-                                          mu=0.0, eta=0.0)[0][1]
-                           for g, _, w in nets])
-            rms[width, e] = float(np.sqrt(np.mean(f1 ** 2)))
+        nets = [_run_muon(1, width, gen, keep=True) for _ in range(count)]
+        for e in (0.0, 1000.0):
+            outs = np.array([_train_shipped(g[0], g[1], w, 1, act=lambda x: x, loss=lambda f: 0.5 * f ** 2, eps0=e,
+                                            mu=0.0, eta=0.0)[0] for g, _, w in nets])
+            rms[width, e] = float(np.sqrt(np.mean(outs[:, 1] ** 2)))
+            update[width, e] = float(np.sqrt(np.mean((outs[:, 1] - outs[:, 0]) ** 2)))
             if e == 0.0:
-                assert np.abs(f1).min() > 0.1 and f1.min() < 0 < f1.max(), (width, f1)
-    assert rms[1024, 0.0] > 0.9 * rms[256, 0.0], rms                    # does not concentrate
-    assert rms[1024, 300.0] < rms[256, 300.0] and rms[1024, 300.0] < 0.1 * rms[1024, 0.0], rms
+                assert np.abs(outs[:, 1]).min() > 0.1 and outs[:, 1].min() < 0 < outs[:, 1].max(), (width, outs)
+    assert rms[1024, 0.0] > 0.9 * rms[128, 0.0], rms                    # does not concentrate
+    assert rms[1024, 1000.0] < 0.6 * rms[128, 1000.0] and rms[1024, 1000.0] < 0.2 * rms[1024, 0.0], rms
+    assert update[1024, 1000.0] < 0.6 * update[128, 1000.0], update      # not only f_0's own n^-1/2
