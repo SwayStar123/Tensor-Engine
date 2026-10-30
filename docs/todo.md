@@ -865,10 +865,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         soundness (unit-scaling gauge; precision-range lint pending).
 
 11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
-    checked content citations (the whole target sentence or row); 172 of the 223 `PAPER_CLAIM_RECORDS` fields have
+    checked content citations (the whole target sentence or row); 173 of the 226 `PAPER_CLAIM_RECORDS` fields have
     evidence parsed from literal TeX excerpts in `docs/papers` (strict parser: an undefined symbol is an error), the
-    other 51 carry a reason in `UNSOURCED_PAPER_CLAIMS` and are pinned in the test: `MUON_SPECTRAL`, `POWER_LINES_ADAMW`
-    and the calculus optimizers' records except `ADAFACTOR_HP` (all fields, prose claims); `TP5_TABLE3` input and bias
+    other 53 carry a reason in `UNSOURCED_PAPER_CLAIMS` and are pinned in the test: `MUON_SPECTRAL`, `POWER_LINES_ADAMW`
+    and the calculus optimizers' records except `ADAFACTOR_HP` and `ADAFACTOR_BOX`'s clip (all fields, prose claims); `TP5_TABLE3` input and bias
     `init_std`; `COMPLETE_D_P_TRANSFORMER` `q_norm0` lr and eps; the two MSSP router multipliers;
     `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
     `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`; `MODULA_GPT` / `MODULA_MLP` (from code).

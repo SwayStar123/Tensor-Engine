@@ -348,6 +348,10 @@ MARS_FIXED_STEPS = {quantity: ONE for quantity in ("lr", "weight_decay", "one_mi
 # and the relative step's cap 1e-2, one value for every parameter.
 ADAFACTOR_HP = {(role, quantity): ONE for role in ("input", "hidden", "output")
                 for quantity in ("eps1", "eps2", "relative_step")}
+# Adafactor's box against the shipped one (`update_norms.ADAFACTOR`): no momentum, 1 - beta1 = 1 [main:223]; the decay
+# 1 - beta2_t = t^-0.8 [main:488], at a run's last step (D / B)^-4/5; the clip threshold d = 1 [main:486] on U_t.
+ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(batch="4/5", tokens="-4/5"),
+                 "clip_threshold": ONE}
 
 KNOWN_DISAGREEMENTS.update({
     ("ADAMUON_LR", "hidden_over_adamw_hidden"): (
@@ -382,6 +386,15 @@ KNOWN_DISAGREEMENTS.update({
         "a division-by-zero guard (its TeX comment, [main:484]) far below any g^2, so both give the same step until "
         "g^2 entries near 1e-30, past any practical scale. We believe the engine: it keeps eps1's relative role fixed.")
        for role in ("input", "hidden")},
+    ("ADAFACTOR_BOX", "one_minus_beta1"): (
+        "A differing choice: the box turns momentum off to save its accumulator [main:223]; the shipped Adafactor runs "
+        "the group's beta1 momentum before the normalisation, on the slow first-moment clock (1 - beta1 ~ B / D). The "
+        "paper's own momentum row (P) [main:425] is on par with (O) at one scale; neither changes a width exponent."),
+    ("ADAFACTOR_BOX", "one_minus_beta2_last_step"): (
+        "A differing assumption: the box lengthens V's memory as t^0.8 within the run [main:488], so a run's last step "
+        "averages ~(D / B)^0.8 steps, a shrinking fraction of the run; the engine holds 1 - beta2 per run on the slow "
+        "clock (memory ~ D / B) with Adam's bias correction, which is the box's form with a fixed beta2 [main:329-333]. "
+        "The paper compares t^-0.5, t^-0.8, t^-1 at one scale [main:419-421]; neither duration rule is derived there."),
     ("ADAFACTOR_HP", "hidden", "relative_step"): (
         "The engine's relative lr is the step's size over the weight's (`RELATIVE_WEIGHT_SCALE`): an aligned hidden "
         "update n^-1 over a weight n^-1/2 is n^-1/2, while embedding and head steps are width-free. The box's one rho "
@@ -396,6 +409,9 @@ NOT_ENGINE_COEFFICIENTS = {
     ("MARS_FIXED_STEPS", "gamma"): (
         "the engine executes the gain gamma beta1 / (1 - beta1) as an O(1) constant (`Corrected.gain`), so gamma ~ "
         "1 - beta1 is stated (`MARS_APPROXIMATE`), not an emitted coefficient"),
+    ("ADAFACTOR_BOX", "clip_threshold"): (
+        "the engine executes d as the constant `Clipped.d` (1.0) and emits no coefficient for it; it clips "
+        "m_hat / sqrt(V) after the group's momentum, where the box clips the unfiltered U_t = G_t / sqrt(V_t) [main:457]"),
     **{("ADAFACTOR_HP", role, "eps2"): (
         "the engine's clamp on RMS(W) is executed in units of RMS(W_1) (`Relative.floor`) and emits no absolute floor; "
         "an absolute 1e-3 binds once RMS(W) falls below it as the model grows (hidden n^-1/2, head n^-1)")
@@ -411,7 +427,7 @@ PAPER_CLAIM_RECORDS = {
         "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS", "MODULA_GPT", "MODULA_MLP",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
-        "MARS_FIXED_STEPS", "ADAFACTOR_HP",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX",
     )
 }
 
@@ -586,6 +602,7 @@ PAPER_CLAIM_EVIDENCE["ADAFACTOR_HP"] = {
     for quantity, line, term in (("eps1", "main:484", "10^{-30}"), ("eps2", "main:485", "10^{-3}"),
                                  ("relative_step", "main:487", "10^{-2}"))
 }
+PAPER_CLAIM_EVIDENCE["ADAFACTOR_BOX"] = {"clip_threshold": Source("docs/papers/adafactor.md", "main:486", term="1")}
 
 _COHERENCE_PROSE = "per-layer update coherence is argued in prose, not stated as an exponent in a cell"
 _MODULA_CODE = "measured from Modula's code (the dualize recursion over masses and sensitivities), not a paper table cell"
@@ -645,4 +662,9 @@ UNSOURCED_PAPER_CLAIMS = {
     },
     "MARS_FIXED_STEPS": {quantity: "the batch study fixes the other hyperparameters in prose (main.tex:2106)"
                          for quantity in MARS_FIXED_STEPS},
+    "ADAFACTOR_BOX": {
+        "one_minus_beta1": "momentum off (beta1 = 0) is prose [main:223]; the box has no beta1 to parse",
+        "one_minus_beta2_last_step": "1 - t^-0.8 [main:488] is a schedule in the step t; its last-step value along "
+        "(batch, tokens) needs steps = D / B, not an axis the parser binds",
+    },
 }

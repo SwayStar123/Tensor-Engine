@@ -110,6 +110,13 @@ def test_mars_batch_study_at_fixed_steps():
                                   if ("MARS_FIXED_STEPS", quantity) not in ref.NOT_ENGINE_COEFFICIENTS})
 
 
+def test_adafactor_box_departures():
+    """The box's momentum-free step and its t^-0.8 decay against the shipped Adafactor's slow-clock schedule."""
+    engine = _schedule(ADAFACTOR)
+    _compare("ADAFACTOR_BOX", {"one_minus_beta1": engine["one_minus_beta1"],
+                               "one_minus_beta2_last_step": engine["one_minus_beta2"]})
+
+
 def test_adafactor_box_constants():
     """eps1 is the shipped Adafactor's eps; rho is the lr of Algorithm 4's relative step (`Relative`, unnormalised)."""
     adafactor = _rules(ADAFACTOR)
