@@ -1,4 +1,17 @@
 # Done
+- **P0.3 coefficient certificates, task 25 (2026-10-30).** 79 → 84 of 92 certified.
+  - Adam step 1 pairs as ⟨G, U⟩ >= ‖G‖₁² / (‖G‖₁ + nnz ε) (`adam_first_step_pairing`, replacing the subtraction
+    bound): `mu[W_in]` (MlpAdam / Tanh / Gelu; their gap was interval decorrelation, not a sign change) and `mu[W_o]`
+    (a real gap: signal 2.3e-9 < ε = 1e-8 at a corner). Sums and square roots pull out shared positive factors; the
+    tightness sampler descends to box ends (largest slack 13); depth floors fell from 2^26 to 2^14.
+  - Attend's value backward is read: the W_v gradient is k u x̄ᵀ per probability row, K ms(x̄) >= ms(x) for
+    nonnegatively correlated inputs (`attention_value_weight_gradient`, `attention_average_energy`); `mu[W_v]` certified.
+  - `fresh_weight_conditioning` proves the product-space step behind fresh-weight backward sums; the stated
+    `conditional_weight_independence` is retired (the remaining premise is `gradient_independence`).
+  - `normalized_residual_forward_lower`: a depth-uniform per-draw bound on the nGPT stream under structurally derived
+    side conditions; the 115 blocked init-survey rows of the two normalized models are attained.
+  - W_q groundwork: E|δ^q|² and E Σ|δ^q_c| lower bounds and an E|δ^q|² upper bound over the executed chain (not wired).
+
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
   Norm rules read the `Reduction` record (BatchNorm couples slots), the new position reductions have liveness and
