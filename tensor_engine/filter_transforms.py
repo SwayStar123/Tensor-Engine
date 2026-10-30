@@ -33,7 +33,7 @@ MARS_APPROXIMATE = Stated(
     "a two-tap prefilter, O(1) gain, taps summing to 1: the inner's exponents hold on c_t (white noise gains (1 + "
     "gain)^2 + gain^2 in power), gamma = gain (1 - beta1) / beta1 ~ 1 - beta1. Not executed: the exact form (a second "
     "gradient at the previous weights) and the clip of ||c_t||_2 at an absolute 1 (a norm over all parameters, whose "
-    "scale it would have to track).")
+    "scale it would have to track). MARS-Lion is the paper's box only at group betas (beta1, beta1).")
 
 
 @dataclass(frozen=True)
@@ -133,7 +133,8 @@ class Corrected(Wrapper):
 
 ADEMAMIX = Chain(AdEMAMix(), "ademamix")
 MARS = Chain(Corrected(), "mars")                                         # MARS-AdamW (main.tex:455-473)
-# MARS-Lion (main.tex:493-508): sign of the EMA of c_t, the Lion step run at betas (beta1, beta1) (the group's to set)
+# MARS-Lion (main.tex:493-508): sign of the EMA of c_t, the Lion step run at betas (beta1, beta1): the paper's box only
+# with those group betas (the group's to set)
 MARS_LION = Chain(Corrected(Elementwise(damped=False)), "mars_lion")
 # MARS-Shampoo (main.tex:578-591): U V^T of the EMA of c_t, no clip; Newton-Schulz as its SVD solver (:593-594)
 MARS_SHAMPOO = Chain(Corrected(Orthogonal(form=Momentum.EMA)), "mars_shampoo")
