@@ -1,6 +1,7 @@
 from tests.rulecheck_differential_shared import (
     test_each_propagated_channel_is_its_own_query,
     test_comparison_sees_the_grown_map_channel,
+    test_sweep_compares_both_stream_values,
     test_pool_forward_sees_mean_term_and_value_independence,
     test_pool_delta_sees_independent_activation_gain,
     test_pool_delta_sees_logits_or_bias_change_without_values_change,

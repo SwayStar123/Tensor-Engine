@@ -9,8 +9,9 @@
   grown parts as `rules.acting_routes` (one helper with the hand-written kinds), `require` carries its bound, and
   `deltaChannels` / the sweep carry prop and prop_grown separately (streams hold both); the generator emits Acting and
   Require(bound) as they are (decision B's view removed) and the differential test compares every query exactly in
-  all four channels. Proofs, concrete networks and real-op links follow; the trained stacks read the stream's change
-  through the grown maps.
+  all four channels. The soundness proofs, concrete networks and real-op links are ported to four channels and
+  build; the trained stacks read the stream's change through the grown maps, and the stream's init-map part at
+  alpha = 1 is bounded under the sign symmetry (`prenorm_stream_init_part_one`).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
