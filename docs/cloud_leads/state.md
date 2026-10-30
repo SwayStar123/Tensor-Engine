@@ -35,8 +35,8 @@ Superseded and closed: #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (
 ## Not yet landed
 - **Running or launchable:** tasks 8, 20, 22, 23, 24, 25.
 - **Task 18** (remove the lr-free research) starts after #43 merges.
-- **Task 26** (integration train 4: #46, #42, #39, #45, #37, #35) starts after #43 merges. #40, #41 and #44 wait
-  for train 5: their leads are still working, and #44 builds on #41.
+- **Task 26** (integration train 4: #42, #39, #45, #35; their tasks are complete) starts after #43 merges. The
+  other open PRs (#37, #40, #41, #44, #46) belong to tasks still in progress: train 5 once they finish.
 - **Queued, not yet written:**
   - after #43: frontend reach 2 (top-k MoE dispatch, T5 relative bias, SD3 MMDiT position crop, Whisper Conv1d),
     nondegeneracy beyond task 25, and the 4-channel Lean depth model (P0.8.4 A);

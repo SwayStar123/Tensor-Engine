@@ -18,7 +18,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 23 | JUPITER pipeline submit-ready (dry run, requeue, robustness); start now |
 | 24 | more optimizers in the calculus (Adafactor, LAMB/LARS, Muon variants, AdEMAMix, Adam-mini, MARS); start now |
 | 25 | close the open coefficient certificates (todo item 3); start now |
-| 26 | integration train 4: #46, #42, #39, #45, #37, #35; after #43 merges |
+| 26 | integration train 4: #42, #39, #45, #35; after #43 merges |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
