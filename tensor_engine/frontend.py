@@ -257,6 +257,26 @@ TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) 
                 "not have")
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
+SHAPE_READS = {"size", "dim", "numel", "sym_size.int", "getattr"}       # metadata reads: no values flow through
+SCORE_MASKING = {"masked_fill", "masked_fill_", "where", "add", "add_", "iadd"}     # a mask or bias on scores
+
+
+def _masks_scores(n) -> bool:
+    return n.op in ("call_function", "call_method") and getattr(n.target, "__name__", n.target) in SCORE_MASKING
+
+
+def _feeds_softmax(n, modules) -> bool:
+    """Whether ``n``'s result reaches a softmax through masking ops and identity methods only."""
+    stack = list(n.users)
+    while stack:
+        user = stack.pop()
+        name = getattr(user.target, "__name__", user.target)
+        if user.op == "call_module" and isinstance(modules[user.target], nn.Softmax) or \
+                user.op in ("call_function", "call_method") and name == "softmax":
+            return True
+        if _masks_scores(user) or user.op == "call_method" and name in IDENTITY_METHODS:
+            stack.extend(user.users)
+    return False
 
 
 def _is_pad_target(target) -> bool:
@@ -2099,6 +2119,7 @@ class _Builder:
         if len({len(ns) for ns in nodes}) != 1:
             raise FrontendError("the builds trace to different graphs")
         self.find_stream_inputs(nodes[0])
+        self.reject_runtime_masks(nodes[0])
         for group in zip(*nodes):
             n1 = group[0]
             if any((n.op, n.target, n.name) != (n1.op, n1.target, n1.name) for n in group):
@@ -2859,7 +2880,8 @@ class _Builder:
         if value is None:
             return "none", None
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
-            raise FrontendError(f"{n.name}: runtime attention mask needs a visible-count law and exact "
+            raise FrontendError(f"{n.name}: an attention mask computed from activations is data-dependent: it needs "
+                                "a visible-count law (an additive one, a score-bias rule) and an exact "
                                 "broadcast-gradient rule")
         masks = [record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
         modes, counts = [], []
@@ -2915,6 +2937,53 @@ class _Builder:
             return modes[0], None
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
+    def reject_runtime_masks(self, nodes) -> None:
+        """Reject, before its construction is visited, an attention mask whose values come from runtime inputs (and
+        fixed tables) only: an attention op's mask argument, or a mask or bias applied to scores that feed a softmax."""
+        for n in nodes:
+            for mask in self.mask_operands(n):
+                inputs = self.runtime_sources(mask)
+                if inputs:
+                    raise FrontendError(
+                        f"{n.name}: an attention mask computed from the runtime input{'s' * (len(inputs) > 1)} "
+                        f"{', '.join(map(repr, inputs))} (e.g. a padding mask) makes the keys each sequence sees "
+                        "data: it needs a stated law of the per-sequence visible-key counts (their distribution sets "
+                        "the init-time attention moments and the unit-scaling, first-step and limit constants) and a "
+                        "runtime keymask mode to execute it")
+
+    def mask_operands(self, n) -> list:
+        """The operands of ``n`` that act as an attention mask: an attention op's mask arguments, or every operand of
+        a masked fill, select or addition whose result feeds a softmax."""
+        def argument(name, index):
+            value = n.kwargs.get(name, n.args[index] if len(n.args) > index else None)
+            return [value] if isinstance(value, fx.Node) else []
+
+        if n.target is F.scaled_dot_product_attention:
+            return argument("attn_mask", 3)
+        if n.op == "call_module" and isinstance(self.modules[0][n.target], nn.MultiheadAttention):
+            return argument("key_padding_mask", 3) + argument("attn_mask", 5)
+        return list(n.all_input_nodes) if _masks_scores(n) and _feeds_softmax(n, self.modules[0]) else []
+
+    def runtime_sources(self, node) -> list[str]:
+        """The runtime inputs whose values reach ``node`` if no parameter's does (shape reads and value-free
+        factories carry none)."""
+        inputs, seen, stack = set(), set(), [node]
+        while stack:
+            n = stack.pop()
+            if n in seen:
+                continue
+            seen.add(n)
+            if n.op == "placeholder":
+                inputs.add(n.name)
+            elif n.op == "get_attr" and n.target in self.params[0] or n.op == "call_module" and next(
+                    self.modules[0][n.target].parameters(), None) is not None:
+                return []
+            elif n.op == "call_method" and n.target in IDENTITY_METHODS:
+                stack.append(n.args[0])         # the other arguments give only a dtype or device
+            elif getattr(n.target, "__name__", n.target) not in SHAPE_READS | VALUE_FREE:
+                stack.extend(n.all_input_nodes)
+        return sorted(inputs)
+
     def require_supported_causal_rows(self, n, query_sizes, key_sizes):
         """Validate that every causal query row has at least one key."""
         if any(k < 1 for k in key_sizes):
@@ -2934,8 +3003,8 @@ class _Builder:
             raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require a "
                                 "feature-reduction output rule")
         if option("key_padding_mask", 3, None) is not None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
-                                "its visible-key scaling law is not represented")
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask sets each sequence's own "
+                                "visible keys; their scaling law is not represented")
         attn_mask = option("attn_mask", 5, None)
         causal = bool(option("is_causal", 7, False))
         appended = mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn
@@ -4723,8 +4792,7 @@ class _Builder:
         fx.map_arg(n.args[1], lambda node: tensor_indices.append(node)
                    if isinstance(self.records[0][node.name], torch.Tensor) else None)
         if tensor_indices:
-            raise FrontendError(f"{n.name}: indexing with a tensor of indices (e.g. a padding mask gathered per key) "
-                                "is not supported; a runtime attention mask needs a stated visible-count law")
+            raise FrontendError(f"{n.name}: indexing with a tensor of indices (a gather) is not supported")
         per_build = [expand(resolve(node.args[1], record))
                      for node, record in zip(self.groups[n.name], self.records)]
         raw_items = expand(n.args[1])

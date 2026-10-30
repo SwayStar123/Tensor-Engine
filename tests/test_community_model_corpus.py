@@ -33,6 +33,20 @@ class _TokenOutput(nn.Module):
         return self.model(tokens, return_dict=False)[0]
 
 
+class _PaddedTokenOutput(nn.Module):
+    def __init__(self, model: nn.Module):
+        super().__init__()
+        self.model = model
+
+    def forward(self, tokens, attention_mask):
+        return self.model(tokens, attention_mask=attention_mask, return_dict=False)[0]
+
+
+def _padded(build: Callable[[int], nn.Module]) -> Callable[[int], nn.Module]:
+    """The language model of a `_TokenOutput` build, fed a runtime padding mask."""
+    return lambda width: _PaddedTokenOutput(build(width).model)
+
+
 class _ImageOutput(nn.Module):
     def __init__(self, model: nn.Module):
         super().__init__()
@@ -220,6 +234,8 @@ def _diffusers_unet(width: int) -> nn.Module:
 
 
 TOKEN_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
+PADDED_TOKEN_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)),  # noqa: E731
+                                     torch.tensor([[1, 1, 1, 1], [1, 1, 1, 0]]))
 IMAGE_INPUT = lambda _model: (torch.randn(2, 3, 8, 8),)  # noqa: E731
 SEQ2SEQ_INPUT = lambda _model: (torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 3)))  # noqa: E731
 MMDIT_INPUT = lambda _model: (torch.randn(2, 4, 8, 8), torch.randn(2, 3, 8), torch.randn(2, 8),  # noqa: E731
@@ -228,13 +244,21 @@ DIFFUSION_INPUT = lambda _model: (torch.randn(2, 3, 8, 8), torch.tensor(1))  # n
 
 GROWING_TABLE = ("mul_5: fixed table shape differs between builds [(1, 1, 4, 4), (1, 1, 4, 8)]; a table that grows "
                  "with a scaling axis (e.g. rotary cos/sin over a growing head_dim) has no entry-scale rule")
+PADDING_MASK = ("attn_output: an attention mask computed from the runtime input 'attention_mask' (e.g. a padding "
+                "mask) makes the keys each sequence sees data: it needs a stated law of the per-sequence visible-key "
+                "counts (their distribution sets the init-time attention moments and the unit-scaling, first-step and "
+                "limit constants) and a runtime keymask mode to execute it")
 ROUTER = ("router_probs: softmax over a feature axis (e.g. router scores over experts) is not supported; top-k routing "
           "traces through the route primitive")
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
     CorpusCase("hf_gpt2", "transformers", _gpt2, TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_gpt2_padding_mask", "transformers", _padded(_gpt2), PADDED_TOKEN_INPUT,
+               {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
     CorpusCase("hf_llama", "transformers", _causal_lm("LlamaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
+    CorpusCase("hf_llama_padding_mask", "transformers", _padded(_causal_lm("LlamaConfig")), PADDED_TOKEN_INPUT,
+               {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
     CorpusCase("hf_llama_growing_head_dim", "transformers", _llama, TOKEN_INPUT, {"tokens": "BT"}, GROWING_TABLE),
     CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),

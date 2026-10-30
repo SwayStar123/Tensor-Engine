@@ -726,7 +726,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        written in torch (transformers' sort / histc / grouped_mm dispatch; Mixtral, Qwen3-MoE) has no route
        recognition; runtime-derived selectors (SD3's cropped position table); T5's
        learned relative-position score bias; Whisper's Conv1d and train-mode LayerDrop; runtime padding masks
-       (gathered per key: need a visible-count law and a runtime keymask mode). `gelu_tanh` has no Lean claim of its
+       (reject up front naming the input: the exponent law is trivial at fixed T, but the init-time attention
+       moments and unit-scaling / first-step / limit constants need the per-sequence visible-count distribution, a
+       data statistic, plus a runtime keymask mode). `gelu_tanh` has no Lean claim of its
        own: like sin it reads ACT_LIPSCHITZ / ACT_BACKWARD, whose statements do not name it. GroupNorm (a grouped
        `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit, unit-scaling constants or
        Lipschitz bound (its statistic couples positions).
@@ -785,9 +787,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        graph (`F.embedding` rejects layout views). `_load_check_parameters` reads `traced.transposed` by torch name,
        which holds only block 0's, so loading a module with two or more blocks per stack into a `GraphModel` fails for
        transposed parameters (e.g. `blocks.1.embed.weight`); trace's check is unaffected (one block per stack).
-       Masks built from shapes (position comparisons) are classified like fixed masks; runtime key-padding and other
-       data-dependent attention masks still need a stated visible-count law, a mask-kind rule
-       and exact broadcast-gradient execution.
+       Masks built from shapes (position comparisons) are classified like fixed masks; masks computed from runtime
+       inputs (padding) reject before their construction is visited; masks computed from activations still need a
+       visible-count law (or a score-bias rule) and exact broadcast-gradient execution.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended

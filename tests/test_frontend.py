@@ -1243,15 +1243,15 @@ def test_multihead_attention_rejects_key_padding_mask_precisely():
         def __init__(self, width):
             super().__init__()
             self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            self.register_buffer("mask", torch.tensor([[False] * 5, [False] * 3 + [True] * 2]))
 
-        def forward(self, x, mask):
-            return self.attn(x, x, x, key_padding_mask=mask, need_weights=False)[0]
+        def forward(self, x):
+            return self.attn(x, x, x, key_padding_mask=self.mask, need_weights=False)[0]
 
-    def example(model):
-        return torch.randn(2, 5, model.attn.embed_dim), torch.zeros(2, 5, dtype=torch.bool)
-
-    with pytest.raises(FrontendError, match="key_padding_mask is data-dependent; its visible-key scaling law is not represented"):
-        trace(Attention, example, (8, 16), {"x": "BTF", "mask": "BT"})
+    with pytest.raises(FrontendError) as error:
+        trace(Attention, lambda m: (torch.randn(2, 5, m.attn.embed_dim),), (8, 16), {"x": "BTF"})
+    assert str(error.value) == ("attn: nn.MultiheadAttention key_padding_mask sets each sequence's own visible keys; "
+                                "their scaling law is not represented")
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
@@ -3546,15 +3546,7 @@ def test_attention_masks_reject_missing_rules_precisely():
 
         def forward(self, x):
             q, k, v = self.proj(x).chunk(3, dim=-1)
-            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
-
-    class RuntimeMask(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, 3 * width)
-
-        def forward(self, x, mask):
-            q, k, v = self.proj(x).chunk(3, dim=-1)
+            mask = torch.tanh(q @ k.transpose(-1, -2)) if self.kind == "activations" else self.mask
             return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
 
     example = lambda m: (torch.randn(2, 5, m.proj.in_features),)  # noqa: E731
@@ -3562,9 +3554,118 @@ def test_attention_masks_reject_missing_rules_precisely():
         trace(lambda width: Mask(width, "irregular"), example, (8, 16), {"x": "BTF"})
     with pytest.raises(FrontendError, match="finite additive attention bias needs a fixed-table score rule"):
         trace(lambda width: Mask(width, "bias"), example, (8, 16), {"x": "BTF"})
-    runtime_example = lambda m: (*example(m), torch.ones(5, 5, dtype=torch.bool))  # noqa: E731
-    with pytest.raises(FrontendError, match="runtime attention mask needs a visible-count law"):
-        trace(RuntimeMask, runtime_example, (8, 16), {"x": "BTF", "mask": "TT"})
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: Mask(width, "activations"), example, (8, 16), {"x": "BTF"})
+    assert str(error.value) == ("scaled_dot_product_attention: an attention mask computed from activations is "
+                                "data-dependent: it needs a visible-count law (an additive one, a score-bias rule) "
+                                "and an exact broadcast-gradient rule")
+
+
+def _runtime_mask_error(node: str, inputs: str) -> str:
+    return (f"{node}: an attention mask computed from the runtime input {inputs} (e.g. a padding mask) makes the keys "
+            "each sequence sees data: it needs a stated law of the per-sequence visible-key counts (their distribution "
+            "sets the init-time attention moments and the unit-scaling, first-step and limit constants) and a runtime "
+            "keymask mode to execute it")
+
+
+class _PaddedAttention(nn.Module):
+    """Token attention whose keys are hidden by a runtime mask, applied in the style ``how``."""
+
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.embed = nn.Embedding(16, width)
+        self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+        self.mha = nn.MultiheadAttention(width, 2, bias=False, batch_first=True)
+        self.out = nn.Linear(width, 16, bias=False)
+
+    def forward(self, tokens, mask):
+        x = self.embed(tokens)
+        if self.how == "mha":
+            return self.out(self.mha(x, x, x, key_padding_mask=mask == 0, need_weights=False)[0])
+        batch, length, width = x.shape
+        q, k, v = (p(x).view(batch, length, 2, width // 2).transpose(1, 2) for p in (self.q, self.k, self.v))
+        visible = (tokens != 0 if self.how == "token_ids" else mask)[:, None, None, :].bool()
+        if self.how in ("sdpa", "token_ids"):
+            y = F.scaled_dot_product_attention(q, k, v, attn_mask=visible)
+        elif self.how == "square":
+            y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        else:
+            scores = q @ k.transpose(-1, -2)
+            if self.how == "masked_fill":
+                scores = scores.masked_fill(~visible, float("-inf"))
+            elif self.how == "where":
+                scores = torch.where(visible, scores, float("-inf"))
+            else:       # the bias takes the scores' dtype: only the mask's values reach it
+                scores = scores + (1.0 - visible.type_as(scores)) * torch.finfo(torch.float32).min
+            y = scores.softmax(-1) @ v
+        return self.out(y.transpose(1, 2).reshape(batch, length, width))
+
+
+@pytest.mark.parametrize("how, node, inputs", [
+    ("sdpa", "scaled_dot_product_attention", "'mask'"),
+    ("square", "scaled_dot_product_attention", "'mask'"),
+    ("token_ids", "scaled_dot_product_attention", "'tokens'"),
+    ("masked_fill", "masked_fill", "'mask'"),
+    ("where", "where", "'mask'"),
+    ("additive", "add", "'mask'"),
+    ("mha", "mha", "'mask'"),
+])
+def test_runtime_attention_masks_reject_naming_their_input(how, node, inputs):
+    """A mask computed from runtime inputs (a padding mask) rejects before its construction is visited."""
+    def example(_model):
+        tokens = torch.randint(1, 16, (2, 4))
+        tokens[1, 3] = 0
+        if how == "square":
+            return tokens, torch.ones(4, 4, dtype=torch.bool).tril()
+        return tokens, (tokens != 0).long()
+
+    layouts = {"tokens": "BT", "mask": "TT" if how == "square" else "BT"}
+    with pytest.raises(FrontendError) as error:
+        trace(lambda width: _PaddedAttention(width, how), example, (8, 16), layouts)
+    assert str(error.value) == _runtime_mask_error(node, inputs)
+
+
+def test_masks_from_a_runtime_inputs_shape_are_not_runtime_masks():
+    class Causal(nn.Module):
+        def __init__(self, width, factory):
+            super().__init__()
+            self.factory = factory
+            self.embed = nn.Embedding(16, width)
+            self.proj = nn.Linear(width, 3 * width)
+
+        def forward(self, tokens):
+            q, k, v = self.proj(self.embed(tokens)).chunk(3, dim=-1)
+            if self.factory:
+                mask = tokens.new_ones(tokens.shape[1], tokens.shape[1], dtype=torch.bool).tril()
+            else:
+                positions = torch.arange(tokens.shape[1])
+                mask = positions[:, None] >= positions[None, :]
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+
+    example = lambda _m: (torch.randint(0, 16, (2, 4)),)  # noqa: E731
+    traced = trace(lambda width: Causal(width, False), example, (8, 16), {"tokens": "BT"})
+    assert next(op for op in traced.graph.ops if op.kind == "softmax").attrs["mask"] == "causal"
+    with pytest.raises(FrontendError) as error:    # the factory's own rule rejects, not the runtime-mask check
+        trace(lambda width: Causal(width, True), example, (8, 16), {"tokens": "BT"})
+    assert str(error.value) == "unsupported op 'new_ones' at new_ones"
+
+
+def test_gather_with_index_tensors_rejects_precisely():
+    class LastToken(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(10, width)
+            self.proj = nn.Linear(width, width)
+
+        def forward(self, tokens, lengths):
+            h = self.proj(self.embed(tokens))
+            return h[torch.arange(h.shape[0]), lengths]
+
+    example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
+    with pytest.raises(FrontendError) as error:
+        trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})
+    assert str(error.value) == "getitem_1: indexing with a tensor of indices (a gather) is not supported"
 
 
 CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
