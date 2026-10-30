@@ -347,6 +347,7 @@ class Traced:
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
     unused: tuple[str, ...] = ()                 # module parameters the traced forward never reads
+    stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> its shape in the base build
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -382,57 +383,84 @@ class Traced:
         return {axis for rule in rules.values() for attribute in attributes
                 if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
 
-    def _numel(self, extents, ratios: Mapping[str, float]) -> int:
-        """Entries of a shape of dims (sized at ``ratios``) and fixed integer extents."""
-        return math.prod(round(self.base_sizes[extent.name] * extent.size.value(ratios)) if hasattr(extent, "name")
-                         else extent for extent in extents)
+    def _numel(self, extents, ratios: Mapping[str, float], built: Mapping[str, int]) -> int:
+        """Entries of dims and fixed integer extents: a dim has the size the model was built with (``built``, from
+        `_built_sizes`) else ``base * ratio`` rounded."""
+        return math.prod(built.get(extent.name, round(self.base_sizes[extent.name] * extent.size.value(ratios)))
+                         if hasattr(extent, "name") else extent for extent in extents)
 
-    def _check_built_at(self, model: nn.Module, scale: Mapping[str, float]) -> None:
+    def _built_sizes(self, name: str, extents, ratios: Mapping[str, float], shape: tuple[int, ...]):
+        """The size of each dim of parameter ``name``, stored as ``shape`` where ``extents`` at ``ratios`` are expected;
+        None if ``shape`` is not that. A size is the exact ``base * ratio`` floored or ceiled (a builder may round either
+        way, e.g. ``int(8 * width / 3)``). Storage that keeps the base build's dims is compared dim by dim, in its
+        order (an orientation swap is a different model); storage that merges or splits dims (grouped convolutions)
+        in total entries, and then names no dim size ({})."""
+        options = []
+        for extent in extents:
+            exact = round(self.base_sizes[extent.name] * extent.size.value(ratios), 9) if hasattr(extent, "name") else extent
+            options.append({max(1, math.floor(exact)), max(1, math.ceil(exact))})
+        base = tuple(self.base_sizes[extent.name] if hasattr(extent, "name") else extent for extent in extents)
+        if len(shape) == len(options) and base == self.stored_shapes[name]:
+            sizes: dict[str, int] = {}
+            for extent, size, allowed in zip(extents, shape, options):
+                if size not in allowed or (hasattr(extent, "name") and sizes.setdefault(extent.name, size) != size):
+                    return None
+            return sizes
+        totals = {1}
+        for allowed in options:
+            totals = {total * size for total in totals for size in allowed}
+        return {} if math.prod(shape) in totals else None
+
+    def _check_built_at(self, model: nn.Module, scale: Mapping[str, float]) -> dict[str, dict[str, int]]:
         """Raise unless ``model`` is the traced model built at ``scale``: each graph parameter present at its stored
         size (a use's ``parameter_shape``, as `GraphModel` stores it), each stack one block per unit of its depth axis
-        (one block is traced), and every other parameter a frozen one the graph leaves out."""
+        (one block is traced), and every other parameter the frozen zero one the trace leaves out of the graph.
+        Returns each engine parameter's dim sizes as built (`_built_sizes`), for everything sized downstream."""
         storage = {op.param.name: op.attrs.get("parameter_shape", op.param.shape)
                    for op in reversed(self.graph.ops) if op.param is not None}
         axes = {axis for shape in storage.values() for extent in shape if hasattr(extent, "name")
                 for axis in extent.size.axes}
         ratios = self.ratios(scale, axes | set(self.stacks.values()))
         named = [(original_parameter_name(name), p) for name, p in model.named_parameters(remove_duplicate=False)]
-        present = set()
+        built = {}
         for name, p in named:
             param = self.graph.params.get(self.engine_name(name))
             if param is None:
-                if p.requires_grad:
-                    raise ValueError(f"{name}: the traced forward never reads it, so the engine has no rule for it")
+                if p.requires_grad or self.base_init.get(self.engine_name(name)) != ("const", 0.0):
+                    raise ValueError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
+                                     "so the engine has no rule for it")
                 continue
-            present.add(param.name)
-            if self._numel(storage[param.name], ratios) != p.numel():
+            sizes = self._built_sizes(param.name, storage[param.name], ratios, tuple(p.shape))
+            if sizes is None:
                 raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
-        absent = sorted(set(self.graph.params) - present)
+            built[param.name] = sizes
+        absent = sorted(set(self.graph.params) - set(built))
         if absent:
             raise ValueError(f"the model has no parameter for engine parameters {absent}: it is not the traced model")
         for prefix, axis in self.stacks.items():
             blocks = {name[len(prefix) + 1:].split(".")[0] for name, _ in named if name.startswith(prefix + ".")}
             if len(blocks) != ratios[axis]:
                 raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}")
+        return built
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None,
                      optimizer=None, base_weight_decay: float | None = None,
                      base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
-        engine-scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
-        descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the
-        one the model is built at."""
-        self._check_built_at(model, scale)
+        engine-scaled lr, betas, eps (``base_eps``, required where the rule scales it) and weight decay (0 unless
+        ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also how it is updated, for
+        `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
+        built = self._check_built_at(model, scale)
         required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
         required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
         ratios = self.ratios(scale, required)
         member_shapes = {}
         params = dict(model.named_parameters())
         for name, (members_dim, rows_dim) in self.storage_member_dims.items():
-            members = round(self.base_sizes[members_dim.name] * members_dim.size.value(ratios))
-            rows = round(self.base_sizes[rows_dim.name] * rows_dim.size.value(ratios))
-            member_shapes[name] = (members, rows)
+            member_shapes[name] = tuple(
+                built[name].get(dim.name, round(self.base_sizes[dim.name] * dim.size.value(ratios)))
+                for dim in (members_dim, rows_dim))
         groups = param_groups(params, rules, ratios, base_lr, base_eps,
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
@@ -467,12 +495,9 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
-        self._check_built_at(model, scale)
+        built = self._check_built_at(model, scale)
         ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | {
             axis for param in self.graph.params.values() for dim in param.shape for axis in dim.size.axes})
-
-        def numel(dims):
-            return self._numel(dims, ratios)
 
         plan = []
         for stored_name, p in model.named_parameters():
@@ -493,6 +518,7 @@ class Traced:
                 continue
             scaled = value * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
+                numel = functools.partial(self._numel, ratios=ratios, built=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
             else:
                 plan.append((name, kind, scaled))
@@ -686,6 +712,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stack_members = stack_members
     builder.result.unused = tuple(name for name, _ in models[0].named_parameters(remove_duplicate=False)
                                   if builder.result.engine_name(name) not in builder.g.params)
+    builder.result.stored_shapes = {builder.result.engine_name(name): tuple(p.shape)
+                                    for name, p in models[0].named_parameters(remove_duplicate=False)}
     stack_bases = {axis: 1 for axis in stacks.values()}
     extra_bases = dict(scale_bases or {})
     overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))

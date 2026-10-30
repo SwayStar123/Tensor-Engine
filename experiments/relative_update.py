@@ -31,7 +31,7 @@ def relative_changes(width: int, seed: int = 0) -> dict[str, list[float]]:
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, {"width": width})
-    lrs = {g["name"]: g["lr"] for g in traced.param_groups(model, rules, {"width": width}, 1.0)}
+    lrs = {g["name"]: g["lr"] for g in traced.param_groups(model, rules, {"width": width}, 1.0, base_eps=1e-12)}
     io = {}
     hooks = [m.register_forward_hook(lambda m, i, o, name=name: io.__setitem__(name, (i[0].detach(), o.detach())))
              for name, m in model.named_modules() if isinstance(m, (nn.Linear, nn.Embedding, nn.LayerNorm))]

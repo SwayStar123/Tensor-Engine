@@ -374,7 +374,7 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
         hidden = r["blocks.0.layers.0.qkv.weight"].lr
         assert r["blocks.0.layers.1.down.weight"].lr == hidden == (n(-1) if opt is ADAM else Mono())
         assert r["blocks.0.layers.0.q_attn"].init_std is None
-    groups = t.param_groups(AttnResGPT(64, 3), parameterize(derive_for(t.graph, ADAM), ADAM), {"width": 64, "depth": 3}, 1e-3)
+    groups = t.param_groups(AttnResGPT(64, 3), parameterize(derive_for(t.graph, ADAM), ADAM), {"width": 64, "depth": 3}, 1e-3, 1e-8)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(64, 3).parameters()))
 
 

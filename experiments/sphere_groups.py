@@ -36,7 +36,7 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.calculus import MUON, Sphere
 from tensor_engine.geometry import HYPERP
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
 from experiments.group_lr import group_of
 from experiments.lr_transfer import fit_optimum, gpt_task
 
@@ -59,7 +59,7 @@ def train(task, traced, rules, width, lr, seed, multipliers, direction, init="en
                     p.zero_()
                 elif name.startswith("lm_head") and init in ("archscale", "head_002"):
                     p.normal_(0.0, 0.02)
-    groups = traced.param_groups(model, rules, {"width": width}, lr, optimizer=descriptor(direction))
+    groups = traced.param_groups(model, rules, {"width": width}, lr, DEFAULT_EPS, optimizer=descriptor(direction))
     params = dict(model.named_parameters())
     for g in groups:
         g["lr"] *= multipliers.get(group_of(g["name"], params[g["name"]]), 1.0)
