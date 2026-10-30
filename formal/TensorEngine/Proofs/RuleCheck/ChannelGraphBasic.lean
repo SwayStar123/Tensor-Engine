@@ -93,11 +93,20 @@ theorem graph_soundV {V Q : Type} (R : Q → V → Prop) (q : Nat → Q) :
 
 /- `ChangeVal` (a tensor's forward scale and its change per channel) is `Rules/Sweep.lean`'s. -/
 
-/-- Its real quantities: the second moment and the change's mean square per channel. -/
-abbrev ChangeQ := (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ)
+/-- The terms emitted to channel `c`, read back by the channel `c'` (`deltaChannels`'s `into`). -/
+theorem filter_map_tag (c c' : String) (l : List Exp) :
+    ((l.map fun e => (c, e)).filter (·.1 == c')).map (·.2) = if c = c' then l else [] := by
+  induction l with
+  | nil => simp
+  | cons e l ih => by_cases h : c = c' <;> simp_all
+
+/-- Its real quantities: the second moment and the change's mean square per channel (shared, local, prop,
+    prop_grown). -/
+abbrev ChangeQ := (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ)
 
 def ChangeR (A : Finset String) (r : String → ℝ) (q : ChangeQ) (v : ChangeVal) : Prop :=
-  Upper A r q.1 v.1 ∧ OptScale A r q.2.1 v.2.1 ∧ OptScale A r q.2.2.1 v.2.2.1 ∧ OptScale A r q.2.2.2 v.2.2.2
+  Upper A r q.1 v.1 ∧ OptScale A r q.2.1 v.2.1 ∧ OptScale A r q.2.2.1 v.2.2.1 ∧ OptScale A r q.2.2.2.1 v.2.2.2.1 ∧
+    OptScale A r q.2.2.2.2 v.2.2.2.2
 
 theorem optScale_of_upperSum (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q ts)
     (n : Nonneg q) : OptScale A r q (maxList ts) := by

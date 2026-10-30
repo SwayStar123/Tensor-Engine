@@ -15,7 +15,9 @@ variable {A : Finset String} {r : String → ℝ}
 
 /-- `delta` of a normalised (nGPT) residual (stream x, branch y) in any channel: the stream's change, the branch
     changes over the depth sum with the factor times the learned step (`hD`: the depth sum's quantity), and the step's
-    own update times (branch - stream): ms ≤ K (qs + kk qa D qb + kk qmu D (qx + qy)). -/
+    own update times (branch - stream): ms ≤ K (qs + kk qa D qb + kk qmu D (qx + qy)). In the grown-map channel with
+    both changes present the rule reads the response through the near-identity grown maps (`Gen.residualGrownResponse`),
+    whose terms have the same scales. -/
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
@@ -29,15 +31,6 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qs N + kk N * qa N * D N * qb N + kk N * qmu N * D N * (qx N + qy N))) :
     UpperSum A r qz ts := by
   obtain ⟨ns, nb, nx, ny, nmu, nkk, nqa, nD⟩ := h0
-  have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
-      ownTerms k mu ods x y)) := by
-    subst how
-    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor] at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    cases dx <;> cases dy <;> cases mu <;>
-      simp [keep, sumOpt, ownTerms, List.filterMap_map, ← List.map_eq_flatMap, Function.comp_def] <;>
-      (rw [List.flatMap_map]; exact (keep_ownTerms k _ x y ods).symm)
-  subst hts
   have nkqa : Nonneg (fun N => kk N * qa N) := nonneg_mul nkk nqa
   -- the stream's change
   have u1 : UpperSum A r (fun N => max K 0 * qs N) dx.toList := by
@@ -77,15 +70,51 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
         (fun N _ => le_refl _)) (max K 0) (fun N hN => le_of_eq (by ring)) (fun N hN => add_nonneg
           (mul_nonneg (nD N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN)))
           (mul_nonneg (nD N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (ny N hN))))
+  have hsum : ∀ N : ℝ, 1 ≤ N → qz N ≤ max K 0 * qs N + (max K 0 * (kk N * qa N * D N * qb N) +
+      max K 0 * (kk N * qmu N * D N * (qx N + qy N))) := fun N hN => by
+    have := hid N hN
+    have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nqa N hN)) (nD N hN)) (nb N hN)
+    have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nD N hN)) (add_nonneg (nx N hN) (ny N hN))
+    have a3 := ns N hN
+    nlinarith [le_max_left K 0, le_max_right K 0]
+  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome
+  · -- the grown-map response: the incoming change twice (itself and its forced response), then the branches
+    obtain ⟨hc, hsx, hsy⟩ := hg
+    obtain ⟨e, rfl⟩ := Option.isSome_iff_exists.mp hsx
+    obtain ⟨b, rfl⟩ := Option.isSome_iff_exists.mp hsy
+    have hal : how = "aligned" := by rw [hhow, opDepthCoherencePolicy, hc]; exact propGrownPolicyEvaluatesAligned _
+    subst hal
+    have hts : ts = [e, e.add Exp.one] ++ (ods.map fun g => ((k.add σs).add b).add g) ++ keep (ownTerms k mu ods x y) := by
+      simp [delta, hk, hn, hf, hd, hsg, hc, nth, need, ctxFactor, Gen.residualGrownResponse, Gen.residualBranchFactor,
+        Claim.exponent, Claim.termValue, FORCED_RESPONSE_NEAR_IDENTITY, requireAll_run, depthCoherencePolicy,
+        opDepthCoherencePolicy] at h
+      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+      cases mu <;> simp [keep, sumOpt, ownTerms, List.filterMap_map, ← List.map_eq_flatMap, Function.comp_def] <;>
+        (rw [List.flatMap_map]; exact (keep_ownTerms k _ x y ods).symm)
+    subst hts
+    have ue : Upper A r (fun N => max K 0 * qs N) e := upper_const_mul (hs : Upper A r qs e) K ns
+    have u0 := upperSum_append (upperSum_single ue) (upperSum_single (upper_of_val_eq (f := e.add Exp.one) ue (by simp)))
+      (q := fun N => max K 0 * qs N + max K 0 * qs N) (fun N _ => le_refl _)
+    have u2' : UpperSum A r (fun N => max K 0 * (kk N * qa N * D N * qb N)) (ods.map fun g => ((k.add σs).add b).add g) :=
+      upperSum_congr u2 (by rw [keep_map_sumOpt_some]; simp [List.map_map, Function.comp_def]; intros; ring)
+    refine upperSum_append (upperSum_append u0 u2' (fun N _ => le_refl _)) u3 (fun N hN => ?_)
+    have := hsum N hN
+    have := mul_nonneg (le_max_right K 0) (ns N hN)
+    linarith
+  have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
+      ownTerms k mu ods x y)) := by
+    subst how
+    cases dx <;> cases dy <;> (try simp at hg) <;>
+    simp [delta, hk, hn, hf, hd, hsg, hg, nth, need, ctxFactor, residualFactor, Gen.residualBranchFactor] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
+    cases mu <;>
+      simp [keep, sumOpt, ownTerms, List.filterMap_map, ← List.map_eq_flatMap, Function.comp_def] <;>
+      (rw [List.flatMap_map]; exact (keep_ownTerms k _ x y ods).symm)
+  subst hts
   rw [show keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++ ownTerms k mu ods x y))
     = dx.toList ++ (keep (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy])) ++ keep (ownTerms k mu ods x y))
     by cases dx <;> simp [keep, List.filterMap_append]]
-  refine upperSum_append u1 (upperSum_append u2 u3 (fun N _ => le_refl _)) (fun N hN => ?_)
-  have := hid N hN
-  have a1 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nqa N hN)) (nD N hN)) (nb N hN)
-  have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nD N hN)) (add_nonneg (nx N hN) (ny N hN))
-  have a3 := ns N hN
-  nlinarith [le_max_left K 0, le_max_right K 0]
+  exact upperSum_append u1 (upperSum_append u2 u3 (fun N _ => le_refl _)) hsum
 
 /-! ### softmax delta; shape-op backward -/
 

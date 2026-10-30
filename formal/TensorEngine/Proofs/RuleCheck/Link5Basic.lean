@@ -22,25 +22,26 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
 /-- The change quantities of a random tensor X with channel changes D: forward E ms X, then E ms D c per channel. -/
 noncomputable def CQ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) : ChangeQ :=
-  (EQ Ω n X, EQ Ω n (D 0), EQ Ω n (D 1), EQ Ω n (D 2))
+    (D : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) : ChangeQ :=
+  (EQ Ω n X, EQ Ω n (D 0), EQ Ω n (D 1), EQ Ω n (D 2), EQ Ω n (D 3))
 
-theorem chq_CQ (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) :
+theorem chq_CQ (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 4) :
     chq (CQ Ω n X D) c = EQ Ω n (D c) := by
   match c with
   | 0 => rfl
   | 1 => rfl
   | 2 => rfl
+  | 3 => rfl
 
-theorem CQ_fst (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) :
+theorem CQ_fst (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) :
     (CQ Ω n X D).1 = EQ Ω n X := rfl
 
-theorem CQ_nonneg (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 3) :
+theorem CQ_nonneg (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (c : Fin 4) :
     Nonneg (chq (CQ Ω n X D) c) := by
   rw [chq_CQ]; exact EQ_nonneg n (D c)
 
 /-- The parameter's step in channel c: the step in the shared channel, none (zero) in the others. -/
-def stepIn {β : Type} [Zero β] (step : β) : Fin 3 → β
+def stepIn {β : Type} [Zero β] (step : β) : Fin 4 → β
   | 0 => step
   | _ => 0
 

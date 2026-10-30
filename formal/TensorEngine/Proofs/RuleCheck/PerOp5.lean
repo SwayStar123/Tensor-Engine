@@ -62,7 +62,8 @@ theorem upperSum_keep_map (gs : List Exp) (k : Exp) (o y : Option Exp) (Gq kk qo
     `hGq`: their squared quantity Gq has their scale, e.g. from `updateGains_*_sound`). The change of
     y = k (W0 + G) x: the step's action k dW x (scale mu + gain + factor + x), the grown part's k G dx
     (grown + gain + factor + dx), and the init part's k W0 dx (sigma + propagation gain + dx + factor), which the
-    shared channel emits to the local one (`hloc`) and the other channels keep (`hid`). -/
+    shared channel emits to the local one (`hloc`); prop_grown routes the init part to prop and prop the grown part
+    to prop_grown (`actingRoutes`); the terms the channel keeps are bounded by `hid`. -/
 theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
@@ -74,13 +75,17 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
     (hP : Upper A r P pg) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qdx ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg kk ∧ Nonneg Gq ∧ Nonneg P) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (Gq N * (kk N * qmu N * qx N)
-      + (if ctx.channel = "shared" then 0 else kk N * s2 N * P N * qdx N) + Gq N * (kk N * qG N * qdx N)))
+      + (if ctx.channel = "shared" ∨ ctx.channel = "prop_grown" then 0 else kk N * s2 N * P N * qdx N)
+      + (if ctx.channel = "prop" then 0 else Gq N * (kk N * qG N * qdx N))))
     (hloc : ∀ N : ℝ, 1 ≤ N → qloc N ≤ K * (kk N * s2 N * P N * qdx N)) :
     UpperSum A r q ts ∧
       (ctx.channel = "shared" → ∀ d, dx = some d → ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e) := by
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
-  have uA := upperSum_keep_map gs k mu (some x) Gq kk qmu qx hGq hkk hmu hx nGq nkk nmu nx
-  have uC := upperSum_keep_map gs k gr dx Gq kk qG qdx hGq hkk hG hdx nGq nkk nG ndx
+  have uA : UpperSum A r (fun N => Gq N * (kk N * qmu N * qx N)) (keep (linearUpdates gs k x mu)) := by
+    simpa [linearUpdates, List.map_map] using upperSum_keep_map gs k mu (some x) Gq kk qmu qx hGq hkk hmu hx nGq nkk
+      nmu nx
+  have uC : UpperSum A r (fun N => Gq N * (kk N * qG N * qdx N)) (keep (linearGrown gs k gr dx)) := by
+    simpa [linearGrown, List.map_map] using upperSum_keep_map gs k gr dx Gq kk qG qdx hGq hkk hG hdx nGq nkk nG ndx
   have nL : Nonneg (fun N => kk N * s2 N * P N * qdx N) := fun N hN =>
     mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (ns2 N hN)) (nP N hN)) (ndx N hN)
   -- the init part's term k W0 dx
@@ -117,25 +122,42 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
         obtain ⟨C, hC⟩ := hR d rfl
         exact ⟨C, fun N hN => le_trans (by
           have := hloc N hN; have := nL N hN; nlinarith [le_max_left K 0, le_max_right K 0]) (hC N hN)⟩
-  · simp [hsh] at h
-    obtain ⟨rfl, -⟩ := h
-    refine ⟨?_, fun hc => absurd hc hsh⟩
-    have uR : UpperSum A r (fun N => max K 0 * (kk N * s2 N * P N * qdx N))
-        (keep [sumOpt [some σ, some pg, dx, some k]]) := by
+  · refine ⟨?_, fun hc => absurd hc hsh⟩
+    have uR : UpperSum A r (fun N => max K 0 * (kk N * s2 N * P N * qdx N)) (keep [linearInit σ pg k dx]) := by
       cases dx with
       | none => exact upperSum_nil fun N hN => by simp [(hdx : ∀ N : ℝ, 1 ≤ N → qdx N = 0) N hN]
-      | some d => rw [sumOpt_some4]; exact upperSum_single (hR d rfl)
+      | some d => exact upperSum_single (hR d rfl)
+    by_cases hpg : ctx.channel = "prop_grown"
+    · -- the init part is routed to prop: the step's and the grown part's terms
+      have hp : ctx.channel ≠ "prop" := by rw [hpg]; decide
+      simp [hsh, hpg] at h
+      obtain ⟨rfl, -⟩ := h
+      rw [keep_append]
+      refine upperSum_of_le uAC K (fun N hN => ?_) (fun N hN => add_nonneg (nA N hN) (nC N hN))
+      simpa [hsh, hpg, hp] using hid N hN
+    by_cases hp : ctx.channel = "prop"
+    · -- the grown part is routed to prop_grown: the step's and the init part's terms
+      simp [hsh, hp] at h
+      obtain ⟨rfl, -⟩ := h
+      rw [keep_append]
+      refine upperSum_of_le (upperSum_append uA uR (fun N _ => le_refl _)) (max K 0 + 1) (fun N hN => ?_)
+        (fun N hN => add_nonneg (nA N hN) (mul_nonneg (le_max_right K 0) (nL N hN)))
+      have e := hid N hN
+      simp [hp] at e
+      have a1 : 0 ≤ Gq N * (kk N * qmu N * qx N) := nA N hN
+      have a3 : 0 ≤ kk N * s2 N * P N * qdx N := nL N hN
+      nlinarith [le_max_left K 0, le_max_right K 0, mul_nonneg (le_max_right K 0) a3]
+    simp [hsh, hp, hpg] at h
+    obtain ⟨rfl, -⟩ := h
     have u := upperSum_append uA (upperSum_append uR uC (q := fun N => max K 0 * (kk N * s2 N * P N * qdx N)
       + Gq N * (kk N * qG N * qdx N)) (fun N _ => le_refl _)) (q := fun N => Gq N * (kk N * qmu N * qx N) +
       (max K 0 * (kk N * s2 N * P N * qdx N) + Gq N * (kk N * qG N * qdx N))) (fun N _ => le_refl _)
-    rw [keep_append, show (sumOpt [some σ, some pg, dx, some k] ::
-        List.map ((fun u => sumOpt [gr, some u, dx]) ∘ fun x => x.add k) gs)
-      = [sumOpt [some σ, some pg, dx, some k]] ++ List.map ((fun u => sumOpt [gr, some u, dx]) ∘ fun x => x.add k) gs
-      from rfl, keep_append]
+    rw [keep_append, show (linearInit σ pg k dx :: linearGrown gs k gr dx)
+      = [linearInit σ pg k dx] ++ linearGrown gs k gr dx from rfl, keep_append]
     refine upperSum_of_le u (max K 0 + 1) (fun N hN => ?_) (fun N hN => add_nonneg (nA N hN) (add_nonneg
       (mul_nonneg (le_max_right K 0) (nL N hN)) (nC N hN)))
     have e := hid N hN
-    simp only [hsh, if_false] at e
+    simp only [hsh, hpg, hp, or_self, if_false] at e
     have a1 := nA N hN; have a2 := nC N hN; have a3 := nL N hN
     nlinarith [le_max_left K 0, le_max_right K 0, mul_nonneg (le_max_right K 0) a3]
 

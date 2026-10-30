@@ -20,7 +20,7 @@ variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
 /-- A random tensor's channel changes: none (the graph's input). -/
-def noChange {n : ℝ → ℕ} : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ := fun _ _ _ _ => 0
+def noChange {n : ℝ → ℕ} : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ := fun _ _ _ _ => 0
 
 /-- A 2-hidden-layer MLP x → W_in → +b_in → relu → W_h1 → +b_h1 → relu → W_out → +b_out with sizes d0 (input),
     n1, n2 (hidden), n3 (output): its input, layers, grown biases B and bias steps ΔB. -/
@@ -43,13 +43,13 @@ variable {d0 n1 n2 n3 : ℝ → ℕ} (M : Mlp2Net Ω d0 n1 n2 n3)
 /-- A bias's output and change, given its input's. -/
 noncomputable def biasOut {n : ℝ → ℕ} (X B : ∀ N, Ω N → Fin (n N) → ℝ) : ∀ N, Ω N → Fin (n N) → ℝ :=
   fun N ω i => Ops.biasAdd (X N ω i) (B N ω i)
-noncomputable def biasChg {n : ℝ → ℕ} (X B ΔB : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) :
-    Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ :=
+noncomputable def biasChg {n : ℝ → ℕ} (X B ΔB : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) :
+    Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ :=
   fun c N ω i => Ops.biasAdd (X N ω i + DX c N ω i) (B N ω i + stepIn ΔB c N ω i) - Ops.biasAdd (X N ω i) (B N ω i)
 noncomputable def reluOut {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) : ∀ N, Ω N → Fin (n N) → ℝ :=
   fun N ω i => actFn "relu" (X N ω i)
-noncomputable def reluChg {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) :
-    Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ :=
+noncomputable def reluChg {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) :
+    Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ :=
   fun c N ω i => actFn "relu" (X N ω i + DX c N ω i) - actFn "relu" (X N ω i)
 
 /-! The tensors in the order of `Mlp2.ops` (tensor i + 1 is op i's output) and their changes. -/
@@ -111,6 +111,6 @@ structure Claims (A : Finset String) (r : String → ℝ) : Prop where
 
 end Mlp2Net
 
-theorem EQ_noChange (n : ℝ → ℕ) (c : Fin 3) : EQ Ω n (noChange c) = fun _ => 0 := EQ_zero n
+theorem EQ_noChange (n : ℝ → ℕ) (c : Fin 4) : EQ Ω n (noChange c) = fun _ => 0 := EQ_zero n
 
 end TensorEngine.Rules

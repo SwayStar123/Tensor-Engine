@@ -27,9 +27,9 @@ theorem nodeHyp_norm {op : OpInfo} {i : Nat} {σ μ gr : Exp} {ctx : Ctx} {xe : 
     {qy : ChangeQ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe)
     (hx : Lower A r (q i).1 xe) (hc : NormClaims A r (q i) qy σ μ) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
-  obtain ⟨qg, qmu, qrel, K, K1, K2, hg, hmu, h0, ⟨nyS, nyL, nyP⟩, hF, hrel1, hrel2, hid⟩ := hc
+  obtain ⟨qg, qmu, qrel, K, K1, K2, hg, hmu, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.normRms hk hl hg h0.1 K hF) rfl,
-    DeltaHyp.normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP⟩
+    DeltaHyp.normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_contract {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {o k ag : Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
@@ -59,8 +59,8 @@ theorem nodeHyp_attend {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx :
 theorem nodeHyp_reshape {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "reshape") (hc : ReshapeClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
-  obtain ⟨K, nx, nch, ⟨nyS, nyL, nyP⟩, hF, hid⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.reshape hk nx K hF) hng, DeltaHyp.passthrough (Or.inl hk) nch K hid, nyS, nyL, nyP⟩
+  obtain ⟨K, nx, nch, ⟨nyS, nyL, nyP, nyG⟩, hF, hid⟩ := hc
+  exact ⟨FwdHyp.prim (FwdHypPrim.reshape hk nx K hF) hng, DeltaHyp.passthrough (Or.inl hk) nch K hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_add {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qz : ChangeQ} (hk : op.kind = "add") (hc : AddClaims A r (q i) (q j) qz) (hng : pretrainedShape p = false := by rfl) :
@@ -83,7 +83,7 @@ theorem Attn.evaluate_eq :
     embedding's output and the residual sum) the lower claims: the embedding's init identity with its variance from
     below, the sum not cancelling its stream part. -/
 theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none)) (hxl : Lower A r (q 0).1 one)
+    (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hembed_low : LinearInitLower A r (q 0) (q 1) one one one)
     (hln : NormClaims A r (q 1) (q 2) one one)

@@ -233,17 +233,17 @@ theorem lowHyp_sound {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : L
 /-! ### through the sweep -/
 
 theorem nodeRun_forward {strict : Bool} {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {vs : List ChangeVal}
-    {f : Exp} {tS tL tP : List Exp} (h : nodeRun strict op p ctx vs = some (f, tS, tL, tP)) :
+    {f : Exp} {tS tL tP tG : List Exp} (h : nodeRun strict op p ctx vs = some (f, tS, tL, tP, tG)) :
     ∃ ts eff, (forward op (vs.map (·.1)) p ctx).run {} = .ok (ts, eff) ∧ maxList ts = some f := by
   simp only [nodeRun] at h
   cases hf : (forward op (vs.map (·.1)) p ctx).run {} with
   | error e => rw [hf] at h; cases h
   | ok fr =>
     obtain ⟨fts, fe⟩ := fr
-    cases hd : (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2)) p ctx).run {} with
+    cases hd : (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1)) (vs.map (·.2.2.1)) (vs.map (·.2.2.2.1)) (vs.map (·.2.2.2.2)) p ctx).run {} with
     | error e => rw [hf, hd] at h; cases h
     | ok dr =>
-      obtain ⟨⟨tS', tL', tP'⟩, de⟩ := dr
+      obtain ⟨⟨tS', tL', tP', tG'⟩, de⟩ := dr
       rw [hf, hd] at h
       simp only at h
       split_ifs at h
@@ -269,7 +269,7 @@ theorem fold_prefix (strict : Bool) (S : Streams) : ∀ (rest : List GOp) (env :
     | some st =>
       obtain ⟨env', U'⟩ := st
       simp only [hst, Option.bind_eq_bind, Option.bind_some] at h
-      obtain ⟨vs, f, tS, tL, tP, -, -, hcase⟩ := sweepOp_ok hst
+      obtain ⟨vs, f, tS, tL, tP, tG, -, -, hcase⟩ := sweepOp_ok hst
       have hpre : ∃ v : ChangeVal, env' = env ++ [v] := by
         cases hs : o.stream with
         | none => rw [hs] at hcase; dsimp only at hcase; exact ⟨_, (Prod.mk.inj hcase).1⟩
@@ -306,7 +306,7 @@ theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool)
     | some st =>
       obtain ⟨env', U'⟩ := st
       simp only [hst, Option.bind_eq_bind, Option.bind_some] at h
-      obtain ⟨vs, f, tS, tL, tP, hm, hn, hcase⟩ := sweepOp_ok hst
+      obtain ⟨vs, f, tS, tL, tP, tG, hm, hn, hcase⟩ := sweepOp_ok hst
       have hpre : ∃ v : ChangeVal, env' = env ++ [v] ∧ v.1 = f := by
         cases hs : o.stream with
         | none => rw [hs] at hcase; dsimp only at hcase; exact ⟨_, (Prod.mk.inj hcase).1, rfl⟩
@@ -395,7 +395,7 @@ theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool)
 theorem evaluate_sound_lower (hr : ∀ a, 0 ≤ r a) (P : Nat → Bool) (q : Nat → ChangeQ) (ops : List GOp) (nIn : Nat)
     (vals : List ChangeVal) (S : Streams) (k : Nat)
     (h : evaluateStreams true ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k))
-    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none) ∧ (P i = true → Lower A r (q i).1 Exp.one))
+    (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none, none) ∧ (P i = true → Lower A r (q i).1 Exp.one))
     (hlow : ∀ j (hj : j < ops.length), P (nIn + j) = true →
       LowHyp A r ops[j].op ops[j].p ops[j].ctx (ops[j].inputs.map fun i => (q i).1) (q (nIn + j)).1 ∧
       ∀ i, ops[j].inputs.head? = some i → P i = true)

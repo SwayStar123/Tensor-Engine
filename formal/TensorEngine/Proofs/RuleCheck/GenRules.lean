@@ -45,7 +45,8 @@ def residualFactor (op : OpInfo) (p : Option ParamScales) (factor : Exp) : RuleM
 /-! Evaluating a generated rule is unfolding: `simp` runs the rule sets through `eval`, stopping at the named parts,
     which the lemmas below evaluate. -/
 attribute [simp] RuleSet.runForward RuleSet.runDelta RuleSet.runBackward RuleSet.runParamActivation eval evalArgs
-  holds evalCase Env.var Env.attr Env.str Env.flag claimTerms combinations requireAll emitAll Gen.linearForward
+  holds evalCase evalParts Env.var Env.attr Env.str Env.flag claimTerms claimComponents presentEach combinations requireAll emitAll
+  actOn actingRoutes route Gen.linearForward
   Gen.linearDelta Gen.linearBackward Gen.linearParamActivation Gen.lerpToEnd
   Gen.groupedMembers Gen.groupedActive Gen.groupedBroadcastBackward Gen.softmaxVisible List.lookup
 
@@ -170,15 +171,15 @@ private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
       cases hs : p.sigma <;>
         simp [Gen.residualBranchFactor, eval, holds, Env.flag, Env.var, hn, hf, hp, hs, need, residualFactor]
 
-/-- A list of `require_le(·, ONE)`: one recorded requirement per term. -/
-theorem requireAll_run (ts : List Exp) (s : Effects) :
-    (requireAll ts).run s = .ok (PUnit.unit, { requires := s.requires ++ ts.map (fun a => (a, Exp.one)), emits := s.emits }) := by
+/-- A list of `require_le(·, b)`: one recorded requirement per term. -/
+theorem requireAll_run (b : Exp) (ts : List Exp) (s : Effects) :
+    (requireAll b ts).run s = .ok (PUnit.unit, { requires := s.requires ++ ts.map (fun a => (a, b)), emits := s.emits }) := by
   induction ts generalizing s with
   | nil => cases s; simp [requireAll, StateT.run, pure, StateT.pure, Except.pure]
   | cons t ts ih =>
     simp only [requireAll, List.map_cons, StateT.run_bind]
-    have : StateT.run (requireLe t Exp.one) s
-      = Except.ok (PUnit.unit, { requires := s.requires ++ [(t, Exp.one)], emits := s.emits }) := rfl
+    have : StateT.run (requireLe t b) s
+      = Except.ok (PUnit.unit, { requires := s.requires ++ [(t, b)], emits := s.emits }) := rfl
     rw [this]
     simp only [bind, Except.bind]
     rw [ih]
@@ -202,6 +203,15 @@ theorem emitAll_run (ch : String) (ts : List Exp) (s : Effects) :
     simp only [bind, Except.bind]
     rw [ih]
     simp [List.append_assoc]
+
+theorem emit_run (ch : String) (e : Exp) (s : Effects) :
+    (emit ch e).run s = .ok (PUnit.unit, { requires := s.requires, emits := s.emits ++ [(ch, e)] }) := rfl
+
+/-- `emitAll_run` as an equation of computations. -/
+theorem emitAll_eq (ch : String) (ts : List Exp) :
+    emitAll ch ts = modify fun s => { s with emits := s.emits ++ ts.map fun e => (ch, e) } := by
+  funext s
+  exact (emitAll_run ch ts s).trans rfl
 
 @[simp] theorem flatMap_const_nil {α β : Type} (l : List α) : l.flatMap (fun _ => ([] : List β)) = [] := by
   induction l <;> simp_all
