@@ -285,7 +285,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       4. class programs at real ratios with unbounded nonlinearities (`class_ray_transfer_real` needs bounded Lipschitz
          φ and f); missing lemma: a bound, uniform over the block sizes d/q, on the energy a block program puts on a
          vanishing fraction of a class's coordinates (or within-class exchangeability of the executed program); class
-         programs that read moments;
+         programs that read moments; a bounded nonzero witness of `class_ray_transfer_real` (the irrational-ratio witnesses
+         `rect_ray_witness` / `class_ray_witness` are linear, outside its hypotheses); a Lean witness of the gain's
+         equality for a transposed use (factor dO / dI; only numerical);
       5. the random stream: unbounded statistics (uniform integrability), K_o as a closed-form Gaussian integral, joint
          q / k / v / y statistics;
       6. conv channels and sequence length -> infinity as block programs.
