@@ -100,6 +100,10 @@ class UnitRMS(Transform):
         return (0, 0) if self.by == "actual" else self.inner.output_homogeneity
 
     @property
+    def linear(self):
+        return self.by == "shape" and self.inner.linear      # a constant rescaling of a linear step
+
+    @property
     def damping_homogeneity(self):
         return self.inner.damping_homogeneity
 

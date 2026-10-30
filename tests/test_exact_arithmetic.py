@@ -207,7 +207,7 @@ def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():
 
 
 def test_a_gradient_linear_update_does_not_state_the_cancellation():
-    """A residue ~u moves a parameter by ~u lr under SGD (output homogeneity degree 1), a full step under Adam."""
+    """A residue ~u moves a parameter by ~u lr under SGD (`Transform.linear`), a full step under Adam."""
     d = derive_for(_attention(rotated=False), SGD)
     assert EXACT_CANCELLATION not in d.stated
     assert not any(EXACT_CANCELLATION in stated for stated in d.param_stated.values())

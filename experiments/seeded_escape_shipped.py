@@ -301,7 +301,7 @@ def main():
                   f"{[round(x, 3) for x in engine]}")
         print(f"  p={bits}: mean over widths {mean(means):.2f}, 1/lambda {mean(inverse):.3f}")
 
-    engine_seed = reduction_seed(d, "W_1", "W_2")
+    engine_seed = reduction_seed(d.graph, "W_1", "W_2")
     print(f"\nshuffled fp32 reductions: escape step per width vs the engine seed u {engine_seed} (`reduction_seed`), "
           "anchored at the first width (the seed's O(1) projection on the mode is not derived): "
           "-ln(seed(n) / seed(n0)) / lambda")

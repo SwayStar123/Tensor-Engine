@@ -1451,7 +1451,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     zero = {name for name, p in graph.params.items()
             if (p.zero_init or (init or {}).get(name) == "zero") and not p.pretrained}
     updates, cancels = onset(graph, zero).update, cancelled(graph)
-    # a residue ~u acts only through an update not linear in the gradient (output degree != 1); SGD moves it ~u lr
+    # a residue ~u acts only through an update not linear in the gradient (`Transform.linear`); SGD moves it ~u lr
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 for name, p in graph.params.items() if p.trainable}
@@ -2728,17 +2728,18 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tupl
             {t.name: v for t, v in grad.items()}, param_grads)
 
 
-def direct_change(d: Derivation, name: str) -> dict[str, Mono | None]:
-    """Change per step that parameter ``name``'s update alone sets on each tensor through the shared channel
-    (`rules.Channel.SHARED`: not what other blocks' updates feed back through a stream), read with every tensor at its
-    trained scale (`Derivation.trained`; the other updates off only as sources of change)."""
+def direct_change(d: Derivation, name: str, channels: tuple[Channel, ...] = CHANNELS) -> dict[str, Mono | None]:
+    """Change per step that parameter ``name``'s update alone sets on each tensor (None: none), the largest over
+    ``channels`` (`rules.Channel`: shared where set directly, local once a fixed random matrix rotates it or other
+    blocks' updates feed back through a stream), read with every tensor at its trained scale (`Derivation.trained`;
+    the other updates off only as sources of change)."""
     scales = {p: s if p == name else replace(s, mu=None) for p, s in d.scales.items()}
     a = replace(d.assumptions, gradient_scale=GradientScale.TRAINING)
     trained = {t: d.trained(t) for t in d.forward}
     ctx, _, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=trained)
     if ctx.issues:
         raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
-    return {t.name: c[Channel.SHARED] for t, c in change.items()}
+    return {t.name: mono_max(c[channel] for channel in channels if c[channel] is not None) for t, c in change.items()}
 
 
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
