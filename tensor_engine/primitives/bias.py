@@ -97,7 +97,7 @@ class Bias(Primitive):
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)], ()
+        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz

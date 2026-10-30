@@ -57,7 +57,7 @@ class Concat(Gather, Primitive):
 
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
-        return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs), ()
+        return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
 
     def capture_law(self, op, laws, scales):
         # a part's energy share is its size times its squared scale

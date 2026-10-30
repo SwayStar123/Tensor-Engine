@@ -182,7 +182,7 @@ class Residual(Primitive):
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
     def invariance(self, op, out, copies):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
-        return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None), ()
+        return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         if _normalized(op):

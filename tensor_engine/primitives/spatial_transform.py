@@ -50,7 +50,7 @@ class SpatialTransform(Gather, Primitive):
         return any(d)
 
     def invariance(self, op, out, copies):
-        return [passes(out)], ()
+        return [passes(out)]
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]

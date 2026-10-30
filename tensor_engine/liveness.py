@@ -49,14 +49,12 @@ class Cut:
     kind: str               # one of `CUTS`
     op: str = ""            # the op, as "kind 'output'@layer"
     detail: str = ""
-    stated: tuple[Stated, ...] = ()     # what an invariance rests on (`onset.invariant_params`)
 
     def __str__(self) -> str:
         return {"blocks": f"{self.op} passes no gradient to {self.detail}",
                 "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
                 "detached": f"{self.op} uses it detached", "parameter": f"{self.op} reads {self.detail} of its parameter",
-                "invariant": "the loss is invariant to it (onset.invariant_params)"
-                + "".join(f", assuming {s.name}" for s in self.stated)}[self.kind]
+                "invariant": "the loss is invariant to it (onset.invariant_params)"}[self.kind]
 
 
 @dataclass(frozen=True)
@@ -216,7 +214,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
                      else tuple(f"axis {a}" for a in range(live.dim())))
         if param.name in invariant:
             params[key] = torch.zeros_like(live)
-            reasons[key] = (Cut("invariant", stated=invariant[param.name]),)
+            reasons[key] = (Cut("invariant"),)
         elif not live.all():
             seen: set[int] = set()
             found = set().union(*(narrowed(i, seen) for i in uses[key]))

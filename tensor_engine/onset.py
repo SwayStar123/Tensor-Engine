@@ -134,64 +134,45 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
     return exact_axes(graph)
 
 
-def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> dict[str, tuple[Stated, ...]]:
-    """Parameters the loss is invariant to, whatever their values, so their gradient is identically zero, each with the
-    unproved assumptions that rests on. A reverse sweep of the ops' invariances (`Primitive.invariance`): a tensor is
-    invariant to the transformations every consumer is invariant to for its slot (the intersection; none for the loss's
-    inputs), and a parameter is invariant (`ANY`) if every use of it is. ``copies``: the dims along which each tensor's
-    slices are identical (`_copies`), which some invariances hold only at (a weighted read of identical copies is the
-    weights' sum times the copy); default none, the invariances of every block at every step (e.g. a bias the same at
-    every position added to the keys of a softmax, which only shifts every score of a query by one constant)."""
-    return invariances(graph, copies).null
+def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
+    """Parameters the loss is invariant to, whatever their values, so their gradient is identically zero. A reverse
+    sweep of the ops' invariances (`Primitive.invariance`): a tensor is invariant to the transformations every consumer
+    is invariant to for its slot (the intersection; none for the loss's inputs), and a parameter is invariant (`ANY`) if
+    every use of it is. ``copies``: the dims along which each tensor's slices are identical (`_copies`), which some
+    invariances hold only at (a weighted read of identical copies is the weights' sum times the copy); default none,
+    the invariances of every block at every step (e.g. a bias the same at every position added to the keys of a
+    softmax, which only shifts every score of a query by one constant)."""
+    _, null, _ = invariances(graph, copies)
+    return frozenset(p for p, flag in null.items() if flag)
 
 
-@dataclass(frozen=True)
-class Invariances:
-    """The reverse sweep of `invariant_params`. Each result carries the unproved assumptions it rests on: those an op on
-    the way to the loss states for its invariances (`Primitive.invariance`), conservatively all of a tensor's
-    consumers'."""
-    kinds: dict[str, frozenset]                         # per tensor, its invariance kinds
-    rests_on: dict[str, tuple[Stated, ...]]             # per tensor, what its kinds rest on
-    null: dict[str, tuple[Stated, ...]]                 # the parameters whose complete gradient the loss ignores
-    null_uses: dict[str, tuple[Stated, ...]]            # the outputs of parameter uses whose own contribution is zero
-
-
-def _joined(found: list[tuple[frozenset, tuple[Stated, ...]]]) -> tuple[frozenset, tuple[Stated, ...]]:
-    """A tensor's invariances from its consumers' (kinds, rests on): the kinds all have, resting on every one's."""
-    kinds = frozenset.intersection(*(k for k, _ in found)) if found else frozenset()
-    return kinds, tuple(dict.fromkeys(s for _, rests in found for s in rests)) if kinds else ()
-
-
-def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> Invariances:
-    """The invariances of every tensor and parameter (`Invariances`); ``copies`` maps tensor names to the axes they are
-    copied along (default none)."""
+def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
+                ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str]]:
+    """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.invariance`), per parameter
+    whether the loss ignores its complete gradient, and the outputs of the parameter uses whose own contribution is
+    structurally zero. ``copies`` maps tensor names to the axes they are copied along (default none); the result is
+    (kinds per tensor, null flag per parameter, names of the null use outputs)."""
     copies = copies or {}
-    uses: dict[str, list] = {t.name: [] for t in graph.tensors.values()}
+    uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
-        uses[t.name].append((frozenset(), ()))
+        uses[t.name].append(frozenset())
     kinds_of: dict[str, frozenset] = {}
-    rests_of: dict[str, tuple[Stated, ...]] = {}
-    null: dict[str, tuple[Stated, ...] | None] = {}     # None: a use the loss does not ignore
-    null_uses: dict[str, tuple[Stated, ...]] = {}
+    null: dict[str, bool] = {}
+    null_uses: set[str] = set()
     for op in reversed(graph.ops):
-        out, rests = _joined(uses[op.output.name])
-        kinds_of[op.output.name], rests_of[op.output.name] = out, rests
-        operands, own = of(op).invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
-        rests = tuple(dict.fromkeys(rests + own))
+        out = frozenset.intersection(*uses[op.output.name]) if uses[op.output.name] else frozenset()
+        kinds_of[op.output.name] = out
+        operands = of(op).invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
         for t, kinds in zip(op.inputs, operands):
-            uses[t.name].append((kinds, rests if kinds else ()))
+            uses[t.name].append(kinds)
         if op.param is not None:
-            name = op.param.name
-            if ANY in operands[len(op.inputs)]:
-                null_uses[op.output.name] = rests
-                if null.get(name, ()) is not None:
-                    null[name] = tuple(dict.fromkeys(null.get(name, ()) + rests))
-            else:
-                null[name] = None
-    for name, found in uses.items():
-        if name not in kinds_of:
-            kinds_of[name], rests_of[name] = _joined(found)
-    return Invariances(kinds_of, rests_of, {p: rests for p, rests in null.items() if rests is not None}, null_uses)
+            invariant = ANY in operands[len(op.inputs)]
+            null[op.param.name] = null.get(op.param.name, True) and invariant
+            if invariant:
+                null_uses.add(op.output.name)
+    for name, kinds in uses.items():
+        kinds_of.setdefault(name, frozenset.intersection(*kinds) if kinds else frozenset())
+    return kinds_of, null, frozenset(null_uses)
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:
@@ -202,7 +183,7 @@ def first_block_null(graph: Graph) -> frozenset[str]:
     first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
     embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
     not in this set."""
-    return frozenset(invariant_params(graph, _copies(graph)).keys() - invariant_params(graph).keys())
+    return invariant_params(graph, _copies(graph)) - invariant_params(graph)
 
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
@@ -274,7 +255,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
-    null = frozenset(invariant_params(graph))
+    null = invariant_params(graph)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:

@@ -238,12 +238,12 @@ Statement review (what each says; what it does not):
   (17/25)² ‖g u‖²/(‖g‖_F + eps)² ≤ ‖U u‖² ≤ (121/100)² ‖u‖², hence Σ_j ‖U x_j‖² ≥ (17/25)² γ ‖g‖_F²/(‖g‖_F + eps)²
   when every row has Σ_j (g_i · x_j)² ≥ γ ‖g_i‖²
 - [x] Descent (`capture_descent`): ⟨g, U⟩ ≥ (17/25) ‖g‖_F²/(‖g‖_F + eps) for the executed op
-- [x] Key null (`key_position_null`): `Ops.causalSoftmax` is invariant under row-constant score shifts (the engine's
-  KEYS invariance); the textbook softmax VJP sums to zero over keys and a key projection's gradient then annihilates
+- [x] Key null (`key_position_null`): `Ops.causalSoftmax` and the unmasked `Ops.softmaxRow` are invariant under
+  row-constant score shifts (the engine's KEYS invariance per mask); the textbook softmax VJP sums to zero over keys and a key projection's gradient then annihilates
   position-constant input directions
 - [x] Momentum ledger (`momentum_ledger`) and weighted Kantorovich (`depth_cone`)
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
-  The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
+  The key null's VJP parts take the textbook VJP as given (it is not derived from the executed op's derivative).
   `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
   eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; connecting the executed update to the
   residual tangent, its sign and support, and its PSD-kernel conditioning remain stated. Rule B's centred-gradient

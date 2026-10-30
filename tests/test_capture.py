@@ -19,7 +19,6 @@ from tensor_engine.claims import capture as capture_claims
 from tensor_engine.claims.capture import KEY_POSITION_NULL, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
-from tensor_engine.primitives.softmax import UNMASKED_SHIFT_INVARIANCE
 from tensor_engine.primitives.route import route
 from tensor_engine.walk import momentum_filter
 from tests.patching import patch_claim
@@ -449,22 +448,18 @@ def _without_facts(claim, *facts):
 
 
 def test_key_position_null_reads_each_proved_fact(monkeypatch):
-    """Each fact of `key_position_null` is a link of W_k's position null: dropping the softmax's or the contraction's
-    removes it for the causal softmax; the unmasked softmax (which the claim does not cover) states its shift
-    invariance instead of reading the claim, and W_k's certificate carries it."""
-    causal = _block("gelu", False, rope=False, mean=True)
-    unmasked = _block("gelu", False, rope=False, mean=True, mask="none")
-    plain, stated = derive_for(causal, RANK_ONE), derive_for(unmasked, RANK_ONE)
-    assert plain.capture["W_k"].position_null and stated.capture["W_k"].position_null
-    assert UNMASKED_SHIFT_INVARIANCE not in plain.capture["W_k"].stated + plain.stated
-    assert UNMASKED_SHIFT_INVARIANCE in stated.capture["W_k"].stated
-    assert UNMASKED_SHIFT_INVARIANCE not in stated.capture["W_q"].stated      # no position null: nothing rests on it
+    """W_k's position null is the contraction's fact and its mask's softmax shift fact: dropping either removes it,
+    dropping the other mask's leaves it."""
+    reads = {"causal": {"causal_softmax_shift_invariant", "key_gradient_annihilates_position_constants"},
+             "none": {"softmax_shift_invariant", "key_gradient_annihilates_position_constants"}}
+    blocks = {mask: _block("gelu", False, rope=False, mean=True, mask=mask) for mask in reads}
+    assert all(derive_for(graph, RANK_ONE).capture["W_k"].position_null for graph in blocks.values())
+    assert KEY_POSITION_NULL.facts == set().union(*reads.values())
     for fact in KEY_POSITION_NULL.facts:
         with monkeypatch.context() as patch:
             patch_claim(patch, capture_claims, "KEY_POSITION_NULL", _without_facts(KEY_POSITION_NULL, fact))
-            assert not derive_for(causal, RANK_ONE).capture["W_k"].position_null, fact
-            stated_only = fact == "causal_softmax_shift_invariant"     # the unmasked softmax does not read it
-            assert derive_for(unmasked, RANK_ONE).capture["W_k"].position_null is stated_only, fact
+            for mask, graph in blocks.items():
+                assert derive_for(graph, RANK_ONE).capture["W_k"].position_null is (fact not in reads[mask]), (fact, mask)
 
 
 def test_momentum_ledger_constant_comes_from_the_claim(monkeypatch):
@@ -677,9 +672,8 @@ def test_concat_passes_position_shifts():
     for along, expected in (("features", {POSITION, KEYS}), ("positions", set())):
         op = g.concat([a, b], (d,) if along == "positions" else (g.dim(f"d2{along}", width=1),), f"c_{along}",
                       along=along).producer
-        shifts, assumes = of(op).invariance(op, frozenset({POSITION, KEYS}), [[], []])
-        assert all(kinds == frozenset(expected) for kinds in shifts) and assumes == ()
-        assert all(ANY in kinds for kinds in of(op).invariance(op, frozenset({ANY}), [[], []])[0])
+        assert all(kinds == frozenset(expected) for kinds in of(op).invariance(op, frozenset({POSITION, KEYS}), [[], []]))
+        assert all(ANY in kinds for kinds in of(op).invariance(op, frozenset({ANY}), [[], []]))
 
 
 def test_undetermined_paths():

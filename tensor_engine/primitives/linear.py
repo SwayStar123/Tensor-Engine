@@ -214,7 +214,7 @@ class Linear(Primitive):
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
         # W (x + c) = W x + W c: a position-wide shift stays one
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None), ()
+        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0] or pz

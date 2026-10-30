@@ -336,8 +336,14 @@ theorem momentum_ledger_identity_holds : momentum_ledger_identity := by
           gcongr
       _ = μ ^ 2 / (1 - μ) * qmax * dmax := by field_simp
 
+/-- The executed unmasked row softmax over ℝ is exp(x j) / Σ exp(x k): the max shift cancels. -/
+private theorem softmaxRow_eq {n : ℕ} (x : Fin n → ℝ) (j : Fin n) :
+    Ops.softmaxRow x j = Real.exp (x j) / ∑ k, Real.exp (x k) := by
+  simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real, sub_eq_add_neg, Real.exp_add, ← Finset.sum_mul]
+  exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
+
 theorem key_position_null_identity_holds : key_position_null_identity := by
-  refine ⟨fun T s c => ?_, fun T dk n p g q x v c hp hx => ?_⟩
+  refine ⟨fun T s c => ?_, fun n s c => ?_, fun T dk n p g q x v c hp hx => ?_⟩
   · funext i j
     simp only [Ops.causalSoftmax, Ops.causalSoftmaxRow_eq, Real.exp_add]
     have hsum : ∑ j', (if j' ≤ i then Real.exp (s i j') * Real.exp (c i) else 0)
@@ -347,6 +353,9 @@ theorem key_position_null_identity_holds : key_position_null_identity := by
     split_ifs
     · rw [mul_div_mul_right _ _ (Real.exp_pos _).ne']
     · rfl
+  · funext j
+    simp only [softmaxRow_eq, Real.exp_add, ← Finset.sum_mul]
+    exact mul_div_mul_right _ _ (Real.exp_pos _).ne'
   have hrow : ∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0 := fun i => by
     rw [Finset.sum_congr rfl fun j _ => mul_sub (p i j) _ _, Finset.sum_sub_distrib, ← Finset.sum_mul, hp i,
       one_mul, sub_self]
