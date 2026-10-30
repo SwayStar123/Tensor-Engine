@@ -1,5 +1,7 @@
 """Options and forms of supported ops that the traced graph cannot represent: refused with a precise error under
 ``check=False`` (where no graph check would catch them), or traced exactly as torch executes them."""
+import re
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -85,6 +87,18 @@ def test_tensor_repeats_are_refused():
         _trace(body, check=False)
 
 
+def test_a_one_entry_tensor_of_repeats_traces_as_its_count():
+    def body(m, q, k, repeats):
+        heads = q.view(2, 5, 2, m.width // 2)
+        return heads.repeat_interleave(repeats, dim=2).flatten(2)
+
+    traced = _trace(lambda m, q, k: body(m, q, k, torch.tensor([3])))
+    counted = _trace(lambda m, q, k: body(m, q, k, 3))
+    assert [op.kind for op in traced.graph.ops] == [op.kind for op in counted.graph.ops]
+    assert [tuple(d.base_size for d in t.dims) for t in traced.graph.tensors.values()] == \
+        [tuple(d.base_size for d in t.dims) for t in counted.graph.tensors.values()]
+
+
 def test_a_fixed_projection_of_a_learned_value_is_refused():
     class Fourier(nn.Module):
         def __init__(self, width):
@@ -100,9 +114,44 @@ def test_a_fixed_projection_of_a_learned_value_is_refused():
         trace(Fourier, TOKENS, (8, 16), {"x": "BTF"}, check=False)
 
 
+class _FrozenFourier(nn.Module):
+    """Fixed frequencies applied to a frozen projection of the input, or to the input itself."""
+
+    def __init__(self, width, project=True):
+        super().__init__()
+        self.width = width
+        self.project = project
+        self.proj = nn.Linear(width, width).requires_grad_(False)
+        self.register_buffer("frequencies", torch.randn(width, width))
+        self.head = nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.head(((self.proj(x) if self.project else x) @ self.frequencies).sin())
+
+
+def test_a_fixed_projection_of_a_frozen_value_is_refused_for_its_derived_scale():
+    """Frozen, the projection has no gradient to cut, but its scale is derived (its init rule, or a pretraining's
+    growth); a new input would take an assumed O(1) scale instead."""
+    with pytest.raises(FrontendError, match="computed from 'proj.bias' would become a new input of assumed O"
+                                            r"\(1\) scale, dropping the scale the engine derives"):
+        trace(_FrozenFourier, TOKENS, (8, 16), {"x": "BTF"}, check=False)
+
+
+def test_a_fixed_projection_of_an_input_traces_as_a_new_input():
+    traced = trace(lambda width: _FrozenFourier(width, project=False), TOKENS, (8, 16), {"x": "BTF"}, check=False)
+    assert [t.name for t in traced.graph.tensors.values() if t.producer is None] == ["x", "matmul"]
+    assert traced.graph.tensors["matmul"].encoding == "dense"
+
+
 def test_a_cast_to_a_non_floating_dtype_is_refused():
     with pytest.raises(FrontendError, match="casts a float tensor to torch.int64"):
         _trace(lambda m, q, k: q.to(torch.long).to(torch.float32), check=False)
+
+
+def test_a_float_to_float_cast_traces_as_an_identity():
+    cast = _trace(lambda m, q, k: q.to(torch.float64).to(torch.float32) + k)
+    plain = _trace(lambda m, q, k: q + k)
+    assert [op.kind for op in cast.graph.ops] == [op.kind for op in plain.graph.ops]
 
 
 class _Square(nn.Module):
@@ -131,7 +180,51 @@ def test_a_parametrized_module_is_refused(module, example, layout):
         trace(Model, example, (8, 16), {"x": layout}, check=False)
 
 
+def test_a_parametrized_parameter_read_by_its_own_module_is_refused():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.weight = nn.Parameter(torch.randn(width, width))
+            parametrize.register_parametrization(self, "weight", _Square())
+
+        def forward(self, x):
+            return F.linear(x, self.weight)
+
+    with pytest.raises(FrontendError, match=r"model: torch parametrizations of \['weight'\]"):
+        trace(Model, TOKENS, (8, 16), {"x": "BTF"}, check=False)
+
+
 @pytest.mark.parametrize("layout", ["BT", "BTFF"])
 def test_an_input_layout_names_every_axis(layout):
     with pytest.raises(FrontendError, match=f"layout '{layout}' names {len(layout)} axes, the input has 3"):
         trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout}, check=False)
+
+
+@pytest.mark.parametrize("layout", ["bTF", "BXF", "BT?"])
+def test_an_input_layout_letter_must_name_a_role(layout):
+    with pytest.raises(FrontendError, match=f"layout '{re.escape(layout)}' has letters"):
+        trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout}, check=False)
+
+
+@pytest.mark.parametrize("layout", ["BTF", "BSF", "BDF", "BHF", "BWC"])
+def test_every_documented_position_letter_traces_a_position_axis(layout):
+    traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout})
+    assert traced.graph.tensors["x"].dims[0].base_size == 8
+    assert list(traced.graph.position_extents) == [("x", 1)]
+
+
+@pytest.mark.parametrize("check", [False, True])
+def test_a_matmul_with_a_fixed_left_operand_is_refused(check):
+    class FixedLeft(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.register_buffer("fixed", torch.randn(5, 5))
+            self.fc = nn.Linear(width, width)
+
+        def forward(self, x):
+            return self.fc(self.fixed @ x)
+
+    with pytest.raises(FrontendError, match="matmul with a fixed left operand"):
+        trace(FixedLeft, TOKENS, (8, 16), {"x": "BTF"}, check=check)
