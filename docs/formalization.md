@@ -691,7 +691,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   v fixed). Open: the exact-step identities are for a linear net, one step, one input, and dy independent of W; many
   steps of real networks are the L4 training theorems (MLP SGD, Adam, Muon, relu)
 - [x] Normalised-stream transport steps (`claims/stream_transport.py`, area StreamTransport, research;
-  `NORMALIZED_STREAM_TRANSPORT`, `docs/research/hdepth_one_step.md`; proofs in `Proofs/StreamTransport/`).
+  `NORMALIZED_STREAM_TRANSPORT`, `docs/research/normalized_stream.md`; proofs in `Proofs/StreamTransport/`).
   `Insertion`: in any normed ring, if every contiguous product of the `A_j` (empty included) has norm ≤ K, the ordered
   `Π(A_j + E_j)` is the sum over insertion sets, its r-insertion part B_r is ≤ K^(r+1) e_r(‖E‖), and
   ‖Π(A_j + E_j)‖ ≤ K + Σ_(r≥1) B_r and ≤ K Π(1 + K‖E_j‖) ≤ K exp(K Σ‖E_j‖) (the product bound on every interval); the frame-rotation
@@ -705,7 +705,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   law is invariant under conjugation by line reflections has mean c1 (Schur without Haar measure); Doob for the
   transports given independent, identically distributed, reflection-invariant Ã_j. `FrameLaw`: a reframing
   Φ(s_j, W_j) driven by states s_(j+1) = τ(s_j, W_j) keeps i.i.d. inputs i.i.d. when each Φ(s, ·) keeps their law.
-  `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-suffix item 1),
+  `BlockFrame`: on an abstract O(n)-equivariant block model with an O(n)-invariant weight law (init-transport item 1),
   the Ã_j satisfy those hypotheses, so Doob holds for the block transports (`stream_transport_moving_frame`). Not
   covered: that the shipped block meets the model (equivariance is tested; R is extended to antipodal pairs and
   zero vectors, F to a zero pre-normalisation state; h_0 fixed; stream ε = 0), the per-block moments (item 3) and anything trained

@@ -26,7 +26,7 @@ D = torch.float64
 BASE = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
 T = 4
 CORNERS = ("derived", "unit")
-# The derived corner's one issue, the L^-1/2 score read (hdepth_one_step.md, "The L^-1/2 score read ... is real").
+# The derived corner's one issue, the L^-1/2 score read (normalized_stream.md, "The score read").
 EXPECTED_ISSUES = {
     "derived": ["degenerate: softmax probs reads its input scores below its own O(1) scale on the ray depth=1: the read "
                 "(trained: init scale or change) L^(-1/2) vanishes there"],
@@ -39,8 +39,8 @@ COLUMNS = ("sup", "sup_length", "suffix_median", "suffix_max", "endpoint", "attn
 
 def derive(corner: str = "derived"):
     """The alpha = 1/2 normalised transformer graph and its derivation at the derived Q/K gains or at unit gains (both
-    derived by the engine; hdepth_one_step.md, "The L^-1/2 score read at alpha = 1/2 is real"), which must report
-    exactly ``EXPECTED_ISSUES[corner]``."""
+    derived by the engine; normalized_stream.md, "The score read"), which must report exactly
+    ``EXPECTED_ISSUES[corner]``."""
     if corner not in CORNERS:
         raise ValueError(f"unknown corner {corner!r}")
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))

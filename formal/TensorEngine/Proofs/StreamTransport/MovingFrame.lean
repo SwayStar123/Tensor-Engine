@@ -1,6 +1,7 @@
-/- Init-suffix item 1 of `docs/research/hdepth_one_step.md` (moving frame), the parts that do not need the block law:
-   the frame change of an interval product and its norm, the scalar mean of a reflection-invariant random operator
-   (Schur), and Doob over intervals (item 2) for the transports themselves once the frame maps are independent. -/
+/- Init-transport item 1 of `docs/research/normalized_stream.md` (moving frame), the parts that do not need the
+   block law: the frame change of an interval product and its norm, the scalar mean of a reflection-invariant random
+   operator (Schur), and Doob over intervals (item 2) for the transports themselves once the frame maps are
+   independent. -/
 import TensorEngine.Proofs.StreamTransport.IndepProduct
 import Mathlib.Analysis.InnerProductSpace.Adjoint
 import Mathlib.Analysis.InnerProductSpace.Projection.Reflection
@@ -53,7 +54,7 @@ lemma seg_frameMap_aux (hQ : ∀ j, adjoint (Q j) ∘L Q j = 1)
       simp only [seg_succ, ih.2, mul_def, comp_apply, frameMap, ← add_assoc]
       rw [← hS x]
 
-/-- **Frame change (init-suffix item 1).** For isometries `Q_j : V → E` and maps `A_j` taking the range of `Q_j`
+/-- **Frame change (init-transport item 1).** For isometries `Q_j : V → E` and maps `A_j` taking the range of `Q_j`
 into that of `Q_(j+1)`, the frame maps `Ã_j = Q_(j+1)^† A_j Q_j` satisfy `‖Ã_(l+k-1)...Ã_l‖ = ‖A_(l+k-1)...A_l Q_l‖`,
 the norm of the interval transport on the range of `Q_l` (via the telescoping `seg_frameMap_aux`). -/
 theorem norm_seg_frameMap (hQ : ∀ j, adjoint (Q j) ∘L Q j = 1)
@@ -102,7 +103,7 @@ lemma exists_eq_smul_one_of_commute_reflection {M : V →L[ℝ] V}
   exact ⟨c, ContinuousLinearMap.coe_injective (by simpa using hc)⟩
 
 omit [CompleteSpace V] in
-/-- **Scalar mean (Schur, init-suffix item 1).** A random operator on a real inner-product space whose law is
+/-- **Scalar mean (Schur, init-transport item 1).** A random operator on a real inner-product space whose law is
 invariant under conjugation by the reflection through every line (orthogonal maps, so in particular under conjugation
 by all of `O(V)`) has mean `c 1`. No integrability needed (a non-integrable one has mean `0`). -/
 theorem exists_integral_eq_smul_one_of_reflection {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
@@ -118,7 +119,7 @@ theorem exists_integral_eq_smul_one_of_reflection {Ω : Type*} [MeasurableSpace 
   conv_lhs => rw [hconj]
   simp [ρ, Submodule.reflection_symm, Submodule.reflection_reflection]
 
-/-- **Doob over intervals for the transports (init-suffix items 1 and 2).** Random frames and maps as in
+/-- **Doob over intervals for the transports (init-transport items 1 and 2).** Random frames and maps as in
 `norm_seg_frameMap`; if the frame maps `Ã_j` are independent, integrable and identically distributed, and the law of
 `Ã_0` is invariant under conjugation by line reflections, then `E Ã_j = λ 1` for one `λ`, and if `λ ≠ 0`, for every
 `p > 1`, the interval transports `T_(m<-l)` on the range of `Q_l` satisfy

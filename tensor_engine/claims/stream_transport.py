@@ -1,8 +1,8 @@
 """Normalised-stream transport research steps behind the stated assumption `NORMALIZED_STREAM_TRANSPORT`
-(`docs/research/hdepth_one_step.md`): the perturbation expansion of a trained product of tangent maps, the summation by
-parts of the frame-rotation term, Doob over intervals (init-suffix item 2) for independent products, and the moving
-frame (item 1) that supplies its hypotheses on an equivariant block model. Nothing in the engine reads them: they
-verify research steps toward the assumption, not a rule.
+(`docs/research/normalized_stream.md`): the perturbation expansion of a trained product of tangent maps, the
+summation by parts of the frame-rotation term, Doob over intervals (init-transport item 2) for independent products,
+and the moving frame (item 1) that supplies its hypotheses on an equivariant block model. Nothing in the engine reads
+them: they verify research steps toward the assumption, not a rule.
 
 Lean: statements generated into `formal/TensorEngine/Generated/StreamTransport.lean`; proofs in
 `formal/TensorEngine/Proofs/StreamTransport.lean` from
@@ -23,7 +23,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 
 STREAM_TRANSPORT_PERTURBATION = Claim(
     name="stream_transport_perturbation",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Perturbation reduction)",
+    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Perturbation reduction)",
     statement=("In any normed ring, if every contiguous product of A_0, ..., A_(L-1), including the empty one, has "
                "norm at most K, the ordered product of the A_j + E_j has norm at most K + sum_(r>=1) B_r, B_r the "
                "norm of its r-insertion part, and at most K prod_j (1 + K ||E_j||). No hypothesis on the E_j."),
@@ -40,7 +40,7 @@ STREAM_TRANSPORT_PERTURBATION = Claim(
 
 STREAM_TRANSPORT_ROTATION_SUMMATION = Claim(
     name="stream_transport_rotation_summation",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Trained weighted-insertion lemma)",
+    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Perturbation reduction)",
     statement=("In any ring, for L = n + 1 blocks with suffix products A_(>j), prefix products A_(<j) and "
                "D_j = A_j - 1: sum_(j<L) A_(>j)(W_j - W_(j+1))A_(<j) = A_(>0) W_0 - W_L A_(<L-1) - "
                "sum_(j<L-1) A_(>j+1)(D_(j+1) W_(j+1) - W_(j+1) D_j)A_(<j). Exact, for arbitrary A and W."),
@@ -56,7 +56,7 @@ STREAM_TRANSPORT_ROTATION_SUMMATION = Claim(
 
 STREAM_TRANSPORT_DOOB_INTERVALS = Claim(
     name="stream_transport_doob_intervals",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Init suffix bound item 2)",
+    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 2)",
     statement=("For independent integrable random elements A_j of a second-countable Banach algebra with its Borel "
                "sigma-algebra, E A_j = lam 1, lam != 0, and g(l,m) = |lam|^-(m-l) ||A_(m-1)...A_l||: "
                "for every real p > 1, E sup_(l<=m<=L) g(l,m)^p <= (p/(p-1))^(2p) E g(0,L)^p (Doob over intervals). "
@@ -74,7 +74,7 @@ STREAM_TRANSPORT_DOOB_INTERVALS = Claim(
 
 STREAM_TRANSPORT_FRAME_CHANGE = Claim(
     name="stream_transport_frame_change",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Init suffix bound item 1)",
+    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 1)",
     statement=("For isometries Q_j : V -> E (Q_j^T Q_j = 1) and maps A_j taking the range of Q_j into that of "
                "Q_(j+1), the frame maps Ã_j = Q_(j+1)^T A_j Q_j satisfy ||Ã_(l+k-1)...Ã_l|| = "
                "||A_(l+k-1)...A_l Q_l|| for all l, k; if moreover A_j Q_j Q_j^T = A_j, then "
@@ -93,7 +93,7 @@ STREAM_TRANSPORT_FRAME_CHANGE = Claim(
 
 STREAM_TRANSPORT_SCALAR_MEAN = Claim(
     name="stream_transport_scalar_mean",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Init suffix bound item 1)",
+    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport item 1)",
     statement=("A random operator on a real inner-product space whose law is invariant under conjugation by the "
                "reflection through every line (orthogonal maps, so in particular by all of O(V)) has mean c 1 "
                "(Schur). No integrability hypothesis (a non-integrable one has mean 0)."),
@@ -109,7 +109,7 @@ STREAM_TRANSPORT_SCALAR_MEAN = Claim(
 
 STREAM_TRANSPORT_MOVING_FRAME = Claim(
     name="stream_transport_moving_frame",
-    used_by="research toward NORMALIZED_STREAM_TRANSPORT (hdepth_one_step.md, Init suffix bound items 1 and 2)",
+    used_by="research toward NORMALIZED_STREAM_TRANSPORT (normalized_stream.md, Init transport items 1 and 2)",
     statement=("Equivariant block model: weights W_j i.i.d. with an O(E)-invariant law; block map F, tangent map J "
                "(h ⊥ x implies F h w ⊥ J h w x) and frame rotation R (orthogonal, R h (F h w) h = F h w on the "
                "sphere ||h|| = ||r e||, r != 0, so F preserves that sphere: the shipped stream only at stream "

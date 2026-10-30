@@ -287,8 +287,8 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, with high probability over a "
     "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
     "subpolynomially in width. Status: open in general; at initialization the Jacobian clause is proved only for the "
-    "block family analysed in `docs/research/hdepth_one_step.md` (Init suffix bound, Stream ε > 0); the RMS clauses "
-    "and every trained point are open (same note, Trained weighted-insertion lemma)")
+    "block family analysed in `docs/research/normalized_stream.md` (Init transport, Stream ε > 0); the RMS clauses "
+    "and every trained point are open (same note, Trained transport)")
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",

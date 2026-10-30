@@ -1,6 +1,7 @@
-/- Init-suffix item 1 of `docs/research/hdepth_one_step.md` on an equivariant block model: if the weight law is
-   invariant under `O(E)` and the block map, its tangent map and the frame rotation are `O(E)`-equivariant, the
-   moving-frame maps are i.i.d. with a reflection-invariant law, so Doob over intervals holds for the transports. -/
+/- Init-transport item 1 (moving frame) of `docs/research/normalized_stream.md` on an equivariant block model: if
+   the weight law is invariant under `O(E)` and the block map, its tangent map and the frame rotation are
+   `O(E)`-equivariant, the moving-frame maps are i.i.d. with a reflection-invariant law, so Doob over intervals holds
+   for the transports. -/
 import TensorEngine.Proofs.StreamTransport.MovingFrame
 import TensorEngine.Proofs.StreamTransport.FrameLaw
 
@@ -120,7 +121,7 @@ noncomputable abbrev blockState {Ω : Type*} [MeasurableSpace 𝒲] (h0 : E) (O0
     ℕ → Ω → E × (E →L[ℝ] E) :=
   chainState (h0, O0) (blockStep F R) W
 
-/-- **Moving frame on an equivariant block model (init-suffix item 1, with item 2).** Weights `W_j` i.i.d. with an
+/-- **Moving frame on an equivariant block model (init-transport item 1, with item 2).** Weights `W_j` i.i.d. with an
 `O(E)`-invariant law; block map `F`, tangent map `J` (`h ⊥ x → F h w ⊥ J h w x`) and frame rotation `R` (orthogonal,
 `R h (F h w) h = F h w` on the sphere `‖h‖ = ‖r e‖`, `r ≠ 0`) all `O(E)`-equivariant; states `h_(j+1) = F h_j W_j`,
 frames `O_(j+1) = R(h_j, h_(j+1)) O_j` from an orthogonal `O_0` with `O_0^† h_0 = r e`; `Q_j = O_j ι` with `ι` an
