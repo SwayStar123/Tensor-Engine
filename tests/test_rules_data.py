@@ -9,7 +9,7 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, GradientScale
+from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, GradientScale
 from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
@@ -451,7 +451,7 @@ def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
 
 
 def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
-    patch_depth_coherence(monkeypatch, shared="independent", local="independent")      # so that the tie moves the rules
+    patch_depth_coherence(monkeypatch, shared="independent", local="independent")      # only the tie and the grown map align depth sums
     graph = Graph()
     width = graph.dim("hidden", width=1)
     hidden = graph.stream(graph.input("x", width), "stream", depth=Mono.of(depth=1))
@@ -464,6 +464,8 @@ def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     dependencies = {coefficient: set(entry["depends_on"])
                     for coefficient, entry in data["parameters"]["block"]["entries"].items()}
     assert "assumption:depth_tied" not in dependencies["eps"]
+    assert data["parameters"]["block"]["entries"]["eps"]["expression"]["exponents"] == {"depth": "-1"}
+    assert GROWN_MAP_NEAR_IDENTITY.name in {item["name"] for item in data["derivation_rests_on"]}
 
 
 def test_export_preserves_rendering_options_and_validates_rules():

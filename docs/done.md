@@ -4,18 +4,12 @@
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,
   `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`: its submodule shadowed the lazy export.
 - **P0.10.3 frontend reach for current community models (2026-10-25).** transformers 5 / diffusers / timm models trace
-  through Dynamo; the corpus traces and derives 11 of 16 models (was 1 of 5 at current versions) and rejects the rest
-  with exact reasons. General rules: functions of position indices and fixed tables (shape-built causal and window
-  masks, rotary angles) are fixed tables; hand-written RMS norms and registry activation formulas canonicalise to the
-  identical op; activation options select registry entries (`gelu_tanh`; unknown options reject instead of silently
-  tracing the default); empty concat operands drop (KV cache); copies among features (`repeat_kv`); batch x position
-  flattening for row-wise maps (GPT-2's Conv1D via addmm); Dynamo-inlined Conv2d refolds to its module; one-element
-  buffers are scalar constants; integer-input feature maps (timestep embeddings) enter as stated dense inputs;
-  GroupNorm is a norm over a grouped `Reduction` (each channel group and the positions). The check
-  computes through explicit float casts in float64. Fixed: Dynamo `sym_size` reads were untracked runtime extents,
-  Dynamo value names collided with renamed inputs, a class token's concat extent read the patch count, a feature concat
-  of conv-layout tensors joined along the wrong axis, and a reshape after a pending transpose read the untransposed
-  tensor.
+  through Dynamo; the corpus derives 11 of 16 models (was 1 of 5) and rejects the rest with exact reasons. Rules: fixed
+  tables (position-built masks, rotary angles), hand-written RMS norms and activation formulas canonicalise to the
+  registry op (unknown options reject), KV-cache concats, `repeat_kv`, GPT-2's Conv1D, Conv2d refolds, scalar buffers,
+  integer-input embeddings, GroupNorm as a grouped `Reduction`; the check computes in float64. Fixed: untracked Dynamo
+  `sym_size` reads, name collisions with renamed inputs, class-token concat extent, conv-layout feature concat, reshape
+  after a pending transpose.
 - **Paper references sourced (2026-10-25).** All 205 `PAPER_CLAIM_RECORDS` fields parse from literal TeX (prose
   depth-coherence claims as checked quotes); `UNSOURCED_PAPER_CLAIMS` is gone. New records: spectral parametrization,
   Moonlight's and Jordan's Muon, Modula, nGPT. New notes: Lion, Adafactor, Shampoo, Hyper-Connections, mHC.
