@@ -1,4 +1,4 @@
-/- Init-suffix item 2 ("Doob over intervals") of `docs/research/hdepth_one_step.md` for products of independent
+/- Init-transport item 2 ("Doob over intervals") of `docs/research/normalized_stream.md` for products of independent
    integrable random elements of a second-countable Banach algebra with its Borel σ-algebra (e.g. finite-dimensional
    operators, or matrices with an operator norm and `borel`), with scalar mean `λ 1`, `λ ≠ 0`: the Jensen and
    independence steps that feed `lintegral_sup_interval_rpow_le`. -/
@@ -177,8 +177,8 @@ lemma measurable_gnorm {l m a : ℕ} (hal : a ≤ l) (hlm : l ≤ m) :
 second-countable Banach algebra with its Borel σ-algebra (e.g. finite-dimensional operators, or matrices with an
 operator norm and `borel`), with `E A_j = λ 1`, `λ ≠ 0`, and `g(l,m) = |λ|^-(m-l) ||A_(m-1)...A_l||`. Then, for every
 `p > 1`, `E sup_(l <= m <= L) g(l,m)^p <= (p/(p-1))^(2p) E g(0,L)^p` (both sides may be infinite). Only `j < L` enter;
-a family of `L` factors is padded with the constants `λ 1` for `j >= L`. Init-suffix item 2 of
-`docs/research/hdepth_one_step.md`, with `A_j` the moving-frame block maps `Ã_j` (`NORMALIZED_STREAM_TRANSPORT`, the
+a family of `L` factors is padded with the constants `λ 1` for `j >= L`. Init-transport item 2 of
+`docs/research/normalized_stream.md`, with `A_j` the moving-frame block maps `Ã_j` (`NORMALIZED_STREAM_TRANSPORT`, the
 supremum over intervals); the independence of the `Ã_j` (item 1) is the hypothesis `iIndepFun`. -/
 theorem lintegral_sup_interval_rpow_le_of_iIndep (hA : ∀ j, Measurable (A j)) (hind : iIndepFun A μ)
     (hint : ∀ j, Integrable (A j) μ) (hlam : lam ≠ 0) (hmean : ∀ j, μ[A j] = lam • (1 : R)) {p : ℝ} (hp : 1 < p)

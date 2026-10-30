@@ -1,7 +1,7 @@
 """Heuristic width-limit (Z-dot) theory of the first sign step of the alpha-half normalised stream
-(docs/research/hdepth_one_step.md): the first-order recursion and its closed forms (slope, ReLU-kink coefficient,
-flip curvature, finite-width offsets), their depth-continuum limits, and an exact-in-lr particle evaluator of the
-same rules that shares no code with the recursion. Nothing here runs the shipped model."""
+(docs/research/normalized_stream.md, "α = ½ drift"): the first-order recursion and its closed forms (slope, ReLU-kink
+coefficient, flip curvature, finite-width offsets), their depth-continuum limits, and an exact-in-lr particle evaluator
+of the same rules that shares no code with the recursion. Nothing here runs the shipped model."""
 from __future__ import annotations
 
 import math
@@ -99,7 +99,7 @@ def _first_step_variances(depth: int, shifts=None, scales=None):
 def movement_slope_recursion(depth: int) -> np.ndarray:
     """Width-limit d RMS(h_k change) / d base_lr after the first (sign) Adam step, k = 0..L, for the alpha-half arm.
 
-    Exact first-order Gaussian (Z-dot) calculus of the derivation in docs/research/hdepth_one_step.md, O(L^2).
+    Exact first-order Gaussian (Z-dot) calculus of the derivation in docs/research/normalized_stream.md, O(L^2).
     """
     return np.sqrt(_first_step_variances(depth)[0])
 
@@ -150,7 +150,7 @@ def _kink_terms(variance: np.ndarray, c: np.ndarray, s: float):
 def movement_kink_coefficient(depth: int) -> np.ndarray:
     """k_l (l = 1..L) in m_l(lr) = lr slope_l (1 + k_l |lr| + O(lr^2)) for the first sign step, width limit.
 
-    Heuristic Z-dot calculus, batch 1 (docs/research/hdepth_one_step.md, "Closed form of the drift"). Flipping the
+    Heuristic Z-dot calculus, batch 1 (docs/research/normalized_stream.md, "Closed form (heuristic)"). Flipping the
     readout flips the step, so m^2 is even in lr and its |lr|^3 term comes only from the ReLU kinks (`_kink_terms`).
     The recursion is quadratic in its coefficients and linear in its noise, so its variance is a quadratic polynomial
     in the kink scale and the central difference below is the exact derivative. O(L^2).
@@ -170,7 +170,7 @@ def movement_flip_curvature(depth: int, step: float = 1e-3, terms: Iterable[str]
     batch 1): (P - k^2) / 2, P the lr^2 coefficient of m_L^2 / (lr slope_L)^2 with every layer's kink shifts
     (`_kink_terms`) taken at its kinked input moments and the active units' flips raising the W_b step's mean relu by
     lr^2 E D^2 / 4 (relative; E relu(U + w) - E[U + w; U > 0] = phi(0) w^2 / 2 for w < 0). The rest of j is the final
-    normalisation's -(3/8) slope_L^2 and the flip-free remainder (docs/research/hdepth_one_step.md). `terms` drops
+    normalisation's -(3/8) slope_L^2 and the flip-free remainder (docs/research/normalized_stream.md). `terms` drops
     "kinked_inputs" (kink shifts at the first-order input moments instead) or "mean_relu", for ablations. Central
     differences in lr with `step`; their error is O(step^2)."""
     terms = set(terms)

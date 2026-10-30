@@ -1,5 +1,6 @@
-/- Init-suffix item 1 of `docs/research/hdepth_one_step.md`, independence: a change of frame driven by the past keeps
-   i.i.d. inputs i.i.d. when each frame keeps the input law (here: the block weights, reframed by the moving frame). -/
+/- Init-transport item 1 (moving frame) of `docs/research/normalized_stream.md`, independence: a change of frame
+   driven by the past keeps i.i.d. inputs i.i.d. when each frame keeps the input law (here: the block weights,
+   reframed by the moving frame). -/
 import TensorEngine.Proofs.StreamTransport.IndepProduct
 import Mathlib.Probability.IdentDistrib
 
@@ -63,7 +64,7 @@ lemma measure_inter_reframe {𝓕 m0 : MeasurableSpace Ω} {μ : Measure Ω} [Is
   simp_rw [hpt]
   rw [lintegral_indicator_const (h𝓕 _ hC), mul_comm]
 
-/-- **Reframing keeps i.i.d. inputs i.i.d. (init-suffix item 1, independence).** Let `W_j` be i.i.d., `s_j` the
+/-- **Reframing keeps i.i.d. inputs i.i.d. (init-transport item 1, independence).** Let `W_j` be i.i.d., `s_j` the
 states `s_(j+1) = τ s_j W_j` from `s_0`, kept in a set `T`, and let `Φ s` keep the law of `W_0` for every `s ∈ T`.
 Then the reframed inputs `Φ s_j W_j` are i.i.d. with the law of `W_0`. -/
 theorem iIndepFun_reframe [IsProbabilityMeasure μ] {W : ℕ → Ω → 𝒲} (hW : ∀ j, Measurable (W j))

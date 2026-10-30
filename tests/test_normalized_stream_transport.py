@@ -818,7 +818,7 @@ def _frame_values(width, depth, layer, count=16):
 
 
 def test_frame_scalars_satisfy_the_exact_per_block_identities():
-    """Init-suffix item 3.1 on the shipped block's JVP and minimal rotation."""
+    """Init-transport item 3.1 on the shipped block's JVP and minimal rotation."""
     width, depth = 8, 16
     cp = depth ** -0.5 / (1 - depth ** -0.5)
     for layer in range(3):

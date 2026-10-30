@@ -1,5 +1,5 @@
-/- Doob's Lᵖ maximal inequality (`p > 1`) and its two-parameter form over intervals: init-suffix item 2 ("Doob over
-   intervals") of `docs/research/hdepth_one_step.md`, the step that makes the supremum of the stream Jacobian over all
+/- Doob's Lᵖ maximal inequality (`p > 1`) and its two-parameter form over intervals: init-transport item 2 ("Doob over
+   intervals") of `docs/research/normalized_stream.md`, the step that makes the supremum of the stream Jacobian over all
    intervals in `NORMALIZED_STREAM_TRANSPORT` depend on depth only through the endpoint product. Mathlib has Doob's
    weak maximal inequality (`MeasureTheory.maximal_ineq`); the Lᵖ form is derived here from it with the layer-cake
    formula and Hölder. -/
@@ -150,7 +150,7 @@ forward, `g l m <= E[Y | 𝓕 m]` with `Y = max_(l <= L) g l L` measurable for `
 `𝓖`, `g l L <= E[Z | 𝓖 (L - l)]` with `Z` measurable for `𝓖 L`. Then, for every `p > 1`,
 `E sup_(l <= m <= L) g(l,m)^p <= (p/(p-1))^(2p) E |Z|^p` (trivial when the right side is infinite): depth enters only
 through the endpoint.
-Init-suffix item 2 of `docs/research/hdepth_one_step.md` (`NORMALIZED_STREAM_TRANSPORT`):
+Init-transport item 2 of `docs/research/normalized_stream.md` (`NORMALIZED_STREAM_TRANSPORT`):
 `g l m = |λ|^-(m-l) ||Ã_(m-1)...Ã_l||`, `𝓕 m = σ(Ã_(<m))`, `𝓖 k = σ(Ã_(>=L-k))`, `Z = g 0 L`. The two domination
 hypotheses are the doc's Jensen steps (`E Ã_j = λ I`, independence), derived in `IndepProduct`
 (`lintegral_sup_interval_rpow_le_of_iIndep`). -/

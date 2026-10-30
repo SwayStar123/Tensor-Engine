@@ -1,8 +1,7 @@
 /- Deterministic steps of the normalised-stream transport argument (`NORMALIZED_STREAM_TRANSPORT`,
-   `docs/research/hdepth_one_step.md`): the perturbation expansion of a trained product of tangent maps
-   ("Perturbation reduction and executable probe") and the summation by parts of the frame-rotation term
-   ("Trained weighted-insertion lemma"). Stated in any (normed) ring: matrices with an operator norm and bounded
-   operators on a normed space are instances. -/
+   `docs/research/normalized_stream.md`, "Perturbation reduction"): the perturbation expansion of a trained product
+   of tangent maps and the summation by parts of the frame-rotation term. Stated in any (normed) ring: matrices with
+   an operator norm and bounded operators on a normed space are instances. -/
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Algebra.BigOperators.Group.Finset.Powerset
 
@@ -180,7 +179,7 @@ end Normed
 `A_(>j) = A_n ... A_(j+1)`, prefix products `A_(<j) = A_(j-1) ... A_0` and `D_j = A_j - 1`,
 `Σ_(j<L) A_(>j)(Ω_j - Ω_(j+1))A_(<j) = A_(>0) Ω_0 - Ω_L A_(<L-1)
   - Σ_(j<L-1) A_(>j+1)(D_(j+1) Ω_(j+1) - Ω_(j+1) D_j) A_(<j)`.
-The identity used for `T_j` in "Trained weighted-insertion lemma" (`NORMALIZED_STREAM_TRANSPORT`): the rotation
+The identity used for `T_j` in "Perturbation reduction" (`NORMALIZED_STREAM_TRANSPORT`): the rotation
 increments telescope into two boundary terms and commutator terms with the block increments `D_j`. -/
 theorem rotation_summation_by_parts [Ring R] (A Ω : ℕ → R) (n : ℕ) :
     ∑ j ∈ range (n + 1), seg A (j + 1) (n - j) * (Ω j - Ω (j + 1)) * seg A 0 j =

@@ -231,4 +231,4 @@ theorem normalized_residual_block_bound_executed {n : ℕ} (hn : 0 < n) (ε ρ c
 derivative statement is the chain rule once `Ops.rmsnorm`'s derivative is `dRmsnorm`.)
 
 Exact all-suffix SVD norms of the shipped MLP/Adam path stay near 3 from L = 16 to 64 (`experiments/normalized_stream_transport.py`;
-table in `hdepth_one_step.md`); a finite-grid observation, not a proof.
+`normalized_stream.md`, Trained transport); a finite-grid observation, not a proof.

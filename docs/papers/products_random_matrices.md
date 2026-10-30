@@ -65,7 +65,7 @@ Only the items this repo uses are transcribed.
 
 ### 9b. Our use: Theorem 7.4 with conditional moments
 
-`docs/research/hdepth_one_step.md` ("Width-uniform constant", stream ε > 0) uses Theorem 7.4 with the almost-sure
+`docs/research/normalized_stream.md` ("Width-uniform constant", stream ε > 0) uses Theorem 7.4 with the almost-sure
 hypotheses replaced by $\|\mathbb E_{i-1}Y_i\| \le m_i$ a.s. and $\mathbb E_{i-1}\|Y_i - \mathbb E_{i-1}Y_i\|^q
 \le (\sigma_i m_i)^q$ a.s. (`experiments/normalized_stream_constants.py`, `width_factor`, uses $q = 2$). The growth
 bound still holds, by the same recurrence:

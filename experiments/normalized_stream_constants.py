@@ -1,5 +1,5 @@
-"""Explicit constants of the normalised-stream init transport bound (docs/research/hdepth_one_step.md, "Init suffix
-bound" item 3 and "Stream ε > 0" (P)): branch moments by Riemann-sum bounds over their exact reduction, then the
+"""Explicit constants of the normalised-stream init transport bound (docs/research/normalized_stream.md, "Per-block
+moments" (item 3) and "Stream ε > 0" (P)): branch moments by Riemann-sum bounds over their exact reduction, then the
 closed-form per-block bounds. Nothing here is fitted or measured; ``python -m experiments.normalized_stream_constants``
 prints the doc's tables."""
 from __future__ import annotations

@@ -11,7 +11,7 @@ and .1, 3 seeds, T = 4): log-log slopes of the transport supremum in L for L = 1
 .03–.10), so growth beyond about L^.1 is ruled out; the step-matched fixed-step control grows like L^.47 at n = 64
 (5.9 SE) but only L^.27 (2.3 SE) at n = 32, so the n = 32 range from L = 64 to 256 cannot show growth either way. The
 level is 1.2–1.4× the step-matched ginibre null at init and about 1× after training. Observation, not proof
-(`hdepth_one_step.md`, "Attention blocks: transport measured").
+(`normalized_stream.md`, "Attention blocks").
 
 ## 2026-10-29 — Exchangeable pairs for trained transport: the ReLU flip sets leave a square-root coupling
 
@@ -128,7 +128,7 @@ two-parameter Doob bound the interval sup uniformly in L with probability 1 − 
 per-block bounds (P) (sketch). Shipped path: the sup changes by O(ε) relative, linearly, with no significant L trend
 (3 seeds). The weighted-insertion probe at n = 128 (L = 16 to 256, 3 seeds) keeps B_1 flat in L, and trained/sign
 null and the lr .5 block-common excess do not change from n = 32 to 128: consistent with, not evidence for, a
-width-first limit (`research/hdepth_one_step.md`).
+width-first limit (`research/normalized_stream.md`).
 The 10-25 drift closed form's offset at n = 128 is +0.5 to +2.6% (mean +1.6%) above `λ·slope·r0`; at λ = 0.0005 it fits
 a + b/n with a = +0.2 ± 0.24% pooled (L = 16, 64; n = 128..1024), consistent with O(1/n) finite width (a constant up to
 0.7% at 95% not excluded), so the closed form is consistent with being the width limit. r0(L) and the O(λ²) term are
