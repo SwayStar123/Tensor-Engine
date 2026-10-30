@@ -88,6 +88,10 @@ class Stored:
     open: Open | None = None      # axes its exponent is undetermined along (`Quantity.open`)
     assumes: tuple[Stated, ...] = ()    # what its exponent rests on (the entry laws apart)
 
+    def __post_init__(self):
+        """A piecewise (envelope) scale has no single crossing: `Undetermined`."""
+        object.__setattr__(self, "rms", monomial(self.rms, f"{self.name}: {self.kind.value} RMS"))
+
     @property
     def key(self) -> tuple[Kind, str, Regime]:
         return self.kind, self.name, self.regime

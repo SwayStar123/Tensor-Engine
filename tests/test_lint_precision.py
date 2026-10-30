@@ -467,3 +467,12 @@ def test_analyses_that_cannot_run_are_unchecked():
     assert stall.params == ("W_h1", "W_in", "W_out") and stall.scaling == "not checked along batch, tokens"
     assert stall.reason == "stagnation: batch, tokens: skewed response below sqrt(duration) has no scalar transfer rule"
     assert [f.params for f in of_kind(found, "stagnation")] == [("W_h1",)]     # width is still checked
+
+
+def test_piecewise_activation_and_backward_rows():
+    """An MoE block's backward tensors are min(...) envelopes (e.g. W_gate's experts^(-1/2) min(granularity^(-1/2)
+    n^(-1/2), n^-1)): every stored row, not only weights and gradients, reads them as `Undetermined`."""
+    from tensor_engine.primitives.route import moe_block
+    found = of_kind(lint(moe_block(), ADAM, precision=Precision(BF16, FP16)), "precision unchecked")
+    assert any(f.reason.startswith("range (backward entries, trained): gate: backward RMS is piecewise")
+               for f in found)
