@@ -1,17 +1,10 @@
 # Done
-- **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** The L^-1/2 score read is a forced corner, not a
-  gauge artifact. Init transport is proved at fixed n ≥ 4 (stream ε = 0, explicit certified constants;
-  stream ε > 0 with probability 1 − O(ε²), the shipped 1e-12 at every L ≥ 16 for n ≥ 32, and for n = 16 with window
-  truncation; `experiments/normalized_stream_constants.py`) and width-uniform up to n^o(1) for n ≥ n_0(ε_b), at
-  stream ε = 0 and, in the same small-ε range (ε ≤ ε_0, conditional on r_0 ≥ 1 − √ε), at ε > 0 (numerically useless:
-  w = n − 1 at every width evaluated); Lean
-  proves Doob over intervals (every real p > 1, constant (p/(p−1))^{2p}), the perturbation expansion and the rotation
-  summation by parts (`StreamTransport`). The trained decoupling lemma is refuted by a calibrated flip-coupling probe,
-  and `NORMALIZED_STREAM_TRANSPORT` is one clause. The α = ½ drift has a first-order closed form and |λ| kink (heuristic
-  Z-dot), and TP agrees with the measurements to L = 1024 (calculator parities and dependency sets as bit masks:
-  near-linear memory, bit-identical); an exact-in-λ evaluator checks its O(λ²) term. Attention-block transport is
-  measured flat in L. Notes in `docs/research/normalized_stream.md`. Desiderata solves hold bound variables at their
-  terms (`solve._term_splits`), and an infeasible solve names its canonical minimal conflict. Leftovers in todo item 1.
+- **P0.1 normalised-stream task 14 (2026-10-25 to 2026-10-30).** Init transport proved at fixed n ≥ 4 with numerical
+  (float64) constants, the shipped stream ε = 1e-12 included; width-uniformity is asymptotic; Lean: Doob over intervals
+  and the moving frame on an abstract block model. Trained decoupling refuted; the α = ½ drift is a finite-depth
+  correction (heuristic closed form, TP agrees); the L^-1/2 score read is a forced corner; attention transport measured
+  flat in L. Desiderata solves hold bound variables at their terms and name a canonical minimal conflict. Notes:
+  `docs/research/normalized_stream.md`; leftovers: todo item 1.
 
 - **Integration train 2 (2026-10-25).** #23-#26, #28-#32 merged in one branch. A parameter's norm is derived once
   (`param_geometry.ParamNorm`, per use `use_norm`): DUAL steps in it and Lipschitz certificates measure weights in it.
