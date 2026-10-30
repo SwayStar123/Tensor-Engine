@@ -434,8 +434,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       grown-linear backward is modelled and differentially checked, but remains outside the dense soundness theorems.
    2. **One source for the rules** (first fragment done 2026-10-23: 26 of 40 kinds; `done.md`). Open:
       - port the other kinds: concat (`concat_total`), dropout (noise channels), the depth stack / read / push
-        (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, contract, attend, mix, pool,
-        shortconv and sink_softmax (effective counts, slot inputs) need vocabulary or constructs first;
+        (upstream structure), delta_rule (slots), route, sinkhorn, hyper_residual, mix (its fixed-sum change reads
+        the copies' deviation: protocol fields) and shortconv (slot inputs) need vocabulary or constructs first;
       - the init-map / grown-map routing (`rulelang.Acting`, P0.7.4) is Python semantics only: the generated Lean
         reads both parts in its one propagated channel and takes the alternative of a branch on the grown-map channel
         (decision B, `rulelang.lean.LEAN_CHANNELS`; closing it is P0.8.4 (A));

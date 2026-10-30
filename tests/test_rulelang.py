@@ -3,14 +3,16 @@ vocabulary, the ported kinds have no hand-written rule left on either side, and 
 rules relied on (tropical sums, absent quantities, effects in order). That the Lean semantics computes what the Python
 evaluator computes is the differential test's job (`tests/test_rulecheck_differential_*.py`)."""
 import re
+from fractions import Fraction
 
 import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
-from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Do, Emit, Fail, If, Input, Le, Let,
-                                    MaxOf, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, Coef, Do, EffectiveCount, Emit, Fail,
+                                    If, Input, Le, Let, MaxOf, Prune, Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term,
+                                    claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -127,6 +129,16 @@ def test_spatial_transform_forward_includes_an_inserted_constant():
     op = _Op()
     op.attrs = {"transform": ("pad", (0, 1), 0.25)}
     assert run_forward(SpatialTransform.rule_set, op, [W], None, _Ctx()) == [W, Mono()]
+
+
+def test_effective_count_coef_and_prune_are_the_rules_helpers():
+    assert _forward(EffectiveCount(Input(0), "independent"), [W]) == [rules._effective_count(W, "independent")]
+    assert _forward(EffectiveCount(Input(0), "1/2"), [W]) == [rules._effective_count(W, "1/2")] == [W / 2]
+    assert _forward(Coef("EQUICORRELATED_SUM", 0, "effective", Input(0)), [W]) == [W * Fraction(-1, 2)]
+    with pytest.raises(ValueError, match="negative coefficient"):
+        _forward(Coef("EQUICORRELATED_SUM", 0, "effective", Cat(Input(0), Input(1))), [W, L])
+    assert _forward(Prune(Cat(Input(0), ONE_, Input(1))), [W, L]) == [W, L]
+    assert _forward(Prune(Cat(Input(0), Input(0))), [W]) == [W]
 
 
 def test_present_drops_the_terms_reading_an_absent_argument_and_claim_does_not():
