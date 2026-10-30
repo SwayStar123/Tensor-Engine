@@ -92,6 +92,11 @@ class AdEMAMix(Wrapper):
     def early_steps(self, betas):
         return None
 
+    def first_step(self, law):
+        raise NotImplementedError(f"first-step coefficients of transform {self.name}: Adam's times 1 + alpha_1 (1 - "
+                                  "beta3_1) (the slow EMA's first term is uncorrected), which needs the group's beta1; "
+                                  "`first_step` sees only the gradient law")
+
     def momentum_filter(self, betas):
         alpha, b3 = self.mixture(self.warmup, betas[0])     # stationary: past the warmup
         return self.inner.momentum_filter(betas) + Filter.ema(b3).scaled(alpha)

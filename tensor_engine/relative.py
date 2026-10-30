@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _composed_memory_class
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper
 from .exponents import ONE
 
 RELATIVE_WEIGHT_SCALE = Stated(
@@ -44,13 +44,13 @@ class Relative(Wrapper):
     own_assumptions = (RELATIVE_WEIGHT_SCALE,)
 
     def __post_init__(self):
+        self._check_memory_class()
         if not (0 <= self.floor <= self.ceiling and self.ceiling > 0):
             raise ValueError(f"transform {self.name}: clamp [{self.floor}, {self.ceiling}] is not 0 <= floor <= "
                              "ceiling, ceiling > 0")
         if self.inner.weight_relative and not self.normalised:
             raise ValueError(f"transform {self.name}: a relative step over a weight-relative one scales by RMS(W) "
                              "twice")
-        self.memory_class           # incompatible memories fail at construction
 
     @property
     def name(self):
@@ -63,8 +63,8 @@ class Relative(Wrapper):
                 cls(Clipped(), normalised=False))
 
     @property
-    def memory_class(self):
-        return _composed_memory_class(self.name, self.inner, *((MemoryClass.FIXED,) if self.normalised else ()))
+    def imposed_memory(self):
+        return (MemoryClass.FIXED,) if self.normalised else ()
 
     @property
     def normalises_after_filter(self):
@@ -82,10 +82,6 @@ class Relative(Wrapper):
     def stationary_response_degree(self):
         return None if self.normalised else self.inner.stationary_response_degree
 
-    @property
-    def rms_by_shape(self):
-        return self.normalised or self.inner.rms_by_shape
-
     def entry(self, g, fi, fo):
         return ONE if self.normalised else self.inner.entry(g, fi, fo)
 
@@ -94,7 +90,7 @@ class Relative(Wrapper):
         return 0 if self.normalised and inner is not None else inner
 
     def full_rank_rms(self, rows, cols):
-        # per unit of s, as ``entry``
+        # per unit of s, as ``entry``: the trust ratio's RMS is s whatever the inner's step
         return 1.0 if self.normalised else self.inner.full_rank_rms(rows, cols)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):

@@ -376,10 +376,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             single_plain_linear_use = _uses_executed_linear(uses)
             own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, single_plain_linear_use)
-            try:
-                filt = momentum_filter(transform)
-            except NotImplementedError:     # not executed: no filter to bound
-                filt = None
+            filt = momentum_filter(transform) if transform.has_momentum_filter else None
             persistence = _persistence(law, drift, g.read_fan_in.le(frame), filt)
         if name not in depth:
             depth_obligation = None

@@ -961,7 +961,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       the engine emits the flat rule at every width. Derive a rule across the crossover, and the shared-input action
       (`SIGN_SHARED_INPUT`; relu MLPs deviate at step 4).
     - AdEMAMix's mixed memory (fixed fast EMA, slow EMA on the horizon) is not a memory class; MARS's exact form and
-      global clip are not per-tensor steps.
+      global clip are not per-tensor steps. Its `first_step` needs the group's beta1 (Adam's times 1 + alpha_1 (1 -
+      beta3_1)), which `first_step` is not given.
+    - Capability loss: Adafactor's `first_step` / `action_ratio` raise for factored estimators on matrices with more
+      than one use (master's entrywise reading gave Adam's).
     - The capture ledger is certified for Nesterov filters only; `sum_k k |h_k|` for general filters needs a Lean proof.
     - Lean: no claims yet (the task's container had no toolchain). Candidates: the trust-ratio norm identity, the
       rank-one exactness of the factored second moment, the AdEMAMix per-step bound, the MARS-approx kernel identity.

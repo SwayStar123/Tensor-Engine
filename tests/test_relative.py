@@ -11,7 +11,7 @@ from tensor_engine.calculus import Chain, Elementwise, Grafted, Identity, Wrappe
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.exponents import Mono
-from tensor_engine.relative import Relative, started_matrices
+from tensor_engine.relative import RELATIVE_WEIGHT_SCALE, Relative, started_matrices
 from tensor_engine.update_norms import Clipped, PostSecondMoment, UnitRMS
 
 BETAS = (0.9, 0.99)
@@ -75,6 +75,7 @@ def test_lr_is_the_stored_update_over_the_stored_weight_scale(optimizer):
     every gauge, whatever the multiplier; decay takes the init reading of claim `weight_decay_equilibrium` whatever the
     radius asked (lr wd = lr^2: no radius holds at the step's own scale)."""
     d = derive_for(mlp(zero_bias=False), optimizer)
+    assert RELATIVE_WEIGHT_SCALE in d.stated        # the decay override below is stated, not silent
     for gauge in (MultiplierFree(), UnitInit()):
         rules = parameterize(d, optimizer, gauge)
         for name, r in d.params.items():
