@@ -1,4 +1,6 @@
 # Done
+- **P0.10.3 runtime-selected fixed tables (2026-10-30).** Views and selections of a fixed table by integer expressions
+  of runtime position extents are replayed at execution (`offset.selected_table`); Dynamo export no longer duck-shapes.
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 merged in one branch. #38's init-map / grown-map
   routing is in the rule language where #16 ported the kind (`rulelang.Acting`, routed by `rules.acting_routes`);
   the generated Lean reads both parts, and takes the alternative of a branch on the grown-map channel (decision B,

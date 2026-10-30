@@ -10,7 +10,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Mono
-from tensor_engine.frontend import FrontendError, _exact_record, _symbolic_trace, trace
+from tensor_engine.frontend import FrontendError, _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
@@ -268,15 +268,110 @@ def test_identity_dropout_reads_any_layout():
     trace(Pooled, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"image": "BCHW"})
 
 
-def test_runtime_extent_selector_of_a_fixed_table_rejects():
-    """SD3's cropped position table: the crop's bounds are computed from the input's size."""
-    class Cropped(_Block):
+class _Cropped(_Block):
+    """A fixed table of 8 positions (not growing with the width) cropped by bounds computed from the input's extent."""
+
+    def __init__(self, width, body):
+        super().__init__(width, body)
+        self.register_buffer("table", torch.linspace(-1.0, 1.0, 8)[:, None])
+
+
+def _centred(self, y):
+    top = (8 - y.shape[1]) // 2
+    return self.table[top: top + y.shape[1]]
+
+
+def _check_at(model, inputs, traced):
+    """The graph-equals-model check at other inputs than the trace's."""
+    gm = _symbolic_trace(model, inputs)
+    _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs))
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("body, extents", [
+    pytest.param(lambda self, y: y + self.table[: y.shape[1] // 2 * 2], (6, 2), id="prefix"),
+    pytest.param(lambda self, y: y + _centred(self, y), (6, 3, 9, 10), id="centred"),
+    pytest.param(lambda self, y: y * _centred(self, y), (6, 3, 9, 10), id="scaled"),
+    pytest.param(lambda self, y: y + self.table.reshape(2, 4, 1)[1, : y.shape[1]].reshape(y.shape[1], -1), (3, 2),
+                 id="viewed"),
+    pytest.param(lambda self, y: y + self.table[8 + -y.shape[1]:], (6, 3), id="negated"),
+    pytest.param(lambda self, y: y + self.table[: y.shape[1]].float().contiguous(), (6, 3), id="cast"),
+])
+def test_runtime_cropped_fixed_table_executes_at_other_extents(body, extents, use_export):
+    """A crop's bounds are re-evaluated from the runtime extent: a selection frozen at the traced 4 positions fails the
+    check at other extents (an odd one floors the centred crop's offset; past 8 its start is negative, so it keeps the
+    last row, broadcast over the positions)."""
+    traced = trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
+    assert any("table_selection" in op.attrs for op in traced.graph.ops)
+    for positions in extents:
+        _check_at(_Cropped(8, body), (torch.randn(2, positions, 8),), traced)
+
+
+def test_table_cropped_by_an_integer_input_extent_reads_its_encoded_input():
+    """The crop reads the ids' extent before they are embedded: its lineage moves to the embedded graph input."""
+    class Embedded(nn.Module):
         def __init__(self, width):
-            super().__init__(width, lambda self, y: y + self.table[: y.shape[1] // 2 * 2])
+            super().__init__()
+            self.embed = nn.Embedding(32, width)
+            self.out = nn.Linear(width, 3, bias=False)
             self.register_buffer("table", torch.linspace(-1.0, 1.0, 8)[:, None])
 
-    with pytest.raises(FrontendError, match="selector computed from a runtime extent"):
-        trace(Cropped, TOKENS, (8, 16), {"x": "BTF"})
+        def forward(self, tokens):
+            positions = self.table[: tokens.shape[1]]
+            return self.out(self.embed(tokens) + positions)
+
+    ids = lambda m: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
+    traced = trace(Embedded, ids, (8, 16), {"tokens": "BT"})
+    _check_at(Embedded(8), (torch.randint(0, 32, (2, 7)),), traced)
+
+
+class _PatchCrop(nn.Module):
+    """SD3's ``PatchEmbed.cropped_pos_embed``: a fixed 6 x 6 table cropped, centred, to the runtime patch grid."""
+
+    def __init__(self, width, scale):
+        super().__init__()
+        self.scale = scale
+        self.patch = nn.Conv2d(3, width, 2, stride=2)
+        self.out = nn.Linear(width, 3, bias=False)
+        self.register_buffer("table", torch.linspace(-1.0, 1.0, 36).reshape(1, 36, 1))
+
+    def forward(self, image):
+        height, width = image.shape[-2] // 2, image.shape[-1] // 2
+        top, left = (6 - height) // 2, (6 - width) // 2
+        tokens = self.patch(image).flatten(2).transpose(1, 2)
+        table = self.table.reshape(1, 6, 6, -1)[:, top:top + height, left:left + width, :].reshape(1, -1, 1)
+        return self.out(tokens * table if self.scale else tokens + table)
+
+
+@pytest.mark.parametrize("scale", [False, True])
+def test_two_dimensional_crop_executes_at_other_extents(scale):
+    """Traced on a square image, run on rectangular ones: equal extents keep their own lineage (Dynamo's duck shaping
+    would read the height for the width)."""
+    traced = trace(lambda width: _PatchCrop(width, scale), lambda m: (torch.randn(2, 3, 8, 8),), (8, 16),
+                   {"image": "BCHW"})
+    for height, width in ((12, 4), (4, 10)):
+        _check_at(_PatchCrop(8, scale), (torch.randn(2, 3, height, width),), traced)
+
+
+@pytest.mark.parametrize("use_export", [False, True])
+@pytest.mark.parametrize("body, message", [
+    (lambda self, y: y + self.table[y.shape[1] % 2: y.shape[1] % 2 + y.shape[1]], r"the table selector mod\w* is not"),
+    (lambda self, y: y + self.table[8 // y.shape[1] - 2: 8 // y.shape[1] - 2 + y.shape[1]],
+     r"the table selector floordiv\w* is not"),
+    (lambda self, y: y + self.table[y.shape[0] - 2: y.shape[0] - 2 + y.shape[1]], r"the table selector \w+ is not"),
+    (lambda self, y: y + self.table[: y.shape[0]].unsqueeze(1), r"the table selector \w+ is not"),
+    (lambda self, y: y + self.table[self.width // 8: self.width // 8 + y.shape[1]],
+     "the runtime selection of a fixed table differs between builds"),
+    (lambda self, y: y + self.table[: y.shape[1]] * 2, r"mul\w* reads a fixed table selected by runtime extents"),
+    (lambda self, y: y + self.table[: y.shape[1]].to(torch.float16),
+     r"to\w* rounds the entries of a runtime-selected fixed table \(torch.float32 to torch.float16\)"),
+], ids=["mod", "divided-by-extent", "batch-extent", "batch-only", "width-dependent", "arithmetic", "rounding-cast"])
+def test_runtime_table_selection_outside_its_class_rejects(body, message, use_export):
+    """Selectors are integer expressions of runtime position extents (+, -, negation, * and floor division by a
+    positive constant), the same in every build; a selector reading the batch extent alone rejects too (it was frozen
+    at the traced batch). The selected table is viewed, selected, cast exactly, added or multiplied, nothing else."""
+    with pytest.raises(FrontendError, match=message):
+        trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
 def test_embedding_at_a_fixed_index_table_rejects():

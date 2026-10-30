@@ -741,7 +741,7 @@ def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
         tape = Tape(Layout(graph, {"width": 2, "fixed": 3}, ratio))
         values = torch.arange(2 * ratio * 3, dtype=torch.float64).reshape(2 * ratio, 3)
         node = Node(Series.of(values), (width, fixed), values.shape)
-        model = type("Limit", (), {"dtype": torch.float64, "tape": tape})()
+        model = type("Limit", (), {"dtype": torch.float64, "tape": tape, "ctx": None})()
         out = Offset().limit(y.producer, model, [node], 0, "shifted")
         assert out.axes == (width, fixed)
         assert out.value.lead == 0
@@ -778,6 +778,34 @@ def test_traced_position_table_offset_limit(optimizer):
     torch.testing.assert_close(logits.value.terms[0].coef, expected)      # entry (b, t, v) adds table[t, v]
     cmp = limit_vs_finite(traced.graph, optimizer, dict(traced.base_sizes), tokens, targets, 2, lr=0.1)
     assert_matches(cmp, 32, names={"add"}, at_least=2)
+
+
+def test_runtime_selected_table_offset_limit_at_two_extents():
+    """A fixed (positions, vocab) table cropped to the runtime positions: the limit adds table[:T] at each extent."""
+    from torch import nn
+    from tensor_engine.frontend import trace
+    from tensor_engine.tp.program import LimitModel
+
+    class Cropped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(16, width)
+            self.out = nn.Linear(width, 16, bias=False)
+            self.register_buffer("table", 2 * torch.randn(8, 16, generator=torch.Generator().manual_seed(1)))
+
+        def forward(self, tokens):
+            return self.out(self.embed(tokens)) + self.table[: tokens.shape[1]]
+
+    traced = trace(Cropped, lambda _m: (torch.randint(0, 16, (2, 6)),), (8, 16), {"tokens": "BT"})
+    (offset,) = [op for op in traced.graph.ops if op.kind == "offset"]
+    assert "table_selection" in offset.attrs
+    derivation = derive_for(traced.graph, ADAM)
+    model = LimitModel(traced.graph, derivation, parameterize(derivation, ADAM), ADAM, dict(traced.base_sizes),
+                       virtual=4, sample=16, seed=0)
+    for positions in (6, 3):
+        tokens, _, _ = data(positions=positions)
+        coef = model.forward(tokens)[("add", 0)].value.terms[0].coef
+        torch.testing.assert_close(coef, Cropped(8).table[:positions].to(coef.dtype).expand(2, positions, 16))
 
 
 @pytest.mark.parametrize("per", ["coordinate", "example"])

@@ -90,6 +90,7 @@ from .init_law import InitLaw, matrices, orthogonal_
 from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
+from .primitives.offset import selected_table
 from .primitives.stop_gradient import StopGradient
 from .sde import B
 from .torch_bridge import param_groups
@@ -214,6 +215,8 @@ class Value:
     detached: bool = False
     physical_axes: list[str] | None = None  # recorded executor order
     storage_axes: tuple[str, ...] | None = None
+    # kind "const" read by runtime-extent selectors: (fixed source node, steps `offset.selected_table` replays)
+    selection: tuple[str, tuple] | None = None
 
     def __post_init__(self):
         if self.storage_axes is None and self.tensor is not None:
@@ -242,6 +245,11 @@ SHAPE_ONLY = {"expand", "view", "reshape", "repeat"}                 # scalar ar
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
+# views and selections of a runtime-selected fixed table, replayed by its executor (`_Builder.select_table`)
+TABLE_VIEWS = {"getitem", "reshape", "view", "flatten", "unsqueeze"}
+SELECTOR_OPERATIONS = {operator.add: "add", operator.sub: "sub", operator.mul: "mul", operator.floordiv: "floordiv"}
+SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, negation, * and floor division by a "
+                  "positive constant)")
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
 POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "view", "reshape", *IDENTITY_METHODS}
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
@@ -1211,8 +1219,12 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
             return fx.GraphModule(m, tracer.trace(m))
         except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
             symbolic_error = error
+    if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
+        raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export would "
+                            "give equal input extents one symbol")
     try:
-        exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
+        with torch.fx.experimental._config.patch(use_duck_shape=False):   # equal extents keep their own symbols
+            exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
     except Exception as export_error:
         prefix = "forced torch.export tracing failed" if symbolic_error is None else \
             f"FX tracing failed ({symbolic_error}); torch.export tracing also failed"
@@ -1873,6 +1885,11 @@ class _Builder:
 
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
+        axis = self.read_axis(value)
+        return None if axis is None else axis.runtime_position
+
+    def read_axis(self, value) -> Axis | None:
+        """The axis whose extent an FX scalar expression directly reads, if any."""
         if not isinstance(value, fx.Node):
             return None
         shape_source = None
@@ -1890,7 +1907,7 @@ class _Builder:
             shape_source, axis = value.args
         shaped = self.values.get(shape_source.name) if isinstance(shape_source, fx.Node) else None
         if isinstance(shaped, Value) and isinstance(axis, int) and shaped.axes:
-            return shaped.axes[axis % len(shaped.axes)].runtime_position
+            return shaped.axes[axis % len(shaped.axes)]
         return None
 
     def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor, source) -> list[Axis]:
@@ -1903,6 +1920,8 @@ class _Builder:
                 self.g.position_extents[(graph_input.name, k)] = self.extent(source, k)
 
         def rewrite(value):
+            if isinstance(value, slice):
+                return slice(rewrite(value.start), rewrite(value.stop), rewrite(value.step))
             if value in replacements:
                 return replacements[value]
             if isinstance(value, tuple):
@@ -1916,10 +1935,16 @@ class _Builder:
         for value in self.values.values():
             if isinstance(value, Value):
                 value.axes = rewritten(value.axes)
+                if value.selection is not None:
+                    value.selection = (value.selection[0], rewrite(value.selection[1]))
         return rewritten(axes)
 
-    def depends_on_runtime_extent(self, value) -> bool:
-        if self.runtime_extent(value) is not None:
+    def depends_on_runtime_extent(self, value, batch: bool = False) -> bool:
+        """Whether ``value`` reads a runtime position extent (with ``batch``, or the batch extent)."""
+        def runtime(axis):
+            return axis.runtime_position is not None or batch and axis.role == "batch"
+
+        if (axis := self.read_axis(value)) is not None and runtime(axis):
             return True
         dependencies = []
         if isinstance(value, fx.Node):
@@ -1932,21 +1957,21 @@ class _Builder:
                         if isinstance(axis, int) and not -len(shaped.axes) <= axis < len(shaped.axes):
                             return False
                         selected = shaped.axes[axis] if isinstance(axis, slice) else [shaped.axes[axis]]
-                        return any(a.runtime_position is not None for a in selected)
+                        return any(runtime(a) for a in selected)
             if ((value.target is getattr and len(value.args) == 2 and value.args[1] == "shape")
                     or (value.op == "call_method" and value.target == "size" and len(value.args) == 1)):
                 shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(a.runtime_position is not None for a in shaped.axes)
+                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
             target = getattr(value.target, "__name__", value.target)
             if value.op == "call_method" and target in {"numel", "nelement"} and value.args:
                 shaped = self.values.get(value.args[0].name)
-                return isinstance(shaped, Value) and any(a.runtime_position is not None for a in shaped.axes)
+                return isinstance(shaped, Value) and any(runtime(a) for a in shaped.axes)
             if isinstance(self.records[0].get(value.name), torch.Tensor):
                 return False
             fx.map_arg((value.args, value.kwargs), dependencies.append)
         elif isinstance(value, (slice, tuple, list)):
             dependencies.extend((value.start, value.stop, value.step) if isinstance(value, slice) else value)
-        return any(self.depends_on_runtime_extent(arg) for arg in dependencies)
+        return any(self.depends_on_runtime_extent(arg, batch) for arg in dependencies)
 
     def reject_runtime_literal(self, value, what: str) -> None:
         if self.depends_on_runtime_extent(value):
@@ -2252,6 +2277,9 @@ class _Builder:
                                                        nn.Flatten, nn.MultiheadAttention, _BatchNorm,
                                                        nn.LayerNorm, nn.RMSNorm, nn.GroupNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
+        selected = self.selected_table_use(n1)
+        if selected is not None:
+            return selected
         op = n1.op
         if op == "placeholder":
             return self.placeholder(n1)
@@ -2557,6 +2585,82 @@ class _Builder:
             self.g.stated.append(assumption)
         features = self.dim(*self.sizes(node, 1))
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
+
+    def selected_table_use(self, n1) -> Value | None:
+        """A view or selection of a fixed (input-free) table with runtime-extent arguments (the batch's reject), or of
+        a runtime-selected one, extends its selection; a cast that keeps every entry of a runtime-selected table is
+        skipped; a tensor plus or times one is handled by `add_table` / `multiply` (None); any other use rejects."""
+        target = getattr(n1.target, "__name__", str(n1.target))
+        table = self.values.get(n1.args[0].name) if n1.args and isinstance(n1.args[0], fx.Node) else None
+        if n1.op == "call_method" and target in IDENTITY_METHODS and getattr(table, "selection", None) is not None:
+            source = table.selection[0]
+            for record in self.records:
+                fixed, dtype = record[source], record[n1.name].dtype
+                if not torch.equal(fixed.to(dtype).to(fixed.dtype), fixed):
+                    raise FrontendError(f"{n1.name}: {target} rounds the entries of a runtime-selected fixed table "
+                                        f"({fixed.dtype} to {dtype})")
+            return table
+        if (target in TABLE_VIEWS and n1.op != "call_module" and isinstance(table, Value) and table.kind == "const"
+                and (table.selection is not None or self.depends_on_runtime_extent(tuple(n1.args[1:]), batch=True)
+                     and self.input_free(n1.args[0]))):
+            if n1.kwargs:
+                raise FrontendError(f"{n1.name}: {target} of a runtime-selected fixed table with keyword arguments")
+            return self.select_table(n1, table, target)
+        operands = []
+        fx.map_arg((n1.args, n1.kwargs), operands.append)
+        tables = [node for node in operands if getattr(self.values.get(node.name), "selection", None) is not None]
+        if not tables:
+            return None
+        others = [node for node in operands if node is not tables[0]]
+        if (target in {"add", "mul", "truediv", "div"} and len(n1.args) == 2 and len(others) == 1
+                and getattr(self.values.get(others[0].name), "kind", None) == "float"):
+            return None
+        raise FrontendError(f"{n1.name}: {target} reads a fixed table selected by runtime extents; only its views and "
+                            "selections, and a tensor plus or times it, execute the selection")
+
+    def select_table(self, n, x: Value, method: str) -> Value:
+        """A view or selection of fixed table ``x`` whose integer arguments may be computed from runtime position
+        extents: a step the executor replays at the runtime extents (`offset.selected_table`), never frozen at the
+        traced ones. The first one names the fixed source table."""
+        source, steps = x.selection or (n.args[0].name, ())
+        if x.selection is None:
+            if not self.input_free(n.args[0]):
+                raise FrontendError(f"{n.name}: a runtime selector of a table computed from the input; only a fixed "
+                                    "table's selection is executed")
+            self.fixed_table_values(n, n.args[0])
+        built = []
+        for node in self.groups[n.name]:
+            args = node.args[1:]
+            if method in ("reshape", "view") and len(args) == 1 and isinstance(args[0], (tuple, list)):
+                args = tuple(args[0])
+            if method == "getitem":
+                args = tuple(args[0]) if isinstance(args[0], tuple) else args
+            built.append((method, tuple(self.selector_expression(n, arg) for arg in args)))
+        if any(step != built[0] for step in built[1:]):
+            raise FrontendError(f"{n.name}: the runtime selection of a fixed table differs between builds")
+        return Value(None, [], "const", selection=(source, steps + (built[0],)))
+
+    def selector_expression(self, n, value):
+        """An integer argument of a table selection as a count expression (`graph.count_value`) over runtime
+        position extents; None, ``...`` and slices of such expressions pass through."""
+        if value is None or value is Ellipsis or type(value) is int:
+            return value
+        if isinstance(value, slice):
+            return slice(*(self.selector_expression(n, bound) for bound in (value.start, value.stop, value.step)))
+        if isinstance(value, fx.Node):
+            extent = self.runtime_extent(value)
+            if extent is not None:
+                return extent
+            if value.target is operator.neg and len(value.args) == 1:
+                return ("mul", self.selector_expression(n, value.args[0]), -1)
+            operation = SELECTOR_OPERATIONS.get(value.target) if len(value.args) == 2 else None
+            if operation is not None:
+                left, right = (self.selector_expression(n, arg) for arg in value.args)
+                if operation == "sub":
+                    return ("add", left, ("mul", right, -1))
+                if operation != "floordiv" or type(right) is int and right > 0:
+                    return (operation, left, right)
+        raise FrontendError(f"{n.name}: the table selector {value} is not {SELECTOR_CLASS}")
 
     def placeholder(self, n) -> Value:
         layout = self.layouts.get(n.name)
@@ -3709,16 +3813,29 @@ class _Builder:
                 fx.map_arg((current.args, current.kwargs), pending.append)
         return True
 
-    def executor_table(self, n, x: Value, table: torch.Tensor) -> torch.Tensor:
-        if table.ndim > len(x.axes):
+    def table_source(self, table_node):
+        """The node whose recorded table holds every entry ``table_node`` reads at any runtime extent: the fixed
+        source of a runtime selection."""
+        selection = self.val(table_node).selection
+        return table_node if selection is None else self.groups[selection[0]][0]
+
+    def executor_table(self, n, x: Value, table_node, table: torch.Tensor) -> dict:
+        """The executor attributes of fixed table ``table`` (``table_node``'s source) used with ``x``: the table in x's
+        executed layout, or a runtime selection's source and the steps (`offset.selected_table`) that select it and
+        lay it out."""
+        rank = self.records[0][table_node.name].ndim
+        if rank > len(x.axes):
             raise FrontendError(f"{n.name}: fixed table adds physical axes")
-        if table.numel() == 1:
-            return table.reshape(())
-        table = table.reshape((1,) * (len(x.axes) - table.ndim) + tuple(table.shape))
+        steps = (("unsqueeze", (0,)),) * (len(x.axes) - rank)
         if x.physical_axes is None:
-            order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
-            table = table.permute(order)
-        return table
+            steps += (("permute", tuple(k for role in ("batch", "pos", "feat")
+                                        for k, axis in enumerate(x.axes) if axis.role == role)),)
+        selection = self.val(table_node).selection
+        if selection is not None:
+            return {"table_value": table.tolist(), "table_selection": selection[1] + steps}
+        if table.numel() == 1:
+            return {"table_value": table.reshape(()).tolist()}
+        return {"table_value": selected_table(table, steps, None).tolist()}
 
     def physical_token_order(self, n, x: Value, positions: int = 1) -> list[int]:
         roles = [axis.role for axis in x.axes]
@@ -3825,17 +3942,18 @@ class _Builder:
             raise FrontendError(f"{n.name}: adding a fixed table to {x.kind} is not supported")
         if not isinstance(x_node, fx.Node) or self.shapes(x_node) != self.shapes(n):
             raise FrontendError(f"{n.name}: a fixed table broadcast to more axes than the tensor it is added to")
-        if not all(torch.isfinite(r[table_node.name]).all() for r in self.records):
+        source = self.table_source(table_node)
+        if not all(torch.isfinite(r[source.name]).all() for r in self.records):
             raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask)")
-        if all(not torch.any(r[table_node.name] != 0) for r in self.records):
+        if all(not torch.any(r[source.name] != 0) for r in self.records):
             return x
-        shapes = [tuple(r[table_node.name].shape) for r in self.records]
+        shapes = [tuple(r[source.name].shape) for r in self.records]
         if len(set(shapes)) != 1:
             raise FrontendError(f"{n.name}: fixed table shape differs between builds {shapes}; scalable tables are "
                                 "not supported")
-        tables = self.fixed_table_values(n, table_node)
+        tables = self.fixed_table_values(n, source)
         output = self.g.offset(x.tensor, n.name, table=table_node.name)
-        output.producer.attrs["table_value"] = self.executor_table(n, x, tables[0]).tolist()
+        output.producer.attrs.update(self.executor_table(n, x, table_node, tables[0]))
         output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix("torch.")
         return replace(x, tensor=output)
 
@@ -3849,7 +3967,7 @@ class _Builder:
         for x, c in ((a, b), (b, a)):
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "const":
                 table_node = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is c)
-                tables = self.fixed_table_values(n, table_node)
+                tables = self.fixed_table_values(n, self.table_source(table_node))
                 if divide and c is a:
                     raise FrontendError(f"{n.name}: fixed-table division by a tensor is not supported")
                 if any(tuple(table.shape) != tuple(tables[0].shape) for table in tables[1:]):
@@ -3861,15 +3979,14 @@ class _Builder:
                     raise FrontendError(f"{n.name}: an identically zero fixed table multiplier has no scale rule")
                 if not torch.isfinite(table).all():
                     raise FrontendError(f"{n.name}: fixed table multiplier has non-finite entries")
-                if table.ndim > len(x.axes):
+                if self.records[0][table_node.name].ndim > len(x.axes):
                     raise FrontendError(f"{n.name}: fixed table multiplier adds physical axes")
                 source = next(node for node in n.args if isinstance(node, fx.Node) and self.val(node) is x)
-                if table.numel() != 1:
+                if table.numel() != 1 or c.selection is not None:
                     x = self.materialize_layout(n, x, source)
                 x = self.broadcast(n, x, source)
-                table = self.executor_table(n, x, table)
                 output = self.g.scale(x.tensor, Mono(), n.name)
-                output.producer.attrs["table_value"] = table.detach().cpu().tolist()
+                output.producer.attrs.update(self.executor_table(n, x, table_node, table))
                 output.producer.attrs["table_dtype"] = str(self.records[0][table_node.name].dtype).removeprefix(
                     "torch.")
                 if divide:
@@ -4698,8 +4815,7 @@ class _Builder:
         a slice keeps an axis (a sliced feature axis becomes a smaller feature; in the executor's layout the part it keeps
         is recorded, `Reshape.slice`)."""
         if x.kind == "const":     # a fixed table indexed by literals stays one (`visit_materialized`)
-            raise FrontendError(f"{n.name}: selecting from a fixed table with a selector computed from a runtime "
-                                "extent needs executable selector expressions")
+            return self.select_table(n, x, "getitem")
         rank = len(x.axes)
 
         def expand(idx):

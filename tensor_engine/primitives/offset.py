@@ -5,7 +5,7 @@ import math
 
 from .. import provenance, rulelang
 from ..capture import shifted
-from ..graph import Graph, Tensor
+from ..graph import Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import Primitive
@@ -88,7 +88,7 @@ class Offset(Primitive):
             return no_rule(op, "no bound derived: its fixed table is not recorded")
         x = xs[0]
         norm = x.norm if x.norm in ("rms", "max") else "rms"
-        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx)).abs().max().item()
+        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx, whole=True)).abs().max().item()
         return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
                        also={"max": x.size_in("max") + c})
 
@@ -123,7 +123,7 @@ class Offset(Primitive):
         from ..tp.series import Series
         from ..tp.tape import Node
         if "table_value" in op.attrs:
-            value = torch.as_tensor(op.attrs["table_value"], dtype=model.dtype)
+            value = _constant(op, torch.zeros((), dtype=model.dtype), model.ctx)
             if value.ndim > len(xs[0].axes):
                 raise ValueError(f"offset {op.output.name}: table rank {value.ndim} exceeds input rank {len(xs[0].axes)}")
             axes = xs[0].axes[-value.ndim:] if value.ndim else ()
@@ -134,13 +134,33 @@ class Offset(Primitive):
         return model.tape.add(xs[0], constant, name)
 
 
-def _constant(op, like=None, ctx=None):
-    """Return the scalar or recorded table offset."""
+def selected_table(table, steps, leaf):
+    """``table`` after the recorded views and selections (method, integer arguments) of `_Builder.select_table`,
+    their count expressions evaluated by `count_value` with ``leaf``."""
+    def evaluate(arg):
+        if isinstance(arg, slice):
+            return slice(evaluate(arg.start), evaluate(arg.stop), evaluate(arg.step))
+        return arg if arg is None or arg is Ellipsis else count_value(arg, leaf)
+
+    for method, args in steps:
+        values = [evaluate(arg) for arg in args]
+        table = table[tuple(values)] if method == "getitem" else getattr(table, method)(*values)
+    return table
+
+
+def _constant(op, like=None, ctx=None, whole=False):
+    """Return the scalar or recorded table offset; a runtime-selected table selected at ``ctx``'s runtime extents, or
+    with ``whole`` its whole source table (which holds every entry a selection reads)."""
     if "value" in op.attrs:
         return float(op.attrs["value"])
     if "table_value" in op.attrs and like is not None:
         import torch
-        return torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)
+        table = torch.as_tensor(op.attrs["table_value"], dtype=like.dtype, device=like.device)
+        if whole or "table_selection" not in op.attrs:
+            return table
+        if ctx is None or ctx.runtime_size is None:
+            raise ValueError(f"offset {op.output.name}: a runtime-selected table needs the runtime extents")
+        return selected_table(table, op.attrs["table_selection"], lambda extent: ctx.runtime_size(*extent[1:]))
     if "buffer" in op.attrs and like is not None and ctx is not None and ctx.buffer is not None:
         value = ctx.buffer(op.attrs["buffer"])
         shape = [1] * op.attrs["physical_rank"]
