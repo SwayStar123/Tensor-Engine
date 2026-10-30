@@ -3,9 +3,6 @@ import TensorEngine.Rules.Claims.DeltaRuleStateBound
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixSpreadWeights
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
-import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
-import TensorEngine.Rules.Claims.FixedSumAnnihilation
-import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Gen
@@ -13,19 +10,6 @@ import TensorEngine.Rules.Gen
 namespace TensorEngine.Rules
 
 open Claims
-
-/-- `HyperResidual._mixed`: sum_j dM_jk X_j over the deviations (FIXED_SUM_ANNIHILATION) and, for a column-sum defect,
-    over the means (HYPER_STREAM_DEVIATION), each plus the sources' gain. -/
-def hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
-    RuleM (List Exp) := do
-  let some dm := dMixing | return []
-  let mut out := []
-  for dev in deviations do
-    out := out ++ (← FIXED_SUM_ANNIHILATION.exponent [("change", dm), ("deviation", dev)])
-  if let some e := op.defect then
-    for mean in means do
-      out := out ++ (← HYPER_STREAM_DEVIATION.exponent [("eps", e), ("change", dm), ("mean", mean)])
-  return out.map (·.add sources)
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
     change in this channel). -/
@@ -95,41 +79,6 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
         if let some change := (slot op dxs name).join then
           terms := terms ++ [(((((((q.add key).add mem).add change).add other).add k).add key).add state)]
     return terms
-  if kind == "hyper_residual" then
-    let stream ← nth xs 0 "stream"
-    let write ← nth xs 2 "write"
-    let branch ← nth xs 3 "branch"
-    let dStream ← nth dxs 0 "d_stream"
-    let dMixing ← nth dxs 1 "d_mixing"
-    let dWrite ← nth dxs 2 "d_write"
-    let dBranch ← nth dxs 3 "d_branch"
-    let factor ← ctxFactor ctx
-    let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
-    if ctx.channel == "deviation" && ctx.deviationAxis == op.streamAxis then
-      let terms ← match dStream with
-        | some d => COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", d)]
-        | none => pure []
-      let writes ← productDelta (some write) dWrite (some branch) dBranch factor
-      return terms ++ writes ++ (← hyperMixed op dMixing dStream.toList [stream] sources)
-    let how := opDepthCoherencePolicy op a ctx.channel
-    let depth ← need op.depth "attrs[depth]"
-    let overDepth ← sumGains depth how Exp.one
-    let through ← match dStream with
-      | some d => COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", d)]
-      | none => pure []
-    let mut writes := []
-    for gain in overDepth do
-      writes := writes ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
-    let trained := [some stream, dStream].filterMap id
-    let deviation := match (if dMixing.isSome && ctx.deviationAxis == op.streamAxis then ctx.deviation else none) with
-      | some seen => seen.toList
-      | none => trained
-    let mixed ← hyperMixed op dMixing deviation trained sources
-    let mut grown := []
-    for gain in overDepth do
-      grown := grown ++ mixed.map (·.add gain)
-    -- the transport is by the mixing's init part, a fixed matrix: it keeps the incoming channel
-    return writes ++ (← parameterDxTerms ctx.channel through grown false)
   throw s!"NotImplementedError {kind}"
 
 /-- `solve._delta_terms`: the delta terms of op's output in every change channel, in the order solve runs them

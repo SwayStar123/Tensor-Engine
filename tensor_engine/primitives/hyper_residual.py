@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
-from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
-                      HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
+from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, least
+from ..rulelang import (DX, G, K, NOTHING, ONE_, Acting, And, Attr, Cat, Change, Do, Fail, Flag, If, Input, Le,
+                        Let, MaxOf, Not, Ref, Require, Str, Sum, SumGains, Var, aligned_gain, claim, present, present_,
+                        str_eq, trained_common)
 from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
@@ -26,6 +28,44 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
 
+STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
+DEPTH, DEFECT, STREAMS, FEATURES = Attr("depth"), Attr("defect"), Var("stream_size"), Var("feature_size")
+TRAINING = str_eq(Str("gradient_scale"), "training")
+# one block's write: the change of the product of the write vector and the branch (claims.MUL_DELTA)
+WRITE_CHANGE = present("MUL_DELTA", a=WRITE, da=Change(2), b=BRANCH, db=Change(3))
+# the mixing's change acting on the sources: sum_j dM_jk X_j = sum_j dM_jk (X_j - m) + (sum_j dM_jk) m, the sums' part
+# eps-scaled (claims.FIXED_SUM_ANNIHILATION, claims.HYPER_STREAM_DEVIATION) and absent for exact column sums
+SOURCES = aligned_gain(STREAMS, Str("activation_alignment"))
+
+
+def mixed(deviations, means):
+    return Sum(Cat(present("FIXED_SUM_ANNIHILATION", change=Change(1), deviation=deviations),
+                   present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means)), SOURCES)
+
+
+# the stream's change transported by the mixing (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)
+THROUGH = present("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=DX)
+# geometric memory (claims.HYPER_STREAM_DEVIATION): the contracted deviation, one block's write, and the mixing's
+# deviation on the stream's deviation and, through its column sums, on the mean (the forcing)
+DEVIATION_DELTA = Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(DX, STREAM))
+# the writes summed over depth, and a mixing change acting on the stream's deviation after the step (that of `copies`
+# for a stream on a copy flow, else the stream) and on its mean through the column sums; the transport is by the
+# mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
+# (the mixing's own change is the grown map)
+DEPTH_DELTA = Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let("trained", Cat(STREAM, DX), Cat(
+    Sum(Ref("over_depth"), K, WRITE_CHANGE),
+    Acting(Cat(THROUGH, Sum(Ref("over_depth"), mixed(If(Flag("stream_deviation_seen"), Var("stream_deviation"),
+                                                         Ref("trained")), Ref("trained")))),
+           init=(0,), grown=(1,), decorrelates=False))))
+# the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
+GRADIENT_MEAN = trained_common(FEATURES, "independent")
+
+
+def coefficient_gradient(operand, factor):
+    return MaxOf(claim("COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
+                       factor=factor))
+
+
 class HyperResidual(Primitive):
     kind = "hyper_residual"
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
@@ -36,9 +76,26 @@ class HyperResidual(Primitive):
     stream_role = "update"
     assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
 
-    claims = ("FIXED_SUM_ANNIHILATION", "COLUMN_SUBSTOCHASTIC_TRANSPORT", "HYPER_STREAM_DEVIATION",
-              "HYPER_DEPTH_BOUND", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT",
-              "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
+    rule_set = rulelang.RuleSet(
+        "hyper_residual",
+        # the start transported by the mixings plus the writes summed over depth
+        # (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), which must stay within the stream's scale (claims.HYPER_DEPTH_BOUND)
+        forward=Do(If(And(present_(DEFECT), Not(Le(Sum(DEFECT, DEPTH), ONE_))),
+                      Fail("{kind} {name}: the mixing's column sums fall short of one at a scale that leaks the stream "
+                           "over its blocks: its depth transfer is undetermined"), NOTHING),
+                   Do(Require(claim("HYPER_DEPTH_BOUND", factor=K, depth=DEPTH, write=WRITE, branch=BRANCH,
+                                    stream=STREAM),
+                              "writes of {name} summed over depth stay within the stream's scale at init"),
+                      STREAM)),
+        delta=If(And(str_eq(Str("channel"), "deviation"), Flag("deviation_on_stream")), DEVIATION_DELTA, DEPTH_DELTA),
+        # the stream: M g, not expanded in the sum over streams; the branch: sum_k c_k g_k over the n streams, aligned
+        # in training, orthogonal at init
+        backward=(MaxOf(claim("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=G)),
+                  coefficient_gradient(STREAM, ONE_),
+                  coefficient_gradient(BRANCH, K),
+                  MaxOf(If(TRAINING, claim("WEIGHTED_SUM_COHERENT", size=STREAMS, weight=WRITE, x=G, factor=K),
+                           claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K)))))
+    claims = rule_set.claims()
 
     builders = ("hyper_residual",)
 
@@ -131,60 +188,6 @@ class HyperResidual(Primitive):
         return (3,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        # the start transported by the mixings plus the writes summed over depth (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT),
-        # which must stay within the stream's scale (claims.HYPER_DEPTH_BOUND)
-        stream, _, write, branch = xs
-        defect = op.attrs["defect"]
-        if defect is not None and not (defect + op.attrs["depth"]).le(ONE):
-            raise ValueError(
-                f"hyper_residual {op.output.name}: the mixing {op.inputs[1].name}'s column sums fall short of one at scale "
-                f"{defect}, which leaks the stream over {op.attrs['depth']} blocks: its depth transfer is undetermined")
-        (gap,) = HYPER_DEPTH_BOUND.exponent(factor=ctx.factor(op), depth=op.attrs["depth"], write=write, branch=branch,
-                                            stream=stream)
-        ctx.require_le(gap, ONE,
-                       f"writes of {op.output.name} summed over depth stay within the stream's scale at init")
-        return [stream]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        a = ctx.assumptions
-        stream, mixing, write, branch = xs
-        d_stream, d_mixing, d_write, d_branch = dxs
-        k = ctx.factor(op)
-        sources = rules.aligned_gain(op.inputs[0].dims[0].size, a.activation_alignment)   # sum_j dM_jk X_j
-        through = [] if d_stream is None else COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent(x=d_stream)
-        if ctx.channel == rules.Channel.DEVIATION and ctx.deviation_axis == op.inputs[0].dims[0].name:
-            # geometric memory (claims.HYPER_STREAM_DEVIATION): the contracted deviation, one block's write, and the
-            # mixing's deviation on the stream's deviation and, through its column sums, on the mean (the forcing)
-            writes = rules._product_delta(write, d_write, branch, d_branch, k)
-            return through + writes + self._mixed(op, d_mixing, rules._keep(d_stream), [stream], sources)
-        over_depth = rules.sum_gains(op.attrs["depth"], rules.depth_coherence(ctx.channel, rules.stream_depth_tied(op, a)))
-        writes = [t for gain in over_depth for t in rules._product_delta(write, d_write, branch, d_branch, k + gain)]
-        # a mixing change acts on the stream's deviation after the step (that of `copies` for a stream on a copy flow,
-        # else the stream) and on its mean through the column sums
-        deviation = None if d_mixing is None else ctx.deviation(op.inputs[0], op.inputs[0].dims[0].name)
-        trained = rules._keep(stream, d_stream)
-        mixes = [t + gain for gain in over_depth
-                 for t in self._mixed(op, d_mixing, trained if deviation is None else deviation, trained, sources)]
-        # the transport is by the mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it
-        # keeps the incoming channel; the mixing's own change is the grown map
-        acted = rules.parameter_dx_terms(ctx, through, mixes, decorrelates=False)
-        return rules._keep(*writes, *acted)
-
-    @staticmethod
-    def _mixed(op, d_mixing, deviations, means, sources):
-        """sum_j dM_jk X_j = sum_j dM_jk (X_j - m) + (sum_j dM_jk) m (claims.FIXED_SUM_ANNIHILATION); the sums' part is
-        eps-scaled (claims.HYPER_STREAM_DEVIATION) and absent for exact column sums."""
-        if d_mixing is None:
-            return []
-        on_deviation = [t for dev in deviations
-                        for t in FIXED_SUM_ANNIHILATION.exponent(change=d_mixing, deviation=dev)]
-        defect = op.attrs["defect"]
-        on_mean = [] if defect is None else [t for mean in means
-                                             for t in HYPER_STREAM_DEVIATION.exponent(eps=defect, change=d_mixing,
-                                                                                       mean=mean)]
-        return [t + sources for t in on_deviation + on_mean]
-
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
         are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
@@ -208,23 +211,6 @@ class HyperResidual(Primitive):
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
         return grads, cen
-
-    def backward(self, op, xs, g, p, factor, a):
-        stream, mixing, write, branch = xs
-        training = a.gradient_scale == GradientScale.TRAINING
-        # the stream: M g, not expanded in the sum over streams (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)
-        d_stream = mono_max(COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent(x=g))
-        # the mixing and the write: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
-        count = total_size(op.inputs[0].dims[1:])
-        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
-        d_mixing = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=stream + common, noise=stream,
-                                                          factor=ONE))
-        d_write = mono_max(COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=branch + common, noise=branch,
-                                                         factor=factor))
-        # the branch: sum_k c_k g_k over the n streams, aligned in training, orthogonal at init
-        claim = WEIGHTED_SUM_COHERENT if training else WEIGHTED_SUM_ORTHOGONAL
-        d_branch = mono_max(claim.exponent(size=op.inputs[0].dims[0].size, weight=write, x=g, factor=factor))
-        return [d_stream, d_mixing, d_write, d_branch]
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def carried(self, op):

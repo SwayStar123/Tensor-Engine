@@ -21,6 +21,8 @@ import TensorEngine.Rules.Claims.BlockSoftmaxDerivative
 import TensorEngine.Rules.Claims.BlockSoftmaxWeights
 import TensorEngine.Rules.Claims.BoundedDecayForward
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
+import TensorEngine.Rules.Claims.CoefficientGradient
+import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.ContractBackwardKeys
 import TensorEngine.Rules.Claims.ContractBackwardQueries
 import TensorEngine.Rules.Claims.ContractInitForward
@@ -33,11 +35,14 @@ import TensorEngine.Rules.Claims.DepthmixUniformWeights
 import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.DropoutNoise
 import TensorEngine.Rules.Claims.ExpandForward
+import TensorEngine.Rules.Claims.FixedSumAnnihilation
 import TensorEngine.Rules.Claims.ForcedResponseNearIdentity
 import TensorEngine.Rules.Claims.GainBackward
 import TensorEngine.Rules.Claims.GainDelta
 import TensorEngine.Rules.Claims.GainForward
 import TensorEngine.Rules.Claims.GainParamGradient
+import TensorEngine.Rules.Claims.HyperDepthBound
+import TensorEngine.Rules.Claims.HyperStreamDeviation
 import TensorEngine.Rules.Claims.KeymaskRestriction
 import TensorEngine.Rules.Claims.L2NormBackward
 import TensorEngine.Rules.Claims.L2NormOutput
@@ -68,6 +73,8 @@ import TensorEngine.Rules.Claims.SinkhornStepDerivative
 import TensorEngine.Rules.Claims.SoftmaxDerivative
 import TensorEngine.Rules.Claims.SoftmaxUniformInit
 import TensorEngine.Rules.Claims.SparseAlignedSum
+import TensorEngine.Rules.Claims.WeightedSumCoherent
+import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 
 namespace TensorEngine.Rules.Gen
 
@@ -148,6 +155,30 @@ def linearBackwardPositions : Expr :=
 /-- `primitives.grouped.BROADCAST_BACKWARD` -/
 def groupedBroadcastBackward : Expr :=
   (.seq groupedActive (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.sum groupedMembers (.var .paramFanOut)) (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" groupedActive (.cons "total" groupedMembers (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.updateGains (.var .paramFanOut) (.var .paramFanIn) (.var .structure) linearBackwardPositions (.var .rank))) .none)))
+
+/-- `primitives.hyper_residual.WRITE_CHANGE` -/
+def hyperResidualWriteChange : Expr :=
+  (.claim Claims.MUL_DELTA (.cons "a" (.input 2) (.cons "da" (.change 2) (.cons "b" (.input 3) (.cons "db" (.change 3) .nil)))) true)
+
+/-- `primitives.hyper_residual.SOURCES` -/
+def hyperResidualSources : Expr :=
+  (.term (.sumGains (.var .streamSize) (.var .activationAlignment)) 0 (some 1))
+
+/-- `primitives.hyper_residual.THROUGH` -/
+def hyperResidualThrough : Expr :=
+  (.claim Claims.COLUMN_SUBSTOCHASTIC_TRANSPORT (.cons "x" (.change 0) .nil) true)
+
+/-- `primitives.hyper_residual.DEVIATION_DELTA` -/
+def hyperResidualDeviationDelta : Expr :=
+  (.cat (.cat hyperResidualThrough (.sum (.var .factor) hyperResidualWriteChange)) (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.change 0) .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true)) hyperResidualSources))
+
+/-- `primitives.hyper_residual.DEPTH_DELTA` -/
+def hyperResidualDepthDelta : Expr :=
+  (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "trained" (.cat (.input 0) (.change 0)) (.cat (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.acting (.cons hyperResidualThrough (.cons (.sum (.ref "over_depth") (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.ite (.flag .streamDeviationSeen) (.var .streamDeviation) (.ref "trained")) .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.ref "trained") .nil))) true)) hyperResidualSources)) .nil)) [0] [1] false))))
+
+/-- `primitives.hyper_residual.GRADIENT_MEAN` -/
+def hyperResidualGradientMean : Expr :=
+  (.ite (.strIn (.var .gradientScale) ["training"]) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .featureSize) (.lit "aligned"))) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount (.var .featureSize) (.lit "independent"))))
 
 /-- `primitives.lerp.TO_END` -/
 def lerpToEnd : Expr :=
@@ -312,6 +343,13 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.ite (.flag .batched) linearBackward groupedBroadcastBackward)]
   paramActivation := some linearParamActivation
 
+/-- `hyper_residual` -/
+@[simp] def hyper_residual : RuleSet where
+  forward := (.seq (.ite (.and (.not (.absent (.attr .defect))) (.not (.le (.sum (.attr .defect) (.attr .depth)) .unit))) (.fail "{kind} {name}: the mixing's column sums fall short of one at a scale that leaks the stream over its blocks: its depth transfer is undetermined") .none) (.seq (.require (.claim Claims.HYPER_DEPTH_BOUND (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "write" (.input 2) (.cons "branch" (.input 3) (.cons "stream" (.input 0) .nil))))) false) .unit) (.input 0)))
+  delta := (.ite (.and (.strIn (.var .channel) ["deviation"]) (.flag .deviationOnStream)) hyperResidualDeviationDelta hyperResidualDepthDelta)
+  backward := .inputs [(.maxOf (.claim Claims.COLUMN_SUBSTOCHASTIC_TRANSPORT (.cons "x" (.var .grad) .nil) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" (.var .featureSize) (.cons "mean" (.sum (.input 0) hyperResidualGradientMean) (.cons "noise" (.input 0) (.cons "factor" .unit .nil))))) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" (.var .featureSize) (.cons "mean" (.sum (.input 3) hyperResidualGradientMean) (.cons "noise" (.input 3) (.cons "factor" (.var .factor) .nil))))) false)), (.maxOf (.ite (.strIn (.var .gradientScale) ["training"]) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .streamSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .streamSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)))]
+  paramActivation := none
+
 /-- `keymask` -/
 @[simp] def keymask : RuleSet where
   forward := (.claim Claims.KEYMASK_RESTRICTION (.cons "x" (.input 0) .nil) false)
@@ -449,11 +487,11 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def forwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
    ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack", depth_stack), ("dropout", dropout),
-   ("expand", expand), ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear",
-   linear), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce", position_reduce),
-   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("sink_softmax", sink_softmax),
-   ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
-   spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("expand", expand), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
+   keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool),
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
+   scale), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool",
+   spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -461,11 +499,11 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def deltaTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
    ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack", depth_stack), ("dropout", dropout),
-   ("expand", expand), ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear",
-   linear), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce", position_reduce),
-   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("sink_softmax", sink_softmax),
-   ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
-   spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("expand", expand), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
+   keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool),
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
+   scale), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool",
+   spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -473,11 +511,11 @@ def sinkSoftmaxWeight : Expr :=
 @[simp] def backwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("attend", attend), ("bias", bias), ("concat", concat), ("contract", contract),
    ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack", depth_stack), ("dropout", dropout),
-   ("expand", expand), ("gain", gain), ("grouped", grouped), ("keymask", keymask), ("lerp", lerp), ("linear",
-   linear), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool), ("position_reduce", position_reduce),
-   ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale", scale), ("sink_softmax", sink_softmax),
-   ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
-   spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("expand", expand), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
+   keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset), ("pool", pool),
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
+   scale), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool",
+   spatial_pool), ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

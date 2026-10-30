@@ -6,13 +6,10 @@ import TensorEngine.Rules.Claims.DeltaRuleBackwardKey
 import TensorEngine.Rules.Claims.DeltaRuleBackwardQuery
 import TensorEngine.Rules.Claims.DeltaRuleBackwardValue
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
-import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SparseRms
-import TensorEngine.Rules.Claims.WeightedSumCoherent
-import TensorEngine.Rules.Claims.WeightedSumOrthogonal
 import TensorEngine.Rules.Claims.WeightedSumVjp
 import TensorEngine.Rules.Gen
 
@@ -85,22 +82,6 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     for name in op.slots do
       out := out ++ [Exp.maxList ((← (claim name).exponent env).take paths)]
     return out
-  if kind == "hyper_residual" then
-    let stream ← nth xs 0 "stream"
-    let write ← nth xs 2 "write"
-    let branch ← nth xs 3 "branch"
-    let dStream ← maxOf (← COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", g)])
-    let count ← need op.featureSize "attrs[feature_size]"
-    let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
-    let dMixing := Exp.maxList (← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
-      ("mean", stream.add common), ("noise", stream), ("factor", Exp.one)])
-    let k ← need factor "factor"
-    let dWrite := Exp.maxList (← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
-      ("mean", branch.add common), ("noise", branch), ("factor", k)])
-    let weighted := if training then WEIGHTED_SUM_COHERENT else WEIGHTED_SUM_ORTHOGONAL
-    let dBranch := Exp.maxList (← weighted.exponent [("size", ← need op.streamSize "attrs[stream_size]"),
-      ("weight", write), ("x", g), ("factor", k)])
-    return [some dStream, dMixing, dWrite, dBranch]
   throw s!"NotImplementedError {kind}"
 
 end TensorEngine.Rules

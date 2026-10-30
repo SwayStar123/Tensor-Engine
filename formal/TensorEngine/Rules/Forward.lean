@@ -3,7 +3,6 @@ import TensorEngine.Rules.Claims.DeltaRuleContraction
 import TensorEngine.Rules.Claims.DeltaRuleUnroll
 import TensorEngine.Rules.Claims.DepthmixConvexBound
 import TensorEngine.Rules.Claims.DepthmixMean
-import TensorEngine.Rules.Claims.HyperDepthBound
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.WeightedSumCoherent
@@ -52,19 +51,6 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let how := if op.sameInputs || initCoherent op ctx.assumptions then "aligned" else "independent"
     return ← DELTA_RULE_UNROLL.exponent [("beta", beta), ("q", q), ("k", k), ("v", v),
       ("key_sum", ← alignedGain keySize how), ("memory_sum", memoryGain memory "independent")]
-  if kind == "hyper_residual" then
-    let stream ← nth xs 0 "stream"
-    let write ← nth xs 2 "write"
-    let branch ← nth xs 3 "branch"
-    let factor ← ctxFactor ctx
-    let depth ← need op.depth "attrs[depth]"
-    if let some defect := op.defect then
-      if !(defect.add depth).le Exp.one then
-        throw "ValueError column sums fall short; depth transfer is undetermined"
-    let gap ← nth (← HYPER_DEPTH_BOUND.exponent [("factor", factor), ("depth", depth), ("write", write),
-      ("branch", branch), ("stream", stream)]) 0 "depth bound"
-    requireLe gap Exp.one
-    return [stream]
   throw s!"NotImplementedError {kind}"
 
 end TensorEngine.Rules

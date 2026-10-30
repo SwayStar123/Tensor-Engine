@@ -78,6 +78,24 @@ def _stack_depth(env):
         return None
 
 
+def _stream_axis(env) -> str:
+    """The name of the leading dim of input 0 (the stream axis of a multi-stream op)."""
+    return env.op.inputs[0].dims[0].name
+
+
+def _seen_deviation(env):
+    """The context's deviation of input 0 from its copies along its leading axis: None absent, else its terms (none
+    for exact copies)."""
+    return env.ctx.deviation(env.op.inputs[0], _stream_axis(env))
+
+
+def _stream_deviation(env):
+    seen = _seen_deviation(env)
+    if seen is not None and len(seen) > 1:
+        raise ValueError(f"{env.op.kind} {env.op.output.name}: a copy deviation of {len(seen)} terms")
+    return seen[0] if seen else None
+
+
 def _item(env) -> int:
     if env.item is None:
         raise ValueError(f"{env.op.kind} {env.op.output.name}: an Item read outside an Each")
@@ -100,6 +118,9 @@ VARS: dict[str, Callable] = {
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,
     "input_size": lambda env: env.op.inputs[0].size,
+    "stream_size": lambda env: env.op.inputs[0].dims[0].size,
+    "feature_size": lambda env: total_size(env.op.inputs[0].dims[1:]),
+    "stream_deviation": _stream_deviation,
     "dominant_input_size": _dominant_input_size,
     "stack_depth": _stack_depth,
     "over_size": lambda env: total_size(as_dims(env.op.attrs["over"])),
@@ -113,7 +134,7 @@ VARS: dict[str, Callable] = {
     "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size")
+ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "size", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
@@ -128,6 +149,8 @@ STRS: dict[str, Callable] = {
 FLAGS: dict[str, Callable] = {
     "has_param": lambda env: env.p is not None,
     "owns_param": lambda env: env.op.param is not None,
+    "deviation_on_stream": lambda env: env.ctx.deviation_axis == _stream_axis(env),
+    "stream_deviation_seen": lambda env: _seen_deviation(env) is not None,
     "same_inputs": lambda env: len(env.op.inputs) >= 2 and env.op.inputs[0] is env.op.inputs[1],
     # true only while the solver builds its LP (the factor is a variable); never in the Mono-only Lean model
     "factor_unknown": lambda env: not isinstance(env.factor(), Mono),

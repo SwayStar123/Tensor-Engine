@@ -1,6 +1,6 @@
 # Done
 - **P0.8.2 contract, attend, pool, sink_softmax, concat, depth_read, dropout, depth_stack, depth_push and sinkhorn in the
-  rule language (2026-10-30).** 32 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
+  rule language (2026-10-30).** 33 of 40 kinds. `rulelang.Each` / `Item` read every input of a variable-arity op (also one
   gradient per input as a `backward`, Lean `Backward.each`), `EffectiveCount`, `Prune`, `Scale` by a claim input's
   coefficient and `UPDATE`; vocabulary gains `dominant_input_size`, `stack_depth` (Lean `OpInfo.stackDepth`, any op's
   stream or depth stack), `block_size`, `rows_size`, `per`, `activation_alignment`, `value_independence`, `owns_param`,

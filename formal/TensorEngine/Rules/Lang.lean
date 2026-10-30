@@ -19,11 +19,11 @@ namespace TensorEngine.Rules
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
-  | stackDepth | blockSize | rowsSize
+  | stackDepth | blockSize | rowsSize | streamSize | featureSize | streamDeviation
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | size
+  | positions | actionPositions | backwardActionPositions | depth | support | keys | size | defect
 
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
@@ -32,7 +32,7 @@ inductive StrVar
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | batched | copyCommon | insertsConstant
-  | ownsParam | sameInputs
+  | ownsParam | sameInputs | deviationOnStream | streamDeviationSeen
 
 /-- `rulelang.ITEMS`: what an `each` reads of the input it is at. -/
 inductive ItemRead
@@ -169,6 +169,9 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .dominantInputSize => do return [← dominantInputSize env.op]
   | .stackDepth => pure env.op.stackDepth.toList
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
+  | .streamSize => do return [← need env.op.streamSize "attrs[stream_size]"]
+  | .featureSize => do return [← need env.op.featureSize "attrs[feature_size]"]
+  | .streamDeviation => pure (if env.ctx.deviationAxis == env.op.streamAxis then env.ctx.deviation.join.toList else [])
 
 def Env.currentItem (env : Env) : RuleM Nat := need env.item "an item read outside an each"
 
@@ -186,6 +189,7 @@ def Env.attr (env : Env) : Attr → List Exp
   | .support => env.op.support.toList
   | .keys => env.op.keys.toList
   | .size => env.op.size.toList
+  | .defect => env.op.defect.toList
 
 def Env.str (env : Env) : Str → RuleM String
   | .lit s => pure s
@@ -212,6 +216,8 @@ def Env.flag (env : Env) : Flag → Bool
   | .insertsConstant => env.op.insertsConstant
   | .ownsParam => env.op.paramName.isSome
   | .sameInputs => env.op.sameInputs
+  | .deviationOnStream => env.ctx.deviationAxis == env.op.streamAxis
+  | .streamDeviationSeen => env.ctx.deviationAxis == env.op.streamAxis && env.ctx.deviation.isSome
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))
