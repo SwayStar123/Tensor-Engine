@@ -328,7 +328,12 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                     and init_engine.get(("grad", r.name)) == r.tp):
                 r.verdict = "agree"
                 r.note = "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
+    reads_transient = bool(derivation.deviation) or any(
+        r.quantity in STEP_QUANTITIES and r.verdict.startswith("TP smaller") for r in out)
     out = _first_steps(out, ahead, ratios)
+    if reads_transient:
+        out.append(Row("limit", "transient orders", 0, None, None, 0.0, "agree",
+                       "; ".join(f"{s.name}: {s.statement}" for s in ahead.stated)))
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors

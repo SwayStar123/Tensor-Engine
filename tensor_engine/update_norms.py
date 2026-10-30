@@ -310,9 +310,10 @@ def clip_factor(score: Mono) -> Mono:
     return -mono_max(QK_CLIP.exponent(score=score))
 
 
-def score_clip_factors(d) -> dict[str, Mono]:
+def score_clip_factors(d) -> tuple[dict[str, Mono], tuple[Stated, ...]]:
     """For every bilinear score of a derivation's (or evaluation's) graph (`Primitive.bilinear_score`), the clip's
     factor (`clip_factor`) at the score's trained scale (`solve.Derivation.trained`): what QK-Clip multiplies the score
-    by in steady state, under `CLIP_AS_MULTIPLIER`."""
+    by in steady state; and the assumption it rests on (`CLIP_AS_MULTIPLIER`)."""
     from .primitives import of
-    return {op.output.name: clip_factor(d.trained(op.output.name)) for op in d.graph.ops if of(op).bilinear_score}
+    factors = {op.output.name: clip_factor(d.trained(op.output.name)) for op in d.graph.ops if of(op).bilinear_score}
+    return factors, (CLIP_AS_MULTIPLIER,)

@@ -592,6 +592,8 @@ def test_engine_optimizer_applies_the_clip_after_each_step():
         loss_fn(model(tokens)[0], tokens).backward()
         opt.step()
     assert len(clip.history) == 3 and clip.history[0].get("scores", 0) > 0
+    assert opt.clip_assumptions == (CLIP_AS_MULTIPLIER,)
+    assert EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON)).clip_assumptions == ()
 
 
 def _attention(scale):
@@ -616,15 +618,15 @@ def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier
     from tensor_engine.rules import ParamScales
     from tensor_engine.solve import _for, evaluate
     d = derive_for(_attention(None), MUON)
-    assert d.factors["scores"] == -n and score_clip_factors(d) == {"scores": ONE}
+    assert d.factors["scores"] == -n and score_clip_factors(d) == ({"scores": ONE}, (CLIP_AS_MULTIPLIER,))
     assert score_clip_factors(derive_for(deep_transformer(modern=True), MUON, init_independent_of=("depth",))) == \
-        {"scores": ONE}
+        ({"scores": ONE}, (CLIP_AS_MULTIPLIER,))
     sp = _attention(n * F(-1, 2))
     scales = {name: ParamScales(p.fan_in * F(-1, 2), MUON.transform.entry(ONE, p.fan_in, p.fan_out),
                                 MUON.transform.entry(ONE, p.fan_in, p.fan_out)) for name, p in sp.params.items()}
     e = evaluate(sp, scales, _for(sp, MUON, Assumptions()))
     assert e.trained("scores") == n * F(1, 2) and any("scores changes" in i for i in e.issues)
-    factor = score_clip_factors(e)["scores"]
+    factor = score_clip_factors(e)[0]["scores"]
     assert factor == n * F(-1, 2) and n * F(-1, 2) + factor == d.factors["scores"]
     clipped = _attention(n * F(-1, 2) + factor)
     e2 = evaluate(clipped, scales, _for(clipped, MUON, Assumptions()))

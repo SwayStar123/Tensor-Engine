@@ -394,3 +394,13 @@ def test_unrouted_expert_dead():
     live = liveness(model, inputs=inputs)
     assert live.dead_slices("W_experts__0") == {"experts": [3]}
     assert "W_dummy__0" in live.dead
+
+
+def test_liveness_states_its_loss_convention_unless_roots_are_given():
+    """Default roots (every entry of the loss) rest on `LOSS_READS_ALL`; roots the caller names do not."""
+    from tensor_engine.liveness import LOSS_READS_ALL
+
+    model, inputs = generic_model(unrouted_graph(), 0, sizes={"live": 3, "one": 1, "experts": 4, "top": 2})
+    assert liveness(model, inputs=inputs).assumes == (LOSS_READS_ALL,)
+    roots = {model.graph.loss_inputs[0].name: True}
+    assert liveness(model, inputs=inputs, roots=roots).assumes == ()
