@@ -729,21 +729,21 @@ lemma Tco_nonneg (L : ℕ → NNReal) (B : ℕ → ℝ) {κ : ℝ} (hκ : 0 < κ
   positivity
 
 /-- The radius Θ(η) of `avg_prob`. -/
-def Psi (L : ℕ → NNReal) (B : ℕ → ℝ) (κ Bf : ℝ) (Lf : NNReal) (K : ℕ) (η : ℝ) : ℝ :=
+def stabPsi (L : ℕ → NNReal) (B : ℕ → ℝ) (κ Bf : ℝ) (Lf : NNReal) (K : ℕ) (η : ℝ) : ℝ :=
   3 * Bf * η / κ + Lf * Real.sqrt ((∑ s : Fin K, 64 * (η * Tco P L B κ s)) / κ)
 
-lemma Psi_zero (L : ℕ → NNReal) (B : ℕ → ℝ) (κ Bf : ℝ) (Lf : NNReal) (K : ℕ) :
-    Psi P L B κ Bf Lf K 0 = 0 := by
-  simp [Psi]
+lemma stabPsi_zero (L : ℕ → NNReal) (B : ℕ → ℝ) (κ Bf : ℝ) (Lf : NNReal) (K : ℕ) :
+    stabPsi P L B κ Bf Lf K 0 = 0 := by
+  simp [stabPsi]
 
-lemma Psi_continuous (L : ℕ → NNReal) (B : ℕ → ℝ) (κ Bf : ℝ) (Lf : NNReal) (K : ℕ) :
-    Continuous (Psi P L B κ Bf Lf K) := by
-  unfold Psi
+lemma stabPsi_continuous (L : ℕ → NNReal) (B : ℕ → ℝ) (κ Bf : ℝ) (Lf : NNReal) (K : ℕ) :
+    Continuous (stabPsi P L B κ Bf Lf K) := by
+  unfold stabPsi
   fun_prop
 
-lemma Psi_mono (L : ℕ → NNReal) (B : ℕ → ℝ) {κ Bf : ℝ} (hκ : 0 < κ) (hBf : 0 ≤ Bf) (Lf : NNReal) (K : ℕ)
-    {η η' : ℝ} (hη : η ≤ η') : Psi P L B κ Bf Lf K η ≤ Psi P L B κ Bf Lf K η' := by
-  unfold Psi
+lemma stabPsi_mono (L : ℕ → NNReal) (B : ℕ → ℝ) {κ Bf : ℝ} (hκ : 0 < κ) (hBf : 0 ≤ Bf) (Lf : NNReal) (K : ℕ)
+    {η η' : ℝ} (hη : η ≤ η') : stabPsi P L B κ Bf Lf K η ≤ stabPsi P L B κ Bf Lf K η' := by
+  unfold stabPsi
   refine add_le_add (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hη (by positivity)) hκ.le) ?_
   refine mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (div_le_div_of_nonneg_right ?_ hκ.le)) Lf.2
   exact Finset.sum_le_sum fun s _ => mul_le_mul_of_nonneg_left
@@ -813,7 +813,7 @@ theorem real_Q (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (L : ℕ 
     (hfb : ∀ u, |f u| ≤ Bf) {q : ℕ} (hq : 0 < q) (hdq : ∀ c, d c ≤ K0 * q) {δ : ℝ}
     (hδ : δ ≤ ρ0 / 2) (hdev : ∀ c, |ρ c - d c / q| < δ) (ε' : ℝ) (hε' : 0 < ε') :
     Tendsto (fun N => ClsDev P K c f (blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f))
-      (Psi P L B (ρ0 / (4 * K0)) Bf Lf K (δ / K0) + ε') (n N)) atTop (𝓝 0) := by
+      (stabPsi P L B (ρ0 / (4 * K0)) Bf Lf K (δ / K0) + ε') (n N)) atTop (𝓝 0) := by
   have hK0r : (0 : ℝ) < K0 := by exact_mod_cast hK0
   have hqr : (0 : ℝ) < q := by exact_mod_cast hq
   set κ : ℝ := ρ0 / (4 * K0) with hκdef
@@ -865,7 +865,7 @@ theorem real_Q (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (L : ℕ 
   have hcont : Continuous f := hf.continuous
   have hav := avg_prob hD hdD hφ L hL B hB hset K c f Lf hf Bf hfb ε' hε'
   have h2 : Tendsto (fun w => ClsDev P K c f (blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f))
-      (Psi P L B κ Bf Lf K (δ / K0) + ε') (n1 w)) atTop (𝓝 0) := by
+      (stabPsi P L B κ Bf Lf K (δ / K0) + ε') (n1 w)) atTop (𝓝 0) := by
     refine hav.congr fun w => ?_
     exact (cLaw_event_eq P hφm (n1 w) (hset.le1w w) c hcont _ _).symm.symm ▸ rfl
   have hmul : Tendsto (fun N : ℕ => K0 * N) atTop atTop := tendsto_id.const_mul_atTop' hK0
@@ -936,10 +936,10 @@ theorem class_ray_transfer_real (P : CSpec) (hφ : ∀ k, ∃ L : NNReal, Lipsch
   set κ : ℝ := ρ0 / (4 * K0) with hκdef
   have hκ : 0 < κ := by positivity
   have hBf0 : 0 ≤ Bf := (abs_nonneg _).trans (hBf 0)
-  set Ψ : ℝ → ℝ := fun δ => Psi P L B κ Bf Lf K (δ / K0) with hΨ
-  have hΨ0 : Ψ 0 = 0 := by simp [hΨ, Psi_zero]
-  have hΨc : Continuous Ψ := (Psi_continuous P L B κ Bf Lf K).comp (continuous_id.div_const _)
-  have hΨm : Monotone Ψ := fun a b hab => Psi_mono P L B hκ hBf0 Lf K (div_le_div_of_nonneg_right hab hK0r.le)
+  set Ψ : ℝ → ℝ := fun δ => stabPsi P L B κ Bf Lf K (δ / K0) with hΨ
+  have hΨ0 : Ψ 0 = 0 := by simp [hΨ, stabPsi_zero]
+  have hΨc : Continuous Ψ := (stabPsi_continuous P L B κ Bf Lf K).comp (continuous_id.div_const _)
+  have hΨm : Monotone Ψ := fun a b hab => stabPsi_mono P L B hκ hBf0 Lf K (div_le_div_of_nonneg_right hab hK0r.le)
   have hφ' : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k) := fun k => ⟨L k, hL k⟩
   have hρK' : ∀ c, ρ c < K0 := fun c => by linarith [hρK c]
   have : ∀ N, IsProbabilityMeasure (cLaw P (n N)) := fun N => inferInstance
