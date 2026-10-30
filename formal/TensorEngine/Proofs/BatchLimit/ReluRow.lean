@@ -138,25 +138,41 @@ lemma K_pos : 0 < c.K := by
   unfold K o
   omega
 
-/-- Every instruction of the class of a forward use of W is a forward use of W. -/
-lemma cls_fwd {t r : ℕ} (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.fIdx r)) : ∃ r', t = c.fIdx r' := by
-  obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
-  rw [c.tMat_fIdx] at hm
-  rw [c.tTr_fIdx] at htr
-  have hW : c.isW t := by
-    by_contra h
-    unfold tMat at hm
-    rw [if_neg h] at hm
-    have := congrArg Fin.val hm
-    have := c.K_pos
-    simp only [Fin.val_zero] at *
-    omega
-  obtain ⟨hot, h | ⟨h1, h2, h3⟩⟩ := hW
+/-- An instruction of the matrix W is a use of W. -/
+lemma isW_of_tMat_zero {t : ℕ} (hm : c.tMat t = 0) : c.isW t := by
+  by_contra h
+  unfold tMat at hm
+  rw [if_neg h] at hm
+  have := congrArg Fin.val hm
+  have := c.K_pos
+  simp only [Fin.val_zero] at *
+  omega
+
+/-- The forward uses of W are the instructions fIdx r. -/
+lemma fwd_of {t : ℕ} (hm : c.tMat t = 0) (htr : c.tTr t = false) : ∃ r, t = c.fIdx r := by
+  obtain ⟨hot, h | ⟨h1, h2, h3⟩⟩ := c.isW_of_tMat_zero hm
   · refine ⟨c.stepOf t, ?_⟩
     have := c.decode hot
     unfold fIdx
     omega
   · simp [tTr, hot, h1, h2, h3] at htr
+
+/-- The transposed uses of W are the instructions bIdx q of the batch sub-steps q < N. -/
+lemma bwd_of {t : ℕ} (hm : c.tMat t = 0) (htr : c.tTr t = true) : ∃ q, t = c.bIdx q ∧ q < c.N ∧ c.ex q < c.B := by
+  obtain ⟨hot, h | ⟨h1, h2, h3⟩⟩ := c.isW_of_tMat_zero hm
+  · simp [tTr, h] at htr
+    omega
+  · refine ⟨c.stepOf t, ?_, h2, h3⟩
+    have := c.decode hot
+    unfold bIdx
+    omega
+
+/-- Every instruction of the class of a forward use of W is a forward use of W. -/
+lemma cls_fwd {t r : ℕ} (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.fIdx r)) : ∃ r', t = c.fIdx r' := by
+  obtain ⟨hm, htr⟩ := (cls_eq_iff _ _).1 hc
+  rw [c.tMat_fIdx] at hm
+  rw [c.tTr_fIdx] at htr
+  exact c.fwd_of hm htr
 
 /-- A forward use of W of the class of the forward use of relu(h1_r), before it, is the use of an earlier sub-step. -/
 lemma cls_fwd_lt {t r : ℕ} (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.fIdx r)) (ht : t < c.fIdx r) :

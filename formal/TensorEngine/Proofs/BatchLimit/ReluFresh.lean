@@ -32,14 +32,15 @@ def FwdFresh : Prop :=
       ∑ j ∈ Finset.range (c.fIdx q + 1), c.cholL (c.fIdx q) j * w j = 0) ∧
     ∑ j ∈ Finset.range (c.fIdx s + 1), c.cholL (c.fIdx s) j * w j ≠ 0
 
-/-- **Backward freshness.** For every sub-step s of a step t ≥ 1 before the last, and every set S of batch sub-steps of
+/-- **Backward freshness.** For every sub-step s of a step t ≥ 1 (the evaluation-only blocks of the last step
+    included: the moment ψ_K reads their h1), and every set S of batch sub-steps of
     step t − 1 (a sign pattern of their h1) with some ⟨x_q, x_s⟩ ≠ 0, the gram-weighted sum of their limit backward
     rows has a nonzero entry on a backward use of step t − 1. In the Gram-Schmidt reading, the combination
     Σ_S ⟨x_q, x_s⟩ δh2_q is not in the span of the earlier steps' δh2. Sufficient, not necessary. S ranges over every
     subset, including sign patterns of limit probability 0 (restricting to positive-probability patterns would need
     the stage-a limit law in the statement; such patterns are null pieces in the proof anyway). -/
 def BwdFresh : Prop :=
-  c.η ≠ 0 → ∀ s, c.P ≤ s → s < c.N → ∀ S : Finset ℕ,
+  c.η ≠ 0 → ∀ s, c.P ≤ s → s < c.nb → ∀ S : Finset ℕ,
     (∀ q ∈ S, c.cut s - c.P ≤ q ∧ q < c.cut s ∧ c.ex q < c.B) → (∃ q ∈ S, c.gram (c.ex q) (c.ex s) ≠ 0) →
     ∃ q', c.cut s - c.P ≤ q' ∧ q' < c.cut s ∧ c.ex q' < c.B ∧
       ∑ q ∈ S, c.gram (c.ex q) (c.ex s) * c.cholL (c.bIdx q) (c.bIdx q') ≠ 0
