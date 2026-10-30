@@ -25,7 +25,9 @@ reading heads (attention's scores and average) is bounded at worst by an input w
 grows with the head count; a ratio bound on every head's RMS to its slot's (`spread`, `measured_spreads`) replaces it.
 
 A size factor is a `const` recording its monomial in the scaling axes (`extent`, `factor`), so the constants' growth
-can be derived (`lipschitz_growth`).
+can be derived (`lipschitz_growth`). For growth along depth, `certify` also runs each stream's block once on a symbolic
+input (a `Stack`) and composes the ops after it over symbols for the last layer (`Certificate.folded`), or says why it
+cannot (`Certificate.unfolded`: a later op or loss reads inside the blocks).
 """
 from __future__ import annotations
 
@@ -441,7 +443,7 @@ STREAM, LAYER, _STACK = "S", "layer", "stack|"    # a block's symbolic stream in
 class Stack:
     """A stream's ``blocks`` blocks (their count growing like ``depth``) as a recurrence: the stream's state before the
     first (``entry``) and one block's output (``exit``) on a symbolic input of magnitude ``STREAM`` carrying every
-    source with constant ``LAYER`` (`_collapse`); ``own``: its block's parameters, a new source at every layer (layer
+    source with constant ``LAYER``; ``own``: its block's parameters, a new source at every layer (layer
     0's symbols); ``symbols``: the symbols standing for the last layer's magnitude ("size") and constants (by
     source)."""
     name: str
@@ -502,7 +504,7 @@ class Certificate:
     """``outputs``: each loss input (by tensor name) in "rms"; ``tensors``: every tensor's state (a block tensor's at
     the last layer); ``weights``: symbol -> (parameter key, op, layer) of every parameter use, for `weight_norms`;
     ``axes``: the graph's scaling axes, ``fixed`` those that grow the positions (which ``seq_len`` fixes here);
-    ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them (`_collapse`), which
+    ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them, which
     growth along a depth axis reads, or ``unfolded``: why there are none."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
@@ -593,15 +595,17 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
                 name = weight_symbol(model._key(op, layer), op)
                 weights[name] = (model._key(op, layer), op, layer)
                 weight = symbol(name)
-            layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))     # fixed tables are per layer
+            # fixed tables are per layer
+            layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))
             bound = op_bound(op, operands, weight, layer_ctx)
             scale = _op_scale(model, op, layer)
             terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
                      for x, read, lip in zip(operands, bound.reads, bound.inputs)]
             if weight is not None:
                 terms.append((bound.weight * scale, {weight.name: ONE}))
+            also = {n: b * scale for n, b in bound.also.items()}
             states[op.output] = Measured(bound.norm, bound.size * scale, extent(ctx, op.output.dims), bound.keys,
-                                         LIPSCHITZ_COMPOSITION.formula(terms), {n: b * scale for n, b in bound.also.items()})
+                                         LIPSCHITZ_COMPOSITION.formula(terms), also)
         return run
 
     states = entry()

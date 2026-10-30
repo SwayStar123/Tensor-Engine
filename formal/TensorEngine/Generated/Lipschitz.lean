@@ -48,7 +48,7 @@ def lipschitz_growth_algebra_identity : Prop :=
     Filter.Tendsto (fun n => Real.log (max (f n) (g n)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop)
 
 /-- Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For families of such products indexed by n: if sum_i min(c_i, 1) >= 2 a n^eps eventually (a, eps > 0), then the product exceeds n^k eventually, for every k. So L blocks multiplying by 1 + c_l give a product between 1 and e^C when sum_l c_l <= C, and one faster than every power when sum_l min(c_l, 1) grows like a positive power.
-    Used by: lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors). -/
+    Used by: lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors, its per-block exponents read as exact, two-sided). -/
 def lipschitz_residual_product_identity : Prop :=
   (∀ (s : Finset ℕ) (c : ℕ → ℝ), (∀ i ∈ s, 0 ≤ c i) →
     1 + ∑ i ∈ s, c i ≤ ∏ i ∈ s, (1 + c i) ∧ ∏ i ∈ s, (1 + c i) ≤ Real.exp (∑ i ∈ s, c i) ∧

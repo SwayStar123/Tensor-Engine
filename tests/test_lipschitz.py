@@ -1021,7 +1021,8 @@ def test_spread_ratio_reads_the_layout_dim_order():
 def test_the_blocks_product_by_its_constant_part():
     """One block's factor c + R along depth: c = 1 with R ~ 1/L stays Theta(1) and R ~ L^(-1/2) grows faster than
     every power; c > 1 grows faster; c < 1, c = 0 (no identity path) and an undetermined Theta(1) constant (a weight
-    norm) are open; along an axis that does not grow the stack the product is the explicit one over its blocks."""
+    norm) are open; c within rounding of 1 is 1; along an axis that does not grow the stack the product is the
+    explicit one over its blocks."""
     stack = L.Stack("s", Mono.of(depth=1), 4, None, None, frozenset(), {})
     leaf = {"w": G.power(0), "v": G.power(1)}.__getitem__
     per_block = L.const(0.3, Mono.of(depth=-1))
@@ -1033,6 +1034,10 @@ def test_the_blocks_product_by_its_constant_part():
     assert product(2 + per_block).kind == "faster"
     assert "contract" in product(0.5 + per_block).why and "no identity path" in product(per_block).why
     assert "undetermined" in product(1 + L.symbol("w")).why
+    # constant parts that are 1 up to rounding: 1/49 * 49 is 1 - 2^-53 in floats; 0.1 + 0.2 + 0.7 (kept apart by
+    # their growth in width) sums to 1 under fsum
+    assert product(49.0 * L.least(1 / 49, L.const(5.0, Mono.of(width=1))) + per_block) == G.power(0)
+    assert product(0.1 + L.const(0.2, Mono.of(width=1)) + L.const(0.7, Mono.of(width=2)) + per_block) == G.power(0)
     assert product(1 + L.symbol("v"), "width") == G.power(4)
 
 
@@ -1046,6 +1051,7 @@ def test_a_regroup_counts_its_touched_slots_with_their_growth():
     y = g.reshape(x, x.dims, "regroup")              # the slot sizes compared are given below
     y.producer.attrs.update(physical_shape=("batch", a), source_batch_axis=0)
     n, m, k = Mono.of(width=1), Mono.of(width=2), Mono.of(depth=1)
+    assert _touched(y.producer, L.const(4, n), L.const(4, n)) is L.ONE                # equal slots: one each
     assert _touched(y.producer, L.const(8, m), L.const(4, n)).scale == Mono()
     assert _touched(y.producer, L.const(4, n), L.const(8, m)).scale == n
     assert isinstance(_touched(y.producer, L.const(4, n), L.const(8, k)).scale, str)

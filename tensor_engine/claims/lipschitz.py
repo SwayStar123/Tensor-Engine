@@ -130,7 +130,8 @@ def _residual_product(exponent):
 
 RESIDUAL_PRODUCT = ConstClaim(
     name="lipschitz_residual_product",
-    used_by="lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors)",
+    used_by=("lipschitz_growth.blocks_product (the product along depth of a stream's blocks' factors, its "
+             "per-block exponents read as exact, two-sided)"),
     statement=("Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= "
                "exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For families of such products "
                "indexed by n: if sum_i min(c_i, 1) >= 2 a n^eps eventually (a, eps > 0), then the product exceeds n^k "

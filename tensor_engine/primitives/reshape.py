@@ -148,7 +148,8 @@ class Reshape(Gather, Primitive):
             # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
             # largest is kept
             return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
-        if touched is SINGLE and n_in.value == n_out.value and n_in.scale == n_out.scale:
+        same = (n_in.value, n_in.scale) == (n_out.value, n_out.scale)
+        if same and (touched.value, touched.scale) == (SINGLE.value, SINGLE.scale):
             return scaled(x)                          # a slot's entries regrouped
         # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
         k = (touched * n_in / n_out) ** 0.5
