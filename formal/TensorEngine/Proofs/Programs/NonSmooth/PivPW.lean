@@ -112,6 +112,32 @@ lemma PB.integrable_mul {f g : (Fin m → ℝ) → ℝ} (hf : PB f) (hg : PB g) 
   obtain ⟨hm, C, p, hC, hb⟩ := hf.mul hg
   exact integrable_of_bound hm hb
 
+lemma PB.of_pl {f : (Fin m → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) : PB f :=
+  PB.comp_pl hf (f := fun i ξ => ξ i) PB.coord
+
+/-- A vector of PB coordinates is measurable with a finite second moment under the standard Gaussian. -/
+lemma integrable_sq_of_pb {k : ℕ} {Φ : (Fin m → ℝ) → Fin k → ℝ} (h : ∀ i, PB fun ξ => Φ ξ i) :
+    Measurable Φ ∧ Integrable (fun ξ => (1 + ‖Φ ξ‖) ^ 2) (stdPi m) := by
+  have hm : Measurable Φ := measurable_pi_iff.2 fun i => (h i).1
+  choose _ C q hC hb using h
+  refine ⟨hm, ?_⟩
+  set Ca := ∑ i, C i with hCa
+  set Q := ∑ i, q i with hQ
+  have hCa0 : 0 ≤ Ca := sum_nonneg fun i _ => hC i
+  have hnorm : ∀ ξ, ‖Φ ξ‖ ≤ Ca * (1 + ‖ξ‖) ^ Q := fun ξ =>
+    (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => by
+      rw [Real.norm_eq_abs]
+      exact (hb i ξ).trans (bnd_mono ξ (hC i) (single_le_sum (f := C) (fun i _ => hC i) (mem_univ i))
+        (single_le_sum (f := q) (fun _ _ => Nat.zero_le _) (mem_univ i)))
+  refine integrable_of_bound (C := (1 + Ca) ^ 2) (p := 2 * Q)
+    ((measurable_const.add hm.norm).pow_const 2) fun ξ => ?_
+  have h1 : 1 ≤ (1 + ‖ξ‖) ^ Q := one_le_pow₀ (by linarith [norm_nonneg ξ])
+  have h2 : 1 + ‖Φ ξ‖ ≤ (1 + Ca) * (1 + ‖ξ‖) ^ Q := by
+    have := hnorm ξ
+    nlinarith
+  rw [abs_of_nonneg (by positivity), pow_mul', ← mul_pow]
+  exact pow_le_pow_left₀ (by positivity) h2 2
+
 end PBcalc
 
 /-! ### The row map is PB -/

@@ -1,14 +1,17 @@
 /- An executed program against its frozen program, row functional by row functional (the Adam limits `AdamMlp`,
-   `AdamBatch`, `NormAdamExec`, `AttentionAdam.Prog`, `AdamRelu`). Their executed inputs read outer events, per-row
-   averages (1/n) Σ_j Q(R_i, R_j), not only scalar moments, so they are not `xM` programs and `frozen_close` (inputs
+   `AdamBatch`, `NormAdamExec`, `AttentionAdam.Prog`). Their executed inputs read outer events, per-row averages
+   (1/n) Σ_j Q(R_i, R_j), not only scalar moments, so they are not `xM` programs and `frozen_close` (inputs
    φ(m; row) stable along the frozen arrays) does not apply; this is its form for row functionals of rows and events.
 
    Two width-indexed programs on the same matrices have rows A, A' and events Z, Z' (the frozen program's events read
    the limit moments). A row functional q is close (`RowClose`) when q(A_i, Z_i) − q(A'_i, Z'_i) → 0 in mean square.
-   Closeness is closed under sums, constants and Lipschitz maps. When the second rows obey the LLN for row functionals
-   with a pseudo-Lipschitz limit row (`RowsLLN`, as a frozen program's rows do: `frozen_rows_lln`), it is also closed
-   under products with a bounded close factor and with close random scalars (`rowClose_mul_bdd`, `rowClose_mul_scl`,
-   `rowClose_mul_lip`); an outer event, whose frozen value is its limit, is close once the row it reads is
+   Closeness is closed under sums, constants and Lipschitz maps. When the second rows obey the LLN for a class P of
+   row functionals whose limit values are measurable with polynomial growth (`RowsLLN P`: `GenPL` for a frozen
+   program with pseudo-Lipschitz nonlinearities, `frozen_rows_lln`; piecewise functionals for one with steps,
+   `NonSmooth.frozen_rows_lln_pw`), it is also closed under products with a bounded close factor and with close
+   random scalars (`rowClose_mul_bdd`, `rowClose_mul_scl`, `rowClose_mul_lip`), and under the unit step of a
+   functional whose limit has no atom at 0 (`rowClose_heav`); averages of products of two close factors converge
+   together (`avg_mul_close`); an outer event, whose frozen value is its limit, is close once the row it reads is
    (`RowsLLN.outer_close`); and degree-1 averages of close row functionals converge to the limit
    (`RowsLLN.avg_transfer`).
 
@@ -18,6 +21,8 @@
 import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.Programs.InProb.Outer
 import TensorEngine.Proofs.Programs.InProb.Scalar
+import TensorEngine.Proofs.Programs.NonSmooth.PivPW
+import TensorEngine.Proofs.Programs.NonSmooth.Tent
 import TensorEngine.Proofs.Programs.Outer.Basic
 
 open MeasureTheory Finset
@@ -26,7 +31,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX
 
-open Stab InProb
+open Stab InProb NonSmooth
 open Limits (PseudoLipschitz)
 
 /-- A row functional: a function of a row's G-vars and events. -/
@@ -46,14 +51,19 @@ abbrev rowAvg (A Z : Rows M) (q : RowFn) : RV M := fun n Ws => (∑ i, q (A n Ws
 /-- q is close in mean square on the rows (A, Z) and (A', Z'). -/
 def RowClose (A Z A' Z' : Rows M) (q : RowFn) : Prop := Close (rowVal A Z q) (rowVal A' Z' q)
 
-/-- The rows A with events Z obey the LLN for row functionals, with the limit row (U, Zs) under N(0, I_K)
-    pseudo-Lipschitz in ξ. -/
-structure RowsLLN (A Z : Rows M) {K : ℕ} (U Zs : (Fin K → ℝ) → ℕ → ℝ) : Prop where
-  lln : ∀ {D : ℕ} (q : Fin D → RowFn), (∀ d, GenPL (q d)) → ∀ (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ},
+/-- The rows A with events Z obey the LLN for the row functionals of the class P, with the limit row (U, Zs) under
+    N(0, I_K), along which every functional of P is measurable with polynomial growth. -/
+structure RowsLLN (P : RowFn → Prop) (A Z : Rows M) {K : ℕ} (U Zs : (Fin K → ℝ) → ℕ → ℝ) : Prop where
+  lln : ∀ {D : ℕ} (q : Fin D → RowFn), (∀ d, P (q d)) → ∀ (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ},
     PseudoLipschitz f Lf pf → ToConst (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
       (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K))
-  plU : ∀ b, Plx fun ξ => U ξ b
-  plZ : ∀ e, Plx fun ξ => Zs ξ e
+  pb : ∀ q, P q → PB fun ξ => q (U ξ) (Zs ξ)
+
+/-- `GenPL` functionals of a pseudo-Lipschitz limit row are measurable with polynomial growth. -/
+lemma genPL_pb {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ} (hU : ∀ b, Plx fun ξ => U ξ b) (hZ : ∀ e, Plx fun ξ => Zs ξ e)
+    (q : RowFn) (hq : GenPL q) : PB fun ξ => q (U ξ) (Zs ξ) := by
+  obtain ⟨L, p, hpl⟩ := (hq _ _ _ hU hZ).pl
+  exact PB.of_pl hpl
 
 variable {A Z A' Z' : Rows M}
 
@@ -126,38 +136,38 @@ end Calc
 
 namespace RowsLLN
 
-variable {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ} (h : RowsLLN A' Z' U Zs)
+variable {P : RowFn → Prop} {K : ℕ} {U Zs : (Fin K → ℝ) → ℕ → ℝ} (h : RowsLLN P A' Z' U Zs)
 include h
 
 -- q is inferred from `hq`: unifying the expected type first loops on `?q (A' n Ws i) (Z' n Ws i)` (not a pattern)
 @[elab_without_expected_type]
-lemma avg {q : RowFn} (hq : GenPL q) {f : ℝ → ℝ} (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
+lemma avg {q : RowFn} (hq : P q) {f : ℝ → ℝ} (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
     ToConst (fun n Ws => (∑ i, f (q (A' n Ws i) (Z' n Ws i))) / n) (∫ ξ, f (q (U ξ) (Zs ξ)) ∂(stdPi K)) := by
   obtain ⟨L, p, hpl⟩ := hf.pl
   exact h.lln (fun _ : Fin 1 => q) (fun _ => hq) (fun v => f (v 0)) hpl
 
 @[elab_without_expected_type]
-lemma toConst_avg {q : RowFn} (hq : GenPL q) : ToConst (rowAvg A' Z' q) (∫ ξ, q (U ξ) (Zs ξ) ∂(stdPi K)) :=
+lemma toConst_avg {q : RowFn} (hq : P q) : ToConst (rowAvg A' Z' q) (∫ ξ, q (U ξ) (Zs ξ) ∂(stdPi K)) :=
   h.avg hq (f := id) (plx_coord 0)
 
 @[elab_without_expected_type]
-lemma msBdd {q : RowFn} (hq : GenPL q) : MsBdd (rowVal A' Z' q) :=
+lemma msBdd {q : RowFn} (hq : P q) : MsBdd (rowVal A' Z' q) :=
   (h.avg hq (f := fun x => x ^ 2) (by simpa [sq] using (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1)))).bdd
 
 @[elab_without_expected_type]
-lemma bdd4 {q : RowFn} (hq : GenPL q) : Bdd4 (rowVal A' Z' q) :=
+lemma bdd4 {q : RowFn} (hq : P q) : Bdd4 (rowVal A' Z' q) :=
   (h.avg hq (f := fun x => x ^ 4) (by
     have h2 := (plx_coord (0 : Fin 1)).mul (plx_coord (0 : Fin 1))
     exact LocPL.congr (fun _ v => by ring) (h2.mul h2))).bdd
 
 /-- A close row times a bounded close factor. -/
-lemma rowClose_mul_bdd {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqPL : GenPL q)
+lemma rowClose_mul_bdd {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqPL : P q)
     {B : ℝ} (hB : 0 ≤ B) (hrB : ∀ u z, |r u z| ≤ B) : RowClose A Z A' Z' fun u z => q u z * r u z :=
   close_mul_bdd (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r) hq hr hB
     (fun _ _ _ => hrB _ _) (fun _ _ _ => hrB _ _) (h.bdd4 hqPL)
 
 /-- A close row times a close random scalar σ read from the events. -/
-lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : GenPL q) {σ : (ℕ → ℝ) → ℝ} {α α' : RV M}
+lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : P q) {σ : (ℕ → ℝ) → ℝ} {α α' : RV M}
     (hα : SCl α α') (he : ∀ n Ws i, σ (Z n Ws i) = α n Ws) (hi : ∀ n Ws i, σ (Z' n Ws i) = α' n Ws) :
     RowClose A Z A' Z' fun u z => σ z * q u z := by
   have hc := close_scl (X := rowVal A Z q) (X' := rowVal A' Z' q) hα hq (h.msBdd hqPL)
@@ -171,16 +181,44 @@ lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : GenPL q) 
 
 /-- A close row times g of an event that is a random scalar on the first rows converging to its value on the second
     rows, g Lipschitz. -/
-lemma rowClose_mul_lip {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : GenPL q) {e : ℕ} {α : RV M} {a : ℝ}
+lemma rowClose_mul_lip {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : P q) {e : ℕ} {α : RV M} {a : ℝ}
     (hα : ToConst α a) (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = a) {g : ℝ → ℝ}
     (hg : Lip g) : RowClose A Z A' Z' fun u z => g (z e) * q u z := by
   obtain ⟨L, hL0, hL⟩ := hg
   exact h.rowClose_mul_scl hq hqPL ((SCl.of_toConst hα (toConst_const a)).lip hL0 hL) (fun n Ws i => by rw [he])
     fun n Ws i => by rw [hi]
 
+/-- **Closeness through a step**: the unit step of a close row functional whose limit has no atom at 0 is close (the
+    tent averages of the second rows converge to E tent_δ(limit), small for small δ; `ms_heav_le`). -/
+lemma rowClose_heav {q : RowFn} (hq : RowClose A Z A' Z' q) (hqP : P q)
+    (h0 : stdPi K {ξ | q (U ξ) (Zs ξ) = 0} = 0) : RowClose A Z A' Z' fun u z => heav (q u z) := by
+  rw [RowClose, Close, msToZero_iff]
+  intro ε hε
+  obtain ⟨δ, hδ, hint⟩ := exists_tent_small (μ := stdPi K) (h.pb q hqP).1 h0 (ε := ε / 4) (by positivity)
+  have hA := h.avg hqP (f := tent δ) ((plx_coord 0).comp (lip_tent hδ)) (ε / 4) (by positivity)
+  have hB := (msToZero_iff.1 hq) (ε * δ ^ 2 / 2) (by positivity)
+  refine tendsto_measure_zero_of_subset (fun n Ws hW => ?_) hA hB
+  by_contra hcon
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hcon hW
+  obtain ⟨h1, h2⟩ := hcon
+  rw [abs_of_nonneg (ms_nonneg _)] at hW h2
+  have hk := ms_heav_le (n := n) hδ (rowVal A Z q n Ws) (rowVal A' Z' q n Ws)
+  have h3 := (abs_lt.1 h1).2
+  have h4 : ms (fun i => rowVal A Z q n Ws i - rowVal A' Z' q n Ws i) / δ ^ 2 < ε / 2 := by
+    rw [div_lt_iff₀ (by positivity)]
+    linarith
+  linarith
+
+/-- Averages of products of two close row functionals converge together (no boundedness). -/
+@[elab_without_expected_type]
+lemma avg_mul_close {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqP : P q) (hrP : P r) :
+    ToZero fun n Ws => rowAvg A Z (fun u z => q u z * r u z) n Ws - rowAvg A' Z' (fun u z => q u z * r u z) n Ws :=
+  InProb.avg_mul_close (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r) hq hr
+    (h.msBdd hqP) (h.msBdd hrP)
+
 /-- An outer event, the executed average (1/n) Σ_j Q(R_i, R_j) and the frozen value its limit E Q(R_i, R*), is close
     once the row R it reads is. -/
-theorem outer_close {D : ℕ} {R : Fin D → RowFn} (hRPL : ∀ d, GenPL (R d)) (hR : ∀ d, RowClose A Z A' Z' (R d))
+theorem outer_close {D : ℕ} {R : Fin D → RowFn} (hRP : ∀ d, P (R d)) (hR : ∀ d, RowClose A Z A' Z' (R d))
     {Q : (Fin D → ℝ) → (Fin D → ℝ) → ℝ} (hQ : ∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ OuterLipT Q L B)
     (hreg : ∃ B L, 0 ≤ L ∧ Outer.Regular Q B L) {e : ℕ}
     (hE : ∀ n Ws i, Z n Ws i e = (∑ j, Q (fun d => R d (A n Ws i) (Z n Ws i)) (fun d => R d (A n Ws j) (Z n Ws j))) / n)
@@ -190,13 +228,10 @@ theorem outer_close {D : ℕ} {R : Fin D → RowFn} (hRPL : ∀ d, GenPL (R d)) 
   obtain ⟨L, B, hL, hB, hQ⟩ := hQ
   obtain ⟨B', L', -, hreg⟩ := hreg
   have h1 := close_outer (R := fun n Ws i d => R d (A n Ws i) (Z n Ws i))
-    (R' := fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) hL hB hQ hR fun d => h.msBdd (hRPL d)
-  have h2 : Close (fun n Ws i => (∑ j, Q (fun d => R d (A' n Ws i) (Z' n Ws i))
-        (fun d => R d (A' n Ws j) (Z' n Ws j))) / n)
-      (fun n Ws i => Outer.outerLim (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) Q
-        (fun d => R d (A' n Ws i) (Z' n Ws i))) :=
-    Outer.outer_lln_gauss_pl (fun ξ d => R d (U ξ) (Zs ξ)) (fun d => (hRPL d _ _ _ h.plU h.plZ).pl)
-      (fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) (fun f Lf hf ε hε => h.lln R hRPL f hf ε hε) Q hreg
+    (R' := fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) hL hB hQ hR fun d => h.msBdd (hRP d)
+  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb (Φ := fun ξ d => R d (U ξ) (Zs ξ)) fun d => h.pb _ (hRP d)
+  have h2 := Outer.outer_lln (stdPi K) (fun ξ d => R d (U ξ) (Zs ξ)) hmeas.aemeasurable hmom
+    (fun n Ws i d => R d (A' n Ws i) (Z' n Ws i)) (fun f Lf hf ε hε => h.lln R hRP f hf ε hε) Q hreg
   unfold RowClose
   refine close_of_eq ?_ ?_ (h1.trans h2)
   · funext n Ws i
@@ -205,7 +240,7 @@ theorem outer_close {D : ℕ} {R : Fin D → RowFn} (hRPL : ∀ d, GenPL (R d)) 
     exact hI n Ws i
 
 /-- **Degree-1 averages of close row functionals converge to the limit.** -/
-theorem avg_transfer {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, GenPL (q d)) (hc : ∀ d, RowClose A Z A' Z' (q d))
+theorem avg_transfer {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, P (q d)) (hc : ∀ d, RowClose A Z A' Z' (q d))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
       (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=

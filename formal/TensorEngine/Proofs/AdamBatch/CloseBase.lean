@@ -146,8 +146,8 @@ lemma genPL_rowG (hc : Reg c) (t b : ℕ) (hb : b < c.B) (e : Fin (t * c.B + t *
 
 /-- The ideal rows obey the LLN for row functionals. -/
 lemma rowsLLN (hc : Reg c) (T : ℕ) (hF : OuterPL Fs) (hG : OuterPL Gs) :
-    RowsLLN (fun _ Ws => idA c T Fs Gs Ws) (fun _ Ws => idZ c T Fs Gs Ws) (uStar c T Fs Gs) (zStar c T Fs Gs) :=
-  ⟨ideal_rows_lln hc T hF hG, plx_uStar hc T hF hG, plx_zStar hc T hF hG⟩
+    RowsLLN GenPL (fun _ Ws => idA c T Fs Gs Ws) (fun _ Ws => idZ c T Fs Gs Ws) (uStar c T Fs Gs) (zStar c T Fs Gs) :=
+  ⟨ideal_rows_lln hc T hF hG, genPL_pb (plx_uStar hc T hF hG) (plx_zStar hc T hF hG)⟩
 
 include hc hF hG
 

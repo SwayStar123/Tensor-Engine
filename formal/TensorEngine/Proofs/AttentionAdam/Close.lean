@@ -77,8 +77,8 @@ end GenPL
 
 /-- The ideal rows obey the LLN for row functionals. -/
 lemma rowsLLN (hc : Reg c) (T : ℕ) (hO : OuterPL Of) :
-    RowsLLN (fun _ Ws => idA c T Of Ws) (fun _ Ws => idZ c T Of Ws) (uStar c T Of) (zStar c T Of) :=
-  ⟨ideal_rows_lln hc T hO, plx_uStar hc T hO, plx_zStar hc T hO⟩
+    RowsLLN GenPL (fun _ Ws => idA c T Of Ws) (fun _ Ws => idZ c T Of Ws) (uStar c T Of) (zStar c T Of) :=
+  ⟨ideal_rows_lln hc T hO, genPL_pb (plx_uStar hc T hO) (plx_zStar hc T hO)⟩
 
 section Ideal
 
