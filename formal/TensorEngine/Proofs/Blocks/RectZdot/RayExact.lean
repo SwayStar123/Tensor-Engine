@@ -4,7 +4,6 @@
    stability theorems consume (two such programs on the same matrices). At exact sizes n_c = m d_c the class program is
    the dense block program of `toBlock` (`cvars_eq_bvars`), so the class averages are the block averages and the block
    master theorem gives the limit (`cAvg_tendsto_blockLimit`). -/
-import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.Blocks.RectZdot.Ray
 
 open MeasureTheory ProbabilityTheory Filter Topology

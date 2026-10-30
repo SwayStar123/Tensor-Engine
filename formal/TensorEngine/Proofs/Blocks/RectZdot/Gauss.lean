@@ -3,7 +3,6 @@
    invariant along δ (the reflection ξ ↦ ξ - 2 (⟨δ, ξ⟩ / ‖δ‖²) δ preserves N(0, I)). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Defs
 import TensorEngine.Proofs.Blocks.GaussRows
-import TensorEngine.Proofs.Programs.General.X.MStein
 
 open MeasureTheory ProbabilityTheory Matrix
 

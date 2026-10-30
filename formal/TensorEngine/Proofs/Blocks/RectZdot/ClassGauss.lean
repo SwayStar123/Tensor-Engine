@@ -5,7 +5,6 @@
    module (`cXi_orth0`, `rect_class_gs`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGS
 import TensorEngine.Proofs.Blocks.RectZdot.Factor
-import TensorEngine.Proofs.Blocks.RectZdot.Gauss
 
 open MeasureTheory ProbabilityTheory
 

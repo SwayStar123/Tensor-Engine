@@ -4,7 +4,6 @@
    pivot is the root of the mean square profile and equals the class coefficient; the limit of the forward output at
    channel a is cp(a) (the Gaussian parts are centred). The channel profile c = (1, 2) of `prSpec` is the instance
    (`rect_zdot_profile`). -/
-import TensorEngine.Proofs.Blocks.RectZdot.Coef
 import TensorEngine.Proofs.Blocks.Heads
 import TensorEngine.Proofs.Blocks.RectZdot.FirstUse
 

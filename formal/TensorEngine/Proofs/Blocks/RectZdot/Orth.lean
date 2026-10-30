@@ -4,7 +4,6 @@
    horizon row, `bDir_orth0`) and to the class-normalised directions `cDir` (the form (1/outD k) Σ_a E[f(a) g(a)] on
    families indexed by the output channels, `cDir_orth0`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Index
-import TensorEngine.Proofs.Programs.Degenerate.GS
 
 open MeasureTheory ProbabilityTheory
 

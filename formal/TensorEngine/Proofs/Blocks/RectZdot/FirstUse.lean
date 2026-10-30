@@ -2,7 +2,7 @@
    pivot of each pair is the root of its Gram diagonal (`pg_first_pair`), padding pairs are zero (`eGauss_pad`), and with
    no earlier opposite use either the row is Gaussian (`asmRow_gauss`); otherwise it is the Gaussian part plus the Ż
    term and the limit of the output is the mean of that term (`asmRow_gen`, `blockLimit_gen`). -/
-import TensorEngine.Proofs.Blocks.RectZdot.Coef
+import TensorEngine.Proofs.Blocks.RectZdot.Gauss
 import TensorEngine.Proofs.Blocks.RectZdot.Factor
 
 open MeasureTheory ProbabilityTheory

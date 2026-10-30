@@ -5,7 +5,6 @@
    the class-normalised Gram [[5/2, 5/2], [5/2, 7/2]] has Cholesky factor [[√(5/2), 0], [√(5/2), 1]], and the class
    normal equations (`cChol_cZdotC`) give the class coefficients (√10, 1). -/
 import TensorEngine.Proofs.Blocks.RectZdot.Class
-import TensorEngine.Proofs.Blocks.RectZdot.FirstUse
 import TensorEngine.Proofs.Blocks.RectZdot.Profile
 
 open MeasureTheory ProbabilityTheory

@@ -5,7 +5,6 @@
    block input is pseudo-Lipschitz in the horizon row. -/
 import TensorEngine.Proofs.Blocks.RectZdot.Defs
 import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Programs.General.X.MRowLoc
 
 open MeasureTheory ProbabilityTheory
 

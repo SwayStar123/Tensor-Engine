@@ -2,7 +2,6 @@
 import TensorEngine.Proofs.Blocks.RectZdot.RayExact
 import TensorEngine.Proofs.Programs.Stability.Program
 import TensorEngine.Proofs.Programs.Stability.Inputs
-import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

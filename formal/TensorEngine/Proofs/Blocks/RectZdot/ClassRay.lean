@@ -5,9 +5,7 @@
    class average of the executed program converges to the block limit (`class_ray_transfer`) and to d_0 / d_1, and
    limits in probability are unique, so the block limit is d_0 / d_1 (`class_ray_witness_block`). -/
 import TensorEngine.Proofs.Blocks.RectZdot.RectRay
-import TensorEngine.Proofs.Blocks.RectZdot.Ray
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
-import TensorEngine.Proofs.Blocks.Iid
 import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology

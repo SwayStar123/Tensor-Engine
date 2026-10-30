@@ -10,7 +10,7 @@
    `cXi` standardised by `cChol`). `bZdot` is the embedded row map's Ż term (`newG`) summed over the input channels;
    `cZdotC` the class-level coefficient. Statements: see the index in `RectZdot.lean`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Blocks.Block
+import TensorEngine.Proofs.Blocks.Embed
 
 open MeasureTheory ProbabilityTheory
 

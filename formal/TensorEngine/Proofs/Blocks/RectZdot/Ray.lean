@@ -4,7 +4,6 @@
    executed as `Ops.linear (1/√n_(colC w))` (or `Ops.linearT`, the same fused factor); instruction k reads coordinate i
    of the earlier vectors of its input class (vectors of other classes read as 0). Statements: index in `RectZdot.lean`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Blocks.Heads
 import TensorEngine.Proofs.Blocks.Square
 
 open MeasureTheory ProbabilityTheory

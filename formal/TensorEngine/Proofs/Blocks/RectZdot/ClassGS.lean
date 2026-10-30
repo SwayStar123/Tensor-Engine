@@ -2,7 +2,7 @@
    `bChol c s s * bDir c s` pointwise (a zero pivot makes the residual a continuous function of zero second moment,
    hence zero), so every input is the Cholesky combination of the directions of its class, and the Gram matrix is
    reconstructed by the Cholesky factor (`bGram_eq_sum`). -/
-import TensorEngine.Proofs.Blocks.RectZdot.Gain
+import TensorEngine.Proofs.Blocks.RectZdot.Coef
 import TensorEngine.Proofs.Programs.General.X.MYang
 
 open MeasureTheory ProbabilityTheory
