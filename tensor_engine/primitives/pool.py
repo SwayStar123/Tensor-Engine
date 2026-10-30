@@ -33,8 +33,8 @@ from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import Law, averaged
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, const, least
-from ..rulelang import (DX, G, NOTHING, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime, Require, Str, Sum, Term, Var,
-                        aligned_gain, claim, common_part, present)
+from ..rulelang import (DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime, Require, Str, Sum, Term,
+                        Var, aligned_gain, claim, common_part, present)
 from .base import Primitive
 
 SPREAD_POOLING = Stated(
@@ -45,9 +45,8 @@ SPREAD_POOLING = Stated(
     "block size makes this an exponent; at a fixed r it is a constant")
 
 
-SIZE = Var("block_size")        # how the number of entries pooled per output grows (2r with overlap: the same exponent)
+SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
 WEIGHT = Term(claim("BLOCK_SOFTMAX_WEIGHTS", size=SIZE), 0, 1)
-BIAS_CHANGE = If(Flag("has_param"), Var("mu"), NOTHING)
 
 
 def _moved(change: Expr) -> Expr:
@@ -112,9 +111,9 @@ class Pool(Primitive):
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
         # weights' change and the values' change act over the block like attention's, coherently once aligned
         delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
-                 Do(Require(BIAS_CHANGE, "positional bias's change of {kind} {name} must be O(1)"),
+                 Do(Require(UPDATE, "positional bias's change of {kind} {name} must be O(1)"),
                     Sum(present("MUL_DELTA", a=WEIGHT, b=X, db=DX,
-                                da=Cat(_moved(Change(1)), _moved(BIAS_CHANGE))),
+                                da=Cat(_moved(Change(1)), _moved(UPDATE))),
                         aligned_gain(SIZE, Str("activation_alignment"))))),
         # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
         # the values times g

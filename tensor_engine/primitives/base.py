@@ -158,8 +158,9 @@ class Primitive:
         return True if self.elementwise else None
 
     def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Operand reads of a hand-written forward, which `rules.forward` applies before it. A rule set declares
-        its reads as `Regime` effects instead (applied when it is evaluated), never here as well."""
+        """Operand reads of a hand-written forward, which `rules.forward` applies before it, and diagnostic reads
+        (`ratio_of`), which it does not. A rule set declares its operand reads as `Regime` effects instead (applied
+        when it is evaluated), never here as well."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

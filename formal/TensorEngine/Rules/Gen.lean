@@ -152,10 +152,6 @@ def normOutput : Expr :=
 def poolWeight : Expr :=
   (.term (.claim Claims.BLOCK_SOFTMAX_WEIGHTS (.cons "size" (.var .blockSize) .nil) false) 0 (some 1))
 
-/-- `primitives.pool.BIAS_CHANGE` -/
-def poolBiasChange : Expr :=
-  (.ite (.flag .hasParam) (.var .mu) .none)
-
 /-- `primitives.residual.BRANCH_FACTOR` -/
 def residualBranchFactor : Expr :=
   (.ite (.flag .normalized) (.sum (.var .factor) (.need (.var .sigma) "the step's sigma")) (.var .factor))
@@ -167,10 +163,6 @@ def softmaxVisible : Expr :=
 /-- `primitives.sink_softmax.WEIGHT` -/
 def sink_softmaxWeight : Expr :=
   (.term (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false) 0 (some 1))
-
-/-- `primitives.sink_softmax.SINK_CHANGE` -/
-def sink_softmaxSinkChange : Expr :=
-  (.ite (.flag .hasParam) (.var .mu) .none)
 
 /-- `act` -/
 @[simp] def act : RuleSet where
@@ -273,7 +265,7 @@ def sink_softmaxSinkChange : Expr :=
 /-- `pool` -/
 @[simp] def pool : RuleSet where
   forward := (.seq (.regime (.input 1) .unit true) (.seq (.ite (.flag .ownsParam) (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) .none) (.prune (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" (.var .blockSize) (.cons "noise" (.input 0) (.cons "mean" (.sum (.input 0) (.coef Claims.EQUICORRELATED_SUM 0 "effective" (.effectiveCount (.var .blockSize) (.var .valueIndependence)))) .nil))) false))))
-  delta := (.seq (.require (.change 1)) (.seq (.require poolBiasChange) (.sum (.claim Claims.MUL_DELTA (.cons "a" poolWeight (.cons "b" (.input 0) (.cons "db" (.change 0) (.cons "da" (.cat (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 1) (.cons "size" (.var .blockSize) .nil)) true) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" poolBiasChange (.cons "size" (.var .blockSize) .nil)) true)) .nil)))) true) (.term (.sumGains (.var .blockSize) (.var .activationAlignment)) 0 (some 1)))))
+  delta := (.seq (.require (.change 1)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none)) (.sum (.claim Claims.MUL_DELTA (.cons "a" poolWeight (.cons "b" (.input 0) (.cons "db" (.change 0) (.cons "da" (.cat (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 1) (.cons "size" (.var .blockSize) .nil)) true) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.ite (.flag .hasParam) (.var .mu) .none) (.cons "size" (.var .blockSize) .nil)) true)) .nil)))) true) (.term (.sumGains (.var .blockSize) (.var .activationAlignment)) 0 (some 1)))))
   backward := [(.sum (.var .grad) poolWeight), (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.sum (.var .grad) (.input 0)) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))]
   paramActivation := some (.term (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.input 0) (.cons "size" (.var .blockSize) .nil)) false) 0 (some 1))
 
@@ -315,7 +307,7 @@ def sink_softmaxSinkChange : Expr :=
 /-- `sink_softmax` -/
 @[simp] def sink_softmax : RuleSet where
   forward := (.seq (.regime (.input 0) .unit true) (.seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit true) (.claim Claims.SINK_SOFTMAX_NORMALISATION (.cons "keys" softmaxVisible .nil) false)))
-  delta := (.cat (.seq (.require (.change 0)) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require sink_softmaxSinkChange) (.sum (.sum sink_softmaxSinkChange sink_softmaxWeight) sink_softmaxWeight)))
+  delta := (.cat (.seq (.require (.change 0)) (.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.change 0) (.cons "size" softmaxVisible .nil)) true)) (.seq (.require (.ite (.flag .hasParam) (.var .mu) .none)) (.sum (.sum (.ite (.flag .hasParam) (.var .mu) .none) sink_softmaxWeight) sink_softmaxWeight)))
   backward := [(.claim Claims.BLOCK_SOFTMAX_DERIVATIVE (.cons "v" (.var .grad) (.cons "size" softmaxVisible .nil)) false)]
   paramActivation := some (.sum sink_softmaxWeight (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.CONVEX_MEAN_PLUS_NOISE (.cons "size" softmaxVisible (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none)))))
 

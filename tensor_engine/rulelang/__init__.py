@@ -89,8 +89,8 @@ class Prune(Expr):
 
 @dataclass(frozen=True, eq=False)
 class EffectiveCount(Expr):
-    size: Expr                  # one term: the number of terms of a sum
-    how: Any                    # a `Str` or a literal coherence: the effective independent count of such a sum (`rules._effective_count`)
+    size: Expr                  # one term: the number of terms of a sum, whose effective independent count it is
+    how: Any                    # a `Str` or a literal coherence (`rules._effective_count`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -309,6 +309,9 @@ class And(Cond):
 class Or(Cond):
     a: Cond
     b: Cond
+
+
+UPDATE = If(Flag("has_param"), Var("mu"), NOTHING)      # the parameter's change per step (absent: none)
 
 
 def present_(e: Expr) -> Cond:

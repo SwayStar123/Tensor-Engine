@@ -557,8 +557,12 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
 
 
 def test_a_reads_declaration_is_never_applied_beside_a_rule_sets_regime():
-    """A primitive either declares its reads (hand-written forward) or has `Regime` effects in its rule set, so no read
-    is applied twice."""
+    """A primitive either declares the reads its hand-written forward applies or has `Regime` effects in its rule set, so
+    no read is applied twice; a rule set's primitive may declare only diagnostic reads (`ratio_of`), which no forward
+    applies."""
+    graph = attention_graph(scale_heads=False)
     for kind, primitive in PRIMITIVES.items():
-        if primitive.runs_rule_set("forward"):
-            assert type(primitive).declared_regime_reads is Primitive.declared_regime_reads, kind
+        overrides = type(primitive).declared_regime_reads is not Primitive.declared_regime_reads
+        if primitive.runs_rule_set("forward") and overrides:
+            declared = [read for op in graph.ops if op.kind == kind for read in primitive.declared_regime_reads(op)]
+            assert declared and all(read.ratio_of is not None for read in declared), kind

@@ -26,15 +26,14 @@ from ..assumptions import SPREAD_ATTENTION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from ..rulelang import (BOUNDED_CHANGE, DX, G, NOTHING, ONE_, Cat, Do, Flag, If, Regime, Require, Sum, Term, Var,
-                        broadcast_pick, claim, present)
+from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
+                        present)
 from . import softmax
 from .base import Primitive, finite_keys
 from .softmax import MASKS, readable, softmax_keys
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
-SINK_CHANGE = If(Flag("has_param"), Var("mu"), NOTHING)
 
 
 class SinkSoftmax(Primitive):
@@ -68,17 +67,19 @@ class SinkSoftmax(Primitive):
 
     rule_set = rulelang.RuleSet(
         "sink_softmax",
-        forward=Do(Regime(0, "input"), Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
+        forward=Do(Regime(0, "input"),
+                   Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
         # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k p_sink
         # db (claims.SINK_SOFTMAX_NORMALISATION)
         delta=Cat(Do(Require(DX, BOUNDED_CHANGE), present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE)),
-                  Do(Require(SINK_CHANGE, "sink logit's change of {kind} {name} must be O(1)"),
-                     Sum(SINK_CHANGE, WEIGHT, WEIGHT))),
+                  Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
+                     Sum(UPDATE, WEIGHT, WEIGHT))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),),
         # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,
         # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
-        param_activation=Sum(WEIGHT, broadcast_pick(claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_))))
+        param_activation=Sum(WEIGHT, broadcast_pick(
+            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_))))
     claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
