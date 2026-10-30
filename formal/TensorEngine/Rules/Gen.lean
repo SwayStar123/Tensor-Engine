@@ -44,10 +44,16 @@ import TensorEngine.Rules.Claims.ResidualForward
 import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RmsNormOutput
 import TensorEngine.Rules.Claims.RopeRotation
+import TensorEngine.Rules.Claims.RouteBackwardValues
+import TensorEngine.Rules.Claims.RouteForward
+import TensorEngine.Rules.Claims.RouteNormalizer
+import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.RoutedEffectivePositions
+import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SoftmaxDerivative
 import TensorEngine.Rules.Claims.SoftmaxUniformInit
 import TensorEngine.Rules.Claims.SparseAlignedSum
+import TensorEngine.Rules.Claims.SparseRms
 
 namespace TensorEngine.Rules.Gen
 
@@ -132,6 +138,58 @@ def normOutput : Expr :=
 /-- `primitives.residual.BRANCH_FACTOR` -/
 def residualBranchFactor : Expr :=
   (.ite (.flag .normalized) (.sum (.var .factor) (.need (.var .sigma) "the step's sigma")) (.var .factor))
+
+/-- `primitives.route.TOP` -/
+def routeTop : Expr :=
+  (.need (.attr .top) "attrs[top]")
+
+/-- `primitives.route.NORMALIZER` -/
+def routeNormalizer : Expr :=
+  (.claim Claims.ROUTE_NORMALIZER (.cons "top" routeTop (.cons "score" (.input 0) .nil)) false)
+
+/-- `primitives.route.WEIGHT` -/
+def routeWeight : Expr :=
+  (.ite (.flag .normalize) (.sub (.input 0) routeNormalizer) (.input 0))
+
+/-- `primitives.route.DWEIGHT` -/
+def routeDweight : Expr :=
+  (.ite (.flag .normalize) (.claim Claims.ROUTE_WEIGHT_CHANGE (.cons "dscore" (.change 0) (.cons "normalizer" routeNormalizer .nil)) true) (.change 0))
+
+/-- `primitives.route.GAIN` -/
+def routeGain : Expr :=
+  (.term (.sumGains routeTop (.var .activationAlignment)) 0 (some 1))
+
+/-- `primitives.route.SUMMED` -/
+def routeSummed : Expr :=
+  (.ite (.strIn (.var .gradientScale) ["training"]) (.sumGains (.var .outputSize) (.lit "aligned")) (.sumGains (.var .outputSize) (.lit "independent")))
+
+/-- `primitives.route.PER_MEMBER` -/
+def routePerMember : Expr :=
+  (.sum (.sum (.sum (.var .factor) (.var .grad)) (.input 1)) routeSummed)
+
+/-- `primitives.route.D_SCORES` -/
+def routeDScores : Expr :=
+  (.claim Claims.SPARSE_RMS (.cons "x" (.ite (.flag .normalize) (.claim Claims.ROUTE_WEIGHT_CHANGE (.cons "dscore" routePerMember (.cons "normalizer" routeNormalizer .nil)) false) routePerMember) (.cons "active" routeTop (.cons "total" (.var .inputSize) .nil))) false)
+
+/-- `primitives.route.D_VALUES` -/
+def routeDValues : Expr :=
+  (.claim Claims.ROUTE_BACKWARD_VALUES (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "g" (.var .grad) (.cons "top" routeTop (.cons "over" (.var .inputSize) .nil))))) false)
+
+/-- `primitives.shortconv.FORWARD` -/
+def shortconvForward : Expr :=
+  (.seq (.var .kernelSize) (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none)))
+
+/-- `primitives.shortconv.INIT_ON_CHANGE` -/
+def shortconvInitOnChange : Expr :=
+  (.cat (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.change 0) .nil))) false) 1 none) (.ite (.not (.absent (.var .share))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.sum (.change 0) (.var .share)) .nil))) false) 0 none) .none))
+
+/-- `primitives.shortconv.DELTA` -/
+def shortconvDelta : Expr :=
+  (.seq (.var .kernelSize) (.cat (.cat (.ite (.not (.absent (.var .mu))) (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .mu) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .mu) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none)) .none) (.ite (.and (.not (.absent (.change 0))) (.not (.absent (.var .sigma)))) shortconvInitOnChange .none)) (.ite (.and (.not (.absent (.change 0))) (.not (.absent (.var .grown)))) (.ite (.strIn (.var .activationAlignment) ["aligned"]) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.change 0) .nil))) false) 0 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.change 0) .nil))) false) 1 none)) .none)))
+
+/-- `primitives.shortconv.BACKWARD` -/
+def shortconvBackward : Expr :=
+  (.seq (.var .kernelSize) (.cat (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.var .grad) .nil))) false) 1 none) .none) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.var .grad) .nil))) false) 0 none) .none)))
 
 /-- `primitives.softmax.VISIBLE` -/
 def softmaxVisible : Expr :=
@@ -249,12 +307,26 @@ def softmaxVisible : Expr :=
   backward := [(.var .grad)]
   paramActivation := none
 
+/-- `route` -/
+@[simp] def route : RuleSet where
+  forward := (.claim Claims.ROUTE_FORWARD (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "top" routeTop (.cons "value" (.input 1) .nil)))) false)
+  delta := (.sum (.sum (.claim Claims.MUL_DELTA (.cons "a" routeWeight (.cons "da" routeDweight (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true) routeGain) (.var .factor))
+  backward := [routeDScores, routeDValues]
+  paramActivation := none
+
 /-- `scale` -/
 @[simp] def scale : RuleSet where
   forward := (.claim Claims.GAIN_FORWARD (.cons "sigma" (.var .factor) (.cons "x" (.input 0) .nil)) false)
   delta := (.claim Claims.GAIN_FORWARD (.cons "sigma" (.var .factor) (.cons "x" (.change 0) .nil)) true)
   backward := [(.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.var .factor) .nil)) false)]
   paramActivation := none
+
+/-- `shortconv` -/
+@[simp] def shortconv : RuleSet where
+  forward := shortconvForward
+  delta := shortconvDelta
+  backward := [shortconvBackward]
+  paramActivation := some (.input 0)
 
 /-- `softmax` -/
 @[simp] def softmax : RuleSet where
@@ -295,9 +367,9 @@ def softmaxVisible : Expr :=
 @[simp] def forwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route",
+   route), ("scale", scale), ("shortconv", shortconv), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -305,9 +377,9 @@ def softmaxVisible : Expr :=
 @[simp] def deltaTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route",
+   route), ("scale", scale), ("shortconv", shortconv), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -315,16 +387,16 @@ def softmaxVisible : Expr :=
 @[simp] def backwardTable : List (String × RuleSet) :=
   [("act", act), ("add", add), ("bias", bias), ("expand", expand), ("gain", gain), ("grouped", grouped),
    ("keymask", keymask), ("lerp", lerp), ("linear", linear), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("scale",
-   scale), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform),
-   ("stop_gradient", stop_gradient), ("stream", stream)]
+   ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route",
+   route), ("scale", scale), ("shortconv", shortconv), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 
 /-- The rule set the primitive of each kind runs for `param_activation` (a kind not listed: a hand-written rule). -/
 @[simp] def paramActivationTable : List (String × RuleSet) :=
   [("bias", bias), ("gain", gain), ("grouped", grouped), ("lerp", lerp), ("linear", linear), ("norm", norm),
-   ("residual", residual)]
+   ("residual", residual), ("shortconv", shortconv)]
 
 @[simp] def paramActivationRules (kind : String) : Option RuleSet := paramActivationTable.lookup kind
 

@@ -35,7 +35,6 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
     let training := (values.add (← alignedGain op.outputSize "aligned")).add (← alignedGain n "aligned")
     let init := (values.add (← alignedGain op.outputSize "independent")).add (← alignedGain n "independent")
     return (← pick [training.add weight, init.add weight] a)
-  if op.kind == "shortconv" then return ← nth xs 0 "xs[0]"
   if op.kind == "sink_softmax" then
     let keys ← need op.keys "attrs[keys]"
     let weight ← nth (← SINK_SOFTMAX_NORMALISATION.exponent [("keys", keys)]) 0 "weight"

@@ -125,7 +125,7 @@ PROPAGATION_SPLIT = Claim(
     name="propagation_split",
     used_by=("rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the "
              "part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, "
-             "`Assumptions.propagation`); `Linear.rule_set` (delta), `ShortConv.delta`"),
+             "`Assumptions.propagation`); `Linear.rule_set` and `ShortConv.rule_set` (delta)"),
     statement=("The init weight's action on a change splits by how the change depends on W. Let W be a p x m matrix of "
                "independent N(0, 1) entries (fan_in m, fan_out p; the scale s sits in k) and dx = b + e a change of "
                "its input where b is ANY random vector (any dependence on W: built by backpropagation through W "
